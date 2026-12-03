@@ -22,7 +22,7 @@ import { goalApplicationOf } from "./fixtures/goal-application.js";
 type Part = Record<string, unknown>;
 
 const readAction = (over: Part = {}, id = "notes.snapshot", version = 1) => ({ capability_id: id, version, operation: "query", action: {
-  title: "读取", description: "读取舞台的数据", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
+  title: "读取", description: "读取舞台的数据", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "object" }, ...over } });
 /** A Manifest whose views are `views`, each drawn by its own contribution, with `actions` as its own actions. */
 const withViews = (views: Part[], actions: unknown[] = [readAction()]) => declarationManifest({ actions,
@@ -44,7 +44,7 @@ const DECLARATION_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, 
   { rule: "another plugin's action", manifest: withViews([navigator({ stage_data: { action: "schedule.tasks.list" } })]),
     expected: "视图 main 的 stage_data 指向 schedule.tasks.list，本 Manifest 没有这个只读、面向用户（audience user）、只有一个版本的查询动作" },
   { rule: "a command", manifest: withViews([navigator()], [{ ...readAction(), operation: "command", action: { ...readAction().action, kind: "operation" } }]), expected: NO_ACTION },
-  { rule: "a query that writes", manifest: withViews([navigator()], [readAction({ effect: "write" })]), expected: NO_ACTION },
+  { rule: "a query that writes", manifest: withViews([navigator()], [readAction({ effect: "local_write" })]), expected: NO_ACTION },
   { rule: "an action that is not for the person", manifest: withViews([navigator()], [readAction({ audiences: ["workflow", "agent"] })]), expected: NO_ACTION },
   { rule: "an action declared in two versions", manifest: withViews([navigator()], [readAction(), readAction({}, "notes.snapshot", 2)]), expected: NO_ACTION },
 ];
@@ -289,7 +289,7 @@ test("RAC-2510 object reads and finite stage surfaces obey the same owner/read/p
   const object = readAction({}, "notes.object");
   const opening = navigator({ stage_data: { action: "notes.snapshot", object_action: "notes.object" }, stage_surfaces: ["workbench", "source-workbench"] });
   assert.equal(manifestProblems(withViews([opening], [readAction(), object])), "");
-  for (const invalid of [readAction({}, "notes.other"), readAction({ effect: "write" }, "notes.object"),
+  for (const invalid of [readAction({}, "notes.other"), readAction({ effect: "local_write" }, "notes.object"),
     { ...object, operation: "command", action: { ...object.action, kind: "operation" } }, readAction({ audiences: ["agent"] }, "notes.object")]) {
     assert.match(manifestProblems(withViews([opening], [readAction(), invalid])), /stage_data.object_action/);
   }

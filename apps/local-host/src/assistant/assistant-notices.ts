@@ -13,7 +13,6 @@ import { memoryLearningSources } from "./assistant-inputs.js";
 import { RUNTIME, type AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import { assistantWords } from "./assistant-saved-text.js";
-import { filledNotice } from "./assistant-work-title.js";
 
 const SUBTASK_RESULT = "workbench.assistant-notice.subtask-result";
 
@@ -78,18 +77,17 @@ export class AssistantNotices {
       // What waited too long is no longer news: it goes quietly instead of arriving in a burst.
       if (Date.parse(notice.created_at) < stale) { this.store.settleNotices(this.actorId, { notice_id: notice.notice_id }, "resolved"); return []; }
       // New material for one work is one notice, however many items arrived (newest first).
-      if (notice.kind === "material") {
+      if (notice.kind === "material" && notice.work_id) {
         if (shownMaterial.has(notice.work_id)) return [];
         shownMaterial.set(notice.work_id, 1);
       }
       const { state: _state, ...stored } = notice;
-      // A main conversation's notice names it in the reader's language: its stored title is empty.
       const source = notice.reminder_source;
       const name = source && this.ports.reminderSourceName?.(source.plugin_id, source.install_id);
       const view = name && name !== stored.work_title && "key" in stored.text
         ? { ...stored, work_title: name, text: { ...stored.text, args: stored.text.args?.map(arg =>
           arg.name === "source" && arg.kind === "text" ? { ...arg, text: name } : arg) } }
-        : filledNotice(stored, notice.work_id ? whenThere(() => this.store.get(this.actorId, notice.work_id)) : null);
+        : stored;
       const count = notice.kind === "material" ? open.filter(item => item.kind === "material" && item.work_id === notice.work_id && Date.parse(item.created_at) >= stale).length : 1;
       const shown = count > 1 ? { ...view, additional_count: count - 1 } : view;
       const rule = holdingRule(rules, notice.kind, surface);
@@ -175,7 +173,7 @@ export class AssistantNotices {
       // Acting on a parent's earlier artifact does not read a child's later execution result.
       && !("key" in notice.text && notice.text.owner === "workbench" && notice.text.key === SUBTASK_RESULT));
     let settled = 0;
-    for (const workId of [...new Set(open.map(notice => notice.work_id))].slice(0, 5)) {
+    for (const workId of [...new Set(open.flatMap(notice => notice.work_id ? [notice.work_id] : []))].slice(0, 5)) {
       // A work that is gone leaves its notices as they are; one that cannot be read is written once and passed over, so the others still settle.
       let work: StoredWork | null;
       try { work = whenThere(() => this.store.get(this.actorId, workId)); this.#unreadableWorks.worked(workId); }

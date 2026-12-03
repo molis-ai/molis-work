@@ -112,7 +112,7 @@ export const memorySessionActions = {
         anyOf: [{ properties: { memory_count: { type: "integer", minimum: 1 } } }, { properties: { candidate_count: { type: "integer", minimum: 1 } } }] },
     ] } } } as ActionDefinition<Record<string, never>, MemorySessionClearPreview>,
   sessionClearApply: { capability_id: "memory.session.clear.apply", version: 1, operation: "command", action: { ...base,
-    title: "只清除本会话记忆", description: "继续原固定清理计划；保留对话和未选长期记忆，逐项报告确定结果。", kind: "operation", effect: "irreversible",
+    title: "只清除本会话记忆", description: "继续原固定清理计划；保留对话和未选长期记忆，逐项报告确定结果。", kind: "operation", effect: "destructive",
     input_schema: { type: "object", properties: { preview_id: id }, required: ["preview_id"] },
     output_schema: { type: "object", properties: { complete: { type: "boolean" }, items: { type: "array", minItems: 1, items: item } },
       required: ["complete", "items"] } } } as ActionDefinition<{ preview_id: string }, MemorySessionClearResult>,

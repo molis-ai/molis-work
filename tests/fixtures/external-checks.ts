@@ -71,8 +71,8 @@ export const until = async (what: string, check: () => Promise<boolean> | boolea
 };
 export const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-const definition = (capability_id: string, operation: "query" | "command", kind: "query" | "operation" | "judgment", title: string, effect?: "read", permissions: string[] = []): ActionDefinition => ({
-  capability_id, version: 1, operation, action: { title, description: title, kind, ...(effect ? { effect } : {}), ...(permissions.length ? { scheduling: "concurrent" as const } : {}), scope: "project", audiences: ["agent"], permissions, subject_kinds: [],
+const definition = (capability_id: string, operation: "query" | "command", kind: "query" | "operation" | "judgment", title: string, effect: "read" | "local_write" = operation === "query" ? "read" : "local_write", permissions: string[] = []): ActionDefinition => ({
+  capability_id, version: 1, operation, action: { title, description: title, kind, effect, ...(permissions.length ? { scheduling: "concurrent" as const } : {}), scope: "project", audiences: ["agent"], permissions, subject_kinds: [],
     input_schema: { type: "object", properties: { job: { type: "string" } }, required: ["job"] },
     output_schema: { type: "object", properties: { state: { type: "string" } }, required: ["state"] } },
 });

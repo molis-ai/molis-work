@@ -365,7 +365,7 @@ test("plugin validate and assertPluginLocales enforce default-locale single-line
       title_text: { key: "notes.action.list.title" },
       description: "读取项目笔记",
       description_text: { key: "notes.action.list.description" },
-      kind: "query" as const,
+      kind: "query" as const, effect: "read" as const,
       scope: "project" as const,
       permissions: ["notes:read"],
       subject_kinds: [],

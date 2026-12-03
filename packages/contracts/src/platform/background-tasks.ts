@@ -78,7 +78,7 @@ export interface BackgroundTask {
   /**
    * A task no conversation started (a plugin's own, a schedule's, an outside Agent's through MCP) that the scope's Assistant should
    * report on once it ends (specs/work-line contract-design §9; user decision 2026-11-15): when the table shows it ended — a done
-   * or failed state — the Assistant runs one round in that scope's main conversation that only reports and advises. That round
+   * or failed state — the Assistant opens a conversation there and runs one round in it that only reports and advises (there is no main conversation, user decision 2026-12-01). That round
    * has no authority to carry the task on: it may read, but it starts no task and runs no command. A row that leaves the table
    * without having been shown ended is not reported, so a provider keeps an ended row a short while for it to be seen (and lists it
    * in an ended state: the panel shows it among what just came back; the Home's list of unfinished work leaves out one that ended
@@ -122,7 +122,7 @@ export const BACKGROUND_TASK_COLLECTION_SCHEMA = { type: "object", properties: {
 
 export function defineBackgroundTasksAction(capabilityId: string, version: number, kinds: string[], title: string, permissions: string[]): ActionDefinition<Record<string, never>, BackgroundTaskCollection> {
   return { capability_id: capabilityId, version: version, operation: "query", action: { title, description: "读取本项目里正在办、或等着你处理的后台任务，给后台任务面板、事项线与首页标题栏；只读，不会执行任务上的动作。",
-    kind: "query", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions, subject_kinds: kinds,
+    kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions, subject_kinds: kinds,
     input_type: BACKGROUND_TASKS_INPUT_TYPE, output_type: BACKGROUND_TASKS_OUTPUT_TYPE,
     input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }), output_schema: BACKGROUND_TASK_COLLECTION_SCHEMA } };
 }
@@ -151,7 +151,7 @@ export function defineTaskServesAction<R extends TaskServesRole>(role: R, capabi
     ? inputSchemaFor<TaskServesBindInput>()({ type: "object", properties: { task: ACTION_SUBJECT_SCHEMA, event: ACTION_SUBJECT_SCHEMA }, required: ["task", "event"] } as const)
     : inputSchemaFor<TaskServesInput>()({ type: "object", properties: { task: ACTION_SUBJECT_SCHEMA }, required: ["task"] } as const);
   return { capability_id: capabilityId, version, operation: reads ? "query" : "command", action: { title, description: SERVES_WORDS[role], kind: reads ? "query" : "operation", scope: "project",
-    effect: reads ? "read" : "write", audiences: ["user", "agent"], permissions, subject_kinds: kinds,
+    effect: reads ? "read" : "local_write", audiences: ["user", "agent"], permissions, subject_kinds: kinds,
     placement_relation: { relation: TASK_SERVES_RELATION, role, ...(role === "list" ? { target: { kind: "work_event", noun: "事件" } } : {}) },
     input_schema: input, output_schema: servesResult } } as ActionDefinition<R extends "bind" ? TaskServesBindInput : TaskServesInput, TaskServesResult>;
 }

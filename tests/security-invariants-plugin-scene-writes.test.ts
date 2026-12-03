@@ -20,7 +20,7 @@ const OWNER = "owner", A_WRITE = "attention:write", L_WRITE = "context-ledger:wr
 const textInput = { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"] };
 const decisionOutput = { type: "object", properties: { follow_up: { type: "boolean" } }, required: ["follow_up"] };
 const judgment: ActionDefinition = { capability_id: "judgments.scene-write", version: 1, operation: "command",
-  action: { title: "判断", description: "判断一段文字", kind: "judgment", scope: "project", audiences: ["user", "workflow", "mcp", "agent"], permissions: [],
+  action: { title: "判断", description: "判断一段文字", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp", "agent"], permissions: [],
     subject_kinds: ["feedback"], input_schema: textInput, output_schema: decisionOutput } };
 const ref = (id: string) => ({ module: "plugins" as const, id, version: null, scope: { kind: "personal" as const, id: DEMO_PROJECT_ID }, project_id: DEMO_PROJECT_ID, object_type: "probe" });
 

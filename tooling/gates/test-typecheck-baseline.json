@@ -690,7 +690,7 @@
     "tests/security-invariants-plugin-terminal-launch.test.ts": 1,
     "tests/security-invariants-plugin-terminals.e2e.test.ts": 2,
     "tests/security-invariants-plugin-upgrade-steps.test.ts": 3,
-    "tests/security-invariants-position-offers.test.ts": 3,
+    "tests/security-invariants-position-offers.test.ts": 2,
     "tests/security-invariants-project-copy-journal.test.ts": 7,
     "tests/security-invariants-project-copy-preview.test.ts": 1,
     "tests/security-invariants-project-metadata-sync.test.ts": 4,

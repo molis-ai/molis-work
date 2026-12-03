@@ -125,7 +125,7 @@ test("S-surface-composition SCS-04 a real plugin call does not share the person'
   const slot = { kind: "conversation" } as const;
   const read: ActionDefinition = { capability_id: "surface-probe.correction-revision", version: 1, operation: "query", action: {
     title: "Correction revision", description: "Read the revision visible to the installed plugin",
-    scope: "project", kind: "query", audiences: ["user"], permissions: [], subject_kinds: [],
+    scope: "project", kind: "query", effect: "read", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "string" },
   } };
   const plugin: PluginDefinition = { manifest: {

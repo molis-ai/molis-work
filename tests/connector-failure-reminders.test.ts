@@ -24,7 +24,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 const TOKEN = "fixture-reminder-token";
 const target = { plugin_id: "0be292b1-b2ea-47c6-b58b-6588e982a5ff", install_id: "install-asc58", slot_id: "github", service_id: "github" };
 const definition: ActionDefinition = { capability_id: "example.reminders.sync", version: 1, operation: "command", action: {
-  title: "sync", description: "probe", scope: "home", kind: "operation", subject_kinds: [], audiences: ["user"], permissions: ["connections:use"],
+  title: "sync", description: "probe", scope: "home", kind: "operation", effect: "local_write", subject_kinds: [], audiences: ["user"], permissions: ["connections:use"],
   scheduling: "concurrent", input_schema: { type: "object" } } };
 const current_action = { capability_id: definition.capability_id, version: 1, provider_id: target.plugin_id };
 
@@ -96,7 +96,8 @@ test("ASC-58 a service that keeps failing is told once, after three failures at 
   await r.send("/503");
   const [notice, ...more] = r.notices();
   assert.equal(more.length, 0);
-  assert.deepEqual([notice!.kind, notice!.work_id, notice!.work_title, notice!.settings_path], ["connection", "", "Work GitHub", "/settings/connectors?connector=github"]);
+  assert.deepEqual([notice!.kind, notice!.work_id, notice!.work_title, notice!.settings_path], ["connection", undefined, "Work GitHub", "/settings/connectors?connector=github"]);
+  assert.equal("work_id" in notice!, false, "a connection notice is about no conversation");
   assert.ok("key" in notice!.text);
   assert.equal(notice!.text.key, "workbench.assistant-connection.unavailable");
   assert.deepEqual(notice!.text.args, [{ name: "name", kind: "text", text: "Work GitHub" }]);

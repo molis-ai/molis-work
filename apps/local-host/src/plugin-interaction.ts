@@ -1,5 +1,5 @@
 import { t as uiText, textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { EFFECT_CLASSES, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInteractionClient, PluginInteractionNextSteps, PluginInteractionStep } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_QUESTION_TYPES, type AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AssistantCard } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -14,7 +14,7 @@ import { isWebLocale, readText, pageLocale, runWithLocale } from "./web-locale.j
 const interactionErrors = defineErrorCodes("host", { plugin_interaction_invalid: "invalid" });
 
 const CARD_STATUSES = new Set<unknown>(["ready", "needs-input", "running", "done", "failed", "unknown", "stale", "dismissed"]);
-const EFFECTS = new Set<unknown>(["read", "write", "irreversible"]);
+const EFFECTS = new Set<unknown>(EFFECT_CLASSES);
 const CARD_INPUTS = new Set<unknown>(["date", "datetime"]);
 const QUESTION_TYPES = new Set<unknown>(AGENT_QUESTION_TYPES);
 const fieldsOf = (value: unknown) => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;

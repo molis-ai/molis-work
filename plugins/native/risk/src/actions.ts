@@ -1,4 +1,4 @@
-import { arraySchema as array, createActionDefinition, nullableSchema, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, createActionDefinition, nullableSchema, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, ACTION_SUBJECT_SCHEMA, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema,
   type ActionReference, type ActionSubject, type ActionSubjectContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -33,7 +33,7 @@ const candidate = object({ kind: reference, id: reference, label: text, plugin_t
 const SEARCH_QUERY: ActionReference = { capability_id: searchActions.query.capability_id, version: searchActions.query.version };
 
 /** `define<Output>()(…)`: the input type comes from the schema, so no handler below writes an input type of its own. */
-const define = <O>() => <const S extends ActionSchema>(name: string, version: number, title: string, description: string, operation: "query" | "command",
+const define = <O>() => <const S extends ActionSchema>(name: string, version: number, title: string, description: string, operation: ActionShape,
   input: S, output: ActionSchema, extra: { concurrent?: true; result?: true; audiences?: ["user"] } = {}) => {
   const definition = createActionDefinition<InferActionInput<S>, O>(`risk.${name}`, operation, {
     title, description, audiences: extra.audiences ?? ["user", "agent", "workflow", "mcp", "plugin"], subject_kinds: [RISK_KIND], input_schema: input, output_schema: output,
@@ -55,22 +55,22 @@ export const riskActions = {
     "读一条风险的内容、关联内容和进展时间线（新的在前）。", "query", object({ risk_id: id }), object({ risk, links: array(link), events: array(event) })),
   create: define<{ risk: RiskRecord }>()("create", 1, "记一条风险",
     `在当前项目记一条风险：标题、描述、影响与可能性（high／medium／low），可带应对、负责人（自由文字）和关联内容（每一项先经它主人的读取器核对在、调用者读得到）。新风险是「打开」状态。`,
-    "command", object({ ...editable, links: array(subject) }, ["title", "statement", "impact", "likelihood"]), changed,
+    "local_write", object({ ...editable, links: array(subject) }, ["title", "statement", "impact", "likelihood"]), changed,
     { concurrent: true, result: true }),
   update: define<{ risk: RiskRecord }>()("update", 1, "修改风险",
     "改风险的字段，只改给出的，以最后一次保存为准；已关闭的风险以 risk.closed 拒绝，重新打开后再改。",
-    "command", object({ risk_id: id, ...editable }, ["risk_id"]), changed, { result: true }),
+    "local_write", object({ risk_id: id, ...editable }, ["risk_id"]), changed, { result: true }),
   setStatus: define<{ risk: RiskRecord; review_left?: { task_id: string | null } }>()("status.set", 1, "改风险状态",
     "把风险改成打开、缓解中、已接受或已关闭，可附一句说明记进进展；关闭后这条风险的复查任务一并归档，没归档成的在 review_left 里返回（task_id 为 null 表示读不到它的复查）。",
-    "command", object({ risk_id: id, status, note: text }, ["risk_id", "status"]),
+    "local_write", object({ risk_id: id, status, note: text }, ["risk_id", "status"]),
     object({ risk, review_left: object({ task_id: nullableSchema(id) }) }, ["risk"]), { concurrent: true, result: true }),
   addLink: define<{ links: RiskLink[] }>()("links.add", 1, "给风险关联内容",
     "把一项内容（Goal、Coding 会话、Feed 消息、成果……，任何有读取器的种类）关联到风险；先用它主人的读取器核对它在、调用者读得到，已关联的不重复。",
-    "command", object({ risk_id: id, subject }), object({ links: array(link) }), { concurrent: true }),
+    "local_write", object({ risk_id: id, subject }), object({ links: array(link) }), { concurrent: true }),
   removeLink: define<{ links: RiskLink[] }>()("links.remove", 1, "取消风险的关联",
-    "去掉风险关联的一项内容；本来就没关联的不报错。", "command", object({ risk_id: id, subject }), object({ links: array(link) }), { concurrent: true }),
+    "去掉风险关联的一项内容；本来就没关联的不报错。", "local_write", object({ risk_id: id, subject }), object({ links: array(link) }), { concurrent: true }),
   addNote: define<{ event: RiskEvent }>()("notes.add", 1, "记一笔风险进展",
-    "在风险的进展时间线上记一笔人写的话，原话保存。", "command", object({ risk_id: id, text }), object({ event })),
+    "在风险的进展时间线上记一笔人写的话，原话保存。", "local_write", object({ risk_id: id, text }), object({ event })),
   findLinks: define<{ candidates: RiskLinkCandidate[] }>()("links.find", 1, "查找可关联的内容",
     "给本人页面的选择框用：按关键词查本项目里本人读得到的内容，供关联或按关联筛选时挑选；给 kinds 时只查这几种内容，条数按 limit（选择框最多显示 8 项）。别的调用方直接用项目搜索。",
     "query", object({ query: id, kinds: array(reference), limit: { type: "integer", minimum: 1 } }, ["query", "limit"]), object({ candidates: array(candidate) }),

@@ -33,7 +33,7 @@ export function installedPluginPage(input: { home: string; actorId: string; proj
     || !release.packaged || record.publisher_signature !== release.packaged.manifest.publisher.signature) throw unavailable();
   if (input.expected) assertStageInstallation(input.scope, record, input.expected);
   const { install_id, installation_generation, manifest_digest } = record;
-  const authorization = pluginPagesFor(input.home).open(release.pluginId, projectId, input.actorId, input.assertProject, undefined, input.selection ?? {
+  const authorization = pluginPagesFor(input.home).open(release.pluginId, projectId, input.actorId, input.assertProject, input.selection ?? {
     install_id, installation_generation, project_id: input.scope === "home" ? null : projectId,
     assertCurrent() {
       const current = input.running();

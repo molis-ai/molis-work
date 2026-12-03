@@ -1,4 +1,4 @@
-import { actionEffect, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "./json-value.js";
 
 // The shape of a Manifest's `read_groups` (specs/proactive-assistant/schedule-task-reads.md §3.2): the switches a person sees when
@@ -47,7 +47,7 @@ function memberProblems(group: string, members: unknown, declared: ReadonlyMap<s
     for (const action of declared.get(member) ?? []) {
       const metadata = isRecord(action.action) ? action.action : undefined;
       if (!Array.isArray(metadata?.audiences) || !metadata.audiences.includes("agent")) problems.push(`读取分组 ${group} 的动作 ${member}@${action.version} 要对 agent 开放`);
-      if (action.operation !== "query" || !metadata || actionEffect(metadata, member) !== "read") problems.push(`读取分组 ${group} 只能放只读的查询，${member}@${action.version} 不是`);
+      if (action.operation !== "query" || !metadata || metadata.effect !== "read") problems.push(`读取分组 ${group} 只能放只读的查询，${member}@${action.version} 不是`);
     }
   }
   return problems;

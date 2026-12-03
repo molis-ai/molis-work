@@ -25,7 +25,7 @@ export interface ImState {
   threadMessages: ImMessage[];
   groupPage: ImMessagePage | null;
   threadPage: ImMessagePage | null;
-  events: EventSource | null;
+  events: Pick<EventSource,"close"> | null;
   epoch: number;
   refreshing: boolean;
   refreshAgain: boolean;

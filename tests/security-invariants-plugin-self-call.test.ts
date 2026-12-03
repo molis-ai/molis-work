@@ -26,7 +26,7 @@ interface StartedProbe {
 function selfCallProbe(name: string, options: { consumes?: readonly string[]; delegate?: boolean; atStart?: (context: PluginStartContext, self: StartedProbe) => void } = {}) {
   const id = testPluginUuid(`com.example.${name}`);
   const action = (suffix: string, audiences: ActionAudience[]): ActionDefinition => ({ capability_id: `${name}.${suffix}`, version: 1, operation: "command", action: {
-    title: suffix, description: "A self call probe", kind: "operation", scope: "project", scheduling: "concurrent", audiences, permissions: ["storage:private"], subject_kinds: [],
+    title: suffix, description: "A self call probe", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences, permissions: ["storage:private"], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "string" } } });
   const actions = { outer: action("outer", ALL), inner: action("inner", ALL), userOnly: action("user_only", ["user"]) };
   const contexts: PluginStartContext[] = [], seen: Record<string, ActionExecutionContext[]> = {}, behavior: Record<string, Behavior> = {}, started: Array<Promise<unknown>> = [];
@@ -51,7 +51,7 @@ function selfCallProbe(name: string, options: { consumes?: readonly string[]; de
 }
 type Probe = ReturnType<typeof selfCallProbe>;
 
-const OPEN: ActionDefinition = { capability_id: "self_call.open", version: 1, operation: "command", action: { title: "Open", description: "A target open to every audience", kind: "operation",
+const OPEN: ActionDefinition = { capability_id: "self_call.open", version: 1, operation: "command", action: { title: "Open", description: "A target open to every audience", kind: "operation", effect: "local_write",
   scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: ["self_call:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "string" } } };
 const ref = (definition: ActionDefinition): ActionReference => ({ capability_id: definition.capability_id, version: definition.version });
 

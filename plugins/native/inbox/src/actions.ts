@@ -1,4 +1,4 @@
-import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { DOCUMENT_GENERATION_PROTOCOL, retainActionAuthority, ActionError, defineSubjectOffersAction, type ActionCallContext, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionReference, type ActionSchema, type SubjectOffersInput, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ATTENTION_NAME_PATTERN, type AttentionEntryRecord, type AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
@@ -88,7 +88,7 @@ export async function readInboxStageSubjects(entries: readonly InboxActionEntry[
 export type InboxPagesResult = Omit<InboxPagesGeneration, "inputs"> & { entry_ids: string[] };
 export interface InboxGeneratedPages { document: InboxPagesDocument; replayed: boolean; request_id: string; entry_ids: string[] }
 
-function action<Input, Output>(id: string, version: number, title: string, description: string, operation: "query" | "command",
+function action<Input, Output>(id: string, version: number, title: string, description: string, operation: ActionShape,
   input: ActionSchema, output: ActionSchema, permissions: string[], requiredScene?: { scene_id: string; version: number }, requiredActions?: readonly ActionReference[], execution?: ActionDefinition["action"]["execution"], requiredRoles?: readonly { readonly input_type: string; readonly output_type: string }[]): ActionDefinition<Input, Output> {
   return createActionDefinition<Input, Output>(id, operation, { title, description, ...(execution ? { execution } : {}),
     audiences: ["user", "agent", "workflow", "mcp"],
@@ -116,14 +116,14 @@ export const inboxActions = {
   ]),
   list: action<Record<string, never>, { entries: readonly InboxActionEntry[] }>("inbox.list", 1, "待处理事项", "读取当前项目的 Inbox 事项与当前版本", "query",
     empty, { type: "object", properties: { entries: { type: "array", items: entrySchema } }, required: ["entries"] }, ["inbox:read"]),
-  setStatus: action<InboxStatusInput, { entry: InboxActionEntry }>("inbox.entry.status", 1, "更新事项状态", "更新事项的状态，以最后一次操作为准", "command", {
+  setStatus: action<InboxStatusInput, { entry: InboxActionEntry }>("inbox.entry.status", 1, "更新事项状态", "更新事项的状态，以最后一次操作为准", "local_write", {
     type: "object", properties: { entry_id: { type: "string", minLength: 1 }, status: { enum: ["open", "in_progress", "done", "dismissed"] } },
     required: ["entry_id", "status"],
   }, { type: "object", properties: { entry: entrySchema }, required: ["entry"] }, ["inbox:write", "attention:write"]),
   pagesResults: action<Record<string, never>, { results: readonly InboxPagesResult[] }>("inbox.pages.results", 1, "生成的文稿", "读取当前项目由 Inbox 材料生成的文稿和运行状态", "query",
     empty, { type: "object", properties: { results: { type: "array", items: generationSchema } }, required: ["results"] }, ["inbox:read", "pages:read"], undefined, undefined, undefined,
     [DOCUMENT_GENERATION_PROTOCOL["generations.list"]]),
-  generatePages: action<InboxPagesInput, InboxGeneratedPages>("inbox.pages.generate", 1, "整理成文稿", "根据所选事项生成文稿；重试同一任务时保持 request_id 不变", "command", {
+  generatePages: action<InboxPagesInput, InboxGeneratedPages>("inbox.pages.generate", 1, "整理成文稿", "根据所选事项生成文稿；重试同一任务时保持 request_id 不变", "local_write", {
     type: "object", properties: { request_id: { type: "string", pattern: "^[a-zA-Z0-9:_-]{8,128}$" }, entry_ids: ids,
       title: { type: "string", minLength: 1, maxLength: 80 }, instructions: { type: "string", minLength: 1, maxLength: 4000 } },
     required: ["request_id", "entry_ids", "title", "instructions"],
@@ -138,10 +138,10 @@ export const inboxActions = {
   }, ["inbox:read"]),
   recommendations: action<Record<string, never>, { judgments: readonly JudgmentRecord[] }>("inbox.judgment.recommendations", 1, "当前下一步建议", "读取仍对应当前事项、绑定及授权的判断；旧记录保留在历史中", "query", empty,
     { type: "object", properties: { judgments: { type: "array", items: judgmentSchema } }, required: ["judgments"] }, ["inbox:read", "feed:read"]),
-  writeJudgment: action<{ function_key: string | null }, { function_key: string | null }>("inbox.judgment.write", 1, "设置下一步判断", "绑定一个已发布规则；传空值解除绑定", "command", {
+  writeJudgment: action<{ function_key: string | null }, { function_key: string | null }>("inbox.judgment.write", 1, "设置下一步判断", "绑定一个已发布规则；传空值解除绑定", "local_write", {
     type: "object", properties: { function_key: functionKey }, required: ["function_key"],
   }, { type: "object", properties: { function_key: functionKey }, required: ["function_key"] }, ["inbox:write"]),
-  evaluateJudgment: action<{ entry_ids: string[] }, { judgments: readonly JudgmentRecord[] }>("inbox.judgment.evaluate", 1, "判断下一步", "对选择的事项执行已绑定规则并保存判断结果", "command", {
+  evaluateJudgment: action<{ entry_ids: string[] }, { judgments: readonly JudgmentRecord[] }>("inbox.judgment.evaluate", 1, "判断下一步", "对选择的事项执行已绑定规则并保存判断结果", "local_write", {
     type: "object", properties: { entry_ids: ids }, required: ["entry_ids"],
   }, { type: "object", properties: { judgments: { type: "array", items: judgmentSchema } }, required: ["judgments"] }, ["inbox:read", "model:invoke", "feed:read"], { scene_id: INBOX_NEXT_SCENE_ID, version: 1 },
     // The text the judgment reads is Feed's: a client granted the judgment must be granted Feed's content action with it.

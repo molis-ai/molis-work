@@ -160,7 +160,7 @@ test("APR-17/18: the action gateway only spends the original proof once and rech
   let active = true, entered = 0;
   let afterEnter = () => {};
   const declared = defineAction({ capability_id: action.capability_id, version: action.version, operation: "command",
-    action: { title: "Accept note", description: "Save the exact reviewed note", kind: "operation", scope: "project",
+    action: { title: "Accept note", description: "Save the exact reviewed note", kind: "operation", effect: "local_write", scope: "project",
       requires_trusted_decision: true, trusted_decision_request: { capability_id: "example.notes.review", version: 1 },
       audiences: ["user", "agent"], permissions: [], subject_kinds: ["note"],
       input_schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] } },
@@ -174,7 +174,7 @@ test("APR-17/18: the action gateway only spends the original proof once and rech
     return { saved: true };
   });
   const reader = defineAction({ capability_id: "example.notes.review", version: 1, operation: "query",
-    action: { title: "Read note", description: "Read the original note", kind: "query", scope: "project", audiences: ["user"],
+    action: { title: "Read note", description: "Read the original note", kind: "query", effect: "read", scope: "project", audiences: ["user"],
       permissions: [], subject_kinds: ["note"], input_schema: TRUSTED_REVIEW_OWNER_INPUT_SCHEMA } }, () => null);
   service.registerProvider({ provider: { provider_id: action.provider_id, title: "Notes", kind: "plugin" },
     definitions: [reader.definition, declared.definition], handlers: [reader.handler, declared.handler] });

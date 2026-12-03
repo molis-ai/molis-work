@@ -31,7 +31,7 @@ function reply(tool?: { name: string; input: unknown }, text = "好的。"): Res
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
 const write: ActionDefinition = { capability_id: "fixture.notes.write", version: 1, operation: "command", action: {
-  title: "写笔记", description: "在项目里保存一条笔记", kind: "operation", scope: "project", audiences: ["agent"], permissions: ["notes:write"], subject_kinds: [],
+  title: "写笔记", description: "在项目里保存一条笔记", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: ["notes:write"], subject_kinds: [],
   input_schema: { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] } } };
 
 // PWA-129 PWA-136: an answer goes to its own question; a late or misplaced one starts nothing.
@@ -288,7 +288,7 @@ test("S-partition-isolation AP-02 AssistantService rejects personal objects for 
     provider: { provider_id: "todo", title: "Todo", kind: "plugin" as const },
     availability: { available: true as const },
     action: {
-      title: "Read todo", description: "Read todo", scope: "project" as const, kind: "query" as const,
+      title: "Read todo", description: "Read todo", scope: "project" as const, kind: "query" as const, effect: "read" as const,
       permissions: [], audiences: ["user" as const], subject_kinds: ["todo_item"],
       input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_CONTEXT_TYPE,
       input_schema: { type: "object" }, output_schema: { type: "object" },

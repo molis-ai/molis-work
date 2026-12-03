@@ -34,7 +34,7 @@ test("QEA-91 Inbox yields between committed judgments so a pending cancellation 
     });
     await host.actionClient(reference).discover(caller);
     const definition: ActionDefinition = { capability_id: "fixture.inbox.batch", version: 1, operation: "command", action: {
-      title: "固定判断", description: "local batch fixture", kind: "judgment", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["inbox_entry"],
+      title: "固定判断", description: "local batch fixture", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["inbox_entry"],
       input_schema: inboxNextScene.input_schema, output_schema: inboxNextScene.result_schema, output_type: inboxNextScene.result_type } };
     const controller = new AbortController(), cancellation = new Error("cancel batch between entries");
     let calls = 0, cancel = true;
@@ -79,7 +79,7 @@ test("BFP-05 BL-inbox-update-blocks-host mid-batch permission revocation or plug
     });
     await host.actionClient(reference).discover(caller);
     const definition: ActionDefinition = { capability_id: "fixture.inbox.batch.fence", version: 1, operation: "command", action: {
-      title: "中途围栏判断", description: "mid-batch fence fixture", kind: "judgment", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["inbox_entry"],
+      title: "中途围栏判断", description: "mid-batch fence fixture", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["inbox_entry"],
       input_schema: inboxNextScene.input_schema, output_schema: inboxNextScene.result_schema, output_type: inboxNextScene.result_type } };
     let calls = 0;
     let onSecondJudgment: (() => void | Promise<void>) | undefined;
@@ -271,7 +271,7 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
 
     // Any compatible registered judgment can replace Functions; the consumer does not know its ID.
     const unknown: ActionDefinition = { capability_id: `fixture.${randomUUID()}.judge`, version: 1, operation: "command", action: {
-      title: "本地规则", description: "fixture judgment", kind: "judgment", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: [], subject_kinds: ["inbox_entry"],
+      title: "本地规则", description: "fixture judgment", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: [], subject_kinds: ["inbox_entry"],
       input_schema: inboxNextScene.input_schema, output_type: inboxNextScene.result_type,
       output_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: ["inbox.done", "inbox.compose", "inbox.verify"] } } }, required: ["status", "suggested_behavior_ids"] },
     } };
@@ -452,7 +452,7 @@ test("BRC-05 Inbox and Feed HTTP candidate catalogs do the same full reads at ei
 
   const incompatible = { capability_id: "fixture.n49.feed_incompatible", version: 1, provider_id: "n49-fixture" };
   const definition: ActionDefinition = { ...incompatible, operation: "command", action: {
-    kind: "judgment", title: "Fixture judgment", description: "Different output contract", scope: "project",
+    kind: "judgment", effect: "local_write", title: "Fixture judgment", description: "Different output contract", scope: "project",
     audiences: ["user", "workflow"], permissions: [], subject_kinds: ["feed_item"],
     input_schema: { type: "object", properties: { content: { type: "string" } }, required: ["content"] },
     output_schema: { type: "object", properties: { choice: { type: "boolean" } }, required: ["choice"] },

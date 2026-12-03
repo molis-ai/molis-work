@@ -1,5 +1,4 @@
 import {
-  actionEffect,
   retainActionAuthority,
   type ActionCallContext,
   type ActionClient,
@@ -22,6 +21,9 @@ export interface EvaluationReplayContext {
 
 export type EvaluationReplayScenario = (context: EvaluationReplayContext) => Promise<void>;
 
+// Kept on purpose, including when the action has a view: not every action that sends content out declares `external_send` yet (built-in
+// image generation and web search are not marked), so the declared effect alone cannot hold the isolation boundary. Deleting this table
+// together with the inventory of `external` is BL-external-flag-and-replay-patterns (T line / 113-8).
 const EXTERNAL_CAPABILITY_PATTERNS = [
   /^connectors\./u,
   /\.send(?:\.|$)/u,
@@ -34,7 +36,11 @@ const EXTERNAL_CAPABILITY_PATTERNS = [
 
 function isExternalEffectCapability(capabilityId: string, view: ActionView | undefined): string | null {
   if (view) {
-    const effect = actionEffect(view.action, view.capability_id);
+    const effect = view.action.effect;
+    // What the action says it does comes first: a declared send out is blocked whatever its name, provider or permissions.
+    if (effect === "external_send") {
+      return "isolated_replay_blocks_external_declared_effect";
+    }
     if (view.action.external === true && effect !== "read") {
       return "isolated_replay_blocks_external_declared_action";
     }

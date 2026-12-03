@@ -27,7 +27,7 @@ const b64 = (text: string | Buffer) => Buffer.from(text).toString("base64");
 const IDENTITY = { projectId: "p", installationId: "install-sbx", pluginId: "e661de50-cad4-403d-b1a2-68b75ae5e060", namespace: "installed" } as const;
 
 const operation = (kind: "query" | "command", effects: SandboxEffects): SandboxOperationContract =>
-  ({ id: "files", kind, input: { type: "null" }, output: { type: "null" }, errors: [], effects, examples: [] });
+  ({ id: "files", kind, ...(kind === "command" ? { effect: "local_write" as const } : {}), input: { type: "null" }, output: { type: "null" }, errors: [], effects, examples: [] });
 
 type Outcome = { ok: SandboxJson } | { error: string };
 

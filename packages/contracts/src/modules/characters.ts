@@ -187,7 +187,7 @@ const VERSION_READERS = ["user", "agent", "workflow", "mcp"] as const;
 function roleAction<I, O>(capabilityId: string, version: number, operation: "query" | "command", title: string, description: string,
   audiences: readonly ("user" | "agent" | "workflow" | "mcp" | "plugin")[], schemas: { input: ActionSchema; output: ActionSchema }): ActionDefinition<I, O> {
   return { capability_id: capabilityId, version, operation, action: { title, description, kind: operation === "query" ? "query" : "operation",
-    effect: operation === "query" ? "read" : "write", scope: "project", audiences: [...audiences], ...(audiences.includes("plugin") ? {} : { plugin: false }), permissions: [], subject_kinds: ["character"],
+    effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: [...audiences], ...(audiences.includes("plugin") ? {} : { plugin: false }), permissions: [], subject_kinds: ["character"],
     input_schema: schemas.input, output_schema: schemas.output } };
 }
 

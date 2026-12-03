@@ -109,7 +109,7 @@ async function setup(options: { properties?: Record<string, unknown>; rule?: boo
   };
   const judgment = { capability_id: RULE.capability_id, version: RULE.version, provider: { provider_id: RULE.provider_id }, operation: "command", availability: { available: true }, action: {} };
   const ticket = { capability_id: TICKET.capability_id, version: TICKET.version, provider: { provider_id: TICKET.provider_id, title: "工单" }, operation: "command", availability: { available: true },
-    action: { title: "新建工单", description: "建一张工单", kind: "operation", audiences: ["workflow"],
+    action: { title: "新建工单", description: "建一张工单", kind: "operation", effect: "local_write", audiences: ["workflow"],
       input_schema: { type: "object", properties: options.properties ?? { title: { type: "string" }, note: { type: "string" } }, required: options.properties ? [] : ["title"] } } };
   const ports: WorkflowsActionPorts = {
     ...ownWorkflowsStores(run => run(store)), content: () => content, textModel: () => ({ available: false, code: "actions.connection_required", reason: "还没有可用的文字模型" }),

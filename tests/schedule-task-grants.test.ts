@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
-import { actionEffect, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginJobControl, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentTaskGrantActions, TASK_GRANT_SUBJECT_KEY_PATTERN, type TaskGrantListResult, type TaskGrantSubject } from "@molis-ai/molis-work-contracts/services/agent-task-grants";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -42,7 +42,7 @@ test("PWA-148 the five plugins declare their read groups, and each Manifest is a
       assert.ok(group.description.trim(), `${name}/${group.group_id} says what it contains`);
       for (const id of group.actions) {
         for (const action of (manifest.actions ?? []).filter(item => item.capability_id === id)) {
-          assert.ok(action.action.audiences.includes("agent") && action.operation === "query" && actionEffect(action.action, id) === "read", `${id} reads only`);
+          assert.ok(action.action.audiences.includes("agent") && action.operation === "query" && action.action.effect === "read", `${id} reads only`);
         }
       }
     }
@@ -68,7 +68,7 @@ test("PWA-148 日程 is Jelly's calendar and Schedule's reminders: notes, and ot
   assert.equal(reminders.operation, "query");
   assert.ok(reminders.action.audiences.includes("agent"));
   assert.deepEqual(reminders.action.audiences, scheduleActions.list.action.audiences, "offered to the same callers as the task list");
-  assert.equal(actionEffect(reminders.action, reminders.capability_id), "read");
+  assert.equal(reminders.action.effect, "read");
 });
 
 test("PWA-148 the reminders query returns this project's reminders only, never another plugin's scheduled operation or its input", async () => {

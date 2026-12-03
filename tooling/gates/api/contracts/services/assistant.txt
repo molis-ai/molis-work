@@ -70,7 +70,7 @@ export interface AssistantCard {
     provider: string;
     capability_title: string;
     capability_id: string;
-    effect: "read" | "write" | "irreversible";
+    effect: EffectClass;
     fields: Array<{
         key: string;
         label: string;
@@ -365,7 +365,7 @@ export type AssistantMethodSelection = {
 export interface AssistantNotice {
     notice_id: string;
     kind: AssistantNoticeKind;
-    work_id: string;
+    work_id?: string;
     work_title: string;
     reminder_source?: {
         plugin_id: string;
@@ -685,7 +685,6 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
         operation: "send" | "continue";
     };
     work_id?: string;
-    main?: true;
     for_event?: {
         kind: string;
         id: string;
@@ -845,7 +844,6 @@ export interface AssistantWork {
     };
     budget_tokens?: number;
     ask_each_step?: true;
-    main?: true;
     work_item_id?: string;
     serves?: Array<{
         kind: string;

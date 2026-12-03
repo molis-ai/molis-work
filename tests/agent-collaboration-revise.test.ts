@@ -36,7 +36,7 @@ const live = (assertAuthorityCurrent: () => void = () => {}, beforeEffect: () =>
 
 test("revise is a plugin's action, and its schema refuses a change of the wrong shape before any handler runs", () => {
   const { action } = agentCollaborationActions.revise;
-  assert.deepEqual([action.kind, action.effect, action.audiences], ["operation", "write", ["plugin"]]);
+  assert.deepEqual([action.kind, action.effect, action.audiences], ["operation", "local_write", ["plugin"]]);
   const refused = (value: unknown) => assert.throws(() => assertActionInput(action.input_schema, value), (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid", JSON.stringify(value));
   refused({ ...input, amendment: { kind: "skip", node: "../x", reason: "x" } });
   refused({ ...input, amendment: { kind: "skip", node: "step-2", reason: "   " } });

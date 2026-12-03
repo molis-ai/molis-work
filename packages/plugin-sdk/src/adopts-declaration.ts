@@ -1,4 +1,4 @@
-import { actionEffect, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   CONTENT_ADOPTION_RESULT_SCHEMA, CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA,
   contentAdoptionInputSchema, contentAdoptionReadInputSchema, contentAdoptionReadOutputSchema,
@@ -86,7 +86,7 @@ function inspectEndpoint(ref: unknown, definitions: readonly Record<string, unkn
     problems.push({ path, reason: "必须引用本主人唯一声明的动作及版本" });
     return;
   }
-  problems.push(...metadataProblems(matches[0]?.operation, ref.capability_id, action, endpoint, path));
+  problems.push(...metadataProblems(matches[0]?.operation, action, endpoint, path));
   const inputBatch = endpoint === "read" ? "queries" : undefined;
   const outputBatch = endpoint === "read" ? "results" : undefined;
   if (!matchesFixedBranch(action.input_schema, input, inputBatch) || !matchesFixedBranch(action.output_schema, output, outputBatch)) {
@@ -96,11 +96,10 @@ function inspectEndpoint(ref: unknown, definitions: readonly Record<string, unkn
   problems.push({ path, reason: "动作 scope 必须是 home 或 project" });
 }
 
-function metadataProblems(operation: unknown, id: string, action: Record<string, unknown>, endpoint: Endpoint, path: string): PluginDeclarationProblem[] {
+function metadataProblems(operation: unknown, action: Record<string, unknown>, endpoint: Endpoint, path: string): PluginDeclarationProblem[] {
   const read = endpoint === "read";
   const kind = read ? "query" : "operation";
-  const effect = action.effect === undefined ? actionEffect({ kind }, id) : action.effect;
-  return operation === (read ? "query" : "command") && action.kind === kind && effect === (read ? "read" : "write")
+  return operation === (read ? "query" : "command") && action.kind === kind && action.effect === (read ? "read" : "local_write")
     && Array.isArray(action.audiences) && action.audiences.includes("user")
     ? [] : [{ path, reason: read ? "采用批读必须是本人可调用的查询" : "采用和撤销必须是本人可调用的可写命令" }];
 }

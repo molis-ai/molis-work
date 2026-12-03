@@ -163,7 +163,7 @@ import { serveHomeRuntime, deferred } from "./fixtures/home-runtime.js";
 for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RAC-2510 stage/objects retain the selected ${selected} owner and finite surfaces`, { timeout: 90_000 }, async t => {
   const id = testPluginUuid(`com.example.stage-${selected}`), contribution = `${id}.main`, foreign = `${id}.foreign`, permission = `${selected}-stage:read`;
   const action = (suffix: string, object = false): ActionDefinition => ({ capability_id: `${id}.${suffix}`, version: 1, operation: "query", action: {
-    title: suffix, description: "Owned read", kind: "query", scope: "project", audiences: ["user"], permissions: [permission], subject_kinds: [],
+    title: suffix, description: "Owned read", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [permission], subject_kinds: [],
     input_schema: { type: "object", properties: object ? { object_id: { type: "string", minLength: 1 } } : {}, required: object ? ["object_id"] : [] }, output_schema: {} } });
   const stage = action("stage"), object = action("object", true), other = action("other");
   const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: "Owner probe", kind: "app",
@@ -261,7 +261,7 @@ test("RAC-2507 RAC-2509 a single-database fixture also reads the actual owners a
 
 test("T405-FULL17-A/B Inbox SSR and fragment read their saved judgment metadata without executing its handler", { timeout: 60_000 }, async t => {
   const rule: ActionDefinition = { capability_id: "metadata-fixture.inbox.judge", version: 1, operation: "command", action: {
-    title: "已保存的外部判断", description: "A separately installed judgment", kind: "judgment", scope: "project", audiences: ["user", "workflow"], permissions: ["metadata-fixture:judge"],
+    title: "已保存的外部判断", description: "A separately installed judgment", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: ["metadata-fixture:judge"],
     subject_kinds: ["inbox_entry"], input_schema: inboxNextScene.input_schema, output_schema: inboxNextScene.result_schema, output_type: inboxNextScene.result_type } };
   let executions = 0;
   const views: ActionCallContext[] = [], plugin: PluginDefinition = { manifest: {

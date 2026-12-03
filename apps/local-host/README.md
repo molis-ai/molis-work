@@ -261,7 +261,7 @@ Web 目录连接归每个服务实例及固定 Home 所有；传入外部 LocalH
 - 空间/登录装配改动另跑：`node scripts/run-tests.mjs tests/space-ownership.test.ts tests/personal-auth.test.ts tests/personal-http.test.ts tests/web-home-isolation.test.ts tests/action-gateway.test.ts tests/personal-menu.e2e.test.ts`。
 - 安装插件执行链额外验证：`node scripts/run-tests.mjs tests/installed-plugin-host.test.ts tests/installed-plugin-execution.test.ts tests/installed-plugin-policy.test.ts tests/generated-action-costs.test.ts tests/agent-built-plugins-reminders.test.ts tests/agent-built-plugins-network.test.ts`。
 - Home 签名包升级改动额外验证：`node scripts/run-tests.mjs tests/security-invariants-plugin-install.test.ts tests/integration-registry.test.ts tests/installed-plugin-host.test.ts`。核对同一安装的真实实例、批准、提示词、密钥与来源旧回执。受控密钥测试只在隔离子进程包装同一构建产物的 factory，不导出生产测试接口。来源回执保留或模型检查改动再跑 `node scripts/run-tests.mjs tests/security-invariants-plugin-source-connector.test.ts tests/security-invariants-plugin-model-held-results.test.ts tests/security-invariants-plugin-model-materials.test.ts`。
-- 生成式提示词身份/版本验证：`node scripts/run-tests.mjs tests/generated-plugin-prompt-binding.test.ts tests/generated-plugin-prompts.test.ts tests/plugin-model-generation.test.ts tests/agent-definitions.test.ts tests/prompt-registration.test.ts`。
+- 生成式提示词身份/版本验证：`node scripts/run-tests.mjs tests/generated-plugin-prompts.test.ts tests/plugin-model-generation.test.ts tests/agent-definitions.test.ts tests/prompt-registration.test.ts`。
 - 网页材料与导入验证：`node scripts/run-tests.mjs tests/material-web.test.ts tests/material-extraction.test.ts tests/artifact-document-import.test.ts tests/shelf-actions.test.ts`。
 - Goals typed 桥删除和未注册拒绝改动另跑：`node scripts/run-tests.mjs tests/goal-management-identity.test.ts tests/goals-query-boundaries.test.mjs tests/typed-registry-inventory.test.ts tests/local-host.test.ts tests/local-host-actions.test.ts tests/workspace-read-actions.test.ts tests/management-door-identity.test.ts tests/mcp-management-actions.test.ts tests/proposal-entry-chain.test.ts`。
 - 授权尾检与消费者改动另跑：`node scripts/run-tests.mjs tests/mcp-preference-integrity.test.ts tests/mcp-effect-authority.test.ts tests/mcp-scene-effect-authority.test.ts tests/action-authority-tail.test.ts tests/plugin-owner-effect-fence.test.ts tests/action-before-effect.test.ts tests/functions-scene-configuration.test.ts tests/functions-effect-boundaries.test.ts`。
@@ -403,7 +403,7 @@ WORK-07 的订阅、席位与平台变更专项联调：构建后以 `MOLIS_AUTH
 
 冲突解决由 workspace Git owner 核定已审正文、工作文件和暂存索引。准备和刷新临时索引时都禁用配置中的内容过滤器，受审文件的转换单独核对。发布前只刷新 stat，用户可以解决后直接放弃合并。刷新略过子模块检查与额外 hook，暂存内容由已审 blob 决定。原 HEAD、索引、文件身份和锁在发布时复核，部分写入仍给出待核对结果。`tests/git-operations.test.ts` 的 QEA-40/162 执行真实 resolve→merge-abort，核对其他暂存项、工作区修改和缺失项，以及过滤器和 hook 次数。
 
-助理保留的 `/api/assistant/memories` 读回正式 `version`，四种写操作经 `memory.change@1` 传原 `expected_version` 和HTTP取消，不绕过动作合同或补当前版本；缺版本拒绝。`memory-prefs`仍原子更新个人和项目默认，保留具体项目覆写。回归：`tests/security-invariants-assistant-memory-management.test.ts`（QEA-56/57）。
+助理保留的 `/api/assistant/memories` 读回正式 `version`，改写、停用、启用经 `memory.change@1`、删除经 `memory.remove@1`，都传原 `expected_version` 和HTTP取消，不绕过动作合同或补当前版本；缺版本拒绝。`memory-prefs`仍原子更新个人和项目默认，保留具体项目覆写。回归：`tests/security-invariants-assistant-memory-management.test.ts`（QEA-56/57）。
 
 场景执行与 required_scene 依赖按原场景引用查询，普通 usages 只投影实际绑定的判断；推荐来源为 subject-offers 时仍查询完整授权目录。Host 策略与 Kernel 当前授权各自负责原边界，不缓存跨等待的批准。Inbox 批量更新通过同一生产路径验证，见 quality-experience-audit QEA-90/91。
 
@@ -412,3 +412,7 @@ Skill草稿采用由Host组合签名安装与Agent definitions结算：Home/Proj
 签名插件数据库升级由 SQLite worker 一次写入库结构、安装版本及批准。提交成功后，Host 在原安装范围发布新版本，再检查本人确认调用是否仍能接收回执。迟到的取消或撤权保留已经提交的版本及可用目录，后续本人可重新读取。QEA-137 覆盖 Home 和项目的真实提交回执与同版重试。
 
 第 102-2 批运行与维护硬化：① 常驻宿主在控制令牌与幂等门之后暴露 `POST /api/internal/home-maintenance`（`src/home-maintenance-gateway.ts`，`S-07`），拒绝浏览器页面会话头（`x-molis-work-page-session`/`sec-fetch-site`），通过 `createOnlineHomeSnapshot` 在 Host 内在线复制整个 Home；CLI 客户端 `requestResidentHomeSnapshot` 发送令牌前先经随机 challenge HMAC `/health?challenge=` 验权，任何拒绝、启动/升级/空间切换中、冒充者或结果未知均不回退离线直开库（回归：`tests/security-invariants-home-backup.test.ts`）。② Web/LaunchAgent/CLI/Desktop 统一经 `selectAvailableHostPort`（`src/host-endpoint.ts`）优先绑定 `4173`、冲突（含 macOS 通配监听）回退 `4174–4199` 并写 `run/endpoint.json`（回归：`tests/host-endpoint.test.ts`）。③ `/health` 新增 O(1) `active_work` 计数（聚合活跃 PTY、Agent Run 与插件后台作业），供桌面端 `⌘Q` 退出前 ≤400 ms 查询。④ `src/project-statement-worker.ts` 改为仅在语句/事务活跃期按需开启 50 ms RSS 采样（零空闲唤醒），并在派发前与每句返回前立即复查 `rssMb`（`S-59`，回归：`tests/security-invariants-sandbox-project-database-limits.test.ts`）。
+
+### Team discussions
+
+The discussion sidebar uses the active personal space’s account lease and cloud endpoint. The owner publishes a project to a team; members select that shared project in their own sidebar. The Host keeps the account token, cached history and pending sends in their respective account scopes. Opening the sidebar starts incremental reads. Hiding it stops the polling loop. A rejected room loses its cached history and retains the author’s unsent text. For the two-Home browser check, see `examples/personal-sync-tools/desktop-im.test.mjs`.

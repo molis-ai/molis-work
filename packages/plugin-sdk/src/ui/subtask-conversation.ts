@@ -103,7 +103,7 @@ export function subtaskChildren(view: MwSubtaskConversationView, labels: MwSubta
     attrs: { "data-subtask-open": child.target, title: child.title, ...(child.unread ? { "aria-description": labels.unread } : {}) } })}${child.unread ? renderStateRing({ state: "unread", label: labels.unread }) : ""}</div>`).join("")}`;
 }
 
-/** The inside of the existing task float. The caller owns the float and its position; no main conversation is touched. */
+/** The inside of the existing task float. The caller owns the float and its position; the conversation in front is not touched. */
 export function renderSubtaskConversation(options: { readonly labels: MwSubtaskConversationLabels; readonly view?: MwSubtaskConversationView; readonly composerHtml?: string }): string {
   const { labels, view } = options;
   return `<section class="mw-subtask" aria-label="${escapeHtml(view?.title ?? labels.messages)}">`

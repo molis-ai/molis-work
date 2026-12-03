@@ -89,7 +89,7 @@ test("ISSUE-38 discard takes back only a record nobody changed since it was made
   for (const definition of [issuesActions.capture, issuesActions.create]) {
     assert.deepEqual(definition.action.undo, { capability_id: "issues.discard", version: 1, input: { id: "id", expected_version: "version" } });
   }
-  assert.deepEqual(issuesActions.discard.action.audiences, ["user", "agent"]); assert.equal(issuesActions.discard.action.effect, "write");
+  assert.deepEqual(issuesActions.discard.action.audiences, ["user", "agent"]); assert.equal(issuesActions.discard.action.effect, "local_write");
   assert.deepEqual(issuesActions.capture.action.audiences, ["user"], "a draft is the page's; the Assistant records with issues.create (ISSUE-53)");
 });
 test("RAC-1663 a page draft is counted in Unicode characters: 100000 🟢 of words with a 500-character address and a 200-character title are prepared and saved as they are; one more is refused and not held", async t => {

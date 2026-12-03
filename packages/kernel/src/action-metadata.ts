@@ -35,7 +35,7 @@ export function registeredActionMetadata(registry: Pick<CapabilityRegistry<Actio
     const provider = d.action_provider;
     return !!d.action && !!provider && !!context.actor_id && (!provider.project_id || provider.project_id === context.project_id)
       && homePageAllows(d, context)
-      && actionReachesAudience(d.action, d.capability_id, context.audience) && (!also || also(d as ActionDefinition, provider));
+      && actionReachesAudience(d.action, context.audience) && (!also || also(d as ActionDefinition, provider));
   };
   return registry.descriptors(listed).map(definition => ({ capability_id: definition.capability_id, version: definition.version,
     operation: definition.operation as ActionView["operation"], action: definition.action!, provider: definition.action_provider! }));
@@ -51,7 +51,7 @@ export function registeredOneActionMetadata(
   const descriptor = registry.descriptor(reference, context.project_id), provider = descriptor?.action_provider;
   if (!descriptor?.action || !provider || !context.actor_id || (provider.project_id && provider.project_id !== context.project_id)
     || !homePageAllows(descriptor, context)
-    || !actionReachesAudience(descriptor.action, descriptor.capability_id, context.audience)
+    || !actionReachesAudience(descriptor.action, context.audience)
     || (reference.provider_id && provider.provider_id !== reference.provider_id)
     || (also && !also(descriptor as ActionDefinition, provider))) return undefined;
   return { capability_id: descriptor.capability_id, version: descriptor.version,

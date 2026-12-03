@@ -409,7 +409,7 @@ export const projectSettingsCapabilities = {
     capability_id: "projects.settings.runtime.read",
     version: 1,
     operation: "query",
-    action: { title: "项目运行时", description: "读取当前项目选定的 Agent 运行时标识；没有选择时返回空值，表示用默认运行时", kind: "query", scope: "project",
+    action: { title: "项目运行时", description: "读取当前项目选定的 Agent 运行时标识；没有选择时返回空值，表示用默认运行时", kind: "query", effect: "read", scope: "project",
       audiences: ["user", "agent", "workflow", "mcp"], permissions: [], subject_kinds: ["project"],
       input_schema: { type: "array", maxItems: 0 }, output_schema: RUNTIME_PICK_SCHEMA, output_type: "project.runtime.optional" },
   } as ActionDefinition<[], string | null>,
@@ -418,7 +418,7 @@ export const projectSettingsCapabilities = {
     capability_id: "projects.settings.runtime.select",
     version: 1,
     operation: "command",
-    action: { title: "选择项目运行时", description: "为当前项目选一个 Agent 运行时；空值恢复为默认运行时。选定的运行时不可用时，新会话与新一轮会被拒绝，不会换别的运行时", kind: "operation", scope: "project",
+    action: { title: "选择项目运行时", description: "为当前项目选一个 Agent 运行时；空值恢复为默认运行时。选定的运行时不可用时，新会话与新一轮会被拒绝，不会换别的运行时", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user"], permissions: ["projects:settings"], subject_kinds: ["project"],
       input_schema: { type: "array", minItems: 1, maxItems: 1, items: RUNTIME_PICK_SCHEMA }, output_schema: RUNTIME_PICK_SCHEMA, output_type: "project.runtime.optional" },
   } as ActionDefinition<[runtimeId: string | null], string | null>,
@@ -446,9 +446,9 @@ const expectedRevision = { type: "string", minLength: 1, maxLength: 200 } as con
 const closedInput = (properties: Record<string, unknown>): ActionSchema => ({ type: "object", properties: { ...properties, expected_revision: expectedRevision },
   required: [...Object.keys(properties), "expected_revision"] });
 /** A change to this project's directories: the local user's, who stands for the confirmation, committed from the revision they read. */
-const directoryCommand = <Input>(id: string, version: number, title: string, description: string, input_schema: ActionSchema, details: Pick<ActionMetadata, "effect"> = {}): ActionDefinition<Input & { expected_revision: string }, ProjectDirectories> => ({
-  capability_id: id, version, operation: "command", action: { title, description, kind: "operation", scope: "project", audiences: ["user"], permissions: ["projects:settings"],
-    subject_kinds: ["project"], input_schema, output_schema: PROJECT_DIRECTORIES_SCHEMA, output_type: "project.directories", ...details },
+const directoryCommand = <Input>(id: string, version: number, title: string, description: string, input_schema: ActionSchema, effect: ActionMetadata["effect"] = "local_write"): ActionDefinition<Input & { expected_revision: string }, ProjectDirectories> => ({
+  capability_id: id, version, operation: "command", action: { title, description, kind: "operation", effect, scope: "project", audiences: ["user"], permissions: ["projects:settings"],
+    subject_kinds: ["project"], input_schema, output_schema: PROJECT_DIRECTORIES_SCHEMA, output_type: "project.directories" },
 });
 
 /** A project's inputs and output (specs/shared-sources-and-surfaces §3). Reads and writes name no project: it comes from the call context. */
@@ -457,7 +457,7 @@ export const projectDirectoryActions = {
     capability_id: "projects.directories.get",
     version: 1,
     operation: "query",
-    action: { title: "项目目录", description: "读取当前项目的输入目录与输出目录；只读", kind: "query", scope: "project", audiences: ["user", "plugin", "agent", "workflow", "mcp"],
+    action: { title: "项目目录", description: "读取当前项目的输入目录与输出目录；只读", kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent", "workflow", "mcp"],
       permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: {} },
       output_schema: PROJECT_DIRECTORIES_SCHEMA, output_type: "project.directories" },
   } as ActionDefinition<Record<string, never>, ProjectDirectories>,
@@ -465,7 +465,7 @@ export const projectDirectoryActions = {
     closedInput({ workspace_path: folderPath })),
   // The folder stays on disk and can be added again, so the `remove` in the id does not make this irreversible.
   removeInput: directoryCommand<{ workspace_id: string }>("projects.directories.remove_input", 1, "移除输入目录", "让一个文件夹不再是当前项目的输入目录；磁盘上的文件不动",
-    closedInput({ workspace_id: folderId }), { effect: "write" }),
+    closedInput({ workspace_id: folderId })),
   setOutput: directoryCommand<DirectoryTarget>("projects.directories.set_output", 1, "设置输出目录",
     "设或改当前项目的输出目录，也可以把一个输入目录设为输出，或设回默认位置；旧文件不搬移、不删除、不覆盖",
     { ...closedInput({ workspace_id: folderId, workspace_path: folderPath, default_output: { const: true } }),
@@ -484,7 +484,7 @@ export const projectDirectoryActions = {
     closedInput({ off: { type: "boolean" } })),
   unmapSource: directoryCommand<{ source_workspace_id: string }>("projects.directories.unmap_source", 1, "取消对应的文件夹",
     "取消对应；文件夹还是当前项目的目录，磁盘上的文件不动",
-    closedInput({ source_workspace_id: folderId }), { effect: "write" }),
+    closedInput({ source_workspace_id: folderId })),
 };
 
 const membershipPluginIds = { type: "array", items: { type: "string" }, uniqueItems: true };
@@ -503,7 +503,7 @@ export const projectPluginActions = {
     action: {
       title: "项目插件成员",
       description: "读取当前项目的插件成员和隐藏状态，返回供保存时核对的版本",
-      kind: "query", scope: "project", audiences: ["user", "plugin", "agent"], permissions: [], subject_kinds: ["project"],
+      kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent"], permissions: [], subject_kinds: ["project"],
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
       output_schema: projectPluginMembershipSchema, output_type: "project.plugin_membership",
     },
@@ -515,7 +515,7 @@ export const projectPluginActions = {
     action: {
       title: "更改项目插件成员",
       description: "按读取时的版本在当前项目启用或移除一个插件，随行插件一起调整",
-      kind: "operation", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["projects:settings"], subject_kinds: ["project"],
+      kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["projects:settings"], subject_kinds: ["project"],
       input_schema: inputSchemaFor<SetProjectPluginInput>()({
         type: "object",
         properties: { plugin_id: { type: "string", minLength: 1 }, enabled: { type: "boolean" }, expected_revision: expectedRevision },
@@ -548,7 +548,7 @@ export const partitionPluginActions = {
     action: {
       title: "分区插件成员",
       description: "读取当前分区（个人空间或项目）启用了哪些插件，返回保存时要核对的版本",
-      kind: "query", scope: "project", audiences: ["user", "plugin", "agent"], permissions: [], subject_kinds: ["project"],
+      kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent"], permissions: [], subject_kinds: ["project"],
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
       output_schema: partitionPluginMembershipSchema, output_type: "partition.plugin_membership",
     },
@@ -560,7 +560,7 @@ export const partitionPluginActions = {
     action: {
       title: "更改分区插件成员",
       description: "按读取时的版本，在当前分区（个人空间或项目）一次启用或移除几个插件，随行插件一起调整；要么全部生效，要么都不生效",
-      kind: "operation", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["projects:settings"], subject_kinds: ["project"],
+      kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["projects:settings"], subject_kinds: ["project"],
       input_schema: inputSchemaFor<SetPartitionPluginsInput>()({
         type: "object",
         properties: {
@@ -584,7 +584,7 @@ export const materialRecentActions = {
     version: 1,
     operation: "query",
     // It asks each owner now, so it waits like a call to another service and does not hold the project's queue.
-    action: { title: "最近用过的资料", description: "按调用方和当前项目读取最近用过的资料，新的在前，出处是现读的", kind: "query", scope: "project", audiences: ["user", "plugin"], scheduling: "concurrent",
+    action: { title: "最近用过的资料", description: "按调用方和当前项目读取最近用过的资料，新的在前，出处是现读的", kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin"], scheduling: "concurrent",
       permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: {} },
       output_schema: { type: "object", properties: { items: { type: "array", maxItems: MATERIAL_RECENT_KEEP, items: { type: "object",
         properties: { ref: MATERIAL_REF_SCHEMA, origin: { anyOf: [MATERIAL_ORIGIN_SCHEMA, { type: "null" }] } }, required: ["ref", "origin"] } } }, required: ["items"] },
@@ -596,7 +596,7 @@ export const materialRecentActions = {
     version: 1,
     operation: "command",
     // Reading each reference's origin waits on its owner, so it is concurrent too and commits after `beforeEffect()`.
-    action: { title: "记下用过的资料", description: "在引用、加入任务或打开资料这件事提交成功之后调用；只记引用不记正文，调用方此刻读不了的引用不记", kind: "operation", scope: "project", audiences: ["user", "plugin"], scheduling: "concurrent",
+    action: { title: "记下用过的资料", description: "在引用、加入任务或打开资料这件事提交成功之后调用；只记引用不记正文，调用方此刻读不了的引用不记", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "plugin"], scheduling: "concurrent",
       permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: { refs: { type: "array", items: MATERIAL_REF_SCHEMA, minItems: 1, maxItems: MATERIAL_RECENT_RECORD_MAX } }, required: ["refs"] },
       output_schema: { type: "object", properties: {} } },
   } as ActionDefinition<{ refs: MaterialRef[] }, Record<string, never>>,
@@ -608,7 +608,7 @@ export const materialOriginActions = {
     capability_id: "materials.origins",
     version: 1,
     operation: "query",
-    action: { title: "资料的出处", description: "按调用方此刻的授权现读每份引用的出处，按给的顺序一一返回；读不了的不说原因", kind: "query", scope: "project",
+    action: { title: "资料的出处", description: "按调用方此刻的授权现读每份引用的出处，按给的顺序一一返回；读不了的不说原因", kind: "query", effect: "read", scope: "project",
       audiences: ["user", "plugin"], scheduling: "concurrent", permissions: [], subject_kinds: ["project"],
       input_schema: { type: "object", properties: { items: { type: "array", items: MATERIAL_ORIGIN_QUERY_SCHEMA, minItems: 1, maxItems: MATERIAL_ORIGINS_MAX } }, required: ["items"] },
       output_schema: { type: "object", properties: { items: { type: "array", items: MATERIAL_ORIGIN_ANSWER_SCHEMA, maxItems: MATERIAL_ORIGINS_MAX } }, required: ["items"] },

@@ -8,6 +8,7 @@ export const SANDBOX_SDK_CONTRACT_DECLARATIONS = Object.freeze([
   'platform/plugin-interaction.d.ts',
   'services/agent-interaction.d.ts',
   'services/assistant-cards.d.ts',
+  'platform/effect-class.d.ts',
   'platform/action-result.d.ts',
   'platform/action-subject.d.ts',
   'modules/artifact-reference.d.ts',

@@ -96,7 +96,7 @@ async function rig(t: test.TestContext) {
   const bound = () => withConnectorConnections(home, store => store.binding("home", sandboxImageNamespace(INSTALL), "main")?.connection_id ?? null);
   /** One call inside the plugin's own concurrent command, as the Runtime's scope of an installed operation names it. */
   const inAction = <T>(work: (image: PluginImageGenerationClient) => Promise<T>, permissions: readonly string[] = grants.filter(item => item !== "storage:private")): Promise<T> => {
-    const action: ActionDefinition<null, null> = { capability_id: "generated.imageport.draw", version: 1, operation: "command", action: { title: "draw", description: "probe", kind: "operation", scope: "home",
+    const action: ActionDefinition<null, null> = { capability_id: "generated.imageport.draw", version: 1, operation: "command", action: { title: "draw", description: "probe", kind: "operation", effect: "local_write", scope: "home",
       scheduling: "concurrent", audiences: ["user"], permissions: [...permissions], subject_kinds: [], input_schema: { type: "null" }, output_schema: { type: "null" } } };
     const caller: ActionExecutionContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", permissions: [...permissions], signal: new AbortController().signal, beforeEffect: async () => {} };
     return runInPluginAction({ install_id: context.install_id, installation_generation: context.installation_generation, definition: action, caller }, () => work(client!));
@@ -177,7 +177,7 @@ function modelSettingsPackage() {
     contract.operations.push(
       { id: "model.view", kind: "query", input: { type: "object", properties: {}, required: [] }, output: view,
         effects: { modelSettings: ["read"] }, errors: [], examples: [{ input: {}, output: { chosen: "", models: [] } }] },
-      { id: "model.choose", kind: "command", input: selection, output: view,
+      { id: "model.choose", kind: "command", effect: "local_write", input: selection, output: view,
         effects: { modelSettings: ["read", "save"] }, errors: [], examples: [{ input: { provider_id: "p", model_id: "m" }, output: { chosen: "p/m", models: ["p/m"] } }] });
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
     files[SANDBOX_PACKAGE_FILES.entrypoint] += `\nconst modelView = view => ({ chosen: view.selection ? view.selection.provider_id + '/' + view.selection.model_id : '',

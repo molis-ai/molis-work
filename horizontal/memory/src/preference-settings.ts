@@ -13,7 +13,7 @@ const actions = defineSettingsActions({
   scope: "home",
   read: { capability_id: "memory.preferences.read", version: 1,
     title: "读取记忆偏好", description: "本人查看当前记忆偏好和各层选择", permissions: [MEMORY_CONFIGURE_PERMISSION] },
-  write: { capability_id: "memory.preferences.write", version: 1,
+  write: { capability_id: "memory.preferences.write", version: 1, effect: "local_write",
     title: "修改记忆偏好", description: "本人采用或恢复已查看的记忆设置", permissions: [MEMORY_CONFIGURE_PERMISSION] },
 });
 const declaration: SettingsDeclaration = {

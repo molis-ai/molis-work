@@ -49,8 +49,8 @@ test("every built-in Agent is registered: its prompts named for the roles that u
   const assistant = prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-base`)!;
   assert.equal(assistant.source.kind, "system");
   assert.equal(assistant.layer, "base");
-  assert.deepEqual(assistant.used_by, ["个人工作助理", "主对话里的个人助理", "主对话里的汇报", "委派的子任务"], "a main conversation, its reports and a delegated work run on the same base");
-  assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-work`)!.used_by, ["个人工作助理", "主对话里的个人助理"], "delegating and memory are the person's own work's layer, a main conversation's too (read-only reports carry only the base)");
+  assert.deepEqual(assistant.used_by, ["个人工作助理", "后台任务的汇报", "委派的子任务"], "a conversation, a background task's report and a delegated work run on the same base");
+  assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-work`)!.used_by, ["个人工作助理"], "delegating and memory are the person's own work's layer (read-only reports carry only the base)");
   assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-delegated`)!.used_by, ["委派的子任务"], "being delegated is that role's own layer");
   assert.equal(assistant.effective, "default");
   const coding = prompts.filter(prompt => prompt.owner_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8");
@@ -128,7 +128,7 @@ test("the two questions of the selection bar are listed under 选区推荐 with 
 const pagesProvider = { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", title: "Pages" } as ActionView["provider"];
 const pagesView = (capability_id: string, extra: Partial<ActionView["action"]> = {}): ActionView => ({
   capability_id, version: 1, provider_id: pagesProvider.provider_id, operation: extra.fragment_offer_choices ? "query" : "command", provider: pagesProvider, availability: { available: true },
-  action: { title: capability_id, description: capability_id, kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["doc"], input_schema: { type: "object" }, ...extra } as ActionView["action"],
+  action: { title: capability_id, description: capability_id, kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["doc"], input_schema: { type: "object" }, ...extra } as ActionView["action"],
 });
 const selection = (): SurfaceFocus => ({ context_id: "ctx-wording", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
   object: { kind: "pages_document", id: "d1", version: 3, title: "计划" }, targets: [{ kind: "text_range", role: "paragraph", text: "我们认为主因是上手困难。" }] });
@@ -475,9 +475,6 @@ test("agentRegistration propagates override_policy: protected on kind: agent pro
   const workbenchEn = readMessages("../apps/workbench/resources/locales/en.json");
   const workbenchJa = readMessages("../apps/workbench/resources/locales/ja.json");
   for (const key of [
-    "workbench.agent-assistant-prompt.assistant-main.title",
-    "workbench.agent-assistant-role.assistant-main.name",
-    "workbench.agent-assistant-role.assistant-main.purpose",
     "workbench.agent-assistant-role.assistant-report.name",
     "workbench.agent-assistant-role.assistant-report.purpose",
     "workbench.agent-sessions-prompt.sessions-attribution-suggest.title",

@@ -229,7 +229,7 @@ const TITLES = [
 const PANE_SELECTOR = '#side-panel iframe[data-pane-owner="side"]';
 const pagesAction = { capability_id: "pages.docs.update", version: 1, provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" };
 const pagesDefinition: ActionDefinition = { capability_id: pagesAction.capability_id, version: 1, operation: "command", action: {
-  title: "Update document", description: "Write into a document", kind: "operation", scope: "project", audiences: ["agent"], permissions: ["pages:write"], subject_kinds: [],
+  title: "Update document", description: "Write into a document", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: ["pages:write"], subject_kinds: [],
   input_schema: { type: "object", properties: { text: { type: "string" } } },
   output_schema: { type: "object", properties: { saved: { type: "boolean" } }, required: ["saved"] } } };
 
@@ -253,14 +253,19 @@ async function assistantHost(t: { after(fn: () => unknown): void }) {
 function assistantStrip() {
   const begin = ISLAND.indexOf("  const heard = new Set();"), end = ISLAND.indexOf('  window.addEventListener("molis:assistant-message"', begin);
   assert.ok(begin > 0 && end > begin, "the island still joins in the page-message part");
+  // A message that asks for a new conversation goes through the island's own `startNew` (assistant-head.ts), taken as it is joined in.
+  const fresh = ISLAND.indexOf("  function startNew() {"), freshEnd = ISLAND.indexOf("\n", fresh);
+  assert.ok(fresh > 0 && freshEnd > fresh, "the island still joins in the new-conversation part");
   const listeners: Record<string, (event: unknown) => Promise<void>> = {};
-  const files: Array<Record<string, unknown>> = [];
-  const run = new Function("document", "files", `let works=[],curId=null,sel=null,background=null,view=null;
-    const crypto={randomUUID:()=>"u"},paintMats=()=>{},setPanel=()=>{},input={focus(){}},startFresh=async()=>{},loadWorks=async()=>{},switchTo=async()=>{},
-      reload=async()=>{},poll=()=>{},stepRow=null,api=async()=>({}),aboutObject=async()=>{},ensureExecutors=async()=>{};
+  const files: Array<Record<string, unknown>> = [], begun: string[] = [];
+  const run = new Function("document", "files", "begun", `let works=[],curId=null,curEvent=null,nextChar,talkDraft="",sel=null,background=null,view=null;
+    const crypto={randomUUID:()=>"u"},paintMats=()=>{},setPanel=()=>{},input={focus(){}},loadWorks=async()=>{},switchTo=async()=>{},
+      reload=async()=>{},poll=()=>{},stepRow=null,api=async()=>({}),aboutObject=async()=>{},ensureExecutors=async()=>{},
+      askAssistant=()=>{},showWork=()=>{ begun.push("left the work in front"); },drawHead=()=>{},render=()=>{ begun.push("a new conversation"); };
+    ${ISLAND.slice(fresh, freshEnd)}
     ${ISLAND.slice(begin, end)}`);
-  run({ addEventListener: (type: string, fn: (event: unknown) => Promise<void>) => { listeners[type] = fn; } }, files);
-  return { files, open: (detail: unknown) => listeners["molis:assistant-open"]!({ detail: JSON.parse(JSON.stringify(detail)) }) };
+  run({ addEventListener: (type: string, fn: (event: unknown) => Promise<void>) => { listeners[type] = fn; } }, files, begun);
+  return { files, begun, open: (detail: unknown) => listeners["molis:assistant-open"]!({ detail: JSON.parse(JSON.stringify(detail)) }) };
 }
 
 /**
@@ -379,6 +384,7 @@ for (const { name, title } of TITLES) {
       assert.equal(page.opened.length, 1, "the Assistant is opened with what is in hand");
       const strip = assistantStrip();
       await strip.open(page.opened[0]);
+      assert.deepEqual(strip.begun, ["a new conversation"], "what is in hand starts a new conversation");
       assert.equal(strip.files.length, 1);
       const held = strip.files[0] as { title: string; text: string; object?: Record<string, unknown>; source?: Record<string, unknown> };
       checkMaterial(held, title);
@@ -391,6 +397,7 @@ for (const { name, title } of TITLES) {
     assert.equal(page.opened.length, 1);
     const strip = assistantStrip();
     await strip.open(page.opened[0]);
+    assert.deepEqual(strip.begun, ["a new conversation"], "what is in hand starts a new conversation");
     const held = strip.files[0] as { title: string; text: string; object?: Record<string, unknown> };
     checkMaterial(held, title);
     assert.deepEqual(held.object, { kind: "pages_document", id: "doc-1", title });

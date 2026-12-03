@@ -730,7 +730,7 @@ export type AssistantSubtaskAnswer = Omit<import("@molis-ai/molis-work-contracts
 export interface AssistantSubtaskBinding {
     work_id: string;
     parent_work_id: string;
-    graph_id: string;
+    board_id: string;
     node_id: string;
     executor: AssistantExecutorChoice;
     executor_session_id?: string;

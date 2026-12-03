@@ -106,7 +106,7 @@ export interface AgentTextSourceDeclaration {
     schema_version: number;
 }
 
-export declare const BUSINESS_HOST_TOOLS: readonly ["ask-user", "update-todo", "find-tools", "context-remaining", "board-wait", "acknowledge-inputs"];
+export declare const BUSINESS_HOST_TOOLS: readonly ["ask-user", "update-todo", "find-tools", "context-remaining", "board-open", "board-plan", "board-revise", "board-wait"];
 
 export declare const BUSINESS_SUBAGENT_HOST_TOOLS: readonly ["dispatch-subagent", "await-subagents", "steer-subagent"];
 
@@ -177,7 +177,7 @@ export declare const SKILL_RESOURCE_FOLDERS: {
     readonly asset: "assets";
 };
 
-export declare const SKILL_TOOLS: readonly ["find-capabilities", "read-capability", "change-capability", "suggest-action", "ask-user", "update-todo", "find-tools", "context-remaining", "board-wait", "acknowledge-inputs"];
+export declare const SKILL_TOOLS: readonly ["find-capabilities", "read-capability", "change-capability", "suggest-action", "ask-user", "update-todo", "find-tools", "context-remaining", "board-open", "board-plan", "board-revise", "board-wait"];
 
 export type SkillAppliesTo = string;
 

@@ -1,4 +1,4 @@
-import { objectSchema as closed, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { objectSchema as closed, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, defineSearchEntriesAction, defineSubjectContextAction, type ActionAudience, type ActionDefinition, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_SESSION_BINDING_INPUT_TYPE, MEMORY_SESSION_BINDING_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/services/memory";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA, type OnboardingTakeResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
@@ -9,7 +9,7 @@ import { codingRunControlInput, controlInput } from "./run-inputs.js";
  * Coding takes the person's code folder from onboarding (batch12-design §7.4, decision 43②): the platform finds it by
  * its intake (`accepts: [{ kind: "code_root" }]`) and calls this as the person, once the folder is the project's output. Only the person can call it.
  */
-export const codingOnboardingTake = createActionDefinition<InferActionInput<typeof ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA>, OnboardingTakeResult>("coding.onboarding.take", "command", {
+export const codingOnboardingTake = createActionDefinition<InferActionInput<typeof ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA>, OnboardingTakeResult>("coding.onboarding.take", "local_write", {
   title: "从上手接手代码文件夹", title_text: { key: "coding.action.onboarding-take.title" },
   description: "上手时把本人选的代码文件夹交给 Coding：新建一个会话，这一轮带来的材料放进它的下一轮", description_text: { key: "coding.action.onboarding-take.description" },
   audiences: ["user"], permissions: ["storage:private"], subject_kinds: ["coding_session"],
@@ -32,7 +32,7 @@ const READS: readonly ActionAudience[] = ["user", "agent", "workflow", "mcp"];
 const LOCAL: readonly ActionAudience[] = ["user"];
 
 type Translate = { toInput(request: PluginRouteRequest): Record<string, unknown>; toRequest(input: Record<string, unknown>): Pick<PluginRouteRequest, "params" | "query" | "body"> & { method: PluginRouteMethod } };
-function define(name: string, version: number, title: string, description: string, textKeys: readonly [titleKey: string, descriptionKey: string], operation: "query" | "command", input: ActionSchema,
+function define(name: string, version: number, title: string, description: string, textKeys: readonly [titleKey: string, descriptionKey: string], operation: ActionShape, input: ActionSchema,
   permissions: readonly string[], audiences: readonly ActionAudience[], execution?: ActionDefinition["action"]["execution"], scheduling?: "concurrent"): ActionDefinition<Record<string, unknown>, unknown> {
   return createActionDefinition<Record<string, unknown>, unknown>(`coding.${name}`, operation, { title, title_text: { key: textKeys[0] }, description, description_text: { key: textKeys[1] }, ...(execution ? { execution } : {}), ...(scheduling ? { scheduling } : {}),
     audiences, permissions, subject_kinds: ["coding_session"], input_schema: input, output_schema: result }, version);
@@ -67,7 +67,7 @@ const listSessions = define("sessions.list", 1, "浏览编码会话", "本人分
 
 const createSession = define("sessions.create", 1, "新建编码会话",
   "新建一个编码会话；第一轮任务开始前不会调用模型", ["coding.action.sessions-create.title", "coding.action.sessions-create.description"],
-  "command", closed({ title: { type: "string", maxLength: 200 } }, []), ["storage:private"], READS);
+  "local_write", closed({ title: { type: "string", maxLength: 200 } }, []), ["storage:private"], READS);
 export const codingCreateSessionAction = { ...createSession, action: { ...createSession.action,
   output_schema: closed({ session: open({
     project_id: id, session_id: id, title: { type: "string" }, state: { const: "idle" }, archived: { const: false },
@@ -102,7 +102,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
       ["coding.action.subtasks-request.title", "coding.action.subtasks-request.description"], "query", closed({ ...childIdentity, request_id: id }), ["artifact:read"], LOCAL),
     toInput: request => childInput(request, ["request_id"]), toRequest: input => ({ method: "GET", params: childParams(input), query: query(input, ["request_id"]), body: {} }) },
   "coding.command-subtask": { definition: define("subtasks.command", 1, "Speak to or control a child", "Use the trusted person entry and the frozen child execution",
-      ["coding.action.subtasks-command.title", "coding.action.subtasks-command.description"], "command", closed({ ...childIdentity, command: { type: "object" } }), ["artifact:read", "storage:private"], LOCAL, undefined, "concurrent"),
+      ["coding.action.subtasks-command.title", "coding.action.subtasks-command.description"], "local_write", closed({ ...childIdentity, command: { type: "object" } }), ["artifact:read", "storage:private"], LOCAL, undefined, "concurrent"),
     toInput: request => ({ ...childInput(request), command: body(request) }), toRequest: input => ({ method: "POST", params: childParams(input), query: {}, body: input.command }) },
   "coding.session-binding": { definition: { ...sessionBinding, action: { ...sessionBinding.action,
         input_type: MEMORY_SESSION_BINDING_INPUT_TYPE, output_type: MEMORY_SESSION_BINDING_OUTPUT_TYPE,
@@ -135,7 +135,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
       closed({ ...session, window: { type: "integer", minimum: 1, maximum: 50 }, known: { type: "string", maxLength: 20_000 }, earlier: { type: "string", maxLength: 200 } }, ["session_id"]), ["artifact:read"], READS),
     toInput: request => fromRequest(request, ["window", "known", "earlier"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["window", "known", "earlier"]), body: {} }) },
   "coding.update-session": { definition: define("sessions.update", 1, "修改编码会话", "改名、归档，或按原编辑版本保存草稿、材料、技能、角色、预算等本会话设置",
-      ["coding.action.sessions-update.title", "coding.action.sessions-update.description"], "command", open({...session,expected_input_revision:{type:'integer',minimum:0}} ,['session_id']), ["storage:private"], LOCAL),
+      ["coding.action.sessions-update.title", "coding.action.sessions-update.description"], "local_write", open({...session,expected_input_revision:{type:'integer',minimum:0}} ,['session_id']), ["storage:private"], LOCAL),
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "PATCH", params: params(input), query: {}, body: without(input, "session_id") }) },
   "coding.read-runs": { definition: define("runs.list", 1, "编码会话的轮次", "分页读取一个编码会话里更早的执行轮次（用 before 往前翻，每页最多 50 条）；只读，不改变会话",
       ["coding.action.runs-list.title", "coding.action.runs-list.description"], "query",
@@ -143,13 +143,13 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => fromRequest(request, ["before", "history_before", "limit"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["before", "history_before", "limit"]), body: {} }) },
   // A long session may first have the round's own model write a digest of its earlier rounds: that wait runs beside the project's queue.
   "coding.start-run": { definition: define("runs.start", 1, "开始一轮编码", "在已授权的工作目录按所选方式（讨论、规划、修改、执行、评审、并行写入）开始一轮；写操作仍经审查",
-      ["coding.action.runs-start.title", "coding.action.runs-start.description"], "command",
+      ["coding.action.runs-start.title", "coding.action.runs-start.description"], "local_write",
       open({ ...session, task: { type: "string", maxLength: 100_000 }, command_prompt: { const: true }, intent: { enum: ["discuss", "plan", "edit", "execute", "review", "collaborate", "parallel"] }, workspace_id: id, worktree_id: id, provider_id: id, model_id: id }, ["session_id", "intent", "workspace_id", "provider_id", "model_id"]),
       ["artifact:read", "storage:private"], LOCAL, { cost: "metered" }, "concurrent"),
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) },
   // A picture pasted into the composer, kept by the platform as this session's attachment (A3); the material service reads only inside an action.
   "coding.attachments": { definition: define("images.keep", 1, "存下一张图片", "把贴进输入框的一张图片存成这个会话的附件，供下一轮发给模型；只收 PNG、JPEG、GIF、WebP，5 MB 以内",
-      ["coding.action.images-keep.title", "coding.action.images-keep.description"], "command",
+      ["coding.action.images-keep.title", "coding.action.images-keep.description"], "local_write",
       closed({ ...session, name: { type: "string", minLength: 1, maxLength: 300 }, data: { type: "string", minLength: 1, maxLength: 7_000_000 } }), ["materials:read"], LOCAL, undefined, "concurrent"),
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) },
   "coding.round-images": { definition: define("images.read", 1, "读取一轮带的图片", "读回某一轮发给模型的图片；只读，只认这一轮带过的",
@@ -158,12 +158,12 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => fromRequest(request),
     toRequest: input => ({ method: "GET", params: params(input), query: {}, body: {} }) },
   "coding.control-run": { definition: define("runs.control", 1, "控制编码轮次", "回答提问、补充要求（可指向要纠正的那条）、撤回还没交给模型的补充、暂停、继续或停止正在进行的一轮，或把它从下一次模型调用起换到另一个已配置的模型",
-      ["coding.action.runs-control.title", "coding.action.runs-control.description"], "command",
+      ["coding.action.runs-control.title", "coding.action.runs-control.description"], "local_write",
       codingRunControlInput, [], LOCAL),
     toInput: request => controlInput({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) },
   // Starting a parked round now keeps its follower, a job only a checked command may keep (PG-038).
   "coding.queued-round": { definition: define("runs.queued", 1, "现在开始或放弃等待", "停在等待上的会话：现在就开始下一轮（这个等待由你接手），或放弃这个等待",
-      ["coding.action.runs-queued.title", "coding.action.runs-queued.description"], "command",
+      ["coding.action.runs-queued.title", "coding.action.runs-queued.description"], "local_write",
       closed({ ...session, action: { enum: ["start", "cancel"] } }), ["artifact:read", "storage:private"], LOCAL, { cost: "metered" }, "concurrent"),
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) },
   "coding.read-report": { definition: define("reports.read", 1, "读取执行报告", "读取一轮的固定报告；没有固定版本时按这一轮的记录生成预览",
@@ -172,7 +172,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => ({ ...fromRequest(request), ...(request.query.fixed === "1" ? { fixed: true } : {}) }),
     toRequest: input => ({ method: "GET", params: params(input), query: input.fixed ? { fixed: "1" } : {} as Record<string, string>, body: {} }) },
   "coding.save-report": { definition: define("reports.save", 1, "保存执行报告", "把已结束的一轮保存为固定版本报告；重复保存返回原版本",
-      ["coding.action.reports-save.title", "coding.action.reports-save.description"], "command", closed(round), ["artifact:read", "artifact:write"], LOCAL),
+      ["coding.action.reports-save.title", "coding.action.reports-save.description"], "local_write", closed(round), ["artifact:read", "artifact:write"], LOCAL),
     toInput: request => fromRequest(request), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: {} }) },
   "coding.reports": { definition: define("reports.list", 1, "执行报告目录", "列出本项目已保存的固定执行报告（每份是某个会话某一轮的结果）；只读。还没有固定版本的某一轮不在这里，用「读取执行报告」预览",
       ["coding.action.reports-list.title", "coding.action.reports-list.description"], "query", closed({}), ["artifact:read"], READS),
@@ -186,22 +186,22 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => ({ ...fromRequest(request), ...(request.query.fixed === "1" ? { fixed: true } : {}), ...(request.query.stats === "1" ? { stats: true } : {}) }),
     toRequest: input => ({ method: "GET", params: params(input), query: { ...(input.fixed ? { fixed: "1" } : {}), ...(input.stats ? { stats: "1" } : {}) } as Record<string, string>, body: {} }) },
   "coding.save-changeset": { definition: define("changesets.save", 1, "保存变更", "把一轮的改动保存为固定版本变更；重复保存返回原版本",
-      ["coding.action.changesets-save.title", "coding.action.changesets-save.description"], "command", closed(round), ["artifact:read", "artifact:write"], LOCAL),
+      ["coding.action.changesets-save.title", "coding.action.changesets-save.description"], "local_write", closed(round), ["artifact:read", "artifact:write"], LOCAL),
     toInput: request => fromRequest(request), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: {} }) },
   "coding.read-plan": { definition: define("plans.read", 1, "读取编码计划", "读取会话当前计划，或一个已确认的固定修订",
       ["coding.action.plans-read.title", "coding.action.plans-read.description"], "query",
       closed({ ...session, revision: { type: "integer", minimum: 1 } }, ["session_id"]), ["artifact:read"], READS),
     toInput: request => fromRequest(request, ["revision"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["revision"]), body: {} }) },
   "coding.save-plan": { definition: define("plans.save", 1, "保存编码计划", "按读取时的修订从规划轮次形成计划，或保存修改后的计划",
-      ["coding.action.plans-save.title", "coding.action.plans-save.description"], "command",
+      ["coding.action.plans-save.title", "coding.action.plans-save.description"], "local_write",
       open({ ...session, expected_revision: { type: "integer", minimum: 0 } }, ["session_id", "expected_revision"]), ["storage:private"], LOCAL),
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) },
   "coding.confirm-plan": { definition: define("plans.confirm", 1, "确认编码计划", "把当前计划确认为固定版本，之后可按此计划执行",
-      ["coding.action.plans-confirm.title", "coding.action.plans-confirm.description"], "command", open(session), ["artifact:read", "artifact:write"], LOCAL),
+      ["coding.action.plans-confirm.title", "coding.action.plans-confirm.description"], "local_write", open(session), ["artifact:read", "artifact:write"], LOCAL),
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) },
   // The table of background tasks offers this as a row's command (home-background.ts): the same stop the session's own panel has.
   "coding.background-stop": { definition: define("background.stop", 1, "停止后台命令", "停止会话里一条还在跑的后台命令，与会话面板里的停止相同",
-      ["coding.action.background-stop.title", "coding.action.background-stop.description"], "command",
+      ["coding.action.background-stop.title", "coding.action.background-stop.description"], "local_write",
       closed({ ...session, task_id: id }), ["artifact:read", "storage:private"], LOCAL),
     toInput: request => ({ session_id: request.params.sessionId, task_id: request.params.taskId }),
     toRequest: input => ({ method: "POST", params: { ...params(input), taskId: String(input.task_id ?? "") }, query: {}, body: {} }) },

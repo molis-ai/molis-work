@@ -471,6 +471,12 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
   - 评测：`evaluation.runs.execute`。
 
   起 Agent 一轮的动作本身不起进程，归 `local_write`；那一轮里的命令按 `exec:` 能力另外判断。
+- **W1-d 评审后的定稿**（2026-12-02，#2477 统筹汇总评审；逐条理由在 PR 正文与 [契约变更](../../docs/system/CONTRACT-CHANGES.md)）：
+  - `feed.rules.delete` 读完处理器后改为 `local_write`：只删规则和它的绑定，已捕捉的材料和判断历史都留着，同样的输入可以再建。
+  - `assistant.followups.remove`、`assistant.panel.followups.remove` 同理，也改为 `local_write`（规则：删的是本人很快能重建的配置项是 `local_write`；删的是人写的内容、产品里找不回的是 `destructive`，所以 `functions.authoring.sample.remove`、`skills.cases.remove` 仍是 `destructive`）。
+  - `memory.change` 里的删除拆成 `memory.remove`（`destructive`），`plugins.publishers.revoke` 改为 `destructive`。
+  - `exec` 定为 7 个：上面的连接器前三个、`shelf.terminal.open`，加上同样起本机进程的 `characters.launch`、`work_terminals.open`、`connectors.connection.check`（改为命令）。其余候选归 `local_write`。
+  - 外部 MCP 工具按服务自己的标注定效果（用户 2026-12-02 定），见[动作架构](../action-architecture/spec.md)。
 - 机械做法：
   - 每个动作定义写明 `effect`；
   - 删掉按名字推的 `IRREVERSIBLE_ID`；

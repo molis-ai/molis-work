@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { openServerDatabase, Identity, ServerEvents, ContinuityService, createImDomain, startServer } from "@molis-ai/molis-work-server";
+import { openServerDatabase, Identity, ServerEvents, ContinuityService, createImDomain, startServer } from "@molis-ai/molis-work-module-local-collab";
 import type { ImMember, ImRoom } from "@molis-ai/molis-work-contracts/services/im";
 
 /** A real HTTP transport, shared identity and durable server owner, in a throwaway Home. */

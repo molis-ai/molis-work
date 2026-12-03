@@ -7,6 +7,7 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { applySqliteBaseline, describeSqliteSchema, ensureStorageSpace, isPathInsideRoot, openOverviewIndex, openTextSearchIndex, readDatabaseSpace, homeSqlitePath, openHomeSqliteDatabase, openBaselineHomeSqlite, isSqliteVersionRefusal, heldHomeSqlite, onHeldHomeSqliteReleased, releaseHeldHomeSqlite, TEXT_SEARCH_STORE, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 
 test('binding a new Home store before first use does not masquerade as an old business schema', t => {
   const home = mkdtempSync(join(tmpdir(), 'molis-bound-baseline-'));
@@ -347,8 +348,13 @@ test("B103-02 a Home store holds separate RO and RW connections keyed by canonic
   const stopThrowing = onHeldHomeSqliteReleased(() => { throw new Error("a listener's own failure"); });
   const stopHearing = onHeldHomeSqliteReleased(covers => { heard.push(covers(home), covers(join(home, "..", "another-home"))); });
   t.after(() => { stopThrowing(); stopHearing(); });
+  const warned = t.mock.method(process, "emitWarning", () => undefined);
   releaseHeldHomeSqlite(alias);
+  warned.mock.restore();
   assert.deepEqual(heard, [true, false], "the release through the alias covers the real Home and no other");
+  // The failing listener is reported, never dropped.
+  assert.deepEqual(warned.mock.calls.map(call => [String(call.arguments[0]).includes("a listener's own failure"), (call.arguments[1] as { code?: string } | undefined)?.code]),
+    [[true, "MOLIS_HOME_RELEASE_LISTENER_FAILED"]]);
   assert.equal(replaced.isOpen, false, "RW released with the Home via symlink alias");
   assert.equal(replacedReader.isOpen, false, "RO released with the Home via symlink alias");
   assert.notEqual(heldHomeSqlite(home, "notes", baseline, prepare), replaced, "a later borrower opens again");
@@ -534,7 +540,7 @@ test("F-cf-02 search.db rebuilds only on SQLite corruption and refuses foreign s
 
   assert.throws(() => openTextSearchIndex({ homeDirectory: homeB }), /SPACE_OWNERSHIP_MISMATCH/);
   assert.deepEqual(readFileSync(foreignPath), beforeBytes, "openTextSearchIndex must not delete a foreign-space search.db");
-  assert.throws(() => openOverviewIndex({ homeDirectory: homeB }), /SPACE_OWNERSHIP_MISMATCH/);
+  assert.throws(() => openOverviewIndex({ homeDirectory: homeB, partitionRoot }), /SPACE_OWNERSHIP_MISMATCH/);
   assert.deepEqual(readFileSync(foreignPath), beforeBytes, "openOverviewIndex must not delete a foreign-space search.db");
 
   const homeCorrupt = join(root, "home-corrupt");
@@ -544,7 +550,7 @@ test("F-cf-02 search.db rebuilds only on SQLite corruption and refuses foreign s
   const healed = openTextSearchIndex({ homeDirectory: homeCorrupt });
   healed.close();
   writeFileSync(corruptPath, "corrupted again");
-  const healedOverview = openOverviewIndex({ homeDirectory: homeCorrupt });
+  const healedOverview = openOverviewIndex({ homeDirectory: homeCorrupt, partitionRoot });
   healedOverview.close();
 });
 

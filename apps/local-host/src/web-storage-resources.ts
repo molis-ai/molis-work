@@ -1,3 +1,5 @@
+import { CloudImClient } from "./cloud-im-client.js";
+import { cloudServiceEndpoint } from "./cloud-service-endpoint.js";
 import type { Server } from "node:http";
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { createLocalImServer } from "./im-server.js";
@@ -33,6 +35,7 @@ function homeShelf(localHost: MolisWorkLocalHost): () => ComputerShelf {
 
 /** Actual Web owners, registered as soon as each exists so partial initialization has the same shutdown path. */
 export function createWebStorageResources(options: {
+  cloudImLease?: import("./personal-auth.js").PersonalAccountLease;
   home: string; localHost: MolisWorkLocalHost; withCatalog: LocalWebCatalogRunner; fixture: ResolvedWebBoardOptions | null;
   periodic: PeriodicTasks; webViewCache: MolisWorkWebViewCache; server(): Server;
   resources: Array<readonly [string, () => unknown]>;
@@ -42,6 +45,8 @@ export function createWebStorageResources(options: {
     changed: database => webViewCache.delete(database), onError: error => hostLog.warn("schedule", "project_schedulers_not_started", error) });
   // Stop new project rounds before waiting for all periodic tasks already in flight.
   resources.unshift(["project-schedules", () => projectSchedulers.stop()]);
+  const endpoint=options.cloudImLease && cloudServiceEndpoint();
+  const cloud=endpoint && options.cloudImLease ? new CloudImClient(home,endpoint,options.cloudImLease) : undefined;
   const im = createLocalImServer(home, async id => {
     if (fixture && id === fixture.projectId) return { id, title: fixture.project?.display_name ?? "Molis Work",
       reference: molisWorkHostProjectReference({ projectId: id, databasePath: fixture.databasePath }) };
@@ -50,7 +55,7 @@ export function createWebStorageResources(options: {
       return project ? { id: project.project_id, title: project.display_name,
         reference: molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path }) } : null;
     });
-  }, localHost);
+  }, localHost,cloud);
   resources.push(["discussion", () => im.close()]);
   const browserHost = lazyBrowserHost(home, options.server);
   resources.push(["browser", () => browserHost.current()?.close()]);

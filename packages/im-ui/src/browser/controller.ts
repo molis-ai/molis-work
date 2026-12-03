@@ -59,9 +59,9 @@ export function startIm(factories: ImFactories) {
   const elements = { root, v, q, e, icon, dialog, dialogBody, projectId, s };
   // Cross-layer calls happen in the returned handlers, once the full context is assembled.
   const context = (): ImCtx => c;
-  const { api, storage, connectProject, subscribe } = factories.createTransport(() => { s.authLost = true; c.syncComposer('group'); c.syncComposer("thread"); c.refreshObjects?.(); c.syncError((uiText.text("im-ui.status.session-expired"))); });
+  const { api, storage, connectProject, subscribe, cloud } = factories.createTransport(() => { s.authLost = true; c.syncComposer('group'); c.syncComposer("thread"); c.refreshObjects?.(); c.syncError((uiText.text("im-ui.status.session-expired"))); });
   const { merge, latest, reset: resetHistory } = factories.createHistory(api);
-  const base: ImBaseCtx = Object.assign(elements, { api, storage, connectProject, subscribe, merge, latest, resetHistory, drafts: factories.createDrafts(storage) });
+  const base: ImBaseCtx = Object.assign(elements, { api, storage, connectProject, subscribe, cloud, merge, latest, resetHistory, drafts: factories.createDrafts(storage) });
   // One typed source avoids Object.assign's variadic any overload; all factories run before base receives the methods.
   const methods = Object.assign(base, {
     ...factories.createImShell(base),

@@ -26,9 +26,21 @@ test("APR-13: production browser focus reads the open shadow chain and refuses u
     assert.ok(attempt < 100); await new Promise(resolve => setTimeout(resolve, 20));
   }
   const original = await surfaceTarget(surface, context);
-  for (const mode of ["open-password", "open-otp", "closed", "editable-closed", "frame", "tampered"]) {
+  // body-closed: the page body itself hosts a closed shadow root around a password field (activeElement is the body).
+  // role-textbox: a non-field that says it is a text box. card-div: any element marked as a card number. tampered stays last:
+  // it rewrites the page's own prototypes.
+  for (const mode of ["open-password", "open-otp", "closed", "editable-closed", "frame", "body-closed", "role-textbox", "card-div", "tampered"]) {
     await page.evaluate(`(async () => {
-      document.body.replaceChildren();
+      document.documentElement.replaceChild(document.createElement('body'), document.body);
+      if (${JSON.stringify(mode)} === 'body-closed') {
+        const root = document.body.attachShadow({ mode: 'closed' }), field = document.createElement('input'); field.type = 'password';
+        root.append(field); field.focus(); window.fixtureField = field; return;
+      }
+      if (${JSON.stringify(mode)} === 'role-textbox' || ${JSON.stringify(mode)} === 'card-div') {
+        const box = document.createElement('div'); box.tabIndex = 0;
+        if (${JSON.stringify(mode)} === 'role-textbox') box.setAttribute('role', 'textbox'); else box.setAttribute('autocomplete', 'cc-number');
+        document.body.append(box); box.focus(); window.fixtureField = box; return;
+      }
       if (${JSON.stringify(mode)} === 'tampered') {
         const field = document.createElement('input'); field.type = 'password'; document.body.append(field); field.focus(); window.fixtureField = field;
         Object.defineProperty(HTMLInputElement.prototype, 'type', { get() { return 'text'; }, configurable: true });
@@ -45,18 +57,39 @@ test("APR-13: production browser focus reads the open shadow chain and refuses u
       field.autocomplete = ${JSON.stringify(mode === "open-otp" ? "one-time-code" : "current-password")};
       root.append(field); field.focus(); window.fixtureField = field;
     })()`);
-    if (mode.startsWith("open") || mode === "tampered") assert.equal((await surface.focusedField!(context, original)).sensitive, true);
+    if (mode.startsWith("open") || mode === "tampered" || mode === "card-div") assert.equal((await surface.focusedField!(context, original)).sensitive, true);
     else await assert.rejects(surface.focusedField!(context, original), /无法核对/u);
-    for (const action of [{ what: "text", text: "must not type" }, { what: "key", keys: ["x"] }, { what: "key", keys: ["Control", "v"] }] as const) {
-      await assert.rejects(surface.perform(action, context, original), /输入框|无法核对/u);
+    for (const action of [{ what: "text", text: "must not type" }, { what: "key", keys: ["x"] }, { what: "key", keys: ["Enter"] }, { what: "key", keys: ["Space"] },
+      { what: "key", keys: ["Control", "v"] }, { what: "key", keys: ["Shift+Insert"] }] as const) {
+      await assert.rejects(surface.perform(action, context, original), /输入框|无法核对/u, `${mode} ${JSON.stringify(action)}`);
     }
-    assert.equal(await page.evaluate(mode === "frame" ? "document.querySelector('iframe').contentDocument.querySelector('input').value" : "window.fixtureField.value"), "");
+    assert.equal(await page.evaluate(mode === "frame" ? "document.querySelector('iframe').contentDocument.querySelector('input').value" : "window.fixtureField.value ?? window.fixtureField.textContent"), "");
   }
   await page.evaluate("document.body.innerHTML = '<input id=plain aria-label=Name>'; document.getElementById('plain').focus()");
   const plain = await surface.focusedField!(context, original);
   assert.equal(plain.label, "Name"); assert.equal(plain.sensitive, false); assert.ok(plain.focus);
   await surface.perform({ what: "text", text: "permitted text" }, context, original);
   assert.equal(await page.evaluate("document.getElementById('plain').value"), "permitted text");
+
+  await t.test("BM-1145 BM-1146 LH4D: real Chrome gets Enter on a focused button, keys on a re-rendered page, punctuation and Shift case", async () => {
+    await page.evaluate(`(() => { document.body.innerHTML = '<button id=go>Go</button>'; window.keysSeen = []; window.clicked = 0;
+      document.getElementById('go').onclick = () => { window.clicked++; document.body.innerHTML = '<p>re-rendered</p>'; };
+      document.addEventListener('keydown', event => window.keysSeen.push([event.key, event.code, event.shiftKey, event.ctrlKey].join('|')), true);
+      document.getElementById('go').focus(); })()`);
+    await surface.perform({ what: "key", keys: ["Enter"] }, context, original);
+    assert.equal(await page.evaluate("window.clicked"), 1);
+    assert.equal(await page.evaluate("document.activeElement === document.body"), true);
+    for (const keys of [["k"], ["/"], ["Shift+a"], ["Ctrl++"], ["Space"]]) await surface.perform({ what: "key", keys }, context, original);
+    assert.deepEqual(await page.evaluate("window.keysSeen"), ["Enter|Enter|false|false", "k|KeyK|false|false", "/|Slash|false|false", "A|KeyA|true|false", "+|Equal|true|true", " |Space|false|false"]);
+    // A designMode page is editable as a whole: its body is a field, checked like contenteditable, for keys and text alike.
+    await page.evaluate("document.documentElement.replaceChild(document.createElement('body'), document.body); document.designMode = 'on'; document.body.focus()");
+    const whole = await surface.focusedField!(context, original);
+    assert.equal(whole.sensitive, false); assert.ok(whole.focus);
+    await surface.perform({ what: "key", keys: ["k"] }, context, original);
+    await surface.perform({ what: "text", text: "page text" }, context, original);
+    assert.equal(await page.evaluate("document.body.textContent"), "kpage text");
+    await page.evaluate("document.designMode = 'off'");
+  });
 
   await t.test("APR-11/13: an editable host keeps its label and loses input when it gains an opaque shadow field", async () => {
     await page.evaluate("document.body.innerHTML = '<div id=editor contenteditable aria-label=Editor></div>'; document.getElementById('editor').focus()");

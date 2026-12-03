@@ -18,13 +18,13 @@ test("S-skill-authoring adopting and the authored actions are user-only and reac
   for (const action of [...Object.values(skillAuthoringActions), ...Object.values(skillDraftActions).filter(action => !ASSISTANT_DRAFTING.has(action))]) {
     assert.deepEqual(action.action.audiences, ["user"], action.capability_id);
     for (const audience of ["mcp", "agent", "workflow", "plugin"] as const)
-      assert.equal(actionReachesAudience(action.action, action.capability_id, audience), false, `${action.capability_id} must not reach ${audience}`);
+      assert.equal(actionReachesAudience(action.action, audience), false, `${action.capability_id} must not reach ${audience}`);
   }
   assert.ok(Object.values(skillDraftActions).includes(skillDraftActions.adopt));
   for (const action of ASSISTANT_DRAFTING) {
     assert.deepEqual([...action.action.audiences].sort(), ["agent", "user"], action.capability_id);
     for (const audience of ["mcp", "workflow", "plugin"] as const)
-      assert.equal(actionReachesAudience(action.action, action.capability_id, audience), false, `${action.capability_id} must not reach ${audience}`);
+      assert.equal(actionReachesAudience(action.action, audience), false, `${action.capability_id} must not reach ${audience}`);
   }
 });
 

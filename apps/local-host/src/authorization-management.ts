@@ -69,7 +69,7 @@ type SavedMcpGrant = McpToolPreference["action_grants"][number];
 
 function declaredGrantTitle(manifest: PluginManifest | null | undefined, grant: SavedMcpGrant) {
   const definition = manifest?.actions?.find(row => row.capability_id === grant.capability_id && row.version === grant.version);
-  return definition && actionReachesAudience(definition.action, definition.capability_id, "user") ? definition.action.title : undefined;
+  return definition && actionReachesAudience(definition.action, "user") ? definition.action.title : undefined;
 }
 
 /** Reading saved grants must not start the projects where they were issued. */

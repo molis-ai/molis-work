@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { HostCapabilityDescriptor, LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ActionError, actionEffect } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostErrors } from "./host-errors.js";
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 import { hostLog } from "./host-log.js";
@@ -50,7 +50,7 @@ export interface ProjectLineHost {
 export function runsBesideLine(descriptor: Pick<HostCapabilityDescriptor, "capability_id" | "operation" | "action"> | undefined): boolean {
   const action = descriptor?.action;
   if (!action) return false;
-  return action.scheduling === "concurrent" || (descriptor.operation === "query" && actionEffect(action, descriptor.capability_id) === "read");
+  return action.scheduling === "concurrent" || (descriptor.operation === "query" && action.effect === "read");
 }
 
 export function normalizeReference(reference: LocalHostProjectReference): LocalHostProjectReference {

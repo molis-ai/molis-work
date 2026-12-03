@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as contractsActions from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ActionError, bindOwnerPluginAction, bindPluginActionRoute, defineErrorCodes, type ActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, bindOwnerPluginAction, bindPluginActionRoute, defineErrorCodes, projectRouteFields, type ActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { PluginRuntime, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
@@ -23,7 +23,7 @@ test("unknown plugin HTTP adapter executes through the shared Kernel and revokes
   const action: ActionDefinition<{ value: number }, { doubled: number }> = {
     capability_id: "unknown.double", version: 1, operation: "query", action: {
       // `plugin`: the activation also calls its own action outside every call (PG-028 gives that self-call the plugin audience).
-      title: "Double", description: "Pure arithmetic", kind: "query", scope: "project", audiences: ["user", "mcp", "workflow", "plugin"], permissions: [], subject_kinds: [],
+      title: "Double", description: "Pure arithmetic", kind: "query", effect: "read", scope: "project", audiences: ["user", "mcp", "workflow", "plugin"], permissions: [], subject_kinds: [],
       input_schema: { type: "object", properties: { value: { type: "number" } }, required: ["value"] },
       output_schema: { type: "object", properties: { doubled: { type: "number" } }, required: ["doubled"] },
     },
@@ -91,7 +91,7 @@ test("unknown plugin HTTP adapter executes through the shared Kernel and revokes
 // W3-02-C: the two binders are the plugin SDK's, and a route answers a failed action by its kind (one status for one kind, one body).
 const routeAction: ActionDefinition<{ value: number }, { doubled: number }> = {
   capability_id: "unknown.route-errors", version: 1, operation: "query", action: {
-    title: "Route errors", description: "Always fails with what the test gives it", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
+    title: "Route errors", description: "Always fails with what the test gives it", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { value: { type: "number" } }, required: ["value"] },
     output_schema: { type: "object", properties: { doubled: { type: "number" } }, required: ["doubled"] },
   },
@@ -148,4 +148,16 @@ test("a route whose request mapper rejects the request answers 400 actions.input
   // A mapper that raises one of ours keeps its own code and kind.
   const coded = bindPluginActionRoute(failingContext(new Error("never reached")), routeAction, () => { throw exampleErrors.gone("没有这一条"); });
   assert.deepEqual(await coded.handle(routeRequest({ value: 1 })), { status: 404, body: { error: "没有这一条", code: "example.gone" } });
+});
+
+test("a route's fields are an object or nothing: a list body is refused as the caller's mistake, never spread into numbered fields", async () => {
+  const route = bindPluginActionRoute(failingContext(new Error("never reached")), routeAction, request => projectRouteFields(request, "p", "项目不一致") as never);
+  for (const body of [[{ value: 1 }], [], [["project_id", "p"]]]) {
+    const answer = await route.handle(routeRequest(body));
+    assert.equal(answer.status, 400, JSON.stringify(body));
+    assert.equal((answer.body as { code: string }).code, "actions.input_invalid", JSON.stringify(body));
+  }
+  // An object of fields, or no body, still maps as before.
+  assert.deepEqual(projectRouteFields(routeRequest({ value: 1, project_id: "p" }), "p", "项目不一致"), { value: 1 });
+  assert.deepEqual(projectRouteFields(routeRequest(undefined), "p", "项目不一致"), {});
 });

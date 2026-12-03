@@ -153,17 +153,19 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
             confirm.hidden = false; confirm.querySelector('[data-model-delete]').focus(); return;
           }
           if (button.matches('[data-model-delete-cancel]')) { find('[data-model-delete-confirm]').hidden = true; return; }
-          if (button.matches('[data-model-save], [data-model-recheck]')) {
+          if (button.matches('[data-model-save], [data-model-recheck], [data-model-save-only]')) {
+            // The check is offered, never forced: 「先保存，不检查」 keeps what was typed for a service that is offline or slow right now.
+            const checking = !button.matches('[data-model-save-only]');
             clearTimeout(recheck); clearRefusal(); find('[data-model-limited]').hidden = true;
-            begin(); status(globalThis.t.text("workbench.settings-models.checking-connection-then-saving")); progress(1, 'running');
+            begin(); status(globalThis.t.text(checking ? "workbench.settings-models.checking-connection-then-saving" : "workbench.settings-models.saving")); if (checking) progress(1, 'running');
             const saved = await mutate(encodeURIComponent(provider), {
-              check_connection: true,
+              check_connection: checking,
               display_name: find('[data-model-name]').value,
               base_url: find('[data-model-base-url]').value,
               api_format: find('[data-model-api-format]').value,
               enabled: find('[data-model-provider-enabled]').checked,
               prompt_cache: find('[data-model-prompt-cache]').value,
-              thinking: find('[data-model-thinking]')?.value || 'off',
+              thinking: find('[data-model-thinking]')?.value,
               models: [...root.querySelectorAll('[data-model-rows] [data-model-row]')].map((row) => ({
                 ...JSON.parse(row.dataset.modelRecord || '{}'), model_id: row.querySelector('[data-model-id]').value.trim(),
                 enabled: row.querySelector('[data-model-enabled]').checked, reasoning_effort: Boolean(row.querySelector('[data-model-effort]')?.checked),
@@ -209,7 +211,7 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
             if (button.dataset.modelTemplate) find('[data-model-api-key]')?.focus();
           }
         } catch (error) {
-          if (button.matches('[data-model-save], [data-model-recheck]')) refused(error);
+          if (button.matches('[data-model-save], [data-model-recheck], [data-model-save-only]')) refused(error);
           else status(molisWorkRequest.text(error, globalThis.t.text("workbench.settings-models.operation-failed-input-preserved")), true);
         } finally { busy = false; root.removeAttribute('aria-busy'); locked.forEach((control) => { if (control.isConnected) control.disabled = false; }); }
       });

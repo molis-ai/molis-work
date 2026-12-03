@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorFromResponse, dismissActionCard, draftActionCard, runActionCard, sweepActionCard, type ActionCard, type ActionCardPorts, type CardAuthority } from "@molis-ai/molis-work-plugin-sdk";
+import { actionCardStatus, actionCardView, actionErrorFromResponse, dismissActionCard, draftActionCard, runActionCard, sweepActionCard, type ActionCard, type ActionCardPorts, type CardAuthority } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack } from "./fixtures/page-text.js";
 
@@ -12,7 +12,7 @@ const chinese = createTextReader({ locale: "zh", packs: [pagePack("workbench", "
 // cards (the Assistant now, Coding next) runs by them. These pin the rules with a keeper of nothing but memory.
 const reference = { capability_id: "todo.items.update", version: 1, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" };
 const view = (extra: Partial<ActionView> = {}): ActionView => ({ ...reference, operation: "command", provider: { provider_id: reference.provider_id, title: "Todo" },
-  action: { title: "改待办", description: "", subject_kinds: ["todo_item"], permissions: [], audiences: ["agent"],
+  action: { title: "改待办", description: "", effect: "local_write", subject_kinds: ["todo_item"], permissions: [], audiences: ["agent"],
     input_schema: { type: "object", properties: { todo_item_id: { type: "string" }, title: { type: "string" }, due: { type: "string", format: "date" }, priority: { type: "number" } } } },
   availability: { available: true }, ...extra }) as never;
 const refused = (reason: string) => (error: unknown) => (error as { reason?: string }).reason === reason;
@@ -82,7 +82,7 @@ test("D26: a suggestion becomes a card only for an action offered now, with a va
   const card = await k.draft({ todo_item_id: "t1", title: "写周报", due: "2026-10-16" });
   assert.equal(card.status, "ready");
   assert.deepEqual(card.target, { kind: "todo_item", id: "t1", revision: "3", title: "写周报" });
-  assert.equal(card.effect, "write");
+  assert.equal(card.effect, "local_write");
   await assert.rejects(k.draft({ todo_item_id: "t1" }), /title 必填/, "an input the action does not take is no card");
   assert.equal((await k.draft({ todo_item_id: "t1" }, { missing: [{ field: "title", question: "叫什么？" }] })).status, "needs-input", "a card still asking is checked when it runs");
   k.view = view({ availability: { available: false, reason: "off" } } as Partial<ActionView>);
@@ -170,6 +170,52 @@ test("D26: a dismissed card stays put; a sweep marks a suggestion whose object c
   assert.equal((await sweepActionCard(other, changed.ports)).status, "stale");
   const running = { ...other, status: "running" as const };
   assert.equal(await sweepActionCard(running, changed.ports), running);
+});
+
+// C-09: a cancelled or revoked call writes nothing after its claim. The claim stays `running` in the store, and once this process runs
+// nothing under it, the card reads as `unknown` (never a plain retry); the person, having checked at the owner's, can put it away.
+test("C-09: a card claimed and then cancelled or revoked writes nothing more, reads running while it runs and unknown after, and can be put away", async () => {
+  const stops = [new ActionError("actions.cancelled", "已取消"), new ActionError("actions.forbidden", "权限已撤销"), Object.assign(new Error("aborted"), { name: "AbortError" })];
+  for (const stop of stops) {
+    const k = keeper();
+    const card = await k.draft({ todo_item_id: "t1", title: "写周报" });
+    let during: string | undefined;
+    k.reply = async () => { during = actionCardView(k.cards.get(card.card_id)!).status; throw stop; };
+    await assert.rejects(runActionCard(card, { revision: 1, values: {} }, k.ports), error => error === stop);
+    const kept = k.cards.get(card.card_id)!;
+    assert.equal(during, "running", `${stop.message}: while the call runs the card is running`);
+    assert.deepEqual([kept.status, kept.revision, kept.outcome], ["running", 2, undefined], `${stop.message}: only the claim was written`);
+    assert.equal(actionCardStatus(kept), "unknown");
+    assert.equal(actionCardView(kept).status, "unknown", "the card reads as unknown");
+    assert.equal(k.cards.get(card.card_id), kept, "reading rewrote nothing");
+    assert.equal(await runActionCard(kept, { revision: kept.revision, values: {} }, k.ports), kept, "an unconfirmed outcome is not run again as it stands");
+    assert.equal(k.invoked.length, 1);
+    assert.equal(dismissActionCard(kept, k.ports.store).status, "dismissed", "the person puts it away: a new act of theirs");
+  }
+});
+
+test("a card left running by a process that stopped reads as unknown; one that handed on to work still going stays running", async () => {
+  const k = keeper();
+  const card = await k.draft({ todo_item_id: "t1", title: "写周报" });
+  // As the store holds a claim after a restart: running, under a request this process never ran.
+  const left = { ...card, status: "running" as const, request_id: "run-from-before", revision: 2 };
+  assert.equal(actionCardView(left).status, "unknown");
+  const started = await runActionCard(card, { revision: 1, values: {} }, { ...k.ports, started: async () => true });
+  assert.deepEqual([started.status, started.started_work], ["running", true]);
+  assert.equal(actionCardView(started).status, "running", "its keeper settles it when that work ends");
+  assert.equal(dismissActionCard(started, k.ports.store), started, "a card running now cannot be put away");
+});
+
+test("a card's field keys name a field or one field inside it, never deeper and never a prototype's name", async () => {
+  const k = keeper();
+  const card = await k.draft({ todo_item_id: "t1", title: "写周报", meta: { note: { text: "a" } } }, { editable: ["due", "meta"] });
+  for (const key of ["meta.note.text", "__proto__", "meta.__proto__", "meta.constructor", "meta.prototype", "due.", ".due"]) {
+    await assert.rejects(runActionCard(card, { revision: 1, values: { [key]: "x" } }, k.ports), refused("invalid"), key);
+  }
+  assert.equal(k.invoked.length, 0, "nothing ran");
+  const ran = await runActionCard(card, { revision: 1, values: { "meta.note": "\"b\"" } }, k.ports);
+  assert.deepEqual(k.invoked, [{ todo_item_id: "t1", title: "写周报", meta: { note: "b" } }], "one field inside one field is the person's to change");
+  assert.equal(ran.status, "done");
 });
 
 test("runActionCard prefers CardAuthority.discoverOne without listing the full directory and falls back to discover when omitted", async () => {

@@ -23,7 +23,7 @@ const scene: ActionSceneDefinition = { scene_id: `${ID}.scene`, version: 1, titl
   scope: "project", subject_kinds: [], input_schema: { type: "object" }, result_schema: { type: "boolean" },
   event_schema: { type: "object" }, permissions: [PERMISSION], configuration_permissions: [PERMISSION] };
 const judgment: ActionDefinition = { capability_id: "sceneprobe.judge", version: 1, operation: "command", action: {
-  title: "判断探针", description: "返回固定判断", kind: "judgment", scope: "project", audiences: ["user"], permissions: [],
+  title: "判断探针", description: "返回固定判断", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user"], permissions: [],
   subject_kinds: [], input_schema: scene.input_schema, output_schema: scene.result_schema,
 } };
 type Write = "storage" | "event" | "artifact";
@@ -33,7 +33,7 @@ type NestedOperation = "query" | "command" | "paid";
 type Read = "bindings" | "targets" | "prepare" | "availability" | "configuration";
 const nestedDefinition = (route: Nested, operation: NestedOperation): ActionDefinition<Record<string, never>, number> => ({
   capability_id: `sceneprobe.${route}.${operation}`, version: 1, operation: operation === "command" ? "command" : "query",
-  action: { title: `${route} ${operation}`, description: "场景间接调用探针", kind: operation === "command" ? "operation" : "query", scope: "project",
+  action: { title: `${route} ${operation}`, description: "场景间接调用探针", kind: operation === "command" ? "operation" : "query", effect: operation === "command" ? "local_write" : "read", scope: "project",
     audiences: ["user", "plugin"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "number" },
     ...(operation === "paid" ? { execution: { cost: "metered" } } : {}) },
 });

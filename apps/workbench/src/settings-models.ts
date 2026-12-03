@@ -214,8 +214,11 @@ function renderProviderDetail(provider: ModelProviderRecord, model: ModelSetting
     <footer class="model-settings-actions model-save-bar">
       ${draft ? renderConnectionProgress({ steps: KEY_STEPS.map((step) => uiText.text(step)), at: 0, state: "running" }, p.readText) : ""}
       <span class="model-save-note">${draft ? uiText("workbench.settings-models.checks-before-saving-if-check-fails-nothing-saved") : uiText("workbench.settings-models.checks-before-saving-if-check-fails-nothing-saved-2")}</span>
+      <div class="model-save-buttons">
       <button class="mw-btn" type="button" data-model-discard>${uiText("workbench.settings-models.discard-unsaved-changes")}</button>
+      ${renderButton({ label: uiText.text("workbench.settings-models.save-without-check"), variant: "secondary", attrs: { "data-model-save-only": "" } })}
       ${renderButton({ label: uiText.text("workbench.settings-models.save-check"), variant: "primary", key: "↵", attrs: { "data-model-save": "" } })}
+      </div>
     </footer>
   </div>`;
 }

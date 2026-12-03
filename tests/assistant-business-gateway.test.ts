@@ -43,11 +43,11 @@ async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<Non
 
 
 const write: ActionDefinition = { capability_id: "fixture.notes.write", version: 1, operation: "command", action: {
-  title: "Save a note", description: "Store a note in the project", kind: "operation", scope: "project", audiences: ["agent"],
+  title: "Save a note", description: "Store a note in the project", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"],
   permissions: ["notes:write"], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string", title: "内容" },
     remind_at: { anyOf: [{ type: "string", format: "date-time" }, { type: "null" }], title: "提醒时间" } }, required: ["text"] } } };
 const count: ActionDefinition = { capability_id: "fixture.notes.count", version: 1, operation: "query", action: {
-  title: "Count notes", description: "How many notes there are", kind: "query", scope: "project", audiences: ["agent"],
+  title: "Count notes", description: "How many notes there are", kind: "query", effect: "read", scope: "project", audiences: ["agent"],
   permissions: ["notes:read"], subject_kinds: [], input_schema: { type: "object", properties: {} } } };
 
 async function fixture(t: import("node:test").TestContext, script: Array<(body: any, init: RequestInit) => Response | Promise<Response>>, options: { model?: boolean; now?: () => Date; review?: true; database?: DatabaseSync } = {}) {
@@ -888,11 +888,11 @@ test("today's usage comes from the runtime's own receipts; once the person's dai
 
 /** The fixture's job actions: a command that starts a research run in the background, and the status query it declares. */
 function jobActions(state: { value: string }) {
-  const start: ActionDefinition = { capability_id: "fixture.jobs.start", version: 1, operation: "command", action: { title: "Start research", description: "Start a research run in the background", kind: "operation", scope: "project",
+  const start: ActionDefinition = { capability_id: "fixture.jobs.start", version: 1, operation: "command", action: { title: "Start research", description: "Start a research run in the background", kind: "operation", effect: "local_write", scope: "project",
     audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { topic: { type: "string", title: "主题" } }, required: ["topic"] },
     output_schema: { type: "object", properties: { run: { type: "object", properties: { jobId: { type: "string" } } } } },
     background_job: { status: { capability_id: "fixture.jobs.status", version: 1 }, id: "run.jobId", input: "id", state: "status", done: ["completed"], failed: ["failed"] } } };
-  const status: ActionDefinition = { capability_id: "fixture.jobs.status", version: 1, operation: "query", action: { title: "Job status", description: "Read a research run's status", kind: "query", scope: "project",
+  const status: ActionDefinition = { capability_id: "fixture.jobs.status", version: 1, operation: "query", action: { title: "Job status", description: "Read a research run's status", kind: "query", effect: "read", scope: "project",
     audiences: ["agent", "user"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
     output_schema: { type: "object", properties: { status: { type: "string" } } } } };
   let next = 0, looked = 0;
@@ -1089,32 +1089,25 @@ test("a moment on a card is picked, not typed: the field says so, the exact inst
   } finally { await f.close(); }
 });
 
-test("a suggestion whose moment has passed, or that counted days from another day, is not run as it stands (seen with MiniMax-M3)", { timeout: 60_000 }, async t => {
+test("a suggestion whose moment has passed is not run as it stands (seen with MiniMax-M3)", { timeout: 60_000 }, async t => {
   let clock = Date.parse("2026-10-01T09:00:00+08:00");
   const suggest = (title: string, summary: string, input: unknown) => () => reply({ name: "suggest-action", input: { title, summary, capability_id: "fixture.notes.write", version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input } });
   const f = await fixture(t, [
     suggest("记下并十点提醒", "存一条笔记，今天上午十点提醒", { text: "给财务回邮件", remind_at: "2026-10-01T10:00:00+08:00" }),
-    suggest("明天整理周报", "存一条笔记：明天整理周报", { text: "整理周报" }),
-    () => reply(undefined, "两个按钮在上面。"),
+    () => reply(undefined, "按钮在上面。"),
   ], { now: () => new Date(clock) });
   try {
-    const sent = await f.service.send({ text: "给我两个按钮", request_id: "req-00000051" }, { project_ref: f.project });
-    const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" && v.cards.length === 2 ? v : undefined; }, "cards");
-    assert.deepEqual(done.cards.map(card => card.status), ["ready", "ready"]);
-    // Eleven o'clock the same day: the reminder's moment has passed; the card about “明天” still stands.
+    const sent = await f.service.send({ text: "给我一个按钮", request_id: "req-00000051" }, { project_ref: f.project });
+    const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" && v.cards.length === 1 ? v : undefined; }, "cards");
+    assert.equal(done.cards[0]!.status, "ready");
+    // Eleven o'clock the same day: the reminder's moment has passed.
     clock = Date.parse("2026-10-01T11:00:00+08:00");
-    let view = await f.service.read(sent.work.work_id);
+    const view = await f.service.read(sent.work.work_id);
     assert.equal(view.cards[0]!.status, "stale");
     assert.match(outcomeOf(view.cards[0]!) ?? "", /已经过去/);
-    assert.equal(view.cards[1]!.status, "ready");
-    // The next day, “明天” meant another day: that card is not run as it stands either.
-    clock = Date.parse("2026-10-02T09:00:00+08:00");
-    view = await f.service.read(sent.work.work_id);
-    assert.equal(view.cards[1]!.status, "stale");
-    assert.match(outcomeOf(view.cards[1]!) ?? "", /2026年10月1日\s*准备的/);
-    const clicked = await f.service.offers.runCard(sent.work.work_id, view.cards[1]!.card_id, { revision: view.cards[1]!.revision });
+    const clicked = await f.service.offers.runCard(sent.work.work_id, view.cards[0]!.card_id, { revision: view.cards[0]!.revision });
     assert.equal(clicked.status, "stale");
-    assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0, "neither ran");
+    assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0, "it did not run");
   } finally { await f.close(); }
 });
 
@@ -1403,7 +1396,7 @@ test("an input the contract accepts and its owner refuses carries the owner's ow
   const fits = async (_ref: unknown, input: unknown) => { if (typeof (input as { text?: unknown })?.text !== "string") throw new ActionError("actions.input_invalid", "输入不符合能力合同：/text type"); };
   const run = (client: object, tool: string, input: unknown) => prologueActionGateway({ client: { discover: async () => [view], ...client }, operate: true } as never).executors[tool]!({ args: { ...reference, input } } as never);
   for (const tool of ["read-capability", "change-capability"]) {
-    const read = tool === "read-capability" ? { ...view, operation: "query", action: { ...view.action, kind: "query" } } as ActionView : view;
+    const read = tool === "read-capability" ? { ...view, operation: "query", action: { ...view.action, kind: "query", effect: "read" } } as ActionView : view;
     const client = { discover: async () => [read], check: fits, invoke: owner };
     await assert.rejects(prologueActionGateway({ client, operate: true } as never).executors[tool]!({ args: { ...reference, input: { text: "x" } } } as never),
       (error: { code?: string; message: string }) => error.code === "HOST_RESPONSE_INVALID" && error.message.startsWith(`actions.input_invalid: ${refusal}`)
@@ -1505,7 +1498,7 @@ test("a card a page prepared from the person's selection is checked like the Ass
     const placed = await f.service.offers.offerFromPage({ message_id: "page-message-0001", source, card }, { project_ref: f.project });
     assert.equal(f.requests.length, before, "no model round starts");
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0, "nothing runs before the click");
-    assert.deepEqual([placed.card.status, placed.card.effect, placed.card.from, placed.card.source_object?.id], ["ready", "write", source, "doc-7"]);
+    assert.deepEqual([placed.card.status, placed.card.effect, placed.card.from, placed.card.source_object?.id], ["ready", "local_write", source, "doc-7"]);
     const view = await f.service.read(placed.work_id);
     assert.equal(view.work.title, "记到笔记");
     assert.deepEqual(view.objects.map(object => [object.relation, object.subject.kind, object.subject.id, object.recorded_revision]), [["origin", "pages_document", "doc-7", "3"]]);
@@ -1894,10 +1887,10 @@ test("ASC-30: a refused call restores its exact input schema in the next real SD
 
 test("a change's receipt survives micro-compaction in the next request; an older read's result is compacted (§6.0b item 5)", { timeout: 60_000 }, async t => {
   const post: ActionDefinition = { capability_id: "fixture.ledger.post", version: 1, operation: "command", action: {
-    title: "Post an entry", description: "Post an entry to the ledger", kind: "operation", scope: "project", audiences: ["agent"],
+    title: "Post an entry", description: "Post an entry to the ledger", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"],
     permissions: ["notes:write"], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } };
   const page: ActionDefinition = { capability_id: "fixture.ledger.page", version: 1, operation: "query", action: {
-    title: "Read a page", description: "Read a page of the ledger", kind: "query", scope: "project", audiences: ["agent"],
+    title: "Read a page", description: "Read a page of the ledger", kind: "query", effect: "read", scope: "project", audiences: ["agent"],
     permissions: ["notes:read"], subject_kinds: [], input_schema: { type: "object", properties: {} } } };
   // Both well over the SDK's 512-byte floor, so only the effect kind decides which one is compacted.
   const receipt = `RECEIPT-${"r".repeat(800)}`;

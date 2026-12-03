@@ -1,4 +1,4 @@
-# 能力：读、写、不可撤销
+# 能力：五类效果与谁能调用
 
 平台里所有能力（系统能力、每个已安装插件对外提供的动作、以后接入的 MCP 与连接器）只有一个目录：统一动作服务（`ActionService`）。不要为插件另建能力表或工具清单。
 
@@ -9,12 +9,12 @@
 | 字段 | 意思 |
 |---|---|
 | `audiences` | 谁能看见并调用：`user`、`agent`、`workflow`、`mcp`、`plugin` |
-| `effect` | 调用它对世界做了什么：`read`（只读）、`write`（改了能改回来）、`irreversible`（不能撤销） |
+| `effect` | 必写。调用它做了什么：`read`（只读）、`local_write`（改本机数据，改了能改回来或能重建）、`exec`（在本机起进程）、`external_send`（发出 Home，不能撤回）、`destructive`（删了找不回） |
 | `plugin: false` | 即使给了 agent，也不给生成插件 |
 
-未写 `effect` 时按规则推断：query / navigation 是读；能力 id 里有 delete、trash、purge、destroy、erase、wipe、reset、uninstall、remove 这类动词段的是不可撤销；其余是写。名字像删除但其实可撤销（例如移除一个标签、删除前的预览、移入可恢复的回收站）就明写：`withActionEffect(definition, "write")`；原本靠误判挡在生成插件之外的，同时写 `plugin: false` 保持不开放。
+平台不按名字推断 `effect`：缺了或写错，Manifest 校验直接报出来。`createActionDefinition(id, shape, …)` 的 `shape` 写 `"query"` 或上面五类之一。按真实后果写：移除一个标签、移入可恢复的回收站是 `local_write`；真删且产品里没有恢复入口是 `destructive`。`destructive` 与 `external_send` 不能声明 `undo`。`external: true`（把内容发出 Home）是另一个字段，不等于 `external_send`。
 
-**给生成插件的规则**：带 `agent` 受众的动作自动对 `plugin` 受众开放，除非它不可撤销或写了 `plugin: false`。不可撤销的动作永远不给插件。
+**给生成插件的规则**：带 `agent` 受众的动作自动对 `plugin` 受众开放，除非它是 `external_send` / `destructive` 或写了 `plugin: false`。这两类动作永远不给插件。
 
 ## 写官方插件时
 

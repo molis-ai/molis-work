@@ -13,7 +13,7 @@ import { ensureStorageSpace, personalStorageSpace, runWithMolisWorkHome, type St
 import { createPersonalAccountHttp } from './personal-http.js';
 import { createPersonalNativeSession } from './personal-native-session.js';
 import { personalCloudConfig } from './personal-auth.js';
-import { resolveWebControlToken, sendWebHealth } from './web-control-token.js';
+import { controlTokenMatches, resolveWebControlToken, sendWebHealth } from './web-control-token.js';
 import { authorizeLocalWebRequest, finalizeLocalMutation, parseLocalRequestUrl, refuseForeignRequest, refuseLocalWebRequest, requestHost, sendLocalWebJson, respondLocalWebRefusal, type LocalMutationState } from './web-http.js';
 import type { WebServerOptions } from './web-types.js';
 import { PLUGIN_INSTALL_PATH } from './plugin-install-gateway.js';
@@ -222,7 +222,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     const initialLease=personalSurfaceLease(space,selected.session);
     const coreOptions=space.kind==='local'?{...options,homeDirectory:directory}:{homeDirectory:directory};
     const token=tokenFor(selected);
-    const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,webSessions:options.webSessions,accountRegistration:true,...(selected.session?{account:{environment:selected.session.auth.config,session:selected.session.auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(initialLease?{isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent:()=>{if(stopping)throw new ActionError("actions.unavailable","服务正在关闭。");initialLease.assertCurrent();}}:{})}));
+    const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,webSessions:options.webSessions,accountRegistration:true,...(selected.session?{account:{environment:selected.session.auth.config,session:selected.session.auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(initialLease?{cloudImLease:initialLease,isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent:()=>{if(stopping)throw new ActionError("actions.unavailable","服务正在关闭。");initialLease.assertCurrent();}}:{})}));
     core.address=address;
     result={home:directory,space,token,server:core,users:new Map(),connections:new Map(),responses:new Map()};
     if(space.kind==='personal'){
@@ -436,7 +436,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
         if (internal && gatewayHome && gatewayHome !== actionGatewayHomeId(home)) {
           const entry = [...surfaces.values()].find(item => actionGatewayHomeId(item.home) === gatewayHome);
           const active = () => !!entry && [...entry.users.values()].some(valid => valid());
-          if (entry && active() && request.headers['x-molis-work-control-token'] === entry.token) {
+          if (entry && active() && controlTokenMatches(entry.token, request.headers['x-molis-work-control-token'])) {
             entry.responses.set(response, active);
             response.once('close', () => entry.responses.delete(response));
             if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method ?? '')) {
@@ -500,7 +500,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
           return;
         }
         if(accountPath){
-          if(!authorizeLocalWebRequest(request,response,url,native(request)||request.headers['x-molis-work-control-token']===rootToken?rootToken:protocolToken,mutations))return;
+          if(!authorizeLocalWebRequest(request,response,url,native(request)||controlTokenMatches(rootToken,request.headers['x-molis-work-control-token'])?rootToken:protocolToken,mutations))return;
           if(!await (installationProtocol?account.protocol.handle(request,response,url):account(request,response,url,origin,webPageToken(request),'')))sendLocalWebJson(response,404,{error:readErrorWord('common.error.endpoint-not-found')});
           if (url.pathname === '/api/personal/logout' && response.statusCode === 200) revokeWebSession(request);
           sweep();await resume(request);return;
@@ -527,7 +527,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
         }
         // A stale page cannot use another scope's control token, including on GET APIs.
         const supplied=request.headers['x-molis-work-control-token'];
-        if(supplied && supplied!==token){
+        if(supplied&&!controlTokenMatches(token,supplied)){
           // Preserve the existing forbidden-mutation contract. Stale reads get
           // an explicit conflict instead of loading another space into the UI.
           if (['GET','HEAD'].includes(request.method??'')) sendLocalWebJson(response,409,{code:'space.changed',error:readErrorWord('common.error.account-changed')});

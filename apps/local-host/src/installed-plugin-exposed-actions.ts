@@ -32,21 +32,21 @@ const operationKey = (release: PublishedOperations, id: string) => {
   return JSON.stringify([capability_id, version, provider_id]);
 };
 
-export interface ExposedOperationPolicy { cost: Cost; permissions: readonly string[]; binding: string; available: boolean; effect: 'read' | 'write'; statusProblem?: string }
+export interface ExposedOperationPolicy { cost: Cost; permissions: readonly string[]; binding: string; available: boolean; effect: 'read' | 'local_write'; statusProblem?: string }
 
 /** One traversal binds fees, permissions and availability to the very providers the sandbox will call. */
 export function exposedOperationPolicies(releases: readonly PublishedOperations[], catalog: readonly CapabilityExecution[], validateStatus = true): Map<string, Map<string, ExposedOperationPolicy>> {
   const operations = new Map(releases.flatMap(release => release.design.contract.operations.map(operation => [operationKey(release, operation.id), { release, operation }] as const)));
   const resolve = (root: string): ExposedOperationPolicy => {
     const visited = new Set<string>(), visiting = new Set<string>(), costs: Cost[] = [], permissions = new Set<string>(), bindings: unknown[] = [];
-    let available = true, effect: 'read' | 'write' = 'read';
+    let available = true, effect: 'read' | 'local_write' = 'read';
     const visit = (key: string) => {
       if (visiting.has(key)) { costs.push('unknown'); return; }
       if (visited.has(key)) return;
       visited.add(key); visiting.add(key);
       const { operation, release } = operations.get(key)!;
       bindings.push(key);
-      if (operation.kind !== 'query') effect = 'write';
+      if (operation.kind !== 'query') effect = 'local_write';
       for (const permission of sandboxOperationPermissions(operation.effects, !!release.packaged?.manifest.databases?.project)) permissions.add(permission);
       if (operation.effects.networkDomains?.length || operation.effects.connections?.length) costs.push('unknown');
       // The person's model or image account is spent by these, whatever else the operation reaches (BL-491).
@@ -61,7 +61,7 @@ export function exposedOperationPolicies(releases: readonly PublishedOperations[
         else {
           costs.push(entry.execution?.cost ?? 'unknown');
           for (const permission of entry.permissions ?? []) permissions.add(permission);
-          if (entry.effect !== 'read') effect = 'write';
+          if (entry.effect !== 'read') effect = 'local_write';
         }
       }
       for (const id of operation.effects.background ?? []) visit(operationKey(release, id));
@@ -156,7 +156,7 @@ export function exposeInstalledPlugin(actions: ProjectActions, release: AgentRel
         for (const { definition, operation } of groupItems) {
           const selected = policies.get(operation.id) ?? 'unknown';
           const policy = typeof selected === 'string'
-            ? { ...(previous?.policies.get(operation.id) ?? { permissions: definition.action.permissions, binding: '', available: true, effect: definition.operation === 'query' ? 'read' as const : 'write' as const }), cost: selected }
+            ? { ...(previous?.policies.get(operation.id) ?? { permissions: definition.action.permissions, binding: '', available: true, effect: definition.operation === 'query' ? 'read' as const : 'local_write' as const }), cost: selected }
             : selected;
           groupPolicies.set(operation.id, policy);
           bindingParts.push([operation.id, policy.cost, policy.permissions, policy.binding, policy.statusProblem ?? null]);

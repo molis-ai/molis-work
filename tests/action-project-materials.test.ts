@@ -3,7 +3,7 @@ import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import { actionEffect, ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialOriginActions, materialRecentActions, PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions, projectDirectoryErrors } from "@molis-ai/molis-work-contracts/modules/projects";
 import { FILE_PATH_MAX_SEGMENTS, FILE_SEGMENT_MAX_LENGTH, WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -208,7 +208,7 @@ test("BCD-06 S-project-instructions-trust: plugin, agent and mcp callers are ref
 });
 
 test("WMD-02: removing an input or a mapping leaves the folder on disk, so neither is irreversible", () => {
-  for (const { capability_id, action } of [projectDirectoryActions.removeInput, projectDirectoryActions.unmapSource]) assert.equal(actionEffect(action, capability_id), "write", capability_id);
+  for (const { capability_id, action } of [projectDirectoryActions.removeInput, projectDirectoryActions.unmapSource]) assert.equal(action.effect, "local_write", capability_id);
 });
 
 test("SSC-03: every change to the directories commits from a revision; a call without one is refused", async () => {

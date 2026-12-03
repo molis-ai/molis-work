@@ -1,5 +1,6 @@
 import type { ActionResultPresentation } from "../platform/action-result.js";
 import type { OwnedTextRef } from "../platform/ui-text.js";
+import type { EffectClass } from "../platform/effect-class.js";
 
 /** An action a page prepared from what the person selected, for a card (see `AssistantPluginMessage.card`). */
 export interface AssistantPreparedCard {
@@ -38,7 +39,7 @@ export interface AssistantCard {
   capability_title: string;
   /** So the surface that owns the data can refresh once it has run. */
   capability_id: string;
-  effect: "read" | "write" | "irreversible";
+  effect: EffectClass;
   /** The prepared input, field by field as the person reads it; `editable` ones can be changed before running. */
   /** `options`: the choices of a field that has them (the value sent is `raw`; `value` is its label). */
   /** `input`: a day or a moment, picked rather than typed (`raw` is the stored value; a moment is sent as an exact instant). */

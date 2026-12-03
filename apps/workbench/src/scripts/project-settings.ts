@@ -239,12 +239,8 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = `
           const action = button.dataset.demoAction;
           const error = button.closest("section, details")?.querySelector("[data-demo-error]") || document.querySelector("[data-demo-error]");
           const toast = document.querySelector("[data-settings-toast]");
-          const message = action === "create"
-            ? globalThis.t.text("workbench.project-settings.create-demo-description")
-            : action === "reset"
-              ? globalThis.t.text("workbench.project-settings.rebuild-demo-description")
-              : globalThis.t.text("workbench.project-settings.delete-demo-description");
-          if (!window.confirm(message)) return;
+          // Creating a demo only adds a project, so it goes straight through; rebuilding and deleting throw its contents away and ask first.
+          if (action !== "create" && !window.confirm(globalThis.t.text(action === "reset" ? "workbench.project-settings.rebuild-demo-description" : "workbench.project-settings.delete-demo-description"))) return;
           disable(true);
           if (error) error.hidden = true;
           try {
@@ -319,16 +315,11 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = `
         event.preventDefault();
         const values = new FormData(createForm);
         const error = createForm.querySelector(".settings-form-error");
-        if (values.get("user_confirmed") !== "on") {
-          error.textContent = globalThis.t.text("workbench.project-settings.confirm-that-want-create-project");
-          error.hidden = false;
-          return;
-        }
         const submit = createForm.querySelector("button[type=submit]");
         submit.disabled = true;
         error.hidden = true;
         try {
-          const result = await molisWorkRequest("/api/settings/projects", { body: { display_name: String(values.get("display_name") || "").trim(), user_confirmed: true }, fallback: globalThis.t.text("workbench.project-settings.could-not-create-project") });
+          const result = await molisWorkRequest("/api/settings/projects", { body: { display_name: String(values.get("display_name") || "").trim() }, fallback: globalThis.t.text("workbench.project-settings.could-not-create-project") });
           location.assign(globalThis.molisWorkNavigationUrl(result.project_path));
         } catch (caught) {
           molisWorkRequest.show(error, caught);

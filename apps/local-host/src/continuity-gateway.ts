@@ -1,7 +1,7 @@
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalActionGatewayClient } from "./action-gateway.js";
-import { continuityActionsFrom, memberClientId } from "@molis-ai/molis-work-server";
-import type { ActionFactory } from "@molis-ai/molis-work-server";
+import { continuityActionsFrom, memberClientId } from "@molis-ai/molis-work-module-local-collab";
+import type { ActionFactory } from "@molis-ai/molis-work-module-local-collab";
 import { shippedParts } from "./plugin-registry.js";
 
 /** Continuity actions discovered from registered plugins implementing `WORK_PROGRESS_CONTINUITY_PROTOCOL`, plus base platform actions. */

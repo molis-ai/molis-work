@@ -84,7 +84,7 @@ export function reviewAuthority(caller: HostPluginCaller | undefined, kind: stri
  * audience holding what the action needs; an action not offered to plugins is asked as the person.
  */
 export function dependencyCaller(projectId: string, definition: { readonly capability_id: string; readonly action?: ActionMetadata }, consumer: "plugin" | undefined): ActionCallContext {
-  const action = consumer === "plugin" && definition.action && actionReachesAudience(definition.action, definition.capability_id, "plugin") ? definition.action : undefined;
+  const action = consumer === "plugin" && definition.action && actionReachesAudience(definition.action, "plugin") ? definition.action : undefined;
   // A project's plugins act for its person (batch 109: every plugin runs in a partition, as `LOCAL_PERSON_ACTOR_ID`), so a plugin's action
   // that serves only its own person (`bindOwnerPluginAction`, the writer actions among them) is asked as that person, not as the Host.
   return { actor_id: action ? LOCAL_PERSON_ACTOR_ID : "local-host", project_id: projectId, audience: action ? "plugin" : "user", permissions: action ? [...action.permissions] : [] };
@@ -107,10 +107,10 @@ export function verifiedCaller(caller: ActionCallContext): ActionCallContext {
  * The availability check calls this first: a plugin's permissions were narrowed to what it holds, so what it lacks is refused
  * as such, not as unseen.
  */
-export function admitPluginCall(caller: ActionCallContext, capabilityId: string, action: Pick<ActionMetadata, "kind" | "effect" | "plugin" | "audiences" | "permissions">): void {
+export function admitPluginCall(caller: ActionCallContext, action: Pick<ActionMetadata, "effect" | "plugin" | "audiences" | "permissions">): void {
   if (caller.audience !== "plugin" && !caller.host_plugin && !caller.home_page) return;
   const held = issuedTo(caller);
-  if (!actionReachesAudience(action, capabilityId, "plugin")) return;
+  if (!actionReachesAudience(action, "plugin")) return;
   if (action.permissions.some(permission => !held.has(permission))) throw new ActionError("actions.plugin_permission", "插件没有声明或没有获得这项动作所需的授权");
 }
 

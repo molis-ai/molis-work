@@ -1,7 +1,7 @@
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { randomUUID } from "node:crypto";
 import { createPrologueError, DEFAULT_TOOL_LIMITS, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
-import { ActionError, actionEffect, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isIrreversible, ActionError, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -60,9 +60,9 @@ const describe = (view: ActionView, direct = false) => {
   // There but not usable now: its owner's reason, and nothing to call it with (the call would be refused).
   if (!view.availability.available) return { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id, provider: view.provider.title,
     title: view.action.title, available: false, reason: view.availability.reason };
-  const effect = actionEffect(view.action, view.capability_id);
+  const effect = view.action.effect;
   return { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id, provider: view.provider.title,
-    title: view.action.title, effect: actionReads(view) ? "read" : effect === "irreversible" ? "irreversible-change" : direct ? "reversible-change" : "change",
+    title: view.action.title, effect: actionReads(view) ? "read" : isIrreversible(effect) ? "irreversible-change" : effect === "exec" ? (direct ? "runs-program-reversible" : "runs-program") : direct ? "reversible-change" : "change",
     use: actionReads(view) ? GATEWAY_TOOLS.read : direct ? GATEWAY_TOOLS.direct : GATEWAY_TOOLS.change, description: view.action.description.slice(0, 600), ...(view.action.agent_scenario ? { scenario: { title: view.action.agent_scenario.title, instructions: view.action.agent_scenario.instructions } } : {}), input_schema: view.action.input_schema };
 };
 
@@ -701,14 +701,14 @@ export function gatewayReview(input: string, view: ActionView, tool: string = GA
 
 /** Both the round's fixed tools and its searchable gateway present the view held for the original proposal. */
 export function actionToolReview(view: ActionView, tool: string, sent: unknown) {
-  const effect = actionEffect(view.action, view.capability_id);
+  const effect = view.action.effect;
   const review = view.action.agent_scenario?.review;
   const proposal = sent && typeof sent === 'object' && !Array.isArray(sent) ? sent as Record<string, unknown> : {};
   const pluginReview = review && { kind: review.kind, title: review.title, fields: review.fields.flatMap(({ field, label }) =>
     typeof proposal[field] === 'string' ? [{ label, value: proposal[field] }] : []) };
   return presentToolReview({ kind: "tool-operation", tool, summary: `${view.provider.title} · ${view.action.title}`, ...(pluginReview ? { plugin_review: pluginReview } : {}) }, [
-    reviewField("效果", effect === "irreversible" ? "修改数据，不可撤回" : "修改数据，可在原处修改或撤回", "effect",
-      { value: [reviewText(effect === "irreversible" ? "value.irreversible" : "value.reversible")] }),
+    reviewField("效果", isIrreversible(effect) ? "修改数据，不可撤回" : "修改数据，可在原处修改或撤回", "effect",
+      { value: [reviewText(isIrreversible(effect) ? "value.irreversible" : "value.reversible")] }),
     ...inputFields(view.action.input_schema, sent),
     reviewField("完整参数", JSON.stringify(sent, null, 2), "exact-arguments", { format: "exact" }),
     reviewField("能力", `${view.action.description}（${view.capability_id}@${view.version}，${view.provider.provider_id}）`, "capability", { format: "exact" }),

@@ -65,7 +65,7 @@ export const SEARCH_ENTRIES_OUTPUT_SCHEMA = { type: "object", properties: { entr
 export const SEARCH_SOURCE_AUDIENCES: readonly ActionAudience[] = ["user", "agent", "workflow", "mcp", "plugin"];
 
 const metadata = (kinds: readonly SearchSourceKind[], title: string, permissions: readonly string[], scope: "home" | "project", audiences: readonly ActionAudience[]) => ({
-  title, kind: "query" as const, scope, scheduling: "concurrent" as const, audiences: [...audiences],
+  title, kind: "query" as const, effect: "read" as const, scope, scheduling: "concurrent" as const, audiences: [...audiences],
   permissions: [...permissions], subject_kinds: kinds.map(entry => entry.kind), search_source: { kinds: kinds.map(entry => ({ ...entry })) },
 });
 

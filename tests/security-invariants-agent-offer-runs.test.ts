@@ -10,7 +10,7 @@ import { agentOfferActions, type AgentRunOffer, type AgentRunView, type AgentRun
 const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install", actor_id: "actor" };
 const WRITE: ActionView = { capability_id: "fixture.notes.write", version: 1, operation: "command",
   provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true },
-  action: { title: "Save a note", description: "Store a note", kind: "operation", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [],
+  action: { title: "Save a note", description: "Store a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } };
 const DELETE: ActionView = { ...WRITE, capability_id: "fixture.notes.delete", action: { ...WRITE.action, title: "Delete every note" } };
 const refOf = (view: ActionView): ExactActionReference => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });

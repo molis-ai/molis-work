@@ -1,3 +1,4 @@
+import { isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantCard } from "@molis-ai/molis-work-contracts/services/assistant";
 import { automationAdoptionActions } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { renderInteractionOperation, type InteractionField } from "@molis-ai/molis-work-design-system";
@@ -14,7 +15,9 @@ import { CARD_RESULT_OPEN } from "../agent-next-steps.js";
  */
 export const cardView = (card: StoredCard): AssistantCard => actionCardView(card);
 
-const EFFECT = { read: "workbench.assistant-card-view.reads-only-changes-nothing", write: "workbench.assistant-card-view.changes-data-can-be-taken-back", irreversible: "workbench.assistant-card-view.changes-data-cannot-be-undone" } as const;
+const EFFECT = { read: "workbench.assistant-card-view.reads-only-changes-nothing", local_write: "workbench.assistant-card-view.changes-data-can-be-taken-back",
+  exec: "workbench.assistant-card-view.runs-a-program", external_send: "workbench.assistant-card-view.sends-out-cannot-be-undone",
+  destructive: "workbench.assistant-card-view.changes-data-cannot-be-undone" } as const;
 const CARD_RING = { ready: "ready", running: "running", done: "done", failed: "failed", unknown: "verify", stale: "stale", dismissed: "cancelled", "needs-input": "answer" } as const;
 const STATUS: Partial<Record<AssistantCard["status"], string>> = {
   running: "workbench.assistant-card-view.status-running", done: "workbench.assistant-card-view.status-done", failed: "workbench.assistant-card-view.status-failed",
@@ -53,7 +56,8 @@ function cardField(field: AssistantCard["fields"][number], question: string | un
  * The card drawn: what it does and to what, the fields the person may change while it can run, the rest as the exact
  * values that would run, and once it ran (or could not), how it stands, with its result's 「打开」 as the control the row's
  * outcome step presses (AC-06, `cardOutcomeSteps`). A stale card offers only a fresh preparation, where
- * its keeper can make one (`redo`; the Assistant can, a plugin's round card cannot).
+ * its keeper can make one (`redo`; the Assistant can, a plugin's round card cannot); one whose outcome was never confirmed offers only
+ * putting it away.
  */
 export function assistantCardHtml(card: AssistantCard, say: (text: string, values?: Record<string, string | number>) => string, zone?: string, redo = true): string {
   const open = card.status === "ready" || card.status === "needs-input" || card.status === "failed";
@@ -62,7 +66,10 @@ export function assistantCardHtml(card: AssistantCard, say: (text: string, value
   const shown = card.fields.filter(field => !editable.includes(field));
   const state = STATUS[card.status], outcome = card.outcome ? stored.text(card.outcome) : "";
   const result = card.status === "done" ? card.presentation : undefined;
-  const actions = open ? [{ id: "run", label: card.status === "failed" ? say("workbench.assistant-card-view.try-again") + say("common.punctuation.label-separator") + card.title : card.title, variant: "primary" as const }, { id: "dismiss", label: say("workbench.assistant-card-view.dismiss") }] : [];
+  const dismiss = { id: "dismiss", label: say("workbench.assistant-card-view.dismiss") };
+  // An unconfirmed outcome is never run again as it stands; once the person has checked at the owner's, they put the card away.
+  const actions = open ? [{ id: "run", label: card.status === "failed" ? say("workbench.assistant-card-view.try-again") + say("common.punctuation.label-separator") + card.title : card.title, variant: "primary" as const }, dismiss]
+    : card.status === "unknown" ? [dismiss] : [];
   const origin = card.from ? say("workbench.assistant-card-view.title-page", { title: card.from.title || card.from.surface })
     + (card.source_object?.title ? ` · ${say("workbench.assistant-card-view.selected-title", { title: card.source_object.title })}` : "") : "";
   // A result that left a connection to finish gets the platform's connection card under it (ASC-69); the page fills it from the
@@ -72,7 +79,9 @@ export function assistantCardHtml(card: AssistantCard, say: (text: string, value
   const confirmation = open && adoption ? adoptionConfirmation(card, say) : "";
   return renderInteractionOperation({
     id: card.card_id, kicker: open ? say("workbench.assistant-card-view.ready-run") : say("workbench.assistant-card-view.action"), state: CARD_RING[card.status], title: card.title,
-    badge: { label: say(EFFECT[card.effect]), tone: card.effect === "irreversible" ? "failed" : "quiet", state: null },
+    // The badge names one of the five effects. A value outside them (a card stored before 113 W1-d held `write` or `irreversible`; the
+    // development Home is rebuilt, not migrated) draws no badge rather than a blank word; running the card reads the action's own effect anyway.
+    ...(Object.hasOwn(EFFECT, card.effect) ? { badge: { label: say(EFFECT[card.effect]), tone: isIrreversible(card.effect) ? "failed" as const : "quiet" as const, state: null } } : {}),
     target: { prefix: card.provider, label: card.capability_title }, ...(origin ? { about: origin } : {}), impact: card.summary,
     ...(editable.length ? { fields: editable.map(field => cardField(field, asked(field.key), say, zone)) } : {}),
     // The buttons come after everything that would run: under the exact values when there are any, else under the fields.

@@ -52,6 +52,8 @@ export interface SandboxAttachmentPart {
     media_type: string;
 }
 
+export type SandboxCommandEffect = 'local_write' | 'destructive';
+
 export interface SandboxConnectionDescription {
     bound: boolean;
     display_name?: string;
@@ -767,6 +769,7 @@ interface SandboxOperationFields {
         description: string;
     }>;
     effects: SandboxEffects;
+    effect?: SandboxCommandEffect;
     external?: true;
     project_instance?: true;
     ui_event?: string;

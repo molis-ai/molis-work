@@ -27,7 +27,7 @@ interface Directive { op: "discover" | "invoke" | "query"; reference?: ActionRef
 function delegateProbe(name: string, options: { declare?: boolean; consumes?: readonly string[]; permissions?: readonly string[] } = {}) {
   const id = testPluginUuid(`com.example.${name}`), contexts: PluginStartContext[] = [], seen: ActionExecutionContext[] = [];
   const action: ActionDefinition<Directive, unknown> = { capability_id: `${name}.run`, version: 1, operation: "command", action: {
-    title: "Use the action directory", description: "Reach another action as the original caller", kind: "operation", scope: "project", scheduling: "concurrent",
+    title: "Use the action directory", description: "Reach another action as the original caller", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
     audiences: ["user", "agent", "mcp", "workflow"], permissions: ["storage:private"], subject_kinds: [],
     input_schema: { type: "object", properties: { op: { type: "string" }, reference: { type: "object" }, input: { type: "object" } } },
   } };
@@ -56,7 +56,7 @@ function delegateProbe(name: string, options: { declare?: boolean; consumes?: re
 type Probe = ReturnType<typeof delegateProbe>;
 
 const target = (capability_id: string, audiences: ActionAudience[], permissions: string[]): ActionDefinition => ({ capability_id, version: 1, operation: "command",
-  action: { title: capability_id, description: "A delegation target", kind: "operation", scope: "project", audiences, permissions, subject_kinds: [],
+  action: { title: capability_id, description: "A delegation target", kind: "operation", effect: "local_write", scope: "project", audiences, permissions, subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "string" } } });
 const OPEN = target("delegate.open", ["user", "agent", "mcp", "workflow"], ["delegate:read"]);
 const NO_WORKFLOW = target("delegate.no_workflow", ["user", "agent", "mcp"], ["delegate:read"]);
@@ -400,7 +400,7 @@ const PERSON_HOLDS_PROVIDER = "system.project-workspaces";
 function routeProbe(name: string, consumes: readonly string[] = []) {
   const id = testPluginUuid(`com.example.${name}`), contexts: PluginStartContext[] = [];
   const action: ActionDefinition<Directive, unknown> = { capability_id: `${name}.run`, version: 1, operation: "command", action: {
-    title: "Use the action directory from a page", description: "Reach another action as the person on the page", kind: "operation", scope: "project", scheduling: "concurrent",
+    title: "Use the action directory from a page", description: "Reach another action as the person on the page", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
     audiences: ["user"], permissions: ["storage:private"], subject_kinds: [],
     input_schema: { type: "object", properties: { op: { type: "string" }, reference: { type: "object" }, input: { type: "object" } } },
   } };
@@ -486,7 +486,7 @@ test("W5-01-DELEGATE-08 S-43 from the page, a plugin holding actions:delegate st
 function pageProbe(name: string, delegate: boolean, consumes: readonly string[] = []) {
   const id = testPluginUuid(`com.example.${name}`), contexts: PluginStartContext[] = [];
   const action: ActionDefinition<Directive, unknown> = { capability_id: `${name}.run`, version: 1, operation: "command", action: {
-    title: "Use the action directory from a page", description: "Reach another action from the page's own action", kind: "operation", scope: "project", scheduling: "concurrent",
+    title: "Use the action directory from a page", description: "Reach another action from the page's own action", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
     audiences: ["user"], permissions: ["storage:private"], subject_kinds: [],
     input_schema: { type: "object", properties: { op: { type: "string" }, reference: { type: "object" }, input: { type: "object" } } },
   } };
@@ -646,7 +646,7 @@ test("F-hc2-10 delegated directory invokes and plugin query calls strip hop-scop
     action: {
       title: "delegate.query_target",
       description: "Query delegation target",
-      kind: "query",
+      kind: "query", effect: "read",
       scope: "project",
       audiences: ["user", "agent", "mcp", "workflow", "plugin"],
       permissions: ["delegate:read"],

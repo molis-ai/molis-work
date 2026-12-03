@@ -157,7 +157,7 @@ test("F-host-subsystems-07 ambiguous subject readers across multiple plugins are
       summary: "Update note",
       provider: "Notes B",
       capability_title: "Update",
-      effect: "write",
+      effect: "local_write",
       reference: { capability_id: "fixture.notes_b.update", version: 1, provider_id: "a646f043-3206-4169-9db1-0bc6816cba31" },
       input: {},
       input_schema: { type: "object" },

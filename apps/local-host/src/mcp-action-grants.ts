@@ -1,4 +1,4 @@
-import { ActionError, actionEffect, isSearchEntriesSource, isSubjectReader, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isSearchEntriesSource, isSubjectReader, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mcpErrors } from "./mcp-errors.js";
 import { isTaskGrantSubject, parseTaskGrantSubject } from "./task-grant-subjects.js";
 import { KNOWLEDGE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -73,7 +73,7 @@ function taskGrantBounds(clientId: string): ((view: ActionGrantRow, caller: Acti
   if (!isTaskGrantSubject(clientId)) return undefined;
   const subject = parseTaskGrantSubject(clientId);
   return (view, caller) => subject !== null && subject.project_id === caller.project_id && caller.audience === "agent"
-    && view.operation === "query" && actionEffect(view.action, view.capability_id) === "read";
+    && view.operation === "query" && view.action.effect === "read";
 }
 
 /** Declarations are not authority. Only explicit, unchanged grants produce permissions. */

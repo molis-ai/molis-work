@@ -9,7 +9,7 @@ const caller = (audience: ActionCallContext["audience"]): ActionCallContext => (
 function definition(field: string, shape: ActionSchema = { type: "integer", minimum: 0 }, options: { required?: boolean; capability?: string; operation?: "query" | "command" } = {}): ActionDefinition {
   const operation = options.operation ?? "command";
   return { capability_id: options.capability ?? `fixture.version.${field}`, version: 1, operation, action: {
-    title: "保存版本", description: "按读到的版本保存", kind: operation === "query" ? "query" : "operation", scope: "project", audiences: ["agent", "mcp", "user", "workflow", "plugin"], permissions: ["write"], subject_kinds: [],
+    title: "保存版本", description: "按读到的版本保存", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: ["agent", "mcp", "user", "workflow", "plugin"], permissions: ["write"], subject_kinds: [],
     input_schema: { type: "object", properties: { value: { type: "string" }, ids: { type: "array", items: { type: "string" } }, [field]: shape },
       required: options.required ? ["value", field] : ["value"] } } };
 }

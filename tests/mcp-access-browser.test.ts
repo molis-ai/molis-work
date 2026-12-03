@@ -109,7 +109,7 @@ test("MCP access UI saves real grants, drives standard MCP calls, handles lost r
   // A previously unknown provider enters the same production registry, with no UI/Host whitelist.
   const id = `fixture.${randomUUID()}`; let online = true;
   const definition: ActionDefinition = { capability_id: id, version: 1, operation: "command", action: {
-    title: '研究服务 <script>unsafe()</script>', description: "按项目整理研究材料，能力由插件自行注册。", scope: "project", kind: "operation", audiences: ["mcp"], permissions: ["fixture:write"], subject_kinds: [],
+    title: '研究服务 <script>unsafe()</script>', description: "按项目整理研究材料，能力由插件自行注册。", scope: "project", kind: "operation", effect: "local_write", audiences: ["mcp"], permissions: ["fixture:write"], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "integer" },
   } };
   const install = (permissions: string[]) => localHost.actionRegistry(ref).registerProvider({ provider: { provider_id: id, title: "研究服务", kind: "plugin" }, definitions: [{ ...definition, action: { ...definition.action, permissions } }],

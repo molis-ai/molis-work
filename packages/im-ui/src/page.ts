@@ -20,6 +20,12 @@ export function renderImPage(options: { embedded?: boolean; locale?: string; lan
   const data = JSON.stringify(projection).replaceAll("<", "\\u003c");
   return `<!doctype html><html lang="${language.html_lang}" dir="${language.direction}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer">${NO_FAVICON_LINK}<title>${escapeImText(readText("im-ui.page.title"))}</title><script>${THEME_BOOTSTRAP_SCRIPT}</script><link rel="stylesheet" href="/im/styles.css"><script type="application/json" id="${IM_PACK_ID}">${data}</script><script src="/im/client.js" defer></script></head>
   <body>${renderIconSprite()}<main class="im-app${options.embedded ? " is-embedded" : ""}" data-im-app>
+    <details data-cloud-settings hidden><summary>${escapeImText(readText("im-ui.cloud.sharing"))}</summary>
+      <label>${escapeImText(readText("im-ui.cloud.team"))}<select data-cloud-team></select></label>
+      <button type="button" data-cloud-publish>${escapeImText(readText("im-ui.cloud.publish"))}</button>
+      <label>${escapeImText(readText("im-ui.cloud.project"))}<select data-cloud-project></select></label>
+      <button type="button" data-cloud-join>${escapeImText(readText("im-ui.cloud.join"))}</button>
+      <button type="button" data-cloud-revoke hidden>${escapeImText(readText("im-ui.cloud.revoke"))}</button><span role="status"></span></details>
     <aside class="im-sidebar" aria-label="${escapeImText(readText("im-ui.room.past"))}"><div class="im-brand">${escapeImText(readText("im-ui.room.past"))}${button("rooms", (readText("im-ui.room.hide-directory")), "x")}</div><nav data-room-list></nav><div class="im-form-actions">${button("create-room", (readText("im-ui.room.create")), "plus")}${button("join", (readText("im-ui.room.join")), "link")}</div><div class="im-profile"><span class="im-avatar" data-own-avatar translate="no"></span><span data-own-name translate="no"></span><span data-connection role="status"></span></div></aside>
     <section class="im-welcome" data-welcome><div class="im-welcome-symbol">${icon("message")}</div><h1 data-welcome-title>${escapeImText(readText("im-ui.page.welcome"))}</h1><p data-welcome-copy>${escapeImText(readText("im-ui.page.welcome-description"))}</p><div data-welcome-body><p class="im-muted" role="status">${escapeImText(readText("im-ui.page.connecting"))}</p></div></section>
     <section class="im-conversations" data-conversations hidden aria-label="${escapeImText(readText("im-ui.page.conversations"))}">

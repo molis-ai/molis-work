@@ -5,7 +5,7 @@ import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 // specs/archive/repository-anti-corruption W2-03 (§4.10): a plugin author builds with the helpers the contracts define (`define…Action`,
-// `bind…Handler`, `with…`), and gets them from the plugin SDK. The reminders, fragment offers, 成果库 helpers and `withActionEffect` were
+// `bind…Handler`, `with…`), and gets them from the plugin SDK. The reminders, fragment offers and 成果库 helpers were
 // once defined and used by built-in plugins while the SDK did not export them, so generated and third-party plugins could not reach
 // them and the API snapshot only showed what the SDK did export. This test names every such helper the contracts define and fails
 // when one is neither exported by the SDK nor listed below with the reason it is not.
@@ -19,7 +19,6 @@ interface Sdk {
   [name: string]: unknown;
   defineDueRemindersAction(id: string, version: number, kinds: string[], title: string, permissions: string[]): Declaration;
   defineArtifactCompareAction(id: string, version: number, title: string, permissions: string[]): Declaration;
-  withActionEffect(definition: Declaration, effect: string, plugin?: false): Declaration;
   FRAGMENT_ANY_OBJECT: string;
   FRAGMENT_INTENTS: readonly unknown[];
   FRAGMENT_GRANULARITIES: readonly unknown[];
@@ -58,7 +57,7 @@ test("the SDK exports are working functions, among them the ones W2-03 added", (
     "defineDueRemindersAction", "assertDueReminderWindow", "withinDueReminderWindow", "defineFragmentOffersAction",
     "defineArtifactPreviewAction", "bindArtifactPreview", "defineArtifactPinAction", "nextPinnedVersion", "defineArtifactCompareAction", "bindArtifactCompare",
     "sameArtifactFields", "objectOrMissing", "defineArtifactContinueAction", "bindArtifactContinue", "defineArtifactReferrersAction", "linkedArtifactVersion",
-    "linksToArtifactVersion", "withActionEffect",
+    "linksToArtifactVersion",
     // BL-646 (T-113): a plugin that declares link kinds names its own objects with this.
     "defineArtifactLinkSubjectsAction",
     // W3-06 E: the model service takes registered instructions, so a plugin author gets both helpers from the SDK.
@@ -73,8 +72,7 @@ test("the SDK exports are working functions, among them the ones W2-03 added", (
   // What an author gets from the helpers is the same declaration the Host registers.
   const reminders = sdk.defineDueRemindersAction("notes.reminders.window", 1, ["note"], "到期提醒", ["notes:read"]);
   assert.deepEqual([reminders.operation, reminders.action.scope, reminders.action.audiences], ["query", "home", ["user"]]);
-  const effect = sdk.withActionEffect(sdk.defineArtifactCompareAction("notes.artifacts.compare", 1, "笔记", ["notes:read"]), "irreversible", false);
-  assert.deepEqual([effect.action.effect, effect.action.plugin], ["irreversible", false]);
+  assert.equal(sdk.defineArtifactCompareAction("notes.artifacts.compare", 1, "笔记", ["notes:read"]).action.effect, "read", "a helper writes the effect it declares");
 });
 
 // The rule is checked on source it can be shown wrong on: a new helper without an export fails, an exception that outlived its reason fails.
@@ -101,7 +99,7 @@ test("R2-01/02/03: an author builds a closed action input and keeps its scope an
   const meta = { title: "Read", description: "Read notes", audiences: ["user"] as const, permissions: ["notes:read"],
     subject_kinds: ["note"], input_schema: input };
   const action = createActionDefinition("notes.read", "query", meta, 1);
-  assert.deepEqual(action, { capability_id: "notes.read", version: 1, operation: "query", action: { ...meta, kind: "query", scope: "project" } });
+  assert.deepEqual(action, { capability_id: "notes.read", version: 1, operation: "query", action: { ...meta, kind: "query", effect: "read", scope: "project" } });
   assertActionInput(input, { title: "a" });
   assertActionInput(input, { title: "a", tags: ["x", null] });
   // An undeclared field is dropped, not refused (W1-b).
@@ -110,7 +108,7 @@ test("R2-01/02/03: an author builds a closed action input and keeps its scope an
     assert.throws(() => assertActionInput(input, value), { code: "actions.input_invalid" });
   }
   assert.throws(() => assertActionInput(objectSchema(properties), { title: "a" }), { code: "actions.input_invalid" });
-  const command = createActionDefinition("notes.home", "command", { ...meta, scope: "home", scheduling: "concurrent" }, 1);
+  const command = createActionDefinition("notes.home", "local_write", { ...meta, scope: "home", scheduling: "concurrent" }, 1);
   assert.equal(command.action.scope, "home");
   assert.equal(command.action.kind, "operation");
   assert.equal(command.action.scheduling, "concurrent");

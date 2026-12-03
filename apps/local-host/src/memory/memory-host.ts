@@ -32,7 +32,7 @@ import type { MolisWorkLocalHost } from "../project-host.js";
 import { pluginMemoryLearning } from "./memory-learning-owner.js";
 import { learnFromQueuedWork } from "./memory-learning.js";
 import { assistantMemorySources, assistantMemorySourceWork, type AssistantMemoryLearningRequest } from "../assistant/assistant-memory-sources.js";
-import { objectTitles, runUpkeep } from "./memory-upkeep.js";
+import { objectTitles, queueMemoryUpkeep, runMemoryUpkeepTask, runUpkeep } from "./memory-upkeep.js";
 import { controlledMemoryService, memoryCallService, memoryCaller, memoryCommandBody } from "./memory-effect.js";
 import { bindMemorySession, type AssistantMemoryBindingReader, type MemorySessionOwnerView } from "./memory-session-binding.js";
 import { memorySources } from "./memory-sources.js";
@@ -149,21 +149,13 @@ function memoryBackgroundWork(input: {
     ledger.setMarker(LOCAL_PERSON, "upkeep-session", { session_id: session.session_id }, new Date().toISOString());
     return session.session_id;
   };
-  /** Next upkeep: at four in the morning local time (today's when that has not passed and today's has not run yet). */
-  const scheduleUpkeep = async (after: Date) => {
+  /** Next upkeep: at four in the morning local time, or soon after start when the last one is more than a day old. */
+  const scheduleUpkeep = async (after: Date, current?: string) => {
     assertBusiness();
     const schedule = ports.agentHost.adapter(RUNTIME).schedule;
     if (!schedule) return;
-    const due = new Date(after); due.setHours(4, 0, 0, 0);
-    if (due.getTime() <= after.getTime()) due.setDate(due.getDate() + 1);
-    const last = service.lastUpkeep(LOCAL_PERSON);
-    // Missed while Molis Work was not running (more than a day ago): done soon after start instead.
-    const when = !last || Date.now() - Date.parse(last.at) > 26 * 3_600_000 ? new Date(Date.now() + 60_000) : due;
-    const key = `memory-upkeep:${when.toISOString().slice(0, 10)}`;
-    if (schedule.find(key)) return;
-    const session_id = await upkeepSession();
-    assertBusiness();
-    await schedule.enqueue({ key, session_id, kind: UPKEEP_KIND, payload: {}, due_at: when.toISOString(), max_attempts: 2 });
+    await queueMemoryUpkeep({ schedule, kind: UPKEEP_KIND, after, lastAt: service.lastUpkeep(LOCAL_PERSON)?.at,
+      ...(current ? { current } : {}), session: upkeepSession, assertCurrent: assertBusiness });
   };
   const runLearning = async (task: AgentScheduledTask) => {
     try {
@@ -184,7 +176,8 @@ function memoryBackgroundWork(input: {
     const schedule = ports.agentHost.adapter(RUNTIME).schedule;
     if (!schedule) return;
     schedule.handle(LEARN_KIND, runLearning);
-    schedule.handle(UPKEEP_KIND, async () => { await upkeepNow(); await scheduleUpkeep(new Date()); });
+    schedule.handle(UPKEEP_KIND, task => runMemoryUpkeepTask(() => upkeepNow(), () => scheduleUpkeep(new Date(), task.key),
+      error => hostLog.warn("memory", "upkeep_not_queued", error)));
     queueAttached = true;
     void scheduleUpkeep(new Date()).catch(error => hostLog.warn("memory", "upkeep_not_queued", error));
   };
@@ -273,6 +266,8 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     { ...memoryActions.list, handle: (context, value) => forCall(context).list(caller(context), input<MemoryListRequest>(value)) },
     { ...memoryActions.write, handle: async (context, value) => { await context.beforeEffect(); return forCall(context).write(caller(context), input<MemoryWriteRequest>(value)); } },
     { ...memoryActions.change, handle: async (context, value) => { await context.beforeEffect(); return forCall(context).change(caller(context), input<MemoryChangeRequest>(value)); } },
+    { ...memoryActions.remove, handle: async (context, value) => { await context.beforeEffect();
+      return forCall(context).change(caller(context), { ...input<{ memory_id: string; expected_version: number }>(value), action: "remove" }); } },
     { ...memoryActions.history, handle: (context, value) => forCall(context).history(caller(context), String(input<{ memory_id: string }>(value).memory_id)) },
     { ...memoryActions.candidates, handle: async (context, value) => { return { candidates: await forCall(context).candidates(caller(context), input(value)) }; } },
     { ...memoryActions.accept, handle: async (context, value) => { await context.beforeEffect(); const request = input<MemoryCandidateDecision>(value);
@@ -479,7 +474,8 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       if (parts.length === 1 && parts[0] === "items") return { status: 200, body: await call(memoryActions.write, body) };
       if (parts.length === 2 && parts[0] === "batch" && parts[1] === "preview") return { status: 200, body: await call(memoryActions.batchPreview, body) };
       if (parts.length === 2 && parts[0] === "batch" && parts[1] === "apply") return { status: 200, body: await call(memoryActions.batchApply, body) };
-      if (parts.length === 1 && parts[0] === "change") return { status: 200, body: await call(memoryActions.change, body) };
+      // One page route for every change of a memory; deleting is its own action (`memory.remove`, destructive).
+      if (parts.length === 1 && parts[0] === "change") return { status: 200, body: await call(body.action === "remove" ? memoryActions.remove : memoryActions.change, body) };
       if (parts.length === 1 && parts[0] === "prefs") {
         if (!("key" in body)) return { status: 200, body: await call(memoryActions.savePrefs, body) };
         if (session) throw memoryErrors.forbidden("请从记忆设置页修改偏好");

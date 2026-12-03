@@ -22,7 +22,7 @@ const inputSchema = { type: "object", properties: {
     folder_id: { type: "string" }, goal_id: { type: "string" }, expected_version: { type: "integer" },
   }, required: ["id", "expected_version"] };
 const action: ActionMetadata = {
-  title: "修改文稿", description: "修改指定文稿", kind: "operation", scope: "project", effect: "write",
+  title: "修改文稿", description: "修改指定文稿", kind: "operation", scope: "project", effect: "local_write",
   audiences: ["user", "agent"], permissions: [], subject_kinds: ["document"], delegation: declaration,
   input_schema: inputSchema,
 };

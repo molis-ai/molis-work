@@ -1,5 +1,5 @@
 import { cutWithEllipsis } from "./whole-units.js";
-import { actionEffect, actionFieldInput, actionFieldLabel, actionFieldOptions, actionFieldValue, exactBoundActionView, type ActionFieldTextReader, type ActionReference, type ActionSubjectContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionFieldInput, actionFieldLabel, actionFieldOptions, actionFieldValue, exactBoundActionView, type ActionFieldTextReader, type EffectClass, type ActionReference, type ActionSubjectContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { presentActionResult, type ActionResultPresentation } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionOffer } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantCard, AssistantCardChoice } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -22,7 +22,7 @@ export interface ActionCard {
   summary: string;
   provider: string;
   capability_title: string;
-  effect: "read" | "write" | "irreversible";
+  effect: EffectClass;
   reference: ExactActionReference;
   input: unknown;
   input_schema: Record<string, unknown>;
@@ -35,6 +35,8 @@ export interface ActionCard {
   presentation?: ActionResultPresentation;
   /** Set when the person clicked; the one execution this card may have. */
   request_id?: string;
+  /** The run started work still going on (`ActionCardPorts.started`): the card stays `running` until its keeper settles it. */
+  started_work?: true;
   /** The object the card would change, as it was when suggested; a card whose object moved on is no longer offered. */
   target?: { kind: string; id: string; revision: string; title: string };
   /** Choices its preparer gave editable top-level fields: only these values can run (`AssistantPreparedCard.choices`). */
@@ -152,7 +154,7 @@ export async function draftActionCard(cardId: string, offer: AgentActionOffer & 
   const input = checked === undefined ? offer.input : checked;
   const at = ports.now().toISOString();
   const card: ActionCard = { card_id: cardId, revision: 1, title: offer.title, summary: offer.summary, provider: view.provider.title, capability_title: view.action.title,
-    effect: actionEffect(view.action, view.capability_id), reference: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id },
+    effect: view.action.effect, reference: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id },
     input: structuredClone(input), input_schema: view.action.input_schema as Record<string, unknown>, editable: [...new Set(offer.editable ?? [])], missing,
     status: missing.length ? "needs-input" : "ready", ...(choices ? { choices } : {}), created_at: at, updated_at: at };
   const subject = cardSubject(view, input);
@@ -185,11 +187,8 @@ function summarizeResult(result: unknown): OwnedTextRef | null {
   return name ? { owner: PLATFORM_TEXT_OWNER, key: "common.punctuation.quoted", args: [textArg("value", name.slice(0, 120))] } : null;
 }
 
-/** Words that count days from the day they were said. */
-const RELATIVE_DAYS = /今天|明天|后天|今晚|今早|明早|明晚|今日|明日|明後日|今夜|今朝|本周|这周|下周|今週|来週|周末|週末|昨天|昨日|大后天|\b(?:today|tomorrow|yesterday|tonight|this week|next week|weekend)\b/i;
-
-/** Why a card is no longer what the person would mean by it: a moment passed, or "today" was another day. */
-function outdated(card: ActionCard, input: unknown, edited: boolean, ports: Pick<ActionCardPorts, "now" | "timeZone">): OwnedTextRef | null {
+/** Why a card is no longer what the person would mean by it: a moment or a day it names has passed. */
+function outdated(card: ActionCard, input: unknown, ports: Pick<ActionCardPorts, "now" | "timeZone">): OwnedTextRef | null {
   const zone = ports.timeZone;
   const day = (at: Date) => new Intl.DateTimeFormat("en-CA", { ...(zone ? { timeZone: zone } : {}), year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
   const now = ports.now(), today = day(now), prepared = day(new Date(card.created_at));
@@ -200,7 +199,6 @@ function outdated(card: ActionCard, input: unknown, edited: boolean, ports: Pick
     if (kind === "datetime" && Date.parse(value) < now.getTime()) return said("time-passed", dateArg("time", value, "datetime", zone));
     if (kind === "date" && value < today && value >= prepared) return said("date-passed", dateArg("date", value, "date"));
   }
-  if (!edited && prepared !== today && RELATIVE_DAYS.test(`${card.title} ${card.summary}`)) return said("prepared-another-day", dateArg("date", prepared, "date"));
   return null;
 }
 
@@ -213,10 +211,20 @@ async function targetMoved(card: ActionCard, ports: Pick<ActionCardPorts, "readS
   return null;
 }
 
-/** The card's input with the person's changes to its editable or missing fields, each value as its schema takes it. */
+/** Names that would reach an object's prototype rather than a field of it. */
+const PROTOTYPE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/**
+ * The card's input with the person's changes to its editable or missing fields, each value as its schema takes it. A key names a
+ * top-level field or one field inside it (`parent.child`), the depth the card shows; nothing deeper, and never a prototype's name.
+ */
 function preparedInput(card: ActionCard, values: Record<string, string>, refuse: ActionCardPorts["refuse"]): unknown {
   const allowed = new Set([...card.editable, ...card.missing.map(item => item.field)]);
-  const permitted = (key: string) => allowed.has(key) || key.includes(".") && allowed.has(key.split(".")[0]!);
+  const permitted = (key: string) => {
+    const parts = key.split(".");
+    if (parts.length > 2 || parts.some(part => !part || PROTOTYPE_KEYS.has(part))) return false;
+    return allowed.has(key) || parts.length === 2 && allowed.has(parts[0]!);
+  };
   const prepared = structuredClone(card.input);
   if (!Object.keys(values).length) return prepared;
   if (!plainObject(prepared)) throw refuse("invalid", "这个建议没有可调整的字段");
@@ -248,7 +256,6 @@ function preparedInput(card: ActionCard, values: Record<string, string>, refuse:
   return prepared;
 }
 
-/** How a failed run reads: an unknown outcome is never offered again as a plain retry; data that moved on is stale, not failed. */
 /**
  * Platform codes after which the call may have landed: delivery was not confirmed, or the Host was replaced mid-call (it
  * does not resend), or the owner failed after its effect, or its output was invalid after it (W2-18-CARD-UNKNOWN-01).
@@ -280,6 +287,32 @@ function settled(error: unknown): Partial<ActionCard> {
 }
 
 /**
+ * The runs in flight in this process, by the claim's `request_id`. A Home has one executing process, and a plugin's cards run and
+ * are read in its one extension process, so a card claimed `running` whose run is not here ended without a result: cancelled,
+ * revoked, or the process stopped. Nothing more was written for it (C-09); it reads as `unknown` (`actionCardStatus`).
+ */
+const RUNS = new Set<string>();
+
+/** Whether a run is in flight in this process under `key`: a card's claim, or a keeper's own (Work Brief's next step). */
+export function actionCardRunInFlight(key: string): boolean {
+  return RUNS.has(key);
+}
+
+/** Runs `run` as in flight under `key` until it settles; a key already in flight is the caller's to refuse before. */
+export async function trackActionCardRun<T>(key: string, run: () => Promise<T>): Promise<T> {
+  RUNS.add(key);
+  try { return await run(); } finally { RUNS.delete(key); }
+}
+
+/**
+ * How a kept card reads now. A `running` card that nothing in this process runs any more, and that did not hand on to work still
+ * going on, is `unknown`: its outcome was never confirmed, so it is not offered again as a plain retry. Reading rewrites nothing.
+ */
+export function actionCardStatus(card: Pick<ActionCard, "status" | "request_id" | "started_work">): ActionCardStatus {
+  return card.status === "running" && !card.started_work && !(card.request_id && RUNS.has(card.request_id)) ? "unknown" : card.status;
+}
+
+/**
  * The person clicked the card at `revision`: run exactly what it shows, with their changes to its editable or missing
  * fields (`values`, the strings its input takes). The card is claimed first, so a second click, another tab or a retry
  * after a restart cannot run it again; a card that went stale, or whose capability is no longer offered, does not run.
@@ -288,8 +321,7 @@ export async function runActionCard<Card extends ActionCard>(card: Card, input: 
   if (!["ready", "needs-input", "failed"].includes(card.status)) return card;
   if (card.revision !== Number(input.revision)) throw ports.refuse("conflict", "这个建议已经变化，请查看最新内容后再点");
   const prepared = preparedInput(card, input.values, ports.refuse);
-  // The dates the person set on the card count; days spoken of relative to another day do not decide once they did.
-  const moved = outdated(card, prepared, Object.keys(input.values).length > 0, ports) ?? await targetMoved(card, ports);
+  const moved = outdated(card, prepared, ports) ?? await targetMoved(card, ports);
   if (moved) return ports.store.update(card, card.revision, { status: "stale", outcome: moved });
   const stillMissing = card.missing.filter(item => { const value = plainObject(prepared) ? prepared[item.field] : undefined; return value === undefined || value === null || value === ""; });
   if (stillMissing.length) throw ports.refuse("invalid", `还需要填写：${stillMissing.map(item => item.question).join("；")}`);
@@ -301,32 +333,40 @@ export async function runActionCard<Card extends ActionCard>(card: Card, input: 
   try { checked = await authority.check(view, prepared); }
   catch (error) { throw ports.refuse("invalid", `填写的内容不符合要求：${error instanceof Error ? error.message : String(error)}`); }
   const runs = checked === undefined ? prepared : checked;
-  let claimed = ports.store.update(card, card.revision, { status: "running", request_id: globalThis.crypto.randomUUID(), input: runs, missing: [], outcome: undefined, presentation: undefined });
-  let result: unknown;
-  try {
-    result = await authority.invoke(claimed.reference, runs);
-  } catch (error) {
-    if (isCancelledOrRevoked(error)) throw error;
-    return ports.store.update(claimed, claimed.revision, settled(error));
-  }
-  const presentation = presentActionResult(view.action.result_view, result, ports.projectId);
-  const outcome = presentation?.summary ? ownWords(presentation.summary) : summarizeResult(result);
-  // Background work it started: the card shows it running, then how it ended.
-  if (await ports.started?.(view, result, claimed).catch(() => false)) return ports.store.update(claimed, claimed.revision, { status: "running", outcome: said("started") });
-  claimed = ports.store.update(claimed, claimed.revision, { status: "done", ...(outcome ? { outcome } : {}), ...(presentation ? { presentation } : {}) });
-  return claimed;
+  // In flight from before the claim is written, so no read meets a claim with nothing running it.
+  const requestId = globalThis.crypto.randomUUID();
+  return trackActionCardRun(requestId, async () => {
+    let claimed = ports.store.update(card, card.revision, { status: "running", request_id: requestId, input: runs, missing: [], outcome: undefined, presentation: undefined });
+    let result: unknown;
+    try {
+      result = await authority.invoke(claimed.reference, runs);
+    } catch (error) {
+      // Cancelled or revoked: nothing more is written (C-09); the claim reads as `unknown` once this run has ended.
+      if (isCancelledOrRevoked(error)) throw error;
+      return ports.store.update(claimed, claimed.revision, settled(error));
+    }
+    const presentation = presentActionResult(view.action.result_view, result, ports.projectId);
+    const outcome = presentation?.summary ? ownWords(presentation.summary) : summarizeResult(result);
+    // Background work it started: the card shows it running, then how it ended.
+    if (await ports.started?.(view, result, claimed).catch(() => false)) return ports.store.update(claimed, claimed.revision, { status: "running", started_work: true, outcome: said("started") });
+    claimed = ports.store.update(claimed, claimed.revision, { status: "done", ...(outcome ? { outcome } : {}), ...(presentation ? { presentation } : {}) });
+    return claimed;
+  });
 }
 
-/** A card the person put away. Only one that could still run, or failed or went stale, can be. */
+/**
+ * A card the person put away. One that could still run, failed, went stale, or whose outcome was never confirmed (`unknown`,
+ * once the person has checked at the owner's) can be; one running now cannot.
+ */
 export function dismissActionCard<Card extends ActionCard>(card: Card, store: CardStore<Card>): Card {
-  if (!["ready", "needs-input", "failed", "stale"].includes(card.status)) return card;
+  if (!["ready", "needs-input", "failed", "stale", "unknown"].includes(actionCardStatus(card))) return card;
   return store.update(card, card.revision, { status: "dismissed" });
 }
 
 /** A suggestion whose moment has passed, or about an object changed by hand since, is not offered any more. */
 export async function sweepActionCard<Card extends ActionCard>(card: Card, ports: Pick<ActionCardPorts<Card>, "store" | "readSubject" | "now" | "timeZone">): Promise<Card> {
   if (card.status !== "ready" && card.status !== "needs-input") return card;
-  const moved = outdated(card, card.input, false, ports) ?? (card.target ? await targetMoved(card, ports) : null);
+  const moved = outdated(card, card.input, ports) ?? (card.target ? await targetMoved(card, ports) : null);
   if (!moved) return card;
   try { return ports.store.update(card, card.revision, { status: "stale", outcome: moved }); } catch { return card; /* Clicked meanwhile: that click decides. */ }
 }
@@ -383,7 +423,7 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
     }
   } else fields.push({ key: "", label: readText("common.action-field.content") || "内容", value: actionFieldValue("", card.input, undefined, readText), editable: false });
   return { card_id: card.card_id, revision: card.revision, run_id: card.run_id ?? null, title: card.title, summary: card.summary, provider: card.provider,
-    capability_title: card.capability_title, capability_id: card.reference.capability_id, effect: card.effect, fields, missing: card.missing, status: card.status,
+    capability_title: card.capability_title, capability_id: card.reference.capability_id, effect: card.effect, fields, missing: card.missing, status: actionCardStatus(card),
     ...(card.outcome ? { outcome: card.outcome } : {}), ...(card.presentation ? { presentation: card.presentation } : {}), ...(card.from ? { from: { ...card.from } } : {}), ...(card.source_object ? { source_object: { ...card.source_object } } : {}),
     created_at: card.created_at, updated_at: card.updated_at };
 }

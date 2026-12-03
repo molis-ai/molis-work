@@ -3,6 +3,7 @@
   "owner": "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca",
   "locale": "en",
   "messages": {
+    "plugin-builder.agent-studio.exec": "Run program",
     "plugin-builder.directory.name": "Plugin Studio",
     "plugin-builder.directory.summary": "Design, build, and use your own plugins in plain language.",
     "plugin-builder.directory.view-directory": "Plugin Studio",

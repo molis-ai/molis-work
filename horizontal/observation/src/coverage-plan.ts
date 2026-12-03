@@ -74,6 +74,8 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // Each start and stop of a per-partition plugin instance, with why (opened, due, push, sync; idle, switched off, partition gone, Host
   // closing) and the error's code when it failed (`PartitionPluginAssembly` lifecycle, batch 108).
   { owner: "service:home", fact: "home.partition_plugin_lifecycle", entries: ["host"], state: "complete" },
+  // Team discussion content and delivery receipts belong to the room. The Host keeps its offline cache per account.
+  { owner: "service:home", fact: "home.cloud_discussion", entries: ["workbench", "host"], state: "by_rule", reason: "owner_keeps_history" },
   // A deferred overview rebuild records how many sources refreshed or failed, without rows, fields or grants.
   { owner: "service:home", fact: "home.overview_rebuild", entries: ["background"], state: "complete" },
   // The background pass that settles a carry a cut left half done (`placement-actions.ts`): the move that started it is the action exit's

@@ -91,7 +91,7 @@ test("S-84 SCS-08 project enable rechecks after the project line and supervisor 
   const records = homeInstallRecords(t, h.home);
   const blocker = hold(), enqueued = deferred();
   const action: ActionDefinition = { capability_id: "fixture.hold_enable_line", version: 1, operation: "command",
-    action: { title: "Hold project line", description: "Hold the real project line", scope: "project", kind: "operation", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: empty, output_schema: { type: "null" } } };
+    action: { title: "Hold project line", description: "Hold the real project line", scope: "project", kind: "operation", effect: "local_write", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: empty, output_schema: { type: "null" } } };
   t.after(h.host.actionRegistry(h.reference).registerProvider({
     provider: { provider_id: "d03b3d43-410d-4000-8da5-b34a3dc41c87", title: "Hold project line", kind: "system" },
     definitions: [action],

@@ -7,7 +7,7 @@ const context: ActionCallContext = { actor_id: "alice", project_id: "project-one
 const provider = { provider_id: "notes", title: "笔记", kind: "system" as const, project_id: "project-one" };
 const action = (n: number): ActionDefinition => ({
   capability_id: `notes.read-${n}`, version: 1, operation: "query",
-  action: { title: `读取 ${n}`, description: "读取笔记", kind: "query", scope: "project", audiences: ["user"], permissions: [],
+  action: { title: `读取 ${n}`, description: "读取笔记", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [],
     subject_kinds: [], input_schema: { type: "object" } },
 });
 

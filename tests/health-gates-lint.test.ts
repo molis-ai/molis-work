@@ -655,7 +655,7 @@ test("the report lists each count per file, next to the merge-base's", () => {
   assert.match(text, /Floating promises: 1 in 1 files/);
   assert.match(text, /Explicit `any` types: 1 in 1 files/);
   assert.match(text, /console calls \(leftover debug output\): 1 in 1 files/);
-  assert.match(text, /Static check rules \(biome\.jsonc\): 4 rules, 5 directory exceptions, 2 plugins/);
+  assert.match(text, /Static check rules \(biome\.jsonc\): 4 rules, 4 directory exceptions, 2 plugins/);
   const report = gate("--report", "--json", "--base", "main");
   assert.equal(report.code, 0, report.out);
   const json = JSON.parse(report.stdout);

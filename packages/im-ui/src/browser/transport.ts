@@ -1,3 +1,4 @@
+import { cloudDiscussion } from "./cloud.js";
 import type { ApiError, BrowserStorage } from './types.js';
 const localFailure = (word: string): ApiError => Object.assign(new Error(word), { word });
 
@@ -8,6 +9,7 @@ export function imSameOriginRequest(path: string, init: RequestInit): Promise<Re
 
 /** HTTP, local-host bridge and connection lifecycle have no conversation state. */
 export function createTransport(onUnauthorized: () => void) {
+  const cloud=cloudDiscussion();
   const storage: BrowserStorage = {
     read<T>(key: string, fallback: T): T {
       try {
@@ -25,6 +27,7 @@ export function createTransport(onUnauthorized: () => void) {
     },
   };
   async function api<T>(path: string, body?: unknown): Promise<T> {
+    if(cloud.active())return cloud.call<T>(path,body===undefined?{}:{body});
     if (body && typeof body === "object" && "subjects" in body && Array.isArray(body.subjects) && body.subjects.length && window.molisDiscussionObjects) {
       try { return await window.molisDiscussionObjects.send<T>(path, body); }
       catch (cause) {
@@ -66,6 +69,7 @@ export function createTransport(onUnauthorized: () => void) {
     return value;
   }
   function connectProject(): Promise<void> {
+    if(cloud.active())return Promise.resolve();
     return new Promise((resolve, reject) => {
       const requestId = crypto.randomUUID();
       const timer = setTimeout(() => { removeEventListener('message', done); reject(localFailure("im-ui.transport.workbench-unavailable")); }, 15000);
@@ -86,9 +90,11 @@ export function createTransport(onUnauthorized: () => void) {
   }
   function subscribe(path: string, callbacks: {
     update(): void;
+    delivered(sent: { room: string; thread?: string; client: string }): void;
     revoked(): void;
     offline(): void;
-  }): EventSource {
+  }): Pick<EventSource,"close"> {
+    if(cloud.active())return cloud.subscribe(path,callbacks);
     const events = new EventSource('/im/api' + path + '/events');
     for (const type of ['ready', 'reset', 'change'])
       events.addEventListener(type, callbacks.update);
@@ -98,5 +104,5 @@ export function createTransport(onUnauthorized: () => void) {
     events.onerror = callbacks.offline;
     return events;
   }
-  return { api, storage, connectProject, subscribe };
+  return { api, storage, connectProject, subscribe, cloud };
 }

@@ -524,7 +524,7 @@ const connectorUsages = defineConnectorUsagesAction("sessions.connector.usages",
 const query = { kind: "query" as const, scope: "home" as const, scheduling: "concurrent" as const, effect: "read" as const, subject_kinds: [] as string[] };
 const everyAudience = ["user", "agent", "workflow", "mcp", "plugin"] as ("user" | "agent" | "workflow" | "mcp" | "plugin")[];
 const personal = ["user"] as ("user")[];
-const decision = { kind: "operation" as const, scope: "home" as const, effect: "write" as const, subject_kinds: [] as string[], audiences: personal, permissions: [SESSIONS_MANAGE_PERMISSION] };
+const decision = { kind: "operation" as const, scope: "home" as const, effect: "local_write" as const, subject_kinds: [] as string[], audiences: personal, permissions: [SESSIONS_MANAGE_PERMISSION] };
 
 /**
  * Registered once by the Host as `system.sessions`. The two reads name every audience so each entry shares one registration; what a

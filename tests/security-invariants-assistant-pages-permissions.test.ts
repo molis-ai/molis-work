@@ -416,7 +416,7 @@ test("APR-07/08/11 H1: the actual permission picker uses the live original Pages
 test("APR-11: an empty target needs a label from its own provider before it can be granted", { timeout: 45_000 }, async t => runWithLocale("en", async () => {
   const pluginId = "4c7cf133-5f08-4fd4-847c-a1d4cde12065";
   const action: ActionDefinition = { capability_id: "fixture.permission_location.move", version: 1, operation: "command", action: {
-    title: "Move a note", description: "Set the note's folder or collection", kind: "operation", scope: "project", audiences: ["user", "agent"],
+    title: "Move a note", description: "Set the note's folder or collection", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "agent"],
     permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { folder: { type: "string" }, collection: { type: "string" } } },
     delegation: {

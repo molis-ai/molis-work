@@ -134,7 +134,7 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         if (!brief) return null;
         const shown = store.version(brief, version ?? brief.current_version), compared = compare_with ? store.version(brief, compare_with) : null;
         if (version && !shown || compare_with && !compared) throw workBriefErrors.not_found("这一版已不存在", { brief_id: brief.brief_id, version: shown ? compare_with : version });
-        return { brief, shown, compared, versions: store.versions(brief), proposal: store.proposal(brief.brief_id), edits: store.edits(brief.brief_id), marks: settledMarks(ports, brief.brief_id, store.marks(brief.brief_id)) };
+        return { brief, shown, compared, versions: store.versions(brief), proposal: store.proposal(brief.brief_id), edits: store.edits(brief.brief_id), marks: settledMarks(brief.brief_id, store.marks(brief.brief_id)) };
       });
       if (!stored) return { brief: null, version: null, versions: [], proposal: null, edits: [], marks: [] };
       const { brief, shown, compared, versions, proposal, edits, marks } = stored;

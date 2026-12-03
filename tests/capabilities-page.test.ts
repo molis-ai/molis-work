@@ -26,7 +26,7 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: "capabilities-ui-test-control-token" });
   let enabled = true, calls = 0;
   const definition: ActionDefinition = { capability_id: "unknown.fixture.judge", version: 7, operation: "command", action: {
-    title: '自定义判断 <script>untrusted()</script>', description: "根据真实材料判断下一步", kind: "judgment", scope: "home",
+    title: '自定义判断 <script>untrusted()</script>', description: "根据真实材料判断下一步", kind: "judgment", effect: "local_write", scope: "home",
     audiences: ["user"], permissions: [], subject_kinds: ["inbox_entry"], input_schema: inboxNextScene.input_schema,
     output_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: ["inbox.done"] } } }, required: ["status", "suggested_behavior_ids"] },
     output_type: inboxNextScene.result_type,
@@ -126,7 +126,7 @@ test("capabilities library renders localized action title_text, description_text
       title_text: { literal: "Localized Action Title" },
       description: "原始描述",
       description_text: { literal: "Localized Action Description" },
-      kind: "query",
+      kind: "query", effect: "read",
       scope: "home",
       audiences: ["user"],
       permissions: [],
@@ -141,7 +141,7 @@ test("capabilities library renders localized action title_text, description_text
     action: {
       title: "回退能力标题",
       description: "回退能力说明",
-      kind: "query",
+      kind: "query", effect: "read",
       scope: "home",
       audiences: ["user"],
       permissions: [],

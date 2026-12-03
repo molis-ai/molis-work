@@ -28,7 +28,7 @@ const switchesPackage = (capability: string) => signedPackage(newPublisher(), fi
   const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
   contract.operations.find(operation => operation.id === "notes.add")!.effects.storage = ["read", "write"];
   const none = { type: "object", properties: {}, required: [] } as const;
-  contract.operations.push({ id: "probe", kind: "command", input: none, output: { type: "string" }, errors: [], effects: { storage: ["read", "write"], capabilities: [capability] }, examples: [{ input: {}, output: "x" }] },
+  contract.operations.push({ id: "probe", kind: "command", effect: "local_write", input: none, output: { type: "string" }, errors: [], effects: { storage: ["read", "write"], capabilities: [capability] }, examples: [{ input: {}, output: "x" }] },
     { id: "runs", kind: "query", input: none, output: { type: "number" }, errors: [], effects: { storage: ["read"] }, examples: [{ input: {}, output: 0 }] });
   contract.pages[0]!.regions[0]!.operationIds.push("probe", "runs");
   files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
@@ -44,7 +44,7 @@ operations.probe = async (_input, sdk) => { await sdk.storage.set('runs', String
 
 /** A read in the project that a plugin may call and that needs no input. */
 const plainRead = async (client: { discover(caller: ActionCallContext): readonly ActionView[] | Promise<readonly ActionView[]> }, caller: ActionCallContext) => {
-  const read = (await client.discover(caller)).find(view => view.action.kind === "query" && view.action.scope === "project" && actionReachesAudience(view.action, view.capability_id, "plugin")
+  const read = (await client.discover(caller)).find(view => view.action.kind === "query" && view.action.scope === "project" && actionReachesAudience(view.action, "plugin")
     && view.availability.available !== false && !view.action.permissions.length && !(view.action.input_schema as { required?: string[] }).required?.length);
   assert.ok(read, "the Host offers a read in the project");
   return read;
@@ -129,7 +129,7 @@ const sitesPackage = () => signedPackage(newPublisher(), files => {
   const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
   const none = { type: "object", properties: {}, required: [] } as const;
   for (const [id, effects] of [["fetch", { storage: ["read", "write"], networkDomains: ["api.example.test"] }], ["signed", { storage: ["read", "write"], networkDomains: ["api.example.test"], secretRefs: ["token"] }]] as const) {
-    contract.operations.push({ id, kind: "command", input: none, output: { type: "number" }, errors: [], effects: structuredClone(effects) as never, examples: [{ input: {}, output: 1 }] });
+    contract.operations.push({ id, kind: "command", effect: "local_write", input: none, output: { type: "number" }, errors: [], effects: structuredClone(effects) as never, examples: [{ input: {}, output: 1 }] });
   }
   contract.pages[0]!.regions[0]!.operationIds.push("fetch", "signed");
   files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);

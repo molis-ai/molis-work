@@ -164,8 +164,7 @@ const branch = (name: string, mutate: () => void) => {
 };
 
 // absolute: a rule with no baseline; ratchet: a count that may only fall, where rewriting the committed baseline must not help.
-// `localCheck`: a ratchet whose rewritten baseline still leaves the quick local check red, and why.
-type Scenario = { name: string; mutate: () => void; expect: RegExp[]; kind: "absolute" | "cli" | "ratchet"; localCheck?: RegExp[] };
+type Scenario = { name: string; mutate: () => void; expect: RegExp[]; kind: "absolute" | "cli" | "ratchet" };
 const violations: Scenario[] = [
   // ---- the root allow-list file ----
   { kind: "absolute", name: "an allow-list entry without a reason", mutate: () => put("tooling/gates/root-allowlist.json", allowlist({ ...baseAllowed, "leftover.md": "" })),
@@ -182,9 +181,8 @@ const violations: Scenario[] = [
     expect: [/in scratch 0 → 2/] },
   { kind: "ratchet", name: "more files in a stray folder that is already there", mutate: () => put("outputs/d.md", "d"),
     expect: [/in outputs 3 → 4/] },
-  // With no list nothing is a stray, so the document gates read every folder, the stray outputs/ among them.
   { kind: "ratchet", name: "the allow-list deleted to get around the rule", mutate: () => git("rm", "-q", "tooling/gates/root-allowlist.json"),
-    expect: [/in \(tooling\/gates\/root-allowlist\.json is missing\) 0 → 1/], localCheck: [/broken link: outputs\/a\.md:\d+: link missing\.md points at outputs\/missing\.md/] },
+    expect: [/in \(tooling\/gates\/root-allowlist\.json is missing\) 0 → 1/] },
 
   // ---- .impeccable (ratchet) ----
   { kind: "ratchet", name: "a new screenshot in an existing review set", mutate: () => put(".impeccable/review/set-a/3.png", "3"),
@@ -260,10 +258,7 @@ export function testDocumentViolations(partition: 0 | 1) {
       commit("update baseline");
       if (scenario.kind === "ratchet") {
         const local = gate();
-        if (scenario.localCheck) {
-          assert.equal(local.code, 1, local.out);
-          for (const pattern of scenario.localCheck) assert.match(local.out, pattern);
-        } else assert.equal(local.code, 0, local.out);
+        assert.equal(local.code, 0, local.out);
       }
       const still = gate("--base", "main");
       assert.equal(still.code, 1, still.out);

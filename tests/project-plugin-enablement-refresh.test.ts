@@ -5,13 +5,12 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { ensureProjectPlugins, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { ensureProjectPlugins, runningProjectPlatform, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { GIT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-git";
 import { registration as feed } from "@molis-ai/molis-work-plugin-feed/registration";
-import { HOST_BUILD_TRUST } from "@molis-ai/molis-work-plugin-runtime";
 import { createSchedulePlugin, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { registration as schedule } from "@molis-ai/molis-work-plugin-schedule/registration";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -247,7 +246,7 @@ for (const changed of ["membership reversed", "uninstalled", "reinstalled"] as c
       assert.deepEqual(await round, []);
     } else await f.platform.runtime.uninstall(installId);
     if (changed === "reinstalled") {
-      const { install } = f.platform.runtime.install({ definition: createSchedulePlugin(), trust: HOST_BUILD_TRUST, deployment: "local" });
+      const { install } = f.platform.runtime.install({ definition: registerHostCode(createSchedulePlugin()), deployment: "local" });
       assert.equal(install.install_id, installId);
       assert.notEqual(install.installation_generation, prior.installation_generation);
     }

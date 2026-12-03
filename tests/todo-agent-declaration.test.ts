@@ -3,12 +3,12 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, openProjectVersionStores, partitionPluginScope, startPartitionPluginInstance } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, openProjectVersionStores, partitionPluginScope, startPartitionPluginInstance, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { HOST_BUILD_TRUST, installIdentity } from "@molis-ai/molis-work-plugin-runtime";
+import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { createTodoPlugin, TODO_PLUGIN_ID, todoPrompts } from "@molis-ai/molis-work-plugin-todo";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 
@@ -38,7 +38,7 @@ test("RAC-191 Todo activation carries its organizer role and prompt body into th
     escapeHtml: String, translate: (value: string) => value };
   const scope = partitionPluginScope(home, PERSONAL_SPACE_PROJECT_ID, TODO_PLUGIN_ID, installIdentity(definition.manifest));
   // The Host's own build starts it, as the per-partition supervisor does for a registration of this build.
-  const instance = await startPartitionPluginInstance(ports, scope, [{ definition, trust: HOST_BUILD_TRUST }], installs.db);
+  const instance = await startPartitionPluginInstance(ports, scope, [{ definition: registerHostCode(definition) }], installs.db);
   t.after(async () => {
     try { await instance.stop(); }
     finally { installs.db.close(); store.close(); await rm(home, { recursive: true, force: true }); }

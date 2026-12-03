@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -54,9 +54,9 @@ test("a workflow step runs any registered action — even one the Host never hea
   // refuses an installation whose Manifest it cannot read, which would keep Feed (it declares a presentation) from starting.
   const runtime = await host.withProject(reference, project => {
     new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(project.store.db)).save(createPluginRuntimeReleaseArtifact(plugin.manifest, "export {};"));
-    return new PluginRuntime(installRecordsOf(project.store.db), undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry: host.actionRegistry(reference), project_id: PROJECT } });
+    return new PluginRuntime(installRecordsOf(project.store.db), undefined, { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(reference), project_id: PROJECT } });
   });
-  const installed = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["tickets:write"] }).install;
+  const installed = runtime.install({ definition: plugin, deployment: "local", grants: ["tickets:write"] }).install;
   await runtime.start(installed.install_id);
 
   const caller = { actor_id: "web-user", project_id: PROJECT, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },

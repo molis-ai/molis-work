@@ -29,10 +29,10 @@ export async function handlePluginInstallHttp(request: IncomingMessage, response
   const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "安装调用连接已断开"));
   try {
     const body = await readLocalWebBody(request, MAX_BODY);
-    const fields = ["home_id", "project_id", "bundle", "confirm", "pin_label"];
+    const fields = ["home_id", "project_id", "bundle", "confirm"];
     if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(key => !fields.includes(key))
       || typeof body.project_id !== "string" || !body.project_id.trim() || typeof body.bundle !== "object" || body.bundle === null
-      || (body.confirm !== undefined && typeof body.confirm !== "boolean") || (body.pin_label !== undefined && typeof body.pin_label !== "string")) {
+      || (body.confirm !== undefined && typeof body.confirm !== "boolean")) {
       throw new ActionError("actions.input_invalid", "安装传输参数无效");
     }
     if (body.home_id !== actionGatewayHomeId(home)) throw new ActionError("actions.home_mismatch", "安装调用属于另一个 Home");
@@ -49,7 +49,7 @@ export async function handlePluginInstallHttp(request: IncomingMessage, response
     const preview = await client.invoke(person("preview"), ref(pluginInstallActions.preview), { bundle: body.bundle }) as PluginInstallPreviewResult;
     if (body.confirm !== true) { sendJson(response, 200, { preview }); return true; }
     const installed = await client.invoke(person("confirm"), ref(pluginInstallActions.confirm),
-      { preview_id: preview.preview_id, consent: true, ...(typeof body.pin_label === "string" ? { pin_label: body.pin_label } : {}) });
+      { preview_id: preview.preview_id, consent: true });
     sendJson(response, 200, { preview, installed });
   } catch (error) { const refused = actionErrorResponse(error); if (!response.destroyed) sendJson(response, refused.status, refused.body); }
   finally { disconnected.dispose(); }

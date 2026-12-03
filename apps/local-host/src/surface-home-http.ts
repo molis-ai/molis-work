@@ -77,7 +77,7 @@ async function enablePackage({ client, caller, runtime, transport, deliver }: Ho
     requireSynchronous(transport.assert_authority_current?.());
     assertOfferCurrent();
     const now = records.get(target.installation.install_id);
-    if (!now || now.publisher_trust !== "pinned" || now.publisher_signature !== entry.record.publisher_signature || now.plugin_id !== entry.plugin.plugin_id
+    if (!now || now.execution !== "sandbox" || now.publisher_signature !== entry.record.publisher_signature || now.plugin_id !== entry.plugin.plugin_id
       || !sameInstalledRelease(target.installation, now)) throw changed();
   };
   // The lifecycle checks disabled before its first write. After the legitimate enable it still checks this edition, which is now running.
@@ -112,7 +112,7 @@ async function enableMembership({ owner, project, runtime, transport, deliver }:
       card.assertCurrent();
       return;
     }
-    if (!now || now.plugin_id !== entry.plugin.plugin_id || now.publisher_trust !== "host" || now.publisher_signature !== entry.record.publisher_signature
+    if (!now || now.plugin_id !== entry.plugin.plugin_id || now.execution === "sandbox" || now.publisher_signature !== entry.record.publisher_signature
       || !sameInstalledRelease(target.installation, now)) throw changed();
     if (card.isShownMember(member)) return;
     card.assertCurrent();

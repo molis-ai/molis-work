@@ -10,7 +10,7 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 const SET = "/api/plugin-trust/permissions/set";
 const HOME_SET = "/api/settings/plugin-permissions/set";
-const HOME_ROWS = /^draw\(\$\("home"\), readText\("workbench\.settings-plugins\.no-plugins-personal-space"\), personal\.map\(\(plugin\) => installed\(plugin, revoked, homeApi\)\)\);$/m;
+const HOME_ROWS = /^draw\(\$\("home"\), readText\("workbench\.settings-plugins\.no-plugins-personal-space"\), personal\.map\(\(plugin\) => installed\(plugin, homeApi\)\)\);$/m;
 interface Overview { plugins: PluginInstalledView[] }
 const timeout = 90_000;
 const trustScript = (html: string) => [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(found => found[1]!).find(body => body.includes("molisWorkBindPluginTrustSettings"));
@@ -91,22 +91,18 @@ test("RAC-2604 S-94 the Host settings door has no switch-off, switch-on, uninsta
   assert.equal(listed.status, 200, await listed.clone().text());
 });
 
-test("RAC-2606 the 插件 page gives a Home row no switch-off, switch-on or uninstall and sends a project row's to the project's route, and draws the recovery error and the revoked publisher with textContent, a revoked publisher's row with its one sentence", { timeout }, async t => {
+test("RAC-2606 the 插件 page gives a Home row no switch-off, switch-on or uninstall and sends a project row's to the project's route, and draws the recovery error with textContent", { timeout }, async t => {
   const f = await setup(t);
   const html = await (await f.request(f.prefix + "/settings/plugins")).text();
   const script = trustScript(html)!;
-  assert.match(script, HOME_ROWS, "a Home row is given the revoked publishers and the shared Home door's act");
+  assert.match(script, HOME_ROWS, "a Home row is given the shared Home door's act");
   assert.match(script, /^const homeApi = \(name, payload = \{\}\) => molisWorkRequest\("\/api\/settings\/plugin-permissions\/" \+ name, \{ body: payload \}\);$/m, "its act goes to the absolute Host settings door with its payload");
   assert.match(script, /act = \(name, payload\) => api\("\/installed\/" \+ name, payload\)/, "a project row's act defaults to the project's route");
-  assert.match(script, /body\.append\(controls\(plugin, revoked, act\)\)/, "the row hands its act to the buttons");
-  assert.match(script, /if \(plugin\.trust === "pinned" && revoked && act !== homeApi\) body\.append\(controls\(plugin, revoked, act\)\)/, "a Home row draws no lifecycle buttons (batch 109-3)");
-  // Revocation comes from the Host's trusted publisher pins, independently of the installation's recovery code.
-  assert.match(script, /^const revoked = new Set\(data\.publishers\.filter\(\(pin\) => pin\.revoked_at\)\.map\(\(pin\) => pin\.key_id\)\);$/m);
-  const revoked = 'if (revoked && revoked.has(plugin.publisher_signature)) body.append(el("span", "settings-muted", readText("workbench.settings-plugins.trust-its-publisher-was-revoked-no-longer-runs")));';
+  assert.match(script, /if \(plugin\.uninstall_target && act !== homeApi\) body\.append\(controls\(plugin, act\)\)/, "only a sandboxed row of the project gets the lifecycle buttons, with its act; a Home row draws none (batch 109-3)");
   // B47-F3: a missing package points to recovery. BL-692: an integration whose id another plugin now holds (a built-in
   // added by an upgrade, say) says so, rather than asking for a retry that cannot help.
-  const recovery = 'else if (plugin.recovery_error) body.append(el("span", "settings-form-error", readText("workbench.settings-plugins.could-not-start-error", { error: readText(plugin.recovery_error === "plugin.publisher_revoked" ? "workbench.settings-plugins.publisher-revoked" : plugin.recovery_error === "plugin.package_missing" ? "workbench.unavailable-plugin-stage.package-damaged" : plugin.recovery_error === "plugin.integration_declaration_conflict" ? "workbench.settings-plugins.integration-id-taken" : "workbench.settings-plugins.retry-start") })));';
-  assert.ok(script.includes(`${revoked}\n${recovery}`), "the revoked sentence wins, and recovery uses the stable code or the retry message");
+  const recovery = 'else if (plugin.recovery_error) body.append(el("span", "settings-form-error", readText("workbench.settings-plugins.could-not-start-error", { error: readText(plugin.recovery_error === "plugin.package_missing" ? "workbench.unavailable-plugin-stage.package-damaged" : plugin.recovery_error === "plugin.integration_declaration_conflict" ? "workbench.settings-plugins.integration-id-taken" : "workbench.settings-plugins.retry-start") })));';
+  assert.ok(script.includes(recovery), "recovery uses the stable code or the retry message");
   // The page's script carries the shared workbench code too, which writes markup elsewhere; this program is the one that draws the rows: from its binder (found by the flag only it sets) to the end of its closure.
   const begin = script.lastIndexOf("const bind = (root) => {", script.indexOf("root.dataset.pluginTrustBound"));
   const program = script.slice(begin, script.indexOf("})();", script.indexOf("molisWorkBindPluginTrustSettings(document)", begin)));

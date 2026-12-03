@@ -224,7 +224,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       const instance = await commit(caller, store => { const stopped = store.stopInstance(input.id); runs.stop(input.id); return stopped; });
       return changed({ instance });
     }),
-    // What a workflow cannot run yet (a deletion or a send, `workflowIrreversibleRefusal`) is not offered as a step; a saved one stops with that reason.
+    // What a workflow cannot run yet (a deletion or a send, the kernel's `workflowIrreversibleRefusal`) is not offered as a step; a saved one stops with that reason.
     bind(workflowsActions.actionSteps, async (_input, _content, _caller, reach) => ({
       actions: workflowActionChoices((await reach.all()).filter(view => !isIrreversible(view.action.effect))), fields: WORKFLOW_PAYLOAD_FIELDS })),
     bind(workflowsActions.judgments, async (_input, _content, _caller, reach) => ({ judgments: workflowJudgmentChoices(await reach.all()) })),

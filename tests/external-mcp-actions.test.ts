@@ -61,7 +61,7 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
     assert.equal(view.action.effect, "destructive");
     const actions = bindActionClient(client, () => user);
     assert.ok(!(await actions.invoke(w.actionSteps, {})).actions.some(row => row.ref.capability_id === ref.capability_id), "the step list does not offer it");
-    const stops = "这一步是删除类操作，现在不能在流程里自动执行";
+    const stops = "这一步是删除类操作，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手删除。";
     await assert.rejects(actions.invoke(w.create, { title: "消息记成外部笔记", chain: { stations: [{ plugin: "feed" },
       { plugin: "action", action: { ref, title: view.action.title, group: view.provider.title, mapping: { note: { from: "title" } } } }],
       links: [{ kind: "function", title_template: "", body_template: "{正文}", instructions: "" }] } }), { code: "workflows.unavailable", message: new RegExp(stops) });

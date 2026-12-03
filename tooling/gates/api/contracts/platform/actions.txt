@@ -6466,8 +6466,6 @@ export declare const workTerminalActions: {
     readonly prompt: ActionDefinition<WorkTerminalPromptActionInput, WorkTerminalPromptActionResult>;
 };
 
-export declare function workflowIrreversibleRefusal(effect: EffectClass): string | undefined;
-
 // Declarations the exports above refer to, which no entry exports itself:
 
 interface ActionDelegationSource {

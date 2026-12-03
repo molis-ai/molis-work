@@ -30,11 +30,13 @@ const NOTE = desk("note", ["workflows:write"]);
 const SETTINGS = desk("settings", ["projects:settings"]);
 /** A permission nobody on the page holds. */
 const ADMIN = desk("admin", ["delegate:admin"]);
-/** A delete-class step that declares a permission the person holds, as `todo.items.delete` or `pages.delete` do; `ERASE_SAVED` is the same step as a workflow saved it. */
-const ERASE: ActionDefinition = { ...desk("erase", ["workflows:write"]), action: { ...desk("erase", ["workflows:write"]).action, effect: "destructive" } };
+/** An irreversible step that declares a permission the person holds, as `todo.items.delete` or `pages.delete` do; `ERASE_SAVED` is the same step as a workflow saved it. */
 const ERASE_SAVED = desk("erase", ["workflows:write"]);
-/** What a workflow says at a delete-class step until 「执行前先问」 reaches it (contracts `workflowIrreversibleRefusal`). */
-const STOPS_AT_DELETE = "这一步是删除类操作，现在不能在流程里自动执行";
+const irreversible = (effect: "destructive" | "external_send"): ActionDefinition => ({ ...ERASE_SAVED, action: { ...ERASE_SAVED.action, effect } });
+const ERASE = irreversible("destructive");
+/** What a workflow says at such a step until 「执行前先问」 reaches it (the kernel's `workflowIrreversibleRefusal`): why, and what to do instead. */
+const STOPS_AT_DELETE = "这一步是删除类操作，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手删除。";
+const STOPS_AT_SEND = "这一步会把内容发到本机以外，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手发送。";
 /**
  * The Host's own provider (`HOST_PROVIDER_ID`), where the person holds what each action asks (PG-007 stage 4): a made-up host provider
  * would give the person nothing, so the page could not reach NOTE or SETTINGS for a reason this file does not test.
@@ -209,30 +211,33 @@ test("W5-01-WORKFLOWS-05 an Agent whose action list leaves the step out is refus
  * stops with a plain reason and nothing is deleted; the editor no longer offers it; an MCP client granted the step does not reach it through a
  * workflow either. The person still runs it directly.
  */
-test("S-irreversible-callers a saved delete-class step that declares a permission stops with the plain reason, never runs, leaves no attempt, and is not offered again", async t => {
-  const s = await setup(t, [NOTE, ERASE_SAVED]);
-  const id = await s.run(ERASE_SAVED);
-  s.reoffer([NOTE, ERASE]);
-  const stopped = await s.call("POST", `/workflows/instances/${id}/continue`, {});
-  assert.notEqual(stopped.status, 200);
-  assert.equal(stopped.body.code, "workflows.unavailable");
-  assert.match(JSON.stringify(stopped.body), new RegExp(STOPS_AT_DELETE), "the person reads why the run stopped, not a generic failure");
-  assert.deepEqual(s.reached, [], "nothing was deleted");
-  assert.equal(attempted(await s.instance(id)), undefined, "and no attempt waits on the run");
-  assert.notEqual((await s.instance(id)).status, "done");
-  assert.equal(s.log(ERASE.capability_id).length, 0);
+for (const [effect, stops] of [["destructive", STOPS_AT_DELETE], ["external_send", STOPS_AT_SEND]] as const) {
+  test(`S-irreversible-callers a saved ${effect} step that declares a permission stops with the plain reason, never runs, leaves no attempt, and is not offered again`, async t => {
+    const step = irreversible(effect);
+    const s = await setup(t, [NOTE, ERASE_SAVED]);
+    const id = await s.run(ERASE_SAVED);
+    s.reoffer([NOTE, step]);
+    const stopped = await s.call("POST", `/workflows/instances/${id}/continue`, {});
+    assert.notEqual(stopped.status, 200);
+    assert.equal(stopped.body.code, "workflows.unavailable");
+    assert.match(JSON.stringify(stopped.body), new RegExp(stops), "the person reads why the run stopped and what to do, not a generic failure");
+    assert.deepEqual(s.reached, [], "nothing was deleted or sent");
+    assert.equal(attempted(await s.instance(id)), undefined, "and no attempt waits on the run");
+    assert.notEqual((await s.instance(id)).status, "done");
+    assert.equal(s.log(step.capability_id).length, 0);
 
-  const offered = (await s.call("GET", "/workflows/steps/actions")).body.actions as Array<{ ref: ActionReference }>;
-  assert.ok(offered.some(row => row.ref.capability_id === NOTE.capability_id));
-  for (const hidden of [ERASE.capability_id, charactersActions.state.capability_id]) assert.equal(offered.some(row => row.ref.capability_id === hidden), false, `${hidden} is not offered as a step`);
-  const saved = await s.call("POST", "/workflows", { title: "删掉它", chain: s.chain(ERASE) });
-  assert.equal(saved.body.code, "workflows.unavailable");
-  assert.match(JSON.stringify(saved.body), new RegExp(STOPS_AT_DELETE));
+    const offered = (await s.call("GET", "/workflows/steps/actions")).body.actions as Array<{ ref: ActionReference }>;
+    assert.ok(offered.some(row => row.ref.capability_id === NOTE.capability_id));
+    for (const hidden of [step.capability_id, charactersActions.state.capability_id]) assert.equal(offered.some(row => row.ref.capability_id === hidden), false, `${hidden} is not offered as a step`);
+    const saved = await s.call("POST", "/workflows", { title: "交出去", chain: s.chain(step) });
+    assert.equal(saved.body.code, "workflows.unavailable");
+    assert.match(JSON.stringify(saved.body), new RegExp(stops));
 
-  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: s.projectId, permissions: ["workflows:write"] };
-  assert.deepEqual(await s.client.invoke(person, ERASE, { title: "直接删" }), { ok: true }, "the person's own call is not what this stops");
-  assert.deepEqual(s.reached.map(row => [row.capability_id, row.audience]), [[ERASE.capability_id, "user"]]);
-});
+    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: s.projectId, permissions: ["workflows:write"] };
+    assert.deepEqual(await s.client.invoke(person, step, { title: "本人直接做" }), { ok: true }, "the person's own call is not what this stops");
+    assert.deepEqual(s.reached.map(row => [row.capability_id, row.audience]), [[step.capability_id, "user"]]);
+  });
+}
 
 test("S-irreversible-callers an MCP client granted a delete-class step does not reach it through a workflow: the step never runs and no attempt is left", async t => {
   const s = await setup(t, [NOTE, ERASE_SAVED]);

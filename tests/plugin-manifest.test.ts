@@ -130,7 +130,7 @@ test("a Manifest keeps author declarations for ports, events, views, routes and 
 });
 
 test("malformed action permissions fail as manifest errors instead of escaping validation", () => {
-  rejects(m => { m.actions = [{ capability_id: "test.read", version: 1, action: { permissions: 42 } }]; }, "不完整");
+  rejects(m => { m.actions = [{ capability_id: "test.read", version: 1, action: { effect: "read", permissions: 42 } }]; }, "不完整");
   rejects(m => { m.action_scenes = [{ scene_id: "test.received", version: 1, permissions: 42 }]; }, "不完整");
 });
 

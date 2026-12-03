@@ -62,7 +62,7 @@ test("ISSUE-50 one bounded model call names a page draft and saves it once: the 
   assert.equal(result.status, "saved"); const saved = (result as { issue: Issue }).issue;
   assert.deepEqual([saved.id, saved.title, saved.type, saved.description, saved.entered_via, saved.submitter_id], [draft_id, "Goals 里点保存没有反应", "bug", "  点保存没反应\n", "assistant", "owner"]);
   assert.deepEqual(store.read(draft_id).images, shots, "the screenshots are the person's, byte for byte and in order");
-  assert.deepEqual(saved.context.caller, { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" } }); assert.deepEqual(saved.context.page, { ...page, provenance: "client_reported" });
+  assert.deepEqual(saved.context.caller, { actor_id: "owner", audience: "user" }); assert.deepEqual(saved.context.page, { ...page, provenance: "client_reported" });
   // The answer is checked once more inside the write, after the last beforeEffect and before anything is stored.
   assert.deepEqual(order.slice(-2), ["beforeEffect", "validate:0"]); assert.equal(count(), 1);
   // Issue's own registered instruction, the words as fenced data, and a bounded JSON call.
@@ -222,7 +222,7 @@ test("ISSUE-52 ISSUE-53 Issue's rules are written once: the naming instruction a
 test("ISSUE-50 ISSUE-51 only the person's page calls the naming actions, each one model call inside Issue's own action; the Assistant no longer saves page drafts", () => {
   const { nameDraft, suggestName, capture } = issuesActions;
   assert.deepEqual([nameDraft.capability_id, nameDraft.version, nameDraft.action.effect, nameDraft.action.audiences, nameDraft.action.permissions, nameDraft.action.scheduling],
-    ["issues.name_draft", 1, "write", ["user"], ["issues:write", "model:invoke"], "concurrent"]);
+    ["issues.name_draft", 1, "local_write", ["user"], ["issues:write", "model:invoke"], "concurrent"]);
   assert.deepEqual([suggestName.capability_id, suggestName.version, suggestName.action.effect, suggestName.action.audiences, suggestName.action.permissions, suggestName.action.scheduling],
     ["issues.suggest_name", 1, "read", ["user"], ["issues:read", "model:invoke"], "concurrent"]);
   // A metered model call is not a query that may be replayed: a command whose effect is read, as pages.ai is.

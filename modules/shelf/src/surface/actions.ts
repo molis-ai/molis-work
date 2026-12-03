@@ -100,10 +100,7 @@ export const SHELF_ACTION_PERMISSIONS = [...new Set(SHELF_ACTIONS.flatMap(defini
 export interface ShelfActionPorts {
   /** Whether a recipe can reach a model now; asked outside any action, so it reads no Shelf file and no other plugin's model list. */
   aiAvailability?(): ActionAvailability;
-  /** The panel's view: the catalog plus, per copy, whether its origin project is still there. */
   snapshot(): ShelfSnapshot | Promise<ShelfSnapshot>;
-  /** The catalog as it stands, for listing and search. */
-  contents(): ShelfSnapshot;
   settings(): ShelfDeviceSettings;
   admit(input: ShelfAdmitInput, control?: ShelfExecutionControl): ShelfItemRecord | Promise<ShelfItemRecord>;
   admitText(body: string, title?: string, capture?: boolean, control?: ShelfExecutionControl): Promise<ShelfItemRecord>;
@@ -143,8 +140,8 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
   };
   return [
     bind(shelfActions.snapshot, () => ports.snapshot()),
-    bind(shelfActions.list, () => {
-      const { materials, results, running_jobs } = ports.contents();
+    bind(shelfActions.list, async () => {
+      const { materials, results, running_jobs } = await ports.snapshot();
       return { materials: [...materials], results: [...results], running_jobs: [...running_jobs] };
     }),
     bind(shelfActions.readText, input => {
@@ -196,7 +193,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     bind(shelfActions.clip, async input => ({ clip: await ports.addClipboard(input.text, { concealed: input.concealed === true, types: input.types ?? [] }) })),
     bind(shelfActions.deleteClip, async input => { await ports.deleteClipboard(input.clip_id); return { deleted: true as const }; }),
     bind(shelfActions.clipToMaterial, async (input, caller) => ({ item: await ports.clipboardToMaterial(input.clip_id, { signal: caller.signal, beforeEffect: () => caller.beforeEffect() }) })),
-    ...createShelfSearchHandlers(() => ports.contents(), itemId => ports.readFile(itemId)),
+    ...createShelfSearchHandlers(() => ports.snapshot(), itemId => ports.readFile(itemId)),
   ];
 }
 

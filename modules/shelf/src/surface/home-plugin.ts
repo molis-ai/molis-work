@@ -73,9 +73,7 @@ export function shelfStorePorts(store: () => ShelfStore, availability: (selectio
   const remember = (settings: ShelfDeviceSettings) => { selection = settings.model_selection ?? null; return settings; };
   return {
     remember, aiAvailability: () => availability(selection),
-    // Only the panel shows which origin projects are gone; listing and search read the catalog as it stands.
     snapshot: () => { const snapshot = store().snapshot(); remember(snapshot.settings); return withOriginState(snapshot, projects); },
-    contents: () => { const snapshot = store().snapshot(); remember(snapshot.settings); return snapshot; },
     settings: () => remember(store().settings()),
     admit: (input, control) => store().admitFile(input, control),
     admitText: (text, title, capture, control) => store().admitText(text, title, capture, control),

@@ -278,10 +278,8 @@ test("a failed Shelf job comes back with the shelf beside the error, and the sta
 test("the Shelf subject and file readers answer a code that ends in .not_found for a copy that is gone: the placement service reads that as the object being deleted", async () => {
   // horizontal/placement/src/index.ts decides "原对象已删除" (state `missing`, a row that can be cleaned up) with `code.endsWith(".not_found")`; a reader code
   // that ends in anything else (`shelf.item_not_found`) is shown as an unavailable object that cannot be cleaned up. FAILS before the fix: the readers raised item_not_found.
-  const empty = () => ({ materials: [], results: [], clipboard: [], running_jobs: [] }) as Partial<ShelfSnapshot> as ShelfSnapshot;
-  const ports: Pick<ShelfActionPorts, "snapshot" | "contents" | "readFile"> = {
-    snapshot: empty,
-    contents: empty,
+  const ports: Pick<ShelfActionPorts, "snapshot" | "readFile"> = {
+    snapshot: () => ({ materials: [], results: [], clipboard: [], running_jobs: [] }) as Partial<ShelfSnapshot> as ShelfSnapshot,
     readFile: () => assert.fail("the file is not read for a copy that is not there"),
   };
   const handlers = shelfPlugin.createShelfActionHandlers(ports as ShelfActionPorts);

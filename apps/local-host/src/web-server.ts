@@ -175,7 +175,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
     const { periodicTasks: periodic } = composition;
     resources.push(["periodic", () => periodic.stop()], ["host-wake", onHostWake(() => periodic.wake())]);
     const { im, browserHost, sites, computer, projectExists, projectSchedules, activeScheduleCount } = createWebStorageResources({
-      home: storageHome, localHost, withCatalog, fixture, periodic, webViewCache, resources, server: () => server,
+      home: storageHome, cloudImLease:serverOptions.cloudImLease, localHost, withCatalog, fixture, periodic, webViewCache, resources, server: () => server,
     });
     const activeWorkCount = (): number => {
       let inFlight = 0;

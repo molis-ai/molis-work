@@ -11,34 +11,35 @@ test('sync: the Worker composes the server crate instead of owning storage', () 
   const entry = read('apps/sync-worker/src/lib.rs');
   assert.match(entry, /#\[event\(fetch\)\]/);
   assert.match(entry, /#\[event\(scheduled\)\]/);
-  assert.match(entry, /molis_work_server_sync::fetch\(req, env\)\.await/);
-  assert.match(entry, /molis_work_server_sync::scheduled\(env\)\.await/);
+  assert.match(entry, /molis_work_server::fetch\(req, env\)\.await/);
+  assert.match(entry, /molis_work_server::scheduled\(env\)\.await/);
   assert.doesNotMatch(entry, /\bmod\s|include!|\.prepare\(|\.d1\(|\.bucket\(/);
-  assert.match(read('apps/sync-worker/Cargo.toml'), /molis-work-server-sync = \{ path = "\.\.\/\.\.\/server" \}/);
-  assert.doesNotMatch(read('server/src/sync/lib.rs'), /#\[event\(/);
+  assert.match(read('apps/sync-worker/Cargo.toml'), /molis-work-server = \{ path = "\.\.\/\.\.\/server" \}/);
+  assert.doesNotMatch(read('server/src/sync/mod.rs'), /#\[event\(/);
 });
 
-test('sync: server owns build manifests while business source shares src with IM', () => {
-  assert.match(read('server/Cargo.toml'), /\[lib\]\s+path = "src\/sync\/lib\.rs"/);
+test('sync: server owns build manifests and local IM belongs to its own module', () => {
+  assert.match(read('server/Cargo.toml'), /\[lib\]\s+path = "src\/lib\.rs"/);
   assert.ok(existsSync(new URL('server/Cargo.lock', root)));
-  assert.ok(existsSync(new URL('server/src/im/', root)));
+  assert.ok(existsSync(new URL('modules/local-collab/src/im/', root)));
   assert.equal(existsSync(new URL('server/sync/Cargo.toml', root)), false);
   assert.equal(existsSync(new URL('server/src/sync/Cargo.toml', root)), false);
-  const {config, error} = ts.parseConfigFileTextToJson('tsconfig.json', read('server/tsconfig.json'));
+  assert.equal(existsSync(new URL('server/package.json', root)), false);
+  const {config, error} = ts.parseConfigFileTextToJson('tsconfig.json', read('modules/local-collab/tsconfig.json'));
   assert.equal(error, undefined);
   assert.deepEqual(config.include, ['src/**/*.ts']);
 });
 
 test('sync: deployment configs and D1 fixtures use the single server baseline', () => {
-  const relative = '../../server/migrations/sync';
+  const relative = '../../server/migrations';
   for (const file of ['wrangler.jsonc', 'wrangler.production.example.jsonc', 'wrangler.production.jsonc']) {
     const {config, error} = ts.parseConfigFileTextToJson(file, read(`apps/sync-worker/${file}`));
     assert.equal(error, undefined);
     assert.equal(config.d1_databases[0].migrations_dir, relative);
-    assert.deepEqual(config.build.watch_dir, ['src', '../../server/src/sync']);
+    assert.deepEqual(config.build.watch_dir, ['src', '../../server/src']);
     assert.deepEqual(
       readdirSync(new URL(`apps/sync-worker/${relative}`, root)).filter(name => name.endsWith('.sql')).sort(),
-      ['0001_sync.sql'],
+      ['0001_sync.sql', '0002_im.sql'],
     );
   }
   // The fixtures apply the server's sorted migrations through one reader, which reads only the shared baseline directory.
@@ -60,7 +61,7 @@ test('sync: production deployment targets existing resources and preserves runti
   assert.deepEqual(config.d1_databases, [{
     binding: 'DB', database_name: 'molis-work-server-db-production',
     database_id: 'b10b81c2-24de-4345-abfc-539555173982',
-    migrations_dir: '../../server/migrations/sync',
+    migrations_dir: '../../server/migrations',
   }]);
   assert.deepEqual(config.r2_buckets, [{binding: 'FILES', bucket_name: 'molis-work-server-files-production'}]);
   assert.equal(config.workers_dev, true);

@@ -44,3 +44,5 @@ Molis Work 只有一套空间外壳。插件、模块与设置页只往既定挂
 - 到达页与项目选择页使用同一套浅/深语义令牌与控件高度，绝不在进项目瞬间跳变字号、按钮高度或色彩温度。
 - 桌面端点击「打开设置 / 模型设置」永远留在应用内覆盖层或应用内路由，**严禁调用外部浏览器链接把用户踢出桌面 App**（反例：`plugin-builder` 历史缺陷）。
 - 桌面菜单栏胶囊（`capsule`）已随第 44 批删除，禁止在文档、样式或特例页中引用或复生。
+
+The team discussion sidebar uses the existing IM message, draft, follow and copy components. Forward visibility and focus changes to the Host transport. Keep the author’s draft accessible after access is withdrawn and remove shared history from the view.

@@ -26,7 +26,7 @@
 //              whose reason does not say anything fails.
 //
 // What it reads: the string and template-literal text of the TypeScript sources the entry calls sources (apps, horizontal,
-// modules, packages, plugins, server, tooling; not tests, fixtures or build output), found in the syntax tree, so a comment
+// modules (including local-collab), packages, plugins, server, tooling; not tests, fixtures or build output), found in the syntax tree, so a comment
 // never counts. SQL keywords are matched in upper case only (every SQL string in the repository is written that way, and a
 // case-blind match reads English: "from Pages"). A table name may be quoted (`"t"`, `` `t` ``, `[t]`) and may carry the
 // `main.` or `temp.` schema (`FROM main.t` names t, not a table called main). What it does not see, a known limit and not a

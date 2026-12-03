@@ -79,7 +79,7 @@ test("PEQ-03 Host demo-seed is plugin-neutral and carries no Goals plugin ID, Go
 
 test("PEQ-03 Continuity server and app-server carry no hardcoded Goals plugin ID or capability names", () => {
   const serverSources = [
-    ...sources(join(ROOT, "server", "src", "continuity")),
+    ...sources(join(ROOT, "modules", "local-collab", "src", "continuity")),
     ...sources(join(ROOT, "apps", "server", "src")),
     join(HOST, "continuity-admin.ts"),
     join(HOST, "continuity-gateway.ts"),

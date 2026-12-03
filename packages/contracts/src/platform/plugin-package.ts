@@ -62,6 +62,23 @@ export interface PluginPackageSigner {
 }
 
 /**
+ * The code package format: one format for every plugin with code, official or not, and it runs in the ExtensionHost (113 X-2a). A
+ * `PluginPackageBundle`'s `payload.files` hold these files, relative to the package root, plus one language file per language the
+ * Manifest's `ui.locales.available` declares, at `locales/<language>.json`. It is what the plugin build writes (the studio's
+ * `builds/<build_uuid>/`); a build's diagnostic report is not part of the package.
+ */
+export const PLUGIN_PACKAGE_FILES = {
+  /** The Manifest, the same object as `payload.manifest`. */
+  manifest: "manifest.json",
+  /** The plugin's code: one self-contained ES module whose default export is its `PluginDefinition`; it runs only in the ExtensionHost. */
+  entry: "index.mjs",
+  /** Optional: the script of the plugin's pages, one self-contained ES module loaded into each page's `srcdoc` frame. */
+  client: "client.mjs",
+  /** The folder of the language files: `locales/<language>.json`, one per language `ui.locales.available` declares. */
+  locales: "locales",
+} as const;
+
+/**
  * The sandbox package format. A plugin that runs in the Host's sandbox (not in the Host's process) is installed from a
  * `PluginPackageBundle` whose `payload.files` hold exactly these files, relative to the package root. Any author can produce
  * one; the plugin studio is one author of it. The Host reads only this format: it checks the files against each other and against

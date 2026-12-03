@@ -4001,6 +4001,13 @@ export declare const PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA: {
     readonly required: readonly ["item_id", "created"];
 };
 
+export declare const PLUGIN_PACKAGE_FILES: {
+    readonly manifest: "manifest.json";
+    readonly entry: "index.mjs";
+    readonly client: "client.mjs";
+    readonly locales: "locales";
+};
+
 export declare const PLUGIN_PROJECTS_EXIST_LIMITS: Readonly<{
     ids: 200;
     id_length: 200;

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
   const events: string[] = [], emit = (type: string, value: any) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -21,7 +22,7 @@ const response = (text: string, tool?: { name: string; input: unknown }) => {
 test("packed SDK: the collaborate reviewer runs a reviewed command and cannot write", { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-review-child-")); await writeFile(join(root, "a.txt"), "original\n");
   let parentCalls = 0, childCalls = 0; const childTools: string[][] = [];
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const opening = (message: any) => typeof message.content === "string" ? message.content : (message.content ?? []).map((block: any) => block.text ?? "").join("");
     if (body.messages.some((message: any) => message.role === "user" && opening(message).startsWith("CHECK_WITH_COMMAND"))) {
@@ -42,7 +43,7 @@ test("packed SDK: the collaborate reviewer runs a reviewed command and cannot wr
   });
   const queue = new AgentReviewQueue();
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "5e669fe2-4e48-4164-98ee-86a4824d66b1", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   try {
     const host = new AgentHost({ reviews: queue }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
@@ -60,7 +61,8 @@ test("packed SDK: the collaborate reviewer runs a reviewed command and cannot wr
       }
       await new Promise(resolve => setTimeout(resolve, 10));
     }
-    assert.deepEqual(kinds, ["tool-operation", "command"], "dispatching is reviewed, and so is the reviewer's command");
+    // Dispatching opens no review (upstream #168: orchestration tools are reads); the reviewer's command is reviewed.
+    assert.deepEqual(kinds, ["command"], "only the reviewer's command is reviewed");
     assert.equal(childTools[0]!.includes("run-command"), true);
     assert.equal(childTools[0]!.some(name => ["write", "edit"].includes(name)), false, "asking for write gives the reviewer nothing to write with");
     const [child] = await adapter.subagents!.list(handle.ref);

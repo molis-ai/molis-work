@@ -47,27 +47,6 @@ const jsonObject = (input: string, message: string) => {
   return args;
 };
 
-/** Dispatching or steering a subagent: who is sent, to do what, with which tools and where, with the exact arguments. */
-async function subagentCard(deps: ReviewDeps, pending: Pending, subject: { name: string; input?: unknown }): Promise<Card> {
-  const { attempt } = await attemptOf(deps, pending);
-  if (!attempt?.frozen.host_tools.includes(subject.name) || typeof subject.input !== "string") throw new Error("子任务操作不属于本轮固定工具");
-  const args = jsonObject(subject.input, "子任务操作参数无效");
-  const roleKey = typeof args.character === "string" ? args.character.split("@")[0] : "";
-  const role = attempt.subagent_roles?.find(([key]) => key === roleKey)?.[1];
-  const root = typeof args.workspace === "string" ? attempt.subagent_roots?.find(entry => entry.id === args.workspace) : undefined;
-  const dispatch = subject.name === "dispatch-subagent", separate = Boolean(attempt.subagent_roots?.length);
-  const readable = [
-    ...(role ? [reviewField("子任务角色", role.name, "subtask-role")] : []),
-    ...(typeof args.instruction === "string" ? [reviewField(dispatch ? "分工" : "补充要求", args.instruction, dispatch ? "assignment" : "additional-instructions")]
-      : typeof args.text === "string" ? [reviewField("补充要求", args.text, "additional-instructions")] : []),
-    ...(Array.isArray(args.tools) ? [reviewField("可用工具", args.tools.join("、"), "available-tools")] : []),
-    ...(root ? [reviewField("工作目录", root.path, "working-directory")] : []),
-  ];
-  return presentToolReview({ kind: "tool-operation", tool: subject.name, summary: dispatch ? (separate ? "分派独立目录子任务；修改仍需审查，结果仍需核对" : "分派只读子任务；结果仍需核对") : "向原子任务补充要求" },
-    [...readable, reviewField("本次完整参数", JSON.stringify(args, null, 2), "exact-arguments")],
-    [reviewText(dispatch ? (separate ? "dispatch-separate" : "dispatch-read-only") : "steer-subtask")]);
-}
-
 /** Stopping a background command has no review resource of its own: the card names the command it stops. */
 function commandStopCard(deps: ReviewDeps, subject: { name: string; input?: unknown }): Card {
   if (typeof subject.input !== "string") throw new Error("停止命令的参数不可读，不能批准");
@@ -294,7 +273,6 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       if (!effect || effect.proposal.origin?.session !== pending.origin?.session
         || effect.proposal.origin?.run !== pending.origin?.run) throw new Error("原始审查或执行归属不可用，不能批准");
       const subject = effect.proposal.subject;
-      if (subject.what === "tool" && ["dispatch-subagent", "steer-subagent"].includes(subject.name)) return subagentCard(deps, pending, subject);
       if (subject.what === "surface") {
         const review = await createSurfaceReview(runtime, state, deps.surfaces(), pending, effect, subject);
         surfaceReviews.set(pending, review); return review.document;

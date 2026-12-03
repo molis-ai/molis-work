@@ -8,6 +8,7 @@ import {
   type CodingUiPrimitives,
 } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const renderPendingReviewCard: typeof drawPendingReviewCard = (...args) => withPageText("zh", ["coding"], () => drawPendingReviewCard(...args));
 
@@ -92,7 +93,7 @@ test("A4-1 Coding index → 审查卡：真实 writer 轮次调用 coding.find-s
     frames.map((frame) => `event: ${String(frame.type)}\ndata: ${JSON.stringify(frame)}\n\n`).join(""),
     { headers: { "content-type": "text/event-stream" } },
   );
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as {
       messages: unknown;
       tools?: Array<{ name: string }>;
@@ -159,7 +160,7 @@ test("A4-1 Coding index → 审查卡：真实 writer 轮次调用 coding.find-s
     codeIntelligence: {
       servers: languageServersFrom({ servers: [{ extensions: [".ts"], command: process.execPath, args: [fakeLsp], languageId: "typescript" }] }),
     },
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only",
   });
   try {
@@ -256,7 +257,7 @@ test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 审�
     });
   };
 
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as {
       system?: unknown;
       tools?: Array<{ name: string }>;
@@ -307,7 +308,7 @@ test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 审�
     app: { appId: "molis.subagent.after-write.test", appVersion: "1.0.0" },
     storageRoot: join(root, "sdk"),
     reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "test" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test" }),
     resolveCredential: () => "test-only",
     checks: { workspaceAt: async (projectId, path) => (projectId === owner.project_id && path === mainDir ? "app" : undefined) },
   });
@@ -335,7 +336,7 @@ test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 审�
       },
     );
 
-    const waitPending = async (kind: "tool-operation" | "text-edit" | "command") => {
+    const waitPending = async (kind: "text-edit" | "command") => {
       for (const deadline = Date.now() + 20_000;;) {
         const found = queue.list(owner.project_id, "pending").find((row) => row.document.kind === kind);
         if (found) return found;
@@ -344,9 +345,9 @@ test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 审�
       }
     };
 
-    const toolReview = await waitPending("tool-operation");
-    await queue.respond({ review_id: toolReview.review_id, version: toolReview.reference.version, decision: "approve", actor_id: "user" });
+    // Dispatching the child opens no review (upstream #168: orchestration tools are reads); its write is the first.
     const childEdit = await waitPending("text-edit");
+    assert.equal(queue.list(owner.project_id).some((row) => row.document.kind === "tool-operation"), false, "dispatching a child opens no review");
     assert.equal(childEdit.document.kind === "text-edit" && childEdit.document.workspace_path, childWorktree);
     await queue.respond({ review_id: childEdit.review_id, version: childEdit.reference.version, decision: "approve", actor_id: "user" });
 

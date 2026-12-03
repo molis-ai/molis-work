@@ -10,6 +10,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, SUBAGENT_DEFAUL
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const response = (text: string, tool?: {name:string; input:unknown}) => {
   const events: string[] = [], emit=(type:string,value:any)=>events.push(`event: ${type}\ndata: ${JSON.stringify({type,...value})}\n\n`);
@@ -23,7 +24,7 @@ const response = (text: string, tool?: {name:string; input:unknown}) => {
 test('packed SDK child dispatch uses Host review, frozen roles, actual reads and durable results without replay', {timeout:40_000}, async t=>{
   const root=await mkdtemp(join(tmpdir(),'molis-subagents-'));await writeFile(join(root,'sample.txt'),'ACTUAL CHILD FILE');
   let calls=0, parentCalls=0, childCalls=0;const requests:any[]=[];
-  t.mock.method(globalThis,'fetch',async(_url:unknown,init:RequestInit)=>{
+  const modelEndpoint = await loopbackModel(t, async(_url:unknown,init:RequestInit)=>{
     calls++;const body=JSON.parse(typeof init.body==='string'?init.body:new TextDecoder().decode(init.body as Uint8Array));requests.push(body);
     const messages=JSON.stringify(body.messages);
     if(body.messages.some((message:any)=>message.role==='user' && (typeof message.content==='string'?message.content.startsWith('READ_CHILD_SAMPLE'):Array.isArray(message.content)&&message.content.some((block:any)=>block.type==='text'&&block.text.startsWith('READ_CHILD_SAMPLE'))))){
@@ -47,7 +48,7 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
   });
   let queue=new AgentReviewQueue();
   const make=()=>createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'98181599-4bed-4249-83a5-9f3ac7b4f734',appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
-    modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:'https://1.1.1.1/v1/messages',model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'test-only'});
+    modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'test-only'});
   let adapter=await make();
   try{
     const host=new AgentHost({reviews:queue});host.register(adapter);
@@ -55,19 +56,19 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
     const session=await adapter.createSession({...owner,directory,title:'Parent'});
     const handle=await host.start('prologue',{...owner,session,directory,role_id:'coordinator',task:'Delegate one read-only inspection.'},
       {manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root]});
-    let approved=0;const decided=new Set<string>();
+    // Nothing here is reviewed: dispatching is a read (upstream #168) and the child only reads.
     const deadline=Date.now()+20_000;let view:AgentRunView;
     for(;;){
       view=await adapter.read(handle.ref);
       if(['completed','failed','cancelled'].includes(view.phase))break;
       if(Date.now()>deadline)throw new Error('Timed out: '+JSON.stringify({view,requests,reviews:queue.list('b')}));
-      for(const review of queue.list('b','pending'))if(!decided.has(review.review_id)){
-        assert.equal(review.kind,'tool-operation');assert.equal(childCalls,0,'child provider must not run before dispatch approval');
-        decided.add(review.review_id);approved++;const receipt=await queue.respond({review_id:review.review_id, version: review.reference.version,decision:'approve',actor_id:'user'});assert.equal(receipt.delivery_error,undefined);
+      for(const review of queue.list('b','pending')){
+        // A read-only child's dispatch opens no review (upstream #168: orchestration tools are reads), and it only reads.
+        throw new Error('a read-only delegation raised a review: '+JSON.stringify(review));
       }
       await new Promise(resolve=>setTimeout(resolve,10));
     }
-    assert.equal(view.phase,'completed',view.stop_reason);assert.equal(approved,1,JSON.stringify({view,requests,childCalls}));assert.equal(childCalls,2);
+    assert.equal(view.phase,'completed',view.stop_reason);assert.equal(childCalls,2);
     const before=await adapter.subagents!.list(handle.ref);assert.equal(before.length,1);assert.equal(before[0].state,'completed');assert.match(before[0].result!,/ACTUAL CHILD FILE/);
     assert.match(before[0].task,/READ_CHILD_SAMPLE/);assert.ok(before[0].activity?.some(item=>item.name==='read'&&item.state==='completed'));
     assert.match(before[0].result!,/REPORT_END$/);assert.equal(parentCalls,4);assert.equal(before[0].usage?.tokens.input,60);
@@ -92,12 +93,13 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
   }finally{await adapter.close();await rm(root,{recursive:true,force:true});}
 });
 
-for (const outcome of ['rejected','cancelled','failed','unknown-role'] as const) test(`packed SDK child ${outcome}: no success substitution or uncontrolled provider continuation`,{timeout:30_000},async t=>{
+// No 'rejected' case: dispatching opens no review to reject (upstream #168: orchestration tools are reads).
+for (const outcome of ['cancelled','failed','unknown-role'] as const) test(`packed SDK child ${outcome}: no success substitution or uncontrolled provider continuation`,{timeout:30_000},async t=>{
   const root=await mkdtemp(join(tmpdir(),'molis-child-control-'));let parentCalls=0,childCalls=0;const childEntered=Promise.withResolvers<void>();
-  t.mock.method(globalThis,'fetch',async(_url:unknown,init:RequestInit)=>{
+  const modelEndpoint = await loopbackModel(t, async(_url:unknown,init:RequestInit)=>{
     const body=JSON.parse(typeof init.body==='string'?init.body:new TextDecoder().decode(init.body as Uint8Array));
     const child=body.messages.some((message:any)=>message.role==='user'&&(typeof message.content==='string'?message.content.startsWith('CONTROL_CHILD'):Array.isArray(message.content)&&message.content.some((block:any)=>block.type==='text'&&block.text.startsWith('CONTROL_CHILD'))));
-    if(child){childCalls++;childEntered.resolve();if(outcome==='failed')throw new Error('deliberate child provider failure');
+    if(child){childCalls++;childEntered.resolve();if(outcome==='failed')return new Response(JSON.stringify({type:'error',error:{type:'invalid_request_error',message:'deliberate child provider failure'}}),{status:400,headers:{'content-type':'application/json'}}); // a final refusal: a 5xx would be retried by the SDK's own bounded policy
       return new Promise<Response>((_resolve,reject)=>{const abort=()=>reject(new DOMException('Stopped','AbortError'));if(init.signal?.aborted)abort();else init.signal?.addEventListener('abort',abort,{once:true});});}
     parentCalls++;
     if(parentCalls===1){let character=JSON.stringify(body.system).match(/molis-child-[a-z0-9-]+@\d+/u)?.[0];assert.ok(character);
@@ -106,26 +108,23 @@ for (const outcome of ['rejected','cancelled','failed','unknown-role'] as const)
     return response('Observed child outcome, no acceptance claim.');
   });
   const queue=new AgentReviewQueue();const adapter=await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'d4068db1-11f9-4368-b4e4-e15ed63ac01c'+outcome,appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
-    modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:'https://1.1.1.1/v1/messages',model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture'});
+    modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture'});
   try{
     const host=new AgentHost({reviews:queue});host.register(adapter);const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
     const session=await adapter.createSession({...owner,directory,title:'Parent'});
     const handle=await host.start('prologue',{...owner,session,directory,role_id:'coordinator',task:'Inspect through a child.'},{manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root]});
-    const deadline=Date.now()+15_000,decided=new Set<string>();let cancelled=false;
+    const deadline=Date.now()+15_000;let cancelled=false;
     for(;;){
       const view=await adapter.read(handle.ref);if(['completed','failed','cancelled'].includes(view.phase))break;
       if(Date.now()>deadline)throw new Error('Control timed out '+JSON.stringify(view));
-      for(const review of queue.list('b','pending'))if(!decided.has(review.review_id)){
-        assert.equal(childCalls,0);decided.add(review.review_id);await queue.respond({review_id:review.review_id, version: review.reference.version,decision:outcome==='rejected'?'reject':'approve',actor_id:'user'});
-      }
+      for(const review of queue.list('b','pending'))throw new Error('a read-only delegation raised a review: '+JSON.stringify(review));
       if(outcome==='cancelled'&&childCalls&&!cancelled){const rows=await adapter.subagents!.list(handle.ref);assert.equal(rows.length,1);await adapter.subagents!.command!(handle.ref,rows[0].subagent_id,{kind:'stop',request_id:'stop-child',child_run:rows[0].child_run!},{actor_id:'user',execution:{}});cancelled=true;}
       await new Promise(resolve=>setTimeout(resolve,10));
     }
     const children=await adapter.subagents!.list(handle.ref);
-    if(outcome==='rejected'||outcome==='unknown-role'){assert.equal(childCalls,0);assert.ok(children.every(child=>child.state!=='completed'));}
+    if(outcome==='unknown-role'){assert.equal(childCalls,0);assert.ok(children.every(child=>child.state!=='completed'));}
     else {assert.equal(childCalls,1);assert.equal(children.length,1);assert.equal(children[0].state,outcome);assert.equal(children[0].result,null);}
-    // A character that does not exist is refused before the dispatch is reviewed: nobody approves a call that can only fail.
-    assert.equal(decided.size,outcome==='unknown-role'?0:1);
+    assert.deepEqual(queue.list('b'),[],'nothing in a read-only delegation is reviewed');
   }finally{await adapter.close();await rm(root,{recursive:true,force:true});}
 });
 
@@ -133,7 +132,7 @@ test('a named child role brings its own tools: an empty tools list still gives t
   const root=await mkdtemp(join(tmpdir(),'molis-child-tools-'));let parentCalls=0;const childTools:Record<string,string[]>={};let parentTools:string[]=[];
   type ModelRequest={system?:unknown;tools?:Array<{name:string}>;messages:Array<{content:string|Array<{type:string;text?:string}>}>};
   const firstText=(body:ModelRequest)=>{const content=body.messages[0]!.content;return typeof content==='string'?content:content.find(block=>block.type==='text')?.text??'';};
-  t.mock.method(globalThis,'fetch',async(_url:unknown,init:RequestInit)=>{
+  const modelEndpoint = await loopbackModel(t, async(_url:unknown,init:RequestInit)=>{
     const body:ModelRequest=JSON.parse(typeof init.body==='string'?init.body:new TextDecoder().decode(init.body as Uint8Array));
     const names=(body.tools??[]).map(tool=>tool.name).sort(),child=/^TOOLS_CHILD_[AB]/.exec(firstText(body))?.[0];
     if(child){childTools[child]=names;return response(`${child} done`);}
@@ -153,7 +152,7 @@ test('a named child role brings its own tools: an empty tools list still gives t
   });
   const queue=new AgentReviewQueue();
   const adapter=await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'98181599-4bed-4249-83a5-9f3ac7b4f734',appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
-    modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:'https://1.1.1.1/v1/messages',model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'test-only'});
+    modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'test-only'});
   try{
     const host=new AgentHost({reviews:queue});host.register(adapter);
     const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
@@ -303,7 +302,7 @@ test("packed SDK: a subagent dispatched without maxTurns may take 20 turns", { t
   await writeFile(join(root, "sample.txt"), "CHILD FILE");
   let parentCalls = 0;
   let childCalls = 0;
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const opening = (message: { content?: string | Array<{ text?: string }> }) => typeof message.content === "string"
       ? message.content
@@ -329,7 +328,7 @@ test("packed SDK: a subagent dispatched without maxTurns may take 20 turns", { t
     app: { appId: "d7ab8854-71da-490f-8461-21ad6c2eeb5f", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"),
     reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only",
   });
   try {

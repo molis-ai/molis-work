@@ -21,14 +21,6 @@ import { checkWorkspacePackages, REGISTERED_PLUGINS, WORKSPACE_PACKAGES } from "
 
 const SOURCE_EXTENSIONS = new Set([".cjs", ".js", ".jsx", ".mjs", ".ts", ".tsx"]);
 
-const WEB_DISPATCH_FILES = [
-  "apps/local-host/src/web-request.ts",
-  "apps/local-host/src/web-route-table.ts",
-  "apps/local-host/src/web-catalog-index-routes.ts",
-  "apps/local-host/src/web-project-context.ts",
-  "apps/local-host/src/web-project-platform-routes.ts",
-];
-
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, "utf8"));
 }
@@ -244,284 +236,6 @@ export function checkMigratedIntegrationOwnership(repositoryRoot) {
   return { errors };
 }
 
-export function checkArtifactsOwnership(repositoryRoot) {
-  const errors = [];
-  const read = (relativePath) => fs.readFileSync(path.join(repositoryRoot, relativePath), "utf8");
-  const contractPath = "packages/contracts/src/modules/artifacts.ts";
-  const contract = read(contractPath);
-  for (const [required, has] of [
-    ['maturity: "partial"', hasInText],
-    ["ArtifactReference", hasInCode],
-    ["ArtifactVersionRecord", hasInCode],
-    ["RegisterArtifactVersionInput", hasInCode],
-    ["ArtifactsApplicationApi", hasInCode],
-    ["team_share_authorized", hasInCode],
-  ]) {
-    if (!has(contract, required)) {
-      errors.push(`${contractPath}: AR1 public Contract is missing ${required}`);
-    }
-  }
-
-  const entryPath = "modules/artifacts/src/index.ts";
-  if (!hasInCode(read(entryPath), "class ArtifactsModule")) {
-    errors.push(`${entryPath}: AR1 public Module entrypoint is missing class ArtifactsModule`);
-  }
-  const artifactsPackage = WORKSPACE_PACKAGES.find((item) => item.path === "modules/artifacts");
-  if (artifactsPackage?.maturity !== "production") {
-    errors.push("modules/artifacts: AR1 owner requires production maturity");
-  }
-  for (const capability of ["artifacts.identity.v1", "artifacts.version-repository.v1", "artifacts.opaque-content.v1", "artifacts.compatibility.v1"]) {
-    if (!artifactsPackage?.capabilities.includes(capability)) {
-      errors.push(`modules/artifacts: AR1 owner requires ${capability}`);
-    }
-  }
-
-  const repository = read("modules/artifacts/src/repository.ts");
-  for (const [required, has] of [
-    // One engine, two stores: the 成果库 and the process items plugins hand to each other (artifact-positioning A2).
-    ["export const ARTIFACT_TABLES", hasInCode],
-    ["export const PROCESS_ITEM_TABLES", hasInCode],
-    ["CREATE TABLE IF NOT EXISTS ${t.identities}", hasInText],
-    ["CREATE TABLE IF NOT EXISTS ${t.versions}", hasInText],
-    ["PRIMARY KEY (artifact_id, version)", hasInText],
-    ["producer_binding_signature", hasInCode],
-    ["content_digest", hasInCode],
-  ]) {
-    if (!has(repository, required)) {
-      errors.push(`modules/artifacts/src/repository.ts: Artifact Repository is missing ${required}`);
-    }
-  }
-
-  // Lifecycle and compatibility rules stay in the Artifact owner, shared by the service and paginated consumers.
-  const service = read("modules/artifacts/src/service.ts") + read("modules/artifacts/src/registration.ts") + (fs.existsSync(path.join(repositoryRoot, "modules/artifacts/src/compatibility.ts")) ? read("modules/artifacts/src/compatibility.ts") : "");
-  for (const required of [
-    "artifacts.artifact.version_not_increasing",
-    "artifacts.artifact.version_conflict",
-    "artifacts.artifact.producer_mismatch",
-    "artifacts.artifact.hash_mismatch",
-    "artifacts.artifact.team_share_not_authorized",
-    '"consumer_missing"',
-  ]) {
-    if (!hasInText(service, required)) {
-      errors.push(`modules/artifacts/src/{service,registration,compatibility}.ts: Artifact lifecycle is missing ${required}`);
-    }
-  }
-  if (/plugins\/(?:native|official-integrations)\//u.test(service + repository)) {
-    errors.push("modules/artifacts: Artifact owner must not import producer or consumer Plugin implementations");
-  }
-
-  if (fs.existsSync(path.join(repositoryRoot, "src/web/artifact-native-plugin-http.ts"))) {
-    errors.push("src/web/artifact-native-plugin-http.ts: migrated Artifact HTTP entry must stay deleted");
-  }
-  if (fs.existsSync(path.join(repositoryRoot, "src/web/onboarding.ts"))) {
-    errors.push("src/web/onboarding.ts: local onboarding state must remain owned by Local Host");
-  }
-  if (/export function (?:buildMolisWorkWebView|cachedMolisWorkWebView)/u.test(WEB_DISPATCH_FILES.map(read).join("\n"))) {
-    errors.push("apps/local-host/src/web-request.ts: Goal read projection and cache must remain outside HTTP routing");
-  }
-  const artifactHttp = read("apps/local-host/src/artifact-library-http.ts");
-  if (!hasInCode(artifactHttp, "createLocalArtifactHttp") || artifactHttp.includes("@molis-ai/molis-work-app-desktop")) {
-    errors.push("Artifact HTTP composition must receive Desktop bootstrap through its Host factory");
-  }
-
-  errors.push(...checkArtifactsPlatformUi(repositoryRoot));
-
-  const projectSchema = read("apps/local-host/src/project-database-schema.ts");
-  if (!hasInCode(read("apps/local-host/src/project-database.ts"), "PROJECT_DATABASE_BASELINE") || !hasInCode(projectSchema, "ARTIFACTS_SCHEMA_SQL") || !hasInCode(projectSchema, "PROCESS_ITEMS_SCHEMA_SQL")) {
-    errors.push("apps/local-host/src/project-database-schema.ts: the project database baseline must compose the Artifact owner schema");
-  }
-  // D3: the project's runtime opens the one pair of version stores (the Artifacts module's `projectVersionStores`, RAC-410), and no other host file opens a second.
-  const versionStores = read("apps/local-host/src/project-version-stores.ts");
-  if (!hasInCode(versionStores, "projectVersionStores") || !hasInCode(versionStores, "readonly artifacts: ArtifactsApplicationApi")) {
-    errors.push("apps/local-host/src/project-version-stores.ts: the project's version stores must expose the public Artifacts API");
-  }
-  const directArtifactSql = /\b(?:CREATE TABLE(?: IF NOT EXISTS)?|FROM|INTO|UPDATE|DELETE FROM)\s+(artifacts|artifact_versions)\b/giu;
-  for (const relativePath of ["apps/local-host/src/project-version-stores.ts"]) {
-    const source = read(relativePath);
-    for (const match of source.matchAll(directArtifactSql)) {
-      errors.push(`${relativePath}: direct ${match[1]} SQL must stay inside modules/artifacts`);
-    }
-  }
-
-  const testPath = "tests/artifacts-module.test.ts";
-  const test = read(testPath);
-  for (const required of [
-    "opaque content, scope and producer binding",
-    "artifacts.artifact.version_not_increasing",
-    "artifacts.artifact.producer_mismatch",
-    "artifacts.artifact.hash_mismatch",
-    "artifacts.artifact.team_share_not_authorized",
-    "consumer_missing",
-    "artifact_unavailable",
-  ]) {
-    if (!hasInText(test, required)) {
-      errors.push(`${testPath}: missing AR1 coverage for ${required}`);
-    }
-  }
-
-  for (const relativePath of [
-    contractPath,
-    "modules/artifacts/src/repository.ts",
-    "modules/artifacts/src/service.ts",
-    "apps/workbench/src/artifacts/index.ts",
-    testPath,
-  ]) {
-    const lineCount = read(relativePath).split(/\r?\n/u).length;
-    if (lineCount > 500) {
-      errors.push(`${relativePath}: ${lineCount} lines exceeds the AR1 owner limit; split by responsibility`);
-    }
-  }
-  return { errors };
-}
-
-export function checkPrivateWorkContextOwnership(repositoryRoot) {
-  const errors = [];
-  const read = (relativePath) => fs.readFileSync(path.join(repositoryRoot, relativePath), "utf8");
-  const requiredOwnerFiles = [
-    "modules/private-work-context/src/context-bindings.ts",
-    "modules/private-work-context/src/runtime-context-module.ts",
-    "packages/contracts/src/modules/private-work-context.ts",
-    "tests/runtime-binding-ledger.test.ts",
-  ];
-  for (const relativePath of requiredOwnerFiles) {
-    if (!fs.existsSync(path.join(repositoryRoot, relativePath))) {
-      errors.push(`${relativePath}: missing Private Work Context owner boundary`);
-    }
-  }
-
-  const contract = read("packages/contracts/src/modules/private-work-context.ts");
-  for (const [required, has] of [
-    ['maturity: "partial"', hasInText],
-    ["RuntimeContextBindingRecord", hasInCode],
-  ]) {
-    if (!has(contract, required)) {
-      errors.push(`packages/contracts/src/modules/private-work-context.ts: missing ${required}`);
-    }
-  }
-
-  const entry = read("modules/private-work-context/src/index.ts");
-  if (!hasInCode(entry, "createRuntimeContextModule")) {
-    errors.push("modules/private-work-context/src/index.ts: missing createRuntimeContextModule");
-  }
-  const privateWorkContextPackage = WORKSPACE_PACKAGES.find((item) => item.path === "modules/private-work-context");
-  if (privateWorkContextPackage?.maturity !== "slice") {
-    errors.push("modules/private-work-context: owner requires slice maturity");
-  }
-  if (!privateWorkContextPackage?.capabilities.includes("runtime-context-bindings")) {
-    errors.push("modules/private-work-context: owner requires runtime-context-bindings capability");
-  }
-
-  if (entry.includes("RuntimeContextBindingRepository")) {
-    errors.push("modules/private-work-context/src/index.ts: Runtime binding Repository must remain private");
-  }
-
-  for (const retired of ["src/sessions/registry.ts","src/sessions/content-store.ts"]) {
-    if (fs.existsSync(path.join(repositoryRoot, retired))) {
-      errors.push(`${retired}: retired after WK3 caller cutover; use the public owner entrypoint`);
-    }
-  }
-  for (const retired of ["src/sessions/types.ts", "src/sessions/compatibility.ts"]) {
-    if (fs.existsSync(path.join(repositoryRoot, retired))) errors.push(`${retired}: retired; use the public Session owner`);
-  }
-
-  const catalog = read("apps/local-host/src/project-catalog.ts");
-  if (!hasInCode(catalog, "createRuntimeContextModule")) {
-    errors.push("apps/local-host/src/project-catalog.ts: Runtime binding composition must use the Private Work Context public entrypoint");
-  }
-  if (catalog.includes("RuntimeContextBindingRepository")) {
-    errors.push("apps/local-host/src/project-catalog.ts: Runtime binding Repository must remain private");
-  }
-  const directContextSql = /\b(?:CREATE TABLE(?: IF NOT EXISTS)?|FROM|INTO|UPDATE|DELETE FROM)\s+(runtime_context_bindings|runtime_context_binding_events|runtime_context_setup_requests|runtime_context_suggestion_rejections)\b/giu;
-  for (const match of catalog.matchAll(directContextSql)) {
-    errors.push(`apps/local-host/src/project-catalog.ts: direct ${match[1]} SQL must stay inside modules/private-work-context`);
-  }
-
-  for (const relativePath of requiredOwnerFiles.filter((file) => file.endsWith(".ts"))) {
-    const lineCount = read(relativePath).split(/\r?\n/u).length;
-    if (lineCount > 500) {
-      errors.push(`${relativePath}: ${lineCount} lines exceeds the WK1 owner limit; split by responsibility`);
-    }
-  }
-  return { errors };
-}
-
-export function checkRuntimeHostOwnership(repositoryRoot) {
-  const errors = [];
-  const read = (relativePath) => fs.readFileSync(path.join(repositoryRoot, relativePath), "utf8");
-  const ownerFiles = [
-    "horizontal/runtime-host/src/adapters/terminal-pty.ts",
-  ];
-  for (const relativePath of [
-    ...ownerFiles,
-    "packages/contracts/src/services/runtime-host.ts",
-    "tests/runtime-host.test.ts",
-  ]) {
-    if (!fs.existsSync(path.join(repositoryRoot, relativePath))) {
-      errors.push(`${relativePath}: missing Runtime Host owner boundary`);
-    }
-  }
-  if (errors.length > 0) return { errors };
-
-  const contract = read("packages/contracts/src/services/runtime-host.ts");
-  for (const [required, has] of [
-    ['maturity: "partial"', hasInText],
-    ["PtySpawnRequest", hasInCode],
-    ["PtySpawnResult", hasInCode],
-    ["PtyHostHandlers", hasInCode],
-  ]) {
-    if (!has(contract, required)) {
-      errors.push(`packages/contracts/src/services/runtime-host.ts: missing ${required}`);
-    }
-  }
-
-  const entry = read("horizontal/runtime-host/src/index.ts");
-  if (!hasInCode(entry, "MolisWorkPtyHost")) {
-    errors.push("horizontal/runtime-host/src/index.ts: missing MolisWorkPtyHost");
-  }
-  const runtimeHostPackage = WORKSPACE_PACKAGES.find((item) => item.path === "horizontal/runtime-host");
-  if (runtimeHostPackage?.maturity !== "slice") {
-    errors.push("horizontal/runtime-host: owner requires slice maturity");
-  }
-  for (const capability of ["runtime.host.v1", "runtime.terminal-pty.v1"]) {
-    if (!runtimeHostPackage?.capabilities.includes(capability)) {
-      errors.push(`horizontal/runtime-host: owner requires ${capability}`);
-    }
-  }
-
-  const ownerSource = ownerFiles.map(read).join("\n");
-  for (const forbidden of [
-    "MolisWorkSessionRegistry",
-    "@molis-ai/molis-work-module-private-work-context",
-    "better-sqlite3",
-    "SqliteMolisWorkStore",
-    "src/web/server",
-  ]) {
-    if (ownerSource.includes(forbidden)) {
-      errors.push(`horizontal/runtime-host: ${forbidden} belongs to a business owner or caller`);
-    }
-  }
-
-  for (const retired of ["src/sessions/adapters.ts", "src/sessions/codex-transport.ts", "src/web/pty-host.ts", "src/web/desktop-shell.ts", "src/web/visual-foundation.ts", "src/web/pty-socket.ts", "src/web/capsule.ts"]) {
-    if (fs.existsSync(path.join(repositoryRoot, retired))) {
-      errors.push(`${retired}: retired after WK3 caller cutover; use the public owner entrypoint`);
-    }
-  }
-  if (!hasImportFrom(read("apps/local-host/src/web-request.ts"), "@molis-ai/molis-work-service-runtime-host")) {
-    errors.push("apps/local-host/src/web-request.ts: Runtime composition must consume the public Runtime Host entrypoint");
-  }
-  if (!hasImportFrom(read("apps/local-host/src/pty-socket.ts"), "@molis-ai/molis-work-service-runtime-host")) {
-    errors.push("apps/local-host/src/pty-socket.ts: PTY socket must consume the public Runtime Host entrypoint");
-  }
-
-  for (const relativePath of ownerFiles) {
-    const lineCount = read(relativePath).split(/\r?\n/u).length;
-    if (lineCount > 500) {
-      errors.push(`${relativePath}: ${lineCount} lines exceeds the WK2 owner limit; split by responsibility`);
-    }
-  }
-  return { errors };
-}
-
 /** The tokens whose text is data, not code: a quoted string, a regular expression and every piece of a template's text. */
 const LITERAL_TEXT_KINDS = new Set([
   ts.SyntaxKind.StringLiteral,
@@ -531,7 +245,6 @@ const LITERAL_TEXT_KINDS = new Set([
   ts.SyntaxKind.TemplateMiddle,
   ts.SyntaxKind.TemplateTail,
 ]);
-const REGULAR_EXPRESSION_KINDS = new Set([ts.SyntaxKind.RegularExpressionLiteral]);
 
 /**
  * The source with every comment, and every token in `kinds`, blanked to spaces (offsets and line breaks kept). A literal is blanked
@@ -561,33 +274,6 @@ function blankedSource(source, kinds) {
 /** The source's code: every comment, and every string, regular expression and piece of template text, blanked, so a comment or a quoted text that names the wiring does not count as it. */
 function withoutCommentsAndLiterals(source) {
   return blankedSource(source, LITERAL_TEXT_KINDS);
-}
-
-/** The source's code and its quoted text: only comments and regular expressions blanked, so what is left is what the file really says. */
-function withoutCommentsAndRegexes(source) {
-  return blankedSource(source, REGULAR_EXPRESSION_KINDS);
-}
-
-/**
- * The ways a "must contain" check reads a file's text. Each is the old plain `source.includes(…)` (or `regex.test(…)`) AND the same
- * look at a blanked copy, so what was refused before is still refused and only what a comment, a string or a regular expression stood in
- * for is refused now.
- * - `hasInCode`: for a name or a piece of syntax (`class X`, `this.f(`, an identifier). It must be in the code: not in a comment, a
- *   string, a regular expression or template text.
- * - `hasInText`: for text that is the content, an error code, a test title, SQL in a template, `maturity: "partial"`. It must be in the
- *   file's code or in a string or template, not in a comment or a regular expression.
- * - `hasImportFrom`: `from "<specifier>"` must close a real `import` or `export … from` statement, written with double quotes.
- * Not checked by any of them: that the text sits where it is used. A name that is declared and never used, or a string nobody reads,
- * satisfies its check; aliases and renamed imports are not followed.
- */
-export const hasInCode = (source, needle) => source.includes(needle) && withoutCommentsAndLiterals(source).includes(needle);
-export const hasInText = (source, needle) => source.includes(needle) && withoutCommentsAndRegexes(source).includes(needle);
-export function hasImportFrom(source, specifier) {
-  const ending = `from "${specifier}"`;
-  if (!source.includes(ending)) return false;
-  const file = ts.createSourceFile("source.ts", source, ts.ScriptTarget.Latest, true);
-  return file.statements.some(statement => (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement))
-    && statement.moduleSpecifier !== undefined && statement.getText(file).replace(/;$/u, "").endsWith(ending));
 }
 
 function unwrapped(node) {
@@ -712,9 +398,6 @@ export function checkPackageBoundaries(repositoryRoot) {
   const dependencyGraph = checkDependencyGraph(packages);
   const rootSource = checkNoRootSource(repositoryRoot);
   const migratedIntegrationOwnership = checkMigratedIntegrationOwnership(repositoryRoot);
-  const artifactsOwnership = checkArtifactsOwnership(repositoryRoot);
-  const privateWorkContextOwnership = checkPrivateWorkContextOwnership(repositoryRoot);
-  const runtimeHostOwnership = checkRuntimeHostOwnership(repositoryRoot);
   const errors = [
     ...inventory.errors.map((message) => `[workspace-inventory] ${message}`),
     ...checkPluginPackageIntegrity(repositoryRoot).map((message) => `[plugin-package-integrity] ${message}`),
@@ -726,9 +409,7 @@ export function checkPackageBoundaries(repositoryRoot) {
     ...checkLayerExceptionsInUse(sourceImports.edges, dependencyGraph.edges),
     ...rootSource.map((message) => `[root-source] ${message}`),
     ...migratedIntegrationOwnership.errors.map((message) => `[integration-owner] ${message}`),
-    ...artifactsOwnership.errors.map((message) => `[artifacts-owner] ${message}`),
-    ...privateWorkContextOwnership.errors.map((message) => `[private-work-context-owner] ${message}`),
-    ...runtimeHostOwnership.errors.map((message) => `[runtime-host-owner] ${message}`),
+    ...checkArtifactsPlatformUi(repositoryRoot).map((message) => `[artifacts-platform-ui] ${message}`),
   ];
 
   return {

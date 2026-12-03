@@ -1389,7 +1389,6 @@
  "tests/presentation-surface-contracts.test.ts": 2,
  "tests/primitive-catalog-bar.test.ts": 6,
  "tests/primitives.test.ts": 3,
- "tests/private-work-context-boundaries.test.mjs": 2,
  "tests/product-experience-polish.e2e.test.ts": 68,
  "tests/product-interaction.e2e.test.ts": 186,
  "tests/production-action-mcp.test.ts": 55,

@@ -20,14 +20,18 @@ import { hostLog } from "../host-log.js";
 import { sendDatabaseBridges } from "./host-adapters.js";
 import { Inbox } from "./inbox.js";
 import type { ExtensionHostLaunch } from "./launch.js";
-import { receiveErrorsAs, refOf } from "./marshal.js";
+import { isAsyncRef, receiveErrorsAs, refOf } from "./marshal.js";
 import { Peer, type CallScope } from "./peer.js";
 import { serving, type ServedCall } from "./served-call.js";
 import type { CallMessage, FromWorker, ToExtensionHost } from "./protocol.js";
 
 /**
- * How long a plugin may leave the Host waiting on one of its synchronous sections without a word (no answer, no call back). The Host's
- * main thread is blocked meanwhile, for every project and every plugin; past this the plugin's worker is ended so the Home goes on.
+ * How long a plugin may leave the Host's main thread blocked on it without a word (no answer, no call back): the one wait this bounds is
+ * the Host waiting, synchronously, for the plugin's synchronous code to return (a synchronous function of the plugin, or the part of a
+ * function before it returns a promise). Nothing else interrupts synchronous code that never returns, and the Host's main thread serves
+ * every project and every plugin, so past this the plugin's worker is ended (its open calls fail, its open transaction rolls back) and
+ * the Home goes on. A physical floor, not a limit on how long a call may take: once the plugin's function has returned a promise, or
+ * is an `async` function, the Host does not wait on it at all, and the call may run as long as it runs.
  */
 export const EXTENSION_HOST_SILENCE_MS = 30_000;
 
@@ -54,7 +58,7 @@ class HostCall implements ServedCall {
   readonly token = randomBytes(16).toString("base64url");
   #context = AsyncLocalStorage.snapshot();
   readonly #ends: Array<() => void> = [];
-  constructor(readonly plugin: string) {}
+  constructor(readonly plugin: string, readonly silenceMs: number, readonly notAnswering: () => void) {}
   /** The activation's context is the one of its latest lifecycle call. */
   renew(): void { this.#context = AsyncLocalStorage.snapshot(); }
   /** Run a call the plugin made back, in this call's Host context. */
@@ -68,18 +72,25 @@ class HostCall implements ServedCall {
   }
 }
 
+interface PluginChannelHost {
+  send(message: ToExtensionHost): void;
+  next(plugin: string): CallMessage;
+  readonly silenceMs: number;
+  notAnswering(plugin: string): void;
+}
+
 class PluginChannel {
   readonly calls = new Map<string, HostCall>();
   readonly activation: HostCall;
   readonly peer: Peer<HostCall>;
   loading?: { resolve(definition: PluginDefinition): void; reject(error: unknown): void };
 
-  constructor(readonly plugin: string, host: { send(message: ToExtensionHost): void; next(plugin: string): CallMessage }) {
-    this.activation = new HostCall(plugin);
+  constructor(readonly plugin: string, private readonly host: PluginChannelHost) {
+    this.activation = this.#hostCall();
     this.calls.set(this.activation.token, this.activation);
     this.peer = new Peer<HostCall>({
-      send: message => host.send({ t: "to_worker", plugin, message }),
-      next: () => host.next(plugin),
+      send: message => this.host.send({ t: "to_worker", plugin, message }),
+      next: () => this.host.next(plugin),
       scope: () => this.#call(),
       accept: (call, entry) => {
         const current = this.calls.get(call.token);
@@ -89,13 +100,17 @@ class PluginChannel {
       },
       // The plugin is blocked on whatever it sent: serving it is the only way its answer to the Host comes.
       servesWhileWaiting: () => true,
+      // The Host blocks only on what must stay synchronous: an `async` function's caller gets a promise anyway.
+      waitsOnAsync: false,
       adapt: () => { throw refused("A plugin cannot send a Host service"); },
     });
   }
 
   /** A fresh call: its functions are dropped, and its token refused, once it is over. */
+  #hostCall(): HostCall { return new HostCall(this.plugin, this.host.silenceMs, () => this.host.notAnswering(this.plugin)); }
+
   #call(): CallScope<HostCall> {
-    const call = new HostCall(this.plugin);
+    const call = this.#hostCall();
     this.calls.set(call.token, call);
     return { token: call.token, binding: call, end: () => { this.calls.delete(call.token); this.peer.table.drop(call); call.close(); } };
   }
@@ -106,7 +121,7 @@ class PluginChannel {
     const definition = this.peer.receive(sent) as PluginDefinition;
     if (isRecord(sent)) for (const member of ACTIVATION_MEMBERS) {
       const ref = refOf(sent[member]);
-      if (ref !== undefined) Object.assign(definition, { [member]: this.peer.stub(ref, this.activationScope) });
+      if (ref !== undefined) Object.assign(definition, { [member]: this.peer.stub(ref, this.activationScope, isAsyncRef(sent[member])) });
     }
     return definition;
   }
@@ -141,7 +156,9 @@ export class ExtensionHost {
   async load(plugin: string, entry: string): Promise<PluginDefinition> {
     if (this.#plugins.has(plugin)) throw new Error(`The plugin ${plugin} is already loaded`);
     await this.#ensure().ready;
-    const channel = new PluginChannel(plugin, { send: message => this.#send(message), next: id => this.#next(id) });
+    const channel = new PluginChannel(plugin, {
+      send: message => this.#send(message), next: id => this.#next(id), silenceMs: this.#silenceMs, notAnswering: id => this.#notAnswering(id),
+    });
     this.#plugins.set(plugin, channel);
     const loaded = new Promise<PluginDefinition>((resolve, reject) => { channel.loading = { resolve, reject }; });
     this.#send({ t: "load", plugin, entry });
@@ -149,12 +166,27 @@ export class ExtensionHost {
   }
 
   /** End the plugin's worker. Its calls still running fail; nothing it sends afterwards reaches the Host. */
-  unload(plugin: string): void {
+  unload(plugin: string): void { this.#end(plugin, stopped(plugin)); }
+
+  get #silenceMs(): number { return this.options.silenceMs ?? EXTENSION_HOST_SILENCE_MS; }
+
+  /**
+   * The plugin kept the Host waiting on its synchronous code too long: its worker is ended, its calls fail with `not_answering`, and
+   * the Host's owner hears of it (`onExit`). Nothing retries its calls; the next use starts it again.
+   */
+  #notAnswering(plugin: string): Error {
+    const error = new ActionError("extension_host.not_answering", "The plugin did not answer", { kind: "timeout", details: { plugin_uuid: plugin } });
+    if (this.#end(plugin, error)) this.options.onExit?.(plugin, error);
+    return error;
+  }
+
+  #end(plugin: string, error: Error): boolean {
     const channel = this.#plugins.get(plugin);
-    if (!channel) return;
+    if (!channel) return false;
     this.#plugins.delete(plugin);
     this.#send({ t: "unload", plugin });
-    this.#fail(channel, stopped(plugin));
+    this.#fail(channel, error);
+    return true;
   }
 
   /** End the ExtensionHost process and every plugin in it. */
@@ -192,15 +224,11 @@ export class ExtensionHost {
     if (waiting >= 0) return (this.#deferred.splice(waiting, 1)[0] as Extract<FromRelay, { t: "from_worker" }>).message as CallMessage;
     const running = this.#process;
     if (!running) throw stopped(plugin);
-    const silence = this.options.silenceMs ?? EXTENSION_HOST_SILENCE_MS;
+    // Only a word from this plugin starts the wait over: another plugin's messages, set aside meanwhile, do not keep it going.
+    const deadline = Date.now() + this.#silenceMs;
     for (;;) {
-      const message = running.inbox.take(Date.now() + silence);
-      if (!message) {
-        const error = new ActionError("extension_host.not_answering", "The plugin did not answer", { kind: "timeout", details: { plugin_uuid: plugin } });
-        this.unload(plugin);
-        this.options.onExit?.(plugin, error);
-        throw error;
-      }
+      const message = running.inbox.take(deadline);
+      if (!message) throw this.#notAnswering(plugin);
       if (message.t === "from_worker" && message.plugin === plugin && isCallMessage(message.message)) return message.message;
       if ((message.t === "exited" && message.plugin === plugin) || message.t === "process_exited") {
         this.#route(message, running);

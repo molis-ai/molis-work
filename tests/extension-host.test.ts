@@ -146,6 +146,30 @@ test("a plugin that does not answer is stopped, and the Host goes on", async () 
   assert.equal(other.definition.ok(), "ok");
 });
 
+test("the Host does not wait on a plugin's async function, however long its synchronous part runs", async () => {
+  const { plugin, definition } = await load(`export default {
+    async busy() { const until = Date.now() + 3_000; while (Date.now() < until) {} return "done"; },
+  };`);
+  const started = Date.now();
+  const busy = definition.busy() as Promise<unknown>;
+  assert.ok(Date.now() - started < 1_000, "the call returned a promise at once");
+  assert.equal(await busy, "done");
+  assert.ok(!exits.some(exit => exit.plugin === plugin), "a call taking longer than the silence bound is not stopped");
+});
+
+test("a plugin that does not answer is stopped on time, while other plugins keep talking to the Host", async () => {
+  const talker = await load(`export default { async wait(ms) { await new Promise(resolve => setTimeout(resolve, ms)); return ms; } };`);
+  // Their outcomes reach the Host every 100 ms while it waits on the spinning plugin; none of them is a word from that plugin.
+  const talking = Array.from({ length: 40 }, (_, index) => talker.definition.wait(100 * (index + 1)) as Promise<unknown>);
+  const { plugin, definition } = await load(`export default { spin() { for (;;) {} } };`);
+  const started = Date.now();
+  assert.throws(() => definition.spin(), (error: unknown) => error instanceof ActionError && error.code === "extension_host.not_answering");
+  assert.ok(Date.now() - started < 3_500, "stopped at the silence bound, not kept waiting by another plugin's messages");
+  assert.ok(exits.some(exit => exit.plugin === plugin && exit.code === "extension_host.not_answering"));
+  assert.equal((await Promise.all(talking)).length, 40);
+  assert.ok(!exits.some(exit => exit.plugin === talker.plugin));
+});
+
 test("a plugin whose worker ends fails its waiting calls", async () => {
   const { plugin, definition } = await load(`export default { end() { setTimeout(() => process.exit(3), 5); return new Promise(() => {}); } };`);
   await assert.rejects(async () => definition.end(), (error: unknown) => error instanceof ActionError && error.code === "extension_host.plugin_stopped");
@@ -252,4 +276,19 @@ test("SEC: a plugin's transaction handle kept past its commit is refused, and a 
   assert.ok(exits.some(exit => exit.plugin === plugin));
   assert.equal(writer.isTransaction, false);
   assert.equal(count(), 1);
+});
+
+test("SEC: C-09 a plugin whose transaction body never returns is stopped, its transaction rolled back, and the Host and other plugins go on", async () => {
+  const { client, writer, count } = await database();
+  const { plugin, definition } = await load(`export default {
+    async write(db) { return db.transaction(async () => {}, tx => { tx.run("INSERT INTO notes (body) VALUES ('lost')"); for (;;) {} }); },
+  };`);
+  const started = Date.now();
+  await assert.rejects(async () => definition.write(client), (error: unknown) => error instanceof ActionError && error.code === "extension_host.not_answering");
+  assert.ok(Date.now() - started < 5_000);
+  assert.ok(exits.some(exit => exit.plugin === plugin && exit.code === "extension_host.not_answering"));
+  assert.equal(writer.isTransaction, false);
+  assert.equal(count(), 0);
+  const other = await load(`export default { ok() { return "ok"; } };`);
+  assert.equal(other.definition.ok(), "ok");
 });

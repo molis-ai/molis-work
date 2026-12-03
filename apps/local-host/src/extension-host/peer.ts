@@ -6,7 +6,8 @@
  * from inside that call (`within`): the callee is running the caller's function synchronously and needs the answer to go on, exactly as
  * a callback runs in process. Any other call that arrives meanwhile is the side's to judge (`servesWhileWaiting`); one it does not serve
  * waits until the caller's stack has unwound. A function that returns a promise is answered `pending` at once and settled later, so a
- * caller blocks only for the synchronous part of a call.
+ * caller blocks only for the synchronous part of a call; a side that sets `waitsOnAsync: false` does not block at all on the other
+ * side's `async` functions, whose caller gets a promise anyway.
  *
  * Bundled into the worker: nothing but this directory.
  */
@@ -32,6 +33,8 @@ export interface PeerSide<Binding> {
   accept(call: Call, entry: ReturnType<FunctionTable<Binding>["get"]>): Accepted<Binding>;
   /** Whether to serve `call` while blocked on the calls in `waiting` (innermost last). */
   servesWhileWaiting(call: Call, waiting: readonly number[]): boolean;
+  /** Whether a call to the other side's `async` function blocks until its synchronous part is done (the default) or returns at once. */
+  readonly waitsOnAsync?: boolean;
   /** Rebuild a tagged service (`marshal.ts` `BRIDGE`); throws for a tag this side does not take. */
   adapt(tag: string, bridged: Record<string, unknown>): unknown;
 }
@@ -48,7 +51,8 @@ export class Peer<Binding> {
   /** Outgoing calls this side is blocked on, innermost last. */
   readonly #waiting: number[] = [];
   readonly #deferred: CallMessage[] = [];
-  readonly #pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void; end?: () => void }>();
+  /** Calls answered `pending`, or (`answering`) made without waiting and not answered yet. */
+  readonly #pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void; end?: () => void; answering?: boolean }>();
   /** How many live stubs name each function of the other side: it is released when the last one is collected. */
   readonly #holders = new Map<number, number>();
   readonly #released = new FinalizationRegistry<number>(ref => {
@@ -61,11 +65,12 @@ export class Peer<Binding> {
   constructor(private readonly side: PeerSide<Binding>) {}
 
   /** Read a value the other side sent: references become stubs, tagged services their form on this side. */
-  receive(value: unknown): unknown { return decode(value, ref => this.stub(ref), (tag, bridged) => this.side.adapt(tag, bridged)); }
+  receive(value: unknown): unknown { return decode(value, (ref, async) => this.stub(ref, undefined, async), (tag, bridged) => this.side.adapt(tag, bridged)); }
 
-  /** A callable for the other side's function `ref`. */
-  stub(ref: number, scope: () => CallScope<Binding> = () => this.side.scope()): Fn {
+  /** A callable for the other side's function `ref` (`async`: an `async` function there). */
+  stub(ref: number, scope: () => CallScope<Binding> = () => this.side.scope(), async = false): Fn {
     const call = (...args: unknown[]): unknown => {
+      if (async && this.side.waitsOnAsync === false) return this.#callWithoutWaiting(ref, args, scope());
       const { token, binding, end } = scope();
       let answer: Answer;
       try {
@@ -87,6 +92,20 @@ export class Peer<Binding> {
     return call;
   }
 
+  #callWithoutWaiting(ref: number, args: unknown[], { token, binding, end }: CallScope<Binding>): Promise<unknown> {
+    const id = ++this.#ids;
+    return new Promise((resolve, reject) => {
+      this.#pending.set(id, { resolve, reject, ...(end ? { end } : {}), answering: true });
+      try {
+        this.side.send({ t: "call", id, token, ref, args: encode(args, this.table, binding) });
+      } catch (error) {
+        this.#pending.delete(id);
+        end?.();
+        reject(error);
+      }
+    });
+  }
+
   /** A message that arrived while this side was not blocked. */
   dispatch(message: CallMessage): void {
     switch (message.t) {
@@ -102,7 +121,18 @@ export class Peer<Binding> {
         return;
       }
       case "release": this.table.delete(message.ref); return;
-      case "answer": return; // Only ever taken inside `#wait`; a stray one names a call nobody waits for.
+      case "answer": {
+        // The answer to a call made without waiting; any other is taken inside `#wait`, and a stray one names a call nobody waits for.
+        const waiting = this.#pending.get(message.id);
+        if (!waiting?.answering) return;
+        if ("pending" in message.answer) { waiting.answering = false; return; }
+        this.#pending.delete(message.id);
+        try {
+          if ("error" in message.answer) waiting.reject(this.receive(message.answer.error));
+          else waiting.resolve(this.receive(message.answer.value));
+        } finally { waiting.end?.(); }
+        return;
+      }
     }
   }
 
@@ -117,7 +147,7 @@ export class Peer<Binding> {
     try {
       for (;;) {
         const message = this.side.next();
-        if (message.t === "answer") { if (message.id === id) return message.answer; continue; }
+        if (message.t === "answer" && message.id === id) return message.answer;
         if (message.t === "call" && !this.side.servesWhileWaiting(message, this.#waiting)) { this.#deferred.push(message); continue; }
         this.dispatch(message);
       }

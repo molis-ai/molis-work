@@ -6,7 +6,9 @@
  * transaction's own code, rules included; nothing here decides anything.
  *
  * A session opened in a call is the call's: once the call is over, or the plugin stopped, whatever it left open is rolled back
- * (`onServedCallEnd`), so a plugin that crashes or never commits leaves no transaction behind. The session's functions are dropped with
+ * (`onServedCallEnd`), so a plugin that crashes or never commits leaves no transaction behind. Between two steps of an open session the
+ * plugin is running its synchronous body: a silence there as long as `EXTENSION_HOST_SILENCE_MS` stops the plugin, so a body that never
+ * returns does not hold its write connection forever (`watchServedSilence`). A body that keeps issuing statements runs as long as it runs. The session's functions are dropped with
  * the call too, and after `commit` or `rollback` every one of them is refused.
  *
  * The connection a bridged database writes on is the plugin's alone (the caller gives a client made over it): the body's statements
@@ -16,7 +18,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginDatabaseSteps, type PluginDatabaseSteps } from "../plugin-database-client.js";
 import type { ExtensionHostDatabaseBridge, ExtensionHostDatabaseSession } from "./database-bridge-types.js";
-import { onServedCallEnd } from "./served-call.js";
+import { onServedCallEnd, watchServedSilence } from "./served-call.js";
 import { sendBridgesAs } from "./marshal.js";
 
 /** From now on, a plugin database the Host hands a plugin in the ExtensionHost crosses as its steps. */
@@ -37,11 +39,12 @@ function databaseBridge(database: PluginDatabase, steps: PluginDatabaseSteps): E
     prepare: () => steps.prepare(),
     begin(): ExtensionHostDatabaseSession {
       const session = steps.begin();
-      onServedCallEnd(() => session.rollback());
+      const silence = watchServedSilence();
+      onServedCallEnd(() => { silence.done(); session.rollback(); });
       let open = true;
       const live = <A extends unknown[], R>(step: (...args: A) => R) => (...args: A): R => {
         if (!open) throw new ActionError("actions.forbidden", "事务已结束，不能继续访问");
-        return step(...args);
+        try { return step(...args); } finally { silence.step(); }
       };
       const handle = session.handle as typeof session.handle & { journal?: unknown };
       return {
@@ -53,8 +56,8 @@ function databaseBridge(database: PluginDatabase, steps: PluginDatabaseSteps): E
         savepoint_open: live(() => session.savepointOpen()),
         savepoint_close: live((point: string, keep: boolean) => session.savepointClose(String(point), keep === true)),
         savepoint_abandon: live((point: string) => session.savepointAbandon(String(point))),
-        commit: live(() => { open = false; session.commit(); }),
-        rollback: () => { open = false; session.rollback(); },
+        commit: live(() => { open = false; silence.done(); session.commit(); }),
+        rollback: () => { open = false; silence.done(); session.rollback(); },
       };
     },
   };

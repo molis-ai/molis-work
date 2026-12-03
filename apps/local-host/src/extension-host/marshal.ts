@@ -10,6 +10,11 @@
 
 /** The key a reference object carries; never a key of the values a plugin or a service sends. */
 const REF = "molis.extension_host.function";
+/**
+ * Marks a reference to an `async` function: its caller gets a promise whatever happens, so a side that need not keep the function's
+ * synchronous part synchronous (the Host, `extension-host.ts`) calls it without waiting.
+ */
+const ASYNC = "molis.extension_host.async";
 /** A thrown value, sent as data and rebuilt on the other side with the same code, kind, details and text. */
 const ERROR = "molis.extension_host.error";
 /**
@@ -25,7 +30,7 @@ export const BRIDGE = "molis.extension_host.bridge";
 let bridgeOf: (value: object) => { readonly tag: string; readonly form: object } | undefined = () => undefined;
 export function sendBridgesAs(find: typeof bridgeOf): void { bridgeOf = find; }
 
-export interface FunctionRef { readonly [REF]: number }
+export interface FunctionRef { readonly [REF]: number; readonly [ASYNC]?: true }
 export interface SentError {
   readonly [ERROR]: true;
   readonly name: string;
@@ -38,10 +43,13 @@ export interface SentError {
 }
 
 const isRef = (value: unknown): value is FunctionRef => typeof value === "object" && value !== null && typeof (value as Record<string, unknown>)[REF] === "number"
-  && Object.keys(value).length === 1;
+  && Object.keys(value).length === ((value as Record<string, unknown>)[ASYNC] === true ? 2 : 1);
+const isAsyncFunction = (fn: unknown) => Object.prototype.toString.call(fn) === "[object AsyncFunction]";
 
 /** The reference number `value` is, if it is a reference. */
 export const refOf = (value: unknown): number | undefined => isRef(value) ? value[REF] : undefined;
+/** Whether `value` is a reference to an `async` function. */
+export const isAsyncRef = (value: unknown): boolean => isRef(value) && value[ASYNC] === true;
 
 /** The functions one side handed to one plugin, under the binding (an activation or a call) they were handed out for. */
 export class FunctionTable<Binding> {
@@ -51,7 +59,7 @@ export class FunctionTable<Binding> {
   add(fn: (...args: unknown[]) => unknown, self: unknown, binding: Binding): FunctionRef {
     const ref = ++this.#next;
     this.#entries.set(ref, { fn, self, binding });
-    return { [REF]: ref };
+    return isAsyncFunction(fn) ? { [REF]: ref, [ASYNC]: true } : { [REF]: ref };
   }
 
   get(ref: number): { fn: (...args: unknown[]) => unknown; self: unknown; binding: Binding } | undefined { return this.#entries.get(ref); }
@@ -121,10 +129,10 @@ export function encode<Binding>(value: unknown, table: FunctionTable<Binding>, b
  * Turn every reference in `value` back into a stub made by `stub`; everything else is already data. An object tagged `BRIDGE` is
  * handed, decoded, to `adapt`.
  */
-export function decode(value: unknown, stub: (ref: number) => (...args: unknown[]) => unknown,
+export function decode(value: unknown, stub: (ref: number, async: boolean) => (...args: unknown[]) => unknown,
   adapt: (tag: string, bridged: Record<string, unknown>) => unknown = (_tag, bridged) => bridged, seen = new Map<object, unknown>()): unknown {
   if (typeof value !== "object" || value === null) return value;
-  if (isRef(value)) return stub(value[REF]);
+  if (isRef(value)) return stub(value[REF], value[ASYNC] === true);
   if (isSentError(value)) return receiveError(value);
   if (cloneable(value)) return value;
   if (seen.has(value)) return seen.get(value);

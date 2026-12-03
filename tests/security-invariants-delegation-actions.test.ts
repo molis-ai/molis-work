@@ -68,7 +68,7 @@ async function fixture(t: TestContext) {
 
 test("APR-07/08: current object scope permits changed content through real Pages, but never adds move or delete", async t => {
   const f = await fixture(t), saved = await f.grant([f.scopes()]);
-  const p = f.proposal("update", { id: f.doc.id, title: "Changed", expected_version: f.doc.version });
+  const p = f.proposal("update", { id: f.doc.id, title: "Changed" });
   const permit = await f.decide(p); assert.equal(permit.decision.state, "delegation");
   assert.equal(permit.input_version, reviewProposalVersion(p.input));
   if (permit.decision.state !== "delegation") throw new Error("expected delegation");
@@ -76,8 +76,8 @@ test("APR-07/08: current object scope permits changed content through real Pages
   await f.service.invoke({ ...f.caller, validate_authority: () => permit.beforeEffect(), assert_authority_current: () => permit.assertCurrent() },
     { capability_id: p.view.capability_id, version: p.view.version, provider_id: p.view.provider.provider_id }, p.input);
   const after = f.pages.get(f.doc.id); assert.equal(after.title, "Changed"); assert.equal(after.version, f.doc.version + 1);
-  assert.equal((await f.decide(f.proposal("update", { id: f.doc.id, title: "Another", expected_version: after.version }))).decision.state, "delegation");
-  assert.equal((await f.decide(f.proposal("update", { id: f.doc.id, folder_id: "", expected_version: after.version }))).decision.state, "confirm");
+  assert.equal((await f.decide(f.proposal("update", { id: f.doc.id, title: "Another" }))).decision.state, "delegation");
+  assert.equal((await f.decide(f.proposal("update", { id: f.doc.id, folder_id: "" }))).decision.state, "confirm");
   assert.equal((await f.decide(f.proposal("delete", { id: f.doc.id }))).decision.state, "confirm");
   assert.equal(f.pages.get(f.doc.id).title, "Changed", "decisions themselves perform no business writes");
 });
@@ -85,8 +85,8 @@ test("APR-07/08: current object scope permits changed content through real Pages
 test("APR-08: declared unsupported and confirmation-only inputs cannot borrow an exact grant", async t => {
   const f = await fixture(t);
   for (const [p, reason] of [
-    [f.proposal("update", { id: f.doc.id, goal_id: "foreign-goal", expected_version: 1 }), "target-unsupported"],
-    [f.proposal("promote", { id: f.doc.id, expected_version: 1 }), "target-missing"],
+    [f.proposal("update", { id: f.doc.id, goal_id: "foreign-goal" }), "target-unsupported"],
+    [f.proposal("promote", { id: f.doc.id }), "target-missing"],
     [f.proposal("revert", { change_id: "original-change" }), "confirmation-only"],
   ] as const) {
     await f.grant([f.exact(p)]);
@@ -107,7 +107,7 @@ test("APR-07/08: only undeclared actions accept complete exact JSON; MCP keeps i
 });
 
 test("APR-11/13: read-only writes cannot be approved; explicit confirmation and unset policy remain distinct", async t => {
-  const f = await fixture(t), write = f.proposal("update", { id: f.doc.id, title: "Not sent", expected_version: 1 });
+  const f = await fixture(t), write = f.proposal("update", { id: f.doc.id, title: "Not sent" });
   assert.deepEqual((await f.decide(write)).decision, { state: "original" });
   await f.grant([f.scopes()], "read-only");
   await assert.rejects(f.decide(write), { code: "agent.review_not_permitted" });
@@ -127,14 +127,14 @@ test("APR-11/13: read-only writes cannot be approved; explicit confirmation and 
 });
 
 test("APR-08/11: target fences guard matched object grants without blocking original review or reads", async t => {
-  const f = await fixture(t), write = f.proposal("update", { id: f.doc.id, title: "Pending", expected_version: 1 });
+  const f = await fixture(t), write = f.proposal("update", { id: f.doc.id, title: "Pending" });
   f.flags.target = false;
   const original = await f.decide(write);
   assert.deepEqual(original.decision, { state: "original" }); await original.beforeEffect(); original.assertCurrent();
   await f.grant([f.scopes()]);
   const read = await f.decide(f.proposal("get", { id: f.doc.id }));
   assert.deepEqual(read.decision, { state: "read" }); await read.beforeEffect(); read.assertCurrent();
-  const outside = await f.decide(f.proposal("update", { id: f.doc.id, folder_id: "", expected_version: 1 }));
+  const outside = await f.decide(f.proposal("update", { id: f.doc.id, folder_id: "" }));
   assert.deepEqual(outside.decision, { state: "confirm", reason: "scope" }); await outside.beforeEffect(); outside.assertCurrent();
   f.flags.confirm = true;
   const required = await f.decide({ ...write, confirmation_required: true });
@@ -149,7 +149,7 @@ test("APR-08/11: target fences guard matched object grants without blocking orig
 });
 
 test("APR-08/11: object identity needs the exact target owner and fence, installation and declaration", async t => {
-  const f = await fixture(t), p = f.proposal("update", { id: f.doc.id, title: "Proposed", expected_version: 1 }); await f.grant([f.scopes()]);
+  const f = await fixture(t), p = f.proposal("update", { id: f.doc.id, title: "Proposed" }); await f.grant([f.scopes()]);
   const owners: Proposal["target_owners"][] = [{}, { document: { ...p.target_owners.document!, identity: { ...p.target_owners.document!.identity, kind: "other-kind" } } },
     { document: { ...p.target_owners.document!, identity: { ...p.target_owners.document!.identity, installation_generation: "new-target" } } }];
   for (const target_owners of owners) {
@@ -168,7 +168,7 @@ test("APR-07/11: revoked original action after permission read cannot produce a 
   const f = await fixture(t); await f.grant([f.scopes()]);
   const restarted = f.restart(); t.after(() => restarted.close());
   const entered = deferred(), resume = deferred(); f.faults.read = async () => { entered.resolve(); await resume.promise; };
-  const p = f.proposal("update", { id: f.doc.id, title: "Not sent", expected_version: 1 });
+  const p = f.proposal("update", { id: f.doc.id, title: "Not sent" });
   const refused = assert.rejects(restarted.actionDecision(subject, p, f.control(p)), /original action revoked/);
   await entered.promise; f.flags.action = false; resume.resolve(); await refused;
   assert.equal(f.pages.get(f.doc.id).title, "Original");
@@ -176,7 +176,7 @@ test("APR-07/11: revoked original action after permission read cannot produce a 
 
 test("APR-07/11: final control rejects revoke during owner await and the actual Pages write stays untouched", async t => {
   const f = await fixture(t), saved = await f.grant([f.scopes()]);
-  const p = f.proposal("update", { id: f.doc.id, title: "Not sent", expected_version: 1 }), original = f.control(p);
+  const p = f.proposal("update", { id: f.doc.id, title: "Not sent" }), original = f.control(p);
   const entered = deferred(), resume = deferred(); let wait = false;
   const permit = await f.decide(p, { assertCurrent: original.assertCurrent, beforeEffect: async () => { await original.beforeEffect(); if (wait) { entered.resolve(); await resume.promise; } } });
   wait = true;
@@ -189,7 +189,7 @@ test("APR-07/11: final control rejects revoke during owner await and the actual 
 
 test("APR-11/13: ongoing source names the actual work epoch; ending/reopening cannot rebind an old Run", async t => {
   const f = await fixture(t), persistent = await f.grant([f.scopes()], "automatic", ongoing);
-  const p = f.proposal("update", { id: f.doc.id, title: "Allowed", expected_version: 1 }), permit = await f.decide(p);
+  const p = f.proposal("update", { id: f.doc.id, title: "Allowed" }), permit = await f.decide(p);
   assert.equal(permit.decision.state, "delegation");
   if (permit.decision.state !== "delegation") throw new Error("expected ongoing grant");
   assert.deepEqual(permit.decision.subject, ongoing); assert.equal(permit.decision.source.delegation.id, persistent.selection_id);
@@ -204,7 +204,7 @@ test("APR-11/13: ongoing source names the actual work epoch; ending/reopening ca
 
 test("APR-08: proposal mutation while authority awaits cannot change the selected scope or input fingerprint", async t => {
   const f = await fixture(t); await f.grant([f.scopes()]);
-  const input = { id: f.doc.id, title: "Frozen", expected_version: 1 }, expected = reviewProposalVersion(input);
+  const input = { id: f.doc.id, title: "Frozen" }, expected = reviewProposalVersion(input);
   const p = f.proposal("update", input), original = f.control(p), entered = deferred(), resume = deferred();
   const deciding = f.decide(p, { assertCurrent: original.assertCurrent, beforeEffect: async () => { entered.resolve(); await resume.promise; await original.beforeEffect(); } });
   await entered.promise; input.id = "different-document"; input.title = "Changed"; resume.resolve();

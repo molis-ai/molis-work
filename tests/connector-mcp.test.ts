@@ -784,7 +784,7 @@ test("S-mcp-session-pool: a caller's session owner is its project and principal,
 
 test("D5-01 C-09: a local program is started once, re-lists its tools only when it announces a change, and stops at once when disabled", async t => {
   const local = await openTestHome(t), dir = realpathSync(local.home);
-  const caller: ActionCallContext = { actor_id: "pool-user", audience: "agent", project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, "mcp:external"] };
+  const caller: ActionCallContext = { actor_id: "pool-user", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, "mcp:external"] };
   // A server that says it announces tool changes (tools.listChanged), and announces one when asked to grow.
   writeFileSync(join(dir, "pooled.mjs"), `import {createInterface} from 'node:readline';
 import {appendFileSync} from 'node:fs';

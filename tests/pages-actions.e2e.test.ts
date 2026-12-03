@@ -3,8 +3,11 @@ import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
+
+// One Chrome for the file; each test still gets its own Home and browser context (#2459).
+const chrome = sharedGoalChrome();
 
 // SYS-15-V1: selection, return to list and reopening keep the isolated document in sync with its shell.
 
@@ -20,7 +23,7 @@ const namesItself = (title: string, version?: number) => `(() => {
 const pastFallback = () => new Promise(resolve => setTimeout(resolve, 1200));
 
 test("PAGESCTX-05: real unsaved long drafts keep their context through the child observer and parent, then save and switch cleanly", { timeout: 120000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null);if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, origin, projectId, homeDirectory, web } = browser;
   await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){
     target[key]=host=>{if(key==='pages'&&!host.side){const editor=window.MolisWorkPagesEditor;
@@ -121,7 +124,7 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
 for (const width of [1440, 390]) {
   test(`Pages ${width}px: real create/edit, model candidate, restart and conflicting save`, { timeout: 90_000 }, async t => {
     const prompts: string[] = [];
-    const browser = await openGoalBrowser(t, true, undefined, async prompt => { prompts.push(prompt); return "整理后的文稿：把讨论转成可执行的下一步。"; });
+    const browser = await openGoalBrowser(t, true, undefined, async prompt => { prompts.push(prompt); return "整理后的文稿：把讨论转成可执行的下一步。"; }, undefined, undefined, { chrome });
     if (!browser) return;
     const { command, sessionId, navigate, reloadPage, origin, projectId, homeDirectory } = browser;
     const { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, "pages");
@@ -196,7 +199,7 @@ for (const width of [1440, 390]) {
 }
 
 test("the open page never saves over what it cannot show or has not seen: changed elsewhere, it redraws; unreadable, it stays read-only", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, true);
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
   const { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, "pages");

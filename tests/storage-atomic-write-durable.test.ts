@@ -54,12 +54,20 @@ test(`Memory forgetting durable write: ${boundary}`, t => {
 test("Memory forgetting durable write never removes a pre-existing temporary file", t => {
   const directory = fs.mkdtempSync(join(tmpdir(), "molis-memory-durable-collision-")), file = join(directory, "decision.json");
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  const clock = Date.now(); t.mock.method(Date, "now", () => clock);
-  const temporary = join(directory, `.decision.json.${process.pid}.${clock}.tmp`);
   fs.writeFileSync(file, "original facts", { mode: 0o600 });
-  fs.writeFileSync(temporary, "another incomplete write", { mode: 0o600 });
-  const before = fs.statSync(file);
+  const before = fs.statSync(file), open = fs.openSync;
+  // The temporary name ends in a random suffix, so another writer's file is planted at exactly
+  // that name just before the exclusive create; the helper must collide with it, not replace it.
+  let temporary = "";
+  t.mock.method(fs, "openSync", (target: fs.PathLike, flags?: fs.OpenMode, mode?: fs.Mode) => {
+    if (flags === "wx" && !temporary) {
+      temporary = String(target);
+      fs.writeFileSync(temporary, "another incomplete write", { mode: 0o600 });
+    }
+    return open(target, flags ?? "r", mode); // `"r"` is openSync's own default
+  });
   assert.throws(() => atomicWriteFileSync(file, "new facts", { durable: true }), { code: "EEXIST" });
+  assert.match(temporary, /\.decision\.json\..+\.tmp$/);
   assert.equal(fs.readFileSync(temporary, "utf8"), "another incomplete write");
   assert.equal(fs.readFileSync(file, "utf8"), "original facts");
   assert.equal(fs.statSync(file).ino, before.ino);

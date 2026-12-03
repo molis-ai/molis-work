@@ -530,3 +530,8 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **仍然逐键严格的读法（本条之外，各归主人的后续 PR）：** 权限 `horizontal/permissions/src/replication.ts`、界面布局内层 `horizontal/surfaces/src/replication.ts`、项目指导 `modules/projects/src/project-guidance-replica.ts`、验收、角色、数据集与风险的复制、工作流复制、SDK `sync-content.ts` 与 `sync-schema.ts`、`modules/sync-replication/src/round.ts`、成果库 `modules/artifacts`、`apps/local-host/src/personal-artifact-sync.ts`、`project-replication-content.ts`、判断规则的 `isDeepStrictEqual` 比对。它们还按「键数相等」或逐字比对判断格式，新版本加字段时会被当成坏副本挂起，所以要各自换成 `readFields` / `readRow`；这些读法同样不实现 `readReceived`，冲突表照旧存原始事件。
   - **已知代价：** 旧版本在本机改了某项资产再上传时，上传的是它读得懂的那一份，新版本加的字段随之丢掉。要经旧版本往返保留，得等协议给资产带上原样保留的未知字段，目前不做。
   - **快照：** `pnpm api:update` 重生成 `plugin-sdk/index`。
+- **第 113 批 N 线 SLIM-09：内置 AnySearch 成为标准 `WebSearchDriver`，`search` 收调用的 `signal`、`token` 改可选**（[瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) SLIM-09、D5-05）：
+  - **`platform/integration-drivers`：** `WebSearchDriver.search` 的输入 `token` 从必有改为可选（不要账号的搜索服务不给），新增可选 `signal`（调用自己的，调用停下时请求随之结束）。形状只放宽，版本不变。
+  - **宿主：** 平台默认网页搜索的所有来源都经 `WebSearchDriver` 搜，失败按同一套说法转述；内置 AnySearch 是宿主自带的驱动，仍只经唯一的 AnySearch 传输（S-10）出站，不用给它的 `fetch`。删去内置来源的单独路径与搜索词截到 2,000 字的静默截断，搜索词整句发出。AnySearch 除「查得太快」以外的失败，说法从「AnySearch 这次没有返回结果」改为与其他来源相同的「没能完成这次搜索」。
+  - **对调用方：** 目录插件的搜索在没有密钥时不发请求、按需要连接拒；把 `signal` 交给自己的请求。外部插件作者：实现 `WebSearchDriver` 的可以读 `signal`；读 `token` 的要处理它不在的情况。
+  - **快照：** `tooling/gates/api/contracts/platform/integration-drivers.txt` 已刷新。

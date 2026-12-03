@@ -59,7 +59,8 @@ test("UIC-08 RC-03: a delivery the target does not take is shown with its reason
   // The menu shows the refused item, not choosable, with the reason as its description line.
   const menu = renderComposerDeliveryMenu("c1", COMPOSER_AI_LABELS, offered, false);
   assert.match(menu, /aria-labelledby="c1-delivery-interrupt-label" aria-describedby="c1-delivery-interrupt-desc" disabled data-composer-delivery="interrupt">.*它一次只做完一整轮/s);
-  assert.match(menu, /c1-delivery-next-boundary-label">补充<\/span>.*Ctrl\+↵/s, "Ctrl off a Mac");
+  assert.match(menu, /c1-delivery-next-boundary-label">补充<\/span>.*?mw-menu__shortcut">↵</s, "a supplement is the plain Enter (user 2026-12-03)");
+  assert.match(menu, /c1-delivery-after-run-label">下一轮再做<\/span>.*?Ctrl\+Shift\+↵/s, "Ctrl off a Mac");
   assert.doesNotMatch(menu.slice(menu.indexOf("delivery-interrupt"), menu.indexOf("delivery-after-run")), /mw-menu__shortcut/, "interrupting has no key");
 });
 

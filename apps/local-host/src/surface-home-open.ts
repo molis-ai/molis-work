@@ -1,7 +1,7 @@
 import { ActionError, bindActionClient, requireSynchronous, type ActionCallContext, type ActionClient, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SurfaceGroup, SurfaceInstallationRef, SurfaceItem, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { assertStageInstallation, installedStagePath } from "./installed-stage-identity.js";
 import { readSurfaceSubject, type SurfaceSubjectSummary } from "@molis-ai/molis-work-service-surfaces";
 import { displayedFallback, homeChanged, homeReference, ownerReader, type HomeReadSample } from "./surface-home-display.js";
@@ -76,14 +76,29 @@ export function openProvedHomeObject(catalog: HomeReadSample["catalog"], entry: 
   return stageNavigation(stage, { kind: "stage", view_id: viewId, installation: stage.installation }, prefix, { id, title: proof.title, surface });
 }
 
-/** A retained slot control has no old title or open result. Use the same exact reader again on its new request. */
+/**
+ * A retained slot control has no old title or open result. Use the same exact reader again on its new request. It is one
+ * object the person pressed, so no page-composition deadline cuts it short (decision 70): it ends with the request. A read
+ * that timed out or was cancelled says so as it is; any other refusal, or an answer that proves nothing, means the home
+ * changed, and then nothing opens.
+ */
 export async function rereadSurfaceFallback(reader: ActionView, subject: ActionSubject, client: ActionClient, caller: ActionCallContext,
-  control: ReturnType<typeof pluginRouteControl>, deadline: NonNullable<HomeReadSample["deadline"]>, current: () => void) {
+  control: ReturnType<typeof pluginRouteControl>, current: () => void) {
   const read = bindActionClient(client, () => ({ ...caller, query_only: true, read_only_effects: true }));
   let proof: SurfaceSubjectSummary | undefined;
-  await deadline.read([subject], current, (subject, signal) => readSurfaceSubject(reader, subject, (view, input, signal, assertCurrent) =>
-    read.invoke({ ...view, ...homeReference(view) }, input, { ...control, signal, assert_authority_current: assertCurrent }), signal, current),
-  (_subject, result) => { if ("value" in result) proof = result.value; });
+  // A revoked call or an expired page says so first, before and after the read, whatever the read did.
+  current();
+  try {
+    proof = await readSurfaceSubject(reader, subject, (view, input, signal, assertCurrent) =>
+      read.invoke({ ...view, ...homeReference(view) }, input, { ...control, signal, assert_authority_current: assertCurrent }), control.signal ?? new AbortController().signal, current);
+  } catch (error) {
+    current();
+    // A read that ran out of time or was cancelled says so, in the platform's own words (never the owner's message or details); any other
+    // refusal by the owner proves nothing, as before.
+    if (control.signal?.aborted || actionErrorKind(error) === "cancelled") throw new ActionError("actions.cancelled", "读取已取消");
+    if (actionErrorKind(error) === "timeout") throw new ActionError("actions.timeout", "读取超时");
+    throw homeChanged();
+  }
   current();
   if (!proof) throw homeChanged();
   return proof;

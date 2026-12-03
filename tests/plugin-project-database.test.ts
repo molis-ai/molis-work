@@ -39,7 +39,7 @@ const DECLARATION: PluginDatabaseDeclaration = { store_name: LIBRARY, version: 1
 const idOf = (name: string) => testPluginUuid(`com.example.${name}`);
 
 /** The Home's top-level entries that are not a library, registered or not (docs/system/HOME-DATA.md sections 5 and 6). */
-const HOME_DIRECTORIES = ["feed", "config", "agent-runtime", "browser", "shelf", "logs", "releases", "bin", "cache", "backups", "plugin-builder",
+const HOME_DIRECTORIES = ["feed", "config", "agent-runtime", "browser", "shelf", "logs", "releases", "bin", "cache", "backups",
   "directory-access", "runtime-integrations", "projects", "sessions", "plugin-files"];
 
 interface ProbeOptions {

@@ -42,6 +42,9 @@ import type { ReviewDecisionStore } from "../review-decisions.js";
  * `initializePrologueNodeAdapter`, which now only puts the parts together).
  */
 
+/** The most one resource the runtime takes in may hold, as one file and once published: the image intake tells a picture refused for its own size by it. */
+const RESOURCE_ITEM_MAX_BYTES = 32 * 1024 * 1024;
+
 /** Turns a subagent may take when its dispatch does not say; the user set it to 20. */
 export const SUBAGENT_DEFAULT_TURNS = 20;
 
@@ -75,7 +78,7 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, host: Nod
     // at a time; a step waits up to a week, like a request.
     // One intake batch holds the 50 originals one call may send (Prologue's default is 30; images from one folder are one batch).
     config: { ...(options.memory ? { memory: options.memory.policy } : {}), delivery: { defaultTtlMs: 7 * 24 * 60 * 60 * 1000, maxPeopleBodyChars: 24_000 }, background: { outliveRun: true, maxPerSession: 4 }, waits: { maxDeadlineMs: 7 * 24 * 60 * 60 * 1000 }, agent: { maxTurns: SUBAGENT_DEFAULT_TURNS }, tool: { deferToolSchemasBeyond: 32, maxTimeoutMs: 300_000, observation: { maxLines: 1000, maxBytes: 64 * 1024 }, inputWaitTtlMs: 24 * 60 * 60 * 1000, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
-      ...(options.referenceKinds?.length && options.questionTypes?.includes("reference") ? { askUserReferenceKinds: options.referenceKinds } : {}) }, context: { maxInstructionChars: MAX_COMPOSED_INSTRUCTION_CHARS }, resource: { publish: { maxBytes: 32 * 1024 * 1024, maxTotalBytes: 128 * 1024 * 1024 }, intake: { maxItemsPerBatch: 50, maxItemBytes: 32 * 1024 * 1024, maxBatchBytes: 128 * 1024 * 1024 } }, model: { images: { maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: 4 } } },
+      ...(options.referenceKinds?.length && options.questionTypes?.includes("reference") ? { askUserReferenceKinds: options.referenceKinds } : {}) }, context: { maxInstructionChars: MAX_COMPOSED_INSTRUCTION_CHARS }, resource: { publish: { maxBytes: RESOURCE_ITEM_MAX_BYTES, maxTotalBytes: 128 * 1024 * 1024 }, intake: { maxItemsPerBatch: 50, maxItemBytes: RESOURCE_ITEM_MAX_BYTES, maxBatchBytes: 128 * 1024 * 1024 } }, model: { images: { maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: 4 } } },
     network: { model: true, mcp: true, loopback: true },
     posture: options.reviewQueue
       ? { sandbox: "workspace-write", approval: "untrusted" }
@@ -813,7 +816,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
       stop: (project, taskId) => deps.waitsPort.background.stop(project, taskId),
     },
     projectWork: projectWorkPort(deps),
-    images: createPrologueImageIntake(runtime, deps.options.storageRoot),
+    images: createPrologueImageIntake(runtime, deps.options.storageRoot, RESOURCE_ITEM_MAX_BYTES),
     memory: deps.platformMemory.capability,
     schedule: deps.schedule.port(runtime, deps.index, deps.effects),
     recovery: deps.recovery.port,

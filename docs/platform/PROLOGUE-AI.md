@@ -217,7 +217,7 @@ node scripts/run-tests.mjs tests/action-before-effect.test.ts tests/agent-budget
 
 可信 Local Host 可以给 `hostTextGeneration` 传 `images: [{ root_path, relative_path, label? }]`。根目录及相对路径必须由 Host 从当前已授权材料中解析，不能从模型输出或插件 JSON 直接授权。只有模型设置里标了 `vision: false` 的模型拒绝带图；没标注的照发，并在说明里告诉模型看不到就直说、不要猜（决定 51③，`UNMARKED_IMAGES_NOTE`，Agent 起跑与单次补全同一口径）；环境变量配置的模型不推定具备视觉能力，也不自动换模型。配置、视觉声明和凭据在实际派出及返回时仍重新核对。
 
-Agent Host 的一轮只收图片引用（`image_materials` 的 `attachment: MaterialRef`），字节由调用方自己的对话附件读取器取回（平台对话附件服务，[S-conversation-attachments](../system/security-invariants/S-conversation-attachments.md)），重启后照样能发。按实际字节识别 PNG/JPEG/GIF/WebP，不把 OCR 文本冒充原图。单图最多 5 MiB，一轮最多 6 张（`RUN_IMAGES_MAX`），还受 Home 共享资源余量约束；超限拒绝整次派出。普通 `resources.stage().publishDurable()` 没有 Host 字节位置，不能用来伪造模型附件。附件不会向模型开放目录或文件工具。
+Agent Host 的一轮只收图片引用（`image_materials` 的 `attachment: MaterialRef`），字节由调用方自己的对话附件读取器取回（平台对话附件服务，[S-conversation-attachments](../system/security-invariants/S-conversation-attachments.md)），重启后照样能发。按实际字节识别 PNG/JPEG/GIF/WebP，不把 OCR 文本冒充原图。单图最多 5 MiB（页面先在本地等比压缩，压缩后仍超才如实说这一张太大）；Work 不设一轮张数或合计上限，也没有「一次发送」的上限，同一张不能重复带；运行时这边的单项上限 32 MiB 和 Home 共用资源池都是 Work 自己在 `horizontal/agent-host/src/adapters/prologue-node-port.ts` 配的（`resource.publish.maxBytes`／`maxTotalBytes`）；共用池按整个 Home 算，回执、工具输出、生成的图片等与这轮的图片共用，池子多大、用完怎样归还由 A 线（agent-host）另行处理；再就是模型本身的限制。运行时不收时整次派出被拒，`details.reason` 原样留下运行时给的原话。上游只有一个码 `RESOURCE_LIMIT_EXCEEDED`、不分原因，agent-host 按自己的事实分两个码：这张图大过单项上限报 `agent.image_over_runtime_size`（「这张太大」），否则就是这个个人空间同时在处理的内容合计已满（不只是图片；每张单独一批，不会撞每批项数），报 `agent.images_over_runtime_total`（「合计已满」，页面劝人等正在进行的工作结束或少带几张）。两个码在 Host 的码到词表（`apps/local-host/src/ui-error-words.ts`）里各对一句、任何语言都换成白话，助理页面与转出它的插件（如 Coding）看到同一句（第 113 批 BLIND-20）。普通 `resources.stage().publishDurable()` 没有 Host 字节位置，不能用来伪造模型附件。附件不会向模型开放目录或文件工具。
 
 读取前、异步等待后及网络派出前保留原授权检查，成功、失败、取消都撤销附件并销毁 Host 暂存字节，输入原件不变。取消可先释放调用方，关闭执行 owner 仍等待资源清理。任务材料如何选择、PDF/目录如何组织、结果何时写入仍归消费者；SDK 支持附件并不代表某个插件已完成迁移。真实协议和字节回归见 `tests/prologue-inference-images.test.ts`，模型视觉声明与变更见 `tests/host-configured-text.test.ts`。
 
@@ -326,7 +326,7 @@ Builder `images` 是宿主持有的 PNG 字节（最多 9 张、总共 12 MiB）
 
 UI 复查只使用隔离验收数据，不截整个工作台；只使用当前选定且声明 `vision: true` 的模型，缺失或失败时不宣称视觉通过。
 
-Work 助理的 Agent 图文材料路径当前最多 6 张图，与 Issue 图文草稿上限一致，入口和适配器均独立检查；直接 inference 的原图上限是 50 张。图片不静默截断，不支持视觉的模型拒绝这轮请求。
+Work 助理的 Agent 图文材料路径不设张数与合计上限（BLIND-20，用户 2026-12-03 定），只受 Work 给运行时配的单项上限与 Home 共用资源池（都在 `prologue-node-port.ts`）及模型本身的限制，运行时拒收时给 `agent.image_over_runtime_size` 或 `agent.images_over_runtime_total`；直接 inference 的原图上限是 50 张。图片不静默截断，不支持视觉的模型拒绝这轮请求。
 
 
 AI通过共同动作服务修改已有对象时，schema声明了读取版本就带上读到的值；平台不再强制（D-29），schema写成可选的不带也能改，带了而对不上由事实主人按自己的规则拒绝。Kernel与助理preflight共用同一次schema校验（`assertActionInput`），错类型等schema错误为`actions.input_invalid`。

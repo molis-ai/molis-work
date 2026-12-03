@@ -551,7 +551,7 @@ test("W5-01-D1-04 W5-01-D1-06: Host services retain the current action author an
       return null;
     } }];
     await rig.supervisor.start([{ definition: definitionFor(rig, producer, handlers) }]);
-    await rig.actions.client.invoke({ actor_id: "actual-caller", project_id: DEMO_PROJECT_ID, audience: "user", permissions: ["artifact:write"] }, record, {});
+    await rig.actions.client.invoke({ actor_id: "actual-caller", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:write"] }, record, {});
     const report = rig.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: "host-authored-report", version: 1 });
     const process = rig.processItems.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: "host-authored-process", version: 1 });
     assert.ok(report && process);

@@ -389,7 +389,7 @@ test("the upgrade preflight is read-only: it is given no database", withDirector
   } finally { item.store.close(); }
 }));
 
-const asUser = (projectId: string): ActionCallContext => ({ actor_id: "web-user", project_id: projectId, audience: "user", permissions: [] });
+const asUser = (projectId: string): ActionCallContext => ({ actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
 
 test("production path: a fixture the Host is given with a declaration reaches its Home library from an action called through the Host's action client, in every project's own platform, and the library is the Home's, not one project's",
   withDirectory(async directory => {

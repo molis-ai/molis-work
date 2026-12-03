@@ -96,7 +96,7 @@ function registerPersonal(service: ActionService, memos: Note[]) {
   });
 }
 
-const owner = (project_id: string | null): ActionCallContext => ({ actor_id: "web-user", project_id, audience: "user", permissions: ["notes:read", "memos:read", "todo:read", "search:read"] });
+const owner = (project_id: string | null): ActionCallContext => ({ actor_id: "web-user", project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "memos:read", "todo:read", "search:read"] });
 
 async function fixture(t: import("node:test").TestContext, options: { freshMs?: number; clock?: () => number; personalSpace?: string; onError?: (error: unknown, where: string) => void } = {}) {
   const home = await mkdtemp(join(tmpdir(), "system-search-"));
@@ -279,7 +279,7 @@ test("project, personal and grant scopes: nothing leaks to a caller who cannot r
   assert.deepEqual(ids(await ask(f, owner(null), "付款")), ["m1"]);
   await assert.rejects(ask(f, owner(null), "付款", { scope: "project" }), (error: { code?: string }) => error.code === "actions.project_required");
   // An external client granted only the personal source sees only it; the project's notes stay invisible.
-  const client: ActionCallContext = { actor_id: "mcp-client", project_id: "a", audience: "mcp", permissions: ["memos:read", "search:read"],
+  const client: ActionCallContext = { actor_id: "mcp-client", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-client" }, permissions: ["memos:read", "search:read"],
     allowed_actions: [{ capability_id: personalEntries.capability_id, version: 1, provider_id: "memos" }] };
   assert.deepEqual(ids(await ask(f, client, "付款")), ["m1"]);
   // Granted the listing but not the reader: titles and summaries only, never reader-provided body text.
@@ -305,7 +305,7 @@ test("a source revoked while the query waits for the index answers nothing from 
   notes.hold = new Promise<void>(resolve => { release = resolve; });
   notes.onList = listing;
   const granted = [{ capability_id: entries.capability_id, version: 1, provider_id: "notes" }, { capability_id: reader.capability_id, version: reader.version, provider_id: "notes" }];
-  const client: ActionCallContext = { actor_id: "mcp-client", project_id: "a", audience: "mcp", permissions: ["notes:read", "search:read"], allowed_actions: granted };
+  const client: ActionCallContext = { actor_id: "mcp-client", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-client" }, permissions: ["notes:read", "search:read"], allowed_actions: granted };
   const pending = ask(f, client, "合同");
   await listed;
   granted.splice(0);
@@ -321,7 +321,7 @@ test("a source revoked while the query waits for the index answers nothing from 
 // personal space's are the person's own.
 test("a partition plugin's source is searched with its partition: Todo's todos stay where they are", async t => {
   const f = await fixture(t);
-  const person = (project_id: string | null): ActionCallContext => ({ actor_id: "web-user", project_id, audience: "user", permissions: [...TODO_ACTION_PERMISSIONS, "search:read"] });
+  const person = (project_id: string | null): ActionCallContext => ({ actor_id: "web-user", project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...TODO_ACTION_PERMISSIONS, "search:read"] });
   for (const partition of ["a", "b", "personal"]) {
     const store = openTodoStore(f.home, () => new Date("2026-10-01T10:00:00Z"), partition);
     t.after(() => store.close());

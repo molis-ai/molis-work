@@ -7,7 +7,7 @@ import { definePlugin, defineSubjectOffersAction } from "@molis-ai/molis-work-pl
 import { type ActionCallContext, type ActionDefinition, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createHomeOfferHandlers, homeOfferActions, type HomeActionOffers } from "../apps/local-host/src/home-offer-actions.js";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
-const caller: ActionCallContext = { actor_id: "owner", project_id: "offer-project", audience: "user", permissions: ["home:read", "note:read", "note:write"] };
+const caller: ActionCallContext = { actor_id: "owner", project_id: "offer-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["home:read", "note:read", "note:write"] };
 
 test("unknown SDK plugin prepares real actions, Home revalidates exact input and source, and MCP uses the same execution", async () => {
   const service = new ActionService();

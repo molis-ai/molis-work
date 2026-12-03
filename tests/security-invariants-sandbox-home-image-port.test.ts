@@ -98,7 +98,7 @@ async function rig(t: test.TestContext) {
   const inAction = <T>(work: (image: PluginImageGenerationClient) => Promise<T>, permissions: readonly string[] = grants.filter(item => item !== "storage:private")): Promise<T> => {
     const action: ActionDefinition<null, null> = { capability_id: "generated.imageport.draw", version: 1, operation: "command", action: { title: "draw", description: "probe", kind: "operation", effect: "local_write", scope: "home",
       scheduling: "concurrent", audiences: ["user"], permissions: [...permissions], subject_kinds: [], input_schema: { type: "null" }, output_schema: { type: "null" } } };
-    const caller: ActionExecutionContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", permissions: [...permissions], signal: new AbortController().signal, beforeEffect: async () => {} };
+    const caller: ActionExecutionContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...permissions], signal: new AbortController().signal, beforeEffect: async () => {} };
     return runInPluginAction({ install_id: context.install_id, installation_generation: context.installation_generation, definition: action, caller }, () => work(client!));
   };
   return { home, origin, url, client: client!, account, targetOf, bound, inAction, requests, definition, context };

@@ -106,7 +106,7 @@ function partitionDoor(home: TestHome, projectId: string) {
   };
 }
 
-const callerIn = (projectId: string): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: projectId, permissions: [] });
+const callerIn = (projectId: string): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: [] });
 
 test("RAC-2605 a package installed in a partition is switched off and on and taken off through that partition's settings door: the partition loses and regains its actions, another project never has them, the Host settings door cannot do it, and removing the data removes it", mac, async t => {
   const home = await openTestHome(t);

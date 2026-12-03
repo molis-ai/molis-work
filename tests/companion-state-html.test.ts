@@ -17,6 +17,7 @@ import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { pagePack, pageText } from "./fixtures/page-text.js";
 import { diffPageText } from "./fixtures/diff-page-text.js";
 
+import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 // specs/archive/repository-anti-corruption/privileges.md PG-062 (C7, the plugin half): Diff draws its own `/state` answer for a
 // page, in the page's language, with their own words; the Host no longer decorates their route results.
 
@@ -63,7 +64,7 @@ async function withPlatform(run: (project: Platform) => Promise<void>) {
         if (locale !== "zh") packs.push(pagePack("diff", locale));
         const restore = installTextForTest({ locale, packs });
         try {
-          return await actions.client.invoke({ actor_id: ACTOR, project_id: DEMO_PROJECT_ID, audience: "user", permissions: ["artifact:read"], ...caller }, definition, {}) as Output;
+          return await actions.client.invoke({ actor_id: ACTOR, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read"], ...caller }, definition, {}) as Output;
         } finally { restore(); }
       },
       publish: (text, workspaceId) => { source.outputs!.publish({ port: "after", content: { kind: "inline", payload: snapshot(text, workspaceId) } }); },
@@ -105,7 +106,7 @@ test("PG062-01, PG062-02: a page's diff.state carries the plugin's own markup, i
     // the same markup in the page's language, where the Host used to draw it.
     for (const definition of [diffState]) for (const locale of ["zh", "en"] as const) {
       const page = await project.invoke<{ html: string }>(definition, { locale });
-      const consumed = await project.invoke<{ html: string }>(definition, { audience: "plugin", locale });
+      const consumed = await project.invoke<{ html: string }>(definition, { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, locale });
       assert.equal(consumed.html, page.html, `${definition.capability_id} draws the same markup for a consuming plugin's page (${locale})`);
     }
 

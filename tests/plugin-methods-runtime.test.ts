@@ -437,7 +437,7 @@ test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold r
       const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
       try {
         const ref = JSON.parse(reference);
-        await host.inspectActions({ actor_id: "web-user", audience: "user", project_id: ref.project_id, permissions: [] }, ref);
+        await host.inspectActions({ actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: ref.project_id, permissions: [] }, ref);
         const registry = homeAgentDefinitions(home);
         console.log(JSON.stringify({ recovered: true, project: registry.prompt(promptKey), methods: registry.methods() }));
       } finally { await host.close(); }

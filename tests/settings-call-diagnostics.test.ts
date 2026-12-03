@@ -38,7 +38,7 @@ async function withPages(run: (context: { read: (path: string, locale?: "zh" | "
       return response.text();
     };
     const record = (id: string, capability: string, title: string, outcome: Record<string, unknown>, over: Record<string, unknown> = {}, call: Record<string, unknown> = {}) =>
-      host.callLog!.record({ actor_id: "web-user", project_id: created.project_id, audience: "user", permissions: [], call_id: id, ...over } as never,
+      host.callLog!.record({ actor_id: "web-user", project_id: created.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], call_id: id, ...over } as never,
         { capability_id: capability, version: 1, provider_id: "system.fixture", operation: "command", title, provider_title: "测试服务", ...call } as never, outcome as never);
     await run({ read, base, host, projectId: created.project_id, record });
   } finally {
@@ -222,7 +222,7 @@ test("B27-UI-05/06 · F-01/F-02: both call views show local time and keep techni
   const last = "2026-11-04T06:19:43.939Z";
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse(first) });
   await withPages(async ({ read, projectId, record }) => {
-    record(A, "test.fixture.write", "新建目标", refused, { actor_id: "fixture-client", audience: "mcp" }, { provider_title: "Goals" });
+    record(A, "test.fixture.write", "新建目标", refused, { actor_id: "fixture-client", audience: "mcp", principal: { kind: "mcp_client", client_id: "fixture-client" } }, { provider_title: "Goals" });
     record(B, "missing.action", "missing.action", { ...refused, code: "actions.missing" }, {}, { provider_title: "", operation: "unknown" });
     const failed = { ok: false, code: "test.sync_failed", message: "无法读取 <目录>" };
     record(E1, "test.fixture.sync", "保存配置", failed);

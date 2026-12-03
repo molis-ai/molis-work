@@ -13,7 +13,7 @@ installHostUiText();
 // is written over, so each grant given, changed or taken back is a work record: when, whose, and who changed it — the person at their
 // call, or the Host tidying up after an uninstall or a folder that is no longer the one chosen.
 
-const person = (project_id: string | null): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id, audience: "user", permissions: [] });
+const person = (project_id: string | null): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
 
 function homeWithRecords(t: test.TestContext) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "observation-grants-"))), observation = createHostObservation(home);

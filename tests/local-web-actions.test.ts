@@ -45,7 +45,7 @@ test("SPC-C08 S-15 the Web Catalog caller refuses foreign providers, missing rou
   const f = await serveHomeRuntime(t, { onRuntimeOpen: reference => { opened.push(reference.project_id); } });
   const project = await f.project("Catalog authority");
   const client = f.host.actionClient(project.reference, false);
-  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, permissions: [] };
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
   const read = () => client.invoke(caller, projectPluginActions.get, {});
   const initial = await read() as VersionedProjectPluginMembership;
   assert.ok(initial.plugins.includes("schedule"));
@@ -216,7 +216,7 @@ test("real Home HTTP and capability library use installed plugin grants without 
     assert.throws(() => local.assert_authority_current!(exact, definition.action.permissions), { code: "actions.forbidden" });
     repository.save(accepted); local.assert_authority_current!(exact, definition.action.permissions);
     await assert.rejects(host.actionClient(reference).invoke(local, imposter, { subject_id: "note" }), { code: "actions.forbidden" });
-    await assert.rejects(host.actionClient(reference).invoke({ actor_id: "external-client", project_id: project.project_id, audience: "mcp", permissions: [] }, definition, { subject_id: "note" }), { code: "actions.forbidden" });
+    await assert.rejects(host.actionClient(reference).invoke({ actor_id: "external-client", project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "external-client" }, permissions: [] }, definition, { subject_id: "note" }), { code: "actions.forbidden" });
     // Another project runs its own instance of the same installation (batch 109: a fixture runs in every partition), so a read there no
     // longer stands for "another project cannot reach it"; the per-partition instances are S-15's partition cases.
     await grantPartitionFixture(host, space, plugin.manifest.plugin_uuid, []);
@@ -412,7 +412,7 @@ test("RAC-339 every action a Host provider registers today is still the person's
   const prepared = await request("/api/assistant/works");
   assert.equal(prepared.status, 200, await prepared.clone().text());
   for (const scope of [reference, undefined]) {
-    const base = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: scope?.project_id ?? null, audience: "user" as const, permissions: LOCAL_OWNER_PERMISSIONS };
+    const base = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: scope?.project_id ?? null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: LOCAL_OWNER_PERMISSIONS };
     const hostOwned = (await host.inspectActions(base, scope)).filter(view => view.provider.plugin_install_id === undefined
       && (!view.provider.project_id || view.provider.project_id === scope?.project_id) && (view.action.scope === "home" || scope)
       && view.action.permissions.every(permission => LOCAL_OWNER_PERMISSIONS.includes(permission)));

@@ -10,7 +10,7 @@ import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
 
 // ac-artifacts A3 (slices/ac-artifacts.md §3.5), RAC-421 / S-82: a link kind belongs to the Plugin that declares it. An edge of that
 // kind written by another module does not count as its link, and once the owner is not in effect the versions it linked stay readable.
-const projectId = "link-writers", person: ActionCallContext = { actor_id: "web-user", audience: "user", project_id: projectId, permissions: ["artifacts:read"] };
+const projectId = "link-writers", person: ActionCallContext = { actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: ["artifacts:read"] };
 
 function rig(t: test.TestContext, linkKinds: ReturnType<typeof artifactLinkKinds>) {
   const db = openTestSqlite(":memory:");

@@ -69,7 +69,7 @@ test("BFP-01 BL-131: updating 20 Inbox suggestions reads the page once and says 
   const installed = runtime.install({ definition: plugin, deployment: "local", grants: ["fixture:bfp"] }).install;
   await runtime.start(installed.install_id);
   try {
-  const caller: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", permissions: [...INBOX_ACTION_PERMISSIONS, "fixture:bfp"] };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "fixture:bfp"] };
   await localHost.actionClient(reference).invoke(caller, inboxActions.readJudgment, {});
   await localHost.sceneClient(reference).bind(caller, { binding_id: inboxSceneBindingId(projectId), scene_id: inboxNextScene.scene_id, scene_version: 1, project_id: projectId,
     enabled: true, function: { capability_id: definition.capability_id, version: 1 }, title: "Inbox 下一步", href: `/projects/${projectId}/?openPlugin=inbox` });

@@ -66,7 +66,7 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
   const saved = () => waitFor("document.querySelector('[data-functions-save-status]')?.textContent === '已保存'");
   const captures = reviewEvidenceUrl("function-agent/");
   let external: LocalMcpServer | undefined;
-  const owner: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", permissions: ["notes:read", "notes:write", "functions:manage", "functions:invoke"] };
+  const owner: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write", "functions:manage", "functions:invoke"] };
   const actions = bindActionClient(localHost.actionClient(reference), () => owner);
   try {
     const catalog = (await actions.invoke(functionContextActions.catalog, {})).catalog;
@@ -107,7 +107,7 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
     await waitFor("document.querySelector('[data-functions-editor-status]')?.textContent === 'v1'");
     const published = record(), judgment = publishedFunctionAction(published);
     assert.deepEqual(judgment.action.required_actions, [ref(write)]);
-    const caller: ActionCallContext = { actor_id: "runtime:agent-notes", project_id: projectId, audience: "mcp", permissions: [] };
+    const caller: ActionCallContext = { actor_id: "runtime:agent-notes", project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:agent-notes" }, permissions: [] };
     const views = await localHost.inspectActions(caller, reference);
     const viewOf = (definition: ActionDefinition) => {
       const view = views.find(row => row.capability_id === definition.capability_id && row.version === definition.version)!;

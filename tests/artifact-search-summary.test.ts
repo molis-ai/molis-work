@@ -14,7 +14,7 @@ import { pinnedArtifact } from "./fixtures/artifacts.js";
 // The summary a version offers the system search is what the person reads under the hit: its title and body text,
 // never the ids and encodings a producer keeps in the same payload (plugin-conclusions E-4).
 const projectId = "artifact-search-summary";
-const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", permissions: ["artifacts:read", "search:read"] };
+const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifacts:read", "search:read"] };
 
 const declarations = artifactTypeDeclarations();
 function fixture() {

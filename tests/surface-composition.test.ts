@@ -9,7 +9,7 @@ import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const pluginId = "a8cc26cb-5dc2-431e-896d-48ce7879fded";
 const active = { available: true } as const;
-const scope = { actor_id: "person", audience: "user", project_id: "project-a" } as const;
+const scope = { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "project-a" } as const;
 const note = (id: string): ActionSubject => ({ kind: "note", id });
 const open = { ref: "open", primary: false };
 const object: PresentationObject = {

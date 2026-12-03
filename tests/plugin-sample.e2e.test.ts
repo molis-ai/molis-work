@@ -436,7 +436,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.equal(artifacts.query.listArtifacts(DEMO_PROJECT_ID).length, 0);
     assert.deepEqual(ui.list(), []);
     await runtime.start(installId);
-    const caller: ActionCallContext = { actor_id: "developer", project_id: DEMO_PROJECT_ID, audience: "user",
+    const caller: ActionCallContext = { actor_id: "developer", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
       permissions: definition.manifest.permissions.map(permission => permission.permission) };
     const actionDirectory = await actions.client.discover(caller);
     assert.ok([publicHealth, readResult, publishResult].every(definition => actionDirectory.some(row => row.capability_id === definition.capability_id && row.provider.provider_id === providerId && row.availability.available)));
@@ -445,7 +445,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     await assert.rejects(actions.client.invoke({ ...caller, permissions: [] }, publishResult, {}), { code: "actions.forbidden" });
     // An identity named in the input is dropped before the plugin sees the call: the read is the caller's own, as without it.
     assert.deepEqual(await actions.client.invoke(caller, readResult, { actor_id: "other-user" } as never), { count: 0, latest: null });
-    const mcp = createActionMcpPorts({ service: actions.client, context: () => ({ actor_id: "external-client", project_id: DEMO_PROJECT_ID, audience: "mcp", permissions: [],
+    const mcp = createActionMcpPorts({ service: actions.client, context: () => ({ actor_id: "external-client", project_id: DEMO_PROJECT_ID, audience: "mcp", principal: { kind: "mcp_client", client_id: "external-client" }, permissions: [],
       allowed_actions: [{ ...publicHealth, provider_id: providerId }] }), serverInfo: { name: "generated-plugin", version: "1" } });
     const mcpList = await handleMcpMessage({ id: 1, method: "tools/list", params: {} }, mcp);
     assert.deepEqual((mcpList!.result as { tools: { name: string }[] }).tools.map(tool => tool.name), [actionMcpToolName(publicHealth)]);

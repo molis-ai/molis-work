@@ -38,7 +38,7 @@ test("a reading longer than a spark holds is cut at the limit and says so", asyn
   const handlers = createLingguangActionHandlers({ read: () => { throw new Error("not used"); }, write: async () => { throw new Error("not used"); }, modelAvailability: () => ({ available: false, code: "x", reason: "x" }),
     readFile: async () => ({ text: "长".repeat(LINGGUANG_BODY_LIMIT + 10), title: "长文", coverage: { status: "partial", issues: ["第 3 页没有读出"] } }) });
   const read = handlers.find(binding => binding.capability_id === actions.readFile.capability_id)!;
-  const result = await read.handle({ actor_id: "owner", project_id: "a", audience: "user", permissions: LINGGUANG_ACTION_PERMISSIONS } as never, { file_name: "长.pdf", data_base64: "AA==" }) as { text: string; partial: boolean; issues: string[] };
+  const result = await read.handle({ actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: LINGGUANG_ACTION_PERMISSIONS } as never, { file_name: "长.pdf", data_base64: "AA==" }) as { text: string; partial: boolean; issues: string[] };
   assert.ok(result.text.length < LINGGUANG_BODY_LIMIT);
   assert.equal(result.partial, true);
   assert.deepEqual(result.issues, ["第 3 页没有读出", `内容较长，只保留了前 ${LINGGUANG_BODY_LIMIT - 2000} 字`]);
@@ -48,7 +48,7 @@ test("Jelly receives a handed-over spark as one note, once; it reads back as a J
   // Jelly is a partition plugin (batch 108): the project that hands the spark over has it too.
   const f = await fixture(t, {}, ["lingguang", "jelly"]);
   // A station is used inside a project, the way placement hands a spark over from where it is.
-  const jelly = bindActionClient(f.client, () => ({ actor_id: "owner", project_id: f.project.project_id, audience: "user", permissions: JELLY_ACTION_PERMISSIONS }));
+  const jelly = bindActionClient(f.client, () => ({ actor_id: "owner", project_id: f.project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: JELLY_ACTION_PERMISSIONS }));
   const input = { title: "发布会预热", body: "倒计时海报提前一周放出", source: "灵光 · 发布会预热", request_id: "placement:req-1" };
   const first = await jelly.invoke(jellyContentActions.receive, input);
   const again = await jelly.invoke(jellyContentActions.receive, input);
@@ -69,7 +69,7 @@ test("RAC-1685 a reading is kept to a spark's room in whole Unicode characters: 
     const handlers = createLingguangActionHandlers({ read: () => { throw new Error("not used"); }, write: async () => { throw new Error("not used"); }, modelAvailability: () => ({ available: false, code: "x", reason: "x" }),
       readFile: async () => ({ text, title, coverage: "sufficient" }) });
     const handler = handlers.find(binding => binding.capability_id === actions.readFile.capability_id)!;
-    return await handler.handle({ actor_id: "owner", project_id: "a", audience: "user", permissions: LINGGUANG_ACTION_PERMISSIONS } as never, { file_name: "长.txt", data_base64: "AA==" }) as { text: string; title?: string; partial?: boolean; issues?: string[] };
+    return await handler.handle({ actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: LINGGUANG_ACTION_PERMISSIONS } as never, { file_name: "长.txt", data_base64: "AA==" }) as { text: string; title?: string; partial?: boolean; issues?: string[] };
   };
   const whole = await read(wide(room), wide(200));
   assert.deepEqual(seen(whole.text, wide(room)), { characters: room, first: "🟢", last: "🟢", same: true }, "a reading of exactly the room is kept whole");

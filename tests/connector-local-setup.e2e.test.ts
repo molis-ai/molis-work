@@ -13,7 +13,7 @@ import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 test("ASC-08 ASC-14 ASC-22: local setup shows the fixed plan, protects input and saves a callable tool at desktop and mobile sizes", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, "empty", undefined, null); if (!browser) return;
   const { localHost, homeDirectory, origin, command, sessionId, evaluate, navigate, waitFor, click } = browser; assert.ok(localHost);
-  const caller: ActionCallContext = { actor_id: "local-form-person", audience: "agent", project_id: null,
+  const caller: ActionCallContext = { actor_id: "local-form-person", audience: "agent", principal: { kind: "assistant" }, project_id: null,
     permissions: ["connectors:management:read", "connectors:management:write", "mcp:external"] };
   await writeFile(join(homeDirectory, "local-form.mjs"), "if(process.env.SERVICE_KEY!=='fixture-local-page-secret')process.exit(1);\n" + MCP_FIXTURE);
   const input = { display_name: "本地笔记工具", source: { kind: "executable", executable: realpathSync(process.execPath) },
@@ -52,7 +52,7 @@ test("ASC-07 ASC-14 ASC-19 ASC-22: closing and reopening the CLI page resumes in
   const browser = await openGoalBrowser(t, "empty", undefined, null); if (!browser) return;
   const { localHost, homeDirectory, origin, command, sessionId, evaluate, navigate, waitFor, click } = browser; assert.ok(localHost);
   const source = await createCliPackageFixture(t, homeDirectory, () => download), actions = localHost.homeActionClient();
-  const caller: ActionCallContext = { actor_id: "cli-form-person", audience: "agent", project_id: null,
+  const caller: ActionCallContext = { actor_id: "cli-form-person", audience: "agent", principal: { kind: "assistant" }, project_id: null,
     permissions: ["connectors:management:read", "connectors:management:write", CONNECTOR_RECORDS_READ] };
   const prepared = await actions.invoke(caller, connectorCliActions.prepare, source.input) as { url: string; authorization_id: string };
   const state = () => actions.invoke(caller, connectorManagementActions.authorization, { authorization_id: prepared.authorization_id }) as Promise<{ status: string; connection_id: string }>;

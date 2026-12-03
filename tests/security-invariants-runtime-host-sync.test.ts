@@ -129,7 +129,7 @@ test('an independently packed SDK sample installs in clean developer folders and
  const space=personalStorageSpace('https://auth.example.test','work','distribution-user'),homes=['a','b'].map(name=>join(root,name));homes.forEach(home=>ensureStorageSpace(home,space));
  // Since batch 109-3 a plugin runs in partitions only: each Home activates the packed sample in its own personal space.
  const hosts=homes.map(home=>new MolisWorkLocalHost({homeDirectory:home,completeText:null,pluginFixtures:{project:[definition]}}));activeHosts.push(...hosts);
- const caller={actor_id:'web-user',project_id:PERSONAL_SPACE_PROJECT_ID,audience:'user' as const,permissions:['storage:private']},read=definition.manifest.actions.find(action=>action.capability_id.endsWith('.read')),change=definition.manifest.actions.find(action=>action.capability_id.endsWith('.change'));
+ const caller={actor_id:'web-user',project_id:PERSONAL_SPACE_PROJECT_ID,audience:'user' as const, principal: { kind: "human" as const, entry: "workbench" as const },permissions:['storage:private']},read=definition.manifest.actions.find(action=>action.capability_id.endsWith('.read')),change=definition.manifest.actions.find(action=>action.capability_id.endsWith('.change'));
  const catalogRuns=hosts.map((host,i)=>host.configurePersonalPlanning(homes[i]!,withMolisWorkProjectCatalog));
  const personal=await Promise.all(hosts.map(async(host,i)=>{const project=await catalogRuns[i]!({homeDirectory:homes[i]!},catalog=>catalog.getProject(PERSONAL_SPACE_PROJECT_ID));
   const reference=molisWorkHostProjectReference({databasePath:project.database_path,projectId:project.project_id});await host.withProject(reference,()=>{},{activatePlugins:true});return{project_id:project.project_id,reference};}));

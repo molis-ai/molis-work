@@ -3,10 +3,10 @@ import nodeTest from "node:test";
 import ts from "typescript";
 import { transformSync } from "esbuild";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
-import { BUILTIN_PLUGIN_CATALOG, renderHomePluginPage, type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
+import { BUILTIN_PLUGIN_CATALOG, renderHomePluginPage, renderPluginDocumentShell, renderPluginFrameClientScript, type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
 import { createLocalHostWorkbenchRenderer, htmlLang, installHostUiText, readText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
-import { FIELD_FIT_CLIENT_SCRIPT, FIELD_FIT_STYLES, FLOATING_DETAILS_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FIELD_FIT_STYLES, FLOATING_DETAILS_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { IM_CLIENT_SCRIPT, IM_STYLES } from "@molis-ai/molis-work-im-ui";
 
 // The platform's stable keys use the same text provider as the running Host.
@@ -104,6 +104,27 @@ test("Home and side plugin documents carry the shared field, roving, floating an
   for (const program of programs) {
     assert.ok(home.includes(program), "the Home plugin page carries every shared program");
     assert.ok(side!.includes(program), "the side view carries every shared program");
+  }
+});
+
+test("every page that carries the copy buttons' program also carries the feedback program that installs the page's announcer", () => {
+  // The copy program reads its result out through `window.molisAnnounce`, which only the feedback program installs; a page with
+  // copy buttons and no feedback program would copy silently for a screen reader, with no error to notice.
+  const entry = BUILTIN_PLUGIN_CATALOG.find(candidate => candidate.project_plugin_id === "todo");
+  assert.ok(entry, "the Todo plugin is a Home plugin with a page of its own");
+  const side = renderer.renderSideViewDocument({ projectPluginId: "lingguang", viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: ["lingguang"], controlToken: TOKEN });
+  assert.ok(side, "the side view is served");
+  const pages = {
+    home: renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang }),
+    side,
+    pluginFrame: renderPluginFrameClientScript(),
+    pluginDocument: renderPluginDocumentShell({ id: "p", plugin_id: "p", bundle: "b", title: "P", html: "<p></p>", lang: "zh", project_id: "p1", route_prefix: "/projects/p1", page: {}, control_token: TOKEN, authorization: { page_id: "page", storage_scope: "scope" } }),
+    im: IM_CLIENT_SCRIPT,
+    visualFoundation: VISUAL_FOUNDATION_CLIENT_SCRIPT,
+  };
+  for (const [name, page] of Object.entries(pages)) {
+    assert.ok(page.includes(COPY_FEEDBACK_CLIENT_SCRIPT), `${name} carries the copy program`);
+    assert.ok(page.includes(FEEDBACK_CLIENT_SCRIPT), `${name} carries the feedback program with it`);
   }
 });
 

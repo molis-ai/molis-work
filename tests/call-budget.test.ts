@@ -233,7 +233,7 @@ test("BCC-02 to BCC-06 · Host requests stay within budget and incomplete previe
   const { OVERVIEW_PROVIDER_ID, overviewReadAction } = await import("@molis-ai/molis-work-contracts/platform/plugin");
   const { existingPartitionPluginHost } = await import("@molis-ai/molis-work-app-local-host");
   const overviewRead = { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID };
-  const overviewPerson = { actor_id: "web-user", audience: "user", permissions: [], project_id: null } as const;
+  const overviewPerson = { actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], project_id: null } as const;
   const readPage = () => home.host.homeActionClient().invoke(overviewPerson, overviewRead, {}) as Promise<OverviewReadResult>;
   const readOverview = async () => { assert.ok(Array.isArray((await readPage()).rows)); };
   const overviewCounts = async () => {
@@ -317,7 +317,7 @@ test("BCC-02 to BCC-06 · Host requests stay within budget and incomplete previe
   const live = projectActionAvailability(withCatalog as never, "/tmp/call-budget-bcc-06");
   const extra = await measure(async () => {
     for (let index = 0; index < 200; index++) {
-      const answer = await live({ actor_id: "web-user", project_id: "budget-project", audience: "user", permissions: [] },
+      const answer = await live({ actor_id: "web-user", project_id: "budget-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] },
         { provider: { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" } });
       assert.equal((answer as { available: boolean }).available, true);
     }
@@ -329,7 +329,7 @@ test("BCC-02 to BCC-06 · Host requests stay within budget and incomplete previe
   // BCC-05 (N43/46): the other controlled counterexample: extra full reads of the same production action directory in one window
   // must go over the committed project-home row budget. Three real discoveries are enough to exceed it without touching business data.
   const scan = await measure(async () => {
-    for (let index = 0; index < 3; index++) await home.host.actionClient(project.reference).discover({ actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: [] });
+    for (let index = 0; index < 3; index++) await home.host.actionClient(project.reference).discover({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
   });
   assert.ok(scan.actionDirectoryRows > (committed.projectHome?.actionDirectoryRows ?? 0),
     `the extra ${scan.actionDirectoryRows} directory rows exceed the committed ${committed.projectHome?.actionDirectoryRows}`);

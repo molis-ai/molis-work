@@ -32,7 +32,7 @@ async function delegationHost(t: TestContext) {
   const projectId = f.project.project_id;
   const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId }));
   const user_action = { source: "management" as const, conversation_ref: "skill-delegation", message_ref: "confirm" };
-  const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", user_action,
+  const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, user_action,
     permissions: ["artifact:read", "artifact:write", "storage:private", ...PLUGIN_INSTALL_PERMISSIONS, ...SKILLS_PERMISSIONS] };
   const preview = await client.invoke(person, action(pluginInstallActions.preview), { bundle: signedContentPackage(newPublisher()) }) as { preview_id: string };
   await client.invoke(person, action(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });

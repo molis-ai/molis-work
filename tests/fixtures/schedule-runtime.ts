@@ -29,7 +29,7 @@ export async function scheduleRuntimeFixture(t: TestContext, plugins: readonly s
   const owner = scheduledOwnerPlugin(names), { id, definition } = owner;
   const f = await openTestHome(t, { host: { pluginFixtures: { project: [definition] } } }), project = await f.createProject("Schedule public runtime", plugins);
   const client = f.host.actionClient(project.reference);
-  const prepare = () => client.discover({ actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: [] });
+  const prepare = () => client.discover({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
   await prepare(); owner.context(project.project_id);
   const store = () => f.host.withProject(project.reference, runtime => runtime.store);
   // The installation is the Home's one (batch 109), read as this project sees it.

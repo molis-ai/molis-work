@@ -11,8 +11,9 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { actionErrorKind, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { createFunctionsService, functionAuthoringActions as authoring, functionsActionProvider, type FunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 const criteria = { true_description: "Yes", false_description: "No" };
-const caller = (audience: ActionCallContext["audience"]): ActionCallContext => ({ actor_id: "owner", project_id: null, audience, permissions: ["functions:manage", "functions:invoke"] });
+const caller = (audience: ActionCallContext["audience"]): ActionCallContext => ({ actor_id: "owner", project_id: null, audience, principal: simulatedPrincipal(audience, "owner"), permissions: ["functions:manage", "functions:invoke"] });
 const AI = ["agent", "mcp"] as const;
 
 async function fixture(t: TestContext, name: string, evaluate?: (record: JudgmentRuleRecord) => Promise<void>) {

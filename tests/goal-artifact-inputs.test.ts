@@ -14,6 +14,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 const controlToken = "goal-artifact-inputs-control-token-0123456789";
 
 // specs/artifact-positioning A4b: a version in the 成果库 can be taken as a Goal's input, from the version's own detail.
@@ -115,7 +116,7 @@ test("inputs from anyone but the person are proposals, kept apart from deliverab
       readArtifact: () => ({ title: "资料", artifact_type_id: "doc", availability: "available", lifecycle_state: "active" }),
       read: body => body(), write: (_caller, body) => Promise.resolve(body()),
       pin: async () => { throw new Error("not used"); }, pinnableKinds: async () => [], boundObjects: () => [] }) });
-  const caller = (audience: ActionCallContext["audience"]): ActionCallContext => ({ actor_id: audience === "user" ? "web-user" : "assistant", audience, project_id: "project", permissions: ["goals:read", "goals:write", "context-ledger:write", "artifacts:read"] });
+  const caller = (audience: ActionCallContext["audience"]): ActionCallContext => ({ actor_id: audience === "user" ? "web-user" : "assistant", audience, principal: simulatedPrincipal(audience), project_id: "project", permissions: ["goals:read", "goals:write", "context-ledger:write", "artifacts:read"] });
   const reference = { artifact_id: "doc", version: 1 };
   const proposed = await actions.invoke(caller("agent"), goalsArtifactInputActions.add, { goal_id: "G1", reference, reason: "背景资料" }) as { input: GoalDeliverable };
   assert.deepEqual([proposed.input.proposed, proposed.input.reason], [true, "背景资料"]);

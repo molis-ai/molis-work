@@ -222,7 +222,7 @@ const todoDb: PluginDatabaseDeclaration = {
   write_permission: "todo:write",
 };
 const todoManifest = { plugin_uuid: TODO_PLUGIN, databases: { partition: todoDb }, overview_projection: { kinds: ["task"] } } satisfies PartitionDeclarationFields;
-const localPerson = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", actor_kind: "user", permissions: [], project_id: null } as ActionCallContext;
+const localPerson = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, actor_kind: "user", permissions: [], project_id: null } as ActionCallContext;
 const personalAssistant = { ...localPerson, audience: "agent", actor_kind: "runtime", audit_actor_id: "assistant:work-1" } as ActionCallContext;
 
 function ensurePartition(home: string, partitionId: string): void {

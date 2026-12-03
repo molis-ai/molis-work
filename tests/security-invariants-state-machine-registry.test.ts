@@ -152,7 +152,7 @@ function registryFixture() {
     open: async projectId => { opened += 1; return { stores: projectId === "p1" ? [{ scope: "project", db }] : [], close() { closed += 1; } }; },
   };
   const provider = stateMachineActionProvider(ports);
-  const person: ActionCallContext = { actor_id: "local-person", project_id: "p1", audience: "user", permissions: [] };
+  const person: ActionCallContext = { actor_id: "local-person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   const invoke = <T>(capability: string, input: unknown, caller: ActionCallContext = person, from = provider) => {
     const handler = from.handlers.find(one => one.capability_id === capability)!;
     return handler.handle({ ...caller, beforeEffect: async () => {} } as Parameters<typeof handler.handle>[0], input) as Promise<T>;
@@ -220,7 +220,7 @@ test("SMP-07 SMP-08 S-state-machine-registry-metadata stored declarations are da
     plant(forged, [{ ...machineOf(forged), machine_id: "platform.plugin-runtime.lifecycle" }]);
     plant(stuffed, [{ ...machineOf(stuffed), secret: "sk-live-value", rows: [{ title: "business contents" }], transitions: { close: { from: ["open"], to: "closed" } } }]);
 
-    const agent: ActionCallContext = { actor_id: "agent-1", project_id: "p1", audience: "agent", permissions: [] };
+    const agent: ActionCallContext = { actor_id: "agent-1", project_id: "p1", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
     for (const caller of [undefined, agent]) {
       const listed = await f.invoke<StateMachineListResult>("state_machines.list", {}, caller);
       const by = new Map(listed.entries.map(entry => [entry.owner_id, entry]));
@@ -293,7 +293,7 @@ test("SMP-08 the provider stays registered without a Home and answers an empty l
   const provider = stateMachineActionProvider();
   assert.equal(provider.provider.provider_id, STATE_MACHINES_PROVIDER_ID);
   assert.deepEqual(provider.definitions.map(definition => `${definition.capability_id}@${definition.version}`), ["state_machines.list@1", "state_machines.get@1"]);
-  const caller: ActionExecutionContext = { actor_id: "local-person", project_id: "project", audience: "user", permissions: [], beforeEffect: async () => {} };
+  const caller: ActionExecutionContext = { actor_id: "local-person", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const call = <T>(capability: string, input: unknown) => {
     const handler = provider.handlers.find(one => one.capability_id === capability)!;
     return handler.handle(caller, input) as Promise<T>;
@@ -332,14 +332,14 @@ test("F-hc2-24: dormant project state_machines.list reads a 0o444 project databa
   dormant.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   try {
     const homeListed = await dormant.homeActionClient().invoke(
-      { actor_id: "local-person", project_id: null, audience: "user", permissions: [] },
+      { actor_id: "local-person", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] },
       stateMachineActions.list,
       {},
     ) as StateMachineListResult;
     assert.ok(homeListed.entries.some(entry => entry.owner === "platform" && entry.owner_id === "platform.plugin-runtime"));
     assert.equal(dormant.projects().length, 0, "Home state_machines.list never wakes a dormant project runtime");
     const listed = await dormant.actionClient(reference).invoke(
-      { actor_id: "local-person", project_id: created.project_id, audience: "user", permissions: [] },
+      { actor_id: "local-person", project_id: created.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] },
       stateMachineActions.list,
       {},
     ) as StateMachineListResult;

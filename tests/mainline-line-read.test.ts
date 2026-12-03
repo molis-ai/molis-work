@@ -23,7 +23,7 @@ const task = (id: string, serves: string[], extra: Record<string, unknown> = {})
   updated_at: at(9), executor: { kind: "plugin", label: "示例" }, serves: serves.map(item => ({ kind: "homebg_item", id: item })), scope: "project", commands: [], decisions: [], open: null, ...extra });
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 const person = (projectId: string, permissions: readonly string[] = [MAINLINE_READ_PERMISSION, "homebg:read"], change: Partial<ActionCallContext> = {}): ActionCallContext =>
-  ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: projectId, permissions: [...permissions], ...change });
+  ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: [...permissions], ...change });
 
 test("WLN-37, WLN-38 mainline.line.read puts an installed plugin's events on the line by its registration: each is placed by its owner, moved beside now while a task behind it is under way or waits, and ordered within its wing", { timeout: 60_000 }, async t => {
   const plugin = backgroundPlugin(() => ({ source: SOURCE, tasks: [
@@ -63,7 +63,7 @@ test("WLN-37, WLN-38 mainline.line.read puts an installed plugin's events on the
 
   // An Agent reads the same registrants through its own client (the Assistant's read of the line). A task provider answers only the
   // person (S-49), so what is behind an event is not in an Agent's answer: every event sits where its owner put it.
-  const agent = await client.invoke(person(a.project_id, undefined, { audience: "agent", actor_id: "agent:test" }), mainlineActions.line, WINDOW);
+  const agent = await client.invoke(person(a.project_id, undefined, { audience: "agent", principal: { kind: "assistant" }, actor_id: "agent:test" }), mainlineActions.line, WINDOW);
   assert.deepEqual(agent.events.map(row => row.id).sort(), line.events.map(row => row.id).sort());
   assert.deepEqual(agent.events.map(row => [row.event_id, row.wing, row.tasks.refs.length]).filter(row => row[0] === "done-old" || row[0] === "due-late"), [["done-old", "done", 0], ["due-late", "next", 0]]);
 });

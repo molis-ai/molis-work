@@ -14,7 +14,7 @@ import { boardSnapshot } from "./fixtures/goal-application.js";
 // process needs the Host's text context installed, as a running Host has it. Without a language scope the words come from
 // the owner's default language, so the Chinese assertions below read as before.
 installHostUiText();
-const caller: ActionCallContext = { actor_id: "owner", project_id: "event-project", audience: "user", permissions: ["home:read", "notes:read"] };
+const caller: ActionCallContext = { actor_id: "owner", project_id: "event-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["home:read", "notes:read"] };
 const window = { from: "2026-09-16T00:00:00Z", to: "2026-09-23T00:00:00Z", now: "2026-09-19T12:00:00Z" };
 const original: WorkEvent = { event_id: "feed:collision", subject: { kind: "unknown-note", id: "n1" }, occurred_at: window.now, placement: "occurred", category: "personal",
   title: "自有笔记", summary: "原始摘要", content: "原始正文", facts: [["状态", "待处理"]], needs_attention: true,

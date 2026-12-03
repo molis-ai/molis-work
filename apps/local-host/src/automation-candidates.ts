@@ -110,7 +110,7 @@ export async function automationCandidates(home: string, source: ProjectPluginHo
       return true;
     };
     const catalog = observedSkillCatalog(home, source, definitions, scope);
-    const skills = await catalog.list({ actor_id: caller.actor_id, project_id: caller.project_id, audience: "user", locale: caller.locale, signal: caller.signal,
+    const skills = await catalog.list({ actor_id: caller.actor_id, project_id: caller.project_id, audience: "user", principal: caller.principal, locale: caller.locale, signal: caller.signal,
       permissions: [SKILLS_READ_PERMISSION] }, {});
     for (const skill of skills.skills) {
       if (!skill.availability.available || !track(skill.ref.install_id, skill.ref.installation_generation)) continue;

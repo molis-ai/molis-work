@@ -12,6 +12,7 @@ import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platfo
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
 
+import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 // S-71 (docs/system/SECURITY-INVARIANTS.md; s57-connections-extension §4.2, BL-596): the accounts a plugin was bound to are the person's
 // authorization for an installation. Batch 109-3: a plugin is installed once, in the Home's one install table, and runs in every project it
 // is added to; its slots (`plugin-installation:<id>`) and its record bindings under every project go with that installation's uninstall,
@@ -239,15 +240,15 @@ test("S-71 UPP-15 only the person, the personal assistant, the person's workflow
   const as = (caller: Partial<ActionExecutionContext>) => runInPluginAction({ install_id, installation_generation: "1",
     definition, caller: { project_id: "personal", permissions: [], ...caller } as ActionExecutionContext }, () => mayUseInstallationSlot(install_id));
   assert.equal(mayUseInstallationSlot(install_id), true, "the plugin's own work outside any call");
-  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" }), true, "the person");
-  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "agent", actor_kind: "runtime", audit_actor_id: "assistant:main" }), true, "the personal assistant");
-  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "workflow" }), true, "the person's workflow");
-  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", plugin_install_id: install_id }), true, "the plugin's own call");
-  assert.equal(as({ actor_id: "agent:project-a", audience: "agent" }), false, "a project Agent");
-  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "mcp" }), false, "an MCP client");
-  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", plugin_install_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb@molis" }), false, "another plugin's call");
-  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", delegated_by: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }), false, "a delegated call");
-  assert.equal(as({ actor_id: "member:someone", audience: "user" }), false, "another member");
+  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" } }), true, "the person");
+  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "agent", principal: { kind: "assistant" }, actor_kind: "runtime", audit_actor_id: "assistant:main" }), true, "the personal assistant");
+  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "workflow", principal: { kind: "workflow", workflow_id: LOCAL_PERSON_ACTOR_ID } }), true, "the person's workflow");
+  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: install_id }), true, "the plugin's own call");
+  assert.equal(as({ actor_id: "agent:project-a", audience: "agent", principal: { kind: "assistant" } }), false, "a project Agent");
+  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "mcp", principal: { kind: "mcp_client", client_id: LOCAL_PERSON_ACTOR_ID } }), false, "an MCP client");
+  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb@molis" }), false, "another plugin's call");
+  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, delegated_by: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }), false, "a delegated call");
+  assert.equal(as({ actor_id: "member:someone", audience: "user", principal: { kind: "human", entry: "workbench" } }), false, "another member");
 });
 
 test("S-71 B27-UN-02 the models chosen for a package that an uninstall keeps because the Home could not be read are said to the person taking it off; none, nothing is said; read, they go; installed elsewhere, they stay unsaid", { timeout: 60_000 }, async t => {

@@ -91,7 +91,7 @@ export function directShelfActions(ports: ShelfActionPorts): BoundActionClient {
     invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => {
       const handler = handlers.find(row => row.capability_id === definition.capability_id && row.version === definition.version);
       if (!handler) throw new Error(`missing ${definition.capability_id}`);
-      return await handler.handle({ actor_id: "test", project_id: null, audience: "user", permissions: [], beforeEffect: async () => {} }, input) as Output;
+      return await handler.handle({ actor_id: "test", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} }, input) as Output;
     },
   };
 }

@@ -50,7 +50,7 @@ test("QEA-92/93 an unknown plugin keeps its event actions while retired Home Eve
   const install = runtime.install({ definition: plugin, deployment: "local", grants: ["fixture:read", "fixture:write"] }).install;
   const prefix = "/projects/" + projectId;
   const window = { from: new Date(Date.now() - 60_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString(), now: new Date().toISOString() };
-  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user" as const, permissions: ["home:read", "fixture:read"] };
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["home:read", "fixture:read"] };
   const eventRead = () => localHost.actionClient(reference).invoke(person, { capability_id: "home.events.read", version: 1 }, window) as Promise<{ events: WorkEventView[]; issues: string[] }>;
   const ownEvent = (reply: Awaited<ReturnType<typeof eventRead>>) => reply.events.find(event => event.subject.kind === subject.kind && event.subject.id === subject.id);
   const request_id = crypto.randomUUID();

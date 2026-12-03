@@ -123,7 +123,7 @@ test("a connection replaced after dispatch returns cannot authorize old image by
 
 test("W5-01-IMGPORT-02: MCP availability metadata cannot recurse into its own authority check", async t => {
   const f = await imageRuntimeFixture(t), { connection } = await f.connection();
-  const client = f.client("project-a", { audience: "mcp" });
+  const client = f.client("project-a", { audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" } });
   const available = await client.discover();
   assert.equal(available.find(view => view.capability_id === actions.start.capability_id)?.availability.available, true);
   const { job } = await client.invoke(actions.start, { request_id: "mcp-availability", connection_id: connection.id, prompt: "actual MCP audience" });
@@ -192,7 +192,7 @@ test("B2R-05/06 a new Agent image job sees another active partition's settings a
   } });
   const account = (name: string) => withConnectorConnections(f.home, store => store.createToken({ serviceId: "image-api", displayName: name, token: name + "-test-token" }).connection_id);
   const one = account("first"), two = account("second");
-  const a = f.client("project-a"), b = f.client("project-b"), agent = f.client("project-b", { audience: "agent" });
+  const a = f.client("project-a"), b = f.client("project-b"), agent = f.client("project-b", { audience: "agent", principal: { kind: "assistant" } });
   const { connection } = await a.invoke(actions.saveConnection, { ...f.input, auth_connection_id: one });
   await assert.rejects(agent.invoke(actions.connections, {}), { code: "actions.forbidden" });
   const { job } = await agent.invoke(actions.start, { request_id: "other-partition", connection_id: connection.id, prompt: "new service" });
@@ -263,7 +263,7 @@ test("ARF-4 an unfinished account switch or deletion survives restart and refuse
   const create = { ...f.input, auth_connection_id: a, create_id: crypto.randomUUID() };
   const { connection } = await client.invoke(actions.saveConnection, create);
   const id = connection.id, update = { ...f.input, id, model: "updated", auth_connection_id: b };
-  const agent = f.client("project-a", { audience: "agent" });
+  const agent = f.client("project-a", { audience: "agent", principal: { kind: "assistant" } });
   const prior = { request_id: "accepted", prompt: "one generation", connection_id: id };
   const { job: accepted } = await agent.invoke(actions.start, prior);
   assert.equal((await imageTerminal(agent, accepted.id)).status, "succeeded");

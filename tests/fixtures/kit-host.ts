@@ -15,7 +15,7 @@ import { newPublisher } from "./sandbox-package.js";
 export async function kitHost(t: TestContext) {
   const f = await codingProductHost(t, async () => cogniaModelResponse("好的。"));
   const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id }));
-  const person: ActionCallContext = { actor_id: "web-user", project_id: f.project.project_id, audience: "user", locale: "zh",
+  const person: ActionCallContext = { actor_id: "web-user", project_id: f.project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, locale: "zh",
     user_action: { source: "management", conversation_ref: "kit", message_ref: "confirm" },
     permissions: ["artifact:read", "artifact:write", "storage:private", ...PLUGIN_INSTALL_PERMISSIONS, ...SKILLS_PERMISSIONS, KIT_READ_PERMISSION] };
   const invoke = <Output = unknown>(definition: { capability_id: string; version: number }, input: unknown, caller: ActionCallContext = person) =>

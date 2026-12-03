@@ -200,7 +200,7 @@ export function taskGrantHostPorts(homeDirectory: string, host: Host): TaskGrant
 
 /** The catalog as a task of this project sees it registered, to read what it may be given; the actor is no subject of anyone's. */
 const catalogCaller = (projectId: string, permissions: readonly string[], signal?: AbortSignal): ActionCallContext => ({ actor_id: `${TASK_GRANT_SUBJECT_PREFIX}${projectId}`,
-  actor_kind: "runtime", project_id: projectId, audience: "agent", permissions: [...permissions], ...(signal ? { signal } : {}) });
+  actor_kind: "runtime", project_id: projectId, audience: "agent", principal: { kind: "system" }, permissions: [...permissions], ...(signal ? { signal } : {}) });
 
 interface Answering { projectId: string; reference: LocalHostProjectReference; ownInstall: string | undefined }
 

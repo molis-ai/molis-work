@@ -48,7 +48,7 @@ async function fixture(t: test.TestContext) {
   const origin = `http://127.0.0.1:${address.port}`;
   const service = new ActionService(), dispose = service.registerProvider(hostShelf(home));
   let authorized = true;
-  const caller = { actor_id: 'person', audience: 'user' as const, project_id: null, permissions: SHELF_ACTION_PERMISSIONS,
+  const caller = { actor_id: 'person', audience: 'user' as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: null, permissions: SHELF_ACTION_PERMISSIONS,
     validate_authority: () => { if (!authorized) throw new ActionError('actions.revoked', 'revoked'); } };
   const store = () => openTestShelfStore(home);
   t.after(async () => {

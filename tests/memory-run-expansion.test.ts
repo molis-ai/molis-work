@@ -41,7 +41,7 @@ test("two live Coding Runs expand explicit reads into their own Context, with bo
   const managerFor = (key: "A" | "B") => {
     const row = projects[key], reference = molisWorkHostProjectReference({ databasePath: row.database_path, projectId: row.project_id });
     return bindActionClient(f.host.actionClient(reference), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: row.project_id,
-      audience: "user" as const, permissions: [...MEMORY_PERMISSIONS] }));
+      audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   };
   const action = { capability_id: memoryActions.list.capability_id, version: memoryActions.list.version, provider_id: MEMORY_PROVIDER_ID };
   await grantMcpAction(f.web, { clientId: "agent:prologue", projectId: null, action });

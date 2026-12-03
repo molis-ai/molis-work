@@ -29,7 +29,7 @@ test("new material that shares a Goal with a live work raises one merged notice;
     { ...events, handle: (_c, input) => { const window = input as { from: string; to: string };
       return { source: { surface: "feed", title: "Feed", icon: "rss" }, events: feed.filter(item => item.occurred_at >= window.from && item.occurred_at < window.to).map(({ goal_ids: _goals, ...event }) => event) }; } },
   ] });
-  const person: ActionCallContext = { actor_id: "web-user", project_id: "project", audience: "user", permissions: [] };
+  const person: ActionCallContext = { actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   let clock = new Date("2026-09-29T09:00:00.000Z");
   const store = new AssistantStore(new DatabaseSync(":memory:"), () => clock);
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
@@ -130,7 +130,7 @@ test("F-host-subsystems-07 ambiguous subject readers across multiple plugins are
       },
     }],
   });
-  const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: [] };
+  const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, {
     pages: async () => ["home"],

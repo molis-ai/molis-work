@@ -130,7 +130,7 @@ test("provider compilation isolates same-id input and output contracts and retai
       audiences: ["user"], permissions: [], subject_kinds: [], input_schema: input, output_schema: output,
     },
   }));
-  const caller: ActionCallContext = { actor_id: "owner", audience: "user", project_id: "project", permissions: [] };
+  const caller: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "project", permissions: [] };
   let validOutput = true;
   const register = () => service.registerProvider({
     provider: { provider_id: "schema-test", title: "Schema test", kind: "system" }, definitions,

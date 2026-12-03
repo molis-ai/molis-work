@@ -16,7 +16,7 @@ test("a connected account is read through one registered connector action; conne
   const priorBackend = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", permissions: CONNECTOR_ACCOUNT_PERMISSIONS };
+  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: CONNECTOR_ACCOUNT_PERMISSIONS };
   try {
     const client = host.homeActionClient();
     const rows = (await client.discover(user)).filter(row => row.provider.provider_id === "system.connectors");
@@ -40,7 +40,7 @@ test("a connected account is read through one registered connector action; conne
 test("ASC-37 the assistant discovers connection management before any project, model or service exists", async () => {
   const home = await mkdtemp(join(tmpdir(), "connector-management-empty-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  const caller: ActionCallContext = { actor_id: "assistant-test", audience: "agent", project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ] };
+  const caller: ActionCallContext = { actor_id: "assistant-test", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ] };
   try {
     const client = host.homeActionClient();
     const available = await client.discover(caller);
@@ -63,7 +63,7 @@ test("ASC-37 the assistant discovers connection management before any project, m
 test("ASC-14 ASC-20 ASC-24: connection controls persist disable without deleting credentials and remove only the selected account", async t => {
   const home = await mkdtemp(join(tmpdir(), "connector-lifecycle-"));
   let host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  const caller: ActionCallContext = { actor_id: "assistant-test", audience: "agent", project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE] };
+  const caller: ActionCallContext = { actor_id: "assistant-test", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE] };
   const token = "fixture-lifecycle-private-value";
   let checks = 0;
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
@@ -117,7 +117,7 @@ test("ASC-25: cancelling the common connection check reaches the API request", a
     init.signal!.addEventListener("abort", () => { requestAborted = true; reject(init.signal!.reason); }, { once: true });
     reached();
   }));
-  const caller: ActionCallContext = { actor_id: "assistant:check", audience: "agent", project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ], signal: controller.signal };
+  const caller: ActionCallContext = { actor_id: "assistant:check", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ], signal: controller.signal };
   const pending = home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: saved.connection_id });
   const rejected = assert.rejects(pending);
   await started; controller.abort(new Error("stop-check")); await rejected;
@@ -164,7 +164,7 @@ test("ASC-01 ASC-12 ASC-13 ASC-14 ASC-32: Home management checks a saved project
   const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
   const saved = await library.save(owner, { expected_version: 0, label: "Project notes", transport: "http", endpoint: `http://127.0.0.1:${address.port}/mcp`,
     enabled: true, timeout_ms: 3000, auth: { kind: "none" } });
-  const caller: ActionCallContext = { actor_id: "assistant:inventory", audience: "agent", project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, "mcp:external"] };
+  const caller: ActionCallContext = { actor_id: "assistant:inventory", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, "mcp:external"] };
   const homeClient = home.host.homeActionClient();
   const inventory = await homeClient.invoke(caller, connectorManagementActions.list, {}) as { connections: Array<{ connection_id: string; project_id?: string }> };
   assert.equal(inventory.connections.find(row => row.connection_id === saved.id)?.project_id, project.project_id);

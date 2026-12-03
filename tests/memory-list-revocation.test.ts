@@ -21,7 +21,7 @@ for (const change of ["none", "revoke", "form-off"] as const) {
     const system = ensureSystemAgentService(home.host, home.home); await system.ready;
     const capability = system.agentHost.adapter("prologue").memory!;
     const person = bindActionClient(home.host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null,
-      audience: "user" as const, permissions: [...MEMORY_PERMISSIONS] }));
+      audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
     const text = "个人交付默认使用简洁要点";
     const saved = await person.invoke(memoryActions.write, { scope: "personal", text, kind: "preference" });
     assert.equal(saved.outcome, "written");

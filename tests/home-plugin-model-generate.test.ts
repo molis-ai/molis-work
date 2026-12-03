@@ -49,7 +49,7 @@ async function modelHome(t: TestContext) {
     base_url: origin + "/v1", api_format: "openai-chat-completions", models: [{ model_id: "fixture", enabled: true }] }));
   const project = await home.createProject("Model");
   const client = home.host.actionClient(project.reference);
-  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: [] };
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [] };
   const install = async (pluginId = PACKAGE_PLUGIN_ID, prompts?: Array<{ id: string; body: string }>) => {
     const preview = await client.invoke(person(project.project_id), ref(pluginInstallActions.preview), { bundle: askingPackage(pluginId, prompts) }) as { preview_id: string };
     await client.invoke(person(project.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });

@@ -107,10 +107,10 @@ test("§7 AUT-06 AUT-07 AUT-08: the Assistant's card is said once, runs as the p
   assert.deepEqual(await offer(fixture, project), { offered: false, reason: "nothing-new" });
 
   // Only the person runs it: no Agent can reach the adoption, and the card ran nothing yet.
-  const agent = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "agent" as const, permissions: [] };
+  const agent = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: [] };
   await assert.rejects(fixture.host.actionClient(project.reference).invoke(agent, { ...automationAdoptionActions.adopt, provider_id: AUTOMATION_ADOPTION_PROVIDER_ID },
     { adopt: [], never: [], skill_state: "auto" }));
-  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, permissions: [...SKILLS_PERMISSIONS] };
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...SKILLS_PERMISSIONS] };
   const skills = async () => (await fixture.host.actionClient(project.reference).invoke(person, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] }).skills
     .filter(row => ["review-tests", "coverage-tests"].includes(row.ref.skill_id));
   assert.ok((await skills()).every(row => row.state === "off"));
@@ -184,7 +184,7 @@ test("SCAF-02 AUT-06 a failed preference save restores the skill and cancels onl
     const sample = await adoptionSample(fixture, project);
     const request = { service_id: "linear", method: "token", display_name: "Linear", expected_revision: null };
     const setup = () => fixture.host.actionClient(project.reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id,
-      audience: "user", permissions: ["connectors:management:write"] }, { capability_id: "connectors.setup.prepare", version: 1 }, request) as Promise<{ authorization_id: string }>;
+      audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["connectors:management:write"] }, { capability_id: "connectors.setup.prepare", version: 1 }, request) as Promise<{ authorization_id: string }>;
     const previous = reuse ? (await setup()).authorization_id : undefined;
     const preferences = join(fixture.home, "config", "automation-recommendations.json");
     await mkdir(preferences);
@@ -264,7 +264,7 @@ test("SCAF-03 AUT-08 undo preserves a previously enabled skill and a skill the p
   const fixture = await openTestHome(t), project = await fixture.createProject("Preserve original skills");
   const sample = await adoptionSample(fixture, project);
   const client = fixture.host.actionClient(project.reference), person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id,
-    audience: "user" as const, permissions: [...SKILLS_PERMISSIONS] };
+    audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...SKILLS_PERMISSIONS] };
   const skills = async () => (await client.invoke(person, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] }).skills;
   const set = (skill: SkillCatalogEntry, state: "manual" | "auto") => client.invoke(person, skillCatalogActions.setState,
     { scope: "project", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state, expected_revision: skill.settings_revision });
@@ -422,7 +422,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
 
   const listSkillsIn = async (targetProject: TestProject | null) => {
     const client = targetProject ? fixture.host.actionClient(targetProject.reference) : fixture.host.homeActionClient();
-    const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: targetProject?.project_id ?? null, audience: "user" as const, permissions: [...SKILLS_PERMISSIONS] };
+    const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: targetProject?.project_id ?? null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...SKILLS_PERMISSIONS] };
     return ((await client.invoke(caller, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] }).skills)
       .find(row => row.ref.skill_id === "home-review-tests");
   };

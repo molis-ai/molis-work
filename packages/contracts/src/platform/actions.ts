@@ -1,5 +1,6 @@
 import type { ActionSchema } from "./action-schema.js";
 import type { EffectClass } from "./effect-class.js";
+import type { CallPrincipal } from "./permissions.js";
 export { EFFECT_CLASSES, type EffectClass } from "./effect-class.js";
 export * from "./action-scene-configuration.js";
 export * from "./action-result.js";
@@ -133,6 +134,13 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   /** Host-only capture for one exact subject-state call; never business input. */
   readonly subject_state_capture?: import("./action-subjects.js").SubjectStateCapture;
   readonly actor_id: string;
+  /**
+   * Who is calling, signed by the Host at the place it builds this context (C-05), never read from input or guessed from `audience`. A
+   * delegated, scene or nested call carries the original caller's principal unchanged; `delegated_by` / `scene_binding` say how it came.
+   * Whether this is the person acting directly is answered only by `isDirectHuman`. A plugin may read it on its view of the context; the
+   * Host never reads it back from there.
+   */
+  readonly principal: CallPrincipal;
   /** Only the same stage entry may inspect its own saved scene bindings through these accepted exact refs. */
   readonly stage_scene_metadata?: StageSceneMetadataAuthority;
   /** Memory read intent fixed by a protected Host entry; never copied from business/model input. Absent means task. */

@@ -122,7 +122,8 @@ export interface AgentImageMaterial {
 
 /**
  * The most one text material the runtime takes, its source header included, in UTF-16 units. A longer text is split into
- * several materials by its sender; signed data cannot be split, so this is its whole limit.
+ * several materials by its sender; signed data cannot be split, so this is its whole limit. It is Prologue's `MAX_UNTRUSTED_CHARS`,
+ * the most one untrusted context item carries: the Agent Host checks at compile time that the two stay the same.
  */
 export const AGENT_TEXT_MATERIAL_CHARS = 20_000;
 
@@ -142,7 +143,7 @@ export function agentTextMaterialContent(material: AgentTextMaterial): string {
   }
   const header = JSON.stringify(sourced ? { title: material.title, artifact_id: material.source_artifact_id, version: material.source_version } : { title: material.title, material_id: material.material_id });
   const content = `${header}\n\n${material.text}`;
-  if (content.length > AGENT_TEXT_MATERIAL_CHARS) throw new Error("材料连同来源超过 20,000 字符，请在文件中选择较小片段后重新保存");
+  if (content.length > AGENT_TEXT_MATERIAL_CHARS) throw new Error(`材料连同来源超过 ${String(AGENT_TEXT_MATERIAL_CHARS).replace(/\B(?=(\d{3})+$)/g, ",")} 字符，请在文件中选择较小片段后重新保存`);
   return content;
 }
 

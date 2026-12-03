@@ -357,7 +357,7 @@ export interface GoalEventAcknowledgementReference {
     journal_seq: number;
 }
 
-export type GoalEventAcknowledgementTreatment = MustBeTrue<[AgentInputTreatment] extends [ListedAcknowledgementTreatment] ? true : false> extends true ? ListedAcknowledgementTreatment : never;
+export type GoalEventAcknowledgementTreatment = (typeof goalEventAcknowledgementTreatments)[number];
 
 export interface GoalEventAcknowledgementsApi {
     acknowledge(input: AcknowledgeGoalEventInput): GoalEventMutationResult;
@@ -2681,7 +2681,3 @@ interface GoalWorkEventBase {
     journal_seq: number;
     config_version: number | null;
 }
-
-type ListedAcknowledgementTreatment = (typeof goalEventAcknowledgementTreatments)[number];
-
-type MustBeTrue<T extends true> = T;

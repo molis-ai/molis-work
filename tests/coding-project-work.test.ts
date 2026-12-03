@@ -128,8 +128,8 @@ test("case A and case B: a round queued behind another conversation sees how tha
     for (const deadline = Date.now() + 10_000; (await board.read("b")).items.filter(item => item.state === "running").length < 2;) {
       if (Date.now() > deadline) throw new Error("A and C never ran " + JSON.stringify((await board.read("b")).items)); await new Promise(resolve => setTimeout(resolve, 20));
     }
-    const behindA = await board.queue("b", { session: sessionB, directory, task: "B_TASK 等甲办完", after: sessionA.session_id }, "user");
-    const behindC = await board.queue("b", { session: sessionD, directory, task: "D_TASK 等丙办完", after: sessionC.session_id }, "user");
+    const behindA = await board.queue("b", { session: sessionB, directory: root, task: "B_TASK 等甲办完", after: sessionA.session_id }, "user");
+    const behindC = await board.queue("b", { session: sessionD, directory: root, task: "D_TASK 等丙办完", after: sessionC.session_id }, "user");
     assert.deepEqual([behindA.state, behindC.state], ["waiting-conversation", "waiting-conversation"]);
     const viewOf = async (session: string) => (await collaboration.read("b", session))[0]!;
 

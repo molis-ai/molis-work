@@ -89,7 +89,10 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     assert.equal(handed.text, INTERVIEW.slice(0, ONE_TEXT), "a long text brings its beginning, not dropped");
     assert.ok(parentTools[0]!.includes("delegate-work"), "the parent may delegate");
     assert.ok(!childTools[0]!.includes("delegate-work") && !childTools[0]!.includes("check-delegated-work"), "a delegated work does not delegate further");
-    assert.deepEqual(done.rounds[0]!.activity.map(item => item.verb), ["delegate", "delegate-check"]);
+    // The handed text (one material's whole text) puts the parent's third call past the round's compaction mark (48k estimated
+    // tokens); Prologue keeps each context item as a record of its own, so the earliest one is older than the kept tail and is
+    // tidied up before that call: the board shows that step after the two hand-offs.
+    assert.deepEqual(done.rounds[0]!.activity.map(item => item.verb), ["delegate", "delegate-check", "compact"]);
     assert.equal(starts[0]!.browser, undefined, "the person's own work may use the side panel browser");
     assert.ok(starts.length > 1 && starts.slice(1).every(input => input.browser === false), "the delegated work starts without it");
     assert.ok(starts.every(input => input.queued === "carry"), "RC-06: each round takes the words its session kept from a round that had just ended");

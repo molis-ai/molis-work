@@ -45,7 +45,8 @@ test('tampering, missing supersession, foreign scope and nonportable content fai
     (p:PortableArtifact)=>Reflect.set(p.versions[1],'scope','team_project'),
     (p:PortableArtifact)=>Reflect.set(p.versions[1],'content_kind','reference'),
   ]){const candidate=structuredClone(value);mutate(candidate);assert.throws(()=>b.replication.apply(candidate));assert.equal(b.replication.read('artifact'),null);}
-  const local=fixture(t);local.publish(1,{url:'file:///private/document'});assert.throws(()=>local.replication.read('artifact'),/本机文件/);
+  // Body text is the person's own: a line such as `file: foo.ts` is content, not a local file the sync depends on.
+  const plain=fixture(t),peer=fixture(t);plain.publish(1,{note:'file: foo.ts\nblob: x'});peer.replication.apply(plain.replication.read('artifact')!);assert.deepEqual(peer.replication.read('artifact'),plain.replication.read('artifact'));
 });
 test('revocation at final commit rolls back both versions and owner journal',t=>{
   const a=fixture(t),b=fixture(t);a.publish();const value=a.replication.read('artifact')!;

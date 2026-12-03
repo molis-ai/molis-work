@@ -351,6 +351,12 @@
       ],
       "reason": "The plugin sandbox (SandboxError): its UPPER_CASE codes become sandbox.* (spec W3-02 J6)."
     },
+    "extension_host": {
+      "paths": [
+        "apps/local-host/src/extension-host/"
+      ],
+      "reason": "The ExtensionHost (batch 113 X-2a): the one confined process that runs the plugins not in the Host, a worker per plugin, and the call channel to it: extension_host.*"
+    },
     "observation": {
       "paths": [
         "horizontal/observation/",

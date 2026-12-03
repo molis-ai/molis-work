@@ -1,0 +1,48 @@
+/**
+ * The start of one plugin's worker in the ExtensionHost. It loads the plugin's code (the default export of its `index.mjs`, a
+ * `PluginDefinition`), sends the definition to the Host with every function as a reference, and from then on is the plugin's end of
+ * the call channel (`peer.ts`).
+ *
+ * The worker never says which plugin it is: the ExtensionHost's main thread knows from which worker a message came. Every call into the
+ * Host carries the token of the Host call the plugin is running in (kept in `AsyncLocalStorage`, so it follows the plugin's own awaits
+ * and timers); the Host refuses a token that is not one of this plugin's live calls. While blocked on the Host, the worker serves only
+ * the Host's calls made from inside that very call (a callback); any other waits until the plugin's stack has unwound, as it would in
+ * process.
+ *
+ * Bundled alone into `dist/extension-host/worker.mjs`: nothing but Node's built-ins and the files of this directory.
+ */
+import { AsyncLocalStorage } from "node:async_hooks";
+import { pathToFileURL } from "node:url";
+import { parentPort, workerData } from "node:worker_threads";
+import { Inbox } from "./inbox.js";
+import { encode, sendError } from "./marshal.js";
+import { Peer } from "./peer.js";
+import type { FromWorker, ToWorker, WorkerStart } from "./protocol.js";
+import { adaptFromHost } from "./worker-adapters.js";
+
+const start = workerData as WorkerStart;
+const inbox = new Inbox<ToWorker>(start.signal, start.inbox);
+const post = (message: FromWorker) => parentPort!.postMessage(message);
+const current = new AsyncLocalStorage<string>();
+
+/** One binding: the worker lives as long as the plugin's activation, and so do the functions it hands out. */
+const peer: Peer<"plugin"> = new Peer<"plugin">({
+  send: post,
+  next: () => inbox.take()!,
+  scope: () => ({ token: current.getStore() ?? "", binding: "plugin" }),
+  accept(call, entry) {
+    if (!entry) throw new Error("The plugin function is no longer held");
+    return { fn: entry.fn, self: entry.self, binding: "plugin", run: body => current.run(call.token, body) };
+  },
+  servesWhileWaiting: (call, waiting) => call.within !== undefined && waiting.includes(call.within),
+  adapt: adaptFromHost,
+});
+inbox.port.on("message", (message: ToWorker) => peer.dispatch(message));
+
+try {
+  const loaded = await import(pathToFileURL(start.entry).href) as { default?: unknown };
+  if (!loaded.default || typeof loaded.default !== "object") throw new Error("The plugin's index.mjs has no default export");
+  post({ t: "loaded", definition: encode(loaded.default, peer.table, "plugin") });
+} catch (error) {
+  post({ t: "load_failed", error: sendError(error) });
+}

@@ -70,8 +70,7 @@ test("fields land on the todo as it is now, a title or notes rewrite from an old
   const created = await f.agent.invoke(actions.create, { title: "发送新版方案", due_date: "2026-10-02" });
   assert.equal(created.item.sources[0]!.kind, "assistant");
   assert.deepEqual(created.item.edited_fields, []);
-  // An Agent names the revision it read (the platform refuses a write without it before Todo runs).
-  await assert.rejects(f.agent.invoke(actions.update, { id: created.item.id, notes: "没读过就改" }), { code: "actions.version_required" });
+  // An Agent's write without the revision it read goes through (D-29, covered below); one it names is the one Todo holds it to.
   const byAgent = await f.agent.invoke(actions.update, { id: created.item.id, expected_revision: 1, notes: "预算等小李确认" });
   assert.deepEqual(byAgent.item.edited_fields, []);
   // Title and notes are whole text: rewriting them from revision 1 would drop the notes written since, so it is refused.

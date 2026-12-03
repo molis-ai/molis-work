@@ -603,7 +603,7 @@ else send({id:m.id,error:{code:-32601,message:'Unsupported'}});}
   assert.equal(lines("lists.log").length, 2, "the call that made the change went by the tools as listed");
   await call("three");
   assert.equal(lines("lists.log").length, 3, "the announced change is listed before the next call");
-  assert.ok((await local.host.homeActionClient().discover(caller)).some(row => row.capability_id === connectorMcpCapabilityId(result.connectionId, "extra")), "and the new tool joins the directory");
+  assert.ok((await local.host.homeActionClient().discover(caller)).some((row: { capability_id: string }) => row.capability_id === connectorMcpCapabilityId(result.connectionId, "extra")), "and the new tool joins the directory");
   assert.equal(lines("pids.log").length, 2);
   const pid = Number(lines("pids.log")[1]);
   withConnectorConnections(dir, store => store.setEnabled(result.connectionId, false));

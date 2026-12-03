@@ -16,7 +16,7 @@ Manifest 可选 `sync: { protocol_version: 1, collections: [{ id, title, schema_
 
 SDK 导出 `PluginSyncSnapshotAdapter`、`PluginSyncSnapshot`、`parsePluginSyncDeclaration`、`expandPluginSyncSelection`。依赖展开不会授予权限，不会自动选中新版本加入的可选集合。
 
-接收端宽容读取（D-03，SLIM-08）：收到的对象用 SDK `readFields(value, fields, invalid)` 取字段，SQL 行用 `readRow(value, columns, invalid, badCell?)`。点名的字段缺失或为 `undefined` 就拒绝，`null` 算有；不认识的字段忽略。两者都返回只含点名字段的新对象，比较、保存和冲突副本都只用返回值，多出的字段不会落库。`invalid` 由 owner 自己给，错误码仍归 owner；类型与业务检查照旧在返回值上做。新增字段不需要升任何版本。
+接收端宽容读取（D-03，SLIM-08）：收到的对象用 SDK `readFields(value, fields, invalid)` 取字段，SQL 行用 `readRow(value, columns, invalid, badCell?)`。点名的字段缺失或为 `undefined` 就拒绝，`null` 算有；不认识的字段忽略。两者都返回只含点名字段的新对象，比较、保存和冲突副本都只用返回值，读得懂的副本里多出的字段不会落库；读不懂的副本按原样留作冲突。`invalid` 由 owner 自己给，错误码仍归 owner；类型与业务检查照旧在返回值上做。老版本会忽略新版本多出的字段。
 
 宽容只朝一个方向：旧版本忽略新版本加的字段；新版本收到缺字段的旧副本仍然拒绝，没有「缺了就用默认值」的兜底。要给旧副本补默认值属于兼容规则，先在 `docs/system/CONTRACT-CHANGES.md` 登记并经用户同意。
 

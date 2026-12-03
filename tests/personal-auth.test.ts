@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {IncomingMessage} from 'node:http';
 import {Socket} from 'node:net';
+import {EventEmitter} from 'node:events';
 import {PersonalAuth,PersonalWebSessions,personalCloudConfig} from '@molis-ai/molis-work-app-local-host';
 import {createTrialAuthPeer,trialAccountConfig} from '../examples/personal-trial-tools/mock-auth.mjs';
 const config=trialAccountConfig('http://127.0.0.1:8787','http://127.0.0.1:4173');
@@ -63,6 +64,32 @@ test('S-account-refresh an account page session in use outlives 8 hours, ends 8 
   // The same after a logout.
   const last=web.adopt(f.auth),lastCookie=web.cookie(last,false).split(';')[0];now+=hours;assert.equal(use(lastCookie),last);
   await f.auth.logout();assert.equal(use(lastCookie),null,'logged out while in use');
+ }finally{web.close();f.auth.suspend();}
+});
+
+// S-account-refresh (the user's choice, 2026-12-02): a page still connected is in use. A connection the guard let through (an event
+// stream, a WebSocket) keeps the account session from expiring while open, with no other request; its 8 idle hours start when the
+// last one closes. A lease no longer current refuses the session at once, its connection open or not.
+test('S-account-refresh an account session held by an open page connection does not expire, ends 8 hours after it closes, and a lease no longer current still refuses it',async()=>{
+ const f=fixture();await login(f.auth);let now=0;const web=new PersonalWebSessions(()=>now),hours=60*60*1000;
+ const connection=()=>{const events=new EventEmitter();return {once:(event:'close',listener:()=>void)=>events.once(event,listener),close:()=>events.emit('close')};};
+ try{
+  const held=web.adopt(f.auth),cookie=web.cookie(held,false).split(';')[0];
+  const stream=connection();web.renew(cookie,new IncomingMessage(new Socket()),stream);
+  for(let step=1;step<=4;step++){now+=6*hours;assert.equal(web.get(cookie),held,`connected ${step*6} hours with no other request`);}
+  stream.close();
+  now+=8*hours-1;assert.equal(web.get(cookie),held,'8 hours have not yet passed since the connection closed');
+  now+=2;assert.equal(web.get(cookie),null,'8 hours after its last connection closed');
+  // Another site's request holds nothing open.
+  const other=web.adopt(f.auth),otherCookie=web.cookie(other,false).split(';')[0];
+  const request=new IncomingMessage(new Socket());request.headers['sec-fetch-site']='cross-site';web.renew(otherCookie,request,connection());
+  now+=8*hours+1;assert.equal(web.get(otherCookie),null,"another site's connection did not hold it");
+  // Signing in again replaces the lease: the session is refused at once although its connection is still open.
+  const leased=web.adopt(f.auth),leasedCookie=web.cookie(leased,false).split(';')[0],open=connection();
+  web.renew(leasedCookie,new IncomingMessage(new Socket()),open);
+  await login(f.auth);
+  assert.equal(web.get(leasedCookie),null,'a lease no longer current refuses it with its connection open');
+  open.close();assert.equal(web.get(leasedCookie),null,'and the connection closing does not bring it back');
  }finally{web.close();f.auth.suspend();}
 });
 

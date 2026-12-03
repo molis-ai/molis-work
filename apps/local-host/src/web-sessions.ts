@@ -19,10 +19,16 @@ interface Session {
   expires: number;
   abort: AbortController;
   timer?: ReturnType<typeof setTimeout>;
+  /** Open connections (an event stream, a WebSocket) the guard let through for this session: while one is open it does not expire. */
+  live: number;
 }
+/** A connection a session holds open: an HTTP response (an event stream) or a WebSocket. */
+export interface WebSessionConnection { once(event: "close", listener: () => void): unknown; readonly closed?: boolean; readonly readyState?: number }
+/** Already closed: a response that ended, or a WebSocket closing or closed (readyState 2 or 3). */
+export const connectionClosed = (connection: WebSessionConnection): boolean => connection.closed === true || (connection.readyState ?? 0) > 1;
 interface RequestSession { owner: WebSessions; session: Session | null; candidates: readonly Session[]; expected: string; statusRead: boolean }
 const requestSessions = new WeakMap<IncomingMessage, RequestSession>();
-const requestUses = new WeakMap<IncomingMessage, () => void>();
+const requestUses = new WeakMap<IncomingMessage, (connection?: WebSessionConnection) => void>();
 const currentRequest = new AsyncLocalStorage<IncomingMessage>();
 
 /** A public revision marker, never accepted as authorization. */
@@ -60,7 +66,7 @@ export class WebSessions {
     });
   }
   private valid(session: Session): boolean {
-    return this.sessions.get(session.id) === session && !session.abort.signal.aborted && session.expires > this.now();
+    return this.sessions.get(session.id) === session && !session.abort.signal.aborted && (session.live > 0 || session.expires > this.now());
   }
   private remove(session: Session): void {
     this.sessions.delete(session.id); clearTimeout(session.timer); session.abort.abort();
@@ -70,7 +76,8 @@ export class WebSessions {
     session.timer = setTimeout(() => {
       if (this.sessions.get(session.id) !== session) return;
       const left = session.expires - this.now();
-      if (left > 0) this.expireAt(session, left); else this.remove(session);
+      // A page still connected is in use: its 8 idle hours start when its last connection closes (the user's choice, 2026-12-02).
+      if (session.live > 0) this.expireAt(session, this.ttl); else if (left > 0) this.expireAt(session, left); else this.remove(session);
     }, delay);
     session.timer.unref();
   }
@@ -79,7 +86,7 @@ export class WebSessions {
     if (this.sessions.size >= 256) throw new Error("Web session capacity exceeded");
     const scope = webPageScope(control), id = randomBytes(32).toString("base64url");
     const session: Session = { id, origin, scope, proof: randomBytes(32).toString("base64url") + "." + scope,
-      expires: this.now() + this.ttl, abort: new AbortController() };
+      expires: this.now() + this.ttl, abort: new AbortController(), live: 0 };
     this.expireAt(session, this.ttl); this.sessions.set(id, session); return session;
   }
   /** Issuance happens only for a trusted page navigation, never an API or socket request. */
@@ -136,8 +143,20 @@ export class WebSessions {
     return !!session && this.valid(session) && (statusRead || session.scope === webPageScope(context.expected)) && controlTokenMatches(session.proof, proof);
   }
   /** Use moves a session's end to now + TTL: only a session still valid, of the current scope and of this proof, so nothing ended comes back. */
-  renew(context: Pick<RequestSession, "session" | "expected">, proof: unknown): void {
-    if (context.session && this.accepts(context, proof)) context.session.expires = this.now() + this.ttl;
+  renew(context: Pick<RequestSession, "session" | "expected">, proof: unknown): boolean {
+    if (!context.session || !this.accepts(context, proof)) return false;
+    context.session.expires = this.now() + this.ttl;
+    return true;
+  }
+  /** A connection the guard let through keeps its session from expiring while open; its 8 idle hours start when the last one closes.
+   * A revoked or removed session is not brought back: its connections were aborted with it. */
+  hold(session: Session, connection: WebSessionConnection): void {
+    if (connectionClosed(connection) || !this.valid(session)) return;
+    session.live++;
+    connection.once("close", () => {
+      session.live--;
+      if (session.live === 0 && this.sessions.get(session.id) === session) session.expires = Math.max(session.expires, this.now() + this.ttl);
+    });
   }
   revoke(request: IncomingMessage): void {
     const context = requestSessions.get(request);
@@ -181,13 +200,18 @@ export function handleWebSessionHttp(request: IncomingMessage, response: ServerR
 }
 
 /** Socket authority retains the original session; expiry/revocation closes it and never adopts a successor. */
-export function webSocketAuthority(request: IncomingMessage, control: string, proof: unknown): { valid(): boolean; signal?: AbortSignal } | null {
+export function webSocketAuthority(request: IncomingMessage, control: string, proof: unknown): { valid(): boolean; signal?: AbortSignal; hold?(connection: WebSessionConnection): void } | null {
   const context = requestSessions.get(request);
   const session = context?.candidates.find(value => controlTokenMatches(value.proof, proof));
   const selected = context && session ? { ...context, session } : null;
   if (selected?.expected === control && selected.owner.accepts(selected, proof)) {
     if (request.headers.origin !== selected.session.origin) return null;
-    return { valid: () => selected.owner.accepts(selected, proof), signal: selected.session.abort.signal };
+    return { valid: () => selected.owner.accepts(selected, proof), signal: selected.session.abort.signal,
+      hold: connection => {
+        if (!pageOwnRequest(request) || !selected.owner.renew(selected, proof)) return;
+        selected.owner.hold(selected.session, connection);
+        requestUses.get(request)?.(connection);
+      } };
   }
   if (request.headers.cookie?.includes(COOKIE_PREFIX) || request.headers["sec-fetch-site"] !== undefined || !controlTokenMatches(control, proof)) return null;
   return { valid: () => true };
@@ -210,14 +234,20 @@ export function shellPageRead(request: IncomingMessage, origin: string): boolean
  * the cookie's session. Only a request the browser attributes to the page itself or to the person (no Sec-Fetch-Site, same-origin or
  * none) is use: another site, or another port of this machine, cannot keep an idle session alive by sending its cookie.
  */
-export function renewWebSession(request: IncomingMessage): void {
+export function renewWebSession(request: IncomingMessage, response: ServerResponse): void {
   const context = requestSessions.get(request);
-  if (context?.session && pageOwnRequest(request)) context.owner.renew(context, request.headers[WEB_PAGE_SESSION_HEADER] ?? context.session.proof);
-  requestUses.get(request)?.();
+  // Only an event stream (EventSource always asks for text/event-stream) holds its session open; an ordinary request in flight does
+  // not, so a session that ends while a request waits still refuses that request's effect.
+  const stream = request.method === "GET" && request.headers.accept?.includes("text/event-stream") ? response : undefined;
+  const renewed = !!context?.session && pageOwnRequest(request) && context.owner.renew(context, request.headers[WEB_PAGE_SESSION_HEADER] ?? context.session.proof);
+  if (renewed && stream) context!.owner.hold(context!.session!, stream);
+  // The account session is held open only by a page's stream: one whose page session the guard just accepted.
+  requestUses.get(request)?.(renewed ? stream : undefined);
 }
 
-/** Another session this request may use (the account session): renewed where the guard renews the page session, never earlier. */
-export function renewOnWebSessionUse(request: IncomingMessage, renew: () => void): void {
+/** Another session this request may use (the account session): renewed, and held by the request's connection, where the guard
+ * renews the page session, never earlier. */
+export function renewOnWebSessionUse(request: IncomingMessage, renew: (connection?: WebSessionConnection) => void): void {
   requestUses.set(request, renew);
 }
 

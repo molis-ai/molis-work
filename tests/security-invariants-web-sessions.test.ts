@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createServer, IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import test from "node:test";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { WebSocket } from "ws";
 import { WebSessions, authorizeLocalWebRequest, bindSocketAuthority, bindWebSocketAuthority, type AuthoritySocket } from "@molis-ai/molis-work-app-local-host";
 import { deferred, grantHomeProbe, homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -182,14 +182,79 @@ test("WAS-05 a session's timer does not end a session that was used since it was
   const proofNow = () => { const request = page(cookie); sessions.bind(request, control); return sessions.pageToken(request); };
   // Used at 40 s: its end moves to 100 s.
   now = 40_000;
-  const used = page(cookie); sessions.bind(used, control);
-  assert.equal(authorizeLocalWebRequest(used, response, new URL("http://localhost/"), control, new Map()), true);
+  const used = page(cookie), answered = new ServerResponse(used); sessions.bind(used, control);
+  assert.equal(authorizeLocalWebRequest(used, answered, new URL("http://localhost/"), control, new Map()), true);
+  answered.emit("close");
   // Its first lifetime runs out: the timer fires, finds the end moved, and waits again.
   now = 60_001; t.mock.timers.tick(lifetime);
   assert.equal(proofNow(), proof, "a session used since it was made outlives its first timer");
   // Left idle: when the timer fires past its end, the session is gone.
   now = 100_001; t.mock.timers.tick(lifetime);
   assert.equal(proofNow(), "", "a session idle for a lifetime is removed");
+});
+
+// WAS-05 (the user's choice, 2026-12-02): a page still connected is in use. An event stream or WebSocket the guard let through keeps
+// its session from expiring while it is open, with no other request; its lifetime of idleness starts when the last one closes. A
+// connection never keeps alive a session that was revoked, and a request the guard refused holds nothing open.
+test("WAS-05 a page connected only by its event stream stays valid past its lifetime; once it closes it ends a lifetime later; a revoke ends it with its stream open", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = 0;
+  const control = "synthetic-private-control-token-0123456789", lifetime = 60_000;
+  const sessions = new WebSessions("synthetic-stream-home", () => now, lifetime);
+  t.after(() => sessions.close());
+  const page = (cookie?: string, path = "/", headers: Record<string, string> = {}) =>
+    ({ method: "GET", url: path, headers: { host: "127.0.0.1:4173", ...(cookie ? { cookie } : {}), ...headers } }) as IncomingMessage;
+  const open = () => {
+    const issued = page(), response = new ServerResponse(issued); sessions.bind(issued, control, response);
+    return { cookie: String(response.getHeader("set-cookie")).split(";")[0]!, proof: sessions.pageToken(issued) };
+  };
+  const stream = (cookie: string, path = "/api/events", headers: Record<string, string> = {}) => {
+    const request = page(cookie, path, { accept: "text/event-stream", ...headers }), response = new ServerResponse(request); sessions.bind(request, control);
+    return { allowed: authorizeLocalWebRequest(request, response, new URL("http://localhost" + path), control, new Map()), close: () => response.emit("close") };
+  };
+  const proofNow = (cookie: string) => { const request = page(cookie); sessions.bind(request, control); return sessions.pageToken(request); };
+
+  const connected = open(), events = stream(connected.cookie);
+  assert.equal(events.allowed, true);
+  for (const at of [lifetime + 1, 2 * lifetime + 1, 3 * lifetime + 1]) { now = at; t.mock.timers.tick(lifetime); }
+  assert.equal(proofNow(connected.cookie), connected.proof, "three lifetimes with only its event stream open");
+  events.close();
+  now += lifetime - 1; t.mock.timers.tick(lifetime - 1);
+  assert.equal(proofNow(connected.cookie), connected.proof, "a lifetime has not yet passed since the stream closed");
+  now += 2; t.mock.timers.tick(lifetime);
+  assert.equal(proofNow(connected.cookie), "", "a lifetime after its last connection closed");
+
+  // The same for a page WebSocket (a terminal) its socket guard let through with the page's proof.
+  const terminal = open(), wire = new EventEmitter();
+  const socket = { close: () => wire.emit("close"), once: (event: "close", listener: () => void) => wire.once(event, listener) };
+  const upgrade = page(terminal.cookie, "/pty", { origin: "http://127.0.0.1:4173" }); sessions.bind(upgrade, control);
+  assert.ok(bindWebSocketAuthority(upgrade, control, terminal.proof, socket));
+  for (let step = 0; step < 3; step++) { now += lifetime + 1; t.mock.timers.tick(lifetime + 1); }
+  assert.equal(proofNow(terminal.cookie), terminal.proof, "three lifetimes with only its terminal socket open");
+  socket.close();
+  now += lifetime + 1; t.mock.timers.tick(lifetime + 1);
+  assert.equal(proofNow(terminal.cookie), "", "a lifetime after its socket closed");
+
+  // An ordinary request still in flight is not a connection: it does not keep its session from ending.
+  const waiting = open(), slow = stream(waiting.cookie, "/api/slow", { accept: "application/json" });
+  assert.equal(slow.allowed, true);
+  now += lifetime + 1; t.mock.timers.tick(lifetime + 1);
+  assert.equal(proofNow(waiting.cookie), "", "a request in flight did not hold it");
+  slow.close();
+
+  // A read the guard refuses (an account read with neither Origin nor Referer) holds nothing open.
+  const refused = open(), refusedStream = stream(refused.cookie, "/api/account", { [HEADER]: refused.proof });
+  assert.equal(refusedStream.allowed, false);
+  now += lifetime + 1; t.mock.timers.tick(lifetime + 1);
+  assert.equal(proofNow(refused.cookie), "", "a refused request kept nothing open");
+
+  // Logging out ends the session at once, its stream still open; closing the stream afterwards does not bring it back.
+  const revoked = open(), held = stream(revoked.cookie);
+  assert.equal(held.allowed, true);
+  sessions.revokeScope(control);
+  assert.equal(proofNow(revoked.cookie), "", "revoked with its stream open");
+  held.close();
+  assert.equal(proofNow(revoked.cookie), "", "and its stream closing does not revive it");
 });
 
 test("WAS-09 concurrent first documents in one browser retain both original sessions without cookie overwrite", { timeout: 30_000 }, async t => {

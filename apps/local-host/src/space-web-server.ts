@@ -332,7 +332,7 @@ async function closeSpaceSurface(core: SpaceWebSurface):Promise<void> {
   await core.spaceDisposed;
 }
 
-function bindSpaceSockets(server:http.Server,sessions:WebSessions,{surface,selection,attach}:Pick<ReturnType<typeof createSpaceContext>,'surface'|'selection'|'attach'>):void {
+function bindSpaceSockets(server:http.Server,sessions:WebSessions,{surface,selection,attach,account}:Pick<ReturnType<typeof createSpaceContext>,'surface'|'selection'|'attach'|'account'>):void {
   server.on('upgrade',(request,socket,head)=>{
     void (async()=>{try{
       if(!requestHost(request)){
@@ -341,6 +341,8 @@ function bindSpaceSockets(server:http.Server,sessions:WebSessions,{surface,selec
       }
       const entry=await surface(selection(request));
       sessions.bind(request, entry.token);
+      // The socket's own guard (webSocketAuthority) holds the account session open with the page session, never this entry.
+      renewOnWebSessionUse(request,connection=>account.renew(request,connection));
       const valid=attach(entry,request);
       if(!valid())throw new Error('SPACE_CHANGED');
       entry.connections.set(socket,valid);socket.once('close',()=>entry.connections.delete(socket));
@@ -455,7 +457,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
           return;
         }
         const selected=selection(request);
-        renewOnWebSessionUse(request,()=>account.renew(request));
+        renewOnWebSessionUse(request,connection=>account.renew(request,connection));
         let token=selected.space.kind==='local'?rootToken:tokenFor(selected);
         const callback=url.pathname==='/account/callback';
         // Protocol markers only route the request; the selected Home verifies the pending attempt.
@@ -554,7 +556,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
       }
     })));
   }));
-  bindSpaceSockets(server,sessions,{surface,selection,attach});
+  bindSpaceSockets(server,sessions,{surface,selection,attach,account});
   attachHostPresence(server,home);
   timer=setInterval(sweep,1000);timer.unref();
   shutdown=awaitWebServerShutdown(server,()=>{clearInterval(timer);sessions.close();loginSessions.close();stop();},

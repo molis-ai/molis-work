@@ -281,6 +281,39 @@ test("S-account-refresh the Host's own re-checks of an old page request do not k
  }finally{await f.close();}
 });
 
+// S-account-refresh (the user's choice, 2026-12-02): a page still connected is in use. Its account event stream, let through by the
+// guard, keeps the session valid past 8 hours with no other request (only the stream's own heartbeats, which never renew).
+test("S-account-refresh a page connected only by its account event stream stays signed in past 8 hours",async t=>{
+ const f=await accountRefreshFixture(t,accountProbeCore);let now=Date.now();t.mock.method(Date,'now',()=>now);const hours=60*60*1000;
+ const stop=new AbortController();
+ try{
+  await f.login('alice');
+  const {pageBinding}=await (await f.request('/api/personal/status?page=connected-page')).json();
+  // The page holds its page session as a browser does: the cookie its document was given.
+  const document=await fetch(f.origin+'/',{headers:{Cookie:f.cookie}});assert.equal(document.status,200);
+  const pageCookie=document.headers.getSetCookie().find(value=>value.startsWith('molis-work-web-'))?.split(';')[0];assert.ok(pageCookie);
+  const events=await fetch(f.origin+'/api/personal/events?page=connected-page&binding='+pageBinding,{headers:{Cookie:f.cookie+'; '+pageCookie,Origin:f.origin,Accept:'text/event-stream'},signal:stop.signal});
+  assert.equal(events.status,200);assert.match(events.headers.get('content-type')??'',/event-stream/u);
+  now+=9*hours;
+  assert.equal((await f.status()).identity?.userId,'alice','9 hours with only its event stream open');
+ }finally{stop.abort();await f.close();}
+});
+
+// Only a page's stream holds the account session: one sent with the account cookie alone, no page session, renews it once and holds
+// nothing open.
+test("S-account-refresh an account event stream without a page session does not keep the account session alive",async t=>{
+ const f=await accountRefreshFixture(t,accountProbeCore);let now=Date.now();t.mock.method(Date,'now',()=>now);const hours=60*60*1000;
+ const stop=new AbortController();
+ try{
+  await f.login('alice');
+  const {pageBinding}=await (await f.request('/api/personal/status?page=bare-page')).json();
+  const events=await fetch(f.origin+'/api/personal/events?page=bare-page&binding='+pageBinding,{headers:{Cookie:f.cookie,Origin:f.origin,Accept:'text/event-stream'},signal:stop.signal});
+  assert.equal(events.status,200);
+  now+=8*hours+60_000;
+  assert.equal((await f.status()).identity??null,null,'8 idle hours: the stream had no page session to hold it');
+ }finally{stop.abort();await f.close();}
+});
+
 test('account scripts parse and return destinations reject external and auth routes',()=>{
   assert.doesNotThrow(()=>new Function(PERSONAL_ACCOUNT_CLIENT_SCRIPT));
   assert.equal(personalReturnPath('/projects/demo?view=work#task'),'/projects/demo?view=work#task');

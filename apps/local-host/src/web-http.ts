@@ -267,7 +267,7 @@ export function authorizeLocalWebRequest(
     if (request.headers["sec-fetch-site"] !== undefined && isGuardedMutationPath(url.pathname) && !webBrowserReadAuthenticated(request, controlToken)) return refuse(response, locale);
     const allowed = url.pathname === "/api/account" || url.pathname.startsWith("/api/account/")
       ? authorizeAccountRead(request, response, host, controlToken) : true;
-    if (allowed) renewWebSession(request);
+    if (allowed) renewWebSession(request, response);
     return allowed;
   }
   if (!isGuardedMutationPath(url.pathname)) {
@@ -338,7 +338,7 @@ export function authorizeLocalWebRequest(
   });
   if (handleWebSessionHttp(request, response, url)) return false;
   // Every check above passed: this is the page in use, and its session's end moves on (S-web-sessions, WAS-05).
-  renewWebSession(request);
+  renewWebSession(request, response);
   return true;
 }
 

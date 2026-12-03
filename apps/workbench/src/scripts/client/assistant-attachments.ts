@@ -9,7 +9,7 @@ import { BROUGHT_TEXT_SCRIPT } from "./brought-text.js";
  * platform's material service: a picture is shown to the model in the round it is sent with, and a document is read once by the
  * platform's readers (a PDF's text or its scanned pages, Word). `refused` says why a file cannot go before anything is read
  * (other binary files would reach the model as noise; audio and video are not transcribed on this machine, batch 112; a spreadsheet
- * or a slide deck is not read yet, and the row says to save it as PDF or CSV first). A picture over what a model takes in one image,
+ * or a slide deck is not read yet, and the row says to save a sheet as CSV or PDF, slides or a document as PDF or plain text). A picture over what a model takes in one image,
  * or of a kind the model is not shown (HEIC and the like), is drawn again here at the same proportions, smaller, before it goes; only
  * one that still does not fit says so. How many pictures one Send shows is not counted here: the model's runtime says when a round
  * is more than it takes, and the person is told its reason (batch 113, BLIND-20).
@@ -30,12 +30,15 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
   const readBase64 = (file) => new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(",")[1] || ""); reader.onerror = () => reject(reader.error); reader.readAsDataURL(file); });
   const isImage = (file) => /^image\//.test(typeOf(file)) || /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?|svg)$/i.test(file.name);
   const isDocument = (file) => typeOf(file) === "application/pdf" || /\.(pdf|docx)$/i.test(file.name);
-  const isOffice = (file) => /\.(xlsx?|xlsm|ods|numbers|pptx?|odp|key|docm?|odt|rtf|pages)$/i.test(file.name);
+  // Office files are not read yet: a sheet keeps its table as CSV, slides and documents keep their words as PDF or plain text.
+  const isSheet = (file) => /\.(xlsx?|xlsm|ods|numbers)$/i.test(file.name);
+  const isOffice = (file) => /\.(pptx?|odp|key|docm?|odt|rtf|pages)$/i.test(file.name);
   const isText = (file) => /^text\//.test(file.type) || /\.(txt|md|markdown|csv|tsv|json|jsonl|ya?ml|xml|html?|css|js|mjs|ts|tsx|jsx|py|rb|go|rs|java|kt|swift|c|h|cpp|sql|sh|log|ini|toml)$/i.test(file.name);
   const refused = (file) => {
     if (isImage(file)) return "";
     if (isDocument(file)) return file.size > limits.document_bytes ? readText("workbench.assistant-attachments.file-over-25-mb-bring-only-part-need") : "";
-    if (isOffice(file)) return readText("workbench.assistant-attachments.office-file-save-as-pdf-or-csv");
+    if (isSheet(file)) return readText("workbench.assistant-attachments.sheet-save-as-csv-or-pdf");
+    if (isOffice(file)) return readText("workbench.assistant-attachments.document-save-as-pdf-or-text");
     return isText(file) ? "" : readText("workbench.assistant-attachments.only-text-documents-images-can-be-read");
   };
   const shown = (file) => /^image\/(png|jpeg|gif|webp)$/.test(typeOf(file)) && file.size <= limits.image_bytes;

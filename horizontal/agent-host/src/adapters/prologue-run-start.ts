@@ -135,20 +135,11 @@ export async function takeImagesIn(runtime: PrologueRuntimePort, wanted: readonl
     for (const image of wanted) {
       const bytes = execution?.images?.find(one => one.material_id === image.material_id)?.bytes;
       if (!bytes || !runtime.images) throw agentErrors.capability_unavailable(`图片「${image.title}」没有读到，没有发给模型`);
-      const taken = await runtime.images.intake({ bytes, name: image.title }).catch((error: unknown) => {
-        if (!overRuntimeLimit(error)) throw error;
-        throw agentErrors.images_over_runtime_limit(`模型运行时没有收下这一轮的图片：${error.message}`, { reason: error.message, image: image.title },
-          { key: "common.error.images-over-runtime-limit" });
-      });
+      const taken = await runtime.images.intake({ bytes, name: image.title });
       materials.push({ ...image, resource: taken.resource });
     }
   } catch (error) { release(); throw error; }
   return { materials, release };
-}
-
-/** The runtime's refusal of what it would hold (how many, how large, how much in all), with the reason it gave. */
-function overRuntimeLimit(error: unknown): error is { code: "RESOURCE_LIMIT_EXCEEDED"; message: string } {
-  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "RESOURCE_LIMIT_EXCEEDED" && typeof (error as { message?: unknown }).message === "string";
 }
 
 /** Start one round of a session already checked as idle: the runtime runs it, and the store follows it from its first event. */

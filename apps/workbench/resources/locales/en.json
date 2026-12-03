@@ -1195,7 +1195,8 @@
         "other": "At most {count} items at a time"
       }
     },
-    "workbench.assistant-attachments.office-file-save-as-pdf-or-csv": "This kind of file can’t be read yet. Save it as PDF or CSV first",
+    "workbench.assistant-attachments.document-save-as-pdf-or-text": "This kind of file can’t be read yet. Save it as PDF or plain text first",
+    "workbench.assistant-attachments.sheet-save-as-csv-or-pdf": "Spreadsheet files can’t be read yet. Save the file as CSV or PDF first",
     "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can": "Only PNG, JPEG, GIF or WebP images can be added",
     "workbench.assistant-attachments.only-text-documents-images-can-be-read": "You can bring text, PDF, Word and images. Audio and video are not transcribed.",
     "workbench.assistant-attachments.text-over-total-bring-only-part-need": {
@@ -10087,7 +10088,8 @@
     "common.error.forbidden": "You don’t have permission for this action right now. Check your settings to update access.",
     "common.error.not-found": "Couldn’t find this item. It may have been deleted or moved.",
     "common.error.conflict": "This item just changed. Refresh to check the latest state and try again.",
-    "common.error.images-over-runtime-limit": "This round’s images are more than the model can take, so nothing was sent. Try fewer or smaller images.",
+    "common.error.image-over-runtime-size": "One image is larger than the model can take in one piece, so nothing was sent. Try a smaller image.",
+    "common.error.images-over-runtime-total": "The model is already holding as many images as it can in all, so this round wasn’t sent. Try fewer images, or try again after other conversations finish.",
     "common.error.too-large": "This content is over the size limit. Trim it down and try again.",
     "common.error.rate-limited": "Too many requests right now. Wait a moment and try again.",
     "common.error.cancelled": "Canceled. Unfinished changes weren’t applied.",

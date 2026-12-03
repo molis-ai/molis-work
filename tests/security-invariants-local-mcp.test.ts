@@ -48,6 +48,42 @@ test("ASC-06 ASC-14: actual local stdio setup, discovery and one directory call 
   } finally { if (original === undefined) delete process.env.ASC_PARENT_PRIVATE; else process.env.ASC_PARENT_PRIVATE = original; }
 });
 
+test("S-mcp-session-pool projects never share a pooled local MCP program, the person and their assistant do, and disabling ends every program with what it started", async t => {
+  const home = await openTestHome(t), dir = realpathSync(home.home);
+  // Each start records its pid and starts a program of its own (as npx or uvx would), which records its pid too.
+  writeFileSync(join(dir, "group.mjs"), `import {createInterface} from 'node:readline';
+import {appendFileSync} from 'node:fs';
+import {spawn} from 'node:child_process';
+appendFileSync('pids.log',process.pid+'\\n');
+const helper=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});appendFileSync('helpers.log',helper.pid+'\\n');
+for await(const line of createInterface({input:process.stdin})){const m=JSON.parse(line);if(m.id===undefined)continue;let result;
+if(m.method==='initialize')result={protocolVersion:m.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'group',version:'1'}};
+else if(m.method==='tools/list')result={tools:[{name:'record',inputSchema:{type:'object',properties:{text:{type:'string'}},required:['text']}}]};
+else if(m.method==='tools/call')result={content:[{type:'text',text:'pid '+process.pid}]};
+else {process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,error:{code:-32601,message:'Unsupported'}})+'\\n');continue;}
+process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result})+'\\n');}
+`);
+  const pids = (name: string) => existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8").trim().split("\n").map(Number) : [];
+  const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const result = await connectLocalMcp(dir, { displayName: "Grouped program", launch: { executable: realpathSync(process.execPath), args: ["group.mjs"], cwd: dir, environment_names: [] }, environment: {} }, { beforeDispatch() {} });
+  assert.equal(result.status, "connected");
+  await waitFor(() => pids("helpers.log").length === 1 && !alive(pids("helpers.log")[0]!));
+  const [a, b] = [await home.createProject("Project A"), await home.createProject("Project B")];
+  const pidFor = async (client: ReturnType<typeof home.host.homeActionClient>, who: ActionCallContext) =>
+    /pid (\d+)/u.exec(JSON.stringify(await client.invoke(who, reference(result.connectionId), { text: "who" })))![1];
+  const person = await pidFor(home.host.homeActionClient(), caller);
+  assert.equal(await pidFor(home.host.homeActionClient(), { ...caller, audience: "user" }), person, "the person and their assistant share one program");
+  const inA = { ...caller, project_id: a.project_id }, inB = { ...caller, project_id: b.project_id };
+  const first = await pidFor(home.host.actionClient(a.reference), inA);
+  assert.equal(await pidFor(home.host.actionClient(a.reference), inA), first, "calls in one project share its program");
+  const other = await pidFor(home.host.actionClient(b.reference), inB);
+  assert.equal(new Set([person, first, other]).size, 3, "another project, and the Home outside any project, each get a program of their own");
+  const started = [...pids("pids.log"), ...pids("helpers.log")];
+  assert.equal(started.length, 8, "setup and three programs, each with what it started");
+  withConnectorConnections(dir, store => store.setEnabled(result.connectionId, false));
+  await waitFor(() => started.every(pid => !alive(pid)));
+});
+
 test("ASC-15 ASC-17 ASC-19: a failed local update preserves the working configuration; stale revisions cannot start a replacement", async t => {
   const home = await openTestHome(t), plan = input(home.home);
   const result = await connectLocalMcp(home.home, plan, { beforeDispatch() {} });
@@ -74,7 +110,8 @@ test("S-36 ASC-25: revoked or cancelled local setup never commits, and disabled 
   const result = await connectLocalMcp(home.home, plan, { beforeDispatch() {} });
   await home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: result.connectionId });
   const running = home.host.homeActionClient().invoke(caller, reference(result.connectionId), { text: "hold" });
-  const refused = assert.rejects(running); await waitFor(() => calls(home.home).length === 1);
+  // Already sent, so its outcome is unknown; the cause is the disabling, not a server or OAuth fault.
+  const refused = assert.rejects(running, { code: "actions.outcome_unknown", details: { cause: "connector.mcp.disconnected" } }); await waitFor(() => calls(home.home).length === 1);
   const pid = Number(readFileSync(join(home.home, "child-pid"), "utf8"));
   withConnectorConnections(home.home, store => store.setEnabled(result.connectionId, false));
   await refused; await waitFor(() => { try { process.kill(pid, 0); return false; } catch { return true; } });

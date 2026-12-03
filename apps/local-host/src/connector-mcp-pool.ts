@@ -43,16 +43,21 @@ export interface PooledMcpConnection {
   remember(inspection: McpInspection, since: McpListingStart): void;
 }
 
+/**
+ * Who shares one server session: the project the call is made in (null outside any) and the principal making it. Principals are a person
+ * (the person, their assistant and their own workflows), one plugin installation, or one external MCP client (`mcpSessionPrincipal`).
+ */
+export interface McpSessionOwner { project: string | null; principal: string }
+
 /** Which pooled connection an operation runs on. */
-export interface McpPoolTarget { home: string; id: string; partition: string; fingerprint: string }
+export interface McpPoolTarget extends McpSessionOwner { home: string; id: string; fingerprint: string }
 
 /** When the pool lets go of a connection nobody used for a while; returns how to call that off. */
 export type McpIdleRelease = (release: () => void) => () => void;
 
-interface Entry {
+interface Entry extends McpSessionOwner {
   readonly home: string;
   readonly id: string;
-  readonly partition: string;
   readonly fingerprint: string;
   readonly binding: McpConnectionBinding;
   opened?: Promise<OpenedMcpConnection>;
@@ -76,16 +81,17 @@ const afterQuietSpell: McpIdleRelease = release => {
 };
 
 /**
- * One live MCP connection per (Home, connection, partition, fingerprint): opened on first use, reused by later operations one at a time,
- * closed after a quiet spell, and closed at once when the connection is changed, disabled, revoked or removed, or the Host closes (C-09).
- * The partition is the project the call is made in (or none): projects never share a server session or a child process. The fingerprint
- * is the configuration and credential revision it was opened with; a different one is a different connection.
+ * One live MCP connection per (Home, connection, project, principal, fingerprint): opened on first use, reused by later operations one at
+ * a time, closed after a quiet spell, and closed at once when the connection is changed, disabled, revoked or removed, or the Host closes
+ * (C-09); `withdraw` closes the ones of a deleted project, an uninstalled plugin or a revoked grant. Neither projects nor principals share a
+ * server session or a child process (C-02, C-11). The fingerprint is the configuration and credential revision it was opened with; a
+ * different one is a different connection.
  */
 export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease } = {}) {
   const idleRelease = options.idleRelease ?? afterQuietSpell;
   const entries = new Map<string, Entry>();
   const homes = new Map<string, () => void>();
-  const keyOf = (home: string, id: string, partition: string) => JSON.stringify([home, id, partition]);
+  const keyOf = (home: string, id: string, owner: McpSessionOwner) => JSON.stringify([home, id, owner.project, owner.principal]);
 
   function watchHome(home: string) {
     if (!homes.has(home)) homes.set(home, subscribeConnectorChanges(home, id => { void close(home, id); }));
@@ -98,7 +104,7 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
 
   function retire(entry: Entry): Promise<void> {
     if (entry.closed) return entry.closed;
-    const key = keyOf(entry.home, entry.id, entry.partition);
+    const key = keyOf(entry.home, entry.id, entry);
     if (entries.get(key) === entry) entries.delete(key);
     entry.cancelIdle?.();
     entry.binding.control = IDLE;
@@ -108,7 +114,7 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
     return entry.closed;
   }
 
-  /** Closes every open connection of this connection id in the Home, whatever project it was opened in. */
+  /** Closes every open connection of this connection id in the Home, whatever project and principal it was opened for. */
   async function close(home: string, id: string): Promise<void> {
     const name = connectorHomeKey(home);
     await Promise.all([...entries.values()].filter(entry => entry.home === name && entry.id === id).map(retire));
@@ -116,6 +122,11 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
   async function closeHome(home: string): Promise<void> {
     const name = connectorHomeKey(home);
     await Promise.all([...entries.values()].filter(entry => entry.home === name).map(retire));
+  }
+  /** Closes the Home's connections whose owner matches, now: one in use fails its operation, as when the connection is disabled. */
+  async function withdraw(home: string, match: (owner: McpSessionOwner) => boolean): Promise<void> {
+    const name = connectorHomeKey(home);
+    await Promise.all([...entries.values()].filter(entry => entry.home === name && match(entry)).map(retire));
   }
   onConnectorResourcesClose(closeHome);
 
@@ -150,28 +161,29 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
    * Runs one operation on the pooled connection, after any operation already on it. After a failure, `keep` says whether the connection
    * is still in a known state: an answer from the server, or a refusal of the Host's own before anything was sent, keeps it; a cancelled
    * or unanswered request closes it, so nothing the server may still be doing is reused. When the connection says the server ended its
-   * session without handling the request, the operation runs once more on a new connection, with a fresh `control`; nothing else is retried.
+   * session, the operation runs once more on a new connection, with a fresh `control`, only if `resend` allows it (nothing of it was sent,
+   * or it only reads): a proxy or server may answer 404 after it did the work, and a write is never done twice. Nothing else is retried.
    */
   async function use<T>(target: McpPoolTarget, control: () => McpOperationControl,
     open: (binding: McpConnectionBinding) => Promise<OpenedMcpConnection>, run: (connection: PooledMcpConnection) => Promise<T>,
-    keep: (error: unknown) => boolean): Promise<T> {
+    keep: (error: unknown) => boolean, resend: () => boolean): Promise<T> {
     const first = { ended: false };
     try { return await useOnce(target, control(), open, run, keep, first); }
-    catch (error) { if (!first.ended) throw error; }
+    catch (error) { if (!first.ended || !resend()) throw error; }
     return useOnce(target, control(), open, run, keep, { ended: false });
   }
 
   async function useOnce<T>(target: McpPoolTarget, control: McpOperationControl,
     open: (binding: McpConnectionBinding) => Promise<OpenedMcpConnection>, run: (connection: PooledMcpConnection) => Promise<T>,
     keep: (error: unknown) => boolean, outcome: { ended: boolean }): Promise<T> {
-    const name = connectorHomeKey(target.home), key = keyOf(name, target.id, target.partition);
+    const name = connectorHomeKey(target.home), key = keyOf(name, target.id, target);
     let entry = entries.get(key);
     if (entry && entry.fingerprint !== target.fingerprint) {
       await retire(entry);
       entry = undefined;
     }
     if (!entry) {
-      entry = { home: name, id: target.id, partition: target.partition, fingerprint: target.fingerprint, binding: { control: IDLE }, busy: 0, turn: Promise.resolve() };
+      entry = { home: name, id: target.id, project: target.project, principal: target.principal, fingerprint: target.fingerprint, binding: { control: IDLE }, busy: 0, turn: Promise.resolve() };
       entries.set(key, entry);
       watchHome(name);
     }
@@ -210,8 +222,8 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
     }
   }
 
-  /** The connections open now in this Home, by connection id (once each, however many projects use it). */
+  /** The connections open now in this Home, by connection id (once each, however many projects and principals use it). */
   const openConnections = (home: string) => [...new Set([...entries.values()].filter(entry => entry.home === connectorHomeKey(home) && !entry.closed).map(entry => entry.id))];
 
-  return { use, close, closeHome, openConnections };
+  return { use, close, closeHome, withdraw, openConnections };
 }

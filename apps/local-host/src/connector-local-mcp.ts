@@ -1,13 +1,13 @@
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { delimiter, isAbsolute } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { isJSONRPCErrorResponse, isJSONRPCRequest, isJSONRPCResultResponse, type RequestId } from "@modelcontextprotocol/sdk/types.js";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { connectorProtocolSecrets, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
+import { McpProcessGroupTransport } from "./connector-mcp-stdio.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 
 export interface LocalMcpLaunch {
@@ -109,7 +109,7 @@ export async function openLocalMcpClient(config: LocalMcpConfiguration, environm
   const values = localMcpEnvironment(launch, environment);
   const client = new Client({ name: "molis-work", version: PRODUCT_VERSION }, { capabilities: {} });
   const env = { ...values, ...(launch.runtime_path ? { PATH: [...launch.runtime_path, "/usr/bin", "/bin"].join(delimiter) } : {}) };
-  const transport = new StdioClientTransport({ command: launch.executable, args: launch.args, cwd: launch.cwd, env, stderr: "pipe" });
+  const transport = new McpProcessGroupTransport({ command: launch.executable, args: launch.args, cwd: launch.cwd, env, stderr: "pipe" });
   watchMcpStdioDispatch(transport, current);
   // Child diagnostics may contain credentials. Drain without logging or returning their bytes.
   transport.stderr?.on("data", () => undefined);

@@ -16,7 +16,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { ListToolsRequestSchema, CallToolRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connector-mcp.js";
+import { callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, mcpSessionOwner, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connector-mcp.js";
 import { ActionError, actionReachesAudience, bindActionClient, isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { captureHostLog, stdioMcpLaunch, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
@@ -335,12 +335,16 @@ test("RAC2884 MCP OAuth DCR and PKCE survive a new host instance; refresh and 40
     assert.equal(complete.tools[0]?.name, "echo");
     assert.equal(remote.stats().authClient, "dynamic-test-client");
     await assert.rejects(restarted.completeMcpAuthorization(temp, { state, code: "valid-code", origin: callbackOrigin }), /已使用/);
+    await restarted.inspectMcpConnection(temp, complete.connectionId);
+    // A refresh on the open connection writes its tokens (and discovery) only: an edit made since it opened is kept.
+    withConnectorProtocols(temp, store => store.save({ ...store.get<McpConfiguration>(complete.connectionId)!, displayName: "Edited while open" }));
     clock += 3_600_000;
     await restarted.inspectMcpConnection(temp, complete.connectionId);
     assert.equal(remote.stats().refreshCount, 1);
     remote.rejectCurrentToken();
     await restarted.inspectMcpConnection(temp, complete.connectionId);
     assert.equal(remote.stats().refreshCount, 2);
+    assert.equal(withConnectorProtocols(temp, store => store.get<McpConfiguration>(complete.connectionId)?.displayName), "Edited while open");
     assert.equal(await restarted.resolveMcpConnectionToken(temp, complete.connectionId, remote.endpoint), "oauth-access-2");
     const serialized = withConnectorProtocols(temp, store => JSON.stringify(store.get(complete.connectionId)));
     assert.equal(serialized.includes("oauth-refresh"), false);
@@ -627,18 +631,27 @@ test("D5-01: tools listed over HTTP are kept only while the server's event strea
   } finally { await host.closeMcpConnections(temp); await stateless.close(); await stateful.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
-test("D5-01: when the server has dropped the session, the request it did not handle is sent once more on a new session", async () => {
+test("D5-01: when the server has dropped the session, a read it did not handle is sent once more on a new session; a write is reported as of unknown outcome", async () => {
   const temp = home(), remote = await fixture({ listChanged: true, stateful: true });
   const host = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
   try {
     const connection = await host.startMcpConnection(temp, { serviceId: "figma", displayName: "Sessions", origin: callbackOrigin });
     await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "first" });
-    const opened = remote.stats().initializationCount, called = remote.stats().callCount;
+    let opened = remote.stats().initializationCount, called = remote.stats().callCount;
     remote.forgetSessions();
-    const result = await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "after the restart" });
-    assert.match(JSON.stringify(result), /after the restart/u, "the call goes through instead of being reported as of unknown outcome");
+    const result = await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "after the restart" }, { readOnly: true });
+    assert.match(JSON.stringify(result), /after the restart/u, "the read goes through instead of being reported as of unknown outcome");
     assert.equal(remote.stats().initializationCount, opened + 1, "on one new session");
     assert.equal(remote.stats().callCount, called + 1, "and the server handled it exactly once");
+    // A write already sent is never sent twice: a server or proxy that answers 404 may have done it anyway.
+    opened = remote.stats().initializationCount; called = remote.stats().callCount;
+    remote.forgetSessions();
+    await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "a write" }), { code: "actions.outcome_unknown" });
+    assert.equal(remote.stats().initializationCount, opened, "no new session was opened to send it again");
+    assert.equal(remote.stats().callCount, called);
+    // The unknown session was let go: the next write opens a new one and is sent once.
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "next write" });
+    assert.equal(remote.stats().callCount, called + 1);
   } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
@@ -667,22 +680,50 @@ test("D5-01: a new bearer token opens a new connection, and a connection that fa
   } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
-test("D5-01: operations on one pooled connection run one after another, and each project opens its own", async () => {
-  const opens: string[] = [];
+test("D5-01 S-mcp-session-pool: operations on one pooled connection run one after another; each project and each principal opens its own, and withdrawing one closes only it", async () => {
+  const opens: string[] = [], closed: string[] = [];
   let running = 0, overlapped = false;
   const pool = createMcpConnectionPool({ idleRelease: () => () => {} });
   const temp = home();
-  const use = (partition: string) => pool.use({ home: temp, id: "connection", partition, fingerprint: "f" }, () => ({}),
-    async () => { opens.push(partition); await delay(10); return { client: new Client({ name: "pool-test", version: "1" }), close: async () => {} }; },
-    async () => { running++; overlapped ||= running > 1; await delay(10); running--; return partition; }, () => true);
+  const use = (project: string | null, principal = "person") => pool.use({ home: temp, id: "connection", project, principal, fingerprint: "f" }, () => ({}),
+    async () => { opens.push(`${project}/${principal}`); await delay(10); return { client: new Client({ name: "pool-test", version: "1" }), close: async () => { closed.push(`${project}/${principal}`); } }; },
+    async () => { running++; overlapped ||= running > 1; await delay(10); running--; return project; }, () => true, () => false);
   try {
     assert.deepEqual(await Promise.all([use("a"), use("a"), use("b")]), ["a", "a", "b"]);
-    assert.deepEqual(opens.sort(), ["a", "b"], "two first uses at once in one project open it once; another project opens its own");
+    assert.deepEqual(opens.sort(), ["a/person", "b/person"], "two first uses at once in one project open it once; another project opens its own");
     assert.equal(overlapped, true, "the two projects ran side by side");
     running = 0; overlapped = false;
     await Promise.all([use("a"), use("a")]);
     assert.equal(overlapped, false, "while two operations on one connection never overlap");
+    await Promise.all([use(null), use(null, "install:plugin-one"), use(null, "install:plugin-two"), use(null, "mcp:client-one")]);
+    assert.deepEqual(opens.filter(key => key.startsWith("null/")).sort(), ["null/install:plugin-one", "null/install:plugin-two", "null/mcp:client-one", "null/person"],
+      "outside any project, the person, each plugin installation and each MCP client open their own");
+    await pool.withdraw(temp, owner => owner.principal === "install:plugin-one");
+    assert.deepEqual(closed, ["null/install:plugin-one"], "withdrawing one installation closes its session only");
+    await pool.withdraw(temp, owner => owner.project === "a");
+    assert.deepEqual(closed.sort(), ["a/person", "null/install:plugin-one"]);
   } finally { await pool.closeHome(temp); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("S-mcp-session-pool: a caller's session owner is its project and principal, and the directory withdraws the Home's sessions on any revocation", async () => {
+  const person = { project_id: null, audience: "user" as const, actor_id: "web-user" };
+  assert.deepEqual(mcpSessionOwner(person), { project: null, principal: "person" });
+  assert.deepEqual(mcpSessionOwner({ ...person, audience: "agent", actor_id: "assistant" }), mcpSessionOwner(person), "the person and their assistant are one principal");
+  assert.deepEqual(mcpSessionOwner({ ...person, project_id: "project-a" }), { project: "project-a", principal: "person" });
+  assert.deepEqual(mcpSessionOwner({ ...person, calling_install_id: "install-1" }), { project: null, principal: "install:install-1" });
+  assert.deepEqual(mcpSessionOwner({ ...person, delegated_by: "plugin.one" }), { project: null, principal: "delegated:plugin.one" });
+  assert.deepEqual(mcpSessionOwner({ ...person, audience: "mcp", actor_id: "client-1" }), { project: null, principal: "mcp:client-1" });
+  const temp = home(), localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
+  let listener: (() => void) | undefined, unsubscribed = false;
+  const withdrawn: string[] = [];
+  const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, permissions: { onRevoked(next) { listener = next as () => void; return () => { unsubscribed = true; }; } },
+    withdraw: async (target, match) => { withdrawn.push(`${target}:${match({ project: "any", principal: "any" })}`); } });
+  try {
+    listener?.();
+    assert.deepEqual(withdrawn, [`${temp}:true`], "a revocation closes every session of the Home");
+    directory.close();
+    assert.equal(unsubscribed, true, "and closing the directory stops listening");
+  } finally { directory.close(); await localHost.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
 test("D5-01 C-09: a local program is started once, re-lists its tools only when it announces a change, and stops at once when disabled", async t => {

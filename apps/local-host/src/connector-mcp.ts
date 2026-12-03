@@ -8,13 +8,14 @@ import { randomUUID } from "node:crypto";
 import { connectorProductAuth } from "./connector-product-auth.js";
 import { createHash } from "node:crypto";
 import { connectorHomeKey, withConnectorRequest } from "./connector-lifecycle.js";
-import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mcpInputFingerprint } from "./mcp-tool-actions.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { auth, UnauthorizedError, type OAuthClientProvider, type OAuthDiscoveryState } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SSEClientTransport, SseError } from "@modelcontextprotocol/sdk/client/sse.js";
-import { StdioClientTransport, type StdioServerParameters } from "@modelcontextprotocol/sdk/client/stdio.js";
+import type { StdioServerParameters } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { McpProcessGroupTransport } from "./connector-mcp-stdio.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import type { LocalMcpLaunch, LocalMcpLaunchInput } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
@@ -28,7 +29,7 @@ import { PRODUCT_VERSION } from "./product-version.js";
 import { publicAddress, sendPublicHttpsResponse } from "./public-https.js";
 import { activeMcpOperation, resolveMcpServer, mcpOperationAuthority, mcpSourcePin, productMcpClientEligible, type McpSourcePin, type McpOperationAuthority, type StoredMcpConfiguration } from "./connector-mcp-configuration.js";
 import { businessMcpRequestId, localMcpConnectionState, openLocalMcpClient, trackMcpDispatch, watchMcpReplies, watchMcpStdioDispatch, type McpDispatch, type McpDispatchWatch } from "./connector-local-mcp.js";
-import { createMcpConnectionPool, type McpConnectionBinding, type McpIdleRelease, type OpenedMcpConnection, type PooledMcpConnection } from "./connector-mcp-pool.js";
+import { createMcpConnectionPool, type McpConnectionBinding, type McpIdleRelease, type McpSessionOwner, type OpenedMcpConnection, type PooledMcpConnection } from "./connector-mcp-pool.js";
 
 export interface McpServerConfiguration {
   endpoint: string;
@@ -75,9 +76,13 @@ interface McpRequestOptions {
   assertCurrent?(): void;
   onBusinessDispatch?: () => void;
   dispatch?: McpDispatch;
-  /** The project the call is made in (null outside any): a connection's server session or child is shared only within one. */
-  partition?: string | null;
+  /** Who the call is made for: a connection's server session or child is shared only by calls of the same project and principal. Absent: the person, outside any project. */
+  session?: McpSessionOwner;
+  /** The operation only reads: after the server says it ended the session, it may be sent again on a new one even if it was sent. */
+  readOnly?: boolean;
 }
+/** The person, their assistant and their own workflows: one principal (`McpSessionOwner`). */
+export const MCP_PERSON_PRINCIPAL = "person";
 interface McpToolRequestOptions extends McpRequestOptions {
   expectedInputFingerprint?: string;
   onInspection?(inspection: McpInspection): void;
@@ -223,7 +228,7 @@ async function openStdioMcpChild(launch: LocalMcpLaunch, stdioTransport: Connect
   const abort = () => { void client.close().catch(() => {}); };
   try {
     const parameters: StdioServerParameters = { command: launch.command, args: launch.args, env: launch.env, cwd: launch.cwd, stderr: "pipe" };
-    const transport = stdioTransport ? stdioTransport(parameters) : new StdioClientTransport(parameters);
+    const transport = stdioTransport ? stdioTransport(parameters) : new McpProcessGroupTransport(parameters);
     watchMcpStdioDispatch(transport, watch);
     // A child that lives on would block once its stderr pipe fills; its diagnostics may hold credentials, so they are read and dropped.
     (transport as { stderr?: { on?(event: "data", listener: () => void): unknown } | null }).stderr?.on?.("data", () => undefined);
@@ -286,6 +291,11 @@ function watchEventStream(fetchFn: typeof fetch): { fetch: typeof fetch; channel
   return { fetch: watched, channel: () => open ? opened : undefined };
 }
 
+/** The Host's own refusal now (the connection was disabled, disconnected or removed, or authority withdrawn), if there is one. */
+function refusalNow(check: () => void): ActionError | undefined {
+  try { check(); return undefined; } catch (error) { return error instanceof ActionError ? error : undefined; }
+}
+
 /** A failure after which a pooled connection is still in a known state: the server answered, or the Host refused before sending. */
 function keepsConnection(error: unknown): boolean {
   if (error instanceof McpError) return error.code !== ErrorCode.RequestTimeout && error.code !== ErrorCode.ConnectionClosed;
@@ -317,9 +327,18 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
       requireSynchronous(control.assertCurrent?.());
     };
     let authorizationUrl: string | undefined;
-    const saveConfig = () => {
-      if (state) { checkActive?.(); withConnectorProtocols(home, store => store.update(state, config)); }
-      else if (config.sessionId === config.connectionId) { checkActive?.(); withConnectorProtocols(home, store => store.save(config)); }
+    // Only the discovery is this session's to write: the saved connection is read now, so an edit made while it was open is kept.
+    const saveDiscovery = () => {
+      if (state) { checkActive(); withConnectorProtocols(home, store => store.update(state, config)); return; }
+      if (config.sessionId !== config.connectionId) return;
+      checkActive();
+      withConnectorProtocols(home, store => {
+        const saved = store.get<McpConfiguration>(config.connectionId);
+        if (!saved) return;
+        const { discovery: _, ...rest } = saved;
+        const next: McpConfiguration = config.discovery === undefined ? rest : { ...rest, discovery: config.discovery };
+        store.save(next);
+      });
     };
     const oauth: OAuthClientProvider = {
       redirectUrl: config.redirectUri,
@@ -349,13 +368,13 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
         authorizationUrl = url.href;
       },
       discoveryState: () => { checkActive(); return config.discovery; },
-      saveDiscoveryState: discovery => { checkActive?.(); bindStagedOAuthClient(secrets, discovery.authorizationServerUrl, Boolean(state)); config.discovery = discovery; saveConfig(); },
+      saveDiscoveryState: discovery => { checkActive?.(); bindStagedOAuthClient(secrets, discovery.authorizationServerUrl, Boolean(state)); config.discovery = discovery; saveDiscovery(); },
       invalidateCredentials: scope => {
         checkActive?.();
         if (scope === "all" || scope === "tokens") for (const name of ["oauth", "access", "expires"]) secrets.delete(name);
         if (scope === "all" || scope === "client") secrets.delete("client");
         if (scope === "all" || scope === "verifier") secrets.delete("verifier");
-        if (scope === "all" || scope === "discovery") { delete config.discovery; saveConfig(); }
+        if (scope === "all" || scope === "discovery") { delete config.discovery; saveDiscovery(); }
       },
     };
     return { oauth, secrets, checkActive, authorizationUrl: () => authorizationUrl, fetch: guardConnectorMcpFetch(config, checkActive, control, Boolean(options.testServers)) };
@@ -587,7 +606,8 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
         const report = () => { if (!reported) { reported = true; options.onBusinessDispatch?.(); } };
         // A local program's connection must still be enabled and unchanged at each step, as when it was opened.
         const beforeDispatch = local ? async () => { await options.beforeDispatch?.(); local.check(); } : options.beforeDispatch;
-        const target = { home, id, partition: JSON.stringify(options.partition ?? null), fingerprint: fingerprintOf(home, config, identity, revision, Boolean(authority.server.stdio)) };
+        const target = { home, id, project: options.session?.project ?? null, principal: options.session?.principal ?? MCP_PERSON_PRINCIPAL,
+          fingerprint: fingerprintOf(home, config, identity, revision, Boolean(authority.server.stdio)) };
         let dispatch = trackMcpDispatch(report);
         // Each attempt has its own dispatch record: a request the server ended its session without handling is sent once more (`pool.use`).
         const attempt = () => {
@@ -603,11 +623,15 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
               if (local) { await beforeDispatch?.(); signal.throwIfAborted(); }
               return result;
             },
-            error => !signal.aborted && (!dispatch.dispatched() || dispatch.answered()) && keepsConnection(error));
+            error => !signal.aborted && (!dispatch.dispatched() || dispatch.answered()) && keepsConnection(error),
+            () => !dispatch.dispatched() || options.readOnly === true);
           checkCurrent();
           return result;
         } catch (error) {
-          if (!dispatch.dispatched()) throw error;
+          // A connection closed because the person disabled, disconnected or removed it, or a grant was withdrawn, says so (C-09).
+          const withdrawn = refusalNow(() => { authority.check(); local?.check(); });
+          if (!dispatch.dispatched()) throw withdrawn ?? error;
+          if (withdrawn) throw new ActionError("actions.outcome_unknown", "MCP 已派发但没有可靠结果，请先核对实际结果", { details: { cause: withdrawn.code } });
           const handled = safeError(error, dispatch.refusal());
           if (handled.code === "connector.mcp.provider" && typeof handled.details?.jsonrpc_code === "number") throw handled;
           throw new ActionError("actions.outcome_unknown", "MCP 已派发但没有可靠结果，请先核对实际结果", { details: handled.details });
@@ -669,7 +693,27 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     /** The connections kept open in this Home now, by id. */
     openMcpConnections: pool.openConnections,
     /** Closes this Home's open connections now (the Host also does it when it closes). */
-    closeMcpConnections: pool.closeHome };
+    closeMcpConnections: pool.closeHome,
+    /** Closes this Home's open connections of the owners that match, now (a deleted project, an uninstalled plugin, a withdrawn grant). */
+    withdrawMcpSessions: pool.withdraw };
 }
 
-export const { startMcpConnection, completeMcpAuthorization, inspectMcpConnection, callMcpConnectionTool, readMcpConnectionResource, getMcpConnectionDescriptor, resolveMcpConnectionToken } = createConnectorMcpHost();
+export const { startMcpConnection, completeMcpAuthorization, inspectMcpConnection, callMcpConnectionTool, readMcpConnectionResource, getMcpConnectionDescriptor, resolveMcpConnectionToken, withdrawMcpSessions } = createConnectorMcpHost();
+
+/**
+ * Whose server session an action call shares (`McpSessionOwner`): its project, and as principal the plugin installation that made it, the
+ * plugin that handed it in (`delegated_by`), the external MCP client, or else the person (their assistant and their own workflows with them).
+ */
+export function mcpSessionOwner(caller: Pick<ActionCallContext, "project_id" | "audience" | "actor_id" | "calling_install_id" | "delegated_by">): McpSessionOwner {
+  const principal = caller.calling_install_id ? `install:${caller.calling_install_id}`
+    : caller.delegated_by ? `delegated:${caller.delegated_by}`
+    : caller.audience === "mcp" ? `mcp:${caller.actor_id}` : MCP_PERSON_PRINCIPAL;
+  return { project: caller.project_id, principal };
+}
+/** An uninstalled installation's sessions close now: in the project it left, or in every project when it left the Home (C-09). */
+export function closeInstallationMcpSessions(home: string, record: { install_id: string; plugin_id: string }, projectId: string | null): Promise<void> {
+  const principals = new Set([`install:${record.install_id}`, `delegated:${record.plugin_id}`]);
+  return withdrawMcpSessions(home, owner => principals.has(owner.principal) && (projectId === null || owner.project === projectId));
+}
+/** A deleted project's sessions close now. */
+export const closeProjectMcpSessions = (home: string, projectId: string): Promise<void> => withdrawMcpSessions(home, owner => owner.project === projectId);

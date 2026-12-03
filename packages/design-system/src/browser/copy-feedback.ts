@@ -1,15 +1,15 @@
 import { readLocaleText } from "../ui-text-safe.js";
 import type { CopyLabels as Labels } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { COPY_DONE_HOLD_MS, COPY_FAILED_HOLD_MS } from "../copy-decay.js";
-import { announce, installAnnouncer } from "./announce.js";
 
 /**
  * One copy feedback for every copy button (specs/visual-ui-experience §feedback-lifecycle, VUX-19): `window.molisCopy(button,
  * text, labels)` writes the text and answers on the button itself. idle → copying → done | failed: "done" only after
  * `clipboard.writeText` resolved; it holds ~2.5s and fades back. A newer press renews the hold and an older result never
  * overwrites a newer one. The three faces share one grid cell, so the button keeps the width of its longest label. The
- * result is also read out once through the page's announcer; a button that is only an icon answers with a check or a cross
- * instead of words. Returns whether the text reached the clipboard.
+ * result is also read out once through the page's announcer (`window.molisAnnounce`, installed by the feedback script every page
+ * with copy buttons also loads); a button that is only an icon answers with a check or a cross instead of words. Returns whether
+ * the text reached the clipboard.
  */
 type Source = string | (() => string | Promise<string>);
 
@@ -45,7 +45,7 @@ function settle(button: HTMLElement, state: "done" | "failed") {
   button.dataset.copy = state;
   button.removeAttribute("aria-busy");
   const label = button.querySelector<HTMLElement>(`:scope > [data-copy-face="${state}"]`)?.dataset.label;
-  if (label) announce(label);
+  if (label) window.molisAnnounce?.(label);
   timers.set(button, window.setTimeout(() => {
     timers.delete(button);
     if (button.dataset.copy === state) delete button.dataset.copy;
@@ -71,4 +71,3 @@ async function molisCopy(button: HTMLElement, source: Source, labels: Labels = {
 }
 
 window.molisCopy ??= molisCopy;
-installAnnouncer();

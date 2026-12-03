@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  COPY_DONE_HOLD_MS, COPY_FEEDBACK_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MICRO_INTERACTION_CLIENT_SCRIPT, MICRO_INTERACTION_STYLES, SHOW_MORE_CLIENT_SCRIPT, renderCollapsible, renderToggleGroup,
+  COPY_DONE_HOLD_MS, COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MICRO_INTERACTION_CLIENT_SCRIPT, MICRO_INTERACTION_STYLES, SHOW_MORE_CLIENT_SCRIPT, renderCollapsible, renderToggleGroup,
 } from "@molis-ai/molis-work-design-system";
 import type { ChromePage } from "@molis-ai/molis-work-test-kit/browser";
 import { openStudioChrome } from "./fixtures/plugin-builder-browser.js";
@@ -29,7 +29,7 @@ async function openPage(t: test.TestContext, body: string): Promise<ChromePage |
     style.textContent = ":root{--ease-quint:cubic-bezier(.22,1,.36,1);--ease-spring:cubic-bezier(.34,1.56,.64,1);--motion-fast:130ms;--motion-normal:250ms;--dur-press:130ms;--dur-hover:130ms;--dur-move:250ms;--dur-arrive:420ms}" + ${JSON.stringify(MICRO_INTERACTION_STYLES)} + "body{font:14px system-ui}";
     document.head.append(style);
     document.body.innerHTML = ${JSON.stringify(body)};
-    for (const code of [${JSON.stringify(MICRO_INTERACTION_CLIENT_SCRIPT)}, ${JSON.stringify(COPY_FEEDBACK_CLIENT_SCRIPT)}, ${JSON.stringify(SHOW_MORE_CLIENT_SCRIPT)}, ${JSON.stringify(MEDIA_ZOOM_CLIENT_SCRIPT)}]) { const s = document.createElement("script"); s.textContent = code; document.body.append(s); }
+    for (const code of [${JSON.stringify(MICRO_INTERACTION_CLIENT_SCRIPT)}, ${JSON.stringify(COPY_FEEDBACK_CLIENT_SCRIPT)}, ${JSON.stringify(FEEDBACK_CLIENT_SCRIPT)}, ${JSON.stringify(SHOW_MORE_CLIENT_SCRIPT)}, ${JSON.stringify(MEDIA_ZOOM_CLIENT_SCRIPT)}]) { const s = document.createElement("script"); s.textContent = code; document.body.append(s); }
   })()`);
   // Establish the initial painted state before testing its transition; do not open a fold in its insertion frame.
   await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");

@@ -521,3 +521,8 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **旧目录被拒：** 置物架的 `catalog.json` 只认现行键集合。以前建的目录都带 `engine` 与 `custom_runtimes`（默认值里就有），打开置物架会报 `shelf.invalid_file`（「Shelf 目录格式不符……请恢复当前格式的目录」），文件不改写。开发前阶段不迁移：现有 Home（含各开发 Home）要清空 `shelf/` 目录重建。目录版本号仍是 1（决定 69 后不登记库版本）。
   - **对调用方：** 仓内调用方与测试同批改完；外部插件不受影响（这些都是置物架自己的合同）。
   - **快照：** `contracts/platform/dom-events.txt`、`modules/shelf/contract.txt` 重生成。
+- **第 113 批 U 线：每页一个读屏播报口 `window.molisAnnounce`**（#2524；`packages/plugin-sdk/src/page-globals.ts`，S-47）。
+  - **新增类型与参数：** `AnnounceOptions = { urgent?: boolean }`；`molisAnnounce(text, options?)` 多一个可选参数，`urgent` 时立即读（assertive），否则礼貌地读一次。
+  - **行为：** 页面的两块朗读区由共用反馈脚本建好，复制按钮、`molisToast` 等都经它读；提示条自身的字不再单独朗读。插件画面里的 `molisAnnounce` 转给宿主页读，只认已连接且可见的当前帧，空的不读。
+  - **对调用方：** 原来只传一句话的写法不变；插件不必再自建隐藏的朗读区。
+  - **快照：** `tooling/gates/api/plugin-sdk/page-globals.txt` 重生成。

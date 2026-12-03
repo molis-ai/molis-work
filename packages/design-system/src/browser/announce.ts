@@ -4,8 +4,9 @@ import { readLocaleText } from "../ui-text-safe.js";
 /**
  * The page's one announcer: `window.molisAnnounce(text, { urgent })` reads `text` out once. A page keeps two regions for it, one
  * polite and one assertive, made when the page starts and never given another role, so a screen reader hears every change in each.
- * Every page script that has something to say says it here instead of keeping its own hidden region. The regions are found by their
- * attribute, not held in a variable: each page script bundle carries its own copy of this module, and they all share the page's two.
+ * Every page script that has something to say says it here instead of keeping its own hidden region. Only the feedback script bundles
+ * this module; other page scripts call `window.molisAnnounce` when they speak. The regions are found by their attribute, not held in a
+ * variable, so a page that replaces its body still finds (or remakes) its two.
  * Inside a plugin frame the frame's own script replaces `window.molisAnnounce` with a message to the host, so the host page's regions
  * say it and the frame keeps none.
  */
@@ -46,8 +47,8 @@ function speak(text: string, options?: AnnounceOptions): void {
   if (!text) return;
   const kind: Kind = options?.urgent ? "assertive" : "polite";
   const node = region(kind);
-  // Lines said before the next frame are held on the region (every bundle's copy finds them there) and read together, so a later
-  // one does not cut off the one before it. A page in the background has no next frame: only the latest few are kept.
+  // Lines said before the next frame are held on the region itself and read together, so a later one does not cut off the one
+  // before it. A page in the background has no next frame: only the latest few are kept.
   const held = queued(node);
   node.setAttribute(QUEUED, JSON.stringify([...(held ?? []), text].slice(-QUEUED_LINES)));
   if (held !== null) return;

@@ -712,7 +712,7 @@ test("113 item 20 S1 C-09 a library transaction runs its after-commit effects on
 
   ran.length = 0;
   assert.throws(() => runLibraryTransaction(connection, hooks => { db.prepare("INSERT INTO notes VALUES ('d', 'rolled back')").run(); hooks.afterCommit(effect("rolled-back")); throw new Error("boom"); }), /boom/);
-  // @ts-expect-error the body only takes synchronous work
+  // The body only takes synchronous work: an async one is refused when it returns.
   assert.throws(() => runLibraryTransaction(connection, async hooks => { hooks.afterCommit(effect("awaited")); }), { code: "actions.async_required" });
   // A check that no longer holds before COMMIT rolls the transaction back, effects and all (C-09: revoked mid-transaction, zero business writes).
   assert.throws(() => runLibraryTransaction(connection, hooks => { db.prepare("INSERT INTO notes VALUES ('e', 'revoked')").run(); hooks.afterCommit(effect("revoked")); },
@@ -766,7 +766,7 @@ test("113 item 20 S1 C-09 a derived index reads an owner only while it is curren
   // Stopped while the owners are being listed (the listing may borrow a store the caller is about to close): the stop settles only once the
   // listing returned, and no owner is read after it.
   let listed!: (owners: readonly string[]) => void;
-  const pending = rebuildDerivedIndex({ ...registration, owners: () => new Promise(resolve => { listed = resolve; }) });
+  const pending = rebuildDerivedIndex({ ...registration, owners: () => new Promise<readonly string[]>(resolve => { listed = resolve; }) });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(typeof listed, "function", "the listing is under way");
   let settled = false;

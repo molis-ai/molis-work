@@ -124,7 +124,8 @@ const localDay = (at: Date) => `${at.getFullYear()}-${String(at.getMonth() + 1).
  * (Molis Work was not running), a catch-up comes first, soon after `now`, under its own key for that local day.
  */
 export function memoryUpkeepSlots(after: Date, lastAt: string | undefined, now: Date): { key: string; due_at: string }[] {
-  const due = new Date(after); due.setHours(4, 0, 0, 0);
+  const due = new Date(after);
+  due.setHours(4, 0, 0, 0);
   if (due.getTime() <= after.getTime()) due.setDate(due.getDate() + 1);
   const regular = { key: `memory-upkeep:${localDay(due)}`, due_at: due.toISOString() };
   if (lastAt !== undefined && !(now.getTime() - Date.parse(lastAt) > UPKEEP_STALE_MS)) return [regular];

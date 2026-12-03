@@ -2,7 +2,7 @@ import { choosableRoles, roleKey } from "./assistant-characters.js";
 import { format, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { signedRoleData, SIGNED_MATERIAL_NOTICE, type MethodHandoff } from "./assistant-signed-materials.js";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TEXT_MATERIAL_CHARS, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { findSubjectReader, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { AssistantMethod, AssistantMethodSelection, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -60,8 +60,20 @@ const roundRoom = (roles: number) => Math.max(0, 30 - roles - 1);
  * total, so many long methods can outgrow it. Said to the person; never sent with some left out.
  */
 export function assertSentMaterialsFit(materials: readonly AssistantMaterial[]): void {
-  const roles = materials.filter(material => material.method?.kind === "role").length;
-  if (sentMaterialParts(materials).length > roundRoom(roles)) throw assistantErrors.limit(uiText.text("workbench.brought-text.round-too-full"));
+  const roles = materials.filter(material => material.method?.kind === "role").map(signedPart);
+  if (sentMaterialParts(materials).length > roundRoom(roles.length)) throw assistantErrors.limit(uiText.text("workbench.brought-text.round-too-full"));
+}
+
+/**
+ * A chosen role as the runtime takes it: signed data, so one whole material it cannot split. A role is read from its signed
+ * installation, not brought text, so its limit is the runtime's one material (`AGENT_TEXT_MATERIAL_CHARS`, header as
+ * `agentTextMaterialContent` writes it), not `material_text_chars`.
+ */
+function signedPart(material: AssistantMaterial): AgentTextMaterial {
+  const part = { material_id: `signed-${material.material_id}`, title: material.title, text: material.text ?? "" };
+  const header = JSON.stringify({ title: part.title, material_id: part.material_id });
+  if (!part.text || header.length + 2 + part.text.length > AGENT_TEXT_MATERIAL_CHARS) throw assistantErrors.invalid("签名资料正文超过单份材料预算，请减少内容后重发");
+  return part;
 }
 
 /**
@@ -304,11 +316,7 @@ export class AssistantRoundMaterials {
         const page = formatPageContextLines(context);
         dynamic.push(...chunked({ title: page.title }, "page", page.text), ...await landingMaterials(this.ports, work.scope.kind === "personal" ? null : work.scope.project_id, context));
       }
-      for (const material of materials) {
-        if (material.method?.kind !== "role") continue;
-        if (!material.text || material.text.length > 20_000) throw assistantErrors.invalid("签名资料正文超过单份材料预算，请减少内容后重发");
-        signed.push({ material_id: `signed-${material.material_id}`, title: material.title, text: material.text });
-      }
+      signed.push(...materials.filter(material => material.method?.kind === "role").map(signedPart));
       const ownParts = sentMaterialParts(materials);
       dynamic.push(...ownParts);
       // Reserve 1 slot for pinned `situation` and all `signed-*` items so the 30-item cap never truncates either (Decision 58).

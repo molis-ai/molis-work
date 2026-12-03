@@ -9,7 +9,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, resolveSkillHan
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { MAX_SKILL_BODY_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -285,6 +285,17 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   assert.equal(capped.materials.length, 30, "total materials stay within the 30-item cap");
   assert.ok(capped.materials.some(m => m.material_id === "situation"), "situation is pinned and never truncated");
   assert.equal(capped.materials.filter(m => m.material_id.startsWith("material-extra-")).length, 29, "every sent material arrives");
+  // U-LIM: a chosen role is read from its signed installation and goes to the runtime as one whole material it cannot split, so its
+  // limit is that one material (`AGENT_TEXT_MATERIAL_CHARS`, header included), not brought text's `material_text_chars`.
+  const role = (text: string): AssistantMaterial => ({ material_id: "r1", kind: "method", title: "角色", explicit: true, text,
+    method: { kind: "role", method_id: "signed/r1", installation: { install_id: "i1" } } as AssistantMaterial["method"] });
+  const roleRoom = AGENT_TEXT_MATERIAL_CHARS - JSON.stringify({ title: "角色", material_id: "signed-r1" }).length - 2;
+  const signedWhole = (await roundMaterials([role("角".repeat(roleRoom))])).materials.find(m => m.material_id === "signed-r1");
+  assert.equal(signedWhole?.text.length, roleRoom, "a role that fills one material goes whole");
+  assert.doesNotThrow(() => agentTextMaterialContent(signedWhole!), "and the runtime takes it as it is");
+  assert.ok(roleRoom + 1 < CONVERSATION_ATTACHMENT_LIMITS.material_text_chars, "a role longer than one material is still within brought text's bound");
+  await assert.rejects(roundMaterials([role("角".repeat(roleRoom + 1))]), (e: unknown) => e instanceof ActionError && e.code === "assistant.invalid",
+    "one unit more is refused as it is, not cut and not left to fail in the runtime");
 
   // Gateway handle translation boundary: translates sN on check & invoke, passes full SkillRef through, rejects unknown handles, never wraps offer.
   const handles = first.skillHandles!;
@@ -554,6 +565,13 @@ test("P1 #4: 30-item cap prioritizes dynamic safety context over semi-static cat
     await assert.rejects(service.send({ work_id: workE.work_id, text: "按这些方法做", request_id: "overflow-methods-2", materials: methodsOf(fits + 1) }, {}),
       (error: unknown) => error instanceof ActionError && error.code === "assistant.limit", "one method more is refused at the Send");
     assert.equal(store.rounds(workE.work_id).length, 0, "no round started with some methods left out");
+
+    // U-LIM: the person's own words are not brought text. Words as long as a whole file's material are refused as they are, never
+    // cut; the same text brought as a material goes with its beginning (Case D).
+    const workF = store.create({ actor_id: "web-user", scope: { kind: "personal" }, title: "长消息", origin: null });
+    await assert.rejects(service.send({ work_id: workF.work_id, text: "字".repeat(CONVERSATION_ATTACHMENT_LIMITS.material_text_chars + 1), request_id: "long-words" }, {}),
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && /附件/u.test(error.message), "long words are refused and pointed to an attachment");
+    assert.equal(store.rounds(workF.work_id).length, 0, "nothing of the words was sent cut");
   } finally {
     service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true });
   }

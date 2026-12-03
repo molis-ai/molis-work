@@ -10,6 +10,8 @@ export declare const AGENT_REASONING_EFFORTS: readonly AgentReasoningEffort[];
 
 export declare const AGENT_RUNTIME_CAPABILITIES: readonly ["session.create", "session.read", "session.resume", "run.start", "run.observe", "run.control", "text-edit", "command", "command.receipts", "checkpoint", "rewind", "skills", "mcp", "subagents", "compaction", "usage"];
 
+export declare const AGENT_TEXT_MATERIAL_CHARS = 20000;
+
 export declare const AUTHORIZATION_OWNERS: readonly ["work-delegation", "run-app", "session-command", "task-grant", "mcp-client", "assistant-policy"];
 
 export interface AgentActionClient {

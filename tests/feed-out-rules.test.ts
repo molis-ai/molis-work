@@ -630,7 +630,7 @@ test("Feed rule save checks what it writes after the wait: no field it did not g
         preview: async () => ({ status: "ok", suggested_behavior_ids: [] }),
         validate: async reference => { entered(); await new Promise<void>(resolve => { release = resolve; }); return reference; },
       }) });
-    const client = bindActionClient(service, () => ({ actor_id: "fixture", project_id: DEMO_PROJECT_ID, audience: "user", permissions: ["feed:read", "feed:write"] }));
+    const client = bindActionClient(service, () => ({ actor_id: "fixture", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "feed:write"] }));
     const read = (id: string) => data.feed.outRules.list(DEMO_PROJECT_ID).find(value => value.rule_id === id)!;
     const turnOn = async (id: string, meanwhile: () => void) => {
       gate();

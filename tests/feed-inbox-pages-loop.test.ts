@@ -316,7 +316,7 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
         assertActionInput(inboxActions.generatePages.action.input_schema, input);
       },
     });
-    const caller = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", permissions: [], beforeEffect: async () => {} } as never;
+    const caller = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} } as never;
     reply = { message: "可以整理", action: { kind: "draft_pages", entry_ids: ["e1"], title: "周报", instructions: "按事实整理" } };
     const offered = await handler.handle(caller, { prompt: "整理" }) as { action: { kind: string } | null };
     assert.equal(offered.action?.kind, "draft_pages");

@@ -498,7 +498,7 @@ test('UPP-21 S-partition-isolation a signed package follows the membership read 
   const home = await mkdtemp(join(tmpdir(), 'installed-membership-unknown-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await cataloguedFixture(home, 'project'), here = { ...caller, project_id: fixture.projectId };
-  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: 'user' as const, project_id: fixture.projectId, permissions: PLUGIN_INSTALL_PERMISSIONS,
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: 'user' as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: fixture.projectId, permissions: PLUGIN_INSTALL_PERMISSIONS,
     user_action: { source: 'management' as const, conversation_ref: 'installed:unknown', message_ref: 'installed:unknown' } };
   const control = async (host: MolisWorkLocalHost) => (await openedByHost(host, fixture.ref)).withProject(fixture.ref, runtime => ensureInstalledPlugins({ store: runtime.store,
     projectId: fixture.projectId, homeDirectory: home, actions: { registry: host.actionRegistry(fixture.ref), client: { ...host.actionClient(fixture.ref), ...host.syncActionClient(fixture.ref) }, project_id: fixture.projectId } }));

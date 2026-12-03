@@ -11,6 +11,7 @@ import { ACTION_USAGE_SCHEMA, ActionError, type ActionCallContext, type ActionDe
 import { KIT_MANAGE_LINK_SCHEMA } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
 
 const context: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] };
 const provider = { provider_id: "system-judgments", title: "判断规则", kind: "system" as const };
@@ -774,7 +775,7 @@ test("D-29 no caller is made to send a read version: left out it goes through, g
       saved.push(String(given.value)); current++;
       return { saved: true };
     } })) });
-  const as = (audience: ActionCallContext["audience"]): ActionCallContext => ({ ...context, audience });
+  const as = (audience: ActionCallContext["audience"]): ActionCallContext => ({ ...context, audience, principal: simulatedPrincipal(audience, context.actor_id) });
   for (const audience of ["agent", "mcp", "user", "workflow", "plugin"] as const) for (const [index, field] of fields.entries()) {
     const action = definitions[index]!;
     assert.deepEqual(await service.invoke(as(audience), action, { value: `${audience} 不带版本` }), { saved: true }, `${audience} ${field} left out`);

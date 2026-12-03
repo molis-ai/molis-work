@@ -9060,7 +9060,6 @@
     "workbench.mainline.running-badge": "進行中{n}件",
     "workbench.mainline.no-match": "一致するワーク項目はありません",
     "workbench.native-wheel.shelf": "資料に追加",
-    "workbench.native-wheel.send": "端末へ送る",
     "workbench.native-wheel.summarize": "要約",
     "workbench.native-wheel.extract": "情報抽出",
     "workbench.native-wheel.translate": "翻訳",

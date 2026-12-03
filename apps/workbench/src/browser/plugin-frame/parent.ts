@@ -147,7 +147,7 @@ function openPlugin(host: FrameHost, surface: unknown, prefix: string, claimRelo
   shell.location.assign(prefix + "/?openSurface=" + encodeURIComponent(surface));
 }
 
-type ShelfEventName = "molis:shelf-refresh" | "molis:shelf-send-tui" | "molis:shelf-notice";
+type ShelfEventName = "molis:shelf-refresh" | "molis:shelf-notice";
 function relayShelfEvents(pluginId: string, scope: FrameScope, port: MessagePort, isReady: () => boolean): () => void {
   if (pluginId !== "system.shelf") return () => {};
   const queue: Array<{ name: ShelfEventName; detail: unknown }> = [];
@@ -163,7 +163,6 @@ function relayShelfEvents(pluginId: string, scope: FrameScope, port: MessagePort
     }
   };
   scope.listen(window, "molis:shelf-refresh", relay("molis:shelf-refresh"));
-  scope.listen(window, "molis:shelf-send-tui", relay("molis:shelf-send-tui"));
   scope.listen(window, "molis:shelf-notice", relay("molis:shelf-notice"));
   return () => {
     while (queue.length && scope.alive) {

@@ -2,13 +2,11 @@ import { objectSchema as closed, createActionDefinition } from "@molis-ai/molis-
 import { FEED_PLUGIN_ID } from "./identity.js";
 import { retainActionAuthority, ActionError, WORK_ITEM_PROMOTION_PROTOCOL, defineSubjectOffersAction, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionView, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
-import { feedErrors } from "./contract/feed.js";
 import { findGoalPromotionProvider, type FeedGoalPromotionInput, type promoteFeedItemToGoal } from "./goal-promotion.js";
 import { admitToInbox } from "./inbox-admission.js";
 import type { FeedItemRecord } from "./projection.js";
 
 const id = { type: "string", minLength: 1, maxLength: 200 };
-const revision = { type: "integer", minimum: 1 };
 const item = { type: "object", properties: { item_id: { type: "string" }, revision: { type: "integer" }, disposition: { type: "string" } }, required: ["item_id", "revision"] };
 const itemResult: ActionSchema = { type: "object", properties: { item }, required: ["item"] };
 /** What an item action declares beyond the common shape: that it may run beside the queue, the actions it depends on, and that its records are a Session's. */
@@ -21,7 +19,7 @@ function define<Input, Output>(suffix: string, version: number, title: string, d
 
 export interface FeedItemResult { item: FeedItemRecord }
 export interface FeedPromoteResult { item: FeedItemRecord; goal_id: string; created: boolean }
-/** Each command acts on the revision the caller read; a changed item is refused rather than overwritten. */
+/** Each command acts on the item as it is now: on this machine the last action wins (spec slimming §5.8). */
 export const feedItemActions = {
   offers: defineSubjectOffersAction("feed.items.offers", 1, ["feed_item"], "Feed 可用动作", ["feed:read"], [
     { offer_id: "feed.inbox", title: "加入 Inbox", action: { capability_id: "feed.items.inbox", version: 1 } },
@@ -31,14 +29,14 @@ export const feedItemActions = {
     { offer_id: "feed.restore", title: "恢复到 Feed", action: { capability_id: "feed.items.restore", version: 1 } },
   ]),
   read: define<{ item_id: string }, FeedItemResult>("read", 1, "标为已读", "把一条 Feed 消息标为已读；不改变它的去向", closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write"]),
-  inbox: define<{ item_id: string; expected_revision: number }, FeedItemResult>("inbox", 1, "加入 Inbox", "按读取到的版本把这条消息加入 Inbox，并按当前 Inbox 规则判断下一步",
-    closed({ item_id: id, expected_revision: revision }, ["item_id", "expected_revision"]), itemResult, ["feed:read", "feed:write", "inbox:write"], { scheduling: "concurrent" }),
-  disposition: define<{ item_id: string; disposition: "saved" | "archived"; expected_revision: number }, FeedItemResult>("disposition", 1, "保存或忽略", "按读取到的版本把消息保存为资料（saved）或忽略（archived）",
-    closed({ item_id: id, disposition: { enum: ["saved", "archived"] }, expected_revision: revision }, ["item_id", "disposition", "expected_revision"]), itemResult, ["feed:read", "feed:write"]),
-  restore: define<{ item_id: string; expected_revision: number }, FeedItemResult>("restore", 1, "恢复到 Feed", "把已忽略或已处理的消息放回 Feed",
-    closed({ item_id: id, expected_revision: revision }, ["item_id", "expected_revision"]), itemResult, ["feed:read", "feed:write"]),
-  promote: define<{ item_id: string; expected_revision: number }, FeedPromoteResult>("promote", 1, "转为目标", "用这条消息新建一个目标并作为它的参考输入（由你本人操作时直接确认，由助理、AI、自动流程或外部工具操作时记为待你确认）；若已有有效关联目标则直接复用",
-    closed({ item_id: id, expected_revision: revision }, ["item_id", "expected_revision"]),
+  inbox: define<{ item_id: string }, FeedItemResult>("inbox", 1, "加入 Inbox", "把这条消息加入 Inbox，并按当前 Inbox 规则判断下一步",
+    closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write", "inbox:write"], { scheduling: "concurrent" }),
+  disposition: define<{ item_id: string; disposition: "saved" | "archived" }, FeedItemResult>("disposition", 1, "保存或忽略", "把消息保存为资料（saved）或忽略（archived），以最后一次操作为准",
+    closed({ item_id: id, disposition: { enum: ["saved", "archived"] } }, ["item_id", "disposition"]), itemResult, ["feed:read", "feed:write"]),
+  restore: define<{ item_id: string }, FeedItemResult>("restore", 1, "恢复到 Feed", "把已忽略或已处理的消息放回 Feed",
+    closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write"]),
+  promote: define<{ item_id: string }, FeedPromoteResult>("promote", 1, "转为目标", "用这条消息新建一个目标并作为它的参考输入（由你本人操作时直接确认，由助理、AI、自动流程或外部工具操作时记为待你确认）；若已有有效关联目标则直接复用",
+    closed({ item_id: id }, ["item_id"]),
     { type: "object", properties: { item, goal_id: { type: "string" }, created: { type: "boolean" } }, required: ["item", "goal_id", "created"] },
     ["feed:read", "feed:write", "goals:read", "goals:write"], { authorship: "session", required_roles: Object.values(WORK_ITEM_PROMOTION_PROTOCOL) }),
 } as const;
@@ -70,7 +68,7 @@ export function createFeedItemHandlers(feed: FeedApplication, board: string, por
       if (input.subject.kind !== "feed_item") throw new ActionError("actions.subject_mismatch", "此查询只接受 Feed 消息");
       let current: FeedItemRecord;
       try { current = feed.getFeedItem(board, input.subject.id); } catch { throw new ActionError("actions.subject_unavailable", "Feed 消息已不存在"); }
-      const at = { item_id: current.item_id, expected_revision: current.revision };
+      const at = { item_id: current.item_id };
       if (current.disposition === "archived") return { offers: [{ offer_id: "feed.restore", title: "恢复到 Feed", action: ref(feedItemActions.restore), input: at }] };
       const offers: SubjectActionOffer[] = [];
       if (!ports.inboxActive(current.item_id)) offers.push({ offer_id: "feed.inbox", title: "加入 Inbox", action: ref(feedItemActions.inbox), input: at });
@@ -84,20 +82,16 @@ export function createFeedItemHandlers(feed: FeedApplication, board: string, por
     // Not `async`: validation and admission run synchronously inside the Runtime's write transaction so any throw rolls back cleanly.
     bind(feedItemActions.inbox, (input, caller) => {
       const item = feed.getFeedItem(board, input.item_id);
-      if (input.expected_revision !== item.revision) {
-        throw feedErrors.revision_conflict("这条 Item 已经变化，请刷新后重试");
-      }
       const { entry } = admitToInbox(feed, board, item.item_id, "web_user");
       // Admission starts the Inbox next-step judgment with this caller's authority, as the Workbench route always did. The
       // action runs beside the project's queue while the model answers, so it judges the exact entry it admitted and no other's.
       return feed.flushPendingInboxJudgments(retainActionAuthority(caller, feedItemActions.inbox), [entry.entry_id])
         .then(() => ({ item }));
     }),
-    bind(feedItemActions.disposition, input => ({ item: feed.setDisposition(board, input.item_id, input.disposition, input.expected_revision) })),
-    bind(feedItemActions.restore, input => ({ item: feed.restoreToFeed(board, input.item_id, input.expected_revision) })),
+    bind(feedItemActions.disposition, input => ({ item: feed.setDisposition(board, input.item_id, input.disposition) })),
+    bind(feedItemActions.restore, input => ({ item: feed.restoreToFeed(board, input.item_id) })),
     bind(feedItemActions.promote, async (input, caller) => {
-      const { item, goal_id, created } = await ports.promote!({ projectId: board, routePrefix: "", itemId: input.item_id,
-        expectedRevision: input.expected_revision }, caller);
+      const { item, goal_id, created } = await ports.promote!({ projectId: board, routePrefix: "", itemId: input.item_id }, caller);
       return { item, goal_id, created };
     }, !!ports.promote),
   ];

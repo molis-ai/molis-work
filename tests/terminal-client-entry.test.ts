@@ -1,6 +1,6 @@
 // W5-02 (PG-053): the platform's terminal program (`dist/web/pty-client.js`) is the renderer and the platform's own terminals. It does
-// not import a plugin package; Shelf's terminal well is Shelf's own browser code, and Shelf does not ask for the platform's script
-// to be preloaded into its frame. The terminal that stays with Goals is named in slices/pg053-terminal-clients.md §3.
+// not import a plugin package. Shelf has no terminal of its own any more: it stages materials and runs recipes through the AI model.
+// The terminal that stays with Goals is named in slices/pg053-terminal-clients.md §3.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -22,12 +22,10 @@ test("RAC-715 the platform's terminal entry takes in no plugin package, and Shel
   assert.equal(existsSync(at("modules/shelf/src/surface/terminal-client.ts")), false);
 });
 
-test("RAC-716 Shelf's terminal well starts from Shelf's own bundle, which does not ask for the platform script to be preloaded", () => {
+test("RAC-716 Shelf mounts no terminal: its bundle has no terminal well and its frame preloads no terminal renderer", () => {
   const shelf = HOST_FRAMED_SURFACES.find(entry => entry.project_plugin_id === "shelf");
   assert.ok(shelf?.workbench);
-  assert.ok(!(shelf.workbench.clientAssets ?? []).includes("/desktop/pty-client.js"), "the platform loads its renderer when the well first mounts");
+  assert.ok(!(shelf.workbench.clientAssets ?? []).includes("/desktop/pty-client.js"));
   const own = bundle("modules/shelf/src/surface/browser/factory.ts").outputFiles[0]!.text;
-  assert.match(own, /data-shelf-tty-screen/);
-  assert.match(own, /molisWorkShelfTui\s*=/);
-  assert.doesNotMatch(bundle("apps/workbench/src/terminal-client.ts").outputFiles[0]!.text, /data-shelf-tty-screen|molisWorkShelfTui/);
+  assert.doesNotMatch(own, /data-shelf-tty|molisWorkShelfTui|molisWorkPty/);
 });

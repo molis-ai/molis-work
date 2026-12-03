@@ -1888,7 +1888,6 @@
  "tests/shelf-project-results-http.test.ts": 20,
  "tests/shelf-settings.test.ts": 2,
  "tests/shelf-side-links.e2e.test.ts": 41,
- "tests/shelf-terminal-recovery.test.ts": 3,
  "tests/shell-declared-lists.test.ts": 3,
  "tests/shell-declared-placement-rows.test.ts": 8,
  "tests/shell-direct-links.e2e.test.ts": 28,

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseReader, PluginDatabaseTransaction, PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { riskErrors } from "./error.js";
-import { RISK_EDIT_FIELDS, RISK_LIMITS, type RiskEditField, type RiskEvent, type RiskEventKind, type RiskLevel, type RiskLink, type RiskListFilter,
+import { RISK_EDIT_FIELDS, type RiskEditField, type RiskEvent, type RiskEventKind, type RiskLevel, type RiskLink, type RiskListFilter,
   type RiskRecord, type RiskRow, type RiskStatus } from "./model.js";
 
 const ITEM_COLUMNS = "risk_id, title, statement, impact, likelihood, treatment, owner_name, status, revision, created_by, created_at, updated_at, closed_at";
@@ -40,10 +40,6 @@ interface RiskFields {
 function checked(fields: RiskFields): RiskFields {
   const title = fields.title.trim();
   if (!title) throw riskErrors.invalid("请写风险的标题");
-  for (const key of ["title", "statement", "treatment", "owner_name"] as const) {
-    const value = fields[key];
-    if (value !== null && [...value].length > RISK_LIMITS[key]) throw riskErrors.invalid(`${key} 超出 ${RISK_LIMITS[key]} 字`, { field: key });
-  }
   const owner = fields.owner_name?.trim() || null;
   return { ...fields, title, owner_name: owner };
 }
@@ -134,9 +130,9 @@ export class RiskStore {
     return this.get(riskId, tx);
   }
 
-  /** Changes the fields given, at the revision the caller read; a closed risk is refused, and a stale revision gets the current one back. */
-  update(tx: PluginDatabaseTransaction, riskId: string, expectedRevision: number, changes: Partial<RiskFields>, actorId: string, now: string): RiskRecord {
-    const current = this.current(tx, riskId, expectedRevision);
+  /** Changes the fields given; on this machine the last save wins (spec slimming §5.8), and a closed risk is refused. */
+  update(tx: PluginDatabaseTransaction, riskId: string, changes: Partial<RiskFields>, actorId: string, now: string): RiskRecord {
+    const current = this.get(riskId, tx);
     if (current.status === "closed") throw riskErrors.closed("这条风险已关闭，重新打开后才能修改");
     const next = checked({ ...current, ...changes });
     const fields = RISK_EDIT_FIELDS.filter(key => next[key] !== current[key]);
@@ -147,23 +143,22 @@ export class RiskStore {
     return this.get(riskId, tx);
   }
 
-  setStatus(tx: PluginDatabaseTransaction, riskId: string, expectedRevision: number, status: RiskStatus, note: string | null, actorId: string, now: string): RiskRecord {
-    const current = this.current(tx, riskId, expectedRevision);
+  setStatus(tx: PluginDatabaseTransaction, riskId: string, status: RiskStatus, note: string | null, actorId: string, now: string): RiskRecord {
+    const current = this.get(riskId, tx);
     if (current.status === status) return current;
     tx.run("UPDATE risk_items SET status = ?, closed_at = ?, revision = revision + 1, updated_at = ? WHERE risk_id = ?",
       [status, status === "closed" ? now : null, now, riskId]);
-    this.event(tx, riskId, "status", { status, previous_status: current.status, ...(note ? { text: limitedNote(note) } : {}) }, actorId, now);
+    this.event(tx, riskId, "status", { status, previous_status: current.status, ...(note ? { text: note } : {}) }, actorId, now);
     return this.get(riskId, tx);
   }
 
   addNote(tx: PluginDatabaseTransaction, riskId: string, note: string, actorId: string, now: string): RiskEvent {
     const risk = this.get(riskId, tx);
     if (risk.status === "closed") throw riskErrors.closed("这条风险已关闭，重新打开后才能记进展");
-    const text = limitedNote(note);
-    if (!text.trim()) throw riskErrors.invalid("进展不能是空的");
-    const eventId = this.event(tx, riskId, "note", { text }, actorId, now);
+    if (!note.trim()) throw riskErrors.invalid("进展不能是空的");
+    const eventId = this.event(tx, riskId, "note", { text: note }, actorId, now);
     tx.run("UPDATE risk_items SET revision = revision + 1, updated_at = ? WHERE risk_id = ?", [now, riskId]);
-    return { event_id: eventId, kind: "note", detail: { text }, actor_id: actorId, at: now };
+    return { event_id: eventId, kind: "note", detail: { text: note }, actor_id: actorId, at: now };
   }
 
   /** Links an object; linking one already there changes nothing. A closed risk keeps its links as they were. */
@@ -171,7 +166,6 @@ export class RiskStore {
     const risk = this.get(riskId, tx);
     if (touch && risk.status === "closed") throw riskErrors.closed("这条风险已关闭，重新打开后才能改关联");
     if (this.links(riskId, tx).some(link => sameSubject(link.subject, subject))) return;
-    if (this.links(riskId, tx).length >= RISK_LIMITS.links) throw riskErrors.invalid(`一条风险最多关联 ${RISK_LIMITS.links} 个对象`);
     tx.run("INSERT INTO risk_links (risk_id, subject_kind, subject_id, added_by, added_at) VALUES (?, ?, ?, ?, ?)", [riskId, subject.kind, subject.id, actorId, now]);
     if (!touch) return;
     this.event(tx, riskId, "linked", { subject }, actorId, now);
@@ -187,12 +181,6 @@ export class RiskStore {
     tx.run("UPDATE risk_items SET revision = revision + 1, updated_at = ? WHERE risk_id = ?", [now, riskId]);
   }
 
-  private current(tx: PluginDatabaseTransaction, riskId: string, expectedRevision: number): RiskRecord {
-    const current = this.get(riskId, tx);
-    if (current.revision !== expectedRevision) throw riskErrors.conflict("这条风险刚被别处改过", { current });
-    return current;
-  }
-
   private event(tx: PluginDatabaseTransaction, riskId: string, kind: RiskEventKind, detail: RiskEvent["detail"], actorId: string, now: string): string {
     const eventId = `riskevt-${randomUUID()}`;
     tx.run("INSERT INTO risk_events (event_id, risk_id, kind, detail_json, actor_id, at) VALUES (?, ?, ?, ?, ?, ?)", [eventId, riskId, kind, JSON.stringify(detail), actorId, now]);
@@ -203,9 +191,5 @@ export class RiskStore {
 export const sameSubject = (a: ActionSubject, b: ActionSubject) => a.kind === b.kind && a.id === b.id;
 function unique(subjects: readonly ActionSubject[]): ActionSubject[] {
   return subjects.filter((subject, index) => subjects.findIndex(other => sameSubject(other, subject)) === index);
-}
-function limitedNote(note: string): string {
-  if ([...note].length > RISK_LIMITS.note) throw riskErrors.invalid(`进展超出 ${RISK_LIMITS.note} 字`);
-  return note;
 }
 export type { RiskEditField };

@@ -38,13 +38,14 @@ export class FeedModule implements FeedApi {
     this.commands = {
       ingest: (input: IngestFeedItemInput) => ingest.ingest(input),
       upsertMaterial: (material: FeedMaterialRecord) => ingest.upsertMaterial(material),
-      setDisposition: (projectId: string, itemId: string, disposition: FeedItemDisposition, expectedRevision?: number) =>
-        dispositions.setDisposition(projectId, itemId, disposition, expectedRevision),
-      restore: (projectId: string, itemId: string, expectedRevision?: number) =>
-        dispositions.restore(projectId, itemId, expectedRevision),
+      setDisposition: (projectId: string, itemId: string, disposition: FeedItemDisposition) =>
+        dispositions.setDisposition(projectId, itemId, disposition),
+      restore: (projectId: string, itemId: string) =>
+        dispositions.restore(projectId, itemId),
       markRead: (projectId: string, itemId: string) => dispositions.markRead(projectId, itemId),
       linkGoal: (projectId: string, itemId: string, goalId: string, disposition: "promoted") =>
         dispositions.linkGoal(projectId, itemId, goalId, disposition),
+      attachGoal: (projectId: string, itemId: string, goalId: string) => dispositions.attachGoal(projectId, itemId, goalId),
       deleteBySource: (projectId: string, sourceId: string) => dispositions.deleteBySource(projectId, sourceId),
     };
     this.events = { list: (projectId: string, itemId?: string) => records.listEvents(projectId, itemId) };

@@ -246,3 +246,22 @@ test("SKP-10 a round's own system.skills reads are open to its tool calls only w
   assert.equal(openByDefault(write, round), false, "a Skill's setting is not a round read and needs the person");
   assert.equal(openByDefault(otherSystem, round), false, "skill_round opens only system.skills, not any other system provider");
 });
+
+// S-irreversible-callers: a system action that needs no permission is open without a grant record only while it can be taken back.
+test("S-irreversible-callers a permission-free system deletion or send is not open by default to an MCP client or a built-in Agent; the person's grant still opens it", () => {
+  const client: ActionCallContext = { ...caller, actor_id: "runtime:client-a" };
+  const agent: ActionCallContext = { actor_id: "agent:prologue", project_id: "a", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
+  const system = (effect: ActionView["action"]["effect"]): ActionView => ({ ...view("project"), capability_id: "characters.state", provider: { provider_id: "system.characters", title: "角色", kind: "system" },
+    action: { ...view("project").action, effect, audiences: ["agent", "mcp", "workflow"], permissions: [] } });
+  const empty = { version: 1 as const, action_grants: [] };
+  for (const effect of ["destructive", "external_send"] as const) {
+    for (const who of [client, agent]) {
+      assert.equal(openByDefault(system(effect), who), false, `${effect} for ${who.actor_id}`);
+      assert.deepEqual(resolveMcpActionContext(who, [system(effect)], empty).allowed_actions, []);
+      assert.throws(() => assertMcpActionAuthority(who, [system(effect)], empty, { capability_id: "characters.state", version: 1, provider_id: "system.characters" }), { code: "mcp.action_revoked" });
+    }
+  }
+  assert.equal(openByDefault(system("local_write"), client), true, "a change that can be taken back stays open as before");
+  const granted = createMcpActionGrant(client.actor_id, "a", system("destructive"), true);
+  assert.equal(resolveMcpActionContext(client, [system("destructive")], { ...empty, action_grants: [granted] }).allowed_actions?.length, 1, "the person grants it in 对外接入");
+});

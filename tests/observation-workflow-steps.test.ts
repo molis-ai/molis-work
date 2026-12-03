@@ -8,6 +8,7 @@ import { WORKFLOWS_ACTION_PERMISSIONS, WORKFLOWS_PLUGIN_ID, workflowsActions, wo
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { observed } from "./fixtures/observation-block.js";
 
 // OCL-01, OCL-03, OCL-08 (specs/observation-collection/spec.md; design §4「工作流」; eval-cases EC-06): each handoff of a run is a work record
 // Workflows reports as itself, in the call that made it, named by the run; a failed attempt and the retry that went through are two records
@@ -54,7 +55,7 @@ test("OCL-03 OCL-08 EC-06: a failed step and its retry are two records of one ru
   assert.equal(retried.status, 200, JSON.stringify(retried.body));
 
   const layer = served.host.observation!.layer; layer.flush();
-  const all = readRecords(layer.writer.database()!.db, { limit: 5000 });
+  const all = observed(layer, db => readRecords(db, { limit: 5000 }))!.value;
   const steps = all.filter(record => record.fact === "738c293f-f4f6-4752-9526-2580d65c2ae4.step");
   assert.deepEqual(steps.map(record => [record.outcome, record.stage, record.detail.retry ?? false]), [["failed", "function", false], ["succeeded", "function", true]],
     "the attempt that failed and the retry that went through, told apart; the refusal to resend changed nothing and is not a step");
@@ -165,6 +166,6 @@ test("OCL-11 S-35: a continuation cancelled or losing authority mid-handoff reco
 
   const layer = served.host.observation!.layer;
   layer.flush();
-  const steps = readRecords(layer.writer.database()!.db, { limit: 5000 }).filter(record => record.fact === "738c293f-f4f6-4752-9526-2580d65c2ae4.step");
+  const steps = observed(layer, db => readRecords(db, { limit: 5000 }))!.value.filter(record => record.fact === "738c293f-f4f6-4752-9526-2580d65c2ae4.step");
   assert.deepEqual(steps, [], "neither an aborted continuation nor one that lost authority mid-flight reports a failed workflow step");
 });

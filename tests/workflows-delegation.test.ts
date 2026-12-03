@@ -235,7 +235,8 @@ for (const [effect, stops] of [["destructive", STOPS_AT_DELETE], ["external_send
 
     const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: s.projectId, permissions: ["workflows:write"] };
     assert.deepEqual(await s.client.invoke(person, step, { title: "本人直接做" }), { ok: true }, "the person's own call is not what this stops");
-    assert.deepEqual(s.reached.map(row => [row.capability_id, row.audience]), [[step.capability_id, "user"]]);
+    const reached: readonly Reached[] = s.reached;
+    assert.deepEqual(reached.map(row => [row.capability_id, row.audience]), [[step.capability_id, "user"]]);
   });
 }
 
@@ -257,13 +258,13 @@ test("S-irreversible-callers characters.state tombstoned is refused to a workflo
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: s.projectId, permissions: ["artifact:read", "artifact:write"] };
   const { draft } = await s.client.invoke(person, charactersActions.create, { title: "核对员", instructions: "先验证再下结论。", host_tools: null });
   const tombstone = { id: draft.character_id, expected_revision: draft.revision, state: "tombstoned" as const };
-  const roles = async () => (await s.client.invoke(person, charactersActions.rolesList, {})).originals.map(row => [row.title, row.state, row.draft_revision]);
+  const roles = async () => (await s.client.invoke(person, charactersActions.rolesList, {})).originals.map((row: { title: string; state: string; draft_revision: number }) => [row.title, row.state, row.draft_revision]);
   const before = await roles();
   assert.deepEqual(before, [["核对员", "active", draft.revision]]);
 
   // A workflow call as the same person (a station, or a plugin's actions:delegate call): the directory says why, and the call is refused.
   const workflow: ActionCallContext = { ...person, audience: "workflow" };
-  const [view] = (await s.client.discover(workflow)).filter(row => row.capability_id === charactersActions.state.capability_id);
+  const [view] = (await s.client.discover(workflow)).filter((row: ActionView) => row.capability_id === charactersActions.state.capability_id);
   assert.deepEqual(view!.availability, { available: false, code: "actions.unavailable", reason: STOPS_AT_DELETE });
   await assert.rejects(s.client.invoke(workflow, charactersActions.state, tombstone), { code: "actions.unavailable", message: STOPS_AT_DELETE });
   assert.deepEqual(await roles(), before);

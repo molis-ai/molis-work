@@ -13,7 +13,7 @@ test("reported work and an applied closure reach momentum activity and completio
   const home = await mkdtemp(join(tmpdir(), "goal-work-event-momentum-"));
   const project = await withCatalog({ homeDirectory: home }, c => c.createProject({ display_name: "Momentum", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "runtime:momentum", audit_actor_id: "runtime:momentum:session",
     actor_kind: "runtime", audience: "agent", project_id: project.project_id, permissions: ["goals:read", "goals:write"] }));
   const recordWork = async (goal_id: string, title: string) => {

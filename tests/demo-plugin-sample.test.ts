@@ -9,8 +9,9 @@ import { mkdirSync } from "node:fs";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { DEMO_PROJECT_ID, DEMO_CORE_ARTIFACT_ID, LocalProjectDatabase, openProjectVersionStores, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { FEED_CAPTURE_ARTIFACT_TYPE_ID, feedManifest, feedSourceActions, feedQueryActions, type FeedSnapshot } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_PROJECT_PLUGIN_ID, feedManifest, feedSourceActions, feedQueryActions, type FeedSnapshot } from "@molis-ai/molis-work-plugin-feed";
 import { renderFeedWorkbenchFragment } from "./workbench-renderer-fixture.js";
+import { openFixtureBoard } from "./fixtures/demo-seed.js";
 import { GoalProjectApplication, seedBoard } from "./fixtures/goal-application.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 
@@ -133,21 +134,28 @@ test("seedDemoBoard fixtures stay empty of plugin samples", async () => {
 
 test("plugin samples are written under the project id they are given", async () => {
   await withDirectory("molis-work-demo-old-board-", async (directory) => {
-    const databasePath = join(directory, "old-demo.db");
-    const store = new LocalProjectDatabase(databasePath);
+    // A project of the Home other than the demo, with Feed added: a partition the catalog does not list starts no plugin (UPP-21).
+    const home = join(directory, "home"), catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
+    let databasePath: string, projectId: string;
+    try {
+      ({ database_path: databasePath, project_id: projectId } = await catalog.createProject({ display_name: "Old board", actor_id: "demo-user" }));
+      catalog.addProjectPlugin({ project_id: projectId, plugin_id: FEED_PROJECT_PLUGIN_ID, actor_id: "demo-user" });
+    } finally { catalog.close(); }
+    assert.notEqual(projectId, DEMO_PROJECT_ID);
+    const store = openFixtureBoard(home, databasePath);
     try {
       new GoalProjectApplication(store).initializeBoard({
-        project_id: "goalboard-v1-demo",
+        project_id: projectId,
         actor_id: "demo-user",
         idempotency_key: "demo-old-board",
       });
     } finally {
       store.close();
     }
-    await startDemoRuntime(databasePath, "goalboard-v1-demo", join(directory, "home"), true);
-    const seeded = new LocalProjectDatabase(databasePath);
+    await startDemoRuntime(databasePath, projectId, home, true);
+    const seeded = openFixtureBoard(home, databasePath);
     try {
-      const snapshot = createLocalFeedApplication(seeded.db).snapshot("goalboard-v1-demo");
+      const snapshot = createLocalFeedApplication(seeded.db).snapshot(projectId);
       const kinds = new Set(snapshot.sources.map((source) => source.kind));
       assert.ok(kinds.has("rss"));
       assert.ok(kinds.has("youtube_channel"));
@@ -162,7 +170,7 @@ test("plugin samples are written under the project id they are given", async () 
       assert.ok(active.some((entry) => entry.reason === "source_fault"));
       assert.ok(history.some((entry) => entry.status === "done"));
       assert.ok(history.some((entry) => entry.status === "dismissed"));
-      const artifacts = openProjectVersionStores(seeded).artifacts.query.listArtifacts("goalboard-v1-demo");
+      const artifacts = openProjectVersionStores(seeded).artifacts.query.listArtifacts(projectId);
       assert.ok(artifacts.some((artifact) => artifact.artifact_type_id === FEED_CAPTURE_ARTIFACT_TYPE_ID));
       assert.ok(artifacts.some((artifact) => artifact.artifact_type_id === FEED_CAPTURE_ARTIFACT_TYPE_ID));
     } finally {

@@ -78,7 +78,7 @@ test("Feed promotion source survives later notes and a reopen of the Host", asyn
     });
     assert.equal((await f.person.invoke(goalsActions.state, { goal_id: promoted.goal_id })).intent.source_kind, "feed");
     await f.host.close();
-    reopened = new MolisWorkLocalHost({ homeDirectory: f.home, completeText: null });
+    reopened = new MolisWorkLocalHost({ homeDirectory: f.home, membersWithoutCatalog: "every shipped plugin", completeText: null });
     const again = bindActionClient(reopened.actionClient(f.reference), () => f.personContext);
     assert.equal((await again.invoke(goalsActions.state, { goal_id: promoted.goal_id })).intent.source_kind, "feed");
   } finally { await reopened?.close(); await f.done(); }

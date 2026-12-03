@@ -8,7 +8,7 @@ import { feedInformationPlanAction, feedQueryActions, feedItemActions } from "@m
 import { inboxActions, inboxNextScene, inboxSceneBindingId, INBOX_ACTION_PERMISSIONS, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
-import { seedDemoGoals } from "./fixtures/demo-seed.js";
+import { catalogFixtureBoard } from "./fixtures/demo-seed.js";
 import { cachedMolisWorkWebView, declaredStageData } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -24,7 +24,7 @@ test("Feed reads and warm Web projections use each owner's current authority, re
     return catalog.getProject(project_id);
   });
   const disabled = new Set<string>();
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null,
     actionAvailability: (_, action) => disabled.has(action.provider.provider_id) ? { available: false, code: "actions.plugin_disabled", reason: "测试中停用" } : { available: true } });
   const reference = molisWorkHostProjectReference({ databasePath, projectId });
   // Feed's actions declare the platform services they use, and a caller holds those too (4e-2f): its reads decrypt retained bodies
@@ -120,7 +120,7 @@ for (const phase of ["dispatch", "response"] as const) {
     seedDemoBoard(databasePath);
     let disabled = false, dispatched = 0, pause = true;
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-    const host = new MolisWorkLocalHost({ homeDirectory: home,
+    const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin",
       completeText: async (_prompt, options) => {
         if (phase === "dispatch" && pause) { entered.resolve(); await release.promise; }
         await options?.beforeDispatch?.(); dispatched++;
@@ -238,9 +238,8 @@ for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RA
 });
 
 test("RAC-2507 RAC-2509 a single-database fixture also reads the actual owners and keeps both object surfaces working", { timeout: 45_000 }, async () => {
-  const home = await mkdtemp(join(tmpdir(), "stage-fixture-owner-")), databasePath = join(home, "fixture.db");
+  const home = await mkdtemp(join(tmpdir(), "stage-fixture-owner-")), databasePath = await catalogFixtureBoard(home);
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  await seedDemoGoals(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
   const runtime = await host.withProject(reference, runtime => runtime), feed = createLocalFeedApplication(runtime.store.db);
   const source = createLocalFeedSourceService(runtime.store.db, DEMO_PROJECT_ID).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "fixture-owner" }).source;

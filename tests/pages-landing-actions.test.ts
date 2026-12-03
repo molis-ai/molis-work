@@ -23,7 +23,7 @@ type Written = { document: { id: string; version: number; body: unknown }; chang
 
 async function fixture(run: (f: { client: ReturnType<MolisWorkLocalHost["actionClient"]>; caller: ActionCallContext; bound: ReturnType<typeof bindActionClient> }) => Promise<void>) {
   const home = await mkdtemp(join(tmpdir(), "pages-landing-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
   const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", permissions: PAGES_ACTION_PERMISSIONS };
   const client = host.actionClient(ref);

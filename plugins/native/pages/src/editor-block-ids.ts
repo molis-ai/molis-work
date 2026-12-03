@@ -175,7 +175,10 @@ export function absorbBlocks(view: EditorView, sent: unknown, saved: unknown): b
   let caretId: string | null = null;
   let caretOffset = 0;
   doc.forEach((node, offset) => {
-    if (head >= offset && head <= offset + node.nodeSize && typeof node.attrs.id === "string") { caretId = node.attrs.id; caretOffset = head - offset; }
+    if (head >= offset && head <= offset + node.nodeSize && typeof node.attrs.id === "string") {
+      caretId = node.attrs.id;
+      caretOffset = head - offset;
+    }
   });
   const tr = view.state.tr.replaceWith(0, doc.content.size, Fragment.from(next)).setMeta("addToHistory", false).setMeta(absorbed, true);
   if (caretId !== null) {

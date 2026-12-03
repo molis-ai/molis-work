@@ -44,7 +44,9 @@ test("AIC-01: without expected_updated_at an AI caller is told to send the versi
   const record = draft(), before = rules.get(record.id);
   for (const [action, input] of sixActions(record)) {
     for (const audience of AI) await assert.rejects(invoke(action, input, audience), { code: "actions.version_required" }, `${action.capability_id} ${audience}`);
-    for (const audience of ["user", "workflow"] as const) await assert.rejects(invoke(action, input, audience), { code: "actions.input_invalid" }, `${action.capability_id} ${audience}`);
+    await assert.rejects(invoke(action, input, "user"), { code: "actions.input_invalid" }, `${action.capability_id} user`);
+    // A workflow does not reach a delete-class action at all, whatever its input (S-irreversible-callers).
+    await assert.rejects(invoke(action, input, "workflow"), { code: action.action.effect === "destructive" ? "actions.unavailable" : "actions.input_invalid" }, `${action.capability_id} workflow`);
     assert.deepEqual(rules.get(record.id), before, action.capability_id);
   }
   // A plugin page's audience, where the action is offered to plugins.

@@ -270,10 +270,11 @@ export type RepositoryGit = (directory: string, args: readonly string[]) => Prom
 export interface WebSearchDriver {
     readonly max_query_characters?: number;
     search(input: {
-        readonly token: string;
+        readonly token?: string;
         readonly query: string;
         readonly count: number;
         readonly fetch: typeof fetch;
+        readonly signal?: AbortSignal;
     }): Promise<WebSearchResult[]>;
     failure(error: unknown): {
         readonly kind: "needs_auth" | "provider" | "network" | "rate_limited" | "configuration";

@@ -95,7 +95,6 @@ test("official stdio MCP client queries, imports, edits and generates with actua
       const failed = await restarted.callTool({ name: tool("pages.promote"), arguments: { id: document.id, expected_version: before.version } });
       assert.equal(failed.isError, true);
       assert.match(JSON.stringify(failed.content), /UNIQUE constraint failed/);
-      assert.notEqual(JSON.parse((failed.content as Array<{ text: string }>)[0]!.text).code, "actions.version_required", "the promote fails at the association, not for a missing version");
       const unchanged = (await call(reader, "pages.get", { id: document.id })).document;
       assert.deepEqual(unchanged, before);
       await call(restarted, "pages.update", { id: document.id, title: "Edited during recovery", expected_version: unchanged.version });

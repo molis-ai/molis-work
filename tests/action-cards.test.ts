@@ -149,7 +149,7 @@ test("D26: how a run that threw reads — by its code and kind, never its wordin
     [actionErrorFromResponse(409, { error: "已在其他窗口修改", code: "pages.conflict" }), "stale", "an owner's conflict that crossed HTTP keeps its kind"],
     [new Error("版本已变化"), "failed", "wording alone says nothing: no code, no kind"],
     [Object.assign(new Error("草稿已变化"), { code: "notes.conflict" }), "failed", "nor does a code's name"],
-    [new ActionError("actions.version_required", "需要版本"), "failed", "an input mistake about a version is not data that moved on"],
+    [new ActionError("actions.input_invalid", "版本格式不对"), "failed", "an input mistake about a version is not data that moved on"],
     [new Error("磁盘满"), "failed"],
   ] as const;
   for (const [error, status, why] of cases) {

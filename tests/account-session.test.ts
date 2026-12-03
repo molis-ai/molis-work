@@ -456,3 +456,67 @@ test("F-horiz-runtime-28: authentication invoke racing with logout during rotati
   assert.equal(h.calls.filter(call => call.path === "/api/v2/users/me/reauthentications").length, 0);
   await h.manager.close();
 });
+
+test("BLIND-10 C-11: a login that ran out keeps its person on this computer, one Auth ended earlier does not; the public view stays EXPIRED, and nothing is sent after it", async () => {
+  const userOf = (record: unknown) => record && typeof record === "object" && "user" in record ? record.user : undefined;
+  // Past its own time, read locally: the person stays.
+  const clock = harness(); await clock.login();
+  clock.advance(91 * 86400000);
+  assert.deepEqual(await clock.manager.readSession(control()), { state: "EXPIRED" }, "the public AccountView is unchanged");
+  assert.equal(stateOf(clock.store.record), "EXPIRED"); assert.deepEqual(userOf(clock.store.record), clock.user);
+  assert.deepEqual(clock.manager.localOwner(), clock.user);
+  const sent = clock.calls.length, restarted = clock.create();
+  assert.deepEqual(restarted.localOwner(), clock.user, "a restart still knows whose computer this is");
+  assert.deepEqual(await restarted.readSession(control()), { state: "EXPIRED" });
+  await assert.rejects(restarted.accessToken(control()), { code: "account.login_required" });
+  await assert.rejects(restarted.invoke("getMe", {}, control()), { code: "account.login_required" });
+  assert.equal(clock.calls.length, sent, "an expired login asks Auth nothing: every token, account call included, stops here");
+  await restarted.logout("CURRENT_LOGIN", key(), control());
+  assert.equal(restarted.localOwner(), null, "logout forgets the person");
+  await restarted.close(); await clock.manager.close();
+  // Auth answers every ended login with the same 401 SESSION_EXPIRED (revoked on another device, account disabled, signed out
+  // everywhere, or simply out of time). Refused before the login's own end time, someone ended it: the person leaves this computer.
+  const refused = harness(); await refused.login();
+  refused.setHook(async call => call.path === "/api/v2/auth/token" ? unauthorized() : undefined);
+  refused.advance(900_001);
+  assert.deepEqual(await refused.manager.readSession(control()), { state: "EXPIRED" });
+  assert.equal(stateOf(refused.store.record), "EXPIRED"); assert.equal(userOf(refused.store.record), undefined);
+  assert.equal(refused.manager.localOwner(), null, "a refused refresh before the end: nobody owns this computer's account any more");
+  assert.equal(refused.create().localOwner(), null, "not after a restart either");
+  await refused.manager.close();
+  const read = harness(); await read.login();
+  read.setHook(async call => call.path === "/api/v2/users/me" ? unauthorized() : undefined);
+  assert.deepEqual(await read.manager.readSession(control()), { state: "EXPIRED" });
+  assert.equal(read.manager.localOwner(), null, "a refused session read before the end: the same");
+  await read.manager.close();
+  assert.equal(harness().manager.localOwner(), null, "nobody signed in");
+});
+
+test("BLIND-10 C-11: a clock running behind Auth cannot tell an ended login from one that ran out, so it takes the safe side and leaves", async () => {
+  // This computer believes the login has a minute left; Auth, on its own clock, says it has ended (the same 401 SESSION_EXPIRED it
+  // sends for a revoked device). That cannot be told apart from someone ending it, so the person leaves, as for a revoked login.
+  const h = harness(); await h.login();
+  h.advance(30 * 86400000 - 60_000);
+  h.setHook(async call => call.path === "/api/v2/auth/token" || call.path === "/api/v2/users/me" ? unauthorized() : undefined);
+  assert.deepEqual(await h.manager.readSession(control()), { state: "EXPIRED" });
+  assert.equal(h.manager.localOwner(), null, "refused before this computer's own end time: the person leaves");
+  await h.manager.close();
+  // One minute later on this computer's clock the same refusal is the login simply running out: the person stays.
+  const late = harness(); await late.login();
+  late.advance(30 * 86400000 + 60_000);
+  assert.deepEqual(await late.manager.readSession(control()), { state: "EXPIRED" });
+  assert.deepEqual(late.manager.localOwner(), late.user);
+  await late.manager.close();
+});
+
+test("BLIND-10: an Auth service that never answers reads as offline after the one account wait, with the login kept", async () => {
+  const h = harness(); await h.login();
+  let hung: AbortSignal | null | undefined;
+  h.setHook(call => call.path === "/api/v2/users/me" ? new Promise<Response>((_, reject) => {
+    hung = call.signal; call.signal?.addEventListener("abort", () => reject(call.signal?.reason), { once: true });
+  }) : Promise.resolve(undefined));
+  assert.deepEqual(await h.manager.readSession(control()), { state: "OFFLINE_CACHED", user: h.user });
+  assert.equal(hung?.aborted, true, "the request was given up, not left hanging");
+  assert.equal(stateOf(h.store.record), "ACTIVE", "giving up on Auth ends nothing");
+  await h.manager.close();
+});

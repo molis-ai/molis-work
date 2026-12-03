@@ -17,10 +17,12 @@ function isClientRequest(value: FakeRequest): value is FakeRequest & http.Client
 const PROXY_VARIABLES = ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"] as const;
 
 /** Script only DNS and the TLS socket; the real Host transport, AnySearch protocol and SEL execution run. */
-/** `hold`: the request is sent and never answered, until the caller ends it; `sent` settles once a request has gone out. */
-export function scriptAnysearchNetwork(t: test.TestContext, input: { system: string; publicDns?: string; proxy: boolean; hold?: boolean }) {
+/** `hold`: the request is sent and not answered until `seen.answer(status)` or the caller ends it; `sent` settles once a request has gone out.
+ *  `status`: AnySearch answers with this HTTP status; `reset`: the connection drops after the request is sent. */
+export function scriptAnysearchNetwork(t: test.TestContext, input: { system: string; publicDns?: string; proxy: boolean; hold?: boolean; status?: number; reset?: boolean }) {
   let markSent!: () => void;
-  const seen = { connections: 0, calls: [] as string[], publicDnsQueries: 0, systemLookups: 0, destroyed: 0, sent: new Promise<void>(resolve => { markSent = resolve; }) };
+  const seen = { connections: 0, calls: [] as string[], publicDnsQueries: 0, systemLookups: 0, destroyed: 0, sent: new Promise<void>(resolve => { markSent = resolve; }),
+    answer: (_status?: number): void => { throw new Error("no held request to answer"); } };
   // The resolver reads all four names (a shell behind a fake-IP proxy often exports only the lowercase ones), so all four are set here.
   const previous = Object.fromEntries(PROXY_VARIABLES.map(name => [name, process.env[name]]));
   for (const name of PROXY_VARIABLES) delete process.env[name];
@@ -45,15 +47,19 @@ export function scriptAnysearchNetwork(t: test.TestContext, input: { system: str
     request.end = body => {
       const rpc = JSON.parse(Buffer.from(body).toString("utf8"));
       seen.calls.push(rpc.params.name); markSent();
-      if (input.hold) return;
-      const payload = rpc.params.name === "extract"
-        ? { markdown: "# Research source\n\nUsers review interviews by linking each conclusion to the original words." }
-        : { results: [{ url: "https://research.example/interviews", title: "Interview research", snippet: "Original evidence" }] };
-      const bytes = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { content: [{ type: "text", text: JSON.stringify(payload) }] } }));
-      const response = Object.assign(Readable.from([bytes]), { statusCode: 200, complete: true, rawHeaders: [],
-        headers: { "content-length": String(bytes.length) } });
-      response.once("end", () => setImmediate(() => request.emit("close")));
-      request.emit("response", response);
+      const respond = (status = 200) => {
+        const payload = rpc.params.name === "extract"
+          ? { markdown: "# Research source\n\nUsers review interviews by linking each conclusion to the original words." }
+          : { results: [{ url: "https://research.example/interviews", title: "Interview research", snippet: "Original evidence" }] };
+        const bytes = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { content: [{ type: "text", text: JSON.stringify(payload) }] } }));
+        const response = Object.assign(Readable.from([bytes]), { statusCode: status, complete: true, rawHeaders: [],
+          headers: { "content-length": String(bytes.length) } });
+        response.once("end", () => setImmediate(() => request.emit("close")));
+        request.emit("response", response);
+      };
+      if (input.reset) { queueMicrotask(() => request.emit("error", Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }))); return; }
+      if (input.hold) { seen.answer = respond; return; }
+      respond(input.status);
     };
     queueMicrotask(() => {
       // The socket's real peer is the address the transport pinned.

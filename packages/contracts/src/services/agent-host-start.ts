@@ -28,9 +28,11 @@ export interface AgentStartExecution extends ActionCallOrigin {
   /** Same owner check at the final write/answer boundary; must outlive the start invocation. */
   assertBeforeDispatch?(): void;
   /**
-   * Called once, synchronously, the moment the round is handed to the runtime: every check of the Host's own (model, pictures, role,
-   * session, the guards above) has passed. Not called means the Host did not take the round in. Called means it may have: whatever
-   * the runtime itself throws from here on leaves the round's outcome unknown.
+   * Called once, synchronously, as the round is handed to the runtime: every check the Host makes before handing it over (model,
+   * pictures, role, session, the guards above) has passed. Not called means the round was not taken in; called means it may have
+   * been: any refusal after it, the Host's (its effects admission, its dispatch guards) or the runtime's, leaves the outcome unknown.
+   * Every `AgentRuntimeAdapter` must call it before it starts a round: one that starts a round without calling it is read as "not
+   * taken in", and the caller lets the same request be sent again.
    */
   handing?(): void;
   /**

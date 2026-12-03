@@ -179,7 +179,7 @@ export interface AgentStartAuthority {
   disposeDispatch?(): void;
   /** Persistent owner fence, synchronous with an approval save or SDK answer. */
   assertBeforeDispatch?(): void;
-  /** Told the moment the round is handed to the runtime, after every check of the Host's own (`AgentStartExecution.handing`). */
+  /** Told as the round is handed to the runtime, after every check made before the hand-off (`AgentStartExecution.handing`). */
   handing?(): void;
   /** Stable work identity resolved by the protected work owner. The request carries no such authority. */
   delegation?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["delegation"];

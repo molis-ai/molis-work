@@ -1,0 +1,94 @@
+use super::{
+    access::{self, Access},
+    blobs, changes, history, maintenance, mutation,
+    policy::PolicyUpdate,
+    policy_store,
+    protocol::body,
+    quota, retention, round,
+};
+use crate::error::{ApiResult, Failure, require};
+use crate::http::{Trace, query};
+use crate::validation::fields;
+use serde_json::json;
+use worker::*;
+
+pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> ApiResult<Response> {
+    let url = req.url()?;
+    if url.path() == "/health" && req.method() == Method::Get {
+        return Ok(Response::from_json(&json!({"ok":true}))?);
+    }
+    let Access { db, space, cleanup } = access::authorize(&req, &url, &env, trace).await?;
+    if url.path().starts_with("/v1/blobs/") {
+        trace.enter("blobs");
+        return blobs::handle(&mut req, &env, &db, &space).await;
+    }
+    if url.path().starts_with("/v1/history") {
+        trace.enter("history");
+        return history::handle(&mut req, &db, &space, cleanup).await;
+    }
+    trace.enter("dispatch");
+    let value = match (req.method(), url.path()) {
+        (Method::Get, "/v1/round") => round::read(&db, &space, trace).await,
+        (Method::Get, "/v1/policy") => {
+            trace.enter("policy.read");
+            policy_store::read(&db, &space).await
+        }
+        (Method::Get, "/v1/quota") => {
+            trace.enter("quota.read");
+            quota::read(&db, &space).await
+        }
+        (Method::Get, "/v1/quota/breakdown") => {
+            trace.enter("quota.breakdown");
+            quota::breakdown(&db, &space).await
+        }
+        (Method::Get, "/v1/trash") => {
+            trace.enter("trash.list");
+            let mut list = retention::list(&req, &db, &space).await?;
+            if cleanup {
+                list["permanentCleanup"] = json!(true);
+            }
+            Ok(list)
+        }
+        (Method::Post, "/v1/trash/restore") => {
+            trace.enter("trash.restore");
+            retention::restore(&mut req, &db, &space).await
+        }
+        (Method::Post, "/v1/trash/purge") => {
+            trace.enter("trash.purge");
+            retention::purge(&mut req, &db, &space).await
+        }
+        (Method::Post, "/v1/maintenance") => {
+            let value = body(&mut req).await?;
+            fields(&value, &[])?;
+            trace.enter("maintenance.sweep");
+            maintenance::sweep(&env, Some(&space)).await
+        }
+        (Method::Put, "/v1/policy") => {
+            trace.enter("policy.validate");
+            let update = PolicyUpdate::parse(body(&mut req).await?, &space)?;
+            trace.enter("policy.save");
+            policy_store::save(&db, &space, update).await
+        }
+        (Method::Get, "/v1/changes") => {
+            let namespace = query(&url, "namespace");
+            trace.enter("changes.selection");
+            policy_store::require_enabled(&db, &space, &namespace).await?;
+            let after = query(&url, "after")
+                .parse::<i64>()
+                .map_err(|_| Failure(400, "INVALID_CURSOR"))?;
+            require(after >= 0, 400, "INVALID_CURSOR")?;
+            trace.enter("changes.page");
+            changes::page(&db, &space, &namespace, after).await
+        }
+        (Method::Post, "/v1/changes") => {
+            trace.enter("changes.body");
+            let input = body(&mut req).await?;
+            trace.enter("changes.validate");
+            let mutation = mutation::Mutation::parse(&input, "write", None).await?;
+            trace.enter("changes.commit");
+            mutation.commit(&db, &space).await
+        }
+        _ => Err(Failure(404, "NOT_FOUND")),
+    }?;
+    Ok(Response::from_json(&value)?)
+}

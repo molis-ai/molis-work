@@ -5,7 +5,7 @@ import { arrive, calm, fill, ico, kindName, required, settle, when } from "./dom
 import { dataHtml, handoffKey, renderHandoff } from "./handoff.js";
 import type { WorkflowsPage } from "./page.js";
 import { label, readyState, stnMeta } from "./state.js";
-import type { Run, Station } from "./types.js";
+import type { Run, RunSummary, Station } from "./types.js";
 import type { WorkflowStep } from "../model.js";
 
 const uiText = globalThis.t;
@@ -13,7 +13,7 @@ const uiText = globalThis.t;
 type StepState = "done" | "stopped" | "current" | "pending";
 type LinkState = "done" | "working" | "waiting" | "blocked" | "future";
 
-export function stepState(run: Run, index: number): StepState {
+export function stepState(run: RunSummary, index: number): StepState {
   const step = run.steps[index]!;
   if (step.status === "done" || (run.status === "done" && index <= run.current)) return "done";
   if (index === run.current && run.status !== "done") return run.status === "stopped" ? "stopped" : "current";
@@ -30,13 +30,13 @@ export function linkState(page: WorkflowsPage, run: Run, index: number): LinkSta
 }
 
 /** How the run reads in a list and in its bar. */
-export function runStatus(page: WorkflowsPage, run: Run) {
+export function runStatus(page: WorkflowsPage, run: RunSummary) {
   if (run.status === "done") return { tone: "done", state: "done", text: uiText.text("workflows.run.done") };
   if (run.status === "stopped") return { tone: "quiet", state: "stopped", text: uiText.text("workflows.run.stopped", { n: run.current + 1 }) };
   return { tone: "progress", state: "doing", text: uiText.text("workflows.run.progress", { n: run.current + 1, total: run.chain.stations.length, plugin: label(page, run.chain.stations[run.current]!) }) };
 }
 
-export function pipsHtml(run: Run) {
+export function pipsHtml(run: RunSummary) {
   return '<span class="wf-pips" aria-hidden="true">' + run.chain.stations.map((station, index) => `<i data-state="${stepState(run, index)}" style="--station-tint:${tint(station.plugin)}"></i>`).join("") + "</span>";
 }
 
@@ -132,12 +132,18 @@ function syncFrame(page: WorkflowsPage, slot: HTMLElement, step: WorkflowStep, s
       ? `<div class="wf-stage__result"><div class="wf-result-summary" data-wf-result-summary><h3${result?.summary ? ' translate="no"' : ''}>${esc(result?.summary || uiText.text("workflows.result.returned"))}</h3>`
         + (result?.title ? `<p class="wf-result-title" translate="no">${esc(result.title)}</p>` : "")
         + (result?.text ? `<p class="wf-result-text" translate="no">${esc(result.text)}</p>` : "")
-        + (result?.text_truncated ? `<p class="wf-muted">${step.result_truncated ? esc(uiText.text("workflows.result.excerpt")) : esc(uiText.text("workflows.result.excerpt-full"))}</p>` : "")
+        + (result?.text_truncated ? `<p class="wf-muted">${esc(uiText.text("workflows.result.excerpt-full"))}</p>` : "")
         + (result?.link ? `<a class="mw-btn mw-btn--secondary" data-wf-result-link translate="no" href="${esc(result.link.href)}">${esc(result.link.label)}</a>` : "") + "</div>"
-        + `<details class="wf-result-details"><summary>${esc(uiText.text("workflows.result.technical"))}</summary>`
-        + (step.result_truncated ? `<p class="wf-muted">${esc(uiText.text("workflows.result.too-long"))}</p>` : `<pre class="wf-rule">${esc(JSON.stringify(step.result ?? null, null, 2))}</pre>`) + "</details>"
+        + `<details class="wf-result-details" data-wf-result-technical><summary>${esc(uiText.text("workflows.result.technical"))}</summary>`
+        + `<pre class="wf-rule"></pre>` + "</details>"
         + `<details class="wf-result-details"><summary>${esc(uiText.text("workflows.result.input"))}</summary>${dataHtml(step.payload || { title: "", body: "" })}</details></div>`
       : `<div class="mw-empty wf-stage__empty"><span class="mw-empty__mark">${ico("zap")}</span><strong>${esc(uiText.text("workflows.run.not-at-step"))}</strong><p>${esc(uiText.text("workflows.run.will-run", { action: station.action.title }))}</p></div>`;
+    // The full returned value can be large: it is written out only when the person opens the technical details.
+    const technical = slot.querySelector<HTMLDetailsElement>("[data-wf-result-technical]");
+    technical?.addEventListener("toggle", () => {
+      const pre = technical.querySelector("pre");
+      if (technical.open && pre && !pre.textContent) pre.textContent = JSON.stringify(step.result ?? null, null, 2);
+    });
     settle(slot.firstElementChild);
     return;
   }

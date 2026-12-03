@@ -149,15 +149,13 @@ interface NextOption { option_id: string; text: string; why: string; subject?: A
 | --- | --- |
 | `work_brief.not_found` | 简报或版本不存在，或不在调用者的范围里 |
 | `work_brief.conflict` | 按读到的版本提交时已有更新的版本 |
-| `work_brief.proposal_pending` | 还有没处理完的提案时又交一版 |
 | `work_brief.cite_unreadable` | 草稿里有一条依据读不到（`details` 指出是哪一句的哪一条） |
 | `work_brief.fixed` | 要改一版已固定的版本 |
 | `work_brief.invalid` | 草稿形状不对：断言没有依据、段落种类不认识 |
-| `work_brief.too_large` | 超出上限 |
 | `work_brief.option_stale` | 下一步的对象已变或动作不可用，旧卡不能执行 |
 | `actions.project_required` 等平台码 | Home 路径上调项目动作，照平台现行 |
 
-上限：每版至多 40 句、每句 600 字、每句 8 条依据、12 个下一步、每份简报留 60 版（固定的版本不计入、不删）。
+不设业务上限（决定 70）：句数、字数、依据条数、下一步个数都不限，每一版都留着。还有提案在等时又交一版：新草稿若又与本人的改动不一致，就替换那份提案；一致就照常存成新版，那份旧提案随之撤下（新草稿已取代它，日后再采纳只会把旧稿盖回新版上）。
 
 ## 4. 对象引用与打开（等第 32 批）
 

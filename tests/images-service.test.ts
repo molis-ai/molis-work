@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { ServerResponse } from "node:http";
 import test from "node:test";
 import { imagesActions as actions, imagesManifest, IMAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-images";
 import { imageRuntimeFixture, imageTerminal, imageUntil, imageReply, IMAGE_PNG } from "./fixtures/images-runtime.js";
@@ -85,7 +86,7 @@ test("PG-017 P2c: a start without images:read still runs, leaves unreferenced fi
   assert.equal(existsSync(orphan), false, "the next start with the grant reclaimed it");
 });
 
-for (const invalidation of ["caller", "install", "model", "delete-project"] as const) {
+for (const invalidation of ["caller", "install", "delete-project"] as const) {
   test(`W5-01-IMGPORT-02 W5-01-IMGPORT-03: ${invalidation} refuses late success and failure records`, async t => {
     let reply: (() => void) | undefined, allowed = true;
     const f = await imageRuntimeFixture(t, { respond: (_input, response) => { reply = () => imageReply(response); } });
@@ -94,7 +95,6 @@ for (const invalidation of ["caller", "install", "model", "delete-project"] as c
     await imageUntil(() => !!reply);
     if (invalidation === "caller") allowed = false;
     if (invalidation === "install") f.platform.supervisor.revoke(imagesManifest.plugin_uuid);
-    if (invalidation === "model") await f.client(null).invoke(actions.saveConnection, { ...f.input, id: connection.id, model: "changed" });
     if (invalidation === "delete-project") assert.equal(await f.clearProject("project-a"), true);
     reply!(); await new Promise(resolve => setTimeout(resolve, 300));
     // Deleting the project deletes its partition's library (batch 108): nothing of the job is left to write to.
@@ -105,6 +105,40 @@ for (const invalidation of ["caller", "install", "model", "delete-project"] as c
       finally { db.close(); }
     }
     assert.deepEqual(f.assets(), []);
+  });
+}
+
+test("B2 I1: changing the service's model while a sent request waits keeps the returned images", async t => {
+  let reply: (() => void) | undefined;
+  const f = await imageRuntimeFixture(t, { respond: (_input, response) => { reply = () => imageReply(response); } });
+  const client = f.client("project-a");
+  const { connection } = await f.connection(), { job } = await client.invoke(actions.start, { request_id: "kept", connection_id: connection.id, prompt: "固定原文" });
+  await imageUntil(() => !!reply);
+  await f.client(null).invoke(actions.saveConnection, { ...f.input, id: connection.id, model: "changed" });
+  reply!();
+  const done = await imageTerminal(client, job.id);
+  assert.equal(done.status, "succeeded"); assert.equal(f.assets().length, 1);
+});
+
+const BEFORE_SEND = { base_url: "whose address changes", model: "whose model changes", api_format: "whose protocol changes", delete: "that is deleted" } as const;
+for (const change of ["base_url", "model", "api_format", "delete"] as const) {
+  test(`B2 I1: a service ${BEFORE_SEND[change]} after start but before the vendor is asked stops the job and asks nothing`, async t => {
+    // The run is held after the job is recorded and before it asks the vendor; the person changes the service in between.
+    const held = Promise.withResolvers<void>();
+    const f = await imageRuntimeFixture(t, { context: context => {
+      const background = context.services!.background!;
+      return { ...context, services: { ...context.services, background: { ...background, start: (run, options) => background.start(async task => { await held.promise; return run(task); }, options) } } };
+    } });
+    const client = f.client(), { connection } = await f.connection();
+    const { job } = await client.invoke(actions.start, { request_id: `changed-${change}`, connection_id: connection.id, prompt: "还没发出" });
+    const edit = { base_url: { base_url: f.input.base_url.replace(/\/v1$/u, "/v2") }, model: { model: "another-model" }, api_format: { api_format: "gemini" as const } };
+    if (change === "delete") await f.client(null).invoke(actions.deleteConnection, { id: connection.id });
+    else await f.client(null).invoke(actions.saveConnection, { ...f.input, id: connection.id, ...edit[change] });
+    held.resolve();
+    const done = await imageTerminal(client, job.id);
+    assert.equal(f.calls.length, 0, "the vendor was never asked");
+    assert.notEqual(done.status, "succeeded");
+    assert.deepEqual(done.images, []); assert.equal(f.assets().length, 0);
   });
 }
 
@@ -255,8 +289,9 @@ test("RAC-2119 the action schema stays the outer gate: one character past its ma
 });
 
 test("ARF-3 settled generations stop consuming Home capacity and disappear from active background tasks", async t => {
+  const held: ServerResponse[] = [];
   const f = await imageRuntimeFixture(t, { respond: (_input, response) => {
-    if (f.calls.length > 2) imageReply(response);
+    if (f.calls.length > 2) imageReply(response); else held.push(response);
   } });
   // The cap is counted in each partition's own library (batch 108): both generations and the refused third are in one partition.
   const config = f.client(null), a = f.client("project-a"), b = f.client("project-a");
@@ -266,9 +301,10 @@ test("ARF-3 settled generations stop consuming Home capacity and disappear from 
   const second = (await a.invoke(actions.start, input("two"))).job;
   await imageUntil(() => f.calls.length === 2);
   await assert.rejects(b.invoke(actions.start, input("three")), { code: "images.busy" });
-  await config.invoke(actions.saveConnection, { ...f.input, id: connection.id, model: "new-model" });
-  await imageUntil(async () => (await a.invoke(actions.list, {})).jobs.every(job => job.status === "interrupted"));
-  assert.equal((await a.invoke(actions.start, input("one"))).job.status, "interrupted");
+  // The vendor answers both with an error: they settle as failed.
+  for (const response of held) { response.writeHead(500, { "content-type": "application/json" }); response.end("{}"); }
+  await imageUntil(async () => (await a.invoke(actions.list, {})).jobs.every(job => job.status === "failed"));
+  assert.equal((await a.invoke(actions.start, input("one"))).job.status, "failed");
   const tasks = (await a.invoke(actions.backgroundTasks, {})).tasks;
   assert.deepEqual(tasks.map(task => task.subject.id).sort(), [first.id, second.id].sort());
   for (const task of tasks) {
@@ -285,4 +321,19 @@ test("ARF-3 settled generations stop consuming Home capacity and disappear from 
   assert.equal(remaining.length, 1);
   assert.equal(remaining[0]!.finished_at, tasks.find(task => task.subject.id === second.id)!.updated_at);
   assert.equal(f.calls.length, 3);
+});
+
+test("B-I1: the person's edit to the service while the vendor draws keeps the images, made with the model the job started with", async t => {
+  const held: ServerResponse[] = [];
+  const f = await imageRuntimeFixture(t, { respond: (_input, response) => { held.push(response); } });
+  const client = f.client(), { connection } = await f.connection();
+  const { job } = await client.invoke(actions.start, { request_id: "edit-while-drawing", connection_id: connection.id, prompt: "留下这张" });
+  await imageUntil(() => held.length === 1);
+  await f.client(null).invoke(actions.saveConnection, { ...f.input, id: connection.id, name: "改过名字", model: "another-model" });
+  imageReply(held[0]!);
+  const done = await imageTerminal(client, job.id);
+  assert.equal(done.status, "succeeded");
+  assert.equal(done.images.length, 1);
+  assert.equal(done.model, f.input.model, "the job says which model made it");
+  assert.equal(f.calls.length, 1, "nothing was asked again");
 });

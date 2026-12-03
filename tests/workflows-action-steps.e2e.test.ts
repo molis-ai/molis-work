@@ -81,8 +81,18 @@ test('real browser creates a Feed → Shelf action workflow, maps fields, and wr
   await waitFor("document.querySelector('[data-wf-result-summary]')?.innerText.includes('已接收材料')");
   assert.match(await evaluate("document.querySelector('[data-wf-result-summary]').innerText"), /端到端工作流验证/);
   assert.equal(await evaluate("[...document.querySelectorAll('.wf-result-details')].every(el => !el.open)"), true);
+  // B2 #2520: the run list carries each station without its payload or action result; reading the one run gives the action result whole.
+  const runs = openWorkflowsStore(b.homeDirectory, b.projectId!);
+  try {
+    const [summary] = runs.instances(runs.list()[0]!.workflow_id);
+    assert.ok(summary!.steps.length >= 2);
+    assert.equal(summary!.steps.some(step => 'payload' in step || 'result' in step), false);
+    assert.ok(runs.instance(summary!.instance_id).steps.some(step => JSON.stringify(step.result ?? null).includes(saved[0]!.item_id)));
+  } finally { runs.close(); }
   assert.equal((await evaluate("document.querySelector('.wf-stage__result').innerText")).includes(saved[0]!.item_id), false, 'technical identifiers are not the visible result');
   await click('.wf-result-details summary');
+  // The full response is written out when the details open (it can be large), so wait for it rather than read at once.
+  await waitFor(`document.querySelector('.wf-stage__result').innerText.includes(${JSON.stringify(saved[0]!.item_id)})`);
   assert.ok((await evaluate("document.querySelector('.wf-stage__result').innerText")).includes(saved[0]!.item_id), 'the original response remains inspectable');
   await click('.wf-result-details summary');
   await mkdir('/tmp/action-workflow-result-review', { recursive: true });

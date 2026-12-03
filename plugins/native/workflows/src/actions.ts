@@ -5,7 +5,7 @@ import { ActionError, retainActionAuthority, defineActionUsagesAction, reference
 import {
   applyFunctionRule, linkReadiness, parseChain, withPendingLinks,
   isActionStation, WORKFLOW_PAYLOAD_FIELDS, WORKFLOWS_PLUGIN_ID,
-  type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowStepItem, type WorkflowLink, type WorkflowPayload, type WorkflowStation,
+  type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowInstanceSummary, type WorkflowStepItem, type WorkflowLink, type WorkflowPayload, type WorkflowStation,
 } from "./model.js";
 import type { WorkflowSummary, WorkflowsStore, WorkflowsStores } from "./store.js";
 import { createWorkflowsSearchHandlers, workflowsSearchActions } from "./search.js";
@@ -83,7 +83,7 @@ export const workflowsActions = {
   list: define<Record<string, never>, { workflows: WorkflowSummary[]; stations: readonly WorkflowStationInfo[]; ai_available: boolean }>("list", 1, "工作流程列表",
     "列出本项目的流程、每站当前可用性，以及可以串进流程的插件", "query", object({}),
     object({ workflows: { type: "array", items: workflow }, stations: { type: "array" }, ai_available: { type: "boolean" } }), read),
-  get: define<{ id: string }, { workflow: Workflow; instances: WorkflowInstance[]; ai_available: boolean }>("get", 1, "读取工作流程", "读取一条流程及它的每一次运行",
+  get: define<{ id: string }, { workflow: Workflow; instances: WorkflowInstanceSummary[]; ai_available: boolean }>("get", 1, "读取工作流程", "读取一条流程及它的每一次运行（运行只含进度；每步收到的内容与返回值用「读取一次运行」读）",
     "query", object({ id }), object({ workflow, instances: { type: "array", items: instance }, ai_available: { type: "boolean" } }), read),
   create: define<{ title?: string; chain?: unknown }, { workflow: Workflow }>("create", 1, "新建工作流程", "按站点与交接方式新建流程；站点固定到当时授权的能力版本",
     "local_write", object({ title: { type: "string", maxLength: 200 }, chain }, []), object({ workflow }), write),

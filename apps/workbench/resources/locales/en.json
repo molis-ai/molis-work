@@ -8764,7 +8764,6 @@
     "workbench.settings-work-records.cause-compaction": "Context compaction requests are not reported separately by the runtime",
     "workbench.settings-work-records.cause-owner-history": "Consent history is kept in full by the permissions store itself",
     "workbench.settings-work-records.cause-dwell-minute": "Dwell and scroll are summed per object per minute",
-    "workbench.settings-work-records.cause-large-step": "Oversized step results record byte size on the handoff",
     "workbench.settings-work-records.cause-report-self": "The reporting channel itself is not recorded recursively",
     "workbench.settings-work-records.cause-truncated": {
       "plural_arg": "count",

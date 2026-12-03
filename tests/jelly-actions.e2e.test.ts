@@ -100,7 +100,7 @@ test("B112-01 editing a series from an exception only propagates fields changed 
   if (!browser) return;
   const frame = await pluginFrameBrowser(t, browser, "jelly");
   const projectId = browser.projectId!;
-  const caller = { actor_id: "owner", project_id: projectId, audience: "user", permissions: JELLY_ACTION_PERMISSIONS } as const;
+  const caller = { actor_id: "owner", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: JELLY_ACTION_PERMISSIONS } as const;
   assert.ok(browser.localHost);
   const reference = molisWorkHostProjectReference({ projectId, databasePath: browser.databasePath });
   const client = bindActionClient(browser.localHost.actionClient(reference), () => caller);

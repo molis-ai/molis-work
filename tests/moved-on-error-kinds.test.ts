@@ -4,7 +4,6 @@ import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions
 import { attentionErrors } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { characterErrors } from "@molis-ai/molis-work-contracts/modules/characters";
 import { goalErrors } from "./fixtures/goals-modules.js";
-import { shelfErrors } from "@molis-ai/molis-work-module-shelf";
 import { actionErrorFromResponse, actionErrorKind, actionErrorResponse, draftActionCard, runActionCard, type ActionCard, type ActionCardPorts } from "@molis-ai/molis-work-plugin-sdk";
 
 // specs/ai-interaction-experience D26: "the data moved on" is said once, by the declared kind. These owners' refusals say it, so
@@ -15,7 +14,6 @@ const MOVED_ON = [
   [goalErrors["goals.event_decision.stale_commitment"]("原约定已经变化"), "goals.event_decision.stale_commitment"],
   [goalErrors["goals.event_progress.stale_goal"]("原目标已变化"), "goals.event_progress.stale_goal"],
   [attentionErrors.revision_conflict("这条 Inbox Entry 已经变化"), "attention.revision_conflict"],
-  [shelfErrors.configuration_changed("生成期间模型选择已变化"), "shelf.configuration_changed"],
 ] as const;
 
 const reference = { capability_id: "fixture.items.update", version: 1, provider_id: "98ad8919-eae1-4129-8894-3bfc9dcdb860" };

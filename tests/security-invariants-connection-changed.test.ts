@@ -156,7 +156,7 @@ test("RAC-493a S-54 the Host's own connection changes announce themselves: disab
   const s = await runningHome(t);
   await ensureProjectPlugins(s.ports);
   const client = s.host.homeActionClient();
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE] };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE] };
   const account = withConnectorConnections(s.home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-private-token" }));
   await client.invoke(caller, connectorManagementActions.control, { connection_id: account.connection_id, action: "disable" });
   assert.deepEqual(s.broadcasts.map(item => item.payload), [{ connection_id: account.connection_id }]);
@@ -187,7 +187,7 @@ test("RAC-493a S-54 connectors.connection.availability answers a plugin that hol
   // Both run in a project's partition (batch 109-3), each granted everything it declares.
   const served = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [holder.definition, without.definition] } } });
   const project = await served.createProject("Connection availability"), client = served.host.actionClient(project.reference);
-  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", permissions: ["storage:private"] };
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["storage:private"] };
   await served.host.inspectActions(caller, project.reference);
   for (const probe of [holder, without]) await (await partitionInstallation(served.host, project, probe.id)).regrant(probe.definition.manifest.permissions.map(row => row.permission));
   const ask = (probe: typeof holder, id: string) => client.invoke(caller, probe.action, { connection_id: id });

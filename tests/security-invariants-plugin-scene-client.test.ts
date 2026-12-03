@@ -112,7 +112,7 @@ async function platform(t: TestContext, wrap?: (scenes: ActionSceneClient) => Ac
 /** The original caller; `revoke` makes its last authority check fail from then on. */
 function caller() {
   let refusal: ActionError | undefined;
-  const context: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", permissions: [], assert_authority_current: () => { if (refusal) throw refusal; } };
+  const context: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], assert_authority_current: () => { if (refusal) throw refusal; } };
   return { context, revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked"); } };
 }
 

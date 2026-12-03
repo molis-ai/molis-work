@@ -117,7 +117,7 @@ async function rig(t: TestContext, model = standIn(), options: { instructions?: 
     } } as PluginDefinition;
   const started = await platform.start([{ definition, grants: [MODEL_INVOKE, "storage:private"] }]);
   if (!options.instructions) assert.deepEqual(started.running, [PLUGIN_ID]);
-  const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", permissions: [MODEL_INVOKE], ...extra });
+  const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [MODEL_INVOKE], ...extra });
   /** Through the platform's own action, as a person calls it; the outcome is what the plugin's code saw. */
   async function invoke(input: Record<string, unknown> = {}, action = ASK, extra: Partial<ActionCallContext> = {}): Promise<Outcome> {
     const before = outcomes.length;

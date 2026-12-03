@@ -63,7 +63,7 @@ const unsubscribe = observeReviewSettlements(queue, "project", event => events.p
 try {
   await runtime.start(install.install_id);
   await actions.invoke(peek, {});
-  const request = await host.actionClient(reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project", audience: "user", permissions: [askPermission] }, ask, {});
+  const request = await host.actionClient(reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [askPermission] }, ask, {});
   const presented = queue.get(request.review_id);
   await queue.respond({ review_id: request.review_id, version: presented.reference.version, decision: "approve", actor_id: "person" });
   assert.ok(queue.receipt(request.review_id).effect_uncertain, "a partial effect retains its original settlement provenance");

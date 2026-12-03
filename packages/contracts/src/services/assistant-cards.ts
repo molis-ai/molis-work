@@ -12,7 +12,7 @@ export interface AssistantPreparedCard {
   missing?: Array<{ field: string; question: string }>;
   /** Where the selection came from (e.g. the Pages document and its version): the work's origin, apart from the object the action targets. */
   source_object?: { kind: string; id: string; version?: number | string | null; title?: string };
-  /** The selected text, kept as the work's material for later rounds (at most 4, each at most 20000 characters). */
+  /** The selected text, kept as the work's material for later rounds: as many as one Send carries (`CONVERSATION_ATTACHMENT_LIMITS.round_materials`); past one material's text a text keeps its beginning and its title says so. */
   materials?: Array<{ title: string; text: string }>;
   /**
    * Choices the preparer gives an editable field (at most 8 fields, 12 choices each): the person picks among them, several for a

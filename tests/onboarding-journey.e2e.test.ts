@@ -1,6 +1,6 @@
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
-import { HOME_DATABASE_STORE, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -84,7 +84,7 @@ async function openJourneyBrowser(t: TestContext, mode: true | "empty") {
       const space = await localHost!.ensureWebCatalog(homeDirectory, openMolisWorkProjectCatalog).withCatalog({ homeDirectory }, catalog => catalog.getProject(PERSONAL_SPACE_PROJECT_ID));
       personal = localHost!.actionClient(molisWorkHostProjectReference({ databasePath: space.database_path, projectId: PERSONAL_SPACE_PROJECT_ID }));
     }
-    const { batch: made } = await personal.invoke({ actor_id: "web-user", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "user", permissions: [...drafter.take.action.permissions] },
+    const { batch: made } = await personal.invoke({ actor_id: "web-user", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...drafter.take.action.permissions] },
       drafter.take as ActionDefinition<OnboardingDraftInput, { batch: OnboardingDraftBatch }>,
       { title: "开始使用时整理的待办", origin: "onboarding", request_id: `onboarding:e2e:${++drafted}`, materials: [{ title: "张总：新版方案", text: MAIL }] });
     return { plugin_id: drafter.plugin_id, surface: drafter.project_plugin_id, batch: made };
@@ -807,7 +807,7 @@ for (const refuse of [false, true]) test(`QEA-76 reselecting expired materials c
   const {seed,view,go,click,evaluate,waitFor,homeDirectory}=journey;
   const old=seed(item=>{item.phase="review";item.staging_removed=true;item.sources=[{kind:"browser",selected:true,text:"Previously chosen material"}];});
   await view(1440);await go(`/onboarding?mode=new-project&journey=${old}`);await waitFor(obView("reselect"));
-  const db=openHomeSqliteDatabase(homeDirectory,HOME_DATABASE_STORE);
+  const db=openHomeSqliteDatabase(homeDirectory,"home");
   try {
     if(refuse){
       db.exec("CREATE TRIGGER qea76_refuse_create BEFORE INSERT ON context_onboarding_journeys BEGIN SELECT RAISE(ABORT, 'qea76_create_refused'); END");

@@ -60,7 +60,7 @@ const rowsOf = (host: MolisWorkLocalHost, projectId: string) => host.callLog!.li
 
 test("OPTAREA-01 loading the pages of a project that has no Feed, Inbox or Schedule leaves nothing in the call log", { timeout: 90_000 }, async () => {
   await withProject([], async ({ base, host, projectId, reference }) => {
-    const goals = bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: projectId, audience: "user" as const, permissions: ["goals:read", "goals:write"] }));
+    const goals = bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["goals:read", "goals:write"] }));
     await goals.invoke(goalsActions.create, { goal_id: "G1", title: "一个目标", idempotency_key: "create" });
     const before = rowsOf(host, projectId);
     assert.deepEqual(before, [[goalsActions.create.capability_id, "ok", false]], "only the person's own command so far");
@@ -77,7 +77,7 @@ test("OPTAREA-01 loading the pages of a project that has no Feed, Inbox or Sched
 test("OPTAREA-02 a person's own call to a plugin the project does not have is still recorded as not run, so its number can be found", { timeout: 60_000 }, async () => {
   await withProject([], async ({ base, host, projectId, reference }) => {
     await get(`${base}/projects/${projectId}/`);
-    const caller = { actor_id: "web-user", project_id: projectId, audience: "user" as const, permissions: ["feed:read"] };
+    const caller = { actor_id: "web-user", project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["feed:read"] };
     // Feed is a Runtime plugin (FI-7): where the project lacks it, its Runtime is not started and its actions are not in the project's
     // directory, so the call is refused as missing, and still recorded as not run.
     await assert.rejects(bindActionClient(host.actionClient(reference), () => caller).invoke(feedQueryActions.snapshot, {}), { code: "actions.missing" });
@@ -114,7 +114,7 @@ test("OPTAREA-04 the page follows the project's plugins as they change: enabling
 
 test("OPTAREA-05 a Goal reads the platform Artifacts with or without its project shell, without a refusal in the call log", { timeout: 90_000 }, async () => {
   await withProject([], async ({ base, host, catalog, projectId, reference }) => {
-    const goals = bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: projectId, audience: "user" as const, permissions: ["goals:read", "goals:write"] }));
+    const goals = bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["goals:read", "goals:write"] }));
     await goals.invoke(goalsActions.create, { goal_id: "G1", title: "一个目标", idempotency_key: "create" });
     const without = await get(`${base}/projects/${projectId}/goals/G1`);
     assert.equal(without.status, 200);
@@ -130,7 +130,7 @@ test("OPTAREA-05 a Goal reads the platform Artifacts with or without its project
 
 test("OPTAREA-06 advancing a Goal in a project without Feed leaves no row about the Feed context it looked for", { timeout: 60_000 }, async () => {
   await withProject([], async ({ base, host, projectId, reference }) => {
-    const goals = bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: projectId, audience: "user" as const, permissions: ["goals:read", "goals:write"] }));
+    const goals = bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["goals:read", "goals:write"] }));
     await goals.invoke(goalsActions.create, { goal_id: "G1", title: "一个目标", idempotency_key: "create" });
     // The prompt is a Goals route: the project's plugin platform is opened by an earlier route first, so the rows its one-time opening
     // announcement may leave (`announceProjectOpened`; this Host has no folders) are not counted against the prompt.
@@ -148,7 +148,7 @@ test("RAC-483 a project whose Feed went after Inbox judged one of its items stil
     return { primitive: "choice", choice: "inbox.done", probabilities: { "inbox.done": 1 }, confidence: null, model: record.model, noul: null, score: null, legend: null };
   } } };
   await withProject(["feed", "inbox"], async ({ home, base, host, catalog, projectId, reference }) => {
-    const caller: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
+    const caller: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
     const actions = host.actionClient(reference);
     await actions.discover(caller); // the project's plugins start, and the Inbox scene's rule is written when its scene registers
     const entry = await host.withProject(reference, runtime => {

@@ -33,7 +33,6 @@ export const shelfSettings: SettingsDeclaration = {
     device("shelf.drop_wheel", "drop-wheel", bool),
     device("shelf.hotkeys", "global-hotkeys", object({ toggle: hotkey, capture: hotkey, files: hotkey })),
     device("shelf.panel_keys", "panel-keys", object({ hide: panel, paste: panel, copy: panel, delete: panel })),
-    device("shelf.engine", "terminal-choice", text),
     device("shelf.model", "ai-model-automatic-actions", object({provider_id: text, model_id: text}, []), ["cost", "external"]),
     device("shelf.action_bar", "action-bar", object({shortcuts: array(shortcut), action_order: array(text), hidden_actions: array(text)})),
   ],

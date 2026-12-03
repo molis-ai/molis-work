@@ -35,7 +35,7 @@ export interface PluginPlatformHome {
   assertStorageOwner(): StorageOwner;
 }
 
-type HomeSideOptions = Pick<MolisWorkLocalHostOptions, "completeText" | "pluginFixtures" | "bundledPluginsDirectory" | "workspaceFor" | "workspacesFor" | "directoriesFor" | "prepareDirectory">;
+type HomeSideOptions = Pick<MolisWorkLocalHostOptions, "completeText" | "pluginFixtures" | "bundledPluginsDirectory" | "workspaceFor" | "workspacesFor" | "directoriesFor" | "prepareDirectory" | "membersWithoutCatalog">;
 
 /**
  * What each Home's Host was built with, by resolved path. A Home has one open Host at a time (its Agent service binds the
@@ -51,6 +51,12 @@ export function bindPluginCatalog(host: MolisWorkLocalHost, home: string, catalo
 
 export function pluginCatalogFor(home: string): LocalWebCatalogRunner | undefined {
   return sides.get(path.resolve(home))?.catalog;
+}
+
+/** True while this Home's Host has no catalog bound and was built with `membersWithoutCatalog` (a Host whose Home never has a catalog: a test's, the demo seed's, the development door's). */
+export function everyShippedPluginWithoutCatalog(home: string): boolean {
+  const side = sides.get(path.resolve(home));
+  return side !== undefined && side.catalog === undefined && side.options.membersWithoutCatalog === "every shipped plugin";
 }
 
 /**

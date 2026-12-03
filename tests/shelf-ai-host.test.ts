@@ -13,13 +13,13 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 import { composeInstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { shelfActions as a, shelfAiPorts, shelfManifest, SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PLUGIN_ID, SHELF_INSTRUCTIONS } from "@molis-ai/molis-work-module-shelf/surface";
-import { createExtractablePdf, SHELF_RECIPES } from "@molis-ai/molis-work-module-shelf";
+import { createExtractablePdf, openShelfStore, SHELF_RECIPES } from "@molis-ai/molis-work-module-shelf";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { agentDefinitionsFor } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { extractMaterial } from "../apps/local-host/dist/material-extraction.js";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
-import { openTestShelfStore } from "./shelf-direct-actions.js";
+import { openTestShelfFiles, openTestShelfStore } from "./shelf-direct-actions.js";
 
 type Request = { model: string; messages: any[] };
 async function fixture(run: (f: {
@@ -57,7 +57,7 @@ async function fixture(run: (f: {
       // "text" is marked as not reading pictures: only that mark refuses an image; an unmarked model gets it with a note (decision 51 ③).
       models: [{ model_id: "text", enabled: true, vision: false }, { model_id: "vision", enabled: true, vision: true }] });
     const client = host.homeActionClient();
-    const caller = { actor_id: "owner", project_id: null, audience: "user" as const, permissions: SHELF_ACTION_PERMISSIONS };
+    const caller = { actor_id: "owner", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: SHELF_ACTION_PERMISSIONS };
     const actions = bindActionClient(client, () => caller);
     async function setPreference(key: string, value: JsonValue) {
       const settings = shelfManifest.settings_entries!;
@@ -153,7 +153,7 @@ test("original images require the selected vision model; folder and PDF contents
   const count = f.requests.length;
   await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: folder.item_id }), { code: "actions.connection_required" });
   assert.equal(f.requests.length, count);
-  const directory = await f.host.homeActionClient().discover({ actor_id: "reader", project_id: null, audience: "mcp", permissions: SHELF_ACTION_PERMISSIONS });
+  const directory = await f.host.homeActionClient().discover({ actor_id: "reader", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "reader" }, permissions: SHELF_ACTION_PERMISSIONS });
   assert.equal(directory.find(row => row.capability_id === a.generate.capability_id)?.availability.available, false);
   assert.equal(directory.find(row => row.capability_id === a.extract.capability_id)?.availability.available, true);
   assert.equal(f.requests.length, count, "discovery does not call the model");
@@ -163,9 +163,9 @@ test("discovery has separate model cost/permissions, AI cannot borrow local extr
   assert.equal(a.generate.action.execution?.cost, "metered"); assert.ok(a.generate.action.permissions.includes("model:invoke"));
   assert.equal(a.extract.action.execution?.cost, "none");
   assert.equal("runJob" in a, false, "the compatibility entry shelf.jobs.run is gone"); assert.equal(SHELF_ACTIONS.some(definition => definition.capability_id === "shelf.jobs.run"), false);
-  assert.equal((await f.host.homeActionClient().discover({ actor_id: "reader", project_id: null, audience: "mcp", permissions: SHELF_ACTION_PERMISSIONS })).some(row => row.capability_id === "shelf.jobs.run"), false);
+  assert.equal((await f.host.homeActionClient().discover({ actor_id: "reader", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "reader" }, permissions: SHELF_ACTION_PERMISSIONS })).some(row => row.capability_id === "shelf.jobs.run"), false);
   const withoutModel = SHELF_ACTION_PERMISSIONS.filter(permission => permission !== "model:invoke");
-  const local = bindActionClient(f.host.homeActionClient(), () => ({ actor_id: "local", project_id: null, audience: "user", permissions: withoutModel }));
+  const local = bindActionClient(f.host.homeActionClient(), () => ({ actor_id: "local", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: withoutModel }));
   const item = (await local.invoke(a.admit, { filename: "sample.pdf", mime: "application/pdf", bytes_base64: createExtractablePdf("Local PDF").toString("base64") })).item;
   await assert.rejects(local.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), { code: "actions.forbidden" });
   assert.equal(f.requests.length, 0); assert.equal((await f.actions.invoke(a.snapshot, {})).running_jobs.length, 0);
@@ -174,7 +174,7 @@ test("discovery has separate model cost/permissions, AI cannot borrow local extr
 }));
 
 
-test("Shelf rechecks the exact model binding after the final business authority wait", async () => fixture(async f => {
+test("a model switched off while it answers is a withdrawal: the Host withholds the answer and Shelf writes nothing", async () => fixture(async f => {
   const { item } = await f.actions.invoke(a.admit, { text: "Original facts", title: "fact"});
   const unchanged = () => JSON.parse(readFileSync(join(f.home, "shelf", "catalog.json"), "utf8")).jobs.every((job: { status: string }) => job.status === "running");
   const switchOff = (off: (modelId: string, request: Request) => boolean) => f.answer(request => {
@@ -182,10 +182,10 @@ test("Shelf rechecks the exact model binding after the final business authority 
     f.catalog.models.upsert({ ...provider, models: provider.models.map(model => off(model.model_id, request) ? { ...model, enabled: false } : model) });
     return "# 摘要\n\nOriginal facts.";
   });
-  // Only the model this call used goes away while it answers: another stays connected, so the action is still available and Shelf's
-  // own recheck of the exact binding refuses the result.
+  // Only the model this call used goes away while it answers: another stays connected, so the action is still available, and the
+  // Host's model service refuses to hand over the answer. Shelf passes the Host's code on and keeps no failed row or result (C-09).
   switchOff((modelId, request) => modelId === request.model);
-  await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), { code: "shelf.configuration_changed" });
+  await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), { code: "actions.configuration_changed" });
   assert.equal(f.requests.length, 1); assert.equal((await f.actions.invoke(a.snapshot, {})).results.length, 0); assert.ok(unchanged());
   // With no model left at all, the platform's recheck of the action's availability before the effect refuses first; nothing is kept either.
   const provider = f.catalog.models.list()[0]!;
@@ -208,7 +208,7 @@ function fixtureModel(f: { requests: Request[] }, answer: () => string): PluginM
 
 test("partial extraction remains visible on JSON results, and unsupported folder contents never silently disappear", async () => fixture(async f => {
   const materials = { extract: (source: Parameters<typeof extractMaterial>[0], options: Parameters<typeof extractMaterial>[1]) => extractMaterial(source, { ...options, limits: { ...options?.limits, maxCharacters: 5 } }) };
-  const store = openTestShelfStore(f.home, { disabled: true }, materials, shelfAiPorts(fixtureModel(f, () => '{"facts":true}'), materials));
+  const store = openTestShelfStore(f.home, materials, shelfAiPorts(fixtureModel(f, () => '{"facts":true}'), materials));
   const pdf = await store.admit({ filename: "partial.pdf", bytes: createExtractablePdf("A long PDF document with important facts.") });
   const out = await store.runJob({ recipe: "extract_structure", item_id: pdf.item_id, option_id: "json" });
   assert.deepEqual(JSON.parse(store.readFile(out.result!.item_id).bytes.toString()), { facts: true });
@@ -223,11 +223,34 @@ test("partial extraction remains visible on JSON results, and unsupported folder
   assert.equal(f.requests.length, count);
 }));
 
+// The content is checked once when the run starts; before each file only the cheap withdrawal checks run. Reads grow with the number of
+// files by a fixed handful each (the shelf copy, the input copy, the model's read, the job row), never with its square.
+test("a folder run reads each file a fixed number of times, however many files it holds", async () => {
+  const materials = { extract: extractMaterial };
+  const readsFor = async (count: number) => {
+    const home = await mkdtemp(join(tmpdir(), "shelf-reads-"));
+    try {
+      const files = openTestShelfFiles(home);
+      let reads = 0;
+      const counted = Object.freeze({ ...files, read: (relative: string) => { reads += 1; return files.read(relative); } });
+      const store = openShelfStore(counted.rootPath(), counted, materials, shelfAiPorts(fixtureModel({ requests: [] }, () => "# 摘要\n\nfacts."), materials));
+      const folder = await store.admitFolder({ name: "many", entries: Array.from({ length: count }, (_, index) => ({ relative: `note-${index}.md`, bytes: Buffer.from(`fact ${index}`) })) });
+      reads = 0;
+      assert.equal((await store.runJob({ recipe: "summarize", item_id: folder.item_id })).job.status, "succeeded");
+      return reads;
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  };
+  const ten = await readsFor(10), hundred = await readsFor(100);
+  assert.ok((hundred - ten) / 90 <= 6, `each extra file added ${(hundred - ten) / 90} reads`);
+});
+
 for (const mode of ["cancel", "revoke"] as const) test(`Shelf ${mode} during a real model response leaves no result or failed record`, async () => fixture(async f => {
   const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), controller = new AbortController();
   let valid = true;
   f.answer(async () => { started.resolve(); await release.promise; return "Late model answer"; });
-  const caller = bindActionClient(f.host.homeActionClient(), () => ({ actor_id: "owner", project_id: null, audience: "user", permissions: SHELF_ACTION_PERMISSIONS,
+  const caller = bindActionClient(f.host.homeActionClient(), () => ({ actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS,
     signal: controller.signal, validate_permissions: async () => { if (!valid) throw new Error("revoked"); } }));
   const item = (await f.actions.invoke(a.admit, { text: "Original", title: "fact"})).item;
   const pending = caller.invoke(a.generate, { recipe: "summarize", item_id: item.item_id });

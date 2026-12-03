@@ -13,6 +13,7 @@ import { PRESENTATION_OVERVIEW_INPUT_SCHEMA, PRESENTATION_OVERVIEW_OUTPUT_SCHEMA
 import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { DECLARATION_PLUGIN_ID, DECLARATION_TEXT_OWNER, DECLARATION_TEXT_PREFIX, DECLARATION_UI, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 // specs/shared-sources-and-surfaces §5–§7 (C-2, C-3): the contracts and the SDK's shared checks. Nothing registers these actions in the
 // product yet, so the providers here are stand-ins answering what each test gives them; the refusals are the Kernel's schema checks and
 // the SDK's own. Proven here: SSC-06 (a wrong declaration is refused at install, saying which item), SSC-10 (the assistant's choice is held
@@ -21,7 +22,7 @@ import { DECLARATION_PLUGIN_ID, DECLARATION_TEXT_OWNER, DECLARATION_TEXT_PREFIX,
 // What a person reads (`label`, `note`, a surface's words) is checked with batch 14's text tools, and `presentationText` writes the text form.
 // Moved to batch 15 item 2: SSC-14 (`renderPresentationForm`). Left to batch 15 S-1: SSC-07's determinism, SSC-08, SSC-09, SSC-11 and SSC-19 (SCS-01,
 // SCS-03, SCS-05, SCS-07).
-const context = (audience: ActionCallContext["audience"]): ActionCallContext => ({ actor_id: `${audience}:someone`, project_id: "p", audience, permissions: [] });
+const context = (audience: ActionCallContext["audience"]): ActionCallContext => ({ actor_id: `${audience}:someone`, project_id: "p", audience, principal: simulatedPrincipal(audience), permissions: [] });
 const code = (expected: string) => (error: unknown) => (error as ActionError).code === expected;
 const reference = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, version: definition.version });
 

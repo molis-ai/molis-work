@@ -32,6 +32,8 @@ import { definePlugin, definePollingIntegrationPlugin } from "@molis-ai/molis-wo
 
 动作处理器的 `ActionCallContext.actor_id` 是可信调用主体，MCP 授权按此客户端身份判断。`audit_actor_id` 由可信 Host 写入本次写入的作者：经 MCP 是 `<客户端>:<会话>`，助理是 `assistant:<work_id>`，生成插件是「插件「名称」」；声明 `authorship: "session"` 的动作从这里读作者。它不参与授权，不得从业务 JSON 覆盖。跨进程 Host 只根据固定客户端和可信会话元数据推导审计作者，不接受任意作者 ID。`actor_kind` 是可信审计分类，`null` 表示可信调用方不知道，不授予用户决策权限。公共输入只声明业务数据，项目、权限及身份从调用上下文取得。Goals 的目录/创建/便笺可通过其 `goalsActions` 引用；创建 Goal 的来源由调用主体决定：`audience` 不是 `user` 的调用一律记为 runtime，指定别的渠道会被拒绝；本人不指定时记为 web。
 
+`ActionCallContext.principal` 是宿主签发的调用主体（本人、助理、插件、外部客户端、工作流、定时任务或平台自己）。插件只能读，改了也不会被宿主读回：委托与场景里的嵌套调用由宿主照原调用者的主体签发，插件不构造调用上下文。判断「是不是本人直接操作」只用宿主给的 `isDirectHuman`，不要自己拿 `principal.kind` 比较。
+
 作者不碰 Store、SQL、数据库路径。缺权限、停用的旧上下文、未声明的类型/界面都会被 owner 拒绝。
 
 **按需适配 `S01..S22` 平台场景与自控刷新/限额**：平台只提供统一协议与原语（统一 `refresh` 动作与事件、游标分页 `{ cursor, page_size }`、二进制流式与 `BlobHandle` 旁路、单条复用 SSE、精准作用域 `invalidate(target)` 及 Bucket C 安全底线），绝不替插件硬编码刷新周期、条数/字节/长度上限或静默截断数据。作者按需在 Manifest 中声明所参与的平台场景（省略未参与块即零成本零唤醒），在清单与代码里自主掌控 `refresh` 策略（`manual` / `event` / `interval` / `push`）和业务分页/大小边界，禁止手写 `setInterval` 轮询平台路由或调用 `location.reload()`（全量 22 场景速查见 [elements.md](elements.md#manifest-scenarios)）。

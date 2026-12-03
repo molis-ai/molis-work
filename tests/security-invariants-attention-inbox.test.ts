@@ -105,7 +105,7 @@ async function runtimeInbox(t: TestContext) {
   /** A person's call; `atCheck` runs at each time the platform asks whether the call still stands, with how many times it has asked. */
   const caller = (atCheck: (asked: number) => void = () => {}): ActionCallContext => {
     let asked = 0;
-    return { actor_id: "owner", project_id: PROJECT, audience: "user", permissions: [...INBOX_ACTION_PERMISSIONS], assert_authority_current: () => atCheck(++asked) };
+    return { actor_id: "owner", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS], assert_authority_current: () => atCheck(++asked) };
   };
   const listed = async (who = caller()) => idsOf((await actions.client.invoke(who, inboxActions.list, {}) as { entries: Array<{ entry_id: string }> }).entries);
   const setStatus = (who: ActionCallContext, entryId: string, status: "done" | "open") =>

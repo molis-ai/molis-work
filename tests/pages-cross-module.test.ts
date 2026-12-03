@@ -21,11 +21,11 @@ async function fixture(t: any, completeText: HostCompleteText | null = async () 
   catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "pages", actor_id: "test" });
   const project = catalog.getProject(created.project_id);
   catalog.close();
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText });
   const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   // Inbox reads an entry's material through Feed's `feed.items.material` as this caller (FI-6), which asks the source's account
   // (`connections:use`) and decrypts the retained body (`evidence:read`): the caller holds both, as the person's page caller does.
-  const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user",
+  const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: [...PAGES_ACTION_PERMISSIONS, ...INBOX_ACTION_PERMISSIONS, "connections:use", "evidence:read"] };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
   await host.withProject(ref, () => undefined);

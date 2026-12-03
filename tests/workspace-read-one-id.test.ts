@@ -27,6 +27,7 @@ import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 /** The parts of the routes' JSON answers this test reads; a key a route does not send fails the assertion that reads it. */
 interface Reply {
   project: { project_id: string }; workspaces: Array<{ workspace_id: string }>; sources: Array<{ id: string; plugin_id: string; kinds: Array<{ kind: string }> }>;
@@ -155,13 +156,13 @@ test("one read action serves everyone: the whole file is for plugins, and a call
   catalog.close();
   const workspace = (await withMolisWorkProjectCatalog({ homeDirectory: home }, item => item.listWorkspaceDirectory(projectId))).find(item => item.canonical_path === folder)!;
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId });
-  const person = (permissions: readonly string[], audience: ActionCallContext["audience"] = "user"): ActionCallContext => ({ actor_id: "web-user", project_id: projectId, audience, permissions });
+  const person = (permissions: readonly string[], audience: ActionCallContext["audience"] = "user"): ActionCallContext => ({ actor_id: "web-user", project_id: projectId, audience, principal: simulatedPrincipal(audience, "web-user"), permissions });
   const everything = ["artifact:read", "artifact:write", "storage:private", "workspace:read"];
   const reader = callerPlugin("workspacereader", "project", { "workspace:read": true });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, workspacesFor: async id => run({ homeDirectory: home }, item => item.listWorkspaceDirectory(id)), pluginFixtures: { project: [reader.definition] } });
   // The Host holds the Home, so its folders are read through the catalog runner it hands back, as the web server does.
   const run = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
-  const bare = new MolisWorkLocalHost({ homeDirectory: join(root, "bare"), completeText: null });
+  const bare = new MolisWorkLocalHost({ homeDirectory: join(root, "bare"), completeText: null, membersWithoutCatalog: "every shipped plugin" });
   const bareReference = molisWorkHostProjectReference({ databasePath: join(root, "bare-project.sqlite"), projectId: "project-bare" });
   try {
     await initializeBoard(host, reference, { actor_id: "web-user", idempotency_key: "init" });

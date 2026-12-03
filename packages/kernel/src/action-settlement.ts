@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { requireSynchronous, type ActionCallContext, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { currentCallId, insideHandler, newCallId, withCallId, withCallIdSync } from "./call-scope.js";
-import { inDirectoryPass } from "./directory-pass.js";
+import { outsideDirectoryPass } from "./directory-pass.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { currentInvocationId, withInvocation, withInvocationSync } from "./invocation-scope.js";
 
@@ -61,15 +61,16 @@ export function assertCurrentAuthority(context: ActionCallContext, reference?: A
 /** Preserve the dispatcher's own registration/lifetime when this context reaches a nested call. */
 export function effectGuard(context: ActionCallContext, reference: ActionReference, permissions: readonly string[], assertCurrent: () => void,
   beforeEffect?: (context: ActionCallContext, reference: ActionReference) => void | Promise<void>): Pick<ActionExecutionContext, "beforeEffect" | "assert_authority_current"> {
-  // The whole check is synchronous, the callers' checks it reaches included, so it is one directory pass: each installation record is read once for it.
-  const assertAuthority = (target?: ActionReference, requiredPermissions?: readonly string[]) => inDirectoryPass(() => {
+  // The check before an effect reads what is current (C-09): it runs outside any directory pass, so the last `assertCurrent` sees a provider
+  // stopped or a grant revoked by a caller's check between them.
+  const assertAuthority = (target?: ActionReference, requiredPermissions?: readonly string[]) => outsideDirectoryPass(() => {
     assertCurrent();
     assertCurrentAuthority(context, reference, requiredPermissions ? [...new Set([...permissions, ...requiredPermissions])] : permissions);
     if (target && (target.capability_id !== reference.capability_id || target.version !== reference.version || target.provider_id !== reference.provider_id)) assertCurrentAuthority(context, target, requiredPermissions);
     assertCurrent();
   });
   return { assert_authority_current: assertAuthority, beforeEffect: async () => {
-    assertCurrent();
+    outsideDirectoryPass(assertCurrent);
     await context.validate_authority?.(reference);
     await context.validate_permissions?.(permissions);
     await beforeEffect?.(context, reference);
@@ -111,6 +112,9 @@ export function runActionHandler<R>(call: object, execution: ActionExecutionCont
 
 /** The caller's context as one call: a copy, so the caller's own object is untouched, carrying the number of its operation. */
 export function bindCall(context: ActionCallContext): CallContext {
+  // Every call carries the principal the Host signed (113 W1-e, C-05). One without it is the Host's own programming error on a path the types
+  // did not reach (JavaScript, a cast), not a caller to guess a principal for.
+  if (typeof (context as Partial<ActionCallContext>).principal?.kind !== "string") throw new TypeError("An action call must carry the principal the Host signed (ActionCallContext.principal)");
   return { ...context, call_id: context.call_id || currentCallId() || newCallId() };
 }
 

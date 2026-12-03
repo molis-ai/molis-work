@@ -25,7 +25,7 @@ const ORIGIN = "https://api.example-feed.com";
 const BEARER = "fixture-bearer-for-t134";
 const code = (expected: string) => (error: unknown) => (error as { code?: string } | undefined)?.code === expected;
 const unavailable = code("connector.plugin_requests.connection_unavailable");
-const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", permissions: ["connectors:management:read", "connectors:management:write"] };
+const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["connectors:management:read", "connectors:management:write"] };
 
 interface Package { readonly manifest: PluginManifest; readonly install_id: string }
 /** A signed integration package: its installation is the plugin id and its publisher's signature, as the Home derives it. */

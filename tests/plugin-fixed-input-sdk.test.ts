@@ -85,7 +85,7 @@ function pinSnapshot(project: ReturnType<typeof openProject>, artifactId: string
 }
 
 async function readDiff(project: ReturnType<typeof openProject>) {
-  const result = await project.actions.client.invoke({ actor_id: ACTOR, project_id: DEMO_PROJECT_ID, audience: "user", permissions: ["artifact:read"] },
+  const result = await project.actions.client.invoke({ actor_id: ACTOR, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read"] },
     { ...diffActions.state, provider_id: DIFF_PLUGIN_ID }, {}) as { view: DiffView };
   return result.view;
 }

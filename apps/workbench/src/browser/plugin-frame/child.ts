@@ -56,6 +56,9 @@ function bindStorage(port: MessagePort, config: FrameConfig): void {
 /** The opaque child receives public presentation data and one capability port, never owner credentials. */
 export async function startChild(port: MessagePort, config: FrameConfig): Promise<void> {
   const send = (message: FrameUp) => port.postMessage(message), fetchThroughPort = createFrameFetch(port, config.origin);
+  // The frame keeps no read-out region of its own: what it has to say is said by the host page's one announcer. Set before the shared
+  // page scripts run, so they find it and make no regions here.
+  window.molisAnnounce = (text, options) => { if (text) send({ type: "announce", text: String(text), ...(options?.urgent ? { urgent: true } : {}) }); };
   if (config.text.owner !== config.pluginId) throw new Error("View text owner does not match");
   const showStageWords = ({ title, description }: FrameStageWords) => {
     root.style.setProperty("--stage-title", title); root.style.setProperty("--stage-desc", description);
@@ -160,7 +163,6 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     else if (message.type === "shelf-event") {
       const init = message.detail !== null && message.detail !== undefined ? { detail: message.detail } : undefined;
       if (message.name === "molis:shelf-refresh") window.dispatchEvent(new CustomEvent("molis:shelf-refresh", init));
-      else if (message.name === "molis:shelf-send-tui") window.dispatchEvent(new CustomEvent("molis:shelf-send-tui", init));
       else if (message.name === "molis:shelf-notice") window.dispatchEvent(new CustomEvent("molis:shelf-notice", init));
     }
     else if (message.type === "toast-undo") {

@@ -86,7 +86,7 @@ async function openProbe() {
   // This fixture Host owns the definition, as the Host's build owns its own plugins.
   const installed = runtime.install({ definition, deployment: "local", grants: [MODEL] }).install;
   await runtime.start(installed.install_id);
-  const caller: ActionCallContext = { actor_id: "alice", audience: "user", project_id: "project-one", permissions: [MODEL] };
+  const caller: ActionCallContext = { actor_id: "alice", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "project-one", permissions: [MODEL] };
   return { service, caller, ask: ask.definition, start: start.definition, seen, rows, settled: () => background };
 }
 

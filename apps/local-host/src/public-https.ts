@@ -11,14 +11,15 @@
  *   origin changes (C-04, S-10). A redirect that may not be followed (not https, credentials in its address, outside the caller's own
  *   rule, a body to carry to another origin) is not followed: its 3xx comes back as it is and nothing more is sent;
  * - bounded time (one limit for all hops) and, for the buffered door, response size (1 MiB, on the wire and once decoded: the buffered
- *   door asks for gzip, deflate or br itself, whatever the caller wrote, and hands back the decoded text).
+ *   door asks for gzip or br itself, whatever the caller wrote, and hands back the decoded text).
  *
  * Both doors (`sendPublicHttps` buffers the answer, `sendPublicHttpsResponse` streams it) open every hop with `openPinned` and follow
  * with `follow`; there is no other way out. It holds no error codes of its own: each caller turns a failure into its own refusal (`failure`).
  */
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
-import { request as httpsRequest } from 'node:https';
-import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
+import { Agent as HttpsAgent, request as httpsRequest, type RequestOptions } from 'node:https';
+import type { ClientRequest, IncomingHttpHeaders, IncomingMessage } from 'node:http';
+import type { Duplex } from 'node:stream';
 import { isIP } from 'node:net';
 import { Readable, type Transform } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
@@ -33,8 +34,11 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const ORIGIN_CREDENTIALS = ['authorization', 'cookie', 'proxy-authorization'];
 /** Headers that describe a body, dropped with it when a redirect turns the request into a GET (WHATWG fetch). */
 const BODY_HEADERS = ['content-type', 'content-encoding', 'content-language', 'content-location', 'content-length'];
-/** What the buffered door accepts, set by it on every request: it decodes each of these (`readEncodedBody`). */
-const ACCEPT_ENCODING = 'gzip, deflate, br';
+/**
+ * What the buffered door asks for, set by it on every request. `readEncodedBody` decodes deflate too, but the door does not ask for it:
+ * some servers send deflate without its zlib wrapper, which would fail to decode, while gzip and br are sent one way only.
+ */
+const ACCEPT_ENCODING = 'gzip, br';
 
 /** Why a body could not be read: over the limit (on the wire, or once decoded), an encoding nobody decodes, a broken one, or the stream. */
 export interface EncodedBodyFailures {
@@ -217,6 +221,24 @@ class Outcome {
   }
 }
 
+/**
+ * The one connection of one request: never pooled (a reused connection would skip the recheck), and its errors listened to from the
+ * moment it is made. A connection can fail before the request has taken it (an address the system refuses to connect to); unheard, that
+ * error would end the Host's process instead of the request. Here it ends the request (`onError`), which reports it as its failure.
+ */
+class OneConnection extends HttpsAgent {
+  readonly #onError: (error: Error) => void;
+  constructor(onError: (error: Error) => void) {
+    super({ keepAlive: false });
+    this.#onError = onError;
+  }
+  override createConnection(options: RequestOptions, callback?: (error: Error | null, stream: Duplex) => void): Duplex | null | undefined {
+    const connection = super.createConnection(options, callback);
+    connection?.on('error', this.#onError);
+    return connection;
+  }
+}
+
 const systemLookup: PublicLookup = (hostname, callback) => dnsLookup(hostname, { all: true, verbatim: true }, callback);
 
 /**
@@ -232,7 +254,8 @@ async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
     : await Promise.race([new Promise<LookupAddress[]>((done, fail) => way.resolve(host, (error, rows) => {
         if (error) fail(way.failure('connect', '网站地址解析失败')); else done(rows);
       })), way.stopped]);
-  if (!addresses.length || addresses.some(item => !way.allowed(item.address))) throw way.failure('private_address', '不能访问本机或内网地址');
+  // An answer whose family is not its address's is malformed: refused like an address that is not public, before anything connects.
+  if (!addresses.length || addresses.some(item => isIP(item.address) !== item.family || !way.allowed(item.address))) throw way.failure('private_address', '不能访问本机或内网地址');
   await Promise.race([Promise.resolve(way.beforeEffect?.()), way.stopped]);
   if (way.stop.aborted) throw way.timedOut() ? way.failure('timeout', way.timeoutDetail) : way.signal.reason;
   way.current();
@@ -242,42 +265,67 @@ async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
   // No wait between the final current check and constructing the actual request. DNS is pinned to the addresses checked above.
   return await Promise.race([new Promise<IncomingMessage>((done, fail) => {
     let revoked: { error: unknown } | undefined, answered = false;
+    // Answered on the next tick, as the system resolver always does: an answer handed back while the connection is still being made lets
+    // a connection that fails at once fail before anyone listens to it, which would end the process. The tick hands back only the
+    // addresses checked above, and the call is rechecked inside it, right before they are handed back: a cancel or a revocation that
+    // lands between the request and the tick still stops it.
     const lookup = (_hostname: string, lookupOptions: { all?: boolean } | undefined, callback: (error: Error | null, address: string | LookupAddress[], family?: number) => void) => {
-      try {
-        way.stop.throwIfAborted();
-        way.current();
-        if (lookupOptions?.all) callback(null, addresses); else callback(null, addresses[0]!.address, addresses[0]!.family);
-      } catch (error) {
-        revoked = { error };
-        callback(Object.assign(new Error('原调用已取消或授权已失效'), { code: 'INVOCATION_REVOKED' }), []);
-      }
+      process.nextTick(() => {
+        try {
+          way.stop.throwIfAborted();
+          way.current();
+        } catch (error) {
+          revoked = { error };
+          callback(Object.assign(new Error('原调用已取消或授权已失效'), { code: 'INVOCATION_REVOKED' }), []);
+          return;
+        }
+        if (lookupOptions?.all) callback(null, addresses);
+        else callback(null, addresses[0]!.address, addresses[0]!.family);
+      });
     };
     // Waiting for an answer ends with the call or the time limit; the answer itself is bounded by the door.
-    const unanswered = () => { if (!answered) outgoing.destroy(); };
-    const outgoing = httpsRequest({ protocol: 'https:', hostname: host, port: way.testServer?.port ?? (hop.url.port ? Number(hop.url.port) : 443),
-      path: hop.url.pathname + hop.url.search, method: hop.method, headers, lookup: lookup as never, servername: literal ? undefined : host,
-      signal: way.connection, agent: false, ...(way.testServer ? { ca: way.testServer.ca } : {}) }, response => {
-      if (way.stop.aborted) { response.destroy(); return; }
-      // A response proves this transport reached the server, including an early response during an upload.
-      answered = true;
-      way.outcome.sent(hop.method);
-      way.stop.removeEventListener('abort', unanswered);
-      done(response);
-    });
+    const unanswered = () => { if (!answered) outgoing?.destroy(); };
+    // The connection's own errors end the request; one raised before the request exists is held for it.
+    let outgoing: ClientRequest | undefined, early: Error | undefined;
+    const agent = new OneConnection(error => { if (outgoing) outgoing.destroy(error); else early ??= error; });
+    try {
+      outgoing = httpsRequest({ protocol: 'https:', hostname: host, port: way.testServer?.port ?? (hop.url.port ? Number(hop.url.port) : 443),
+        path: hop.url.pathname + hop.url.search, method: hop.method, headers, lookup: lookup as never, servername: literal ? undefined : host,
+        signal: way.connection, agent, ...(way.testServer ? { ca: way.testServer.ca } : {}) }, response => {
+        if (way.stop.aborted) {
+          response.destroy();
+          return;
+        }
+        // A response proves this transport reached the server, including an early response during an upload.
+        answered = true;
+        way.outcome.sent(hop.method);
+        way.stop.removeEventListener('abort', unanswered);
+        done(response);
+      });
+    } catch (error) {
+      // Making the connection can throw as it is made (the system refused it at once): nothing was sent.
+      fail(way.failure('connect', '访问网站失败：' + (error instanceof Error ? error.message : String(error))));
+      return;
+    }
+    const request = outgoing;
     way.stop.addEventListener('abort', unanswered, { once: true });
     // ClientRequest finish means flushed to the underlying system; constructing or queueing the request is not dispatch evidence.
-    outgoing.once('finish', () => way.outcome.sent(hop.method));
+    request.once('finish', () => way.outcome.sent(hop.method));
     // Nothing is written before the socket is handed over; a reused one would have skipped the recheck, so it is never written to.
-    outgoing.once('socket', () => { if (outgoing.reusedSocket) outgoing.destroy(new Error('连接被复用，发出前没有复核原调用')); });
-    outgoing.on('error', error => {
+    request.once('socket', () => { if (request.reusedSocket) request.destroy(new Error('连接被复用，发出前没有复核原调用')); });
+    request.on('error', error => {
       way.stop.removeEventListener('abort', unanswered);
       if ((error as { code?: string }).code === 'INVOCATION_REVOKED') fail(revoked ? revoked.error : error);
       else if (way.timedOut()) fail(way.failure('timeout', way.timeoutDetail));
       else if (way.signal.aborted) fail(way.signal.reason);
       else fail(way.failure('connect', '访问网站失败：' + error.message));
     });
-    if (hop.body !== undefined) outgoing.write(hop.body);
-    outgoing.end();
+    if (early) {
+      request.destroy(early);
+      return;
+    }
+    if (hop.body !== undefined) request.write(hop.body);
+    request.end();
   }), way.stopped]);
 }
 

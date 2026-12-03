@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ActionCallContext, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
+import { homeTransaction } from "@molis-ai/molis-work-storage";
 import {
   OBSERVATION_RETENTION_NEEDS,
   type ObservationHoldListInput,
@@ -185,86 +185,80 @@ export async function handleHoldsPut(
   caller.assert_authority_current?.();
   caller.signal?.throwIfAborted();
 
-  const db = deps.writer.databaseForAction().db;
-  const now = deps.env.now();
-  const nowIso = now.toISOString();
-  const expiresAt = normalizeExpiresAt(input.expires_at, now);
-  const owner = (input.owner ?? "system.evaluation").trim();
-  const recordIds = [...new Set(input.record_ids)];
-  const held_record_ids: string[] = [];
-  const missing_record_ids: string[] = [];
-  const resolvedRecords: { readonly record_id: string; readonly seq: number | null }[] = [];
-  const seenProjects = new Set<string | null>();
+  return deps.writer.withDatabaseForAction(db => {
+    const now = deps.env.now();
+    const nowIso = now.toISOString();
+    const expiresAt = normalizeExpiresAt(input.expires_at, now);
+    const owner = (input.owner ?? "system.evaluation").trim();
+    const recordIds = [...new Set(input.record_ids)];
+    const held_record_ids: string[] = [];
+    const missing_record_ids: string[] = [];
+    const resolvedRecords: { readonly record_id: string; readonly seq: number | null }[] = [];
+    const seenProjects = new Set<string | null>();
 
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    authorizeObservationUse(caller, "evaluation", readStoredSettings(db));
-    const findRecord = db.prepare("SELECT seq, project_id FROM records WHERE record_id = ?");
-    for (const recordId of recordIds) {
-      const found = findRecord.get(recordId) as { seq: number; project_id: string | null } | undefined;
-      if (!found) {
-        missing_record_ids.push(recordId);
-        resolvedRecords.push({ record_id: recordId, seq: null });
-        continue;
+    homeTransaction(db, () => {
+      authorizeObservationUse(caller, "evaluation", readStoredSettings(db));
+      const findRecord = db.prepare("SELECT seq, project_id FROM records WHERE record_id = ?");
+      for (const recordId of recordIds) {
+        const found = findRecord.get(recordId) as { seq: number; project_id: string | null } | undefined;
+        if (!found) {
+          missing_record_ids.push(recordId);
+          resolvedRecords.push({ record_id: recordId, seq: null });
+          continue;
+        }
+        if (found.project_id !== null && readable && !readable.has(found.project_id)) {
+          throw observationErrors.forbidden("留存记录所属项目已删除或正在关闭");
+        }
+        if (input.project_id !== undefined && found.project_id !== input.project_id) {
+          throw observationErrors.forbidden("留存记录不属于指定的项目范围");
+        }
+        seenProjects.add(found.project_id);
+        held_record_ids.push(recordId);
+        resolvedRecords.push({ record_id: recordId, seq: found.seq });
       }
-      if (found.project_id !== null && readable && !readable.has(found.project_id)) {
-        throw observationErrors.forbidden("留存记录所属项目已删除或正在关闭");
+      const existing = db.prepare("SELECT created_at, owner, sample_id, project_id FROM evaluation_holds WHERE hold_id = ?")
+        .get(input.hold_id) as Pick<StoredHoldRow, "created_at" | "owner" | "sample_id" | "project_id"> | undefined;
+      if ((input.require_same_identity || input.append_records) && existing && (existing.owner !== owner || existing.sample_id !== input.sample_id)) {
+        throw observationErrors.invalid_query("留存标识已属于其他主人或样本版本");
       }
-      if (input.project_id !== undefined && found.project_id !== input.project_id) {
-        throw observationErrors.forbidden("留存记录不属于指定的项目范围");
+      if (input.append_records && existing) {
+        if (existing.project_id !== null && readable && !readable.has(existing.project_id)) {
+          throw observationErrors.forbidden("留存所属项目已删除或正在关闭");
+        }
+        if (input.project_id !== undefined && existing.project_id !== input.project_id) {
+          throw observationErrors.forbidden("追加的记录不能改变留存的指定项目范围");
+        }
+        seenProjects.add(existing.project_id);
       }
-      seenProjects.add(found.project_id);
-      held_record_ids.push(recordId);
-      resolvedRecords.push({ record_id: recordId, seq: found.seq });
-    }
-    const existing = db.prepare("SELECT created_at, owner, sample_id, project_id FROM evaluation_holds WHERE hold_id = ?")
-      .get(input.hold_id) as Pick<StoredHoldRow, "created_at" | "owner" | "sample_id" | "project_id"> | undefined;
-    if ((input.require_same_identity || input.append_records) && existing && (existing.owner !== owner || existing.sample_id !== input.sample_id)) {
-      throw observationErrors.invalid_query("留存标识已属于其他主人或样本版本");
-    }
-    if (input.append_records && existing) {
-      if (existing.project_id !== null && readable && !readable.has(existing.project_id)) {
-        throw observationErrors.forbidden("留存所属项目已删除或正在关闭");
-      }
-      if (input.project_id !== undefined && existing.project_id !== input.project_id) {
-        throw observationErrors.forbidden("追加的记录不能改变留存的指定项目范围");
-      }
-      seenProjects.add(existing.project_id);
-    }
-    const resolvedProjectId = input.project_id !== undefined ? input.project_id : seenProjects.size === 1 ? [...seenProjects][0]! : null;
-    const createdAt = existing?.created_at ?? nowIso;
-    db.prepare(`
-      INSERT INTO evaluation_holds (hold_id, owner, sample_id, project_id, created_at, updated_at, expires_at, note)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (hold_id) DO UPDATE SET
-        owner = excluded.owner,
-        sample_id = excluded.sample_id,
-        project_id = excluded.project_id,
-        updated_at = excluded.updated_at,
-        expires_at = excluded.expires_at,
-        note = excluded.note
-    `).run(input.hold_id, owner, input.sample_id, resolvedProjectId, createdAt, nowIso, expiresAt, input.note ?? null);
+      const resolvedProjectId = input.project_id !== undefined ? input.project_id : seenProjects.size === 1 ? [...seenProjects][0]! : null;
+      const createdAt = existing?.created_at ?? nowIso;
+      db.prepare(`
+        INSERT INTO evaluation_holds (hold_id, owner, sample_id, project_id, created_at, updated_at, expires_at, note)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (hold_id) DO UPDATE SET
+          owner = excluded.owner,
+          sample_id = excluded.sample_id,
+          project_id = excluded.project_id,
+          updated_at = excluded.updated_at,
+          expires_at = excluded.expires_at,
+          note = excluded.note
+      `).run(input.hold_id, owner, input.sample_id, resolvedProjectId, createdAt, nowIso, expiresAt, input.note ?? null);
 
-    if (!input.append_records) db.prepare("DELETE FROM evaluation_hold_records WHERE hold_id = ?").run(input.hold_id);
-    const insertRec = db.prepare(`INSERT INTO evaluation_hold_records (hold_id, record_id, seq) VALUES (?, ?, ?)
-      ON CONFLICT(hold_id, record_id) DO UPDATE SET seq = excluded.seq WHERE seq IS NOT excluded.seq`);
-    for (const item of resolvedRecords) {
-      insertRec.run(input.hold_id, item.record_id, item.seq);
-    }
-    db.exec("COMMIT");
-  } catch (error) {
-    rollbackPreservingError(error, () => {
-      if (db.isTransaction) db.exec("ROLLBACK");
-    });
-    throw error;
-  }
+      if (!input.append_records) db.prepare("DELETE FROM evaluation_hold_records WHERE hold_id = ?").run(input.hold_id);
+      const insertRec = db.prepare(`INSERT INTO evaluation_hold_records (hold_id, record_id, seq) VALUES (?, ?, ?)
+        ON CONFLICT(hold_id, record_id) DO UPDATE SET seq = excluded.seq WHERE seq IS NOT excluded.seq`);
+      for (const item of resolvedRecords) {
+        insertRec.run(input.hold_id, item.record_id, item.seq);
+      }
+    }, "horizontal/observation");
 
-  const storedRow = rowsAs<StoredHoldRow>(db.prepare("SELECT * FROM evaluation_holds WHERE hold_id = ?").all(input.hold_id))[0]!;
-  return {
-    hold: buildHoldView(db, storedRow, nowIso),
-    held_record_ids,
-    missing_record_ids,
-  };
+    const storedRow = rowsAs<StoredHoldRow>(db.prepare("SELECT * FROM evaluation_holds WHERE hold_id = ?").all(input.hold_id))[0]!;
+    return {
+      hold: buildHoldView(db, storedRow, nowIso),
+      held_record_ids,
+      missing_record_ids,
+    };
+  });
 }
 
 function holdsInVersionSeries(db: DatabaseSync, series: NonNullable<ObservationHoldReleaseInput["version_series"]>) {
@@ -292,50 +286,46 @@ export async function handleHoldsRelease(
   caller.assert_authority_current?.();
   caller.signal?.throwIfAborted();
   if (!deps.writer.hasDatabase()) return { released_hold_ids: [], released_record_count: 0 };
-  const db = deps.writer.databaseForAction().db;
-  const where: string[] = [];
-  const params: string[] = [];
-  if (input.hold_id !== undefined) {
-    where.push("hold_id = ?");
-    params.push(input.hold_id);
-  }
-  if (input.sample_id !== undefined) {
-    where.push("sample_id = ?");
-    params.push(input.sample_id);
-  }
-
-  let released_record_count = 0;
-  const released_hold_ids: string[] = [];
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    if (input.targets !== undefined || input.version_series) {
-      const seriesTargets = input.version_series ? holdsInVersionSeries(db, input.version_series) : [];
-      where.push(`(hold_id, owner, sample_id) IN (
-        SELECT json_extract(value, '$.hold_id'), json_extract(value, '$.owner'), json_extract(value, '$.sample_id')
-        FROM json_each(?)
-      )`);
-      params.push(JSON.stringify([...(input.targets ?? []), ...seriesTargets]));
+  return deps.writer.withDatabaseForAction(db => {
+    const where: string[] = [];
+    const params: string[] = [];
+    if (input.hold_id !== undefined) {
+      where.push("hold_id = ?");
+      params.push(input.hold_id);
     }
-    const targets = rowsAs<{ hold_id: string }>(
-      db.prepare(`SELECT hold_id FROM evaluation_holds WHERE ${where.join(" AND ")} ORDER BY hold_id`).all(...params),
-    );
-    const delRecs = db.prepare("DELETE FROM evaluation_hold_records WHERE hold_id = ?");
-    const delHold = db.prepare("DELETE FROM evaluation_holds WHERE hold_id = ?");
-    for (const target of targets) {
-      released_record_count += Number(delRecs.run(target.hold_id).changes);
-      delHold.run(target.hold_id);
-      released_hold_ids.push(target.hold_id);
+    if (input.sample_id !== undefined) {
+      where.push("sample_id = ?");
+      params.push(input.sample_id);
     }
-    db.exec("COMMIT");
-  } catch (error) {
-    try { db.exec("ROLLBACK"); } catch { /* already rolled back */ }
-    throw error;
-  }
 
-  return {
-    released_hold_ids,
-    released_record_count,
-  };
+    let released_record_count = 0;
+    const released_hold_ids: string[] = [];
+    homeTransaction(db, () => {
+      if (input.targets !== undefined || input.version_series) {
+        const seriesTargets = input.version_series ? holdsInVersionSeries(db, input.version_series) : [];
+        where.push(`(hold_id, owner, sample_id) IN (
+          SELECT json_extract(value, '$.hold_id'), json_extract(value, '$.owner'), json_extract(value, '$.sample_id')
+          FROM json_each(?)
+        )`);
+        params.push(JSON.stringify([...(input.targets ?? []), ...seriesTargets]));
+      }
+      const targets = rowsAs<{ hold_id: string }>(
+        db.prepare(`SELECT hold_id FROM evaluation_holds WHERE ${where.join(" AND ")} ORDER BY hold_id`).all(...params),
+      );
+      const delRecs = db.prepare("DELETE FROM evaluation_hold_records WHERE hold_id = ?");
+      const delHold = db.prepare("DELETE FROM evaluation_holds WHERE hold_id = ?");
+      for (const target of targets) {
+        released_record_count += Number(delRecs.run(target.hold_id).changes);
+        delHold.run(target.hold_id);
+        released_hold_ids.push(target.hold_id);
+      }
+    }, "horizontal/observation");
+
+    return {
+      released_hold_ids,
+      released_record_count,
+    };
+  });
 }
 
 export async function handleHoldsList(
@@ -344,8 +334,8 @@ export async function handleHoldsList(
   input: ObservationHoldListInput,
 ): Promise<ObservationHoldListOutput> {
   assertPersonCaller(caller);
-  const db = deps.writer.databaseForAction().db;
-  authorizeObservationUse(caller, "evaluation", readStoredSettings(db));
+  // The use is checked in its own borrow before waiting for the readable projects; the holds are read in a second one.
+  deps.writer.withDatabaseForAction(db => { authorizeObservationUse(caller, "evaluation", readStoredSettings(db)); });
 
   const readable = await resolveLiveReadableProjects(deps.env);
   if (typeof input.project_id === "string" && readable && !readable.has(input.project_id)) {
@@ -368,12 +358,13 @@ export async function handleHoldsList(
     params.push(nowIso);
   }
 
-  const rows = rowsAs<StoredHoldRow>(
-    db.prepare(`SELECT * FROM evaluation_holds ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at DESC, hold_id ASC`).all(...params),
-  ).filter((row) => !(readable && row.project_id !== null && !readable.has(row.project_id)));
-
-  return {
-    holds: rows.map((row) => buildHoldView(db, row, nowIso)),
-    summary: computeEvaluationHoldsSummary(db, nowIso, readable),
-  };
+  return deps.writer.withDatabaseForAction(db => {
+    const rows = rowsAs<StoredHoldRow>(
+      db.prepare(`SELECT * FROM evaluation_holds ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at DESC, hold_id ASC`).all(...params),
+    ).filter((row) => !(readable && row.project_id !== null && !readable.has(row.project_id)));
+    return {
+      holds: rows.map((row) => buildHoldView(db, row, nowIso)),
+      summary: computeEvaluationHoldsSummary(db, nowIso, readable),
+    };
+  }, { flushPending: false });
 }

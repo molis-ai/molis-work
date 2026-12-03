@@ -5,7 +5,6 @@
     "connectors.cli.install",
     "connectors.connection.check",
     "connectors.local.execute",
-    "shelf.terminal.open",
     "work_terminals.open"
   ],
   "external_send": [

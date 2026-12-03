@@ -11,6 +11,7 @@ import type { PluginHostServices, PluginManifest } from "@molis-ai/molis-work-co
 import { createPluginMaterialsClient, type PluginMaterialsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { codePackageServices, SERVICES_PLUGIN_ID, serviceAction, servicesCode } from "./fixtures/code-package-services.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 // S-65 for `services.materials`, the two reads that reach outside the plugin's own bytes (PG-017 P2d): a page on this machine (`fetch_local`) and the
 // file the person handed the Host's entry (`original`). An installed code package's own code, in its ExtensionHost worker, gets no socket, no address
 // and no path: it names an address as data and the Host decides and fetches (its loopback rule, its own ports, every redirect), and only extracted
@@ -83,7 +84,7 @@ async function rig(t: TestContext, options: { install?: string; home?: string; p
     requireGrant: permission => { if (!state.granted) throw new ActionError("actions.forbidden", `没有 ${permission}`); } });
   const { start } = await codePackageServices(t);
   const started = await start(CODE, { materials: client } as unknown as Partial<PluginHostServices>, { install_id: install, ...(project ? { project_id: project } : {}) });
-  const caller = (): Partial<ActionExecutionContext> => ({ permissions: ["materials:fetch_local", "materials:original"], audience: state.audience, signal: state.abort.signal,
+  const caller = (): Partial<ActionExecutionContext> => ({ permissions: ["materials:fetch_local", "materials:original"], audience: state.audience, principal: simulatedPrincipal(state.audience), signal: state.abort.signal,
     beforeEffect: () => state.beforeEffect(), ...(state.offered ? { original_file: { path: state.offered, install_id: state.offeredFor } } : {}) });
   async function call(method: Method, args: unknown[], settings: { where?: "action" | "outside" } = {}): Promise<Outcome> {
     try {

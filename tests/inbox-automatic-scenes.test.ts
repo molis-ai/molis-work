@@ -32,7 +32,7 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "feed", actor_id: "test" });
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "inbox", actor_id: "test" });
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
   const inputs: string[] = [];
   let failure = false;
   const functions: FunctionsHostOptions = { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
@@ -69,7 +69,7 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     const admit = async (item: { item_id: string; revision: number }) => {
       const response = await fetch(`${origin}/projects/${project.project_id}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/${item.item_id}/inbox`, {
         method: "POST", headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token,
-          "x-molis-work-idempotency-key": `automatic-admit-${sequence++}` }, body: JSON.stringify({ expected_revision: item.revision }),
+          "x-molis-work-idempotency-key": `automatic-admit-${sequence++}` }, body: JSON.stringify({}),
       });
       assert.equal(response.status, 200, await response.text());
       return feed.listInboxEntries(runtime.project_id).find(entry => entry.subject_id === item.item_id)!;
@@ -206,7 +206,7 @@ test("a plugin reminder gets the saved Inbox next step like every other arrival,
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "feed", actor_id: "test" });
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "inbox", actor_id: "test" });
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
   const inputs: string[] = [];
   let failure = false;
   const functions: FunctionsHostOptions = { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {

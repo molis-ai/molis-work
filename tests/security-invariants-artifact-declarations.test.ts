@@ -523,7 +523,7 @@ test("F-hc-14: artifactProducerSources isolates project views and artifactAction
   });
 
   const invokeLinks = async () => await linksHandler.handle(
-    { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: p.projectId, permissions: ["artifacts:read"], beforeEffect: async () => {} } as never,
+    { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: p.projectId, permissions: ["artifacts:read"], beforeEffect: async () => {} } as never,
     { reference: { artifact_id: "art-dyn", version: 1 } },
   ) as { plugins: Array<{ plugin_id: string }>; other: number };
 

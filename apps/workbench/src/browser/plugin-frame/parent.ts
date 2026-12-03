@@ -147,7 +147,7 @@ function openPlugin(host: FrameHost, surface: unknown, prefix: string, claimRelo
   shell.location.assign(prefix + "/?openSurface=" + encodeURIComponent(surface));
 }
 
-type ShelfEventName = "molis:shelf-refresh" | "molis:shelf-send-tui" | "molis:shelf-notice";
+type ShelfEventName = "molis:shelf-refresh" | "molis:shelf-notice";
 function relayShelfEvents(pluginId: string, scope: FrameScope, port: MessagePort, isReady: () => boolean): () => void {
   if (pluginId !== "system.shelf") return () => {};
   const queue: Array<{ name: ShelfEventName; detail: unknown }> = [];
@@ -163,7 +163,6 @@ function relayShelfEvents(pluginId: string, scope: FrameScope, port: MessagePort
     }
   };
   scope.listen(window, "molis:shelf-refresh", relay("molis:shelf-refresh"));
-  scope.listen(window, "molis:shelf-send-tui", relay("molis:shelf-send-tui"));
   scope.listen(window, "molis:shelf-notice", relay("molis:shelf-notice"));
   return () => {
     while (queue.length && scope.alive) {
@@ -590,6 +589,13 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       return;
     }
     if (message.type === "copy") { void copyFromPage(port, message); return; }
+    // A plugin's words are said by this page's one announcer, and only while its view is in sight (S-47); an empty line says
+    // nothing, and how often is held by the announcer's own queue.
+    if (message.type === "announce") {
+      const text = message.text;
+      if (typeof text === "string" && text.trim() && scope.visible && !frame.hidden) window.molisAnnounce?.(text, { urgent: message.urgent === true });
+      return;
+    }
     try {
       if (message.type === "page-message") receiveMessage(message.message);
       else if (message.type === "download" && message.bytes instanceof ArrayBuffer && typeof message.filename === "string" && typeof message.mime === "string") {

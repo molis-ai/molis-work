@@ -180,7 +180,6 @@ export function mountWorkRecords(root: HTMLElement): () => void {
   const panel = root.querySelector<HTMLElement>("[data-wr-panel]");
   const errBox = root.querySelector<HTMLElement>("[data-wr-error]");
   const dlg = root.querySelector<HTMLDialogElement>("[data-wr-dialog]");
-  const live = root.querySelector<HTMLElement>("[data-wr-live]");
   const projects = parseProjects(root.dataset.wrProjects);
 
   const S: WorkRecordsState = {
@@ -207,7 +206,7 @@ export function mountWorkRecords(root: HTMLElement): () => void {
     previewSeq: 0,
   };
 
-  const announce = (msg: string) => { if (live) live.textContent = msg; };
+  const announce = (msg: string) => { window.molisAnnounce?.(msg); };
   const showError = (err: unknown) => {
     if (!errBox) return;
     if (!err) { errBox.hidden = true; errBox.innerHTML = ""; return; }

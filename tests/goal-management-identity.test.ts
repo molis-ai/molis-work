@@ -20,6 +20,7 @@ import { goalApplicationOf } from "./fixtures/goal-application.js";
 import { mcpGoalReviews, projectRulesPage, webGoalReviews } from "./fixtures/project-review-entry.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
+import { hostOwnClient } from "./fixtures/principals.js";
 
 /**
  * The ten writes that used to have a typed management door of their own. They are registered actions now, and a management caller
@@ -51,7 +52,7 @@ test("every management write records the person on this machine and never an ide
   const home = await mkdtemp(join(tmpdir(), "goal-management-identity-"));
   const project = await withCatalog({ homeDirectory: home }, async catalog => { const created = await catalog.createProject({ display_name: "Identity", actor_id: "user" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const typed = host.client(ref), actions = host.actionClient(ref), project_id = project.project_id, goal_id = "IDENTITY-GOAL";
   const management = managementGoals(actions, project_id);
   const cursor = async () => (await management.invoke(goalsActions.state, { goal_id })).goal_event_cursor;
@@ -133,7 +134,7 @@ test("W3-07-5-01 / W3-07-8-02: all fourteen retired Goals literals refuse Host a
   const writer = callerPlugin("goalwriter", "project", { "goals:read": true, "goals:write": true });
   // A plugin whose Manifest still lists every retired literal: listing one does not bring it back.
   const retired = callerPlugin("goalretired", "project", {}, RETIRED_GOALS_ENTRIES.map(([capability_id]) => capability_id));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [writer.definition, retired.definition] } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, pluginFixtures: { project: [writer.definition, retired.definition] } });
   const typed = host.client(ref), project_id = project.project_id, goal_id = "PLUGIN-GOAL";
   const management = managementGoals(host.actionClient(ref), project_id);
   const event = (eventId: string) => host.withProject(ref, runtime => goalApplicationOf(runtime).goalEvents.readEvent(project_id, goal_id, eventId));
@@ -156,7 +157,7 @@ test("W3-07-5-01 / W3-07-8-02: all fourteen retired Goals literals refuse Host a
       }
       const input = { project_id, title: "不可复活", goal_id: "PLUGIN-SECOND", idempotency_key: "retired" };
       const callId = newCallId();
-      await withCallId(callId, () => assert.rejects(typed.invoke(descriptor, input), { code: "actions.missing" }, descriptor.capability_id));
+      await withCallId(callId, () => assert.rejects(hostOwnClient(host, ref).invoke(descriptor, input), { code: "actions.missing" }, descriptor.capability_id));
       const rows = host.callLog!.find(callId);
       assert.equal(rows.length, 1, "the refused call has one findable diagnostic row");
       assert.deepEqual([rows[0]!.code, rows[0]!.refused, rows[0]!.operation, rows[0]!.message], ["actions.missing", true, "unknown", undefined]);
@@ -202,7 +203,7 @@ async function approvalProject(name: string) {
   const home = await mkdtemp(join(tmpdir(), `goal-management-${name}-`));
   const project = await withCatalog({ homeDirectory: home }, async catalog => { const created = await catalog.createProject({ display_name: name, actor_id: "user" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const project_id = project.project_id, management = managementGoals(host.actionClient(ref), project_id);
   const served = await serveTestHost(null, { home, host });
   const server = new LocalMcpServer(withCatalog, "management", null, { homeDirectory: home,
@@ -217,8 +218,8 @@ async function approvalProject(name: string) {
     return output.result;
   };
   const runtime = bindActionClient(host.actionClient(ref), () => ({ actor_id: "runtime:closer", audit_actor_id: "runtime:closer:session",
-    actor_kind: "runtime", audience: "agent", project_id, permissions: ["goals:read", "goals:write", "attention:write"] }));
-  const web = bindActionClient(host.actionClient(ref), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", project_id,
+    actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" }, project_id, permissions: ["goals:read", "goals:write", "attention:write"] }));
+  const web = bindActionClient(host.actionClient(ref), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id,
     permissions: ["goals:read", "goals:write", "goals:decide", "attention:write"], user_action: { source: "web", conversation_ref: "web:approval", message_ref: "web:click" } }));
   const requirement = (goal_id: string) => `${goal_id}-requirement`;
   const supported = async (goal_id: string, { human = false, accepted = true } = {}) => {
@@ -441,10 +442,10 @@ test("a structure proposal written through the management door records the perso
   const home = await mkdtemp(join(tmpdir(), "goal-management-entries-"));
   const project = await withCatalog({ homeDirectory: home }, async catalog => { const created = await catalog.createProject({ display_name: "Entries", actor_id: "user" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const project_id = project.project_id, management = managementGoals(host.actionClient(ref), project_id);
   const runtime = bindActionClient(host.actionClient(ref), () => ({ actor_id: "runtime:writer", audit_actor_id: "runtime:writer:session", actor_kind: "runtime",
-    audience: "agent", project_id, permissions: ["goals:read", "goals:write", "attention:write"], runtime_session_id: "session" }));
+    audience: "agent", principal: { kind: "assistant" }, project_id, permissions: ["goals:read", "goals:write", "attention:write"], runtime_session_id: "session" }));
   try {
     // Structure proposal submit.
     const proposal = proposalEntry("proposal-submit");
@@ -470,7 +471,7 @@ test("structure submit takes a plugin's own action identity, never one claimed i
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   // A proposal opens the decision reminder through the platform's Attention service, which asks its caller for `attention:write` (PG-094 S11).
   const writer = callerPlugin("goalproposer", "project", { "goals:read": true, "goals:write": true, "attention:write": true });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [writer.definition] } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, pluginFixtures: { project: [writer.definition] } });
   const project_id = project.project_id, actions = host.actionClient(ref), proposal = proposalEntry("plugin-submit");
   try {
     await host.withProject(ref, () => undefined);

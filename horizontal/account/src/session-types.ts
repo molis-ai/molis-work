@@ -16,6 +16,8 @@ export interface AccountSessionManager {
   accessToken(control: AccountCallControl): Promise<string>;
   authentication(control: AccountCallControl): Promise<AccountAuthenticationSession>;
   readSession(control: AccountCallControl): Promise<AccountView>;
+  /** Whose login this computer holds or last held (signed in, offline or expired), read locally with no call; null when nobody signed in or after logout. */
+  localOwner(): UserView | null;
   invoke(operationId: string, input: AccountOperationInput, control: AccountCallControl): Promise<AccountEnvelope>;
   activity(input: unknown, control: AccountCallControl): Promise<SessionView>;
   logout(scope: AccountLogoutScope, idempotencyKey: string, control: AccountCallControl): Promise<AccountLogoutResult>;
@@ -32,6 +34,8 @@ export type ActiveAccount = SavedBase & { readonly state: "ACTIVE"; readonly tok
 export type SavedAccount = ActiveAccount
   | (SavedBase & { readonly state: "REFRESHING"; readonly user: UserView; readonly session: SessionView })
   | (SavedBase & { readonly state: "OFFLINE"; readonly user: UserView })
-  | (SavedBase & { readonly state: "EXPIRED" })
+  /** The login ended. At its own end time the person stays (`user`): this computer's space remains theirs (C-11) until another login
+   * replaces it. Ended earlier (revoked on another device, account disabled, signed out everywhere) the person leaves: no `user`. */
+  | (SavedBase & { readonly state: "EXPIRED"; readonly user?: UserView })
   | (SavedBase & { readonly state: "EMPTY"; readonly receipt?: LogoutReceipt });
 export type SavedContents = SavedAccount extends infer T ? T extends SavedAccount ? Omit<T, keyof SavedBase> : never : never;

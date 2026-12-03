@@ -420,7 +420,6 @@ tests/server-database-baseline.test.ts
 # PG-026-S1-S3-8: original registration failure keeps the copy; changed originals refuse processing.
 tests/shelf-original-feedback-http.test.ts
 tests/shelf-settings.test.ts
-tests/shelf-terminal-recovery.test.ts
 tests/soft-workbench-refinement.test.ts
 tests/system-search-artifact-open.test.ts
 tests/system-search.test.ts

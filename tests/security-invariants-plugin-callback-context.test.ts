@@ -53,7 +53,7 @@ test("BRC-01 BSH-12 · each Runtime callback copies references on its first read
     sceneRead: (caller: ActionExecutionContext) => consumer.bindings(caller),
     sceneWrite: (caller: ActionExecutionContext) => consumer.consume(caller, {}, true, { binding }),
   };
-  const caller: ActionExecutionContext = { actor_id: "person", audience: "user", project_id: "sample", permissions: [], beforeEffect: async () => undefined };
+  const caller: ActionExecutionContext = { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "sample", permissions: [], beforeEffect: async () => undefined };
   let copies = 0;
   // The symbol is not read by authorization or JSON. The original getter runs when a reference is copied by spread.
   const copied = Symbol("reference copy");

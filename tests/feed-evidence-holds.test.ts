@@ -275,7 +275,7 @@ test("P0-09 holdKeptBodies names active, retain_history retired, sourceless item
     source_label: sourceId, external_id: `ext-${id}`, title: id, summary: "Summary", occurred_at: at, attention: false,
     material: { material_id: `mat-${id}`, canonical_url: `https://example.test/${id}`, title: id, source_name: "Feed", published_at: at, preview: id,
       content_hash: `hash:${id}`, content_ref: contentRef, content_available: true, content_type: "text/markdown", character_count: id.length, captured_at: at,
-      provenance: {}, selected_for_context: false } }).item;
+      provenance: {} } }).item;
   ingest("s-active", "active", refActive);
   ingest("s-retired", "retired", refShared);
   const orphan = ingest("s-active", "orphan", refUnassigned);

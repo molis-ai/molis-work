@@ -92,7 +92,7 @@ function revocableCaller(permissions: string[]) {
   const controller = new AbortController();
   const state = { allowed: true, controller };
   const refuse = () => { if (!state.allowed) throw new ActionError('actions.forbidden', 'Authority revoked'); };
-  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: DEMO_PROJECT_ID, audience: 'user', permissions, signal: controller.signal,
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: DEMO_PROJECT_ID, audience: 'user', principal: { kind: "human", entry: "workbench" }, permissions, signal: controller.signal,
     validate_authority: async () => refuse(), assert_authority_current: () => refuse() };
   return { state, caller };
 }
@@ -275,7 +275,7 @@ test('PG006-01 PG006-02 PG006-03 PG006-05 S-15 an installed code package reaches
     await Promise.race([reached.promise, pending]);
     const current = seen.at(-1)!;
     assert.equal(current.plugin_id, GRANTS_ID);
-    const as = (change: Partial<ActionCallContext>): ActionCallContext => ({ actor_id: current.actor_id, actor_kind: 'runtime', project_id: current.project_id, audience: 'plugin',
+    const as = (change: Partial<ActionCallContext>): ActionCallContext => ({ actor_id: current.actor_id, actor_kind: 'runtime', project_id: current.project_id, audience: 'plugin', principal: { kind: "plugin", plugin_uuid: current.plugin_id },
       permissions: [...progress.action.permissions], plugin_install_id: current.install_id, host_plugin: current, ...change });
     const write = { goal_id, based_on_cursor: recorded[0]!, summary: 'presented elsewhere', idempotency_key: 'elsewhere' };
     await assert.rejects(client.invoke(as({ plugin_install_id: 'another-install' }), progress, write), { code: 'host.plugin_caller_mismatch' }, 'PG006-05 the same caller naming another installation is refused');

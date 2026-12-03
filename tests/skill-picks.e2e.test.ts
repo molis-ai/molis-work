@@ -23,7 +23,7 @@ test("SKL-11 SKL-12 SKP-10: the shell's panel says why a Skill was used, changes
   t.after(async () => { try { await browser?.close(); } finally { await rm(directory, { recursive: true, force: true }); } });
   const f = await serveHomeRuntime(t), project = await f.project("Skill picks");
   // The person installs a package with two Skills and turns both on (auto).
-  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, permissions: PLUGIN_INSTALL_PERMISSIONS, project_id: project.project_id,
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: PLUGIN_INSTALL_PERMISSIONS, project_id: project.project_id,
     user_action: { source: "management" as const, conversation_ref: "b41:install", message_ref: "b41:confirm" } };
   const client = f.host.actionClient(project.reference);
   const preview = await client.invoke(person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version },

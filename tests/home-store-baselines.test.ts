@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { applySqliteBaseline, describeSqliteSchema, homeDatabaseBaseline, readDatabaseSpace, ensureStorageSpace, releaseHeldHomeSqlite, STORAGE_SPACE_SCHEMA_SQL } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, describeSqliteSchema, HOME_BLOCKS, homeDatabaseMismatch, readDatabaseSpace, ensureStorageSpace, releaseHeldHomeSqlite, STORAGE_SPACE_SCHEMA_SQL } from "@molis-ai/molis-work-storage";
 import { CHARACTERS_STORE_BASELINE, openCharacters } from "@molis-ai/molis-work-module-characters";
 import { cogniaManifest } from "@molis-ai/molis-work-plugin-cognia";
 import { HomeConsentLedger, MolisWorkLocalHost, MolisWorkProjectCatalog, homeStores, openHomePluginStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";
@@ -40,8 +40,11 @@ for (const [name, baseline] of libraries) {
 // Listing home.db tables opens nothing (113-4 lazy opening), so a wrong entry in the Host's list no longer fails the Host's import: this works
 // the whole list out, as the first backup or open would, and any refusal (a name two owners take, a statement that cannot run twice or makes
 // no table) fails here instead.
-test("SLIM-05 113-4② every table in the Host's HOME_DATABASE_TABLES works out without a refusal", () => {
-  assert.doesNotThrow(() => homeDatabaseBaseline());
+test("SLIM-05 113-4② every table in the Host's HOME_DATABASE_TABLES, in every block, works out without a refusal", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    for (const block of HOME_BLOCKS) assert.equal(homeDatabaseMismatch(block, db), undefined, block);
+  } finally { db.close(); }
 });
 
 // RAC-44 (library version and shape kept when Cognia moved to a Home Runtime): since batch 108 Cognia's library lives in each partition

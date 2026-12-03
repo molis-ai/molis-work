@@ -19,6 +19,7 @@ import {
   type ObservationEnvironment,
 } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
+import { observationBlock } from "./fixtures/observation-block.js";
 
 function memorySecrets() {
   const values = new Map<string, string>();
@@ -89,14 +90,14 @@ function createFixture(
       layer?.close();
       return mount();
     },
-    db: () => layer!.writer.database()!.db,
+    db: observationBlock(t, home, () => layer!),
   };
 }
 
 const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({
   actor_id: LOCAL_PERSON_ACTOR_ID,
   actor_kind: "user",
-  audience: "user",
+  audience: "user", principal: { kind: "human", entry: "workbench" },
   project_id: "p1",
   permissions: [],
   ...extra,
@@ -105,14 +106,14 @@ const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({
 const agent = (extra: Partial<ActionCallContext> = {}): ActionCallContext => person({
   actor_id: "agent:worker",
   actor_kind: "runtime",
-  audience: "agent",
+  audience: "agent", principal: { kind: "assistant" },
   ...extra,
 });
 
 const pluginCaller = (plugin_id: string, install_id: string, extra: Partial<ActionCallContext> = {}): ActionCallContext => person({
   actor_id: `plugin:${plugin_id}`,
   actor_kind: "runtime",
-  audience: "plugin",
+  audience: "plugin", principal: { kind: "plugin", plugin_uuid: { plugin_id, install_id, actor_id: `plugin:${plugin_id}`, project_id: "p1", declaration: { manifest: {} as never }, assertActive: () => {} }.plugin_id },
   host_plugin: { plugin_id, install_id, actor_id: `plugin:${plugin_id}`, project_id: "p1", declaration: { manifest: {} as never }, assertActive: () => {} },
   ...extra,
 });
@@ -313,7 +314,7 @@ test("OCL-05: real Host resolves live, rewritten and deleted subjects on records
   const personCaller: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID,
     actor_kind: "user",
-    audience: "user",
+    audience: "user", principal: { kind: "human", entry: "workbench" },
     project_id: project.project_id,
     permissions: ["todo:read", "todo:write"],
   };
@@ -343,7 +344,7 @@ test("OCL-05: real Host resolves live, rewritten and deleted subjects on records
   const unprivilegedAgent: ActionCallContext = {
     actor_id: "agent:no-todo-read",
     actor_kind: "runtime",
-    audience: "agent",
+    audience: "agent", principal: { kind: "assistant" },
     project_id: project.project_id,
     permissions: [],
   };
@@ -636,7 +637,7 @@ test("OCL-12 PWA-111 PWA-112: retention shortfalls are reported without silent e
   const project = await served.createProject("Cleanup keeps business", ["todo"]);
   const client = served.host.actionClient(project.reference);
   const caller: ActionCallContext = {
-    actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user",
+    actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" },
     project_id: project.project_id, permissions: ["todo:read", "todo:write"],
   };
   const todo = await client.invoke(caller, todoActions.create, { title: "不能被清掉的业务待办" });

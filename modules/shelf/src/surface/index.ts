@@ -23,7 +23,6 @@ export { shelfSyncDocument } from './sync.js';
 
 export { SHELF_RUNTIME_ACTIONS, shelfRuntimeActionHandlers, shelfRuntimeActions } from "./runtime-actions.js";
 export { SHELF_OWNER_FILES } from "./owner-files.js";
-export { SHELF_LOCAL_TOOLS } from "./local-tools.js";
 export { createHomeShelfPlugin, shelfStorePorts } from "./home-plugin.js";
 export { shelfAiPorts } from "./ai.js";
 export { initializeShelfFiles } from "../index.js";

@@ -286,7 +286,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   // 1. Non-person audiences, delegated callers, and plugin identities are refused and not offered.
   const basePerson: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID,
-    audience: "user",
+    audience: "user", principal: { kind: "human", entry: "workbench" },
     project_id: project.project_id,
     permissions: [PLUGIN_DATA_EXPORT_PERMISSION],
   };
@@ -337,7 +337,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   // 2. Quarantined plugin is excluded from sections discovery and refused by export.
   const homePerson: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID,
-    audience: "user",
+    audience: "user", principal: { kind: "human", entry: "workbench" },
     project_id: null,
     permissions: [PLUGIN_DATA_EXPORT_PERMISSION],
   };

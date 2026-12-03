@@ -145,7 +145,7 @@ async function setup(t: TestContext) {
   });
   assert.deepEqual((await platform.start([{ definition: registerHostCode(definition), releaseArtifact: { capture: () => "export {}", restore: () => definition } }])).running, [ID]);
   services!.storage!.set("seed", "readable");
-  const caller = (): ActionCallContext => ({ actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", permissions: [PERMISSION] });
+  const caller = (): ActionCallContext => ({ actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [PERMISSION] });
   const invoke = (kind: Mutation, context = caller()) => {
     state.mutation = kind; state.failJudgment = kind === "failed";
     return kind === "bind" ? actions.client.bind(context, binding, { provider_id: actions.client.discoverScenes(context).find(value => value.definition.scene_id === scene.scene_id)!.provider.provider_id, expected_revision: "1" })

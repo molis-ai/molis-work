@@ -10,7 +10,7 @@ import { functionAuthoringActions as authoring, functionsActions, functionsActio
 import { withFunctionsService, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 
-const owner: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", permissions: ["functions:manage", "functions:invoke"] };
+const owner: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:manage", "functions:invoke"] };
 
 test("AAP-06 Functions discovery reuses its connection, sees external publication and closes once with the Host", async t => {
   const home = await mkdtemp(join(tmpdir(), "functions-connection-"));

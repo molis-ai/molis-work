@@ -207,7 +207,7 @@ async function platform(t: TestContext) {
 function caller(permissions: readonly string[], extra: Partial<ActionCallContext> = {}) {
   const abort = new AbortController();
   let refusal: ActionError | undefined;
-  const context: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", permissions: [...permissions], signal: abort.signal,
+  const context: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...permissions], signal: abort.signal,
     assert_authority_current: () => { if (refusal) throw refusal; }, ...extra };
   return { context, cancel: () => abort.abort(), revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked"); },
     replace: () => { refusal = new ActionError("actions.provider_changed", "the caller's provider changed"); } };
@@ -371,7 +371,7 @@ test("S-68 ATTN-OWNER-08 the real Feed/Inbox read chain and Goals reconcile stay
     definitions: [subjectDefinition], handlers: [subjectAction],
   });
   t.after(stop);
-  const viewCaller: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", permissions: ["inbox:read"] };
+  const viewCaller: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["inbox:read"] };
   await assert.rejects(inbox.invoke(viewCaller, subjectDefinition, { subject_id: owned.entry_id }), { code: "feed.entry_not_found" });
   assert.equal(relatedReads, 0, "the owned alias never reaches the old Goal material resolver");
   const context = await inbox.invoke(viewCaller, subjectDefinition, { subject_id: old.entry_id }) as ActionSubjectContext;

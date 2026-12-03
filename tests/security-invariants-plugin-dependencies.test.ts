@@ -49,7 +49,7 @@ async function fixture(t: TestContext) {
     const installation = () => platform.runtime.list().find(record => record.plugin_id === id)!;
     return { id, installation, get directory() { return context!.services!.actions!.dependencies; }, borrow: (directory: PluginActionDirectory) => { borrowed = directory; },
       invoke: (run: typeof work, mode: "command" | "query" = "command", caller: Partial<ActionCallContext> = {}) => {
-        work = run; return actions.client.invoke({ actor_id: "person-with-extra-rights", project_id: project.project_id, audience: "user", permissions: ["unrelated:admin"], ...caller }, mode === "query" ? read : command, {});
+        work = run; return actions.client.invoke({ actor_id: "person-with-extra-rights", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["unrelated:admin"], ...caller }, mode === "query" ? read : command, {});
       }, stop: () => platform.runtime.stop(installation().install_id),
     };
   };

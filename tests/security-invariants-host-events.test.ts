@@ -30,7 +30,7 @@ const W = "274b5936-2364-4949-82e1-92ed163715c8", V = "b5c0c0cf-d210-4e79-95d4-f
 const SETTLED: PluginEventSubscribeDeclaration = { event_type_id: HOST_REVIEW_SETTLED_EVENT, type_version: 1 };
 const CHANGED: PluginEventSubscribeDeclaration = { event_type_id: HOST_WORKSPACE_CHANGED_EVENT, type_version: 1 };
 const READ: PluginPermissionDeclaration = { permission: "workspace:read", reason: "工作区变了就重读" };
-const OWNER: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", permissions: [] };
+const OWNER: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 
 function manifestFor(pluginId: string, subscribes: PluginEventSubscribeDeclaration[], actions: ActionDefinition[] = [],
   permissions: PluginPermissionDeclaration[] = []): PluginManifest {

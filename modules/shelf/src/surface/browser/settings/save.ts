@@ -71,9 +71,6 @@ export function paintPanelKeys(page: SettingsPage, scope: ParentNode): void {
 
 export function paintPanes(page: SettingsPage, scope: ParentNode): void {
   paintPanelKeys(page, scope);
-  const { settings } = page;
-  if (!settings) return;
-  scope.querySelectorAll<HTMLInputElement>("[data-shelf-engine]").forEach((input) => { input.checked = input.value === settings.engine; });
 }
 
 /** Leaves recording: the row's button shows its chord again. */
@@ -98,10 +95,6 @@ export function stopRecording(page: SettingsPage): void {
 /** One save of a patch: paints what came back and hands the new hotkeys to the desktop. */
 export async function savePatch(page: SettingsPage, root: ParentNode, patch: ShelfSettingsPatch): Promise<Settings> {
   if (!page.settings && !await refreshSettings(page, root)) throw new Error(uiText.text("shelf.settings.save-failed"));
-  if (patch.custom_runtimes) {
-    page.settings = await molisWorkRequest<Settings>(page.api + "/settings", { method: "POST", body: patch, fallback: uiText.text("shelf.settings.save-failed") });
-    return page.settings;
-  }
   const [key] = (Object.keys(SHELF_PREFERENCE_FIELDS) as ShelfPreferenceKey[]).filter(key =>
     SHELF_PREFERENCE_FIELDS[key].some(field => Object.hasOwn(patch, field)));
   const before = key && page.preferences.get(key);

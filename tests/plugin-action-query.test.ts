@@ -16,7 +16,7 @@ async function setup(t: TestContext, probe = queryProbe(undefined, "project"), g
   const { platform, install } = await grantPartitionFixture(served.host, project, probe.id,
     grant ? probe.definition.manifest.permissions.map(row => row.permission) : ["storage:private"]);
   const client = served.host.actionClient(project.reference);
-  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: ["storage:private", "pages:read", "pages:write"] };
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["storage:private", "pages:read", "pages:write"] };
   const page = await client.invoke(caller, pagesActions.create, { title: "Original material", markdown: "Actual Pages body" }) as { document: { id: string } };
   return { ...served, project, platform, install, client, caller, page: page.document, probe,
     read: (current: ActionCallContext = caller) => client.invoke(current, probe.action, { item_id: page.document.id }) };
@@ -77,7 +77,7 @@ test("AQD-02/AQD-07 no action scope, a finished inherited scope, and a different
   const project = await served.createProject("Query scope", ["pages"]), client = served.host.actionClient(project.reference);
   for (const id of [probe.id, other.id]) await grantPartitionFixture(served.host, project, id);
   await assert.rejects(probe.contexts.at(-1)!.services!.actions!.invokeQuery(pagesContentActions.list, {}), { code: "actions.forbidden" });
-  const caller: ActionCallContext = { actor_id: "owner", audience: "user", project_id: project.project_id, permissions: ["storage:private"] };
+  const caller: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["storage:private"] };
   probe.behavior.handle = async () => other.contexts.at(-1)!.services!.actions!.invokeQuery(pagesContentActions.list, {});
   await assert.rejects(client.invoke(caller, probe.action, {}), { code: "actions.forbidden" });
   const release = Promise.withResolvers<void>(); let late: Promise<unknown> | undefined;
@@ -137,7 +137,7 @@ test("AQD-01/AQD-06 autonomous own invocation cannot manufacture user query auth
   const probe = queryProbe("queryautonomous", "project");
   const s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
   const project = await s.createProject("Autonomous query", ["pages"]);
-  const page = await s.host.actionClient(project.reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: ["pages:write"] },
+  const page = await s.host.actionClient(project.reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["pages:write"] },
     pagesActions.create, { title: "Available material", markdown: "Must not borrow the owner" }) as { document: { id: string } };
   const context = probe.contexts.at(-1)!;
   assert.ok(context.grants.includes("pages:read")); assert.equal(probe.action.action.required_actions, undefined);

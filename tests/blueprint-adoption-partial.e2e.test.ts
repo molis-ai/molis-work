@@ -191,7 +191,7 @@ test("ONB-28/SPC-07/16: undo restores confirmed siblings after an uncertain writ
 test("ONB-33: catalog availability agrees with owner-only Assistant and Shelf reads", async t => {
   const { host } = await openTestHome(t);
   const person = await host.localPersonContext();
-  const agent: ActionCallContext = { actor_id: person.actor_id, actor_kind: "runtime", project_id: null, audience: "agent",
+  const agent: ActionCallContext = { actor_id: person.actor_id, actor_kind: "runtime", project_id: null, audience: "agent", principal: { kind: "assistant" },
     permissions: ["shelf:read", "memory:configure"] };
   const raw = host.homeActionClient();
   const views = await raw.discover(agent);

@@ -68,7 +68,7 @@ test("RAC-313 a definition that declares image connections and is not on the Hos
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [listed.withoutFiles()], installed } });
   const project = await f.project("Images beside the start list");
   // Reaching the project's actions opens its plugins' platform.
-  await f.host.actionClient(project.reference).discover({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: [] });
+  await f.host.actionClient(project.reference).discover({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [] });
   const store = await f.host.withProject(project.reference, runtime => runtime.store);
   const platform = await runningProjectPlatform(store, project.project_id);
   assert.ok(platform, "the project's platform runs");

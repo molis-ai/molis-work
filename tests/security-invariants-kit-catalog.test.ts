@@ -108,7 +108,7 @@ const view = (provider_id: string): ActionView => ({ capability_id: `${provider_
 async function gather(answers: Record<string, KitReport>): Promise<KitCatalog> {
   const all: Record<string, KitReport> = { "plugin-install": { entries: [], packs: [{ source: PLUGIN_SOURCE, description: "", status: "enabled" }] }, ...answers };
   const client = { discover: async () => Object.keys(all).map(view), invoke: async (_caller: ActionCallContext, ref: { provider_id?: string }) => all[ref.provider_id!] } as never;
-  return gatherKit({ actor_id: "web-user", project_id: "p", audience: "user", permissions: [] }, client, {
+  return gatherKit({ actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, client, {
     "system:builtin": { name: "Molis Work 自带", description: "个人助理、系统自带的 AI 指令说明、内置工具以及对外开放的接入项。" },
     "system:characters": { name: "你的角色", description: "你自己创建的角色，以及为它选配的可用工具。" },
   });
@@ -141,7 +141,7 @@ test("S-kit-catalog 9: listing the project's MCP reads the library's safe view a
   list: never("list"), save: never("save"), control: never("control"), validate: never("validate"), validateSources: never("validateSources"), tools: never("tools"), call: never("call"),
   live: () => true } as never;
   const installations = async () => [{ record: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i9" }, manifest: { plugin_uuid: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", name: "Coding", ui: {} }, scope: "project", readLocalePacks: () => null }] as never;
-  const report = await agentMcpKitEntries(library, installations, { actor_id: "web-user", project_id: "p", audience: "user", permissions: [] });
+  const report = await agentMcpKitEntries(library, installations, { actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
   assert.deepEqual(report.entries.map(entry => [entry.kind === "mcp" && entry.ref.part, entry.pack]), [["server", "plugin:i9"], ["tool", "plugin:i9"]]);
   assert.equal(report.entries[1]?.description, "找文档");
   assert.deepEqual(counted, []);

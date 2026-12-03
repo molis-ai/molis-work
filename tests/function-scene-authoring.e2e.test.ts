@@ -27,7 +27,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
   assert.ok(localHost); assert.ok(projectId);
   const reference = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId });
   const sceneId = `Notes.Review:${randomUUID()}`;
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", permissions: ["notes:read", "notes:write", "functions:invoke"] };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write", "functions:invoke"] };
   store.db.exec("CREATE TABLE fixture_review_notes (id TEXT PRIMARY KEY, content TEXT NOT NULL, state TEXT NOT NULL); CREATE TABLE fixture_review_bindings (id TEXT PRIMARY KEY, value TEXT NOT NULL, revision TEXT NOT NULL)");
   store.db.prepare("INSERT INTO fixture_review_notes VALUES ('note-1', '真实插件待审笔记', 'new')").run();
   const read: ActionDefinition = { capability_id: "unknown.review.notes", version: 1, operation: "query", action: { title: "查看笔记",
@@ -145,7 +145,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
     // A project named in the input is dropped before the handler (W1-b): the catalog is this project's own, the same as without it.
     assert.deepEqual(await actions.invoke(manager, functionContextActions.catalog, { project_id: "foreign" } as never), await actions.invoke(manager, functionContextActions.catalog, {}));
     assert.deepEqual((await bindActionClient(localHost.homeActionClient(), () => ({ ...manager, project_id: null })).invoke(functionContextActions.usages, { id: published.id })).usages, [], "global context must not borrow this project's usages");
-    const mcpCaller: ActionCallContext = { actor_id: "runtime:scene-author", project_id: projectId, audience: "mcp", permissions: [] };
+    const mcpCaller: ActionCallContext = { actor_id: "runtime:scene-author", project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:scene-author" }, permissions: [] };
     const views = await localHost.inspectActions(mcpCaller, reference);
     const viewOf = (definition: ActionDefinition) => views.find(row => row.capability_id === definition.capability_id)!;
     // The MCP client is granted through the access settings, as a person grants it; the Host checks each grant against what the client can really use.

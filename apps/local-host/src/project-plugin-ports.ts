@@ -27,6 +27,7 @@ import type { SurfaceInstallCatalog } from "./surface-installation.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { projectReachStamp } from "./project-action-availability.js";
+import { readPartitionMembership, type PartitionMembershipRead } from "./project-plugin-enablement.js";
 import { controlOutcome, type PackageControlOutcome } from "./uninstall-retained.js";
 import { isPendingUninstall } from "./installed-plugin-lifecycle.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
@@ -60,7 +61,7 @@ const membersRead = new WeakMap<object, Map<string, { readonly stamp: string; re
 function readPartitionMembers(catalog: MolisWorkProjectCatalog, projectId: string): PartitionMembers | null {
   const before = projectReachStamp(catalog), kept = before === null ? undefined : membersRead.get(catalog)?.get(projectId);
   if (kept && kept.stamp === before) return kept.members;
-  // A library the catalog has no record of (a standalone one) has no partition list: every installation is here, and nothing is enabled.
+  // A partition the catalog does not list has no membership to read: unknown (`readPartitionMembership`), so nothing starts, stops or is written.
   const members = catalogProject(catalog, projectId)
     ? { plugins: catalog.projectPluginMembership(projectId).plugins, disabled: catalog.disabledPartitionPlugins(projectId) } : null;
   if (before !== null && projectReachStamp(catalog) === before) {
@@ -75,10 +76,11 @@ function readPartitionMembers(catalog: MolisWorkProjectCatalog, projectId: strin
   return members;
 }
 
-function partitionMembership(source: ProjectPluginHost, projectId: string): (() => Promise<PartitionMembers | null>) | undefined {
-  const runner = source.catalog?.(), home = source.options.homeDirectory;
-  if (!runner || !home) return undefined;
-  return () => runner({ homeDirectory: home }, catalog => readPartitionMembers(catalog, projectId));
+/** The partition's membership as installed packages take it: the same read, and the same rule, as the built-in plugins (C-09). */
+function partitionMembership(source: ProjectPluginHost, projectId: string): (() => Promise<PartitionMembershipRead<PartitionMembers>>) | undefined {
+  const home = source.options.homeDirectory;
+  if (!home) return undefined;
+  return () => readPartitionMembership(home, catalog => readPartitionMembers(catalog, projectId));
 }
 
 /**
@@ -376,9 +378,10 @@ export async function personalSpacePlugins(source: ProjectPluginHost, keptFor?: 
   const rows = await installedHomePlugins(homePlugins, keptFor);
   if (!homePlugins || !rows.length) return rows;
   const own = new Set(homePlugins.registered().map(entry => entry.manifest.plugin_uuid));
-  const members = new Set((await partitionMembership(source, PERSONAL_SPACE_PROJECT_ID)?.())?.plugins ?? []);
+  const read = await partitionMembership(source, PERSONAL_SPACE_PROJECT_ID)?.();
+  const members = new Set(read?.state === "known" ? read.value.plugins : []);
   const packages = home ? new PluginPackageStore(home) : undefined;
-  return rows.filter(({ record }) => own.has(record.plugin_id) || members.has(record.plugin_id)
+  return rows.filter(({ record }) => own.has(record.plugin_id) || read?.state === "every" || members.has(record.plugin_id)
     || (isInstalledPackage(record) && isPersonalSkillPack(packages?.installedManifest(record))));
 }
 

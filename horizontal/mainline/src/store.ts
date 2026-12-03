@@ -10,7 +10,7 @@ import { homeTransaction, type HomeDatabaseResult, type HomeTables } from "@moli
 // state or body. Every query names the owner and the project, so another person's or another project's rows are never read.
 
 /** The mainline's tables in `home.db` (113-4 ②): registered by the Host's list, opened only through `withHomeDatabase`. No version. */
-export const MAINLINE_HOME_TABLES: HomeTables = { owner: "horizontal/mainline", schema: `
+export const MAINLINE_HOME_TABLES: HomeTables = { block: "home", owner: "horizontal/mainline", schema: `
 CREATE TABLE IF NOT EXISTS mainline_items (owner_actor_id TEXT NOT NULL, project_id TEXT NOT NULL, item_id TEXT NOT NULL,
   name TEXT, source_kind TEXT, source_id TEXT, created_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
   PRIMARY KEY (owner_actor_id, project_id, item_id),
@@ -21,10 +21,12 @@ CREATE TABLE IF NOT EXISTS mainline_arrangements (owner_actor_id TEXT NOT NULL, 
 CREATE TABLE IF NOT EXISTS mainline_holds (owner_actor_id TEXT NOT NULL, project_id TEXT NOT NULL, item_id TEXT NOT NULL, subject_kind TEXT NOT NULL, subject_id TEXT NOT NULL, added_at TEXT NOT NULL,
   PRIMARY KEY (owner_actor_id, project_id, item_id, subject_kind, subject_id));
 CREATE INDEX IF NOT EXISTS mainline_holds_subject ON mainline_holds (owner_actor_id, project_id, subject_kind, subject_id);
-` };
+`,
+  // The work items of the project's mainline (specs/work-mainline §6): containers and references only; what they held stays with its owners.
+  forgetProject: { id: "mainline", label: { key: "workbench.project-deletion.mainline" }, forget: (db, projectId) => purgeMainlineProject(db, projectId) } };
 
 /** The project is deleted: its items, arrangements and what they hold go, whoever owns them. Inside the caller's transaction. */
-export function purgeMainlineProject(db: DatabaseSync, projectId: string): void {
+function purgeMainlineProject(db: DatabaseSync, projectId: string): void {
   for (const table of ["mainline_holds", "mainline_arrangements", "mainline_items"]) db.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(projectId);
 }
 

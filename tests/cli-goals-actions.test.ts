@@ -62,7 +62,7 @@ function watchCalls(host: WatchedHost): Settled[] {
 
 async function setup() {
   const home = await mkdtemp(join(tmpdir(), "cli-goals-actions-"));
-  const host = new WatchedHost({ homeDirectory: home, completeText: null });
+  const host = new WatchedHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const databasePath = join(home, "cli", "project.db");
   await createStandaloneProject(databasePath, PROJECT);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: PROJECT });

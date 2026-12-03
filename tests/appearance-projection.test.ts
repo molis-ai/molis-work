@@ -29,7 +29,7 @@ test("FSS-01 FSS-16 FSS-27 candidates are read-only, with the same typography th
   const owner = createAppearanceOwner(home, { locale: { defaultLocale: "zh", isSupported: (value): value is "zh" => value === "zh",
     readFailed: (_, error) => fail(error), writeFailed: (_, error) => fail(error), writeSucceeded() {} }, listenerFailed: fail });
   const dispatcher = new ActionService(), unregister = dispatcher.registerProvider(owner.provider());
-  const action = bindActionClient(dispatcher, () => ({ actor_id: "appearance-reader", audience: "user", project_id: null,
+  const action = bindActionClient(dispatcher, () => ({ actor_id: "appearance-reader", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null,
     permissions: [APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION] }));
   t.after(async () => { unregister(); owner.close(); await rm(home, { recursive: true, force: true }); });
 

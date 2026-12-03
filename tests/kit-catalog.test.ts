@@ -185,7 +185,7 @@ test("F-horiz-runtime-35 gatherKit strips traversal manage.href, propagates call
       makePrompt("sys-escape-bs", "/settings\\..\\plugins/evil", { source: { kind: "system", module: "agent-host", title: "Molis" }, pack: "system:builtin" }),
     ] },
   };
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: "p1", audience: "user", permissions: [] };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   const gathered = await gatherKit(caller, {
     discover: async () => views,
     invoke: async (_ctx: ActionCallContext, ref: { provider_id?: string }) => reports[ref.provider_id!],

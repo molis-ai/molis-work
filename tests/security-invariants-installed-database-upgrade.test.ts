@@ -42,7 +42,7 @@ function packageAt(publisher: ReturnType<typeof newPublisher>, scope: Scope, ver
 }
 
 function person(project: TestProject) {
-  return { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, project_id: project.project_id, permissions: PLUGIN_INSTALL_PERMISSIONS,
+  return { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: project.project_id, permissions: PLUGIN_INSTALL_PERMISSIONS,
     user_action: { source: "management" as const, conversation_ref: "installed-upgrade", message_ref: "confirm" } };
 }
 

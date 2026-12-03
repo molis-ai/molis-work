@@ -137,7 +137,7 @@ export async function backgroundRig(t: TestContext) {
   let served = await serveTestHost(null,{home:h.home,host:h.host}); t.after(()=>served.close());
   const main = await served.createProject('Background jobs');
   const client = (project: TestProject = main) => h.host.actionClient(project.reference);
-  const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({actor_id:LOCAL_PERSON_ACTOR_ID,project_id:main.project_id,audience:'user',permissions:BACKGROUND_PERMISSIONS,...extra});
+  const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({actor_id:LOCAL_PERSON_ACTOR_ID,project_id:main.project_id,audience:'user', principal: { kind: "human", entry: "workbench" },permissions:BACKGROUND_PERMISSIONS,...extra});
   const install = async (bundle: PluginPackageBundle, project: TestProject = main) => {
     const preview = await client(project).invoke(person(project.project_id),ref(pluginInstallActions.preview),{bundle}) as {preview_id:string;runtime_scope:string};
     const installed = await client(project).invoke(person(project.project_id),ref(pluginInstallActions.confirm),{preview_id:preview.preview_id,consent:true});

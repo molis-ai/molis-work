@@ -99,14 +99,14 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
   type Shown = { at: Surface; root: HTMLDetailsElement; said: string; turn: InputReceiptTurn; round?: InputReceiptRound; act?: InputReceiptActions; form?: HTMLFormElement; problem?: string; fix?: { key: string; text: string } };
   // What each surface drew: its receipts, which one is each input's latest, and the corrections it has seen of each input.
   const surfaces = new WeakMap<Element, Surface>();
-  let live: HTMLElement | null = null, pending: string[] = [];
+  let pending: string[] = [];
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = "") => {
     const node = document.createElement(tag); node.className = cls; node.textContent = text; return node;
   };
+  // What changed in one go is read out as one line, through the page's one announcer.
   const say = (words: string) => {
     if (!pending.length) queueMicrotask(() => {
-      if (!live?.isConnected) { live = make("p", "mw-sr-only"); live.setAttribute("role", "status"); document.body.append(live); }
-      live.textContent = pending.join(readText("common.punctuation.semicolon")); pending = [];
+      window.molisAnnounce?.(pending.join(readText("common.punctuation.semicolon"))); pending = [];
     });
     pending.push(words); };
   const row = (list: HTMLElement, term: string | undefined, value: string) => { list.append(make("dt", "", term ? readText(term) : ""), make("dd", "", value)); };

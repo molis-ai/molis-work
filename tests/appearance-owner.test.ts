@@ -11,7 +11,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { APPEARANCE_STATE_FILE, APPEARANCE_STATE_PATH, createAppearanceOwner, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 
-const person: ActionCallContext = { actor_id: "appearance-person", audience: "user", project_id: null,
+const person: ActionCallContext = { actor_id: "appearance-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null,
   permissions: [APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION] };
 const font = { id: "system-sans", revision: 1 };
 const baseline: UiAppearanceSelection = { skin: { id: "soft-workbench", revision: 1 }, font: { policy: "follow-skin" }, mono: null };

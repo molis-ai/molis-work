@@ -2,8 +2,8 @@ import { ACTION_ERROR_CODE } from "@molis-ai/molis-work-contracts/platform/actio
 import type { PluginInstanceRecord, PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { platformPermissionMeaning, type PluginConsentRecord, type PluginInstalledView, type PluginJobView, type PluginPendingDefaultSource, type PluginPermissionView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { systemOutputSource } from '@molis-ai/molis-work-contracts/platform/project-materials';
-import { consentSubject, resolveManifestText, UNINSTALL_PENDING, type ManifestTextResolver, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
-import { pluginTextOwner } from '@molis-ai/molis-work-plugin-sdk/ui';
+import { consentSubject, UNINSTALL_PENDING, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
+import { pluginTextOwner, resolveManifestText, type ManifestTextResolver } from '@molis-ai/molis-work-plugin-sdk/ui';
 
 /** One installation of a project or of the Home, the Manifest it was installed with (undefined when that cannot be read), and why it is not running when its plugin host knows. */
 export interface InstalledPluginEntry { record: PluginInstanceRecord; manifest: PluginManifest | undefined;

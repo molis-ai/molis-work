@@ -12,6 +12,7 @@ import type { DueEntryRecord } from "@molis-ai/molis-work-service-scheduler";
 import type { SyncEvent, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { wakeupInstallation } from "./fixtures/scheduler-owner.js";
+import { observed } from "./fixtures/observation-block.js";
 
 installHostUiText();
 
@@ -25,7 +26,7 @@ function clockWithRecords(t: test.TestContext) {
   const installation = wakeupInstallation("0b4c2a17-dfa5-41b2-931c-80029130d658"), clock = { now: new Date("2026-11-13T08:00:00.000Z") };
   const schedule = installation.scheduler(db, { now: () => clock.now, eachWakeup: run => withCallId(newCallId(), run), wakeupEnded: scheduleWakeupRecords(home, "p1") });
   t.after(async () => { await schedule.close(); db.close(); observation.close(); rmSync(home, { recursive: true, force: true }); });
-  const records = () => { observation.layer.flush(); return readRecords(observation.layer.writer.database()!.db, { fact: "scheduler.wakeup" }); };
+  const records = () => { observation.layer.flush(); return observed(observation.layer, db => readRecords(db, { fact: "scheduler.wakeup" }))!.value; };
   const job = (capability_id: string, object_ref: string) => schedule.register({ plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658", capability_id, object_ref, title: object_ref,
     due_at: "2026-11-13T07:59:00.000Z", recurrence: { kind: "once" } });
   return { installation, schedule, clock, records, job };
@@ -104,7 +105,7 @@ test("F-horiz-runtime-10: a wakeup whose final commit is skipped due to lease ex
   assert.equal(endedEvents.length, 1);
   assert.equal(endedEvents[0]?.interrupted, true, "uncommitted wakeup must report interrupted=true");
   observation.layer.flush();
-  const records = readRecords(observation.layer.writer.database()!.db, { fact: "scheduler.wakeup" });
+  const records = observed(observation.layer, db => readRecords(db, { fact: "scheduler.wakeup" }))!.value;
   assert.equal(records.length, 1);
   assert.equal(records[0]?.outcome, "cancelled", "uncommitted wakeup must be observed as cancelled, not succeeded");
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM schedule_wakeups").get() as { n: number }).n, 0);
@@ -121,11 +122,11 @@ test("OCL-01 UPP-21 batch 108: each start and stop of a partition instance and e
   dueWakeupRecord(home, entry, new Date("2026-11-26T08:00:00.000Z"), { outcome: "succeeded" });
   dueWakeupRecord(home, entry, new Date("2026-11-26T08:01:00.000Z"), { outcome: "failed", error: new ActionError("actions.plugin_unavailable", "这个插件在这里没有运行 /secret/path") });
   observation.layer.flush();
-  const db = observation.layer.writer.database()!.db;
-  const starts = readRecords(db, { fact: "home.partition_plugin_lifecycle" });
+  const read = (query: Parameters<typeof readRecords>[1]) => observed(observation.layer, db => readRecords(db, query))!.value;
+  const starts = read({ fact: "home.partition_plugin_lifecycle" });
   assert.deepEqual(starts.map(record => [record.stage, record.outcome, record.project_id, record.actor.actor_id, record.detail.reason, record.detail.code ?? null]),
     [["start", "succeeded", "p1", "plugin:e09bb1cc-e709-492a-a1f8-b27ed89514c8", "due", null], ["stop", "failed", "p1", "plugin:e09bb1cc-e709-492a-a1f8-b27ed89514c8", "idle", "actions.plugin_unavailable"]]);
-  const wakes = readRecords(db, { fact: "scheduler.due_wakeup" });
+  const wakes = read({ fact: "scheduler.due_wakeup" });
   assert.deepEqual(wakes.map(record => [record.stage, record.outcome, record.project_id, record.detail.late_ms, record.detail.code ?? null]),
     [["overview", "succeeded", "p1", 60_000, null], ["overview", "failed", "p1", 120_000, "actions.plugin_unavailable"]]);
   assert.ok(!JSON.stringify(wakes).includes("secret"), "an error's message stays out of the record");
@@ -163,7 +164,7 @@ test("OCL-01 UPP-15 batch 108: each person setting received from another device 
   assert.throws(() => replica.receive({} as SyncEvent), { code: "actions.input_invalid" }, "the replica's own refusal still reaches the sync");
   assert.equal(replica.cursor(), 7, "the other methods are the replica's own");
   observation.layer.flush();
-  const records = readRecords(observation.layer.writer.database()!.db, { fact: "home.person_settings_sync" });
+  const records = observed(observation.layer, db => readRecords(db, { fact: "home.person_settings_sync" }))!.value;
   assert.deepEqual(records.map(record => [record.stage, record.outcome, record.project_id]), [["receive", "succeeded", null], ["acknowledge", "succeeded", null], ["receive", "failed", null]]);
   assert.ok(!JSON.stringify(records).includes("default_service"), "the setting's key stays out of the record");
 });

@@ -54,7 +54,7 @@ async function fixture(t: TestContext, scope: "project", delegated: readonly Act
     assert.ok(release);
     release();
     releases.set(definition, register(definition, "replacement"));
-    await f.host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", permissions: [] }, project.reference);
+    await f.host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, project.reference);
   };
   const client = f.host.actionClient(project.reference), caller = person(project.project_id);
   const bundle: PluginPackageBundle = presentingPackage(scope, delegated, { editorDialog: distinctForms || objectCard, distinctForms, objectCard });

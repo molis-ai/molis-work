@@ -408,7 +408,7 @@ SDK 的 `defineAction` 加一个不写 `Input`、从 schema 推的重载。收�
 
 - `FlatUnion` 的定义。处理器拿到联合，`kind: "new"` 时类型说 `title` 是 `string`，schema 不保证。`agent.session.create`、`agent.run.start`、`git.inspect` 都是。
 - §4.4 名单上的定义。接口没人钉，`artifact` 帮手的 schema 只有 `{ type: "object" }`。
-- 「只取已知字段」的代码。类型不说有没有多的键，先看 schema 封口没有，否则多的键会进存储。顶层没封口的 8 个：`shelf.settings.write`、`shelf.results.copy`、`coding.sessions.update`、`coding.runs.start`、`coding.runs.control`、`coding.plans.save`、`coding.plans.confirm`、`coding.executor.run.control`；嵌套的对象节点还有 13 个，同样先看。
+- 「只取已知字段」的代码。类型不说有没有多的键，先看 schema 封口没有，否则多的键会进存储。顶层没封口的 7 个：`shelf.results.copy`、`coding.sessions.update`、`coding.runs.start`、`coding.runs.control`、`coding.plans.save`、`coding.plans.confirm`、`coding.executor.run.control`；嵌套的对象节点还有 13 个，同样先看。
 - `text.length` 搬成 `maxLength`。Ajv 按码点数，`maxLength: 1` 放行一个 emoji（`.length` 是 2），第 2 步的「只搬」在这里有差别，要写明。
 - 注册的定义和绑定的定义不是一份时。kernel 校验注册的那份，只按 id、version 和处理器配对。
 
@@ -879,7 +879,7 @@ S 片：再加每个约束一个拒绝用例，PR 列出留下的检查和理由
 
 | 编号 | 证明 |
 | --- | --- |
-| AIC-01 | 6 个动作缺 `expected_updated_at`：Agent、MCP 得 `actions.version_required`，页面得 `actions.input_invalid`；记录不变 |
+| AIC-01 | 6 个动作缺 `expected_updated_at`：按规则自己的 Schema，Agent、MCP、页面、工作流、插件页都得 `actions.input_invalid`（D-29，平台不再另核读取版本）；删除类动作不对工作流开放，工作流调用先被判为不可用；记录不变 |
 | AIC-02 | 传 `null`、空串：被拒，记录不变 |
 | AIC-03 | 传旧值：`functions.draft_stale`（HTTP 409），`details` 只有 `id`，记录不变 |
 | AIC-04 | 发布不带版本被拒；已发布的记录传发布的那一版：幂等返回；传更早的版本：`functions.published_immutable`，记录不变；过期的发布不先报「还没试跑」 |

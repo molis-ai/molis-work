@@ -19,7 +19,7 @@ for (const mode of ["allowed", "source-missing", "pages-removed", "controlled ow
     "x-molis-work-control-token": s.controlToken, "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify(body) });
   // A Host fixture runs in every partition without being added (batch 109-3); installed, it holds what it declares (install means grant).
   const { platform, install } = await grantPartitionFixture(s.host, project, pluginId, probe.definition.manifest.permissions.map(row => row.permission));
-  const page = await client.invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: ["pages:write"] }, pagesActions.create,
+  const page = await client.invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["pages:write"] }, pagesActions.create,
     { title: "Home query material", markdown: "Native Pages through Home" }) as { document: { id: string } };
   if (mode === "pages-removed") {
     const disabled = await request(`/api/settings/projects/${project.project_id}/plugins`, { plugin_id: "pages", expected_revision: await projectPluginRevisionAt(s.origin, project.project_id) }, "DELETE");
@@ -49,7 +49,7 @@ for (const mode of ["allowed", "source-missing", "pages-removed", "controlled ow
   }
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const target = { ...pagesContentActions.read, capability_id: "query.target" };
-  await client.discover({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", permissions: ["pages:read"] });
+  await client.discover({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read"] });
   // Under the Host's own provider the person holds `pages:read` (PG-007 stage 4); a made-up host provider would give the route nothing.
   s.host.actionRegistry(project.reference).registerProvider({ provider: { provider_id: "platform", title: "Held query", kind: "system", project_id: project.project_id },
     definitions: [target], handlers: [{ ...target, handle: async () => { entered.resolve(); await release.promise; return { title: "Held", body: "Late content" }; } }] });

@@ -7,6 +7,7 @@ export const ACTION_TEXT = {
   "risk.links.add": ["risk.actions.links-add.title", "risk.actions.links-add.description"],
   "risk.links.remove": ["risk.actions.links-remove.title", "risk.actions.links-remove.description"],
   "risk.notes.add": ["risk.actions.notes-add.title", "risk.actions.notes-add.description"],
+  "risk.links.find": ["risk.actions.links-find.title", "risk.actions.links-find.description"],
   "risk.review.get": ["risk.actions.review-get.title", "risk.actions.review-get.description"],
   "risk.review.schedule": ["risk.actions.review-schedule.title", "risk.actions.review-schedule.description"],
   "risk.review.enabled": ["risk.actions.review-enabled.title", "risk.actions.review-enabled.description"],

@@ -9,7 +9,7 @@ import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PLUGIN_RUNTIM
 import { ISOLATED_OWNERS, ownersOf } from "./fixtures/isolated-host.js";
 
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
-const caller = { actor_id: "identity-test", audience: "user" as const, project_id: "p", permissions: [] };
+const caller = { actor_id: "identity-test", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: "p", permissions: [] };
 
 function manifest(pluginId: string, signature: string): PluginManifest {
   return { plugin_uuid: pluginId, version: "1.0.0", name: "Identity fixture", kind: "app",

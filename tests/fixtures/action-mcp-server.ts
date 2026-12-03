@@ -35,7 +35,7 @@ const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined
 const installed = runtime.install({ definition: plugin, deployment: "local", grants: ["notes:write"] }).install;
 await runtime.start(installed.install_id);
 const ports = createActionMcpPorts({ service: host.actionClient(reference), serverInfo: { name: "molis-action-fixture", version: "1.0.0" },
-  context: () => ({ actor_id: actor, project_id: project, audience: "mcp", permissions: ["notes:write"] }),
+  context: () => ({ actor_id: actor, project_id: project, audience: "mcp", principal: { kind: "mcp_client", client_id: actor }, permissions: ["notes:write"] }),
 });
 try { await serveMcpStdio({ handleMessage: message => handleMcpMessage(message, ports) }); }
 finally { await runtime.stop(installed.install_id); await host.close(); }

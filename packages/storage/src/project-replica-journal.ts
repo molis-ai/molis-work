@@ -1,3 +1,4 @@
+import { readFields } from '@molis-ai/molis-work-plugin-sdk';
 import { installReplicaTrigger } from './replica-triggers.js';
 import { replicaError } from './project-replica-errors.js';
 import type { ProjectReplicaDefinition, ProjectReplicaRow } from '@molis-ai/molis-work-contracts/platform/sync-transport';
@@ -9,8 +10,7 @@ const receiptColumns = ['project_id', 'actor_id', 'operation', 'idempotency_key'
 
 /** Pure current-format check before a Host creates a missing project. Target identity checks still run on apply. */
 export function validateProjectReplicaJournal(value: unknown, projectId: string, definitions: readonly ProjectReplicaDefinition[]): { events: ProjectReplicaRow[]; receipts: ProjectReplicaRow[] } {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 2) invalid();
-  const wire = value as Record<string, unknown>;
+  const wire = readFields(value, ['events', 'receipts'], invalid);
   const types = definitions.flatMap(d => d.journalTypes), operations = definitions.flatMap(d => d.receiptOperations);
   const events = parseList(wire.events, eventColumns, projectId), receipts = parseList(wire.receipts, receiptColumns, projectId);
   const seen = new Set<string>();
@@ -97,11 +97,10 @@ export function createProjectReplicaJournal(db: ReplicaDatabase, projectId: stri
 function parseList(value: unknown, columns: readonly string[], projectId: string): ProjectReplicaRow[] {
   if (!Array.isArray(value) || value.length > 10000) invalid();
   return value.map(input => {
-    if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length !== columns.length || columns.some(c => !Object.hasOwn(input, c))) invalid();
-    const row = input as ProjectReplicaRow;
+    const row = readFields(input, columns, invalid);
     if (row.project_id !== projectId || Object.values(row).some(v => typeof v !== 'string') || columns.some(c => c !== 'reason' && !row[c])) invalid();
     for (const column of columns.filter(c => c.endsWith('_json'))) JSON.parse(String(row[column]));
-    return { ...row };
+    return row as ProjectReplicaRow;
   });
 }
 function like(value: string, pattern: string): boolean { return new RegExp('^' + pattern.replaceAll('.', '\\.').replaceAll('%', '.*') + '$').test(value); }

@@ -1754,7 +1754,7 @@ test("a review names common fields in words even when the plugin gave them no ti
 test("PEQ-01: the project layer of a project work is the project's guidance, read through the platform's action, with or without Goals", async () => {
   const home = await mkdtemp(join(tmpdir(), "assistant-guidance-"));
   let removed = false;
-  const host = createMolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: (_caller, action) =>
+  const host = createMolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: (_caller, action) =>
     removed && action.capability_id.startsWith("goals.") ? { available: false, code: "actions.plugin_disabled", reason: "Goals 已从这个项目移除" } : { available: true } });
   const project_ref = molisWorkHostProjectReference({ databasePath: join(home, "project.db"), projectId: "assistant-guided" });
   const work = { work_id: "work", project_ref } as StoredWork;

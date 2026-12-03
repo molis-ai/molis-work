@@ -192,7 +192,6 @@ export class PublicSourceSync {
               character_count: material.character_count,
               captured_at: material.captured_at,
               provenance: structuredClone(material.provenance) as unknown as Record<string, unknown>,
-              selected_for_context: false,
             },
           });
           if (ingested.created) created += 1;

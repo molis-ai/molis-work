@@ -1,7 +1,7 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { DirectoryWordResolver } from "@molis-ai/molis-work-ui-host";
+import type { ManifestTextResolver } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-type CatalogTextScope = <T>(manifest: PluginManifest, draw: (resolve?: DirectoryWordResolver) => T) => T;
+type CatalogTextScope = <T>(manifest: PluginManifest, draw: (resolve?: ManifestTextResolver) => T) => T;
 let catalogTextScope: CatalogTextScope | undefined;
 
 /** The host binds static, registered catalog contributions to their own packaged source. */
@@ -10,6 +10,6 @@ export function installCatalogTextScope(scope: CatalogTextScope): void {
   catalogTextScope = scope;
 }
 
-export function drawCatalogText<T>(manifest: PluginManifest, draw: (resolve?: DirectoryWordResolver) => T): T {
+export function drawCatalogText<T>(manifest: PluginManifest, draw: (resolve?: ManifestTextResolver) => T): T {
   return catalogTextScope ? catalogTextScope(manifest, draw) : draw();
 }

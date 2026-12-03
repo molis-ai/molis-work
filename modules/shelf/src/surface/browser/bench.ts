@@ -10,7 +10,6 @@ import { expandShelfStage, paintPreview, syncShelfStage } from "./preview.js";
 import { paintLists } from "./rows.js";
 import { post } from "./request.js";
 import { applySnapshot } from "./snapshot.js";
-import { openTui } from "./tui.js";
 import type { ShelfPage, SnapshotAnswer } from "./types.js";
 
 type Handler = (page: ShelfPage, event: Event) => boolean | Promise<boolean>;
@@ -121,7 +120,7 @@ const choiceClick: Handler = (page, event) => {
   return true;
 };
 
-/** One of the bar's actions: ask for confirmation, open the terminal, use a result as material, or join clips. */
+/** One of the bar's actions: ask for confirmation, use a result as material, or join clips. */
 const actClick: Handler = async (page, event) => {
   const act = closest(event, "[data-shelf-act]");
   if (act?.getAttribute("aria-disabled") === "true" || (page.arranging && act?.closest("[data-shelf-act-slot]"))) return true;
@@ -137,11 +136,7 @@ const actClick: Handler = async (page, event) => {
     renderBar(page, page.lastBarKind);
     return true;
   }
-  if (slot === "talk") {
-    page.stage.classList.toggle("is-talk");
-    if (page.stage.classList.contains("is-talk")) openTui(page);
-    renderBar(page, page.lastBarKind);
-  } else if (slot === "use" && page.selected) {
+  if (slot === "use" && page.selected) {
     const payload = await post<SnapshotAnswer>(page, "/items/" + encodeURIComponent(page.selected.item_id) + "/use-material");
     applySnapshot(page, payload.snapshot, payload.item?.item_id);
   } else if (slot === "join") {

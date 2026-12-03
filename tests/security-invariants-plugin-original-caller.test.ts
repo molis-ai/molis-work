@@ -197,7 +197,7 @@ async function platform(t: TestContext) {
 function caller() {
   const abort = new AbortController();
   let refusal: ActionError | undefined;
-  const context: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", permissions: [WRITE], signal: abort.signal,
+  const context: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [WRITE], signal: abort.signal,
     assert_authority_current: () => { if (refusal) throw refusal; } };
   return { context, cancel: () => abort.abort(), revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked"); },
     replace: () => { refusal = new ActionError("actions.provider_changed", "the caller's provider changed"); } };
@@ -299,7 +299,7 @@ test("S-18 Characters publish: a caller gone after its beforeWrite is refused by
   for (const failure of ["revoke", "cancel", "none"] as const) {
     const abort = new AbortController();
     let revoked = false;
-    const context: ActionCallContext = { actor_id: "user", project_id: DEMO_PROJECT_ID, audience: "user", permissions: [...charactersActions.publish.action.permissions],
+    const context: ActionCallContext = { actor_id: "user", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...charactersActions.publish.action.permissions],
       signal: abort.signal, assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "the caller was revoked"); } };
     gone = failure === "none" ? undefined : () => { if (failure === "cancel") abort.abort(); else revoked = true; };
     const outcome = await actions.client.invoke(context, charactersActions.publish, { id: draft.character_id, expected_revision: draft.revision })

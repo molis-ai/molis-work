@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionReference, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginActionDirectory, type PluginDatabase, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { WORKFLOWS_ACTION_PERMISSIONS, WORKFLOWS_PLUGIN_ID, createWorkflowsPlugin, workflowsActions, workflowsManifest, type WorkflowInstance } from "@molis-ai/molis-work-plugin-workflows";
+import { simulatedPrincipal } from "./fixtures/principals.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 
@@ -29,6 +31,13 @@ const NOTE = desk("note", ["workflows:write"]);
 const SETTINGS = desk("settings", ["projects:settings"]);
 /** A permission nobody on the page holds. */
 const ADMIN = desk("admin", ["delegate:admin"]);
+/** An irreversible step that declares a permission the person holds, as `todo.items.delete` or `pages.delete` do; `ERASE_SAVED` is the same step as a workflow saved it. */
+const ERASE_SAVED = desk("erase", ["workflows:write"]);
+const irreversible = (effect: "destructive" | "external_send"): ActionDefinition => ({ ...ERASE_SAVED, action: { ...ERASE_SAVED.action, effect } });
+const ERASE = irreversible("destructive");
+/** What a workflow says at such a step until 「执行前先问」 reaches it (the kernel's `workflowIrreversibleRefusal`): why, and what to do instead. */
+const STOPS_AT_DELETE = "这一步是删除类操作，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手删除。";
+const STOPS_AT_SEND = "这一步会把内容发到本机以外，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手发送。";
 /**
  * The Host's own provider (`HOST_PROVIDER_ID`), where the person holds what each action asks (PG-007 stage 4): a made-up host provider
  * would give the person nothing, so the page could not reach NOTE or SETTINGS for a reason this file does not test.
@@ -44,7 +53,7 @@ interface Reached { readonly capability_id: string; readonly actor_id: string; r
 const titleOf = (input: unknown): string | undefined => (typeof input === "object" && input !== null && "title" in input && typeof input.title === "string" ? input.title : undefined);
 
 /** A project with a Feed item, the three fixture targets, and the page's own routes of the Workflows plugin: the production path of a request. */
-async function setup(t: TestContext) {
+async function setup(t: TestContext, targets: readonly ActionDefinition[] = [NOTE, SETTINGS, ADMIN]) {
   const served = await openTestHome(t, { catalogPolicy: false });
   const project = await served.createProject("Workflows delegation", ["feed", "workflows"]);
   const projectId = project.project_id;
@@ -55,12 +64,15 @@ async function setup(t: TestContext) {
       url: "https://example.com/note", occurredAt: new Date().toISOString(), attention: false });
   } finally { seed.close(); }
   const reached: Reached[] = [];
-  const targets = [NOTE, SETTINGS, ADMIN];
-  t.after(served.host.actionRegistry(project.reference).registerProvider({ provider: { provider_id: PROVIDER, title: "台面", kind: "system" }, definitions: targets,
-    handlers: targets.map(definition => ({ ...definition, handle: async (caller: ActionExecutionContext, input: unknown) => {
+  const offer = (definitions: readonly ActionDefinition[]) => served.host.actionRegistry(project.reference).registerProvider({ provider: { provider_id: PROVIDER, title: "台面", kind: "system" },
+    definitions: [...definitions], handlers: definitions.map(definition => ({ ...definition, handle: async (caller: ActionExecutionContext, input: unknown) => {
       reached.push({ capability_id: definition.capability_id, actor_id: caller.actor_id, audience: caller.audience, delegated_by: caller.delegated_by, title: titleOf(input) });
       return { ok: true };
-    } })) }));
+    } })) });
+  let withdraw = offer(targets);
+  t.after(() => withdraw());
+  /** The same provider offering other definitions: a step saved before is now what `definitions` say it is. */
+  const reoffer = (definitions: readonly ActionDefinition[]) => { withdraw(); withdraw = offer(definitions); };
   const root = `${served.origin}/projects/${projectId}/api/plugins/${WORKFLOWS_PLUGIN_ID}`;
   const call = async (method: "GET" | "POST", pathname: string, body: Record<string, unknown> = {}) => {
     const response = await fetch(root + pathname, { method, headers: { origin: served.origin, "content-type": "application/json",
@@ -85,11 +97,11 @@ async function setup(t: TestContext) {
   };
   const instance = async (id: string) => (await call("GET", `/workflows/instances/${id}`)).body.instance as WorkflowInstance;
   /** A caller shaped like an Agent run: the audience, the permissions it was given, and the list of actions it may use. */
-  const agent = (allowed?: readonly ActionReference[]): ActionCallContext => ({ actor_id: "agent:wf-test", audience: "agent", project_id: projectId,
+  const agent = (allowed?: readonly ActionReference[]): ActionCallContext => ({ actor_id: "agent:wf-test", audience: "agent", principal: { kind: "assistant" }, project_id: projectId,
     permissions: AGENT_PERMISSIONS, ...(allowed ? { allowed_actions: allowed.map(item => ({ ...item })) } : {}) });
   /** Without an action list the Agent sees every action its audience and permissions reach. */
   const feedContent = async (): Promise<ActionView[]> => (await client.discover(agent())).filter(view => view.action.workflow_content?.id === "feed");
-  return { ...served, project, projectId, reached, call, client, log, chain, run, instance, agent, feedContent };
+  return { ...served, project, projectId, reached, call, client, log, chain, run, instance, agent, feedContent, reoffer };
 }
 
 const attempted = (instance: WorkflowInstance) => instance.steps[0]!.pending?.attempted_at;
@@ -193,4 +205,73 @@ test("W5-01-WORKFLOWS-05 an Agent whose action list leaves the step out is refus
   const done = await s.client.invoke(listed, workflowsActions.continue, { id });
   assert.equal(done.instance.status, "done");
   assert.deepEqual(s.reached.map(row => [row.capability_id, row.actor_id, row.audience, row.delegated_by]), [[NOTE.capability_id, "agent:wf-test", "workflow", WORKFLOWS_PLUGIN_ID]]);
+});
+
+/**
+ * S-irreversible-callers: until 「执行前先问」 reaches workflow stations (P3b), a workflow does not run a deletion or a send. A saved delete step
+ * stops with a plain reason and nothing is deleted; the editor no longer offers it; an MCP client granted the step does not reach it through a
+ * workflow either. The person still runs it directly.
+ */
+for (const [effect, stops] of [["destructive", STOPS_AT_DELETE], ["external_send", STOPS_AT_SEND]] as const) {
+  test(`S-irreversible-callers a saved ${effect} step that declares a permission stops with the plain reason, never runs, leaves no attempt, and is not offered again`, async t => {
+    const step = irreversible(effect);
+    const s = await setup(t, [NOTE, ERASE_SAVED]);
+    const id = await s.run(ERASE_SAVED);
+    s.reoffer([NOTE, step]);
+    const stopped = await s.call("POST", `/workflows/instances/${id}/continue`, {});
+    assert.notEqual(stopped.status, 200);
+    assert.equal(stopped.body.code, "workflows.unavailable");
+    assert.match(JSON.stringify(stopped.body), new RegExp(stops), "the person reads why the run stopped and what to do, not a generic failure");
+    assert.deepEqual(s.reached, [], "nothing was deleted or sent");
+    assert.equal(attempted(await s.instance(id)), undefined, "and no attempt waits on the run");
+    assert.notEqual((await s.instance(id)).status, "done");
+    assert.equal(s.log(step.capability_id).length, 0);
+
+    const offered = (await s.call("GET", "/workflows/steps/actions")).body.actions as Array<{ ref: ActionReference }>;
+    assert.ok(offered.some(row => row.ref.capability_id === NOTE.capability_id));
+    for (const hidden of [step.capability_id, charactersActions.state.capability_id]) assert.equal(offered.some(row => row.ref.capability_id === hidden), false, `${hidden} is not offered as a step`);
+    const saved = await s.call("POST", "/workflows", { title: "交出去", chain: s.chain(step) });
+    assert.equal(saved.body.code, "workflows.unavailable");
+    assert.match(JSON.stringify(saved.body), new RegExp(stops));
+
+    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: s.projectId, permissions: ["workflows:write"] };
+    assert.deepEqual(await s.client.invoke(person, step, { title: "本人直接做" }), { ok: true }, "the person's own call is not what this stops");
+    const reached: readonly Reached[] = s.reached;
+    assert.deepEqual(reached.map(row => [row.capability_id, row.audience]), [[step.capability_id, "user"]]);
+  });
+}
+
+test("S-irreversible-callers an MCP client granted a delete-class step does not reach it through a workflow: the step never runs and no attempt is left", async t => {
+  const s = await setup(t, [NOTE, ERASE_SAVED]);
+  const id = await s.run(ERASE_SAVED);
+  s.reoffer([NOTE, ERASE]);
+  const [erase] = (await s.inspect("client-erase", s.projectId)).filter(view => view.capability_id === ERASE.capability_id);
+  assert.ok(erase);
+  await s.grant("client-erase", s.projectId, [ref(workflowsActions.continue), ref(workflowsActions.instance), ...await s.feedContent(), erase]);
+  const mcp = await s.mcp("client-erase", s.projectId);
+  await assert.rejects(mcp.client.invoke(mcp.caller, ref(workflowsActions.continue), { id }), { code: "workflows.unavailable", message: new RegExp(STOPS_AT_DELETE) });
+  assert.deepEqual(s.reached, []);
+  assert.equal(attempted(await s.instance(id)), undefined);
+});
+
+test("S-irreversible-callers characters.state tombstoned is refused to a workflow call and to an MCP client that was not granted it; the role stays as it was", async t => {
+  const s = await setup(t);
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: s.projectId, permissions: ["artifact:read", "artifact:write"] };
+  const { draft } = await s.client.invoke(person, charactersActions.create, { title: "核对员", instructions: "先验证再下结论。", host_tools: null });
+  const tombstone = { id: draft.character_id, expected_revision: draft.revision, state: "tombstoned" as const };
+  const roles = async () => (await s.client.invoke(person, charactersActions.rolesList, {})).originals.map((row: { title: string; state: string; draft_revision: number }) => [row.title, row.state, row.draft_revision]);
+  const before = await roles();
+  assert.deepEqual(before, [["核对员", "active", draft.revision]]);
+
+  // A workflow call as the same person (a station, or a plugin's actions:delegate call): the directory says why, and the call is refused.
+  const workflow: ActionCallContext = { ...person, audience: "workflow", principal: simulatedPrincipal("workflow") };
+  const [view] = (await s.client.discover(workflow)).filter((row: ActionView) => row.capability_id === charactersActions.state.capability_id);
+  assert.deepEqual(view!.availability, { available: false, code: "actions.unavailable", reason: STOPS_AT_DELETE });
+  await assert.rejects(s.client.invoke(workflow, charactersActions.state, tombstone), { code: "actions.unavailable", message: STOPS_AT_DELETE });
+  assert.deepEqual(await roles(), before);
+
+  // An MCP client: the state change needs no permission, yet it is no longer open without the person's grant (mcp-action-grants openByDefault).
+  const mcp = await s.mcp("client-roles", s.projectId);
+  await assert.rejects(mcp.client.invoke(mcp.caller, ref(charactersActions.state), tombstone), { code: "mcp.action_revoked" });
+  assert.deepEqual(await roles(), before);
 });

@@ -4,8 +4,8 @@ import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-
 import {
   agentTaskGrantActions, type TaskGrantCategoryReference, type TaskGrantClearRequest, type TaskGrantListRequest, type TaskGrantListResult, type TaskGrantSetCategory, type TaskGrantSetRequest, type TaskGrantSubject,
 } from "@molis-ai/molis-work-contracts/services/agent-task-grants";
-import { resolveActionProviderId, resolveManifestText, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
-import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { createMcpActionGrant } from "./mcp-action-grants.js";
 import { actionGrantKey, readMcpToolPreference, removeMcpActionGrants, replaceMcpClientGrants, type McpActionGrant, type McpToolPreference } from "./mcp-settings-store.js";
@@ -200,7 +200,7 @@ export function taskGrantHostPorts(homeDirectory: string, host: Host): TaskGrant
 
 /** The catalog as a task of this project sees it registered, to read what it may be given; the actor is no subject of anyone's. */
 const catalogCaller = (projectId: string, permissions: readonly string[], signal?: AbortSignal): ActionCallContext => ({ actor_id: `${TASK_GRANT_SUBJECT_PREFIX}${projectId}`,
-  actor_kind: "runtime", project_id: projectId, audience: "agent", permissions: [...permissions], ...(signal ? { signal } : {}) });
+  actor_kind: "runtime", project_id: projectId, audience: "agent", principal: { kind: "system" }, permissions: [...permissions], ...(signal ? { signal } : {}) });
 
 interface Answering { projectId: string; reference: LocalHostProjectReference; ownInstall: string | undefined }
 

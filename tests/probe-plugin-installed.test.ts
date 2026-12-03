@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { newPublisher, signedPackage, type PackageFiles } from "./fixtures/code-package.js";
 import { residentManagement } from "./fixtures/resident-management.js";
@@ -38,7 +39,7 @@ const json = (text: string) => JSON.parse(text.trim().split("\n").at(-1)!) as Re
 
 test("RAC-792 W4-01 the probe installed from a signed package through the resident Host: preview, install, discover, invoke, restart", mac, async t => {
   const env = await residentManagement(t, { completeText: null });
-  const caller = { actor_id: "owner", audience: "user" as const, permissions: [], project_id: env.project.project_id };
+  const caller = { actor_id: "owner", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [], project_id: env.project.project_id };
   const cli = (file: string, ...flags: string[]) => run(process.execPath, ["--import", "tsx", launcher, "plugin", "install", file, env.project.project_id, ...flags],
     { env: { ...process.env, MOLIS_WORK_HOME: env.home, MOLIS_WORK_WEB_URL: env.origin }, timeout: 60_000 }).then(
     ok => ({ code: 0, out: json(ok.stdout) }), (error: { code: number; stderr: string }) => ({ code: error.code, out: json(error.stderr) }));
@@ -86,6 +87,8 @@ test("RAC-792 W4-01 the probe installed from a signed package through the reside
   // The resident Host restarts: the same installation runs again from its kept package, with its data.
   await env.stop();
   const restarted = new MolisWorkLocalHost({ homeDirectory: env.home, completeText: null });
+  // Like the resident Host's next start, it binds the Home's project catalog, so the partition reads its members (UPP-21).
+  restarted.configurePersonalPlanning(env.home, withMolisWorkProjectCatalog);
   try {
     const found = await discovered(restarted);
     assert.deepEqual(await records(), [{ state: "installed", version: "1.0.0" }]);

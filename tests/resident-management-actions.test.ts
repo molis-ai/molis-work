@@ -60,7 +60,7 @@ test("W3-07-7-03 CLI and management MCP reuse the resident project and its actua
   assert.equal((read.reference as { owner: { project_id: string } }).owner.project_id, env.project.project_id, "the resident read the review in the alias's project");
   // A directory refresh is allowed after the CLI completes and has no operation of its own.
   const beforeRefresh = operations.slice(), discoveryCount = discoveries.length;
-  await env.host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user",
+  await env.host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" },
     project_id: env.project.project_id, permissions: ["goals:read"] }, env.reference);
   assert.ok(discoveries.length > discoveryCount); assert.equal(discoveries.at(-1), undefined);
   assert.deepEqual(operations, beforeRefresh, "directory sampling cannot replace the actual CLI operation number");

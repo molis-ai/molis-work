@@ -344,7 +344,6 @@ test('P0-09 synced Feed evidence registers Home ledger holds so another project 
           character_count: sharedBody.length,
           captured_at: at,
           provenance: { source: sourceId },
-          selected_for_context: false,
         },
       }).item;
     } finally {

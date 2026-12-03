@@ -2,6 +2,8 @@ import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/module
 import { roleKey } from "./assistant-characters.js";
 import { cutHead, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { MATERIAL_PART_UNITS } from "./assistant-material-parts.js";
+import { broughtText } from "./assistant-send-materials.js";
+import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { takeBackAssistantWork } from "./assistant-work-control.js";
 import { numberArg, t, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
@@ -146,6 +148,12 @@ export class AssistantDelegations {
     };
     return {
       start: async input => {
+        // As many texts as one Send carries: more is said, never dropped.
+        const { round_materials: most, round_text_chars: inAll, material_text_chars: one } = CONVERSATION_ATTACHMENT_LIMITS;
+        if ((input.materials?.length ?? 0) > most) throw assistantErrors.limit(`一个子任务最多带 ${most} 段文字：这一件没有开始。只带它需要的，或合并成更少的几段再委托`);
+        // And as much text in all as one Send carries, counting each text as far as it is brought.
+        const carried = (input.materials ?? []).reduce((sum, material) => sum + Math.min(typeof material?.text === "string" ? material.text.length : 0, one), 0);
+        if (carried > inAll) throw assistantErrors.limit(`一个子任务带的文字合计最多 ${inAll} 个字符：这一件没有开始。只带它需要的部分再委托`);
         const host = await this.ports.host(), assertCurrent = await this.#holdParent(host, parent);
         const graphs = await this.#graphs(host), graph_id = graphOf();
         // A professional role, when asked for: exactly one the person can choose here now — never a stand-in.
@@ -173,8 +181,9 @@ export class AssistantDelegations {
           // Done for the event the round named; else, unless it is registered as an event of its own, for the event this work is (or is done for).
           ...(input.for_event ? { serves: [{ kind: input.for_event.kind, id: input.for_event.id }] } : input.track || !parent.project_ref ? {} : { serves: eventBehind(parent) }),
           ...(input.track && parent.project_ref ? { line_event: true as const } : {}) });
-        const materials: AssistantMaterial[] = (input.materials ?? []).slice(0, 4).map((material, index) => ({ material_id: `delegated-${index + 1}`, kind: "text", title: cutHead(material.title, 200),
-          text: cutHead(material.text, 20_000), explicit: true, source: { surface: "assistant", title: parent.title } }));
+        // The texts a part is handed keep the rule for brought text: a longer one brings its beginning and its title says so.
+        const materials: AssistantMaterial[] = (input.materials ?? []).map((material, index) => ({ material_id: `delegated-${index + 1}`, kind: "text",
+          ...broughtText(cutHead(material.title, 200), material.text), explicit: true, source: { surface: "assistant", title: parent.title } }));
         try {
           // A conversation with a Character hands its parts to that Character unless it names another role: the task is done, and
           // reported back, by the one the person is talking to (WLN-40).

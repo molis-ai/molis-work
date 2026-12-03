@@ -33,7 +33,6 @@ export function mapFeedMaterial(row: Row, projectId: string): FeedMaterialRecord
     character_count: row.character_count == null ? null : Number(row.character_count),
     captured_at: optionalText(row.captured_at),
     provenance: parseJson<Record<string, unknown>>(row.provenance_json, {}),
-    selected_for_context: Number(row.selected_for_context ?? 0) === 1,
     imported_at: text(row.imported_at),
     updated_at: text(row.updated_at),
   };

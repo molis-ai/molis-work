@@ -16,9 +16,10 @@ import {
   SKILLS_READ_PERMISSION, skillCatalogActions, skillErrors, skillImportActions, type SkillCatalogEntry,
 } from "@molis-ai/molis-work-contracts/services/skills";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 const declared = [...Object.values(skillCatalogActions), ...Object.values(skillImportActions)] as ActionDefinition[];
 const context = (audience: ActionCallContext["audience"], permissions: string[] = [SKILLS_READ_PERMISSION, SKILLS_MANAGE_PERMISSION]): ActionCallContext =>
-  ({ actor_id: `${audience}:someone`, project_id: "p", audience, permissions });
+  ({ actor_id: `${audience}:someone`, project_id: "p", audience, principal: simulatedPrincipal(audience), permissions });
 const person = context("user");
 const agent = context("agent", [SKILLS_READ_PERMISSION]);
 

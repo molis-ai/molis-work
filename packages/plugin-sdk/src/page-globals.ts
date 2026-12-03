@@ -85,6 +85,8 @@ export type StreamTextResult = {
 
 /** The words a copy button answers with; an icon-only button reads them out and shows a check or a cross. */
 export type CopyLabels = { done?: string; failed?: string };
+/** How `window.molisAnnounce` says its words: `urgent` interrupts, as a failure does; otherwise they wait their turn. */
+export type AnnounceOptions = { urgent?: boolean };
 
 /** A scroller's state: following its end, or detached because the person read back. */
 export type FollowState = "following" | "detached";
@@ -137,8 +139,8 @@ export interface InteractionClient {
 /**
  * The unified input (specs/unified-input-voice/implementation-plan.md §3.2, slice K0): what `window.molisComposer(root, options)`
  * takes and gives. The options are this one instance's own and are seen by no other plugin; a source another plugin offers in the
- * `+` menu is registered as an action (`composer_source`) instead. The keys are the platform's (Enter breaks the line, ⌘/Ctrl+Enter
- * sends or supplements, ⌘/Ctrl+Shift+Enter is for the next turn, Esc closes a menu, Tab moves focus): nothing here rebinds them,
+ * `+` menu is registered as an action (`composer_source`) instead. The keys are the platform's (`composerKey`: Enter sends or supplements,
+ * Shift+Enter breaks the line, ⌘/Ctrl+Shift+Enter is for the next turn, Esc closes a menu, Tab moves focus): nothing here rebinds them,
  * and neither commands nor controls see them. ＋ is drawn only when something is behind it: `attachments`, registered sources
  * (`sources`), or `commands`. The words are `labels`, the same object the first screen (`renderComposer`) takes.
  *
@@ -415,8 +417,10 @@ declare global {
     molisStreamText?: (container: HTMLElement, html: string, options?: StreamTextOptions) => StreamTextResult;
     /** `window.molisCopy(button, text, labels)`: writes the text and answers on the button; resolves whether the clipboard took it. */
     molisCopy?: (button: HTMLElement, source: string | (() => string | Promise<string>), labels?: CopyLabels) => Promise<boolean>;
-    /** `window.molisAnnounce(text)`: reads `text` out once through the page's one polite status region (copy results, a size changed by keys). */
-    molisAnnounce?: (text: string) => void;
+    /** `window.molisAnnounce(text, options)`: reads `text` out once through the page's one announcer (copy results, a size changed by keys);
+     * `urgent` says it at once, as a failure is. In a plugin's view the host page says it. Say one short line, the outcome and not a
+     * description of the screen: lines said before the next frame are read together and only the latest few are kept. */
+    molisAnnounce?: (text: string, options?: AnnounceOptions) => void;
     /** `window.molisFit(field)`: fits a `data-fit` field again after its value was set by code (a draft put back). */
     molisFit?: (field: HTMLTextAreaElement) => void;
     /** `window.molisBusy(button, work, options)`: disables only the action button and waits 250ms before showing its spinner. */

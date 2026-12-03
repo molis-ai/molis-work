@@ -16,6 +16,7 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 
 import { checkWorkspaceFile, projectWorkspaceActionProvider, readMaterialOrigins, type MaterialOriginPorts } from "@molis-ai/molis-work-app-local-host";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 // specs/shared-sources-and-surfaces §2, §2.1 (SSC-02, SSC-12, SSC-25, SSC-28, SSC-30): where a reference comes from is read now, under the
 // caller's own authority. A plugin cannot use it to learn about what it may not read; nothing is opened before the caller may read it.
 
@@ -32,7 +33,7 @@ function fixture() {
   return { root, directories, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 const fileRef = (n: number, revision = sha(`file ${n}`)): MaterialRef => ({ subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId("ws1", [`${n}.md`]) }, pin: { mode: "current", read_revision: revision } });
-const caller = (audience: "user" | "plugin"): ActionCallContext => ({ actor_id: audience === "user" ? "local-person" : "plugin:goals", project_id: "p", audience, permissions: [],
+const caller = (audience: "user" | "plugin"): ActionCallContext => ({ actor_id: audience === "user" ? "local-person" : "plugin:goals", project_id: "p", audience, principal: simulatedPrincipal(audience), permissions: [],
   ...(audience === "plugin" ? { calling_plugin_uuid: "goals" } : {}) });
 
 const view = (capability_id: string, provider: ActionView["provider"], options: { kinds?: string[]; available?: boolean; reader?: boolean } = {}): ActionView => ({

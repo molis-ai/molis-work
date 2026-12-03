@@ -19,6 +19,7 @@ import { artifactPreview } from "./fixtures/artifact-preview.js";
 import { boardSnapshot, seedBoard } from "./fixtures/goal-application.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
+import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 /** A bare kernel has no action gateway; the client still runs under the caller its Host would issue the session. */
 const sessionCaller = (manifest: PluginManifest, context: PluginStartContext, actor: string): HostPluginCaller =>
   ({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, actor_id: actor, project_id: DEMO_PROJECT_ID, declaration: { manifest }, assertActive: () => {} });
@@ -86,7 +87,7 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
     assert.equal(first.artifact.scope, "personal");
     assert.deepEqual(consumer.client.read({ artifact_id: value.artifact_id, version: 1 }), first.artifact);
     const actions = pluginActions(store, DEMO_PROJECT_ID);
-    const caller = { actor_id: "author", project_id: DEMO_PROJECT_ID, audience: "plugin" as const,
+    const caller = { actor_id: "author", project_id: DEMO_PROJECT_ID, audience: "plugin" as const, principal: { kind: "plugin" as const, plugin_uuid: UNNAMED_TEST_PLUGIN },
       plugin_install_id: consumer.installId, permissions: ["artifact:read", "artifact:write"] };
     const read = actions.registry.discover(caller).find(action => action.capability_id === `sdk.artifacts.${consumer.installId}.read`)!;
     assert.ok(read, "the SDK operation must exist in the same Kernel directory");
@@ -194,7 +195,7 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
     assert.deepEqual(otherActor.client.listConsumable().map(row => row.kind), ["artifact"]);
 
     const actions = pluginActions(store, DEMO_PROJECT_ID);
-    const caller = { actor_id: "author", project_id: DEMO_PROJECT_ID, audience: "plugin" as const,
+    const caller = { actor_id: "author", project_id: DEMO_PROJECT_ID, audience: "plugin" as const, principal: { kind: "plugin" as const, plugin_uuid: UNNAMED_TEST_PLUGIN },
       plugin_install_id: producer.installId, permissions: ["artifact:read", "artifact:write"] };
     const prefix = `sdk.artifacts.${producer.installId}`;
     const sdk = actions.registry.discover(caller).filter(row => row.provider.provider_id === prefix);

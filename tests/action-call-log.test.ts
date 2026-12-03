@@ -13,13 +13,14 @@ import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/mol
 import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
 import { ActionCallLog } from "../apps/local-host/dist/action-call-log.js";
 
+import { hostOwnCall } from "./fixtures/principals.js";
 const PROJECT = "project-call-log";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** A call as the host settles it: the caller, plus the number of its operation. */
 const idOf = (n: number) => `${n.toString(16).padStart(8, "0")}-0000-4000-8000-000000000000`;
 const callBy = (projectId: string | null = null, over: Partial<CallContext> = {}): CallContext =>
-  ({ actor_id: "web-user", project_id: projectId, audience: "user", permissions: [], call_id: randomUUID(), ...over });
+  ({ actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], call_id: randomUUID(), ...over });
 const action = (capability_id: string, operation = "command") => ({ capability_id, version: 1, provider_id: "system.test", operation, title: capability_id, provider_title: "测试" });
 const refusal = (code: string, message: string) => ({ ok: false as const, code, message, refused: true as const });
 const lines = (home: string) => readFileSync(join(home, "logs/action-calls.jsonl"), "utf8").trim().split("\n");
@@ -31,10 +32,10 @@ const logOf = async (label: string, run: (home: string, log: ActionCallLog) => v
 test("commands that ran are recorded with caller, outcome and diagnostic id, successful queries are not, failed ones are, and inputs never reach the record", { timeout: 60_000 }, async () => {
   const home = mkdtempSync(join(tmpdir(), "action-call-log-"));
   const dbPath = join(home, "project.db");
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   seedDemoBoard(dbPath, PROJECT);
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", permissions: NATIVE_CONTENT_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: NATIVE_CONTENT_PERMISSIONS };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   try {
     const secret = "只在输入里出现的检索词";
@@ -105,10 +106,10 @@ test("PREP-108-01/03: a command cancelled, revoked or disabled before its handle
   const dbPath = join(home, "project.db");
   let availability: ActionAvailability = { available: true };
   let opened = 0;
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: () => availability, onRuntimeOpen: () => { opened++; } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: () => availability, onRuntimeOpen: () => { opened++; } });
   seedDemoBoard(dbPath, PROJECT);
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", permissions: NATIVE_CONTENT_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: NATIVE_CONTENT_PERMISSIONS };
   const client = host.actionClient(reference);
   const register = { kind: "web_query" as const, query: "拒绝之前不会登记", name: "处理器之前被拒的记录测试" };
   // The operation the caller is in: after a refusal, its number is one a person can look up.
@@ -210,10 +211,10 @@ test("a 「未执行」 row keeps who, what, the outcome and the error code and 
   const home = mkdtempSync(join(tmpdir(), "action-call-log-reason-"));
   const dbPath = join(home, "project.db");
   const reason = "服务暂停：客户张三的备注";
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: () => ({ available: false, code: "test.paused", reason }) });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: () => ({ available: false, code: "test.paused", reason }) });
   seedDemoBoard(dbPath, PROJECT);
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", permissions: NATIVE_CONTENT_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: NATIVE_CONTENT_PERMISSIONS };
   try {
     const secret = "只在输入里出现的口令";
     // The caller is told why; the record is not.
@@ -302,7 +303,7 @@ const areaAction = (capability_id: string): ActionDefinition<Record<string, neve
 
 test("a refusal the page looked for is exempt, but what the handler it started then calls is not: a nested refusal with the same code, in awaited work, work left running, and a Host action reached through the project client, is a row", { timeout: 60_000 }, () => logOf("nested", async (_home, log) => {
   const project = { project_id: "nested", storage_key: "memory:nested" };
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: [] };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   const [probe, outer, awaited, detached, typedInner] = ["probe", "outer", "awaited", "detached", "typed_inner"].map(name => areaAction(`fixture.area.${name}`));
   const typedOuter = areaAction("fixture.area.typed_outer");
   const closed = new Set([probe, awaited, detached, typedInner].map(definition => definition!.capability_id));
@@ -325,7 +326,7 @@ test("a refusal the page looked for is exempt, but what the handler it started t
     await expectingRefusal(["actions.plugin_disabled"], async () => {
       await assert.rejects(client.invoke(caller, probe!, {}), notEnabled);
       assert.equal(await client.invoke(caller, outer!, {}), "outer done");
-      assert.equal(await host.client(project).invoke(typedOuter, {}), "typed done");
+      assert.equal(await host.actionClient(project).invoke(hostOwnCall(project), typedOuter, {}), "typed done");
     });
     await leftRunning;
     assert.deepEqual(log.list(project.project_id).map(row => [row.capability_id, row.ok, row.refused === true]).sort(([a], [b]) => String(a).localeCompare(String(b))), [
@@ -336,7 +337,7 @@ test("a refusal the page looked for is exempt, but what the handler it started t
 
 test("a contract failure keeps the fact and not the fields: a record keyed by what a person typed does not reach the call log through the field path", { timeout: 60_000 }, () => logOf("fields", async (home, log) => {
   const project = { project_id: "fields", storage_key: "memory:fields" };
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: [] };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   const label = "客户张三的备注";
   const tags = areaAction("fixture.area.tags");
   const keyed = { ...tags, action: { ...tags.action, input_schema: { type: "object", additionalProperties: { type: "integer" } } } };
@@ -376,7 +377,7 @@ test("a read is recorded only when it failed, and a row says which kind of call 
 }));
 
 test("W5-01-DELEGATE-07 S-43 a call made through a plugin's action directory records which plugin made it, and never folds into the same call made another way", () => logOf("delegated", (_home, log) => {
-  const by = (delegated_by?: string) => callBy(null, { actor_id: "runtime:logged", audience: "workflow", ...(delegated_by ? { delegated_by } : {}) });
+  const by = (delegated_by?: string) => callBy(null, { actor_id: "runtime:logged", audience: "workflow", principal: { kind: "workflow", workflow_id: "runtime:logged" }, ...(delegated_by ? { delegated_by } : {}) });
   const delegator = "333d0ef5-5ec4-4bdb-a0bf-1b87a6b04afb", other = "ec816a07-64a6-4a90-a5d1-0df59fc85458";
   log.record(by(delegator), action("w.command"), { ok: true });
   log.record(by(delegator), action("w.command"), { ok: true });
@@ -387,9 +388,9 @@ test("W5-01-DELEGATE-07 S-43 a call made through a plugin's action directory rec
 }));
 
 test("a client trying many ids that do not exist leaves one row, with the last twenty of them and of the operations", () => logOf("missing", (home, log) => {
-  const calls = Array.from({ length: 500 }, () => callBy(null, { actor_id: "mcp-client", audience: "mcp" }));
+  const calls = Array.from({ length: 500 }, () => callBy(null, { actor_id: "mcp-client", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-client" } }));
   calls.forEach((call, i) => log.record(call, action(`guess.nothing_${i}`, "unknown"), refusal("actions.missing", `没有能力 guess.nothing_${i}`)));
-  log.record(callBy(null, { actor_id: "someone-else", audience: "mcp" }), action("guess.nothing_0", "unknown"), refusal("actions.missing", "没有能力 guess.nothing_0"));
+  log.record(callBy(null, { actor_id: "someone-else", audience: "mcp", principal: { kind: "mcp_client", client_id: "someone-else" } }), action("guess.nothing_0", "unknown"), refusal("actions.missing", "没有能力 guess.nothing_0"));
   const rows = log.list(null);
   assert.equal(rows.length, 2, "one row for the client, one for the other caller");
   const folded = rows[1]!;
@@ -459,7 +460,7 @@ test("tidying keeps the newest thousand commands that ran", () => logOf("thousan
 
 test("rows written before calls had a number are not read, and the next tidy removes them from the file", () => logOf("old", (home, log) => {
   mkdirSync(join(home, "logs"), { recursive: true });
-  const oldRow = (i: number) => JSON.stringify({ at: "2026-10-01T00:00:00.000Z", capability_id: `old.run_${i}`, version: 1, provider_id: "system.test", provider_title: "测试", title: "旧", actor_id: "web-user", audience: "user", project_id: null, ok: true });
+  const oldRow = (i: number) => JSON.stringify({ at: "2026-10-01T00:00:00.000Z", capability_id: `old.run_${i}`, version: 1, provider_id: "system.test", provider_title: "测试", title: "旧", actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, ok: true });
   writeFileSync(join(home, "logs/action-calls.jsonl"), Array.from({ length: 1990 }, (_, i) => oldRow(i)).join("\n") + "\n{torn line\n");
   assert.deepEqual(log.list(null), [], "an old row is not shown");
   assert.deepEqual(log.recent(10), []);
@@ -468,7 +469,7 @@ test("rows written before calls had a number are not read, and the next tidy rem
   assert.equal(log.list(null).length, 20);
   assert.equal(lines(home).length, 20, "the old rows and the torn line were dropped when the file was tidied");
   // A row that has a number but no kind is not a current row either.
-  appendFileSync(join(home, "logs/action-calls.jsonl"), JSON.stringify({ at: "2026-10-02T00:00:00.000Z", call_id: idOf(77), capability_id: "half.new", version: 1, actor_id: "web-user", audience: "user", project_id: null, ok: true }) + "\n");
+  appendFileSync(join(home, "logs/action-calls.jsonl"), JSON.stringify({ at: "2026-10-02T00:00:00.000Z", call_id: idOf(77), capability_id: "half.new", version: 1, actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, ok: true }) + "\n");
   assert.equal(log.list(null).length, 20);
 }));
 
@@ -489,11 +490,11 @@ test("the number of the operation a row was written in is marked as recorded, an
 // A-04 (code audit 2026-10-15): a call whose provider preparation fails is turned away before dispatch, and is settled like any other refusal.
 test("A-04: a call refused while its providers are prepared leaves its call record, marked as not run", async t => {
   const home = mkdtempSync(join(tmpdir(), "prepare-refusal-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   t.after(() => rmSync(home, { recursive: true, force: true }));
   await host.close();
   const reference = { capability_id: "fixture.prepare_refused", version: 1 };
-  await assert.rejects(host.homeActionClient().invoke({ actor_id: "web-user", project_id: null, audience: "user", permissions: [] }, reference, {}), { code: "host.closed" });
+  await assert.rejects(host.homeActionClient().invoke({ actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, reference, {}), { code: "host.closed" });
   const rows = host.callLog?.list(null).filter(row => row.capability_id === reference.capability_id) ?? [];
   assert.equal(rows.length, 1, "the refusal reaches the shared settlement, once");
   assert.deepEqual({ ok: rows[0]!.ok, code: rows[0]!.code, refused: rows[0]!.refused, actor: rows[0]!.actor_id }, { ok: false, code: "host.closed", refused: true, actor: "web-user" });

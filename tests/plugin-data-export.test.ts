@@ -93,11 +93,11 @@ test("Audit #7 plugins.data.sections and plugins.data.export serve built-in and 
   assert.ok(overview.plugins.find(row => row.plugin_id === THIRD_PARTY_ID)?.install_id, "installing granted every declared permission");
 
   const projectCaller: ActionCallContext = {
-    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: projectA.project_id,
+    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectA.project_id,
     permissions: ["storage:private", DATABASE.read_permission, DATABASE.write_permission, FILES.read_permission, FILES.write_permission, PLUGIN_DATA_EXPORT_PERMISSION],
   };
   const homeCaller: ActionCallContext = {
-    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: null,
+    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null,
     permissions: [PLUGIN_DATA_EXPORT_PERMISSION],
   };
 
@@ -192,7 +192,7 @@ test("UPP-06 B2R-06 Images data export reads owner files only from the requested
   const home = await openTestHome(t), project = await home.createProject("Pictures", ["images"]);
   await addProjectPlugin(home.web, "personal", "images");
   const client = home.host.homeActionClient();
-  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: null, permissions: [PLUGIN_DATA_EXPORT_PERMISSION] };
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [PLUGIN_DATA_EXPORT_PERMISSION] };
   for (const partition of ["personal", project.project_id]) {
     const dir = join(partitionRoot(home.home, partition), "plugin-files", installIdentity(imagesManifest), "images", "assets");
     await mkdir(dir, { recursive: true });

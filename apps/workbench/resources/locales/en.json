@@ -633,6 +633,9 @@
     "workbench.account-management.verify-current-account": "Verify current account",
     "workbench.account-menu.account": "Account",
     "workbench.account-menu.local-space": "Local space",
+    "workbench.account-menu.login-expired": "Expired",
+    "workbench.account-menu.login-expired-note": "Your sign-in has expired, so cloud sync is paused. Everything on this computer still works, and sync picks up again once you sign in.",
+    "workbench.account-menu.login-expired-toast": "Sign-in expired. Sync is paused.",
     "workbench.account-menu.manage-identity": "{name} · Switch account / Sign out",
     "workbench.account-menu.not-signed": "Not signed in",
     "workbench.account-menu.personal-space": "Personal space",
@@ -851,6 +854,7 @@
     "workbench.account.show-entitlements": "View current entitlements",
     "workbench.account.sign": "Sign in",
     "workbench.account.sign-in-register": "Sign in / sign up",
+    "workbench.account.sign-in-again": "Sign in again",
     "workbench.account.sign-in-with-email": "Password",
     "workbench.account.sign-in-with-github": "Sign in with GitHub",
     "workbench.account.sign-in-with-google": "Sign in with Google",
@@ -1183,10 +1187,29 @@
     "workbench.assistant-attachments.file-over-25-mb-bring-only-part-need": "The file is over 25 MB; bring only the part you need",
     "workbench.assistant-attachments.file-too-large-bring-only-part-need": "File too large; bring only the part you need",
     "workbench.assistant-attachments.image-over-5-mb-compress-crop-part-need": "The image is over 5 MB; compress it or crop to the part you need",
-    "workbench.assistant-attachments.most-4-images-time": "At most 4 images at a time",
-    "workbench.assistant-attachments.most-5-files-time": "At most 5 files at a time",
+    "workbench.assistant-attachments.most-images-time": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "At most {count} image at a time",
+        "other": "At most {count} images at a time"
+      }
+    },
+    "workbench.assistant-attachments.most-materials-time": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "At most {count} item at a time",
+        "other": "At most {count} items at a time"
+      }
+    },
     "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can": "Only PNG, JPEG, GIF or WebP images can be added",
     "workbench.assistant-attachments.only-text-documents-images-can-be-read": "You can bring text, PDF, Word and images. Audio and video are not transcribed.",
+    "workbench.assistant-attachments.text-over-total-bring-only-part-need": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "The text brought this time is over {count} character in all; bring only the part you need",
+        "other": "The text brought this time is over {count} characters in all; bring only the part you need"
+      }
+    },
     "workbench.assistant-board-frame.assistant-specimen": "Assistant specimen",
     "workbench.assistant-board-frame.bring-three-files-simulated": "Bring three files (simulated)",
     "workbench.assistant-board-frame.move-one-step-simulated": "Move on one step (simulated)",
@@ -4629,6 +4652,8 @@
     "workbench.panels.terminal-exited-exit-code-code": "Terminal ended (exit code {code})",
     "workbench.panels.terminal-process-exited": "Terminal ended",
     "workbench.personal-account.account-offline": "The account service is unavailable. You can keep working locally.",
+    "workbench.personal-account.another-account-signed-in": "You signed in with a different account. The space on this computer still belongs to the original account. To use another account, go back to Molis Work and choose Switch account in the account menu.",
+    "workbench.personal-account.renew-not-finished": "You are not signed in again yet, so sync is still paused. To use a different account, choose Switch account.",
     "workbench.personal-account.cancelled": "Account action canceled. You have not signed out or switched accounts.",
     "workbench.personal-account.could-not-connect-account-space": "Could not connect account space",
     "workbench.personal-account.could-not-switch-space": "Could not switch space",
@@ -7574,6 +7599,8 @@
     "workbench.sync-consent.sync-temporarily-unavailable": "Sync is temporarily unavailable",
     "workbench.sync-indicator.last-completed": "Last completed",
     "workbench.sync-indicator.offline": "Offline",
+    "workbench.sync-indicator.paused": "Sync paused",
+    "workbench.sync-indicator.paused-sign-in": "Sign-in expired. Sync picks up again once you sign in.",
     "workbench.sync-indicator.sync-conflict": "Sync conflict",
     "workbench.sync-indicator.sync-has-not-started": "Sync has not started",
     "workbench.sync-indicator.sync-not-complete": "Sync is not complete",
@@ -10007,7 +10034,6 @@
     "workbench.mainline.running-badge": "{n} running",
     "workbench.mainline.no-match": "No matching work items",
     "workbench.native-wheel.shelf": "Add files",
-    "workbench.native-wheel.send": "To terminal",
     "workbench.native-wheel.summarize": "Summarize",
     "workbench.native-wheel.extract": "Extract data",
     "workbench.native-wheel.translate": "Translate",
@@ -10385,6 +10411,8 @@
     "workbench.blueprints.error.invalid-part-selection": "Check whether any selected items are duplicated or no longer in this draft.",
     "workbench.blueprints.error.change-target-mismatch": "You can only edit the proposed value for the same setting.",
     "workbench.blueprints.error.owner-not-in-preview": "You can only choose a setting owner listed in the preview.",
+    "workbench.brought-text.beginning-only": "{title} (beginning only)",
+    "workbench.brought-text.round-too-full": "This message brings more methods and materials than one round can carry. Please send them over a few messages.",
     "workbench.package-install-card.permission-count": {
       "plural_arg": "count",
       "forms": {

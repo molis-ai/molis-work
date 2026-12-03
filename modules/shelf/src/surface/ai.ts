@@ -9,21 +9,9 @@ import { finalizeShelfRecipeResult, isShelfFailure, resolvedChoiceId, shelfError
 import { shelfInstruction } from "./prompts.js";
 
 const unavailable = () => shelfErrors.no_model("请在设置中配置 AI 模型，再为置物架选择可用模型");
-const configurationChanged = () => shelfErrors.configuration_changed("生成期间模型或连接已变化，结果未保存");
 const imageExtensions = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".heif"]);
 const originalImages = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"]);
 const MAX_IMAGES = 50;
-
-/** A model binding that changed under the call is Shelf's own refusal: the store then keeps no result and no failure row. */
-function shelfBinding(validate?: () => void): () => void {
-  return () => {
-    try { validate?.(); }
-    catch (error) {
-      if (error instanceof ActionError && error.code === "actions.configuration_changed") throw configurationChanged();
-      throw error;
-    }
-  };
-}
 
 /** Recipes run on the Host's model service; the frozen copies are read through Shelf's own files, never a real path. */
 export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialPorts): ShelfAiPorts {
@@ -35,8 +23,8 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       reason: state.available && selected ? null : state.available ? unavailable().message : state.reason };
   };
   return { status, async generate(input, control) {
-    let validateBinding = () => {};
-    const check = async () => { control.signal?.throwIfAborted(); await control.beforeEffect?.(); control.signal?.throwIfAborted(); validateBinding(); };
+    // Only what withdraws the run (a cancel, a stop, a revoked grant) stops it between steps; the frozen input is not re-checked here.
+    const check = async () => { control.signal?.throwIfAborted(); await control.beforeEffect?.(); control.signal?.throwIfAborted(); };
     await check();
     if (!status(input.selection).available) throw unavailable();
     const { text, images, coverage } = await prepareSources(input, materials, control, check);
@@ -52,15 +40,14 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       const result = await model.complete(instructed(shelfInstruction(input.recipe, optionId), data), { selection: input.selection,
         signal: control.signal, images, timeout_ms: 600_000, max_output_tokens: 12_000, output: json ? "json" : "text" });
       execution = result.execution;
-      const validateResult = shelfBinding(result.validateResult);
-      validateBinding = validateResult;
+      // Shelf's own settings (model choice, shortcut, sources) changing while it ran do not discard the answer (SLIM-10).
       await check();
       const output = finalizeShelfRecipeResult(input.recipe, optionId, result.text, () => ({ ok: true, value: result.value }), coverage);
-      return { text: output, ...(execution ? { execution } : {}), coverage, validateResult };
+      return { text: output, ...(execution ? { execution } : {}), coverage };
     } catch (error) {
-      if (error instanceof ActionError && error.code === "actions.configuration_changed") throw configurationChanged();
+      // The Host withholds the answer when the model or its connection was switched off or changed during the call: a withdrawal, passed on as is.
+      if (error instanceof ActionError && error.code === "actions.configuration_changed") throw error;
       const source = error as PluginModelFailure;
-      if (source?.validateResult) validateBinding = shelfBinding(source.validateResult);
       await check();
       const failure: ShelfFailure = isShelfFailure(error) ? error
         : error instanceof ActionError && error.code === "plugin.model_output_invalid" ? shelfErrors.invalid_result("结构化结果必须是 JSON 对象")
@@ -82,6 +69,7 @@ async function prepareSources(input: Parameters<ShelfAiPorts["generate"]>[0], ma
     if (!bytes) throw shelfErrors.path_invalid(`材料路径已改变：${display}`);
     return bytes;
   };
+  // The files are the run's frozen `input/` copy, each read once; before each one only the withdrawal checks run (cheap, C-09).
   const visit = async (relative: string, display: string, kind?: string, mime?: string): Promise<void> => {
     await check();
     const stat = files.stat(`${root}/${relative}`);
@@ -107,17 +95,15 @@ async function prepareSources(input: Parameters<ShelfAiPorts["generate"]>[0], ma
     if (kind === "pdf" || extension === ".pdf" || extension === ".html" || extension === ".htm") {
       const extracted = await materials.extract({ file_name: kind === "pdf" ? "source.pdf" : path.posix.basename(relative), bytes },
         { signal: control.signal, pdfMode: "text", textFormat: "markdown", timeoutMs: 60_000, limits: { maxBytes: 32 * 1024 * 1024 } });
-      await check();
       if (extracted.coverage.status !== "sufficient" || extracted.coverage.truncated) coverage.push(`${display}：${extracted.coverage.status}，${extracted.coverage.processed_pages}/${extracted.coverage.total_pages} 页；${extracted.coverage.issues.join("；")}`);
       content = extracted.text;
-      if (!content.trim()) throw shelfErrors.no_text(`${display} 没有可提取的正文，请先识别文字或使用人工终端处理`);
+      if (!content.trim()) throw shelfErrors.no_text(`${display} 没有可提取的正文，请先识别文字，或换一份有文字的材料`);
     } else {
       // Generic source files use the same strict text decoder (including BOM support), not a second parser.
       const extracted = await materials.extract({ file_name: "source.txt", bytes }, {
         signal: control.signal, textFormat: "text", timeoutMs: 60_000,
         limits: { maxBytes: 32 * 1024 * 1024, maxCharacters: 175_000 },
       });
-      await check();
       if (extracted.coverage.truncated) throw shelfErrors.too_large("材料超过本次 AI 输入容量，请减少选择或先提取需要的部分");
       content = extracted.text;
     }

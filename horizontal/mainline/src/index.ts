@@ -11,7 +11,7 @@ import { checkItemPlacement, itemLineScope, placeInItem, taskBelongsToItem, type
 import { compareCodeUnits, createExecutionLifetime, isProjectReadQuery } from "@molis-ai/molis-work-plugin-sdk";
 import { MISSED_RUN_KIND, isRunDecisionOf, isRunsSource, missedRunTasks, missedRunsWindow } from "./missed-runs.js";
 
-export { MAINLINE_HOME_TABLES, MainlineStore, purgeMainlineProject } from "./store.js";
+export { MAINLINE_HOME_TABLES, MainlineStore } from "./store.js";
 export { completeItem, convertItem, createItem, editGroups, holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease, moveItem, readContents, readItemSubject, readMainline,
   removeItem, renameItem, switchItem, type ItemDeclaration, type MainlineItemPorts } from "./items.js";
 

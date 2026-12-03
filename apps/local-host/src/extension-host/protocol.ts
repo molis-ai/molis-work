@@ -59,7 +59,7 @@ export type FromExtensionHost =
 /** What a plugin's worker is given at start. */
 export interface WorkerStart {
   readonly entry: string;
-  /** The worker's inbox (`inbox.ts`): every Host message reaches the worker here, so it can take one while it is blocked. */
+  /** The worker's mailslot (`mailslot.ts`): every Host message reaches the worker here, so it can take one while it is blocked. */
   readonly signal: SharedArrayBuffer;
-  readonly inbox: MessagePort;
+  readonly mailslot: MessagePort;
 }

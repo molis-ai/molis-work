@@ -9,26 +9,26 @@
  * the Host's calls made from inside that very call (a callback); any other waits until the plugin's stack has unwound, as it would in
  * process.
  *
- * Bundled alone into `dist/extension-host/worker.mjs`: nothing but Node's built-ins and the files of this directory.
+ * Bundled alone into `dist/extension-host-process/worker.js`: nothing but Node's built-ins and the files of this directory.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { pathToFileURL } from "node:url";
 import { parentPort, workerData } from "node:worker_threads";
-import { Inbox } from "./inbox.js";
+import { Mailslot } from "./mailslot.js";
 import { encode, sendError } from "./marshal.js";
 import { Peer } from "./peer.js";
 import type { FromWorker, ToWorker, WorkerStart } from "./protocol.js";
 import { adaptFromHost } from "./worker-adapters.js";
 
 const start = workerData as WorkerStart;
-const inbox = new Inbox<ToWorker>(start.signal, start.inbox);
+const mailslot = new Mailslot<ToWorker>(start.signal, start.mailslot);
 const post = (message: FromWorker) => parentPort!.postMessage(message);
 const current = new AsyncLocalStorage<string>();
 
 /** One binding: the worker lives as long as the plugin's activation, and so do the functions it hands out. */
 const peer: Peer<"plugin"> = new Peer<"plugin">({
   send: post,
-  next: () => inbox.take()!,
+  next: () => mailslot.take()!,
   scope: () => ({ token: current.getStore() ?? "", binding: "plugin" }),
   accept(call, entry) {
     if (!entry) throw new Error("The plugin function is no longer held");
@@ -37,7 +37,7 @@ const peer: Peer<"plugin"> = new Peer<"plugin">({
   servesWhileWaiting: (call, waiting) => call.within !== undefined && waiting.includes(call.within),
   adapt: adaptFromHost,
 });
-inbox.port.on("message", (message: ToWorker) => peer.dispatch(message));
+mailslot.port.on("message", (message: ToWorker) => peer.dispatch(message));
 
 try {
   const loaded = await import(pathToFileURL(start.entry).href) as { default?: unknown };

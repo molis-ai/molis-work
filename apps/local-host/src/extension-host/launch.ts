@@ -24,8 +24,8 @@ const execFileAsync = promisify(execFile);
 const systemLibraryDirectories = ["/System/Library", "/usr/lib"];
 const homebrewCellars = ["/opt/homebrew/Cellar", "/usr/local/Cellar"];
 
-/** The bundled ExtensionHost (`extension-host.mjs`, `worker.mjs`): the build puts it next to this file's output. */
-export const EXTENSION_HOST_DIRECTORY = fileURLToPath(new URL("../../dist/extension-host/", import.meta.url));
+/** The bundled ExtensionHost (`extension-host.js`, `worker.js`), alone in its own directory: the build puts nothing else there. */
+export const EXTENSION_HOST_DIRECTORY = fileURLToPath(new URL("../../dist/extension-host-process/", import.meta.url));
 
 /**
  * `cwd` is the ExtensionHost's own directory, a code root: Node lets a worker read under the process's working directory whatever
@@ -42,7 +42,10 @@ export function extensionHostCodeRoots(home: string, directory = EXTENSION_HOST_
   return [directory, join(home, "plugin-packages")];
 }
 
-const within = (path: string, root: string) => { const step = relative(root, path); return step === "" || (!step.startsWith("..") && !isAbsolute(step)); };
+const within = (path: string, root: string) => {
+  const step = relative(root, path);
+  return step === "" || (!step.startsWith("..") && !isAbsolute(step));
+};
 
 /**
  * Refuse code roots the plugin code must not read: one that is, or holds, or lies inside a place of secrets or data (the user's
@@ -135,7 +138,7 @@ export function seatbeltProfile(paths: { readonly node: string; readonly librari
 export function confinedNodeArgs(roots: readonly string[], directory = EXTENSION_HOST_DIRECTORY): string[] {
   return [
     "--permission", ...roots.map(root => `--allow-fs-read=${root}`), "--allow-worker", "--disable-warning=SecurityWarning",
-    "--disable-proto=throw", "--no-addons", join(directory, "extension-host.mjs"),
+    "--disable-proto=throw", "--no-addons", join(directory, "extension-host.js"),
   ];
 }
 

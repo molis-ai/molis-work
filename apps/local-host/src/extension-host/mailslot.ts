@@ -9,7 +9,7 @@
  */
 import { receiveMessageOnPort, type MessagePort } from "node:worker_threads";
 
-export class Inbox<Message> {
+export class Mailslot<Message> {
   readonly #flag: Int32Array;
   constructor(signal: SharedArrayBuffer, readonly port: MessagePort) { this.#flag = new Int32Array(signal); }
 

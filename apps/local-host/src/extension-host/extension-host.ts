@@ -18,7 +18,7 @@ import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/p
 import type { FromRelay, RelayStart } from "./host-relay.js";
 import { hostLog } from "../host-log.js";
 import { sendDatabaseBridges } from "./host-adapters.js";
-import { Inbox } from "./inbox.js";
+import { Mailslot } from "./mailslot.js";
 import type { ExtensionHostLaunch } from "./launch.js";
 import { isAsyncRef, receiveErrorsAs, refOf } from "./marshal.js";
 import { Peer, type CallScope } from "./peer.js";
@@ -112,10 +112,18 @@ class PluginChannel {
   #call(): CallScope<HostCall> {
     const call = this.#hostCall();
     this.calls.set(call.token, call);
-    return { token: call.token, binding: call, end: () => { this.calls.delete(call.token); this.peer.table.drop(call); call.close(); } };
+    const end = () => {
+      this.calls.delete(call.token);
+      this.peer.table.drop(call);
+      call.close();
+    };
+    return { token: call.token, binding: call, end };
   }
 
-  activationScope = (): CallScope<HostCall> => { this.activation.renew(); return { token: this.activation.token, binding: this.activation }; };
+  activationScope = (): CallScope<HostCall> => {
+    this.activation.renew();
+    return { token: this.activation.token, binding: this.activation };
+  };
 
   definition(sent: unknown): PluginDefinition {
     const definition = this.peer.receive(sent) as PluginDefinition;
@@ -135,11 +143,11 @@ export interface ExtensionHostOptions {
   readonly silenceMs?: number;
 }
 
-/** The running ExtensionHost process, as the Host sees it: its relay thread, the port to it, and the Host's inbox. */
+/** The running ExtensionHost process, as the Host sees it: its relay thread, the port to it, and the Host's mailslot. */
 interface RunningProcess {
   readonly relay: Worker;
   readonly port: MessagePort;
-  readonly inbox: Inbox<FromRelay>;
+  readonly mailslot: Mailslot<FromRelay>;
   readonly ready: Promise<void>;
   readonly started: { ready(): void; failed(error: unknown): void };
 }
@@ -203,13 +211,13 @@ export class ExtensionHost {
     if (this.#process) return this.#process;
     const signal = new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT);
     const { port1, port2 } = new MessageChannel();
-    const start: RelayStart = { ...this.options.launch, signal, inbox: port1 };
+    const start: RelayStart = { ...this.options.launch, signal, mailslot: port1 };
     const relay = new Worker(new URL("./host-relay.js", import.meta.url), { workerData: start, transferList: [port1] });
     let started!: RunningProcess["started"];
     const ready = new Promise<void>((resolve, reject) => { started = { ready: resolve, failed: reject }; });
     // Nobody may be waiting yet when the process fails to start; `load` sees the failure through `ready`.
     ready.catch(() => {});
-    const running: RunningProcess = { relay, port: port2, inbox: new Inbox<FromRelay>(signal, port2), ready, started };
+    const running: RunningProcess = { relay, port: port2, mailslot: new Mailslot<FromRelay>(signal, port2), ready, started };
     port2.on("message", (message: FromRelay) => this.#route(message, running));
     relay.on("error", error => this.#route({ t: "process_exited", code: null, signal: null, error: String(error) }, running));
     this.#process = running;
@@ -227,7 +235,7 @@ export class ExtensionHost {
     // Only a word from this plugin starts the wait over: another plugin's messages, set aside meanwhile, do not keep it going.
     const deadline = Date.now() + this.#silenceMs;
     for (;;) {
-      const message = running.inbox.take(deadline);
+      const message = running.mailslot.take(deadline);
       if (!message) throw this.#notAnswering(plugin);
       if (message.t === "from_worker" && message.plugin === plugin && isCallMessage(message.message)) return message.message;
       if ((message.t === "exited" && message.plugin === plugin) || message.t === "process_exited") {
@@ -246,13 +254,24 @@ export class ExtensionHost {
 
   #route(message: FromRelay, running: RunningProcess | undefined): void {
     switch (message.t) {
-      case "ready": running?.started.ready(); return;
+      case "ready":
+        running?.started.ready();
+        return;
       case "from_worker": {
         const channel = this.#plugins.get(message.plugin);
         if (!channel) return;
         const sent = message.message as FromWorker;
-        if (sent.t === "loaded") { channel.loading?.resolve(channel.definition(sent.definition)); channel.loading = undefined; return; }
-        if (sent.t === "load_failed") { channel.loading?.reject(channel.peer.receive(sent.error)); channel.loading = undefined; this.unload(message.plugin); return; }
+        if (sent.t === "loaded") {
+          channel.loading?.resolve(channel.definition(sent.definition));
+          channel.loading = undefined;
+          return;
+        }
+        if (sent.t === "load_failed") {
+          channel.loading?.reject(channel.peer.receive(sent.error));
+          channel.loading = undefined;
+          this.unload(message.plugin);
+          return;
+        }
         channel.peer.dispatch(sent);
         return;
       }

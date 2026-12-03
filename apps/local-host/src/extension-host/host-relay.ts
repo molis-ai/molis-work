@@ -1,13 +1,13 @@
 /**
  * The Host's relay thread: it owns the ExtensionHost process and passes messages between it and the Host's main thread. It exists so
  * the main thread can block on a plugin call (`peer.ts`) and still receive the plugin's answer: while the main thread sleeps, this
- * thread takes the ExtensionHost's messages off the IPC channel and drops them in the main thread's inbox (`inbox.ts`).
+ * thread takes the ExtensionHost's messages off the IPC channel and drops them in the main thread's mailslot (`mailslot.ts`).
  *
  * It lives as long as the ExtensionHost process: when the process ends, it says so and ends too.
  */
 import { spawn } from "node:child_process";
 import { workerData, type MessagePort } from "node:worker_threads";
-import { deliver } from "./inbox.js";
+import { deliver } from "./mailslot.js";
 import type { FromExtensionHost, ToExtensionHost } from "./protocol.js";
 
 export interface RelayStart {
@@ -15,19 +15,25 @@ export interface RelayStart {
   readonly args: readonly string[];
   readonly cwd: string;
   readonly signal: SharedArrayBuffer;
-  readonly inbox: MessagePort;
+  readonly mailslot: MessagePort;
 }
 /** What the relay says on its own account, besides passing the ExtensionHost's messages on. */
 export type FromRelay = FromExtensionHost | { readonly t: "process_exited"; readonly code: number | null; readonly signal: string | null; readonly error?: string };
 
 const start = workerData as RelayStart;
-const tell = (message: FromRelay) => deliver(start.signal, start.inbox, message);
+const tell = (message: FromRelay) => deliver(start.signal, start.mailslot, message);
 // No environment: the ExtensionHost process holds no secret and needs no variable. Its stdout is not read; its stderr goes to the Host's.
 const child = spawn(start.command, [...start.args], { cwd: start.cwd, stdio: ["ignore", "ignore", "inherit", "ipc"], serialization: "advanced", env: {} });
 child.on("message", message => tell(message as FromExtensionHost));
 child.on("error", error => tell({ t: "process_exited", code: null, signal: null, error: error.message }));
-child.on("exit", (code, signal) => { tell({ t: "process_exited", code, signal }); start.inbox.close(); });
-start.inbox.on("message", (message: ToExtensionHost | { t: "stop" }) => {
-  if (message.t === "stop") { child.kill("SIGKILL"); return; }
+child.on("exit", (code, signal) => {
+  tell({ t: "process_exited", code, signal });
+  start.mailslot.close();
+});
+start.mailslot.on("message", (message: ToExtensionHost | { t: "stop" }) => {
+  if (message.t === "stop") {
+    child.kill("SIGKILL");
+    return;
+  }
   if (child.connected) child.send(message);
 });

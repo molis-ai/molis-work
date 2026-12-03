@@ -10,9 +10,10 @@ import { after, before, test } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
-import { ExtensionHost } from "../apps/local-host/dist/extension-host/extension-host.js";
-import { pluginDatabaseClient } from "../apps/local-host/dist/plugin-database-client.js";
-import { assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, type ExtensionHostLaunch } from "../apps/local-host/dist/extension-host/launch.js";
+import {
+  assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch, pluginDatabaseClient,
+  type ExtensionHostLaunch,
+} from "@molis-ai/molis-work-app-local-host";
 
 let home: string;
 let outside: string;

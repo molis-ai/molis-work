@@ -32,9 +32,16 @@ export function onServedCallEnd(end: () => void): void {
 export function watchServedSilence(): { step(): void; done(): void } {
   const call = served();
   let timer: NodeJS.Timeout | undefined;
-  const arm = () => { clearTimeout(timer); timer = setTimeout(() => call.notAnswering(), call.silenceMs); timer.unref(); };
+  const arm = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => call.notAnswering(), call.silenceMs);
+    timer.unref();
+  };
   arm();
-  return { step: arm, done: () => { clearTimeout(timer); timer = undefined; } };
+  return { step: arm, done: () => {
+    clearTimeout(timer);
+    timer = undefined;
+  } };
 }
 
 function served(): ServedCall {

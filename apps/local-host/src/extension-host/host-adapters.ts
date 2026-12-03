@@ -40,7 +40,10 @@ function databaseBridge(database: PluginDatabase, steps: PluginDatabaseSteps): E
     begin(): ExtensionHostDatabaseSession {
       const session = steps.begin();
       const silence = watchServedSilence();
-      onServedCallEnd(() => { silence.done(); session.rollback(); });
+      onServedCallEnd(() => {
+        silence.done();
+        session.rollback();
+      });
       let open = true;
       const live = <A extends unknown[], R>(step: (...args: A) => R) => (...args: A): R => {
         if (!open) throw new ActionError("actions.forbidden", "事务已结束，不能继续访问");
@@ -56,8 +59,16 @@ function databaseBridge(database: PluginDatabase, steps: PluginDatabaseSteps): E
         savepoint_open: live(() => session.savepointOpen()),
         savepoint_close: live((point: string, keep: boolean) => session.savepointClose(String(point), keep === true)),
         savepoint_abandon: live((point: string) => session.savepointAbandon(String(point))),
-        commit: live(() => { open = false; silence.done(); session.commit(); }),
-        rollback: () => { open = false; silence.done(); session.rollback(); },
+        commit: live(() => {
+          open = false;
+          silence.done();
+          session.commit();
+        }),
+        rollback: () => {
+          open = false;
+          silence.done();
+          session.rollback();
+        },
       };
     },
   };

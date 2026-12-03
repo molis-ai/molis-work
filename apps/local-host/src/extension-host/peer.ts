@@ -57,7 +57,10 @@ export class Peer<Binding> {
   readonly #holders = new Map<number, number>();
   readonly #released = new FinalizationRegistry<number>(ref => {
     const left = (this.#holders.get(ref) ?? 1) - 1;
-    if (left > 0) { this.#holders.set(ref, left); return; }
+    if (left > 0) {
+      this.#holders.set(ref, left);
+      return;
+    }
     this.#holders.delete(ref);
     try { this.side.send({ t: "release", ref }); } catch { /* the other side is gone */ }
   });
@@ -109,7 +112,9 @@ export class Peer<Binding> {
   /** A message that arrived while this side was not blocked. */
   dispatch(message: CallMessage): void {
     switch (message.t) {
-      case "call": this.#serve(message); return;
+      case "call":
+        this.#serve(message);
+        return;
       case "settle": {
         const waiting = this.#pending.get(message.id);
         if (!waiting) return;
@@ -120,12 +125,17 @@ export class Peer<Binding> {
         } finally { waiting.end?.(); }
         return;
       }
-      case "release": this.table.delete(message.ref); return;
+      case "release":
+        this.table.delete(message.ref);
+        return;
       case "answer": {
         // The answer to a call made without waiting; any other is taken inside `#wait`, and a stray one names a call nobody waits for.
         const waiting = this.#pending.get(message.id);
         if (!waiting?.answering) return;
-        if ("pending" in message.answer) { waiting.answering = false; return; }
+        if ("pending" in message.answer) {
+          waiting.answering = false;
+          return;
+        }
         this.#pending.delete(message.id);
         try {
           if ("error" in message.answer) waiting.reject(this.receive(message.answer.error));
@@ -138,7 +148,11 @@ export class Peer<Binding> {
 
   /** The other side is gone: every call still waiting fails with `error`. */
   fail(error: unknown): void {
-    for (const [id, waiting] of this.#pending) { this.#pending.delete(id); waiting.reject(error); waiting.end?.(); }
+    for (const [id, waiting] of this.#pending) {
+      this.#pending.delete(id);
+      waiting.reject(error);
+      waiting.end?.();
+    }
     this.#deferred.length = 0;
   }
 
@@ -148,7 +162,10 @@ export class Peer<Binding> {
       for (;;) {
         const message = this.side.next();
         if (message.t === "answer" && message.id === id) return message.answer;
-        if (message.t === "call" && !this.side.servesWhileWaiting(message, this.#waiting)) { this.#deferred.push(message); continue; }
+        if (message.t === "call" && !this.side.servesWhileWaiting(message, this.#waiting)) {
+          this.#deferred.push(message);
+          continue;
+        }
         this.dispatch(message);
       }
     } finally {
@@ -171,7 +188,10 @@ export class Peer<Binding> {
       this.side.send({ t: "answer", id: call.id, answer: { error: sendError(error) } });
       return;
     }
-    if (!thenable(result)) { this.#answer(call.id, () => ({ value: encode(result, this.table, accepted.binding) })); return; }
+    if (!thenable(result)) {
+      this.#answer(call.id, () => ({ value: encode(result, this.table, accepted.binding) }));
+      return;
+    }
     this.side.send({ t: "answer", id: call.id, answer: { pending: true } });
     void Promise.resolve(result).then(
       value => this.#settle(call.id, () => ({ value: encode(value, this.table, accepted.binding) })),

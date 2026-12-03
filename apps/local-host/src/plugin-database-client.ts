@@ -176,7 +176,10 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
         if (points.at(-1)?.name !== name) throw new ActionError("actions.forbidden", "只能结束最内层的保存点");
         return points.at(-1)!;
       };
-      const undo = (point: { readonly name: string; readonly effects: number }) => { binding.rewind(point.effects); writer.exec(`ROLLBACK TO ${point.name}`); };
+      const undo = (point: { readonly name: string; readonly effects: number }) => {
+        binding.rewind(point.effects);
+        writer.exec(`ROLLBACK TO ${point.name}`);
+      };
       const savepointOpen = () => {
         check();
         // The point's name is the platform's: nothing the plugin passes reaches the SQL text.
@@ -199,7 +202,10 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
           if (!keep) undo(point);
           writer.exec(`RELEASE ${point.name}`);
           points.pop();
-        } catch (error) { savepointAbandon(name); throw error; }
+        } catch (error) {
+          savepointAbandon(name);
+          throw error;
+        }
       };
       const handle: PluginDatabaseTransaction | PluginProjectDatabaseTransaction = Object.freeze({ ...reads(writer, check),
         ...(journal ? { journal: journal.writer(check) } : {}),
@@ -218,13 +224,19 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
           try {
             result = body();
             requireSynchronous(result, "插件数据库保存点必须同步完成，不能包含异步等待");
-          } catch (error) { savepointAbandon(point); throw error; }
+          } catch (error) {
+            savepointAbandon(point);
+            throw error;
+          }
           savepointClose(point, result.keep);
           return result.value;
         },
       });
       const binding = bindPluginTransaction(handle, client, check);
-      const finish = () => { active = false; binding.close(); };
+      const finish = () => {
+        active = false;
+        binding.close();
+      };
       const rollback = () => {
         if (!active) return;
         try { if (connections.inTransaction()) writer.exec("ROLLBACK"); }
@@ -233,7 +245,10 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
       };
       try {
         if (decision) record = connections.joinProjectDecision!(decision, check);
-      } catch (error) { rollback(); throw error; }
+      } catch (error) {
+        rollback();
+        throw error;
+      }
       return {
         handle, savepointOpen, savepointClose, savepointAbandon, rollback,
         commit() {
@@ -243,7 +258,10 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
             check();
             writer.exec("COMMIT");
             if (wrote || record) try { connections.committed?.(); } catch { /* the write is done */ }
-          } catch (error) { rollback(); throw error; }
+          } catch (error) {
+            rollback();
+            throw error;
+          }
           finish();
           decisionControl?.submit();
           binding.committed();

@@ -6,15 +6,16 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { HomeConsentLedger, homeStores } from "@molis-ai/molis-work-app-local-host";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { homeStores, openHomePluginStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";
 import { bindDatabaseSpace, ensureStorageSpace, personalStorageSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 
 const pluginRuntimeSchema = () => `${homeStores().stores.find(store => store.path === "plugin-runtime")!.library!.baseline.schema};\nPRAGMA user_version = 1;`;
 
 test("ASR-11 QEA-96 unchanged Home plugin structures are compared once while each read checks current identity and facts", async t => {
-  // Each read is the Home ledger's observed publishers, read through the held read-only handle (since 44B no project membership read opens
+  // Each read is the Home's plugin installations, read through the held read-only handle (since 44B no project membership read opens
   // the Home plugin store: there are no always-on plugins).
-  const publishers = (home: string) => new HomeConsentLedger(home).observedPublishers();
+  const publishers = (home: string) => readHomePluginInstallations(home);
   const fixtures: Array<{ home: string; catalog: Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>; project: { project_id: string }; file: string; location: string }> = [];
   for (const withSpace of [false, false, true, true]) {
     const home = await mkdtemp(join(tmpdir(), "home-plugin-read-cost-"));
@@ -108,25 +109,34 @@ test("ASR-11 QEA-96 unchanged Home plugin structures are compared once while eac
 });
 
 // MEM-42 and ASR-12, rewritten after 44B removed always-on plugins and the request-scoped directory they kept: a change written
-// through a Home's ledger (a publisher pinned, then taken back) is what the very next read-only read of that Home sees, and another
-// Home's reads see nothing of it.
-test("MEM-42 ASR-12 the next read-only read sees a Home's own pin and its revocation at once, and never another Home's", async t => {
+// to a Home's plugin store (an installation recorded, then uninstalled) is what the very next read-only read of that Home sees, and
+// another Home's reads see nothing of it.
+test("MEM-42 ASR-12 the next read-only read sees a Home's own installation and its removal at once, and never another Home's", async t => {
   const seed = async () => {
     const home = await mkdtemp(join(tmpdir(), "home-plugin-fresh-read-"));
     t.after(async () => { releaseHeldHomeSqlite(home); await rm(home, { recursive: true, force: true }); });
     mkdirSync(join(home, "plugin-runtime"));
     const db = new DatabaseSync(join(home, "plugin-runtime", "plugin-runtime.db"));
     try { db.exec(pluginRuntimeSchema()); } finally { db.close(); }
-    return new HomeConsentLedger(home);
+    return home;
   };
   const a = await seed(), b = await seed();
-  const seen = (ledger: HomeConsentLedger) => ledger.observedPublishers().map(pin => [pin.key_id, pin.revoked_at]);
+  const manifest = { plugin_uuid: "0b6f2c1e-6d9a-4c55-9f0e-6a2b8f6f1d11", publisher: { publisher_id: "someone", signature: "fresh-read" } } as PluginManifest;
+  const seen = (home: string) => readHomePluginInstallations(home, () => manifest).map(item => [item.install_id, item.state]);
+  const write = (home: string, state: string) => {
+    const { db } = openHomePluginStore(home);
+    try {
+      db.prepare("INSERT OR REPLACE INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run("install-a", JSON.stringify({
+        install_id: "install-a", plugin_id: manifest.plugin_uuid, publisher_signature: "fresh-read", version: "1.0.0", manifest_digest: "digest", state,
+      }));
+    } finally { db.close(); }
+  };
   assert.deepEqual(seen(a), []);
   assert.deepEqual(seen(b), []);
-  a.pinPublisher({ key_id: "key-a", public_key_spki_base64: "AAAA", label: "A", pinned_at: "2026-11-24T00:00:00.000Z", pinned_by: "test" });
-  assert.deepEqual(seen(a), [["key-a", null]], "the pin is read at once");
+  write(a, "active");
+  assert.deepEqual(seen(a), [["install-a", "active"]], "the installation is read at once");
   assert.deepEqual(seen(b), [], "another Home sees nothing of it");
-  a.revokePublisher("key-a", "2026-11-24T01:00:00.000Z");
-  assert.deepEqual(seen(a), [["key-a", "2026-11-24T01:00:00.000Z"]], "taking it back is read at once");
+  write(a, "uninstalled");
+  assert.deepEqual(seen(a), [], "the removal is read at once");
   assert.deepEqual(seen(b), []);
 });

@@ -23,8 +23,6 @@ import type { InstalledRelease } from './installed-release.js';
 import { hostLog } from './host-log.js';
 import type { SkillImportPorts } from './skill-import.js';
 
-/** The name this Home's publisher is pinned under the first time the person saves a Skill, as an import pins it. */
-const PIN_LABEL = '这台电脑';
 /** The package's own name; the settings page shows its own words for this plugin id. */
 const PACKAGE_NAME = '我的技能';
 const NAME_CHARS = 80, SUMMARY_CHARS = 300;
@@ -128,8 +126,7 @@ export class SkillAuthoringService {
   private async publish(draft: ReturnType<typeof contentPackageDraft>, scope: SkillScope, installed: Packaged | undefined, who: Who, caller: ActionExecutionContext, complete?: () => void) {
     await this.assertOwn(installed, scope, who, draft, caller);
     const { preview_id } = await this.ports.sign(draft, caller);
-    const preview = this.ports.install.readPreview(preview_id, who);
-    return this.ports.install.confirm({ preview_id, consent: true, ...(preview.publisher.pinned_label === null ? { pin_label: PIN_LABEL } : {}) }, who, caller, complete);
+    return this.ports.install.confirm({ preview_id, consent: true }, who, caller, complete);
   }
 
   /**

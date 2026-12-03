@@ -30,7 +30,7 @@ async function withHost<T>(run: (env: { home: string; catalog: Catalog; host: Ho
 }
 const deletion = (id: string) => ({ project_id: id, actor_id: "test-user", delete_confirmed: true, idempotency_key: `delete-${id}` });
 
-test("deleting a project leaves the Home publisher identity and the secrets of an installation other partitions run (batch 109-3, S-87)", async () => {
+test("deleting a project leaves the Home publisher identity and the secrets of an installation other partitions run (batch 109-3, S-80)", async () => {
   await withHost(async ({ home, catalog }) => {
     const project = await catalog.createProject({ display_name: "创作项目", actor_id: "test-user" });
     // An installation's secrets are kept at the Home level by its install id (`installed-plugin-secrets.ts`), whichever partition the person saved them from.

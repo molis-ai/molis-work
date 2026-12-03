@@ -1,15 +1,14 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
-import { withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { withFunctionsService, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { SYSTEM_HOME_DOCK_FUNCTION_KEY } from "@molis-ai/molis-work-contracts/modules/functions";
 import { SYSTEM_INBOX_ADMIT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-feed";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-inbox";
 import type { ActionSceneDefaultRule, ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { HOST_BUILD_TRUST, MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ownerFilesProbe } from "./fixtures/plugin-owner-files.js";
 import { DECLARED_RULE_OPTIONS, declaredRegistration, declaredRule, declaredScene } from "./fixtures/declared-rules.js";
@@ -87,7 +86,7 @@ test("RAC-486 a rule key belongs to the plugin that declared it first: another p
   } finally { first(); }
 });
 
-test("RAC-501 the keys the Host's own scenes declare are reserved: any other plugin declaring one is refused at registration, and a plugin that is not host-trusted is refused at install", async t => {
+test("RAC-501 the keys the Host's own scenes declare are reserved: any other plugin declaring one is refused at registration, and code that is not the key's owner is refused at install", async t => {
   const reserved = BUILTIN_PLUGIN_CATALOG.flatMap(entry => (entry.manifest.action_scenes ?? []).flatMap(candidate => candidate.default_rule ? [candidate.default_rule.function_key] : []));
   assert.ok(reserved.includes(SYSTEM_INBOX_NEXT_FUNCTION_KEY));
   const home = await openTestHome(t, { host: { functions: OPTIONS } });
@@ -98,21 +97,22 @@ test("RAC-501 the keys the Host's own scenes declare are reserved: any other plu
   assert.deepEqual(withFunctionsService(home.home, service => service.list(), OPTIONS), [], "a refused registration writes nothing");
 
   const repository = new MemoryPluginRuntimeRepository();
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, reservedRuleKeys: () => new Set(reserved) });
+  const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
   const base = ownerFilesProbe("reservedkeys", "project").withoutFiles();
-  // A pinned install is only a pinned one when the Manifest's signature is its key (S-75.1); the reserved key is then what refuses it.
-  const declaring = (key: string, suffix = "", signature = `${base.manifest.publisher.signature}${suffix}`): PluginDefinition => ({ ...base, manifest: { ...base.manifest, plugin_uuid: suffix ? testPluginUuid(`${base.manifest.plugin_uuid}${suffix}`) : base.manifest.plugin_uuid,
+  const declaring = (key: string, uuid = base.manifest.plugin_uuid, signature = base.manifest.publisher.signature): PluginDefinition => ({ ...base, manifest: { ...base.manifest, plugin_uuid: uuid,
     publisher: { ...base.manifest.publisher, signature },
     permissions: [...base.manifest.permissions, ...["fixture:read", "fixture:write"].map(permission => ({ permission, reason: "Scene fixture" }))], action_scenes: [scene("reservedkeys.pick", rule(key))] } });
-  for (const trust of [{ level: "unsigned" }, { level: "pinned", publisher_key_id: `ed25519:sha256:${"a".repeat(64)}` }] as const) {
-    assert.throws(() => runtime.install({ definition: declaring(reserved[0]!, "", trust.level === "pinned" ? trust.publisher_key_id : undefined), deployment: "local", trust, grants: [] }),
-      (error: { code?: string }) => error.code === "plugin.rule_key_reserved", trust.level);
+  // Whatever the Manifest says of its publisher, a key another owns is refused: only the owner's own code declares it.
+  for (const signature of [undefined, `ed25519:sha256:${"a".repeat(64)}`]) {
+    assert.throws(() => runtime.install({ definition: declaring(reserved[0]!, undefined, signature), deployment: "local", grants: [] }),
+      (error: { code?: string }) => error.code === "plugin.rule_key_reserved", signature ?? "unsigned");
   }
   assert.deepEqual(repository.list(), [], "a refused install leaves no record");
-  runtime.install({ definition: declaring("example_not_reserved"), deployment: "local", trust: { level: "unsigned" } });
-  assert.equal(repository.list().length, 1, "a key nobody reserved installs");
-  runtime.install({ definition: declaring(reserved[0]!, ".shipped"), deployment: "local", trust: HOST_BUILD_TRUST });
-  assert.equal(repository.list().length, 2, "a reserved key under host trust is the Host's own build, and installs");
+  runtime.install({ definition: declaring("example_not_reserved"), deployment: "local" });
+  assert.equal(repository.list().length, 1, "a key nobody owns installs");
+  const owner = HOST_CODE_OWNERS.ruleKeyOwners().get(reserved[0]!)!;
+  runtime.install({ definition: registerHostCode(declaring(reserved[0]!, owner)), deployment: "local" });
+  assert.equal(repository.list().length, 2, "the key's owner, registered by the Host's own code, installs");
 });
 
 test("RAC-487 a malformed default rule is refused with the scene, and nothing is written", async t => {

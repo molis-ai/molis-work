@@ -445,8 +445,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
         here.searchParams.set("openSurface", stage.dataset.workSurface);
         location.assign(here.href);
       } catch (error) {
-        note.textContent = say(error?.code === "plugin.publisher_revoked" ? "publisher-no-longer-trusted" :
-          error?.code === "plugin.install_replaced" ? "installation-changed" : "restore-failed");
+        note.textContent = say(error?.code === "plugin.install_replaced" ? "installation-changed" : "restore-failed");
         note.hidden = false;
         button.disabled = false;
       }

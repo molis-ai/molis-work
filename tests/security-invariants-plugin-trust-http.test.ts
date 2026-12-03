@@ -11,11 +11,11 @@ import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
 // ac-trust T7, the interface's door: a project's 插件 page reads what is installed and installs a signed package, and takes an agreement
 // back, through `/projects/<id>/api/plugin-trust/*`. RAC-407 every step that changes something is behind the control token and the page's origin, and the routes read nothing the entry says about
-// who the person is; RAC-408 a package is previewed, then installed under the pin the person gives; RAC-409 an agreement is taken back
+// who the person is; RAC-408 a package is previewed, then installed once the person consents; RAC-409 an agreement is taken back
 // and the overview says so; RAC-406 the page is in the project's settings.
 
 const mac = { skip: process.platform !== "darwin", timeout: 240_000 };
-interface Overview { plugins: ProjectPluginInstalledView[]; publishers: Array<{ key_id: string; label: string }> }
+interface Overview { plugins: ProjectPluginInstalledView[] }
 
 async function setup(t: Parameters<typeof residentManagement>[0]) {
   const env = await residentManagement(t, { completeText: null });
@@ -53,7 +53,7 @@ test("RAC-407 the plugin routes need the control token, take only the steps they
   assert.equal((await env.send("/api/plugin-trust/consents/revoke", { body: { consent_id: "x" } })).status >= 400, true, "no revoke step on the plugin page's routes");
 });
 
-test("RAC-408 a package is previewed (nothing is written), then installed under the pin the person gives, and the overview lists it with what it asked for", mac, async t => {
+test("RAC-408 a package is previewed (nothing is written), then installed once the person consents, and the overview lists it with what it asked for", mac, async t => {
   const env = await setup(t);
   const publisher = newPublisher(), bundle = signedPackage(publisher);
   const before = await env.overview();
@@ -62,14 +62,15 @@ test("RAC-408 a package is previewed (nothing is written), then installed under 
   const shown = preview.body;
   assert.deepEqual(shown.preview.permissions.map(item => [item.permission, item.reason, item.meaning === null]), [["storage:private", "保存这个插件自己的数据", false]]);
   assert.deepEqual((await env.overview()).plugins.length, before.plugins.length, "a preview installs nothing");
-  assert.equal((await env.send("/api/plugin-trust/install/confirm", { body: { preview_id: shown.preview_id, consent: true } })).body.code, "plugin.publisher_untrusted");
-  const again = await env.send("/api/plugin-trust/install/preview", { body: { bundle } });
-  const installed = await env.send("/api/plugin-trust/install/confirm", { body: { preview_id: (again.body as { preview_id: string }).preview_id, consent: true, pin_label: "Example" } });
+  assert.equal((await env.send("/api/plugin-trust/install/confirm", { body: { preview_id: shown.preview_id, consent: false } })).body.code, "plugin.consent_required");
+  assert.deepEqual(await env.overview(), before, "a confirmation without consent installs nothing");
+  assert.equal((await env.send("/api/plugin-trust/install/confirm", { body: { preview_id: shown.preview_id, consent: true } })).body.code, "plugin.preview_unknown", "a preview is used up by its confirmation");
+  const again = (await env.send<{ preview_id: string }>("/api/plugin-trust/install/preview", { body: { bundle } })).body;
+  const installed = await env.send("/api/plugin-trust/install/confirm", { body: { preview_id: again.preview_id, consent: true } });
   assert.equal(installed.status, 200, JSON.stringify(installed.body));
   const after = await env.overview();
   const plugin = after.plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID)!;
-  assert.deepEqual([plugin.trust, plugin.publisher_label, plugin.manifest_available, plugin.permissions.map(item => item.permission)], ["pinned", "Example", true, ["storage:private"]]);
-  assert.deepEqual(after.publishers.map(pin => [pin.key_id, pin.label]), [[publisher.identity, "Example"]]);
+  assert.deepEqual([plugin.trust, plugin.publisher_signature, plugin.manifest_available, plugin.permissions.map(item => item.permission)], ["pinned", publisher.identity, true, ["storage:private"]]);
   assert.equal(after.plugins.some(item => item.trust === "host"), true, "the plugins that ship with Molis Work are listed too, as such");
 });
 
@@ -84,7 +85,7 @@ test("BL910-03 S-103 the person's install preview explains the sandbox terminal 
   assert.equal(rejected.body.code, "plugin.declaration_invalid");
   assert.match(rejected.body.error, /不能打开终端.*沙箱外.*系统权限/);
   assert.equal(rejected.body.preview_id, undefined);
-  assert.deepEqual(await env.overview(), before, "no installed plugin or pinned publisher");
+  assert.deepEqual(await env.overview(), before, "no installed plugin");
   assert.equal(existsSync(join(env.home, "plugin-packages")), false, "no kept package");
 });
 
@@ -92,7 +93,7 @@ test("BL623-08 S-84 the project's 插件 page switches a signed plugin off and o
   const env = await setup(t);
   const bundle = signedPackage(newPublisher());
   const preview = await env.send<{ preview_id: string }>("/api/plugin-trust/install/preview", { body: { bundle } });
-  assert.equal((await env.send("/api/plugin-trust/install/confirm", { body: { preview_id: preview.body.preview_id, consent: true, pin_label: "Example" } })).status, 200);
+  assert.equal((await env.send("/api/plugin-trust/install/confirm", { body: { preview_id: preview.body.preview_id, consent: true } })).status, 200);
   const row = async () => (await env.overview()).plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID);
   assert.equal((await row())?.state, "running");
   const step = (name: string, body: Record<string, unknown> = {}) => env.send<{ plugin_id?: string; state?: string; code?: string }>(`/api/plugin-trust/installed/${name}`, { body: { plugin_id: PACKAGE_PLUGIN_ID, ...body } });
@@ -114,7 +115,7 @@ test("RAC-409 taking an agreement back through the settings door writes revoked_
   const env = await setup(t);
   const publisher = newPublisher();
   const preview = await env.send("/api/plugin-trust/install/preview", { body: { bundle: signedPackage(publisher) } });
-  await env.send("/api/plugin-trust/install/confirm", { body: { preview_id: (preview.body as { preview_id: string }).preview_id, consent: true, pin_label: "Example" } });
+  await env.send("/api/plugin-trust/install/confirm", { body: { preview_id: (preview.body as { preview_id: string }).preview_id, consent: true } });
   const ledger = new HomeConsentLedger(env.home);
   const [given] = ledger.record({ plugin_id: PACKAGE_PLUGIN_ID, publisher_signature: publisher.identity, manifest_digest: "digest", granted_by: "user", grants: [{ kind: "default_group", subject: "group" }], at: "2026-10-25T00:00:00.000Z" });
   const listed = (await env.overview()).plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID)!;
@@ -156,10 +157,10 @@ test("SKC-10 S-skill-import disconnecting plugin confirmation cancels the real a
   const controller = new AbortController();
   try {
     const sending = fetch(env.prefix + "/api/plugin-trust/install/confirm", { method: "POST", headers: env.headers(), signal: controller.signal,
-      body: JSON.stringify({ preview_id: preview.body.preview_id, consent: true, pin_label: "Example" }) });
+      body: JSON.stringify({ preview_id: preview.body.preview_id, consent: true }) });
     const rejected = assert.rejects(sending, { name: "AbortError" });
     await reached; controller.abort(); await disconnected; resume(); await rejected; await completed;
-    assert.deepEqual(new HomeConsentLedger(env.home).publishers(), [], "no pin after disconnection");
+    assert.deepEqual(new HomeConsentLedger(env.home).consents(PACKAGE_PLUGIN_ID), [], "no consent after disconnection");
     assert.equal((await env.overview()).plugins.some(row => row.plugin_id === PACKAGE_PLUGIN_ID), false);
   } finally { resume(); env.host.actionClient = actionClient; }
 });

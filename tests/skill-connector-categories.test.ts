@@ -73,7 +73,7 @@ test("SCAF-05 ASC-39 ASC-40 the real Assistant round waits for and reuses the wo
   const prefix = "/projects/" + project.project_id + "/api";
   const bundle = signedContentPackage(newPublisher(), { skills: [{ id: "weekly-review", name: "周报", body: BODY, connector_categories: ["project-tracker"] }] });
   const preview = await f.web.post<{ preview_id: string }>(prefix + "/plugin-trust/install/preview", { bundle });
-  await f.web.post(prefix + "/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true, pin_label: "Fixture publisher" });
+  await f.web.post(prefix + "/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
   const accounts = withConnectorConnections(f.home, store => ["Team A", "Team B"].map((name, index) => ({
     name: "Linear · " + name,
     record: store.createToken({ serviceId: "linear", displayName: name, token: "fixture-linear-" + index }),

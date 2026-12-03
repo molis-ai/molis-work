@@ -37,7 +37,6 @@ import { normalizeShelfSettings } from "./settings.js";
 export { SHELF_FOLDER_MAX_BYTES } from "./admissions.js";
 export { CLIPBOARD_LIMIT } from "./clipboard-store.js";
 export { isEditableShelfItem } from "./item-names.js";
-export { SHELF_JOB_TIMEOUT_MS } from "./jobs.js";
 import { initializeShelfFiles } from "./shelve.js";
 export { initializeShelfFiles };
 

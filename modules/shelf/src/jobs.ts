@@ -18,7 +18,7 @@ import { isShelfFailure, readShelfCopy, shelfErrors } from "./errors.js";
 import { previewFor, resultKind, resultMime, uniqueTitle } from "./item-names.js";
 import { activeJobs, jobKey } from "./job-registry.js";
 import {
-  currentCheck,
+  assertStagedCopy,
   extractLocally,
   failureCopy,
   planJob,
@@ -28,18 +28,15 @@ import {
   type StagedJob,
 } from "./job-steps.js";
 
-export const SHELF_JOB_TIMEOUT_MS = 10 * 60 * 1000;
-
 type RunLifetime = ReturnType<typeof createExecutionLifetime>;
 
-/** What a run carries from its first write to its last: the plan, the staged copy, what it has learned and the checks it repeats. */
+/** What a run carries from its first write to its last: the plan, the staged copy, what it has learned and the withdrawal check it repeats. */
 interface RunContext {
   plan: JobPlan;
   staged: StagedJob;
   lifetime: RunLifetime;
   state: JobOutcomeState;
-  assertCurrent: () => void;
-  beforeCommit: () => Promise<void>;
+  beforeEffect: () => Promise<void>;
 }
 
 /** A run of a recipe over selected materials, and the stop for a run another request started. */
@@ -56,30 +53,32 @@ export class ShelfJobs {
   async runJob(input: ShelfRunJobInput, control?: ShelfExecutionControl): Promise<ShelfJobOutcome> {
     await beforeShelfEffect(control);
     const plan = planJob(input, this.access, { materials: this.materials, ai: this.ai });
+    // The content is checked once, before the run starts: the original, then the shelf copy it is staged from.
     await assertOriginsUntouched(this.materials, plan.items, control?.signal);
     const copyHashes = new Map<string, string>();
     for (const item of plan.items) copyHashes.set(item.item_id, contentHash(this.files, item));
 
     const staged = await stageJob(this.access, plan, newId("job"));
     const controller = new AbortController(), key = jobKey(this.access.root, staged.jobId);
-    const lifetime = createExecutionLifetime({ signal: control?.signal ? AbortSignal.any([control.signal, controller.signal]) : controller.signal,
-      timeout: { milliseconds: SHELF_JOB_TIMEOUT_MS, reason: shelfErrors.job_timeout("任务超时，未继续保存结果") } });
+    // No run-wide timer: each step has its own limit (extraction, the model call), and the person can cancel at any time.
+    const lifetime = createExecutionLifetime({ signal: control?.signal ? AbortSignal.any([control.signal, controller.signal]) : controller.signal });
     activeJobs.set(key, controller);
     const state: JobOutcomeState = {};
-    const assertCurrent = currentCheck(this.access, plan, staged, copyHashes);
-    // The original is read asynchronously, so it is checked here, before each effect and the final write, not inside that write.
-    const beforeCommit = async () => {
+    // Only what withdraws the run stops it (C-09): the caller's signal and grant, and the row another request may have cancelled.
+    const beforeEffect = async () => {
       await lifetime.wait(Promise.resolve(control?.beforeEffect?.()));
-      lifetime.assertActive(); assertCurrent(); state.validateResult?.();
-      await lifetime.wait(assertOriginsUntouched(this.materials, plan.items, lifetime.signal)); lifetime.assertActive();
+      lifetime.assertActive();
+      assertRunning(this.access.read(), staged.jobId);
     };
-    const run: RunContext = { plan, staged, lifetime, state, assertCurrent, beforeCommit };
+    const run: RunContext = { plan, staged, lifetime, state, beforeEffect };
     try {
-      await beforeCommit();
-      const output = plan.spec.requires_agent ? await this.generate(run) : await extractLocally(this.access, this.materials, plan, staged, lifetime, beforeCommit);
+      await beforeEffect();
+      assertStagedCopy(this.files, plan, staged, copyHashes);
+      const output = plan.spec.requires_agent ? await this.generate(run) : await extractLocally(this.access, this.materials, plan, staged, lifetime, beforeEffect);
       return await this.commitSuccess(run, output);
     } catch (error) {
-      await beforeCommit();
+      // A withdrawal writes nothing; anything else is a failure the shelf keeps a row for.
+      await beforeEffect();
       return await this.recordFailure(run, error);
     } finally {
       activeJobs.delete(key);
@@ -89,26 +88,27 @@ export class ShelfJobs {
 
   /** The model path: the shared AI port reads the frozen copies and returns one deliverable. */
   private async generate(run: RunContext): Promise<string> {
-    const { plan, staged, lifetime, state, beforeCommit } = run;
+    const { plan, staged, lifetime, state, beforeEffect } = run;
     const result = await lifetime.wait(this.ai!.generate({ recipe: plan.spec.recipe as Exclude<ShelfRecipeId, "extract_text">,
       option_id: plan.optionId, ...(plan.shortcut ? { shortcut_prompt: plan.shortcut.prompt } : {}), selection: plan.ai.selected!, files: this.files, root: staged.inputRoot,
       sources: plan.items.map((item, index) => ({ relative_path: staged.workNames[index], name: item.name, kind: item.kind, mime: item.mime })),
-    }, { signal: lifetime.signal, beforeEffect: beforeCommit }));
-    state.validateResult = result.validateResult;
+    }, { signal: lifetime.signal, beforeEffect }));
+    // The answer is paid for: settings or materials that changed meanwhile do not discard it (SLIM-10), only a withdrawal does.
     state.execution = result.execution;
     state.coverage = result.coverage;
-    await beforeCommit();
+    await beforeEffect();
     return result.text;
   }
 
   /** Output, result and the finished row are one write, checked again inside it: a write waits its turn, so a cancel may land first. */
   private commitSuccess(run: RunContext, output: string): Promise<ShelfJobOutcome> {
-    const { plan, staged, lifetime, state, assertCurrent } = run;
+    const { plan, staged, lifetime, state } = run;
     return this.files.write((writer) => {
-      lifetime.assertActive(); assertCurrent(); state.validateResult?.();
+      lifetime.assertActive();
+      const catalog = this.access.from(writer);
+      assertRunning(catalog, staged.jobId);
       writer.replaceFileAtomic(staged.outputFile, Buffer.from(output));
       appendEvent(writer, staged.jobRoot, "写入 output/");
-      const catalog = this.access.from(writer);
       const result = this.fileResult(writer, catalog, { outputFile: staged.outputFile, outputName: staged.outputName, jobId: staged.jobId,
         sourceItemIds: plan.items.map((item) => item.item_id), status: "done", coverage: state.coverage });
       const finished: ShelfJobRecord = {
@@ -125,10 +125,12 @@ export class ShelfJobs {
     });
   }
 
-  /** A cancel leaves the shelf as it was; a failure leaves a row saying why, in the same write as the closed job. */
+  /**
+   * A cancel leaves the shelf as it was; a failure leaves a row saying why, in the same write as the closed job. The caller has
+   * already checked the run was not withdrawn; the write only checks that no other request closed the row meanwhile.
+   */
   private async recordFailure(run: RunContext, error: unknown): Promise<never> {
-    const { plan, staged, lifetime, state, assertCurrent } = run;
-    if (isShelfFailure(error) && error.code === "shelf.configuration_changed") throw error;
+    const { plan, staged, state } = run;
     const cancelled = isShelfFailure(error) && error.code === "shelf.cancelled";
     const reason = failureCopy(error);
     const closed: ShelfJobRecord = {
@@ -139,12 +141,8 @@ export class ShelfJobs {
       finished_at: now(),
     };
     await this.files.write((writer) => {
-      lifetime.assertActive();
-      assertCurrent();
-      state.validateResult?.();
       const catalog = this.access.from(writer);
-      const live = catalog.jobs.find((job) => job.job_id === staged.jobId);
-      if (!live || live.status !== "running") throw shelfErrors.cancelled("任务已取消");
+      assertRunning(catalog, staged.jobId);
       catalog.jobs = catalog.jobs.map((job) => job.job_id === staged.jobId ? closed : job);
       if (!cancelled) this.fileResult(writer, catalog, { outputFile: null, outputName: staged.outputName, jobId: staged.jobId, sourceItemIds: plan.items.map((item) => item.item_id), status: "failed", failureReason: reason });
       saveCatalog(writer, catalog);
@@ -220,4 +218,9 @@ export class ShelfJobs {
       return cancelled;
     });
   }
+}
+
+/** Another request (a cancel) may have closed the row; a closed run writes nothing more. */
+function assertRunning(catalog: Pick<CatalogFile, "jobs">, jobId: string): void {
+  if (catalog.jobs.find((job) => job.job_id === jobId)?.status !== "running") throw shelfErrors.cancelled("任务已取消");
 }

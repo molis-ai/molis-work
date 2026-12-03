@@ -13,13 +13,13 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 import { composeInstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { shelfActions as a, shelfAiPorts, shelfManifest, SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PLUGIN_ID, SHELF_INSTRUCTIONS } from "@molis-ai/molis-work-module-shelf/surface";
-import { createExtractablePdf, SHELF_RECIPES } from "@molis-ai/molis-work-module-shelf";
+import { createExtractablePdf, openShelfStore, SHELF_RECIPES } from "@molis-ai/molis-work-module-shelf";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { agentDefinitionsFor } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { extractMaterial } from "../apps/local-host/dist/material-extraction.js";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
-import { openTestShelfStore } from "./shelf-direct-actions.js";
+import { openTestShelfFiles, openTestShelfStore } from "./shelf-direct-actions.js";
 
 type Request = { model: string; messages: any[] };
 async function fixture(run: (f: {
@@ -174,25 +174,29 @@ test("discovery has separate model cost/permissions, AI cannot borrow local extr
 }));
 
 
-test("Shelf rechecks the exact model binding after the final business authority wait", async () => fixture(async f => {
+test("a model switched off while it answers ends in a failed row the person can see; with no model left the platform refuses before any write", async () => fixture(async f => {
   const { item } = await f.actions.invoke(a.admit, { text: "Original facts", title: "fact"});
-  const unchanged = () => JSON.parse(readFileSync(join(f.home, "shelf", "catalog.json"), "utf8")).jobs.every((job: { status: string }) => job.status === "running");
+  const jobs = () => JSON.parse(readFileSync(join(f.home, "shelf", "catalog.json"), "utf8")).jobs as { status: string; error: string | null }[];
   const switchOff = (off: (modelId: string, request: Request) => boolean) => f.answer(request => {
     const provider = f.catalog.models.list()[0]!;
     f.catalog.models.upsert({ ...provider, models: provider.models.map(model => off(model.model_id, request) ? { ...model, enabled: false } : model) });
     return "# 摘要\n\nOriginal facts.";
   });
-  // Only the model this call used goes away while it answers: another stays connected, so the action is still available and Shelf's
-  // own recheck of the exact binding refuses the result.
+  // Only the model this call used goes away while it answers. Shelf itself keeps a paid answer (SLIM-10), but the platform's model
+  // service still refuses to hand over an answer from a binding that changed; Shelf files that as a failure with its reason.
   switchOff((modelId, request) => modelId === request.model);
-  await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), { code: "shelf.configuration_changed" });
-  assert.equal(f.requests.length, 1); assert.equal((await f.actions.invoke(a.snapshot, {})).results.length, 0); assert.ok(unchanged());
-  // With no model left at all, the platform's recheck of the action's availability before the effect refuses first; nothing is kept either.
+  await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), { code: "shelf.job_failed" });
+  assert.equal(f.requests.length, 1);
+  const failed = (await f.actions.invoke(a.snapshot, {})).results;
+  assert.equal(failed.length, 1); assert.equal(failed[0]!.status, "failed"); assert.ok(failed[0]!.failure_reason);
+  assert.deepEqual(jobs().map(job => job.status), ["failed"]); assert.equal(jobs()[0]!.error, failed[0]!.failure_reason);
+  // With no model left at all, the platform's recheck of the action's availability before the effect refuses first: a withdrawal, nothing written.
   const provider = f.catalog.models.list()[0]!;
   f.catalog.models.upsert({ ...provider, models: provider.models.map(model => ({ ...model, enabled: true })) });
   switchOff(() => true);
   await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), { code: "actions.connection_required" });
-  assert.equal(f.requests.length, 2); assert.equal((await f.actions.invoke(a.snapshot, {})).results.length, 0); assert.ok(unchanged());
+  assert.equal(f.requests.length, 2); assert.equal((await f.actions.invoke(a.snapshot, {})).results.length, 1);
+  assert.deepEqual(jobs().map(job => job.status), ["running", "failed"]);
 }));
 
 /** The Home instance's model service as the plugin sees it, answered by the fixture's model; only the extraction limit differs. */
@@ -222,6 +226,29 @@ test("partial extraction remains visible on JSON results, and unsupported folder
   await assert.rejects(store.runJob({ recipe: "summarize", item_id: folder.item_id }), /二进制/);
   assert.equal(f.requests.length, count);
 }));
+
+// The content is checked once when the run starts; before each file only the cheap withdrawal checks run. Reads grow with the number of
+// files by a fixed handful each (the shelf copy, the input copy, the model's read, the job row), never with its square.
+test("a folder run reads each file a fixed number of times, however many files it holds", async () => {
+  const materials = { extract: extractMaterial };
+  const readsFor = async (count: number) => {
+    const home = await mkdtemp(join(tmpdir(), "shelf-reads-"));
+    try {
+      const files = openTestShelfFiles(home);
+      let reads = 0;
+      const counted = Object.freeze({ ...files, read: (relative: string) => { reads += 1; return files.read(relative); } });
+      const store = openShelfStore(counted.rootPath(), counted, {}, materials, shelfAiPorts(fixtureModel({ requests: [] }, () => "# 摘要\n\nfacts."), materials));
+      const folder = await store.admitFolder({ name: "many", entries: Array.from({ length: count }, (_, index) => ({ relative: `note-${index}.md`, bytes: Buffer.from(`fact ${index}`) })) });
+      reads = 0;
+      assert.equal((await store.runJob({ recipe: "summarize", item_id: folder.item_id })).job.status, "succeeded");
+      return reads;
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  };
+  const ten = await readsFor(10), hundred = await readsFor(100);
+  assert.ok((hundred - ten) / 90 <= 6, `each extra file added ${(hundred - ten) / 90} reads`);
+});
 
 for (const mode of ["cancel", "revoke"] as const) test(`Shelf ${mode} during a real model response leaves no result or failed record`, async () => fixture(async f => {
   const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), controller = new AbortController();

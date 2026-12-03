@@ -43,7 +43,6 @@ export {
 export type { ShelfEngine, ShelfLocalToolsPort, ShelfRuntimeLookup } from "./runtimes.js";
 export { SAMPLE_PDF_TEXT, createExtractablePdf } from "./pdf.js";
 export {
-  SHELF_JOB_TIMEOUT_MS,
   CLIPBOARD_LIMIT,
   ShelfStore,
   hashBytes,

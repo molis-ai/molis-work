@@ -6,7 +6,7 @@ import type {
   ShelfAdmitFolderInput, ShelfAdmitInput, ShelfRunJobInput, ShelfExecutionControl, ShelfAdmitActionInput,
 } from "../contract.js";
 import { SHELF_ADMIT_ACTION } from "../contract.js";
-import { hashBytes, isHttpUrl, parseSettingsWriteBody, shelfErrors, SHELF_RECIPES, SHELF_SHORTCUT_RECIPE, SHELF_JOB_TIMEOUT_MS } from "../index.js";
+import { hashBytes, isHttpUrl, parseSettingsWriteBody, shelfErrors, SHELF_RECIPES, SHELF_SHORTCUT_RECIPE } from "../index.js";
 import { shelfTextMaterial } from "./material.js";
 import { createShelfSearchHandlers, shelfClipboardSearchEntriesAction, shelfFileContentAction, shelfFileEntriesAction, shelfSearchEntriesAction, shelfSubjectAction } from "./search.js";
 
@@ -39,7 +39,7 @@ function jobDefinition(name: string, version: number, title: string, description
     object({ recipe: { type: "string", enum: recipes }, item_id: id, item_ids: { type: "array", minItems: 1, maxItems: 50, items: id },
       option_id: nullableText, shortcut_id: nullableText }, ["recipe"]),
     object({ job, result: { anyOf: [item, { type: "null" }] }, origin_hash: text }), permissions, SHARED);
-  return { ...definition, action: { ...definition.action, execution: { cost, timeout_ms: SHELF_JOB_TIMEOUT_MS } } };
+  return { ...definition, action: { ...definition.action, execution: { cost } } };
 }
 const AI_RECIPES = [...SHELF_RECIPES, SHELF_SHORTCUT_RECIPE].filter(recipe => recipe.requires_agent).map(recipe => recipe.recipe);
 

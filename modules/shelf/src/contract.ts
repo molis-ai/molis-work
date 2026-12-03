@@ -35,7 +35,7 @@ export interface ShelfAiPorts {
     recipe: Exclude<ShelfRecipeId, "extract_text">; option_id: string | null; shortcut_prompt?: string;
     selection: ShelfModelSelection; files: PluginOwnerFilesReader; root: string;
     sources: readonly { relative_path: string; name: string; kind: ShelfItemKind; mime: string }[];
-  }, control: ShelfExecutionControl): Promise<{ text: string; execution?: BoundedInferenceReceipt; coverage?: readonly string[]; validateResult?(): void }>;
+  }, control: ShelfExecutionControl): Promise<{ text: string; execution?: BoundedInferenceReceipt; coverage?: readonly string[] }>;
 }
 
 /** Provenance of an explicitly imported personal copy, never an execution authority. */

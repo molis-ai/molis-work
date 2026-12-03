@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isShelfFailure, shelfErrors } from "@molis-ai/molis-work-module-shelf";
+import { isShelfFailure } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PLUGIN_ID, SHELF_PROJECT_ACTIONS, SHELF_RUNTIME_ACTIONS, shelfActions as a } from "@molis-ai/molis-work-module-shelf/surface";
 import { createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
@@ -136,7 +136,7 @@ test("the demo puts Shelf's sample back through shelf.sample.seed; a Shelf that 
   }
 });
 
-for (const mode of ["cancel", "abort", "revoke", "source", "model", "shortcut"] as const) {
+for (const mode of ["cancel", "abort", "revoke"] as const) {
   test(`Shelf ${mode} refuses late model results and failure records`, async () => {
     const home = await mkdtemp(join(tmpdir(), "shelf-late-"));
     let enter!: () => void;
@@ -153,7 +153,7 @@ for (const mode of ["cancel", "abort", "revoke", "source", "model", "shortcut"] 
     try {
       const item = await store.admit({ filename: "材料.md", bytes: Buffer.from("原材料") });
       await store.saveSettings({ shortcuts: [{ id: "custom", name: "摘要", prompt: "总结", kinds: ["markdown"] }] });
-      const pending = store.runJob({ recipe: mode === "shortcut" ? "shortcut" : "summarize", item_id: item.item_id, shortcut_id: "custom" },
+      const pending = store.runJob({ recipe: "summarize", item_id: item.item_id },
         { signal: controller.signal, beforeEffect: async () => { if (!valid) throw new Error("revoked"); } });
       const rejected = assert.rejects(pending);
       await started;
@@ -161,9 +161,6 @@ for (const mode of ["cancel", "abort", "revoke", "source", "model", "shortcut"] 
       if (mode === "cancel") await store.cancelJob(job.job_id);
       if (mode === "abort") controller.abort(new Error("aborted"));
       if (mode === "revoke") valid = false;
-      if (mode === "source") writeFileSync(join(store.root, item.relative_path), "changed");
-      if (mode === "model") await store.saveSettings({ model_selection: { provider_id: "test", model_id: "other" } });
-      if (mode === "shortcut") await store.saveSettings({ shortcuts: [{ id: "custom", name: "摘要", prompt: "已改变的任务", kinds: ["markdown"] }] });
       release();
       await rejected;
       assert.equal((await store.snapshot()).results.length, 0);
@@ -178,19 +175,65 @@ for (const mode of ["cancel", "abort", "revoke", "source", "model", "shortcut"] 
   });
 }
 
-test("F-modules-server-19 recordFailure preserves cancelled status under concurrent cancel and keeps shelf.configuration_changed non-failure", async () => {
+// SLIM-10: a paid answer is saved when what changed meanwhile was the settings or the materials; only a withdrawal (above) stops it.
+for (const mode of ["source", "model", "shortcut"] as const) {
+  test(`Shelf keeps the paid result when the ${mode} changed while it generated`, async () => {
+    const home = await mkdtemp(join(tmpdir(), "shelf-kept-"));
+    let enter!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>(resolve => { enter = resolve; });
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const store = openTestShelfStore(home, { disabled: true }, {}, shelfTestAi(async () => {
+      enter();
+      await held;
+      return { text: "Late output", execution: shelfTestReceipt };
+    }));
+    try {
+      const item = await store.admit({ filename: "材料.md", bytes: Buffer.from("原材料") });
+      await store.saveSettings({ shortcuts: [{ id: "custom", name: "摘要", prompt: "总结", kinds: ["markdown"] }] });
+      const pending = store.runJob({ recipe: mode === "shortcut" ? "shortcut" : "summarize", item_id: item.item_id, shortcut_id: "custom" });
+      await started;
+      if (mode === "source") writeFileSync(join(store.root, item.relative_path), "changed");
+      if (mode === "model") await store.saveSettings({ model_selection: { provider_id: "test", model_id: "other" } });
+      if (mode === "shortcut") await store.saveSettings({ shortcuts: [{ id: "custom", name: "摘要", prompt: "已改变的任务", kinds: ["markdown"] }] });
+      release();
+      const out = await pending;
+      assert.equal(out.job.status, "succeeded");
+      assert.deepEqual(out.result?.source_item_ids, [item.item_id]);
+      assert.equal(store.readFile(out.result!.item_id).bytes.toString(), "Late output");
+    } finally {
+      release();
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+}
+
+// A failure always leaves its row: the step's own timeout or a model failure closes the job as failed, with the reason filed beside it.
+for (const [label, failure] of [["timeout", () => new ActionError("actions.timeout", "模型调用超时")], ["model", () => new Error("模型不可用")]] as const) {
+  test(`Shelf records a ${label} failure as a failed job with its reason`, async () => {
+    const home = await mkdtemp(join(tmpdir(), "shelf-failed-"));
+    const store = openTestShelfStore(home, { disabled: true }, {}, shelfTestAi(async () => { throw failure(); }));
+    try {
+      const item = await store.admit({ filename: "材料.md", bytes: Buffer.from("原材料") });
+      await assert.rejects(store.runJob({ recipe: "summarize", item_id: item.item_id }));
+      const catalog = JSON.parse(readFileSync(join(store.root, "catalog.json"), "utf8")) as {
+        jobs: Array<{ status: string; error: string | null }>; items: Array<{ group: string; status?: string; failure_reason?: string | null; source_item_ids?: string[] }> };
+      assert.equal(catalog.jobs[0]!.status, "failed");
+      assert.ok(catalog.jobs[0]!.error);
+      const filed = catalog.items.filter(row => row.group === "result");
+      assert.equal(filed.length, 1);
+      assert.equal(filed[0]!.status, "failed");
+      assert.equal(filed[0]!.failure_reason, catalog.jobs[0]!.error);
+      assert.deepEqual(filed[0]!.source_item_ids, [item.item_id]);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+}
+
+test("F-modules-server-19 recordFailure preserves cancelled status under concurrent cancel", async () => {
   const home = await mkdtemp(join(tmpdir(), "shelf-f19-"));
   try {
-    const cfgStore = openTestShelfStore(home, { disabled: true }, {}, shelfTestAi(async () => {
-      throw shelfErrors.configuration_changed("模型连接已变更");
-    }));
-    const item = await cfgStore.admit({ filename: "材料.md", bytes: Buffer.from("原材料") });
-    await assert.rejects(
-      cfgStore.runJob({ recipe: "summarize", item_id: item.item_id }),
-      (error: unknown) => isShelfFailure(error) && error.code === "shelf.configuration_changed",
-    );
-    assert.equal((await cfgStore.snapshot()).results.length, 0);
-
     let calls = 0;
     const cancelHome = await mkdtemp(join(tmpdir(), "shelf-f19-cancel-"));
     try {

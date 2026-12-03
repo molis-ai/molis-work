@@ -45,19 +45,13 @@ const refused = async <T>(run: () => T | Promise<T>): Promise<T> => {
  */
 export function shelfRuntimeActionHandlers(context: PluginStartContext, store: () => Pick<ShelfStore, "admit" | "snapshot">): ActionHandlerBinding[] {
   const services = context.services, dependencies = services?.actions?.dependencies;
-  // A list asks every candidate's producer from one discovery of the text roles, not one per candidate.
-  type Roles = Awaited<ReturnType<NonNullable<typeof dependencies>["discover"]>>;
-  const rolesOnce = () => {
-    let roles: Promise<Roles> | undefined;
-    return () => roles ??= refused(() => dependencies!.discover());
-  };
   // The version is read here, as this plugin; its text is discovered from the producer's declared document or preview role (Audit #10).
   // `projectId` is the caller's: a Home instance has no project of its own.
-  const read = async (ref: ArtifactReference, projectId: string | null | undefined, roles = rolesOnce()) => {
+  const read = async (ref: ArtifactReference, projectId: string | null | undefined) => {
     const record = await refused(() => services?.artifacts?.read(ref));
     if (!record || record.lifecycle_state !== "active" || record.availability !== "available") throw shelfErrors.unavailable("原成果已归档、不可用或不存在");
     if (!dependencies || !projectId) throw shelfErrors.unavailable("项目成果接收尚未装配");
-    const views = await roles();
+    const views = await refused(() => dependencies.discover());
     const owned = views.filter(view => view.availability.available && view.provider.plugin_id === record.producer_plugin_id);
     const docAction = owned.find(view => isArtifactDocumentAction(view.action));
     if (docAction) {
@@ -73,14 +67,15 @@ export function shelfRuntimeActionHandlers(context: PluginStartContext, store: (
   };
   return [
     bindOwnerPluginAction(context, shelfRuntimeActions.results, async (_input, _beforeWrite, caller) => {
-      const listed = (services?.artifacts?.listConsumable() ?? []).map(({ artifact_id, version }) => ({ artifact_id, version }));
-      const rows: { reference: ArtifactReference; title: string }[] = [], roles = rolesOnce();
-      for (const ref of listed) {
-        // A version its producer will not turn into text (archived, forged, another kind) is simply not offered.
-        const value = await read(ref, caller.project_id, roles).catch(() => null);
-        if (value) rows.push({ reference: value.source.reference, title: value.title });
-      }
-      return { results: rows };
+      if (!dependencies || !caller.project_id) return { results: [] };
+      // The list reads no body: the row's own title, and whether its producer declares a way to turn it into text. A version
+      // that still will not read says so when it is previewed.
+      const listed = services?.artifacts?.listConsumable() ?? [];
+      if (!listed.length) return { results: [] };
+      const readable = new Set((await refused(() => dependencies.discover())).filter(view => view.availability.available
+        && (isArtifactDocumentAction(view.action) || isArtifactPreviewAction(view.action))).map(view => view.provider.plugin_id));
+      return { results: listed.filter(row => readable.has(row.producer_plugin_id))
+        .map(row => ({ reference: { artifact_id: row.artifact_id, version: row.version }, title: row.title || row.artifact_id })) };
     }),
     bindOwnerPluginAction(context, shelfRuntimeActions.preview, (input, _beforeWrite, caller) => read(input.reference, caller.project_id)),
     // The owner binding confirms a command before it runs; the reads above wait on the producer, so the call is confirmed once more right before the write.

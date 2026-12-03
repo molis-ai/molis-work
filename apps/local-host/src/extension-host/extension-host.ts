@@ -16,10 +16,13 @@ import { MessageChannel, Worker, type MessagePort } from "node:worker_threads";
 import { ACTION_ERROR_KIND_NAMES, ActionError, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { FromRelay, RelayStart } from "./host-relay.js";
+import { hostLog } from "../host-log.js";
+import { sendDatabaseBridges } from "./host-adapters.js";
 import { Inbox } from "./inbox.js";
 import type { ExtensionHostLaunch } from "./launch.js";
 import { receiveErrorsAs, refOf } from "./marshal.js";
 import { Peer, type CallScope } from "./peer.js";
+import { serving, type ServedCall } from "./served-call.js";
 import type { CallMessage, FromWorker, ToExtensionHost } from "./protocol.js";
 
 /**
@@ -41,17 +44,28 @@ receiveErrorsAs(sent => new ActionError(sent.code!, sent.message, {
   ...(isRecord(sent.text_args) ? { text_args: sent.text_args as Record<string, string | number> } : {}),
 }));
 
+sendDatabaseBridges();
+
 const refused = (message: string) => new ActionError("extension_host.call_refused", message, { kind: "forbidden" });
 const stopped = (plugin: string) => new ActionError("extension_host.plugin_stopped", "The plugin stopped", { kind: "unavailable", details: { plugin_uuid: plugin } });
 
 /** A Host call a plugin is running in: the token the plugin carries back, and the Host context its calls run in. */
-class HostCall {
+class HostCall implements ServedCall {
   readonly token = randomBytes(16).toString("base64url");
   #context = AsyncLocalStorage.snapshot();
+  readonly #ends: Array<() => void> = [];
   constructor(readonly plugin: string) {}
   /** The activation's context is the one of its latest lifecycle call. */
   renew(): void { this.#context = AsyncLocalStorage.snapshot(); }
-  run<T>(body: () => T): T { return this.#context(body); }
+  /** Run a call the plugin made back, in this call's Host context. */
+  run<T>(body: () => T): T { return this.#context(() => serving.run(this, body)); }
+  onEnd(end: () => void): void { this.#ends.push(end); }
+  /** The call is over, or its plugin stopped: what was left open in it is closed. */
+  close(): void {
+    for (const end of this.#ends.splice(0)) {
+      try { end(); } catch (error) { hostLog.error("extension_host", "call_end_failed", error); }
+    }
+  }
 }
 
 class PluginChannel {
@@ -83,18 +97,18 @@ class PluginChannel {
   #call(): CallScope<HostCall> {
     const call = new HostCall(this.plugin);
     this.calls.set(call.token, call);
-    return { token: call.token, binding: call, end: () => { this.calls.delete(call.token); this.peer.table.drop(call); } };
+    return { token: call.token, binding: call, end: () => { this.calls.delete(call.token); this.peer.table.drop(call); call.close(); } };
   }
 
   activationScope = (): CallScope<HostCall> => { this.activation.renew(); return { token: this.activation.token, binding: this.activation }; };
 
   definition(sent: unknown): PluginDefinition {
-    const definition = this.peer.receive(sent) as Record<string, unknown>;
+    const definition = this.peer.receive(sent) as PluginDefinition;
     if (isRecord(sent)) for (const member of ACTIVATION_MEMBERS) {
       const ref = refOf(sent[member]);
-      if (ref !== undefined) definition[member] = this.peer.stub(ref, this.activationScope);
+      if (ref !== undefined) Object.assign(definition, { [member]: this.peer.stub(ref, this.activationScope) });
     }
-    return definition as unknown as PluginDefinition;
+    return definition;
   }
 }
 
@@ -241,6 +255,7 @@ export class ExtensionHost {
     channel.loading?.reject(error);
     channel.loading = undefined;
     channel.peer.fail(error);
+    for (const call of channel.calls.values()) call.close();
     channel.calls.clear();
   }
 }

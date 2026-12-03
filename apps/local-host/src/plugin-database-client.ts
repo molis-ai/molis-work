@@ -39,6 +39,35 @@ export interface PluginDatabaseConnections<Connection extends PluginDatabaseConn
   committed?(): void;
 }
 
+/** One open transaction of `PluginDatabaseSteps.begin`: every member is refused once it committed or rolled back. */
+export interface PluginDatabaseSession {
+  /** What the plugin's write body is given. */
+  readonly handle: PluginDatabaseTransaction | PluginProjectDatabaseTransaction;
+  /** Opens a savepoint and returns its name (the Host's). */
+  savepointOpen(): string;
+  /** The innermost savepoint's body returned: keep its writes or undo them, then release it. */
+  savepointClose(name: string, keep: boolean): void;
+  /** The innermost savepoint's body threw: undo its writes and release it. */
+  savepointAbandon(name: string): void;
+  /** Check once more and commit; a refusal rolls back. */
+  commit(): void;
+  /** Roll back; nothing once the transaction is over. */
+  rollback(): void;
+}
+
+/** A plugin database's transaction as steps, for a write body that does not run in the Host's own synchronous turn. */
+export interface PluginDatabaseSteps {
+  /** The checks before the plugin's own wait (`beforeEffect`). */
+  prepare(): void;
+  /** The checks after it, and `BEGIN`. */
+  begin(): PluginDatabaseSession;
+}
+
+const databaseSteps = new WeakMap<object, PluginDatabaseSteps>();
+
+/** The steps of a client `pluginDatabaseClient` made; nothing for any other value. */
+export function pluginDatabaseSteps(value: object): PluginDatabaseSteps | undefined { return databaseSteps.get(value); }
+
 /** How many compiled statements each connection of a client keeps (`prepared`). */
 const KEPT_STATEMENTS = 64;
 
@@ -102,13 +131,33 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
     ...(connections.approvalRules ? { approvalRules: connections.approvalRules } : {}),
     ...(connections.approvalHistory ? { approvalHistory: connections.approvalHistory } : {}),
     async transaction<T>(beforeEffect: () => Promise<void>, write: (transaction: PluginProjectDatabaseTransaction) => T): Promise<T> {
-      permitWrite();
+      steps.prepare();
       await beforeEffect();
+      const session = steps.begin();
+      let result: T;
+      try {
+        result = write(session.handle as PluginProjectDatabaseTransaction);
+        requireSynchronous(result, "插件数据库事务必须同步完成，不能包含异步等待");
+        session.commit();
+      } catch (error) {
+        session.rollback();
+        throw error;
+      }
+      return result;
+    },
+  });
+  /**
+   * The transaction, step by step: the same steps `transaction` above runs in one synchronous turn, and the ExtensionHost's database
+   * bridge runs one blocking call each (`extension-host/host-adapters.ts`), its body living in the plugin's worker.
+   */
+  const steps: PluginDatabaseSteps = {
+    prepare: permitWrite,
+    begin() {
       permitWrite();
       const decision = projectReviewForWrite(connections.projectId, instance);
       if (decision && !connections.joinProjectDecision) throw new ActionError("actions.forbidden", "本人决定需要项目库事务");
       const decisionControl = decision && projectReviewCommitControl(instance);
-      // Outside the `try`: a writer already in someone else's transaction refuses this one and is not rolled back for it.
+      // Before the session exists: a writer already in someone else's transaction refuses this one and is not rolled back for it.
       writer.exec("BEGIN IMMEDIATE");
       let active = true;
       const check = () => {
@@ -121,57 +170,87 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
       // A transaction that touched no row is no change to tell the pages about (Schedule reconciles every few seconds).
       let savepoints = 0, wrote = false;
       let record: ProjectTrustedDecision | undefined;
-      const handle: PluginDatabaseTransaction | PluginProjectDatabaseTransaction = Object.freeze({ ...reads(writer, check),
-          ...(journal ? { journal: journal.writer(check) } : {}),
-          get decision() { check(); return record === undefined ? undefined : structuredClone(record); },
-          run(sql: string, parameters: readonly PluginSqlValue[] = []) {
-            check();
-            assertWriteStatement(sql);
-            connections.check?.(writer, sql, parameters, "write");
-            const result = perform(writer, sql, parameters, "write", () => prepared(writer, sql).run(...parameters) as { changes: number | bigint });
-            if (Number(result.changes) > 0) wrote = true;
-            return result;
-          },
-          // The point's name is the platform's: nothing the plugin passes reaches the SQL text.
-          savepoint<T>(body: () => { readonly keep: boolean; readonly value: T }): T {
-            check();
-            const name = `plugin_savepoint_${++savepoints}`, effects = binding.mark();
-            writer.exec(`SAVEPOINT ${name}`);
-            const undo = () => { binding.rewind(effects); writer.exec(`ROLLBACK TO ${name}`); };
-            try {
-              const result = body();
-              requireSynchronous(result, "插件数据库保存点必须同步完成，不能包含异步等待");
-              check();
-              if (!result.keep) undo();
-              writer.exec(`RELEASE ${name}`);
-              return result.value;
-            } catch (error) {
-              try {
-                if (connections.inTransaction()) { undo(); writer.exec(`RELEASE ${name}`); }
-              } catch (rollbackError) { hostLog.error("plugin_database", "savepoint_rollback_failed", rollbackError); }
-              throw error;
-            }
-          },
-        });
-      const binding = bindPluginTransaction(handle, client, check);
-      let result: T;
-      try {
-        if (decision) record = connections.joinProjectDecision!(decision, check);
-        result = write(handle as PluginProjectDatabaseTransaction);
-        requireSynchronous(result, "插件数据库事务必须同步完成，不能包含异步等待");
-        if (record) connections.freezeProjectOutcome?.(record);
+      /** The open savepoints, innermost last, and where the after-commit effects stood when each opened. */
+      const points: Array<{ readonly name: string; readonly effects: number }> = [];
+      const innermost = (name: string) => {
+        if (points.at(-1)?.name !== name) throw new ActionError("actions.forbidden", "只能结束最内层的保存点");
+        return points.at(-1)!;
+      };
+      const undo = (point: { readonly name: string; readonly effects: number }) => { binding.rewind(point.effects); writer.exec(`ROLLBACK TO ${point.name}`); };
+      const savepointOpen = () => {
         check();
-        writer.exec("COMMIT");
-        if (wrote || record) try { connections.committed?.(); } catch { /* the write is done */ }
-      } catch (error) {
+        // The point's name is the platform's: nothing the plugin passes reaches the SQL text.
+        const point = { name: `plugin_savepoint_${++savepoints}`, effects: binding.mark() };
+        writer.exec(`SAVEPOINT ${point.name}`);
+        points.push(point);
+        return point.name;
+      };
+      const savepointAbandon = (name: string) => {
+        const point = innermost(name);
+        points.pop();
+        try {
+          if (connections.inTransaction()) { undo(point); writer.exec(`RELEASE ${point.name}`); }
+        } catch (rollbackError) { hostLog.error("plugin_database", "savepoint_rollback_failed", rollbackError); }
+      };
+      const savepointClose = (name: string, keep: boolean) => {
+        const point = innermost(name);
+        try {
+          check();
+          if (!keep) undo(point);
+          writer.exec(`RELEASE ${point.name}`);
+          points.pop();
+        } catch (error) { savepointAbandon(name); throw error; }
+      };
+      const handle: PluginDatabaseTransaction | PluginProjectDatabaseTransaction = Object.freeze({ ...reads(writer, check),
+        ...(journal ? { journal: journal.writer(check) } : {}),
+        get decision() { check(); return record === undefined ? undefined : structuredClone(record); },
+        run(sql: string, parameters: readonly PluginSqlValue[] = []) {
+          check();
+          assertWriteStatement(sql);
+          connections.check?.(writer, sql, parameters, "write");
+          const result = perform(writer, sql, parameters, "write", () => prepared(writer, sql).run(...parameters) as { changes: number | bigint });
+          if (Number(result.changes) > 0) wrote = true;
+          return result;
+        },
+        savepoint<T>(body: () => { readonly keep: boolean; readonly value: T }): T {
+          const point = savepointOpen();
+          let result: { readonly keep: boolean; readonly value: T };
+          try {
+            result = body();
+            requireSynchronous(result, "插件数据库保存点必须同步完成，不能包含异步等待");
+          } catch (error) { savepointAbandon(point); throw error; }
+          savepointClose(point, result.keep);
+          return result.value;
+        },
+      });
+      const binding = bindPluginTransaction(handle, client, check);
+      const finish = () => { active = false; binding.close(); };
+      const rollback = () => {
+        if (!active) return;
         try { if (connections.inTransaction()) writer.exec("ROLLBACK"); }
         catch (rollbackError) { hostLog.error("plugin_database", "rollback_failed", rollbackError); }
-        throw error;
-      } finally { active = false; binding.close(); }
-      decisionControl?.submit();
-      binding.committed();
-      return result;
+        finish();
+      };
+      try {
+        if (decision) record = connections.joinProjectDecision!(decision, check);
+      } catch (error) { rollback(); throw error; }
+      return {
+        handle, savepointOpen, savepointClose, savepointAbandon, rollback,
+        commit() {
+          try {
+            if (points.length > 0) throw new ActionError("actions.forbidden", "保存点未结束，不能提交事务");
+            if (record) connections.freezeProjectOutcome?.(record);
+            check();
+            writer.exec("COMMIT");
+            if (wrote || record) try { connections.committed?.(); } catch { /* the write is done */ }
+          } catch (error) { rollback(); throw error; }
+          finish();
+          decisionControl?.submit();
+          binding.committed();
+        },
+      };
     },
-  });
+  };
+  databaseSteps.set(client, steps);
   return client;
 }

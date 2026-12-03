@@ -19,7 +19,7 @@ function asyncRequired(value: PromiseLike<unknown>, message: string): Error {
 }
 
 export function adaptFromHost(tag: string, bridged: Record<string, unknown>): unknown {
-  if (tag === "database") return database(bridged as unknown as ExtensionHostDatabaseBridge);
+  if (tag === "database") return database(bridged as ExtensionHostDatabaseBridge);
   throw new Error(`The ExtensionHost does not know the bridged service ${tag}`);
 }
 

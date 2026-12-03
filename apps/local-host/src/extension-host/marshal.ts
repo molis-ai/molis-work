@@ -18,6 +18,13 @@ const ERROR = "molis.extension_host.error";
  */
 export const BRIDGE = "molis.extension_host.bridge";
 
+/**
+ * How this side sends the services that cross as a form of their own: given a value, the plain object to send in its place (functions
+ * and data, encoded as any other), or nothing. Only the Host sets it (`host-adapters.ts`); the worker sends no service.
+ */
+let bridgeOf: (value: object) => { readonly tag: string; readonly form: object } | undefined = () => undefined;
+export function sendBridgesAs(find: typeof bridgeOf): void { bridgeOf = find; }
+
 export interface FunctionRef { readonly [REF]: number }
 export interface SentError {
   readonly [ERROR]: true;
@@ -69,6 +76,13 @@ export function encode<Binding>(value: unknown, table: FunctionTable<Binding>, b
   if (value instanceof Error) return sendError(value);
   if (cloneable(value)) return value;
   if (seen.has(value)) return seen.get(value);
+  const bridge = bridgeOf(value);
+  if (bridge) {
+    const out: Record<string, unknown> = { [BRIDGE]: bridge.tag };
+    seen.set(value, out);
+    for (const [key, member] of Object.entries(bridge.form)) out[key] = encode(member, table, binding, seen);
+    return out;
+  }
   if (Array.isArray(value)) {
     const out: unknown[] = [];
     seen.set(value, out);

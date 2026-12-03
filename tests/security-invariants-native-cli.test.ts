@@ -11,7 +11,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 
 const execute = promisify(execFile), control = { beforeEffect() {} };
 const url = "https://github.com/cli/cli/releases/download/v1.2.3/fixture.tar.gz";
-const caller: ActionCallContext = { actor_id: "native-installer", audience: "agent", project_id: null, permissions: ["connectors:management:read", "connectors:management:write"] };
+const caller: ActionCallContext = { actor_id: "native-installer", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: ["connectors:management:read", "connectors:management:write"] };
 const checksum = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 async function archive(home: string, name: string, contents: (directory: string) => void) {
   const directory = join(home, name); mkdirSync(directory); contents(directory);

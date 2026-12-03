@@ -190,7 +190,7 @@ async function seedMainProjectCases(
     {
       actor_id: "agent:assistant",
       actor_kind: "runtime",
-      audience: "agent",
+      audience: "agent", principal: { kind: "assistant" },
       project_id: mainRef.project_id,
       permissions: [],
       call_id: selfCertCallId,

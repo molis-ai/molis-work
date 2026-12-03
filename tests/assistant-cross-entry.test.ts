@@ -39,7 +39,7 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
   t.after(async () => { service.continuations.close(); await adapter.close(); db.close(); });
   const expected = new Date(Date.now() + 12 * 60 * 60_000), clock = `${String(expected.getHours()).padStart(2, "0")}:${String(expected.getMinutes()).padStart(2, "0")}`;
   const input = subject.input("同一个真实任务", clock);
-  const caller = { actor_id: "web-user", audience: "agent" as const, project_id: project.project_id, permissions: ["schedule:read", "schedule:write"] };
+  const caller = { actor_id: "web-user", audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: ["schedule:read", "schedule:write"] };
   const offered = await home.host.inspectActions(caller, project.reference);
   const create = offered.find(view => view.capability_id === subject.create.capability_id), archive = offered.find(view => view.capability_id === subject.archive.capability_id);
   assert.ok(create); assert.ok(archive);
@@ -98,7 +98,7 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
 for (const failure of ["disabled", "invalid"] as const) test(`W3-09-2-01 assistant ${failure}: the actual preflight preserves its code and reason before review and before dispatch`, { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Assistant preflight", ["schedule"]);
   const before = await home.web.get(subject.path(project.project_id));
-  const offered = await home.host.inspectActions({ actor_id: "web-user", audience: "agent", project_id: project.project_id, permissions: ["schedule:write"] }, project.reference);
+  const offered = await home.host.inspectActions({ actor_id: "web-user", audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["schedule:write"] }, project.reference);
   const create = offered.find(view => view.capability_id === subject.create.capability_id); assert.ok(create);
   if (failure === "disabled") await home.web.delete(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: "schedule", expected_revision: await projectPluginRevision(home.web, project.project_id) });
   const queue = new AgentReviewQueue(), agent = new AgentHost({ reviews: queue });
@@ -126,7 +126,7 @@ for (const failure of ["disabled", "invalid"] as const) test(`W3-09-2-01 assista
   else assert.match(modelReply, /EFFECT_NOT_AUTHORIZED.*No capability with that exact identity is offered here/,
     "SYS-15-S7: stopping the Runtime removes its actions before this round discovers them; no owner action is dispatched");
   if (failure === "disabled") {
-    const now = await home.host.inspectActions({ actor_id: "web-user", audience: "agent", project_id: project.project_id, permissions: ["schedule:write"] }, project.reference);
+    const now = await home.host.inspectActions({ actor_id: "web-user", audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["schedule:write"] }, project.reference);
     assert.equal(now.some(row => row.capability_id === subject.create.capability_id), false, "a disabled Runtime no longer registers actions");
     await home.web.post(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: "schedule", expected_revision: await projectPluginRevision(home.web, project.project_id) });
   }

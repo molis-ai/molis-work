@@ -32,7 +32,7 @@ test("official MCP process uses the shared Host registry and durable writes with
   const served = await serveTestHost(t, { home, host });
   const project = await served.createProject("Gateway");
   const reference = project.reference;
-  const caller: ActionCallContext = { actor_id: "runtime:gateway", project_id: project.project_id, audience: "mcp", permissions: [] };
+  const caller: ActionCallContext = { actor_id: "runtime:gateway", project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:gateway" }, permissions: [] };
   changeMcpClientCredential(home, caller.actor_id, "connect");
   let enter: (() => void) | undefined, release: (() => void) | undefined, barrier: Promise<void> | undefined;
   let cancelled: (() => void) | undefined, finished: (() => void) | undefined;
@@ -165,7 +165,7 @@ test("gateway never retries an uncertain invocation or follows a credential-bear
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address === "object");
   const client = new LocalActionGatewayClient({ url: `http://127.0.0.1:${address.port}`, homeDirectory: "/fixture", credentialHomeDirectory: credentialHome, controlToken: "fixture-token", clientId: "fixture", projectId: null });
-  const caller: ActionCallContext = { actor_id: "fixture", project_id: null, audience: "mcp", permissions: [] };
+  const caller: ActionCallContext = { actor_id: "fixture", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "fixture" }, permissions: [] };
   try {
     await client.discover(caller);
     await assert.rejects(client.invoke(caller, save, { text: "once" }), { code: "actions.delivery_unknown" });
@@ -200,7 +200,7 @@ async function fixtureService() {
   const disconnect = async () => { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); };
   const stop = async () => { await disconnect(); await rm(credentialHome, { recursive: true, force: true }); };
   const client = new LocalActionGatewayClient({ url: origin, homeDirectory: "/fixture", credentialHomeDirectory: credentialHome, controlToken: "fixture-token", clientId: "fixture", projectId: null });
-  const caller: ActionCallContext = { actor_id: "fixture", project_id: null, audience: "mcp", permissions: [] };
+  const caller: ActionCallContext = { actor_id: "fixture", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "fixture" }, permissions: [] };
   return { seen, state, origin, disconnect, stop, client, caller };
 }
 
@@ -361,7 +361,7 @@ async function residentCallIdFixture() {
   const served = await serveTestHost(null, { home, host });
   const project = await served.createProject("Call id");
   const reference = project.reference;
-  const caller: ActionCallContext = { actor_id: "runtime:call-id", project_id: project.project_id, audience: "mcp", permissions: [] };
+  const caller: ActionCallContext = { actor_id: "runtime:call-id", project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:call-id" }, permissions: [] };
   const look: ActionDefinition<Record<string, never>, { seen: number }> = { capability_id: "unknown.gateway.look", version: 1, operation: "query", action: {
     title: "Look at notes", description: "Persistent fixture read", kind: "query", effect: "read", scope: "project", audiences: ["mcp"], permissions: ["notes:read"], subject_kinds: [],
     input_schema: { type: "object", properties: {} },

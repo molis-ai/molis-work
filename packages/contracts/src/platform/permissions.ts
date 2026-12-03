@@ -98,8 +98,7 @@ export interface PermissionGrantRecord {
  * (`"personal"` for the personal space, `null` for a Home-wide caller): the cross-space floor (C-11) reads it from here and nowhere else. A
  * caller that is not an action (a conversation board's rule, for one) has it filled by the Host from its own records, never from input.
  */
-export type PermissionCaller = { readonly principal: CallPrincipal }
-  & Pick<ActionCallContext, "project_id" | "delegated_by" | "scene_binding" | "user_action" | "call_id">;
+export type PermissionCaller = Pick<ActionCallContext, "principal" | "project_id" | "delegated_by" | "scene_binding" | "user_action" | "call_id">;
 
 export interface PermissionCheckRequest {
   readonly scope: PermissionScope;

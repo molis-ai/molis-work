@@ -84,7 +84,7 @@ test("RAC-406 plugins.installed.list is the person's read of one project: other 
     installed: async projectId => { asked = projectId; return entries; } });
   const actions = new ActionService();
   actions.registerProvider(pluginInstallProvider(service));
-  const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: "project-one", permissions: PLUGIN_INSTALL_PERMISSIONS, ...extra });
+  const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "project-one", permissions: PLUGIN_INSTALL_PERMISSIONS, ...extra });
   const target = { capability_id: pluginInstallActions.installed.capability_id, version: pluginInstallActions.installed.version };
   for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
     assert.deepEqual((await actions.discover(caller({ audience }))).filter(view => view.capability_id === target.capability_id), [], `${audience} does not see it`);
@@ -248,7 +248,7 @@ test("install preview and installedPluginViews localize manifest name_text and p
   });
   const authority = (locale: "en" | "zh") => ({
     actor_id: LOCAL_PERSON_ACTOR_ID,
-    audience: "user" as const,
+    audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
     project_id: "project-one",
     permissions: PLUGIN_INSTALL_PERMISSIONS,
     locale,

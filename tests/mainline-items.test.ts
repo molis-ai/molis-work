@@ -25,7 +25,7 @@ import { observationBlock, observed } from "./fixtures/observation-block.js";
  */
 
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
-const person = (projectId: string, change: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: projectId,
+const person = (projectId: string, change: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId,
   permissions: [MAINLINE_READ_PERMISSION, MAINLINE_ARRANGE_PERMISSION, MAINLINE_PLACE_PERMISSION, "notes:read", "notes:write", "goals:read", "goals:write", "homebg:read"], ...change });
 const groupOf = (mainline: Mainline, itemId: string) => mainline.groups.find(group => group.items.some(entry => entry.item_id === itemId))?.group_id;
 const order = (mainline: Mainline, groupId: string) => mainline.groups.find(group => group.group_id === groupId)!.items.map(entry => [entry.item_id, entry.pinned]);
@@ -260,7 +260,7 @@ test("MLC-08 another person's item, another project's item and an object the cal
   await assert.rejects(me.invoke(mainlineItemActions.holdsBind, { subject: at, target: at }), code("actions.input_invalid"), "an item does not hold an item");
   const unread = as(person(projectId, { permissions: [MAINLINE_READ_PERMISSION, MAINLINE_ARRANGE_PERMISSION] }));
   await assert.rejects(unread.invoke(mainlineItemActions.create, { from: N1 }), code("mainline.subject_unreadable"), "a caller without the owner's grant reads nothing");
-  await assert.rejects(as(person(projectId, { audience: "workflow" })).invoke(mainlineItemActions.move, { item_id: item.item_id, group_id: "next", index: 0 }),
+  await assert.rejects(as(person(projectId, { audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" } })).invoke(mainlineItemActions.move, { item_id: item.item_id, group_id: "next", index: 0 }),
     code("actions.forbidden"), "a workflow does not arrange anyone's mainline");
   assert.deepEqual((await me.invoke(mainlineItemActions.read, {})).mainline, mainline, "nothing changed");
   const rows = host.callLog!.list(projectId).filter(row => row.capability_id.startsWith("mainline."));

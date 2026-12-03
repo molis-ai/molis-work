@@ -122,9 +122,19 @@ type AttachmentWrite = ConversationAttachmentUploadRequest & { beforeEffect?: ()
 /** Host-owned views can download an original once the caller's saved reference has been checked. */
 export type AttachmentRead = Omit<ConversationAttachmentRequest, "as"> & { as: ConversationAttachmentRequest["as"] | "original" };
 export type AttachmentReadResult = ConversationAttachmentContent & { original?: Uint8Array };
-/** What one attach call did: `created` is whether this call wrote the owner's row, or found the same bytes already kept. */
-export type KeptAttachment = { attachment: ConversationAttachment; created: boolean };
-const attaching = new Map<string, Promise<KeptAttachment>>();
+/**
+ * What one attach call did. `created` is whether this call wrote the owner's row, or found the same bytes already kept.
+ * The caller settles it once: `keep()` when it uses the attachment, `letGo()` when it cannot. A row an offer wrote is held by that
+ * offer and by every later offer that found it before all of them settled; it is forgotten when the last of them lets go and none kept it.
+ * A row found already settled is someone else's: settling it does nothing.
+ */
+export type KeptAttachment = { attachment: ConversationAttachment; created: boolean; keep(): void; letGo(): Promise<void> };
+type Published = { attachment: ConversationAttachment; created: boolean };
+/** Same-key offers and releases, one after another. */
+const attaching = new Map<string, Promise<unknown>>();
+/** A row an offer wrote whose holders (that offer, and later offers that found it) have not all settled. Memory only. */
+type Watch = { holders: number; kept: boolean };
+const unsettled = new Map<string, Watch>();
 
 /**
  * Keeps one file the person brought, for this owner. A picture (by its bytes) is kept as it is, up to 5 MB; any other file is read
@@ -133,7 +143,21 @@ const attaching = new Map<string, Promise<KeptAttachment>>();
  */
 export async function attachConversationFile(home: string, owner: AttachmentOwner, upload: MaterialUpload,
   options: AttachmentWrite = {}): Promise<ConversationAttachment> {
-  return (await keepConversationFile(home, owner, upload, options)).attachment;
+  const kept = await keepConversationFile(home, owner, upload, options);
+  kept.keep();
+  return kept.attachment;
+}
+
+/** Runs `step` after every earlier offer or release of the same key, and lets the next one wait for it. */
+async function inTurn<T>(key: string, step: () => Promise<T>): Promise<T> {
+  const previous = attaching.get(key);
+  const turn = (async () => {
+    await previous?.catch(() => undefined);
+    return step();
+  })();
+  attaching.set(key, turn);
+  try { return await turn; }
+  finally { if (attaching.get(key) === turn) attaching.delete(key); }
 }
 
 /** `attachConversationFile`, saying whether this call kept the bytes or found them kept: a caller that lets go only lets go of what it kept. */
@@ -146,21 +170,36 @@ export async function keepConversationFile(home: string, owner: AttachmentOwner,
   options.signal?.throwIfAborted();
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   // Concurrent offers of the same bytes by this owner share its first successful extraction. Each offer keeps its own authority.
+  // A row one offer wrote is held by every offer that found it before all settled: one letting go leaves it to the others.
   const key = JSON.stringify([home, ...ownerKey(owner), sha256]);
-  const previous = attaching.get(key);
-  const offer = (async () => {
-    await previous?.catch(() => undefined);
+  return inTurn(key, async (): Promise<KeptAttachment> => {
     options.signal?.throwIfAborted();
-    return publishAttachment(home, owner, { name, bytes, image, sha256 }, options);
-  })();
-  attaching.set(key, offer);
-  try { return await offer; }
-  finally { if (attaching.get(key) === offer) attaching.delete(key); }
+    const published = await publishAttachment(home, owner, { name, bytes, image, sha256 }, options);
+    // Found settled (kept before, or by someone else): not this call's to let go.
+    let watch = published.created ? undefined : unsettled.get(key);
+    if (!published.created && !watch) return { ...published, keep: () => {}, letGo: async () => {} };
+    if (watch) watch.holders += 1;
+    else unsettled.set(key, watch = { holders: 1, kept: false });
+    const held = watch;
+    let done = false;
+    // The last holder to settle closes the watch; a watch replaced meanwhile covered a row already forgotten.
+    const settle = (keep: boolean) => {
+      if (done) return false;
+      done = true;
+      held.kept ||= keep;
+      held.holders -= 1;
+      if (held.holders > 0 || unsettled.get(key) !== held) return false;
+      unsettled.delete(key);
+      return !held.kept;
+    };
+    return { ...published, keep: () => { settle(true); },
+      letGo: () => inTurn(key, async () => { if (settle(false)) await forgetOwnedAttachments(home, owner, [published.attachment.ref]); }) };
+  });
 }
 
 async function publishAttachment(home: string, owner: AttachmentOwner,
   file: { name: string; bytes: Buffer; image: ConversationAttachmentImageType | null; sha256: string },
-  options: AttachmentWrite): Promise<KeptAttachment> {
+  options: AttachmentWrite): Promise<Published> {
   const { name, bytes, image, sha256 } = file;
   const directory = blobsOf(home), target = path.join(directory, sha256);
   const check = async () => { await options.beforeEffect?.(); options.signal?.throwIfAborted(); };

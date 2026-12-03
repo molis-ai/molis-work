@@ -61,7 +61,7 @@ function harness() {
   };
   const registration = assistantLineRegistration(() => source);
   let effects = 0;
-  const person: ActionCallContext = { actor_id: "local-person", project_id: "p1", audience: "user", permissions: [] };
+  const person: ActionCallContext = { actor_id: "local-person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   const invoke = <T>(capability: string, input: unknown, caller: ActionCallContext = person) => {
     const handler = registration.handlers.find(one => one.capability_id === capability)!;
     return handler.handle({ ...caller, beforeEffect: async () => { effects++; } } as Parameters<typeof handler.handle>[0], input) as Promise<T>;
@@ -146,7 +146,7 @@ test("WLN-34 WLN-38: which event a task is done for is kept on the task; a work 
   await assert.rejects(invoke("assistant.serves.bind", { task: subject("thread"), event: subject("plan") }), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
   await assert.rejects(invoke("assistant.serves.list", { task: subject("nowhere") }), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
   await assert.rejects(invoke("assistant.serves.list", { task: { kind: "coding_session", id: "errand" } }), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
-  const elsewhere: ActionCallContext = { actor_id: "local-person", project_id: "p2", audience: "user", permissions: [] };
+  const elsewhere: ActionCallContext = { actor_id: "local-person", project_id: "p2", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   await assert.rejects(invoke("assistant.serves.release", { task: subject("errand") }, elsewhere), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
   await assert.rejects(invoke("assistant.events", WINDOW, { ...elsewhere, project_id: null }), (error: unknown) => (error as { code?: string }).code === "assistant.scope");
   assert.equal(placed.length, 5, "a refused call keeps nothing");
@@ -157,7 +157,7 @@ test("WLN-34 WLN-38: which event a task is done for is kept on the task; a work 
 test("WLN-39: the stop on a row stops that work; a work of another project is not found and nothing is stopped", async () => {
   const { invoke, stopped } = harness();
   assert.deepEqual(await invoke("assistant.background.stop", { work_id: "errand" }), { stopped: true });
-  await assert.rejects(invoke("assistant.background.stop", { work_id: "errand" }, { actor_id: "local-person", project_id: "p2", audience: "user", permissions: [] }), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
+  await assert.rejects(invoke("assistant.background.stop", { work_id: "errand" }, { actor_id: "local-person", project_id: "p2", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
   await assert.rejects(invoke("assistant.background.stop", { work_id: "thread" }), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
   assert.deepEqual(stopped, ["errand"]);
 });
@@ -179,7 +179,7 @@ test("WLN-10, PWA-135: a work that waits on a confirmation lists each held effec
   assert.deepEqual(await invoke("assistant.background.decide", { work_id: "tracked", review_id: "r2", version: "v-r2", decision: "reject", note: "别动这个文件" }), { decided: "reject" });
   assert.equal(effects(), before + 2, "each answer passes beforeEffect");
   const missing = (error: unknown) => (error as { code?: string }).code === "assistant.not_found";
-  await assert.rejects(invoke("assistant.background.decide", { work_id: "tracked", review_id: "r1", version: "v-r1", decision: "approve" }, { actor_id: "local-person", project_id: "p2", audience: "user", permissions: [] }), missing);
+  await assert.rejects(invoke("assistant.background.decide", { work_id: "tracked", review_id: "r1", version: "v-r1", decision: "approve" }, { actor_id: "local-person", project_id: "p2", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }), missing);
   await assert.rejects(invoke("assistant.background.decide", { work_id: "thread", review_id: "r1", version: "v-r1", decision: "approve" }), missing);
   await assert.rejects(invoke("assistant.background.decide", { work_id: "nope", review_id: "r1", version: "v-r1", decision: "approve" }), missing);
   assert.deepEqual(decided, [{ work_id: "tracked", review_id: "r1", version: "v-r1", decision: "approve" }, { work_id: "tracked", review_id: "r2", version: "v-r2", decision: "reject", note: "别动这个文件" }]);
@@ -189,7 +189,7 @@ test("S-49 WLN-39: the Assistant's own round reads its project's task table as a
   const { invoke, tables } = harness();
   const T = ASSISTANT_TASK_TABLE_ACTION;
   assert.deepEqual([T.action.audiences, T.action.kind, T.action.effect, T.action.scope], [["agent"], "query", "read", "project"], "offered to Agents only, a read, in a project");
-  const round = (more: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "local-person", actor_kind: "runtime", project_id: "p1", audience: "agent", permissions: [], skill_round: { consumer: "assistant", named: [] }, ...more });
+  const round = (more: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "local-person", actor_kind: "runtime", project_id: "p1", audience: "agent", principal: { kind: "assistant" }, permissions: [], skill_round: { consumer: "assistant", named: [] }, ...more });
   const table = await invoke<{ tasks: Array<Record<string, unknown>>; unreadable: string[] }>(T.capability_id, {}, round());
   assert.deepEqual(table, { unreadable: ["坏掉的提供方"], tasks: [
     { subject: { kind: "coding_session", id: "s1" }, title: "修登录", state: "running", step: "跑了 3 项", waiting: false, who: "Coding", from: "Coding", serves: [{ kind: "coding_session", id: "s1" }], asks: [], updated_at: at(48) },
@@ -202,7 +202,7 @@ test("S-49 WLN-39: the Assistant's own round reads its project's task table as a
   for (const [why, caller] of [
     ["another plugin's Agent", round({ skill_round: { consumer: "coding", named: [] } })], ["an Agent that is not the Assistant's round", round({ skill_round: { consumer: "agent", named: [] } })],
     ["an Agent call with no round", round({ skill_round: undefined })], ["a call a plugin handed on", round({ host_plugin: { plugin_id: "x", install_id: "i", project_id: "p1" } as never })],
-    ["a delegated call", round({ delegated_by: "someone" as never })], ["a workflow", round({ audience: "workflow" })], ["an MCP client", round({ audience: "mcp" })], ["the page", round({ audience: "user" })],
+    ["a delegated call", round({ delegated_by: "someone" as never })], ["a workflow", round({ audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" } })], ["an MCP client", round({ audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" } })], ["the page", round({ audience: "user", principal: { kind: "human", entry: "workbench" } })],
     ["a personal round, which has no project", round({ project_id: null })]] as const) await assert.rejects(invoke(T.capability_id, {}, caller as ActionCallContext), refused, why);
   assert.deepEqual(tables, ["p1"], "no refused call read the table");
 });

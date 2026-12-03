@@ -90,7 +90,7 @@ test("SPC-C08 the declared actions validate caller and input, then read and writ
     ],
   });
   t.after(dispose);
-  const person: ActionCallContext = { project_id: projectId, actor_id: actorId, audience: "user", permissions: ["projects:settings"] };
+  const person: ActionCallContext = { project_id: projectId, actor_id: actorId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["projects:settings"] };
   const before = await service.invoke(person, get, {}) as VersionedProjectPluginMembership;
   const other = f.get(otherProjectId);
   const change = { plugin_id: "pages", enabled: true, expected_revision: before.revision };
@@ -317,7 +317,7 @@ test("UPP-21 partitions.plugins.set@1 changes several members of one partition a
     ],
   });
   t.after(dispose);
-  const person: ActionCallContext = { project_id: "personal", actor_id: actorId, audience: "user", permissions: ["projects:settings"] };
+  const person: ActionCallContext = { project_id: "personal", actor_id: actorId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["projects:settings"] };
   const before = await service.invoke(person, get, {}) as VersionedPartitionPluginMembership;
   assert.equal(before.partition_id, "personal");
   const project = f.get();

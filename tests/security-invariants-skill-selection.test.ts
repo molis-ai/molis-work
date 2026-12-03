@@ -25,7 +25,7 @@ async function withCatalog(run: (catalog: SkillCatalog, skills: CatalogSkill[], 
     await run(new SkillCatalog({ definitions, withSkills: async (_caller, use) => use(skills), resource: () => new Uint8Array(), publishers: () => new Map() }), skills, definitions);
   } finally { await rm(home, { recursive: true, force: true }); }
 }
-const agent = (round: ActionSkillRound): ActionCallContext => ({ actor_id: "assistant", project_id: "project-a", audience: "agent", permissions: [...SKILLS_PERMISSIONS], skill_round: round });
+const agent = (round: ActionSkillRound): ActionCallContext => ({ actor_id: "assistant", project_id: "project-a", audience: "agent", principal: { kind: "assistant" }, permissions: [...SKILLS_PERMISSIONS], skill_round: round });
 const outcome = async (catalog: SkillCatalog, caller: ActionCallContext, ...skills: CatalogSkill[]) =>
   (await catalog.readBodies(caller, skills.map(skill => skill.ref))).results.map(result => result.ok ? "ok" : result.reason);
 

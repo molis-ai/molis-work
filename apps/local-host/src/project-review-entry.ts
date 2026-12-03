@@ -151,8 +151,8 @@ export async function invokeProjectReviewManagement(host: MolisWorkLocalHost, pr
   const action = Object.freeze({ ...entryUserAction("management", project.project_id, { id: callId }), source: "management" as const });
   managementIssued.set(action, { host, project, action, assertCurrent, ...(signal ? { signal } : {}) });
   const definition = projectReviewEntryActions[name].definition;
-  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: project.project_id, audience: "user", permissions: [],
-    user_action: action, allowed_actions: [{ capability_id: definition.capability_id, version: definition.version }], call_id: callId,
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: project.project_id, audience: "user",
+    principal: { kind: "human", entry: "cli" }, permissions: [], user_action: action, allowed_actions: [{ capability_id: definition.capability_id, version: definition.version }], call_id: callId,
     ...(signal ? { signal } : {}), validate_authority: async () => { assertCurrent(); }, assert_authority_current: () => { assertCurrent(); } };
   // Held as a protected action for the call, so the Host keeps its identity (`snapshotHostUserAction`) and the handler finds it here.
   try { return await withProtectedHostAction(action, () => bindActionClient(host.actionClient(project), () => caller).invoke(definition as ActionDefinition<unknown, unknown>, input)); }

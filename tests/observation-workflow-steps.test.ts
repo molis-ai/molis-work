@@ -143,7 +143,7 @@ test("OCL-11 S-35: a continuation cancelled or losing authority mid-handoff reco
   const client = served.host.actionClient(project.reference);
   const feedPermissions = feedManifest.actions!.filter(definition => definition.action.workflow_content?.id === "feed").flatMap(definition => definition.action.permissions);
   const baseCaller = {
-    actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, audience: "user" as const,
+    actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
     project_id: project.project_id, permissions: [...new Set([...WORKFLOWS_ACTION_PERMISSIONS, "model:invoke", ...feedPermissions])],
     user_action: { source: "web" as const, conversation_ref: "test-wf", message_ref: "msg-1" },
   };

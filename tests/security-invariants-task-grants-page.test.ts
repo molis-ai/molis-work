@@ -40,7 +40,7 @@ async function world(t: TestContext) {
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [titled.definition, untitled.definition] } });
   const open = async (title: string) => {
     const project = await f.project(title);
-    await f.host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: [] }, project.reference);
+    await f.host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [] }, project.reference);
     const install = titled.contexts.at(-1)?.install_id, other = untitled.contexts.at(-1)?.install_id;
     assert.ok(install && other, "both plugins run in the project");
     const prefix = `/projects/${project.project_id}`, endpoint = prefix + "/api/settings/task-grants";
@@ -84,7 +84,7 @@ test("S-task-grants-page TGA-28 the settings route is the person's own page's: a
 
   // Each mode takes its own keys only: an actor, a project, another installation's name under another key, anything else is refused.
   const bodies = [{ mode: "list" }, set, { ...set, categories: [] }, { mode: "titles", plugin_install_id: a.install, cursor: null }];
-  for (const body of bodies) for (const extra of [{ project_id: b.project.project_id }, { actor_id: "agent:prologue" }, { install_id: a.other }, { audience: "agent" }, { note: "x" }]) {
+  for (const body of bodies) for (const extra of [{ project_id: b.project.project_id }, { actor_id: "agent:prologue" }, { install_id: a.other }, { audience: "agent", principal: { kind: "assistant" } }, { note: "x" }]) {
     const refused = await a.post({ ...body, ...extra });
     assert.equal(refused.status, 400, JSON.stringify({ mode: body.mode, extra }));
     assert.equal(((await refused.json()) as { code: string }).code, "actions.input_invalid");
@@ -175,7 +175,7 @@ test("R-06 F-hc2-43 task-grants titles skips an empty filtered first page instea
 
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [definition] } });
   const project = await f.project("Grants empty page");
-  await f.host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: [] }, project.reference);
+  await f.host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [] }, project.reference);
   const install = contexts.at(-1)?.install_id;
   assert.ok(install);
   const endpoint = `/projects/${project.project_id}/api/settings/task-grants`;

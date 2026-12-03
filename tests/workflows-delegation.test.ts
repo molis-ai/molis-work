@@ -85,7 +85,7 @@ async function setup(t: TestContext) {
   };
   const instance = async (id: string) => (await call("GET", `/workflows/instances/${id}`)).body.instance as WorkflowInstance;
   /** A caller shaped like an Agent run: the audience, the permissions it was given, and the list of actions it may use. */
-  const agent = (allowed?: readonly ActionReference[]): ActionCallContext => ({ actor_id: "agent:wf-test", audience: "agent", project_id: projectId,
+  const agent = (allowed?: readonly ActionReference[]): ActionCallContext => ({ actor_id: "agent:wf-test", audience: "agent", principal: { kind: "assistant" }, project_id: projectId,
     permissions: AGENT_PERMISSIONS, ...(allowed ? { allowed_actions: allowed.map(item => ({ ...item })) } : {}) });
   /** Without an action list the Agent sees every action its audience and permissions reach. */
   const feedContent = async (): Promise<ActionView[]> => (await client.discover(agent())).filter(view => view.action.workflow_content?.id === "feed");

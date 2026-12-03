@@ -42,7 +42,7 @@ for (const width of [1440, 390]) test(`Onboarding ${width}px: the overview and t
   // Todo there, since the platform adds no plugin to the personal space on its own.
   await addProjectPlugin(web, PERSONAL_SPACE_PROJECT_ID, "todo");
   const space = localHost.actionClient(molisWorkHostProjectReference({ databasePath: partitionDatabasePath(homeDirectory, PERSONAL_SPACE_PROJECT_ID), projectId: PERSONAL_SPACE_PROJECT_ID }));
-  const { batch } = await space.invoke({ actor_id: "web-user", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "user", permissions: [...drafter.take.action.permissions] },
+  const { batch } = await space.invoke({ actor_id: "web-user", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...drafter.take.action.permissions] },
     drafter.take as ActionDefinition<OnboardingDraftInput, { batch: OnboardingDraftBatch }>,
     { title: "开始使用时整理的待办", origin: "onboarding", request_id: `onboarding:${id}:e2e:1`, materials: [{ title: "张总：新版方案", text: MAIL }] });
   // The journey's staging holds the mail as its file and its text, under its digest (docs/system/HOME-DATA.md).

@@ -35,7 +35,7 @@ test("headless runtime companions are discovered and called by the official MCP 
       catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "git", actor_id: "owner" });
       const served = await serveTestHost(null, { home, host });
       const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-      const caller: ActionCallContext = { actor_id: "runtime:reader", project_id: project.project_id, audience: "mcp", permissions: ["artifact:read"] };
+      const caller: ActionCallContext = { actor_id: "runtime:reader", project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:reader" }, permissions: ["artifact:read"] };
       const client = host.actionClient(reference), clients: Client[] = [];
       const connect = async (identity: string) => {
     changeMcpClientCredential(home, `runtime:${identity}`, "connect");

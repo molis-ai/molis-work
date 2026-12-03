@@ -15,6 +15,23 @@ test("AUT-06 AUT-08: the Assistant work summary opens the suggestion and returns
   // The work's summary, with the suggestions' entry, is among its details: 更多 › 详情 (36A-3).
   await page.evaluate(OPEN_DETAILS);
   await page.wait("document.querySelector('[data-assistant-automation]')?.checkVisibility()");
+  // The conversation shown again on the tab it already shows redraws the column with nothing asked of it: the details stay open.
+  const redraw = await page.evaluate<{ drawn: number; info: number; details: boolean }>(`(async () => {
+    const panel = document.querySelector('[data-assistant-panel]'), column = panel.querySelector('[data-assistant-side]');
+    const seen = { drawn: 0, info: 0 };
+    const drawn = new MutationObserver(records => { seen.drawn += records.length; }), info = new MutationObserver(records => { seen.info += records.length; });
+    drawn.observe(column.querySelector('[data-info-tabs]'), { subtree: true, attributes: true, attributeFilter: ['aria-selected'] });
+    info.observe(column, { attributes: true, attributeFilter: ['data-info'] });
+    panel.hidden = true;
+    panel.hidden = false;
+    await new Promise(requestAnimationFrame);
+    drawn.disconnect();
+    info.disconnect();
+    return { ...seen, details: document.querySelector('[data-assistant-automation]').checkVisibility() };
+  })()`);
+  assert.ok(redraw.drawn > 0, "the column was drawn again");
+  assert.equal(redraw.info, 0, "the tab it already shows is not written again");
+  assert.equal(redraw.details, true, "a same-value redraw of the column keeps the details open");
   await page.click("[data-assistant-automation]");
   await loaded();
   await page.click(suggestion + " summary");

@@ -13,6 +13,7 @@ import {
 import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { observationBlock, observed } from "./fixtures/observation-block.js";
 
+import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 /** An in-memory secret store: the layer only asks for `get` and `createIfAbsent`. */
 function memorySecrets() {
   const values = new Map<string, string>();
@@ -32,10 +33,10 @@ function fixture(t: test.TestContext, options: { demo?: string[]; now?: () => Da
     records: (filter?: Parameters<typeof readRecords>[1]) => { layer.flush(); return readRecords(db(), filter); } };
 }
 
-const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "local-person", actor_kind: "user", project_id: "p1", audience: "user", permissions: [], call_id: "call-1", ...extra });
-const agent = (extra: Partial<ActionCallContext> = {}): ActionCallContext => person({ actor_id: "agent-1", actor_kind: "runtime", audience: "agent", runtime_session_id: "rs-1", ...extra });
+const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "local-person", actor_kind: "user", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], call_id: "call-1", ...extra });
+const agent = (extra: Partial<ActionCallContext> = {}): ActionCallContext => person({ actor_id: "agent-1", actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" }, runtime_session_id: "rs-1", ...extra });
 /** A plugin's Host-issued caller, as the platform gives it to a system action. */
-const pluginCaller = (plugin_id: string, install_id: string): ActionCallContext => person({ audience: "plugin", actor_kind: "runtime",
+const pluginCaller = (plugin_id: string, install_id: string): ActionCallContext => person({ audience: "plugin", principal: { kind: "plugin", plugin_uuid: { plugin_id, install_id, actor_id: "x", project_id: "p1", declaration: { manifest: {} as never }, assertActive: () => {} }.plugin_id }, actor_kind: "runtime",
   host_plugin: { plugin_id, install_id, actor_id: "x", project_id: "p1", declaration: { manifest: {} as never }, assertActive: () => {} } });
 /** Runs the report handler as the dispatcher would; it answers synchronously, from the queue. */
 const reporter = (layer: ObservationLayer, shellEntry: (caller: ActionCallContext) => void = () => {}) => {
@@ -238,7 +239,7 @@ test("OCL-09: clearing a plugin's data removes its records and the content of ca
   const plugin = pluginCaller("notes", "notes-install");
   reporter(f.layer)(plugin, [{ fact: "notes.saved", outcome: "succeeded" }]);
   f.layer.observed(agent(), write, done({ to: "notes" }, { id: 1 }));
-  f.layer.observed(person({ audience: "plugin", plugin_install_id: "notes-install" }), { ...write, capability_id: "todo.create", provider_id: "todo-install" }, done({ from: "notes" }, {}));
+  f.layer.observed(person({ audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: "notes-install" }), { ...write, capability_id: "todo.create", provider_id: "todo-install" }, done({ from: "notes" }, {}));
   f.layer.observed(agent(), { ...write, capability_id: "todo.create", provider_id: "todo-install" }, done({ other: true }, {}));
   f.layer.flush();
   f.layer.purgePlugin({ plugin_id: "notes", install_ids: ["notes-install"], provider_ids: ["notes-install"] });
@@ -312,7 +313,7 @@ test("OCL-11: the exit never records the observation layer's own calls, known by
 
 test("OCL-01: an exit record names the runtime client that acted, from the Host's audit name and never from input", t => {
   const f = fixture(t);
-  f.layer.observed(agent({ audience: "mcp", audit_actor_id: "client-7:session-2" }), read, done({ client: "forged" }, { ok: true }));
+  f.layer.observed(agent({ audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" }, audit_actor_id: "client-7:session-2" }), read, done({ client: "forged" }, { ok: true }));
   f.layer.observed(person(), read, done({}, { ok: true }));
   const [mcp, page] = f.records({ fact: "action.call" });
   assert.equal(mcp!.detail.client, "client-7:session-2");

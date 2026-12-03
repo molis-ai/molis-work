@@ -59,7 +59,7 @@ async function taskEntries(ports: AuthorizationManagementPorts, preference: McpT
 }
 
 async function actionTitles(ports: AuthorizationManagementPorts, ref: LocalHostProjectReference | undefined) {
-  const catalog = await ports.host.inspectPreparedActionMetadata({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: ref?.project_id ?? null, audience: "user", permissions: [] }, ref)
+  const catalog = await ports.host.inspectPreparedActionMetadata({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: ref?.project_id ?? null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, ref)
     .catch(() => []);
   return new Map(catalog.map(view => [JSON.stringify([view.capability_id, view.version, view.provider.provider_id]),
     { title: view.action.title, provider: view.provider.title }]));
@@ -80,7 +80,7 @@ function savedMcpEntries(ports: AuthorizationManagementPorts, rows: readonly Sav
     const ref = row.project_id ? ports.projects.get(row.project_id) : undefined;
     let title: string | undefined;
     if (row.project_id === null || ref) {
-      const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: row.project_id, audience: "user" as const, permissions: [] };
+      const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: row.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
       title = ports.host.inspectOneActionMetadata(caller, row, ref)?.action.title
         ?? declaredGrantTitle(shippedPartByManifestId(row.provider_id)?.manifest, row);
       if (title === undefined) {

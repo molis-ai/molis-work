@@ -20,7 +20,7 @@ type Session = { session_id: string; mode: string | null; runs: AgentRunView[] }
 test("a session that ran 执行 runs 修改 next in the same Home: the two rounds' action packs do not collide", { timeout: 90_000 }, async t => {
   const f = await codingProductHost(t, async () => cogniaModelResponse("好的。"));
   const project = f.project.project_id;
-  const owner: ActionCallContext = { actor_id: "web-user", project_id: project, audience: "user", permissions: ["artifact:read", "artifact:write", "storage:private"] };
+  const owner: ActionCallContext = { actor_id: "web-user", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] };
   const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: project }));
   const invoke = <Output>(role: WorkExecutorRole, input: unknown) => client.invoke(owner, roles[role], input) as Promise<Output>;
   const round = async (session_id: string, task: string) => {

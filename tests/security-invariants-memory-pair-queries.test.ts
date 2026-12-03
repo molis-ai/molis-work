@@ -19,7 +19,7 @@ async function pairedHome(t: TestContext, expires_at?: string) {
     return upkeep.call(this, caller, { ...options, tidy: async () => ({ duplicates: [], conflicts: [{ a: a.memory_id, b: b.memory_id, why: "周报格式不一致" }] }) });
   });
   try { await home.web.post("/api/memory/upkeep", {}); } finally { classify.mock.restore(); }
-  const client = home.host.homeActionClient(), reader = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, permissions: ["memory:read"] };
+  const client = home.host.homeActionClient(), reader = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["memory:read"] };
   const query = () => client.invoke(reader, memoryActions.pairs, { scope: "personal" });
   const initial = await query(); assert.equal(initial.pairs.length, 1);
   const ledger = openMemoryLedger({ homeDirectory: home.home }); t.after(() => ledger.close());

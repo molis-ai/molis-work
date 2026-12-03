@@ -73,16 +73,16 @@ function mcpOperationTarget(config: StoredMcpConfiguration) {
 
 /** Persistent stable pins are checked once before this operation captures its current generation. */
 export async function activeMcpOperation(home: string, id: string, testServers?: Readonly<Record<string, McpServerConfiguration>>):
-Promise<{ config: StoredMcpConfiguration; authority: McpOperationAuthority }> {
-  const captured = await captureMcpOperationSource(home, id), { config, registry, source } = captured;
-  if (config.transport === "stdio") return { config, authority: { server: { endpoint: "", stdio: true }, check: captured.check, commit: () => {} } };
+Promise<{ config: StoredMcpConfiguration; authority: McpOperationAuthority; identity: string }> {
+  const captured = await captureMcpOperationSource(home, id), { config, registry, source, identity } = captured;
+  if (config.transport === "stdio") return { config, identity, authority: { server: { endpoint: "", stdio: true }, check: captured.check, commit: () => {} } };
   const resolved = await resolveMcpServer(home, config.serviceId, config.endpoint, testServers);
   const authority = { server: resolved.server, source, commit: mcpSourceCheck(registry), check: () => {
     captured.check();
     if (config.tokenScheme !== resolved.server.tokenScheme) throw connectorErrors["connector.mcp.configuration"]("MCP 连接已改变，请重新读取");
   } };
   authority.check();
-  return { config, authority };
+  return { config, authority, identity };
 }
 
 export function mcpDeclarationFingerprint(method: PluginMcpMethodDeclaration): string {

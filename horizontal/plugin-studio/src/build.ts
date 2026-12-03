@@ -48,7 +48,7 @@ export interface StudioBuildResult {
 }
 
 /** Entry points a standard plugin has; the client one is optional. */
-const ENTRIES = [["src/index.ts", "index.js"], ["src/client.ts", "client.js"]] as const;
+const ENTRIES = [["src/index.ts", "index.mjs"], ["src/client.ts", "client.mjs"]] as const;
 /** The two platform packages every plugin may import; they resolve from the Studio's own installation, not the draft. */
 const PLATFORM_PACKAGES = ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-contracts"];
 /** Not copied: a repository's history is no part of a plugin and is never bundled. */

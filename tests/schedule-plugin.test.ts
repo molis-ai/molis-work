@@ -216,7 +216,7 @@ test("读一条定时任务：先说每天几点跑、是否已停用，再是�
     createTask: unused, updateTask: unused, archiveTask: unused, setTaskEnabled: unused, openTask: unused });
   const read = handlers.find(row => row.capability_id === "schedule.subject.read");
   assert.ok(read);
-  const context = await read.handle({ actor_id: "test", project_id: "schedule-project", audience: "agent", permissions: [], beforeEffect: async () => {} },
+  const context = await read.handle({ actor_id: "test", project_id: "schedule-project", audience: "agent", principal: { kind: "assistant" }, permissions: [], beforeEffect: async () => {} },
     { subject_kind: "schedule_task", subject_id: "sct-1" }) as { content: string };
   assert.equal(context.content, "每天 09:00 运行（已停用）\n\n把未读按来源归类");
 });

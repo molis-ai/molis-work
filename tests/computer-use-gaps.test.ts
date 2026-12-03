@@ -195,7 +195,7 @@ test("operation records are listed for the project that owns them, including no 
     const foreign = records.start({ session_id: "s-b", run_id: null, project_id: "project-b", goal: "项目乙的操作" });
     const loose = records.start({ session_id: "s-0", run_id: null, project_id: null, goal: "没选项目的操作" });
     const source = computerRecordFileSource(home);
-    const caller = (projectId: string | null) => ({ actor_id: "user", project_id: projectId, audience: "user" as const, permissions: [] as readonly string[], beforeEffect: async () => {} });
+    const caller = (projectId: string | null) => ({ actor_id: "user", project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] as readonly string[], beforeEffect: async () => {} });
     const entries = source.handlers.find(handler => handler.capability_id === "computer.records.entries")!;
     const content = source.handlers.find(handler => handler.capability_id === "computer.records.content")!;
     const page = await entries.handle(caller("project-a"), { cursor: null, limit: 50 }) as { entries: Array<{ subject: { id: string } }> };

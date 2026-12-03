@@ -16,8 +16,8 @@ import { BACKGROUND_PLUGIN_ID, backgroundPlugin, backgroundRig } from "./fixture
 const ALL = [ACCEPTANCE_READ_PERMISSION, ACCEPTANCE_REPORT_PERMISSION, ACCEPTANCE_DECIDE_PERMISSION];
 const code = (...expected: string[]) => (error: unknown) => error instanceof ActionError && expected.includes(error.code);
 const UNKNOWN = code("acceptance.subject_unknown");
-const person = (projectId: string): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: projectId, permissions: [...ALL, "homebg:read"] });
-const agent = (projectId: string, change: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "agent:fixture", audience: "agent", project_id: projectId,
+const person = (projectId: string): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: [...ALL, "homebg:read"] });
+const agent = (projectId: string, change: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "agent:fixture", audience: "agent", principal: { kind: "assistant" }, project_id: projectId,
   permissions: [...ALL, "homebg:read"], runtime_session_id: "session-1", ...change });
 const REQUIREMENTS = [{ id: "r1", statement: "三档并排", requires_person: false }];
 

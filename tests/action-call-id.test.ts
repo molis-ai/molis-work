@@ -8,7 +8,7 @@ type Settled = NonNullable<Effects["settled"]>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const provider = { provider_id: "fixture", title: "Fixture", kind: "system" as const };
-const caller: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", permissions: ["items:write"] };
+const caller: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["items:write"] };
 const add: ActionDefinition<number, number> = { capability_id: "fixture.items.add", version: 1, operation: "command",
   action: { title: "Add item", description: "Adds an item", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["items:write"],
     subject_kinds: [], input_schema: { type: "integer" }, output_schema: { type: "integer" } } };
@@ -241,7 +241,7 @@ test("a call scope is reused for its own id, nested for another, and closed when
 const SURROGATE_PAIR = "\u{1F600}";
 const repeatA = (count: number) => "a".repeat(count);
 const endsWithLoneHigh = (text: string): boolean => /[\uD800-\uDBFF]$/.test(text);
-const cutContext: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", permissions: [] };
+const cutContext: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 const cutReference: ActionReference = { capability_id: "test.settle", version: 1, provider_id: "system.test" };
 
 async function settleCutError(error: unknown): Promise<{ outcome: CallOutcome; caught: unknown }> {

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 /**
  * Serial project or Home operations wait for each other. An action that waits on a model inside its handler must run
  * beside that queue (and commit only against what it read), or one slow reply stalls every other operation.
@@ -21,7 +22,7 @@ test("every action that waits on a model runs beside the serial queue unless it 
   try {
     for (const audience of ["user", "agent", "workflow", "mcp", "plugin"] as const) {
       for (const [project, reference] of [["a", ref], [null, undefined]] as const) {
-        for (const view of await host.inspectActions({ actor_id: "web-user", project_id: project, audience, permissions: [] }, reference)) {
+        for (const view of await host.inspectActions({ actor_id: "web-user", project_id: project, audience, principal: simulatedPrincipal(audience, "web-user"), permissions: [] }, reference)) {
           if ((view.action.execution?.cost === "metered" || view.capability_id === "feed.sources.sync" || view.action.permissions.some(permission => permission === "model:invoke" || permission === "functions:invoke")) && !configurationOnly(view.capability_id)) {
             assert.equal(view.action.execution?.cost, "metered", `${view.capability_id} must disclose its model use`);
             found.set(`${view.capability_id}@${view.version}`, view.action.scheduling);

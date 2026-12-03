@@ -269,7 +269,9 @@ export class MemoryService {
         if (!access.allowed) continue;
       }
       readScopes.push(where);
-      for (const located of await this.scopeCommands.located(caller, where.scope, where.owner)) {
+      // A model's list of a space none of whose classes it may read is answered with nothing; only the person sees the refusal.
+      const reading = this.scopeCommands.located(caller, where.scope, where.owner);
+      for (const located of await (caller.person ? reading : refusedAsNothing(reading))) {
         if (!visibleTo(caller, located.meta)) continue;
         if (where.scope === "personal") personal += 1; else project += 1;
         readEntries.push(located);
@@ -736,12 +738,14 @@ export class MemoryService {
       && options.sources.some(ref => !prior.sources!.some(old => old.event_id === ref.event_id))
       && earlier.some(note => note.candidate_id === prior.candidate_id && sameText(note.text, text) && note.kind === input.kind && isDeepStrictEqual(note.applies, input.applies ?? {}));
     if (options.combines && !combines && !this.operations.find(caller, "propose")) throw memoryErrors.conflict("合并来源需要当前候选与另一份独立原件");
-    const formal = await this.scopeCommands.located(caller, input.scope, where.owner);
+    // Checking against what is kept: a caller that may read none of this space has nothing kept there to repeat.
+    const kept = this.scopeCommands.located(caller, input.scope, where.owner);
+    const formal = caller.person ? await kept : await refusedAsNothing(kept);
     const prefs = this.scopeCommands.prefsAt(caller.actor_id, where);
     // A settled suggestion's class: the memory it became, else the kind the ledger kept (its SDK tombstone carries no readable body).
-    const kept = new Map(formal.map(located => [located.entry.memory_id, located.entry.meta]));
+    const keptMeta = new Map(formal.map(located => [located.entry.memory_id, located.entry.meta]));
     earlier = earlier.filter(note => caller.person || callerClassAllowed(prefs, caller, input.scope,
-      canonical.get(note.candidate_id)?.meta ?? (note.memory_id ? kept.get(note.memory_id) : undefined) ?? { kind: note.kind, classification: null }, "form"));
+      canonical.get(note.candidate_id)?.meta ?? (note.memory_id ? keptMeta.get(note.memory_id) : undefined) ?? { kind: note.kind, classification: null }, "form"));
     // Source accumulation creates a new candidate; it never edits the old candidate's immutable source identities.
     if (!this.operations.find(caller, "propose") && earlier.some(item => !(combines && item.candidate_id === options.combines) && item.state !== "expired" && (sameText(item.text, text)
       || (item.state === "pending" && work !== null && item.work?.work_id === work.work_id && similarity(item.text, text) >= 0.6))))
@@ -761,6 +765,10 @@ export class MemoryService {
       plugin_id: caller.consumer === "plugin" ? caller.plugin_id ?? null : null };
     this.preferences.assertFormation(caller.actor_id, where, input.from, options.gate === true);
     const classified = toEntryMeta({ ...facts, plugin_id: retained.namespace ?? facts.plugin_id }, retained);
+    // The Authority's question names no class, so this owner checks the suggestion's own class against the forming switches it
+    // reads now (live and the Run's frozen ones) right before the write.
+    if (!caller.person && !callerClassAllowed(this.scopeCommands.prefsAt(caller.actor_id, where), caller, input.scope, classified, "form"))
+      throw memoryErrors.forbidden("这一类记忆现在不形成建议");
     const held = await this.ports.backend.withCaller(candidateCaller).candidates.propose({ scope: input.scope, owner: where.owner, text, origin: `建议 · ${input.from}`, tags: [input.from, input.kind], meta: { ...classified, expires_at_ms: Math.min(formalExpiry ? Date.parse(formalExpiry) : Infinity, Date.parse(at) + CANDIDATE_TTL_MS) },
       ...(options.sources?.length ? { sources: [...options.sources] } : {}),
       expected_version: 0, operation_id: mark.operation_id, ...(caller.signal ? { signal: caller.signal } : {}) });

@@ -67,7 +67,11 @@ test("a class row comes back as a restriction on that class within its space", a
   f.set({ class_restrictions: [row("explicit-only", "inherit", "fact")] });
   assert.deepEqual(within((await f.decide(caller, request("read", { id: null }))).restrictions), [{ kinds: ["fact"], read: "none", scopes }],
     "a Run's task reads cannot name: explicit-only is closed to them");
-  assert.deepEqual(within((await f.decide({ ...caller, run_explicit: true }, request("read", { id: null }))).restrictions), [{ kinds: ["fact"], read: "explicit", scopes }],
+  // Expected change with the SDK swap: the SDK's `explicit` now admits only entries the operation names, so a Run's own
+  // explicit call that names nothing (its list or recall, how it finds what to name) gets no narrowing; a named one keeps it.
+  assert.deepEqual(within((await f.decide({ ...caller, run_explicit: true }, request("read", { id: null }))).restrictions), [],
+    "a Run's own explicit list or recall sees it");
+  assert.deepEqual(within((await f.decide({ ...caller, run_explicit: true }, request("read"))).restrictions), [{ kinds: ["fact"], read: "explicit", scopes }],
     "a Run's own explicit memory call reads it by name");
 });
 

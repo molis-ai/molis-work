@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
-import type { AgentMemoryCaller, AgentMemoryExtractor, AgentMemoryFormationContext, AgentMemoryPromotion, AgentMemorySourceRequest, AgentMemorySourceRef, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentSessionView, AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentMemoryCaller, AgentMemoryExtractor, AgentMemoryPromotion, AgentMemorySourceRequest, AgentMemorySourceRef, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentSessionView, AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isTerminalEventType, type Run } from "@prologue/sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isMemoryClassRestrictions } from "@molis-ai/molis-work-contracts/services/memory";
@@ -9,7 +9,7 @@ import { prologueMemoryPromotion } from "./prologue-memory-promotion.js";
 import { prologueMemoryExtractor } from "./prologue-memory-formation.js";
 import { sourceIdentityToSdk, sourceIdentityView } from "./prologue-memory-values.js";
 import { agentErrors } from "../errors.js";
-import type { PrologueMemoryBinding } from "./prologue-memory.js";
+import type { PrologueMemoryBinding, PrologueMemoryCallFrame, PrologueMemoryWriteTarget } from "./prologue-memory.js";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
 import type { PrologueEffects } from "./prologue-effects.js";
 
@@ -28,7 +28,7 @@ export interface PrologueMemoryOptions {
    * (`purgeSelection`), read from the index here, never from the request. `current` re-answers synchronously whether the
    * decision still holds: the SDK asks it (as `revoked`) right before each return and commit of the operation.
    */
-  authorize(caller: AgentMemoryCaller, request: MemoryAuthorizationRequest, session?: { owner: AgentSessionView["owner"] }): Promise<PrologueMemoryDecision>;
+  authorize(caller: AgentMemoryCaller, request: MemoryAuthorizationRequest, session?: { owner: AgentSessionView["owner"] }, target?: PrologueMemoryWriteTarget): Promise<PrologueMemoryDecision>;
   /** Resolve a current trusted caller from the persistent owner, never from Agent query fields. */
   callerForSession(owner: AgentSessionView["owner"], sessionId: string): Promise<AgentMemoryCaller | undefined>;
 }
@@ -103,7 +103,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
   close(): void;
   authority: MemoryAuthority; binding: PrologueMemoryBinding; sources?: MemorySourcePort; promotion?: MemoryPromotionPolicy; extractor?: MemoryExtractor;
 } {
-  const calls = new AsyncLocalStorage<{ caller: AgentMemoryCaller; formation?: AgentMemoryFormationContext; validateContext?: () => Promise<void>; sources: SourceObservations }>();
+  const calls = new AsyncLocalStorage<{ caller: AgentMemoryCaller; sources: SourceObservations } & PrologueMemoryCallFrame>();
   type RunFrame = { ref: SessionIndex["ref"]; owner: SessionIndex["owner"]; attempt: SessionIndex["attempts"][number]; caller?: AgentMemoryCaller; sources: SourceObservations };
   const runs = new AsyncLocalStorage<RunFrame>();
   const activeRuns = new Set<() => void>();
@@ -180,9 +180,10 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
       const bound = calls.getStore()?.caller;
       return requested ? callerFor(requested) : Promise.resolve(bound);
     }) } : {}),
-    binding: { context, run: (caller, work, formation, validateContext) => {
+    binding: { context, run: (caller, work, call = {}) => {
       const frame = { caller: Object.freeze(structuredClone(caller)), sources: new SourceObservations(sourcePort?.capture),
-        ...(formation ? { formation: structuredClone(formation) } : {}), ...(validateContext ? { validateContext } : {}) };
+        ...(call.formation ? { formation: structuredClone(call.formation) } : {}), ...(call.validateContext ? { validateContext: call.validateContext } : {}),
+        ...(call.target ? { target: Object.freeze(structuredClone(call.target)) } : {}) };
       return calls.run(frame, async () => { try { return await work(); } finally { frame.sources.close(); } });
     } },
     ...(sourcePort ? { sources: {
@@ -221,8 +222,14 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
           session = { owner: saved.owner };
         }
         if (request.operation !== "read" && request.operation !== "manage-read") { await effects.beforeEffect(); effects.assertCurrent(); }
-        const decision = await options.authorize(caller, request, session);
+        const target = request.operation === "read" || request.operation === "manage-read" ? undefined : calls.getStore()?.target;
+        const decision = await options.authorize(caller, request, session, target);
         if (!decision.allowed) return denied;
+        // A formation asks for its proposals after the model answered. The memory service rechecks what it planned the formation
+        // under (each class's forming switch, forgotten context) once the Host's decision is held, and that decision keeps those
+        // switches from here to the commit, so a class closed at any point after planning leaves no suggestion.
+        const validate = calls.getStore()?.validateContext;
+        if (request.operation === "propose" && validate) { try { await validate(); } catch { return denied; } }
         const requested = request.context;
         const stillCurrent = () => {
           sourceEffects.assertCurrent();

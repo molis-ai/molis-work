@@ -4,7 +4,7 @@ import type { AgentMemoryCaller, AgentMemoryExtractor } from "@molis-ai/molis-wo
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { MEMORY_CONSUMERS, type MemoryClassRestriction, type MemoryPrefs, type MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
-import { characterOwner, consumerAccess, formationAllowed } from "@molis-ai/molis-work-service-memory";
+import { callerClassAllowed, characterOwner, consumerAccess, formationAllowed } from "@molis-ai/molis-work-service-memory";
 import type { MemoryForgettingPhase } from "@molis-ai/molis-work-service-memory";
 import { builtinMemoryScenes, pluginMemoryScene } from "./memory-plugin-scene.js";
 import { isPluginSceneName } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -14,6 +14,7 @@ type Request = Parameters<Options["authorize"]>[1];
 type Decision = Awaited<ReturnType<Options["authorize"]>>;
 type Restriction = NonNullable<Decision["restrictions"]>[number];
 type SessionOwner = NonNullable<Parameters<Options["authorize"]>[2]>["owner"];
+type Target = Parameters<Options["authorize"]>[3];
 type Place = Request["scopes"][number];
 
 /** Current facts of the already-open Memory owner. No second ledger or cached grant. */
@@ -119,13 +120,15 @@ function access(caller: AgentMemoryCaller, prefs: MemoryPrefs, place: Place, rea
  * only to explicit reads is open only to the person and to a Run's own explicit memory call; every other caller reads it
  * as a task would, so it is closed to them.
  */
-function spaceRestrictions(caller: AgentMemoryCaller, prefs: MemoryPrefs, place: Place): readonly Restriction[] | "none" {
-  const naming = caller.person === true || caller.run_explicit === true, byName = naming ? "explicit" as const : "none" as const;
+function spaceRestrictions(caller: AgentMemoryCaller, prefs: MemoryPrefs, place: Place, listing: boolean): readonly Restriction[] | "none" {
+  // The SDK's `explicit` admits only entries the operation names. A Run's own explicit call that names nothing (its list or
+  // recall) is how it finds what to name, so what is open to its explicit reads is open to that call whole.
+  const naming = caller.person === true || caller.run_explicit === true, byName = listing ? undefined : naming ? "explicit" as const : "none" as const;
   const explicit = access(caller, prefs, place, naming ? "explicit" : "task");
   if (!explicit.allowed) return "none";
   const out: Restriction[] = [];
-  // Task recall off: only what the person or the Run names is read.
-  if (naming && !access(caller, prefs, place, "task").allowed) out.push({ read: "explicit" });
+  // Task recall off: only what the person names is read.
+  if (byName === "explicit" && !access(caller, prefs, place, "task").allowed) out.push({ read: "explicit" });
   if (explicit.kinds) {
     const closed = KINDS.filter(kind => !explicit.kinds!.includes(kind));
     if (closed.length) out.push({ kinds: closed, read: "none" });
@@ -133,11 +136,12 @@ function spaceRestrictions(caller: AgentMemoryCaller, prefs: MemoryPrefs, place:
   const frozen = caller.class_restrictions?.[spaceOf(place)] ?? [];
   for (const row of [...prefs.class_restrictions, ...frozen] as readonly MemoryClassRestriction[]) {
     const selector = row.selector;
-    if (row.read === "inherit" || selector.consumer !== caller.consumer || selector.current_scene !== caller.current_scene) continue;
+    const read = row.read === "off" ? "none" as const : row.read === "inherit" ? undefined : byName;
+    if (!read || selector.consumer !== caller.consumer || selector.current_scene !== caller.current_scene) continue;
     // A scene row narrows only the current scene and common ones (`memoryClassReadAllowed`).
     if (selector.scene !== undefined && selector.scene !== caller.current_scene && selector.scene !== "common") continue;
     out.push({ ...(selector.scene !== undefined ? { scenes: [selector.scene] } : {}), ...(selector.kind !== undefined ? { kinds: [selector.kind] } : {}),
-      ...(selector.lifecycle !== undefined ? { lifecycles: [selector.lifecycle] } : {}), read: row.read === "off" ? "none" : byName });
+      ...(selector.lifecycle !== undefined ? { lifecycles: [selector.lifecycle] } : {}), read });
   }
   // A row that closes every class closes the space: nothing is scanned for it.
   return out.some(one => one.read === "none" && !one.kinds && !one.scenes && !one.lifecycles && !one.sources) ? "none" : out;
@@ -148,11 +152,11 @@ function spaceRestrictions(caller: AgentMemoryCaller, prefs: MemoryPrefs, place:
  * memory together): every restriction carries the scopes of its space, so what the person closed in one space never
  * narrows the other. A space with nothing readable becomes one restriction closing all of it.
  */
-function bySpace(caller: AgentMemoryCaller, places: readonly Place[], state: State, prefsAt: (caller: AgentMemoryCaller, place: Place, state: State) => MemoryPrefs): readonly Restriction[] | "none" {
+function bySpace(caller: AgentMemoryCaller, places: readonly Place[], state: State, prefsAt: (caller: AgentMemoryCaller, place: Place, state: State) => MemoryPrefs, listing: boolean): readonly Restriction[] | "none" {
   const spaces = new Map<"personal" | "project", Place[]>();
   for (const place of places) spaces.set(spaceOf(place), [...spaces.get(spaceOf(place)) ?? [], place]);
   const each = [...spaces.values()].map(within => ({ scopes: within.map(place => ({ scope: place.scope, owner: place.owner })),
-    own: spaceRestrictions(caller, prefsAt(caller, within[0]!, state), within[0]!) }));
+    own: spaceRestrictions(caller, prefsAt(caller, within[0]!, state), within[0]!, listing) }));
   if (each.every(({ own }) => own === "none")) return "none";
   const all = each.flatMap(({ scopes, own }) => own === "none" ? [{ scopes, read: "none" as const }] : own.map(restriction => ({ ...restriction, scopes })));
   // A live row and the Run's frozen one often say the same thing: each restriction once.
@@ -186,7 +190,7 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
     state.owner.prefsFor(place.scope === "user" ? "personal" : "project", place.scope === "user" ? null : caller.project_id);
 
   /** One operation, judged synchronously on the current facts; `revoked` re-runs it before each return and commit. */
-  const judge = (caller: AgentMemoryCaller, request: Request, state: State, session?: { owner: SessionOwner }): Omit<Decision, "current"> => {
+  const judge = (caller: AgentMemoryCaller, request: Request, state: State, session?: { owner: SessionOwner }, target?: Target): Omit<Decision, "current"> => {
     const deny = { allowed: false };
     if (request.appId !== APP_ID) return deny;
     if (request.purgeSelection) return { allowed: inspection(caller, request, state, session) };
@@ -229,7 +233,7 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
       return { allowed: matching && prefs.enabled && forms(prefs) && (caller.source_use !== "learning" || prefs.learn_from_work) && access(caller, prefs, place, "explicit").allowed };
     }
     if (operation === "read" || operation === "manage-read") {
-      const restrictions = bySpace(caller, request.scopes, state, prefsAt);
+      const restrictions = bySpace(caller, request.scopes, state, prefsAt, caller.run_explicit === true && !request.refs?.length);
       if (restrictions === "none") return deny;
       return { allowed: true, ...(restrictions.length ? { restrictions } : {}) };
     }
@@ -240,6 +244,11 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
     // Switching a memory off only narrows its use: allowed while forming is off (user 2026-11-12); marked by the memory owner's code only.
     const disabling = operation === "save" && caller.change === "disable";
     if (operation === "accept" || !all.every(({ place, prefs }) => (forms(prefs) || disabling) && access(caller, prefs, place, "explicit").allowed)) return deny;
+    // A direct write or class change names what it stores (`target`): a plugin stores only in its own namespace and only the
+    // kinds the person granted it, and that class's forming switch (live and the Run's frozen one) must be on.
+    if (target && (caller.person !== true && !!target.meta.namespace && target.meta.namespace !== caller.plugin_id
+      || !all.every(({ place, prefs }) => { const kinds = access(caller, prefs, place, "explicit").kinds; return !kinds || kinds.some(kind => kind === target.meta.kind); })
+      || !disabling && !all.every(({ place, prefs }) => callerClassAllowed(prefs, caller, spaceOf(place), target.meta, "form")))) return deny;
     // The memory service checks each class's forming switch before it writes. A model's own proposal carries no class here,
     // so it is admitted only where no class's forming is switched off for this caller.
     if (request.origin === "model" && !all.every(({ place, prefs }) => [...prefs.class_restrictions, ...(caller.class_restrictions?.[spaceOf(place)] ?? [])]
@@ -253,15 +262,23 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
       limits: { maxContentChars: 655360, maxContentNodes: 16384 }, matrix: { ...POLICY.matrix,
       rows: POLICY.matrix!.rows!.map(row => ({ ...row, formation: ["run-end"] })) } } : POLICY,
     ...(extractor ? { extractor } : {}),
-    async authorize(caller, request, session) {
+    async authorize(caller, request, session, target) {
       const state = await current(caller);
-      const first = state ? judge(caller, request, state, session) : { allowed: false };
-      if (!first.allowed) return { allowed: false };
+      const first = state ? judge(caller, request, state, session, target) : { allowed: false };
+      if (!first.allowed || !state) return { allowed: false };
+      // The question names no class, and the memory service checks each class's forming switch before it asks. A write that is
+      // not the person's own management (a formation waiting on the model, a proposal, a promotion) therefore holds only while
+      // the class switches of the spaces it writes stay as they were when it was checked.
+      const writing = !(caller.person === true && caller.purpose === "management") && request.operation !== "read"
+        && request.operation !== "manage-read" && request.operation !== "delete";
+      const classes = (facts: State) => request.scopes.map(place => prefsAt(caller, place, facts).class_restrictions);
+      const classesThen = writing ? classes(state) : undefined;
       // Still current while the same facts give the same answer: a read whose restrictions changed since (a class closed)
       // stops before it returns, and asking again gets the new ones.
       return { ...first, current: () => {
-        const now = currentFacts(caller), again = now && judge(caller, request, now, session);
-        return !!again && again.allowed && isDeepStrictEqual(again.restrictions ?? [], first.restrictions ?? []);
+        const now = currentFacts(caller), again = now && judge(caller, request, now, session, target);
+        return !!again && again.allowed && isDeepStrictEqual(again.restrictions ?? [], first.restrictions ?? [])
+          && (!classesThen || isDeepStrictEqual(classes(now), classesThen));
       } };
     },
     async callerForSession(owner, sessionId) {

@@ -33,7 +33,8 @@ test("read-off formation still suppresses a second operation with the same pendi
   await memory.discard(person, first.candidate_id, first.version);
   await assert.rejects(memory.propose(worker("hidden-same-declined"), input), /已经建议过/);
   assert.equal(env.ledger().candidates(person.actor_id).length, 1);
-  assert.equal((await env.raw({ ...person, current_scene: "common", purpose: "management" }).candidates.list("project", "project-a")).length, 1);
+  // Declining leaves a bodiless tombstone, which no candidate list shows; the ledger keeps the declined note that deduplicates.
+  assert.deepEqual(await env.raw({ ...person, current_scene: "common", purpose: "management" }).candidates.list("project", "project-a"), []);
 });
 
 test("proposal deduplication and the three-candidate limit use only authorized canonical classes across restart", async t => {
@@ -66,12 +67,13 @@ test("proposal deduplication and the three-candidate limit use only authorized c
   const controller = new AbortController(); controller.abort();
   await assert.rejects(env.raw(person).candidates.get({ ...lookup, signal: controller.signal }), { name: "AbortError" });
 
+  // The Authority is asked per operation and its question names no class; the memory owner refuses a closed class itself.
   memory.savePrefs(person, "project", { class_restrictions: [rule("inherit", "off", { kind: "convention" })] });
   const closed = await memory.forRun({ ...caller, session_id: "closed-session" }, { query: "核对约定" }); assert.ok(closed);
-  await assert.rejects(memory.propose({ ...caller, work: undefined, operation_id: "closed-current" }, input("发布先做安全核验")), { code: "MEMORY_SCOPE_DENIED" });
+  await assert.rejects(memory.propose({ ...caller, work: undefined, operation_id: "closed-current" }, input("发布先做安全核验")), { code: "memory.forbidden" });
   memory.savePrefs(person, "project", { class_restrictions: [rule("off", "off", { kind: "fact" })] });
   await assert.rejects(memory.propose({ ...caller, work: undefined, class_restrictions: closed.class_restrictions,
-    operation_id: "closed-frozen" }, input("发布先做安全核验")), { code: "MEMORY_SCOPE_DENIED" });
+    operation_id: "closed-frozen" }, input("发布先做安全核验")), { code: "memory.forbidden" });
   assert.deepEqual(env.ledger().candidates(person.actor_id), before);
   await env.close(); memory = await env.open();
   await assert.rejects(memory.propose({ ...caller, operation_id: "same-after-restart" }, input(allowed.text)), /已经建议过/);
@@ -80,7 +82,7 @@ test("proposal deduplication and the three-candidate limit use only authorized c
   assert.equal((await env.raw(person).candidates.list("project", "project-a")).length, 6);
 });
 
-for (const boundary of ["formal-read", "candidate-fallback"] as const) test(`proposal ignores candidates whose form authority closes during ${boundary}`, { timeout: 30_000 }, async t => {
+for (const boundary of ["formal-read", "candidate-read"] as const) test(`proposal ignores candidates whose form authority closes during ${boundary}`, { timeout: 30_000 }, async t => {
   const env = await memoryServiceHome(t, { projects: ["project-a"] });
   const memory = await env.open(), work = { work_id: "changing-work", title: "核对约定" };
   const input = (text: string, kind: "fact" | "convention" | "experience" = "convention") => ({ scope: "project" as const,
@@ -90,7 +92,7 @@ for (const boundary of ["formal-read", "candidate-fallback"] as const) test(`pro
     await memory.propose({ ...person, work, operation_id: "second" }, input("办公室位于河东", "fact"));
     await memory.propose({ ...person, work, operation_id: "third" }, input("采购窗口在周五", "fact"));
   } else await memory.propose({ ...person, work, operation_id: "hidden" }, input("先验证结果再整理经验", "experience"));
-  const restrictions = boundary === "candidate-fallback" ? [rule("off", "off", { kind: "experience" })] : [];
+  const restrictions = boundary === "candidate-read" ? [rule("off", "off", { kind: "experience" })] : [];
   memory.savePrefs(person, "project", { learn_from_work: false, class_restrictions: restrictions });
   const recipe = await memory.forRun({ ...worker("prepare"), session_id: "changing-session" }, { query: "核对约定" }); assert.ok(recipe);
   const caller: MemoryCaller = { ...worker("authorized-convention"), source_use: "explicit", purpose: "task", session_id: "changing-session",
@@ -104,9 +106,10 @@ for (const boundary of ["formal-read", "candidate-fallback"] as const) test(`pro
       if (boundary === "formal-read" && !held) { held = true; reached.resolve(); await gate.promise; }
       return entries;
     },
-    candidates: { ...bound.candidates, async get(request) {
-      if (boundary === "candidate-fallback" && !held) { held = true; reached.resolve(); await gate.promise; }
-      return bound.candidates.get(request);
+    candidates: { ...bound.candidates, async list(scope, owner) {
+      const listed = await bound.candidates.list(scope, owner);
+      if (boundary === "candidate-read" && !held) { held = true; reached.resolve(); await gate.promise; }
+      return listed;
     } },
   }));
   const service = new MemoryService({ backend, ledger: env.ledger() });
@@ -125,7 +128,9 @@ for (const boundary of ["formal-read", "candidate-fallback"] as const) test(`pro
   assert.deepEqual(await env.raw(person).list("project", "project-a"), [], "proposal never creates formal memory");
 });
 
-for (const damage of ["missing", "corrupt"] as const) test(`an inaccessible but ${damage} canonical candidate still blocks proposal without ledger repair after restart`, async t => {
+// D-64 bad-row isolation: a canonical suggestion that is gone or cannot be read is skipped alone. It never blocks the next
+// proposal or the person's list, and reading never repairs the ledger, across restarts.
+for (const damage of ["missing", "corrupt"] as const) test(`a ${damage} canonical candidate is isolated without ledger repair after restart`, async t => {
   const env = await memoryServiceHome(t, { projects: ["project-a"] });
   let memory = await env.open();
   const input = { scope: "project" as const, text: "候选原件必须保留", kind: "fact" as const, basis: "inferred" as const, why: "核对事实", from: "gate" as const };
@@ -156,16 +161,17 @@ for (const damage of ["missing", "corrupt"] as const) test(`an inaccessible but 
     } finally { await runtime.shutdown(); owner.release(); }
     memory = await env.open();
   }
+  const original = notes.find(note => note.candidate_id === candidate.candidate_id); assert.ok(original);
+  const next = await memory.propose(caller, { ...input, text: "合法约定照常形成", kind: "convention" });
   for (let attempt = 0; attempt < 2; attempt++) {
-    const expected = { code: damage === "missing" ? "memory.not_found" : "MEMORY_NOT_ACCEPTED" };
-    await assert.rejects(memory.propose(caller, { ...input, text: "合法约定不能掩盖损坏", kind: "convention" }), expected);
-    await assert.rejects(memory.candidates(person), expected);
-    assert.deepEqual(env.ledger().candidates(person.actor_id), notes);
+    const listed = await memory.candidates(person);
+    assert.equal(listed.some(record => record.candidate_id === candidate.candidate_id), false, "a suggestion the store no longer holds is not offered as a decision");
+    assert.equal(listed.find(record => record.candidate_id === next.candidate_id)?.state, "pending");
+    assert.deepEqual(env.ledger().candidates(person.actor_id).find(note => note.candidate_id === candidate.candidate_id), original);
     assert.deepEqual(await env.raw(person).list("project", "project-a"), []);
+    assert.deepEqual((await env.raw(person).candidates.list("project", "project-a")).map(item => item.candidate_id), [next.candidate_id]);
     await env.close(); memory = await env.open();
   }
-  if (damage === "missing") assert.deepEqual(await env.raw(person).candidates.list("project", "project-a"), []);
-  else await assert.rejects(env.raw(person).candidates.list("project", "project-a"), { code: "MEMORY_NOT_ACCEPTED" });
 });
 
 // MEM-CLASS-01: real SDK candidates still form when the formal class is unreadable; no hidden context copies.
@@ -347,18 +353,16 @@ test("closing only the replacement source class during extraction creates no can
   assert.deepEqual((await memory.changes(person)), history);
 });
 
-// MEM-CLASS-02: this is after the SDK canonical proposal guard, inside the Host's final storage wait.
-test("closing only the destination class during the final Host commit wait leaves no durable candidate", { timeout: 60_000 }, async t => {
+// MEM-CLASS-02: closed after extraction, while the SDK rechecks the canonical sources, which is its last asynchronous step before
+// the commit. The commit follows its authorization synchronously, so the Host's decision withdraws it there.
+test("closing only the destination class after extraction, before the commit, leaves no durable candidate", { timeout: 60_000 }, async t => {
   const sources = originalMemorySources(["project-a"]), text = "以后发布前先核对风险清单";
-  let extracted = false, canonicalSourceChecked = false, heldCommit = false, entered!: () => void, release!: () => void;
-  const waiting = new Promise<void>(resolve => { entered = resolve; });
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  t.after(() => release());
+  let extracted = false, closed = false, closeDestination!: () => void;
   const checkSource = sources.port.check.bind(sources.port);
   const env = await memoryServiceHome(t, { projects: ["project-a"], sources: { ...sources.port,
     async check(caller, request) {
       const allowed = await checkSource(caller, request);
-      if (extracted && allowed) canonicalSourceChecked = true;
+      if (extracted && allowed && !closed) { closed = true; closeDestination(); }
       return allowed;
     },
   }, extractor: { async extract(_caller, input) {
@@ -368,30 +372,19 @@ test("closing only the destination class during the final Host commit wait leave
     return output;
   } } });
   const memory = await env.open();
+  closeDestination = () => {
+    memory.savePrefs(person, "project", { class_restrictions: [rule("inherit", "off", { kind: "convention" })] });
+    assert.deepEqual(memory.prefsFor(person.actor_id, "project", "project-a").class_restrictions,
+      [rule("inherit", "off", { kind: "convention" })], "fact and preference formation remain enabled");
+  };
   await memory.write(person, { scope: "project", kind: "fact", text: "本项目交付日为周五" });
   const original = await env.raw(person).list("project", "project-a"), history = (await memory.changes(person));
   const source = sources.add("final-commit-source", text), originals = structuredClone([...sources.entries]);
-  const backend = prologueMemoryBackend(async () => env.memory(), {
-    async beforeEffect() {
-      if (!extracted || !canonicalSourceChecked || heldCommit) return;
-      // Hold the real invocation gate after extraction and canonical source verification.
-      // This gate precedes the SDK's final class fence; do not depend on its call count or
-      // whether the adapter runs it in storage.commit or before authority authorization.
-      assert.equal(canonicalSourceChecked, true, "the real SDK rechecked canonical sources after extraction");
-      heldCommit = true; entered(); await gate;
-    },
-    assert_current() {}, // The invocation remains authorized; only its destination class changes.
-  });
-  const service = new MemoryService({ backend, ledger: env.ledger() });
+  const service = new MemoryService({ backend: prologueMemoryBackend(async () => env.memory()), ledger: env.ledger() });
   const caller = worker("destination-revoked-at-host-commit");
   const recipe = await memory.forRun(caller, { query: text });
-  const pending = service.learnFromWork({ ...caller, class_restrictions: recipe!.class_restrictions }, { said: [text], sources: [source] });
-  await Promise.race([waiting, pending.then(result => { throw new Error(`Formation ended before the final Host commit wait: ${JSON.stringify(result)}`); })]);
-  memory.savePrefs(person, "project", { class_restrictions: [rule("inherit", "off", { kind: "convention" })] });
-  assert.deepEqual(memory.prefsFor(person.actor_id, "project", "project-a").class_restrictions,
-    [rule("inherit", "off", { kind: "convention" })], "fact and preference formation remain enabled");
-  release();
-  const result = await pending;
+  const result = await service.learnFromWork({ ...caller, class_restrictions: recipe!.class_restrictions }, { said: [text], sources: [source] });
+  assert.equal(closed, true, "the real SDK rechecked canonical sources after extraction");
   assert.equal(result.formation.extraction.calls, 1);
   assert.equal(result.formation.code, "MEMORY_SCOPE_DENIED", "class revocation is an authority rejection, not a model extraction failure");
   // Reopen the actual owners: UI filtering or an empty App ledger must not hide an SDK durable write.

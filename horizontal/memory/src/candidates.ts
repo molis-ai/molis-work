@@ -1,5 +1,5 @@
 import type { MemoryCandidateRecord, MemoryLedgerPort, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
-import type { MemoryBackendCandidate, MemoryBackendEntry, MemoryBackendPort } from "./backend.js";
+import { refusedAsNothing, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort } from "./backend.js";
 import type { MemoryCaller } from "./service.js";
 import type { MemoryOperations } from "./operations.js";
 import { belongsToMemorySession } from "./classification.js";
@@ -30,7 +30,9 @@ export class MemoryCandidates {
   async records(caller: MemoryCaller, scope: MemoryScope, owner: string, canonical?: Map<string, MemoryBackendCandidate>,
     listed?: readonly MemoryBackendCandidate[]): Promise<MemoryCandidateRecord[]> {
     const backend = this.ports.backend.withCaller(caller);
-    const held = new Map((listed ?? await backend.candidates.list(scope, owner)).map(item => [item.candidate_id, item]));
+    // A model's read of a space it may not read at all is answered with nothing; only the person sees the refusal.
+    const read = <T>(rows: Promise<readonly T[]>) => caller.person ? rows : refusedAsNothing(rows);
+    const held = new Map((listed ?? await read(backend.candidates.list(scope, owner))).map(item => [item.candidate_id, item]));
     let formal: Map<string, MemoryBackendEntry> | undefined;
     const out: MemoryCandidateRecord[] = [];
     for (const note of this.ports.ledger.candidates(caller.actor_id).filter(item => item.scope === scope && item.owner === owner)) {
@@ -53,7 +55,7 @@ export class MemoryCandidates {
       // Settled: the ledger says how. A Session's own view lists only what still has content in that Session.
       if (note.state !== "pending") { if (!caller.memory_session) out.push(note); continue; }
       // The ledger still says waiting, but the SDK no longer does: the decision committed and its ledger write did not land.
-      formal ??= new Map((await backend.list(scope, owner)).map(entry => [entry.memory_id, entry]));
+      formal ??= new Map((await read(backend.list(scope, owner))).map(entry => [entry.memory_id, entry]));
       const kept = formal.get(note.candidate_id);
       if (kept) {
         if (!belongsToMemorySession(caller, kept.meta)) continue;

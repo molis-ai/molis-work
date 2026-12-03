@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { PrologueEffects } from "./prologue-effects.js";
 import { agentErrors } from "../errors.js";
 import { redactText, screenInbound, createPrologueError, isPrologueError, type ExactRef, type Runtime, type MemoryCallerContext } from "@prologue/sdk";
-import type { AgentMemoryCaller, AgentMemoryFormationContext, AgentMemoryMutation, AgentMemoryChange, AgentMemoryExecutionControl, AgentMemoryCapability, AgentMemoryEntry } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentMemoryCaller, AgentMemoryFormationContext, AgentMemoryMutation, AgentMemoryChange, AgentMemoryExecutionControl, AgentMemoryCapability, AgentMemoryEntry, AgentMemoryMeta } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
  * The platform memory port over the runtime's memory and candidate stores, and the exact references of the memories the
@@ -12,7 +12,18 @@ import type { AgentMemoryCaller, AgentMemoryFormationContext, AgentMemoryMutatio
  */
 export interface PrologueMemoryBinding {
   context(caller: AgentMemoryCaller): MemoryCallerContext;
-  run<T>(caller: AgentMemoryCaller, work: () => Promise<T>, formation?: AgentMemoryFormationContext, validateContext?: () => Promise<void>): Promise<T>;
+  run<T>(caller: AgentMemoryCaller, work: () => Promise<T>, call?: PrologueMemoryCallFrame): Promise<T>;
+}
+/**
+ * What a direct write or class change is about to store, as the platform port handed it over. The SDK's question names no
+ * entry, so only this adapter knows the class a write lands in; the Host's class switches are judged against it.
+ */
+export interface PrologueMemoryWriteTarget { meta: AgentMemoryMeta }
+/** What one platform call carries beside its caller: a formation's plan and recheck, or the class a write stores. */
+export interface PrologueMemoryCallFrame {
+  formation?: AgentMemoryFormationContext;
+  validateContext?: () => Promise<void>;
+  target?: PrologueMemoryWriteTarget;
 }
 /** The public SDK Session inspection and fixed-purge bridge share the facade's same controlled call. */
 function sessionPurgeCapability(call: <T>(work: (bound: ReturnType<Runtime["bindMemory"]>) => Promise<T>) => Promise<T>):
@@ -121,13 +132,13 @@ const visibleTo = (namespaces: readonly (string | null)[] | undefined) => (entry
   !namespaces || namespaces.includes(entry.meta.namespace ?? null);
 
 function candidatesCapability(
-  call: <T>(work: (bound: Bound) => Promise<T>, formation?: AgentMemoryFormationContext, validateContext?: () => Promise<void>) => Promise<T>,
+  call: <T>(work: (bound: Bound) => Promise<T>, frame?: PrologueMemoryCallFrame) => Promise<T>,
   caller: AgentMemoryCaller | undefined,
   rebind: (next: AgentMemoryCaller) => AgentMemoryCapability,
 ): AgentMemoryCapability["candidates"] {
   return {
     form: input => call(async bound => formationView(await bound.candidates.form(formationInput(input))),
-      input.trigger === "none" ? undefined : input.context, input.trigger === "none" ? undefined : input.validate_context),
+      input.trigger === "none" ? undefined : { formation: input.context, ...(input.validate_context ? { validateContext: input.validate_context } : {}) }),
     propose: input => call(async bound => candidateView(await bound.candidates.propose({ scope: input.scope, owner: input.owner,
       text: input.text, origin: input.origin, ...(input.tags ? { tags: input.tags } : {}), ...(input.meta ? { meta: toSdkMemoryMeta(input.meta) } : {}),
       ...(input.sources ? { sources: input.sources.map(source => ({ eventId: source.event_id, version: source.version })) } : {}) }, mutation(input)))),
@@ -162,13 +173,15 @@ export function createPrologueMemory(runtime: Runtime, effects: Pick<PrologueEff
 } {
   const withoutReceipt = ({ candidate_access: _receipt, ...caller }: AgentMemoryCaller): AgentMemoryCaller => caller;
   const facade = (caller?: AgentMemoryCaller, control?: AgentMemoryExecutionControl): AgentMemoryCapability => {
-    const call = <T>(work: (bound: Bound) => Promise<T>, formation?: AgentMemoryFormationContext, validateContext?: () => Promise<void>, who = caller): Promise<T> => {
+    const call = <T>(work: (bound: Bound) => Promise<T>, frame?: PrologueMemoryCallFrame, who = caller): Promise<T> => {
       if (!who) return Promise.reject(agentErrors.capability_unavailable("记忆调用缺少可信身份绑定"));
       return binding.run(who, () => {
         const operation = () => work(runtime.bindMemory(binding.context(who)));
         return effects.memory(control, operation);
-      }, formation, validateContext);
+      }, frame);
     };
+    // The class a direct write or class change stores, for the Host's class switches (PrologueMemoryWriteTarget).
+    const storing = (meta: AgentMemoryMeta | undefined): PrologueMemoryCallFrame | undefined => meta ? { target: { meta } } : undefined;
     const namespaces = readableNamespaces(caller), visible = visibleTo(namespaces);
     return {
       withCaller: next => facade(Object.freeze(structuredClone(next)), control),
@@ -191,16 +204,17 @@ export function createPrologueMemory(runtime: Runtime, effects: Pick<PrologueEff
       }),
       write: input => call(async bound => memoryView(await bound.memory.write({ scope: input.scope, owner: input.owner, text: input.text,
         origin: input.origin, idempotencyKey: input.operation_id, ...(input.signal ? { signal: input.signal } : {}),
-        ...(input.tags ? { tags: input.tags } : {}), ...(input.meta ? { meta: toSdkMemoryMeta(input.meta) } : {}) }))),
-      update: input => call(async bound => memoryView(await bound.memory.update(await formal(bound, input, caller?.run_explicit), change(input.change), mutation(input)))),
+        ...(input.tags ? { tags: input.tags } : {}), ...(input.meta ? { meta: toSdkMemoryMeta(input.meta) } : {}) })), storing(input.meta)),
+      update: input => call(async bound => memoryView(await bound.memory.update(await formal(bound, input, caller?.run_explicit), change(input.change), mutation(input))),
+        storing(input.change.meta)),
       renew: input => call(async bound => memoryView(await bound.memory.renew(await formal(bound, input), input.expires_at_ms, mutation(input)))).catch(error => {
         if (isPrologueError(error) && error.code === "STORAGE_CONFLICT") throw agentErrors.memory_conflict("记忆已变化，请重新查看后再决定");
         throw error;
       }),
-      setMeta: input => call(async bound => memoryView(await bound.memory.setMeta(await formal(bound, input), toSdkMemoryMeta(input.meta), mutation(input)))),
+      setMeta: input => call(async bound => memoryView(await bound.memory.setMeta(await formal(bound, input), toSdkMemoryMeta(input.meta), mutation(input))), storing(input.meta)),
       // Only this owner code knows the save switches the memory off; the Authority's question names no body (AgentMemoryCaller.change).
       disable: input => call(async bound => memoryView(await bound.memory.disable(await formal(bound, input, caller?.run_explicit), input.reason, mutation(input))),
-        undefined, undefined, caller && Object.freeze({ ...caller, change: "disable" as const })),
+        undefined, caller && Object.freeze({ ...caller, change: "disable" as const })),
       resume: input => call(async bound => memoryView(await bound.memory.resume(await formal(bound, input), mutation(input)))),
       previewMutation: input => call(async bound => {
         const proposed = input.mutation;

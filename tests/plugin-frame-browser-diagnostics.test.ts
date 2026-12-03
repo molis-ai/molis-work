@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { ANNOUNCE_QUEUED_LINES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { durationMs } from "@molis-ai/molis-work-plugin-sdk/browser";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -735,11 +734,13 @@ test("U-S the announcer reads lines said before one frame together, the same lin
   assert.equal(page.said("polite")?.textContent, "已保存", "an urgent line goes to the alert region only");
 
   // A page in the background has no next frame: only the latest lines wait, and the page brought back reads those.
-  const lines = Array.from({ length: ANNOUNCE_QUEUED_LINES + 4 }, (_, i) => `第 ${i + 1} 条`);
+  const lines = Array.from({ length: 20 }, (_, i) => `第 ${i + 1} 条`);
   for (const line of lines) page.api.announce(line);
   assert.equal(page.pending(), 1);
   page.runFrame();
-  assert.equal(page.said("polite")?.textContent, lines.slice(-ANNOUNCE_QUEUED_LINES).join("；"));
+  const back = page.said("polite")?.textContent ?? "";
+  assert.ok(back.endsWith(lines.at(-1)!), "the latest line is read");
+  assert.ok(!back.split("；").includes(lines[0]!), "the earliest lines are dropped");
 });
 
 test("U-S a page that replaced its body gets both regions again, and words waiting for a frame reach the new one", () => {

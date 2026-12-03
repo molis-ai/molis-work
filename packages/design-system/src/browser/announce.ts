@@ -1,4 +1,3 @@
-import { ANNOUNCE_QUEUED_LINES } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AnnounceOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { readLocaleText } from "../ui-text-safe.js";
 
@@ -12,6 +11,9 @@ import { readLocaleText } from "../ui-text-safe.js";
  */
 const REGION = "data-mw-announce";
 type Kind = "polite" | "assertive";
+/** The most lines held for one region while the page waits for its next frame (a page in the background has none); past it the
+ * oldest go, so a page brought back reads only the latest. */
+const QUEUED_LINES = 3;
 
 function region(kind: Kind): HTMLElement {
   const found = document.querySelector<HTMLElement>(`[${REGION}="${kind}"]`);
@@ -47,7 +49,7 @@ function speak(text: string, options?: AnnounceOptions): void {
   // Lines said before the next frame are held on the region (every bundle's copy finds them there) and read together, so a later
   // one does not cut off the one before it. A page in the background has no next frame: only the latest few are kept.
   const held = queued(node);
-  node.setAttribute(QUEUED, JSON.stringify([...(held ?? []), text].slice(-ANNOUNCE_QUEUED_LINES)));
+  node.setAttribute(QUEUED, JSON.stringify([...(held ?? []), text].slice(-QUEUED_LINES)));
   if (held !== null) return;
   // Emptied first, so the same words said twice are heard twice.
   node.textContent = "";
@@ -61,7 +63,7 @@ function speak(text: string, options?: AnnounceOptions): void {
     // The page has replaced its body since: the words go ahead of whatever the region it has now is waiting to say.
     const now = region(kind), waiting = queued(now);
     if (waiting === null) for (const word of words) speak(word, options);
-    else now.setAttribute(QUEUED, JSON.stringify([...words, ...waiting].slice(-ANNOUNCE_QUEUED_LINES)));
+    else now.setAttribute(QUEUED, JSON.stringify([...words, ...waiting].slice(-QUEUED_LINES)));
   });
 }
 

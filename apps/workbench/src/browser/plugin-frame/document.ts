@@ -101,11 +101,14 @@ export function extractHeadStyleLinks(content: string, origin: string): { headLi
   return { headLinks: headLinks.join(""), bodyContent: keptLeading + content.slice(cursor) };
 }
 
-/** The CSP permits the registered bundle, its declared static dependencies and the shared composer on demand. No child network or nested frame. */
-export function frameDocument(root: HTMLElement, pack: FramePack, challenge: string, appearance?: AppearanceProjection): string {
+/** The CSP permits the registered bundle (or the code package's own module), its declared static dependencies and the shared composer on demand. No child network or nested frame. */
+export function frameDocument(root: HTMLElement, pack: FramePack, challenge: string, appearance?: AppearanceProjection, module?: string): string {
   const origin = location.origin;
   const script = origin + "/assets/molis-work-plugin-frame.js";
-  const sources = [script, origin + "/assets/molis-work-composer.js", origin + "/desktop/pty-client.js", origin + "/assets/molis-work-plugins/" + encodeURIComponent(pack.bundle) + ".js", ...pack.assets.map(path => new URL(path, origin).href)];
+  // A code package's page is its own module at its exact address, in place of a registered bundle; nothing wider is let in.
+  // A source expression has no query: the module's exact path (matched with any query) is let in.
+  const page = module ? new URL(module).origin + new URL(module).pathname : origin + "/assets/molis-work-plugins/" + encodeURIComponent(pack.bundle) + ".js";
+  const sources = [script, origin + "/assets/molis-work-composer.js", origin + "/desktop/pty-client.js", page, ...pack.assets.map(path => new URL(path, origin).href)];
   const policy = "default-src 'none'; script-src " + sources.join(" ") + "; style-src 'unsafe-inline' " + origin + "/assets/; font-src " + origin
     + "/assets/; img-src data: blob: " + origin + "/assets/; connect-src 'none'; frame-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'";
   const content = frameDocumentMarkup(root);

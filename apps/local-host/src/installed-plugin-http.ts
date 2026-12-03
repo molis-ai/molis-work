@@ -14,7 +14,7 @@ import { captureWebSessionAuthority, shellPageRead } from './web-sessions.js';
 import { LOCAL_PAGE_CSP, readLocalWebBody, refuseLocalWebRequest, requestAbortSignal, requestHost, sendLocalWebJson } from './web-http.js';
 import { htmlLang } from "./web-locale.js";
 import { ensureInstalledPlugins, type InstalledPluginHostOptions } from './installed-plugin-host.js';
-import { installedPluginWords, installedPluginPage } from "./installed-plugin-page.js";
+import { installedCodeClient, installedPluginWords, installedPluginPage } from "./installed-plugin-page.js";
 import { captureRuntimeStageOwner } from './project-plugin-stages.js';
 
 /**
@@ -100,13 +100,36 @@ function recoveryHtml(error: string): string {
     + escapeHtml(error) + '</p><p>' + escapeHtml(uiText.text("workbench.installed-plugin.recovery-hint")) + '</p></main>';
 }
 
+/**
+ * `/plugins/<id>/client.mjs?v=<sha256>`: the page code of a code package running in this project, exactly as installed. The plugin's frame
+ * has an opaque origin, so its module request is cross-origin and is answered for any origin; the address must name the installed file's
+ * hash, so it reads nothing a page could not already be handed, and an address for another or a changed file finds nothing.
+ */
+async function serveInstalledClient(response: ServerResponse, url: URL, options: InstalledPluginHttpOptions, pluginId: string, method: 'GET' | 'HEAD') {
+  const missing = () => { response.writeHead(404, { 'cache-control': 'no-store' }); response.end(); return true; };
+  if (!options.homeDirectory) return missing();
+  const installed = await ensureInstalledPlugins({ ...options, homeDirectory: options.homeDirectory });
+  const record = installed.records().find(item => item.plugin_id === pluginId);
+  if (!record || record.state !== 'running') return missing();
+  const release = installed.releaseFor(pluginId);
+  if (!installedStageReleaseMatches(record, release, installed.platformFor(pluginId).supervisor.manifest(pluginId))) return missing();
+  const body = installedCodeClient(release, url.searchParams.get('v'));
+  if (!body) return missing();
+  response.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'content-length': body.byteLength,
+    'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff', 'access-control-allow-origin': '*' });
+  response.end(method === 'GET' ? body : undefined);
+  return true;
+}
+
 /** `/plugins/<id>` (the installed page) and `/api/plugins/<id>/call` for a package installed in this project; anything else is not ours. */
 export async function handleInstalledPluginHttp(request: IncomingMessage, response: ServerResponse, url: URL, options: InstalledPluginHttpOptions, controlToken: string): Promise<boolean> {
   const installedPage = /^\/plugins\/([^/]+)$/u.exec(url.pathname);
   const installedCall = /^\/api\/plugins\/([^/]+)\/call$/u.exec(url.pathname);
-  const pluginId = (installedPage ?? installedCall)?.[1];
+  const installedClient = /^\/plugins\/([^/]+)\/client\.mjs$/u.exec(url.pathname);
+  const pluginId = (installedPage ?? installedCall ?? installedClient)?.[1];
   if (!pluginId || !isPluginUuid(pluginId)) return false;
   const method = request.method ?? 'GET', prefix = options.routePrefix ?? '';
+  if (installedClient) return method === 'GET' || method === 'HEAD' ? serveInstalledClient(response, url, options, pluginId, method) : false;
   // The page is a frame document: opened directly, it opens the workbench at its surface instead (specs/artifact-positioning S3).
   const framed = url.searchParams.get(FRAME_PARAM) === FRAME_VALUE;
   const projection = installedPage && framed && request.headers.accept === 'application/json';

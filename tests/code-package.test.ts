@@ -3,6 +3,7 @@
  * by: its code runs in the Home's ExtensionHost, one worker per running instance, started again on the next use when it ended.
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +12,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginManifest, type PluginPackagePayload, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   assertCodeRoots, codePackageDefinition, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
-  isCodePayload, readCodePackage,
+  installedCodeClient, isCodePayload, readCodePackage,
 } from "@molis-ai/molis-work-app-local-host";
 
 const PLUGIN = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
@@ -128,4 +129,18 @@ test("a code package whose start fails leaves no worker running and can be start
   const definition = await installed(`let tries = 0; export default { start() { tries += 1; throw new Error("not ready"); } };\n`);
   await assert.rejects(definition.start(context("p1")), /not ready/);
   await assert.rejects(definition.start(context("p1")), /not ready/, "a failed start leaves nothing behind that refuses the next");
+});
+
+test("a code package's page code is served only under the hash it was installed with, and only while the kept file still matches it", async () => {
+  const directory = join(home, "plugin-packages", "client-edition");
+  await mkdir(directory, { recursive: true });
+  const source = "export default (host) => { host.ready?.(); };\n", sha = createHash("sha256").update(source).digest("hex");
+  await writeFile(join(directory, PLUGIN_PACKAGE_FILES.client), source);
+  const release = (code: Record<string, string>) => ({ directory, packaged: { manifest: manifest(), code } }) as unknown as Parameters<typeof installedCodeClient>[0];
+  assert.equal(installedCodeClient(release({ entrySha256: "e", clientSha256: sha }), sha)?.toString(), source);
+  assert.equal(installedCodeClient(release({ entrySha256: "e", clientSha256: sha }), null), null, "no version, no code");
+  assert.equal(installedCodeClient(release({ entrySha256: "e", clientSha256: sha }), "0".repeat(64)), null, "another version is not this one");
+  assert.equal(installedCodeClient(release({ entrySha256: "e" }), sha), null, "a package without page code serves none");
+  await writeFile(join(directory, PLUGIN_PACKAGE_FILES.client), source + "// changed\n");
+  assert.equal(installedCodeClient(release({ entrySha256: "e", clientSha256: sha }), sha), null, "a kept file that changed since install is not served");
 });

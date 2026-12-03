@@ -64,6 +64,8 @@ export interface FrameConfig {
   bar: boolean;
   /** True when the enclosing shell offers the right-side help tab ("在右栏继续看"). */
   sideHelp?: boolean;
+  /** A code package's `client.mjs`: imported as an ES module, its default export mounts the page (instead of the bundle's factory). */
+  module?: string;
   origin: string; bundle: string; assets: string[]; projectId: string; projectTitle: string; routePrefix: string; side: boolean; page: unknown;
   storage: Record<"localStorage" | "sessionStorage", Record<string, string>>;
 }

@@ -203,7 +203,7 @@ Cloud discussion uses the signed-in account's `home/home.db`. The Host registers
 
 | 路径 | owner 与打开它的代码 | 种类 · 版本 | 备份 | 卸载 |
 | --- | --- | --- | --- | --- |
-| `search/search.db` | `packages/storage/src/adapters/text-search-index.ts:128-146`；同一文件里的总览索引 `packages/storage/src/adapters/overview-index.ts`（`overview_libraries`、`overview_rows`，第 106 批） | SQLite 自带版本 · WAL · `search_meta` 的 `schema` = "1"（`:22`）。缺失、损坏或版本不符时清空重建，这是唯一不拒绝的库。总览表是派生索引（`packages/storage/src/derived-index.ts`），不带版本：宿主每次启动就绪后在后台清空、从各分区库的总览表重读，期间读总览得到「还在整理」 | 可重建 | purge（`search` 已登记） |
+| `search/search.db` | `packages/storage/src/adapters/text-search-index.ts:128-146`；同一文件里的总览索引 `packages/storage/src/adapters/overview-index.ts`（`overview_libraries`、`overview_rows`，第 106 批） | SQLite 自带版本 · WAL · `search_meta` 的 `schema` = "1"（`:22`），总览表另用 `overview_meta` 的 `schema` = "1"。缺失、损坏或版本不符时清空重建（总览表从各分区库的总览表重读），这是唯一不拒绝的库 | 可重建 | purge（`search` 已登记） |
 | `agent-runtime/.molis-runtime-owner.db` | `horizontal/agent-host/src/adapters/prologue-storage-owner.ts:8`：宿主持有 `BEGIN EXCLUSIVE` 来证明自己是 `agent-runtime/` 的唯一执行者 | 锁库，0 字节 | 临时 | purge |
 | `images/runners/<uuid>.db`，旁边 `-journal` | `plugins/native/images/src/store.ts:53`：每个 Images 进程一个锁文件，用来判断“运行中”的任务属于已死进程。进程正常关闭时两个文件都没了（关闭锁连接时 SQLite 回滚并删掉 journal，`releaseLocks` 再删 `.db`）；被杀掉的留下它们，下一次启动时 `reclaimRunnerFiles`（`:88`）把所有能加上独占锁的遗留文件连同 `-journal` 清掉（别的进程持有的、30 秒内新建的、名字不是 `<uuid>.db` 的不动） | 锁库 | 临时 | purge（`images` 目录） |
 | `security/secrets.lock.sqlite` | `packages/storage/src/adapters/file-secret-store.ts:86`：跨进程互斥用，从不存密钥 | 锁库 | 临时 | purge |

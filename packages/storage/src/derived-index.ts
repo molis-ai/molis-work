@@ -4,8 +4,10 @@
  * version or format marker of its own (an index whose layout changed is simply dropped and rebuilt), and only the Host writes it. Whatever
  * goes wrong with it leaves the owners' writes as they were: an owner it could not read is only missing from it for a while.
  *
- * Every read of an owner first asks whether that owner is still current (installed, enabled, not revoked): one that is not is forgotten,
- * never read (C-09), whether the read follows a commit or is part of a rebuild.
+ * Every read of an owner first asks where that owner stands (installed, enabled, not revoked): one known to be gone is forgotten, never
+ * read (C-09), whether the read follows a commit or is part of a rebuild. One whose standing cannot be told right now (a read error, a
+ * refused store) is a failed read, never a forgotten owner. The floor: a derived index never deletes anyone else's fact. `forget` drops
+ * only the rows the index itself holds; the owner's own records (its library, what it registered with a service) are never touched.
  */
 export interface DerivedIndexRegistration<Owner> {
   /** Names the index in what a rebuild reports. */
@@ -14,23 +16,30 @@ export interface DerivedIndexRegistration<Owner> {
   clear(): void;
   /** The owners to read in a rebuild, as they stand when it starts. */
   owners(): readonly Owner[] | Promise<readonly Owner[]>;
-  /** Whether `owner` may still be read now: asked right before each read. */
-  current(owner: Owner): boolean;
+  /**
+   * Where `owner` stands now, asked right before each read: `current` is read, `gone` (known to be uninstalled, disabled or revoked) is
+   * forgotten, `unknown` (its standing could not be read) is a failed read and keeps what the index holds. A throw counts as `unknown`.
+   */
+  standing(owner: Owner): DerivedOwnerStanding;
   /** Reads `owner` and replaces what the index holds of it; false or a throw: not read now, read again later. */
   derive(owner: Owner): boolean;
-  /** Drops what the index holds of an owner that is no longer current. */
+  /** Drops what the index itself holds of an owner that is gone; never the owner's own records or anything another store holds. */
   forget(owner: Owner): void;
 }
 
+export type DerivedOwnerStanding = "current" | "gone" | "unknown";
+
 export type DerivedOwnerOutcome = "derived" | "failed" | "forgotten";
 
-/** Reads one owner into the index, or forgets it when it is no longer current. Never throws: the index is the only thing that can lag. */
+/** Reads one owner into the index, or forgets it when it is known to be gone. Never throws: the index is the only thing that can lag. */
 export function deriveOwner<Owner>(registration: DerivedIndexRegistration<Owner>, owner: Owner): DerivedOwnerOutcome {
   try {
-    if (!registration.current(owner)) {
+    const standing = registration.standing(owner);
+    if (standing === "gone") {
       registration.forget(owner);
       return "forgotten";
     }
+    if (standing !== "current") return "failed";
     return registration.derive(owner) ? "derived" : "failed";
   } catch {
     return "failed";

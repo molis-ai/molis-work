@@ -28,12 +28,17 @@ export interface LibraryTransactionOptions {
   readonly committed?: () => void;
 }
 
+/** What a library transaction's body may hand back: anything but a promise. */
+export type LibraryTransactionResult<T> = T extends PromiseLike<unknown> ? never : T;
+
 /**
  * The one place a library's write transaction begins, commits and rolls back: `BEGIN IMMEDIATE`, the synchronous `body`, `COMMIT`; on a throw or
  * a body that returns a promise, `ROLLBACK`. Effects registered with `afterCommit` run only after `COMMIT` succeeded, in the order registered;
  * a rollback drops them all and a rolled-back savepoint drops those registered inside it. Hooks used once the transaction is over are refused.
+ * The type refuses a body that returns a promise; one that gets through anyway is refused when it returns.
  */
-export function runLibraryTransaction<T>(connection: LibraryCommitConnection, body: (hooks: LibraryTransactionHooks) => T, options: LibraryTransactionOptions = {}): T {
+export function runLibraryTransaction<T>(connection: LibraryCommitConnection, body: (hooks: LibraryTransactionHooks) => LibraryTransactionResult<T>,
+  options: LibraryTransactionOptions = {}): T {
   const effects: Array<() => void> = [];
   let open = true, savepoints = 0;
   const live = () => {
@@ -79,7 +84,7 @@ export function runLibraryTransaction<T>(connection: LibraryCommitConnection, bo
   connection.exec("BEGIN IMMEDIATE");
   let result: T;
   try {
-    result = body(hooks);
+    result = body(hooks) as T;
     requireSynchronous(result, "事务必须同步完成，不能包含异步等待");
     options.check?.();
     connection.exec("COMMIT");

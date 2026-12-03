@@ -423,18 +423,12 @@ export class MolisWorkLocalHost {
     const canonicalHome = resolveConfiguredHome(home);
     if (this.personalPlanningHome && this.personalPlanningHome !== canonicalHome) throw new ActionError("actions.scope_mismatch", "不能把个人规划服务绑定到其他 Home");
     const {storageOwner} = hostCatalogOwner(this, canonicalHome);
-    const first = this.catalogRunner === undefined;
     this.personalPlanningHome = canonicalHome;
-    const catalogRunner: LocalWebCatalogRunner = this.catalogRunner = (options, operation) => withCatalog({ ...options, storageOwner }, operation);
-    bindPluginCatalog(this, canonicalHome, catalogRunner);
-    const partitions = existingPartitionPluginHost(canonicalHome);
+    this.catalogRunner = (options, operation) => withCatalog({ ...options, storageOwner }, operation);
+    bindPluginCatalog(this, canonicalHome, this.catalogRunner);
     // Membership read without a catalog was unknown and started nothing of the build; a partition already open reads it now.
-    void partitions?.refreshOpen().catch(error => hostLog.warn("plugins", "partition_refresh_after_catalog_failed", error));
-    // The overview index is derived (`derived-index.ts`): once the catalog says which partitions there are, it is dropped and read again from
-    // every partition's libraries in the background, so neither readiness nor the first screen waits for it.
-    if (first) void partitions?.services?.rebuildOverview(async () => (await catalogRunner({ homeDirectory: canonicalHome }, catalog => catalog.listPartitions()))
-      .map(partition => partition.project_id)).catch(error => hostLog.warn("plugins", "overview_rebuild_failed", error));
-    return catalogRunner;
+    void existingPartitionPluginHost(canonicalHome)?.refreshOpen().catch(error => hostLog.warn("plugins", "partition_refresh_after_catalog_failed", error));
+    return this.catalogRunner;
   }
 
   /** A transport borrows this service; only the Host owns its lifetime. */

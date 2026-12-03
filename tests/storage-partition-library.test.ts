@@ -712,7 +712,8 @@ test("113 item 20 S1 C-09 a library transaction runs its after-commit effects on
 
   ran.length = 0;
   assert.throws(() => runLibraryTransaction(connection, hooks => { db.prepare("INSERT INTO notes VALUES ('d', 'rolled back')").run(); hooks.afterCommit(effect("rolled-back")); throw new Error("boom"); }), /boom/);
-  // The body only takes synchronous work: an async one is refused when it returns.
+  // The body only takes synchronous work: an async one is refused by the types, and at run time when it returns.
+  // @ts-expect-error a promise-returning body is not a transaction body
   assert.throws(() => runLibraryTransaction(connection, async hooks => { hooks.afterCommit(effect("awaited")); }), { code: "actions.async_required" });
   // A check that no longer holds before COMMIT rolls the transaction back, effects and all (C-09: revoked mid-transaction, zero business writes).
   assert.throws(() => runLibraryTransaction(connection, hooks => { db.prepare("INSERT INTO notes VALUES ('e', 'revoked')").run(); hooks.afterCommit(effect("revoked")); },
@@ -723,16 +724,21 @@ test("113 item 20 S1 C-09 a library transaction runs its after-commit effects on
   db.close();
 });
 
-test("113 item 20 S1 C-09 a derived index reads an owner only while it is current, forgets one that is not, and a failure, a throw or a stop never reaches the caller", async () => {
+test("113 item 20 S1 C-09 a derived index reads an owner only while it is current, forgets one known to be gone, keeps what it holds of one it cannot place, and a failure, a throw or a stop never reaches the caller", async () => {
   const held = new Map<string, string>();
   const current = new Set(["a", "b", "c", "broken"]);
+  const unplaceable = new Map<string, "unknown" | "throws">();
   const derived: string[] = [];
   let cleared = 0;
   const registration: DerivedIndexRegistration<string> = {
     name: "test",
     clear: () => { cleared += 1; held.clear(); },
     owners: async () => ["a", "b", "c", "broken"],
-    current: owner => current.has(owner),
+    standing: owner => {
+      const unplaced = unplaceable.get(owner);
+      if (unplaced === "throws") throw new Error("the catalog could not be read");
+      return unplaced ?? (current.has(owner) ? "current" : "gone");
+    },
     derive: owner => {
       if (owner === "broken") throw new Error("unreadable");
       derived.push(owner);
@@ -746,6 +752,15 @@ test("113 item 20 S1 C-09 a derived index reads an owner only while it is curren
   assert.equal(deriveOwner(registration, "b"), "forgotten", "an owner no longer current is forgotten, never read");
   assert.equal(held.has("b"), false);
   assert.equal(deriveOwner(registration, "broken"), "failed", "a throw while reading only leaves the owner unread");
+  // An owner whose standing cannot be read is a failed read, never a forgotten one: what the index holds of it stays, and nothing is read.
+  held.set("c", "rows of c");
+  for (const unplaced of ["unknown", "throws"] as const) {
+    unplaceable.set("c", unplaced);
+    assert.equal(deriveOwner(registration, "c"), "failed", `standing ${unplaced}: not forgotten`);
+    assert.equal(held.get("c"), "rows of c", `standing ${unplaced}: the index keeps its rows`);
+  }
+  assert.deepEqual(derived, [], "no owner was read so far");
+  unplaceable.clear();
   current.add("b");
 
   const rebuild = rebuildDerivedIndex(registration);

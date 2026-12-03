@@ -8,7 +8,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
-import { changeMcpClientCredential, existingPartitionPluginHost, MolisWorkLocalHost, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, MolisWorkLocalHost, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
 
 export async function homeContextHost(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "home-context-resident-"));
@@ -26,8 +26,6 @@ export async function homeContextHost(t: TestContext) {
   changeMcpClientCredential(home, "runtime:codex", "connect");
   const access = host.ensureWebCatalog(home, openMolisWorkProjectCatalog);
   await access.warm();
-  // The overview index is rebuilt in the background once the catalog is bound (S-overview-rebuild): the Home's bytes settle only after it.
-  await existingPartitionPluginHost(home)?.services?.rebuildSettled();
   return { home, host, server, origin: `http://127.0.0.1:${address.port}`, token: resolveWebControlToken({ homeDirectory: home }),
     catalog: access.withCatalog };
 }

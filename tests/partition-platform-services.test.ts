@@ -737,38 +737,3 @@ test("113 item 20 S1 S-overview-owner a row in a plugin's own overview table nam
       [["project-a", A.install_id, TODO_PLUGIN, "forged"]]);
   } finally { index.close(); }
 }));
-
-test("113 item 20 S1 C-09 S-overview-rebuild the Host's rebuild reads every enabled library again; one revoked before its turn is not taken back in, and a read meanwhile says it is still being read", async () => withHome(async home => {
-  const ids = ["project-a", "project-b"];
-  for (const id of ids) writeOverviewTasks(home, id, [{ id, title: id, due_at: "2027-01-01T09:00:00Z" }]);
-  const all = partitionOverviewLibraries(home, ids.map(partition_id => ({ partition_id, plugins: [{ install_id: A.install_id, manifest: todoManifest }] })));
-  let revoked = false;
-  const enabled = () => all.filter(library => !(revoked && library.partition_id === "project-b"));
-  const services = new PartitionPlatformServices({
-    home,
-    libraries: (partitionId, installId) => enabled().filter(library => library.partition_id === partitionId && (installId === undefined || library.install_id === installId)),
-    assembly: { acquire: async () => { throw new Error("unexpected wake"); } },
-  });
-  try {
-    const read = () => services.readOverview(localPerson, enabled(), () => ({ readable: ids, grants: [] }));
-    assert.equal((await refreshedOverview(read)).rows.length, 2);
-    const done = services.rebuildOverview(async () => ids);
-    assert.equal(read().rows.length, 2, "the caller returns before the index is dropped");
-    // The rebuild has dropped the index and listed both libraries; project-b is revoked before its turn comes.
-    const during = await new Promise<OverviewReadResult>(resolve => setImmediate(() => {
-      const page = read();
-      revoked = true;
-      services.pluginDisabled(A.install_id, "project-b");
-      resolve(page);
-    }));
-    assert.deepEqual(during, { rows: [], updating: true, refreshing: ids }, "still being read, never an empty result passed off as complete");
-    const stats = await done;
-    assert.deepEqual([stats.owners, stats.derived, stats.forgotten, stats.failed, stats.stopped], [2, 1, 1, 0, false]);
-    assert.deepEqual((await refreshedOverview(read)).rows.map(row => row.partition_id), ["project-a"]);
-  } finally { services.close(); }
-  const index = openOverviewIndex({ homeDirectory: home, partitionRoot });
-  try {
-    assert.equal(index.state("project-b", A.install_id), null, "the revoked library is not tracked again");
-    assert.deepEqual(index.rows({ partitions: ids, kinds: ["task"], limit: 10 }).map(row => row.partition_id), ["project-a"]);
-  } finally { index.close(); }
-}));

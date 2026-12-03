@@ -57,25 +57,14 @@ function isPartitionLibraryConfined(homeDirectory: string, partitionRoot: Partit
 
 /**
  * The overview index's storage (specs/unified-partition-plugins §6.1, batch 106): two tables beside the search index in the Home's
- * rebuildable `search/search.db`. It is a derived index (`derived-index.ts`): never a second copy of a fact, with no version of its own;
- * `clear` drops and recreates both tables, and the Host does that at every start before it reads every library again. The plugins'
- * overview tables are the owners, read here on a read-only connection (`SQLITE_OPEN_READONLY`) that runs nothing of the plugin.
+ * rebuildable `search/search.db`, with their own version in `overview_meta`, so an outdated layout is dropped and every library read
+ * again. Like the search index it is a cache, never a second copy of a fact: the plugins' overview tables are the owners, read here on a
+ * read-only connection (`SQLITE_OPEN_READONLY`) that runs nothing of the plugin.
  */
+const OVERVIEW_INDEX_VERSION = "1";
 type Row = Record<string, unknown>;
 
-/** The overview index as the Host holds it: the services' port, and `clear` for the rebuild, which only the Host runs. */
-export interface OverviewIndexStore extends OverviewIndexPort {
-  /** Drops every library and row the index holds. */
-  clear(): void;
-}
-
-const OVERVIEW_TABLES = `CREATE TABLE IF NOT EXISTS overview_libraries (partition_id TEXT NOT NULL, install_id TEXT NOT NULL, plugin_id TEXT NOT NULL,
-    dirty INTEGER NOT NULL CHECK (dirty IN (0, 1)), refreshed_at TEXT, PRIMARY KEY (partition_id, install_id));
-  CREATE TABLE IF NOT EXISTS overview_rows (partition_id TEXT NOT NULL, install_id TEXT NOT NULL, plugin_id TEXT NOT NULL, kind TEXT NOT NULL,
-    row_id TEXT NOT NULL, fields_json TEXT NOT NULL, sort_at TEXT, PRIMARY KEY (partition_id, install_id, kind, row_id));
-  CREATE INDEX IF NOT EXISTS overview_rows_kind ON overview_rows (kind, sort_at);`;
-
-export function openOverviewIndex(options: { readonly homeDirectory: string; readonly partitionRoot: PartitionRootOf }): OverviewIndexStore {
+export function openOverviewIndex(options: { readonly homeDirectory: string; readonly partitionRoot: PartitionRootOf }): OverviewIndexPort {
   const dbPath = homeSqlitePath(options.homeDirectory, TEXT_SEARCH_STORE);
   const open = (): DatabaseSync => {
     const handle = openHomeSqliteDatabase(options.homeDirectory, TEXT_SEARCH_STORE, undefined, {
@@ -113,7 +102,19 @@ export function openOverviewIndex(options: { readonly homeDirectory: string; rea
     }
   };
   try {
-    transaction(() => db.exec(OVERVIEW_TABLES));
+    transaction(() => {
+      db.exec("CREATE TABLE IF NOT EXISTS overview_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+      const version = (db.prepare("SELECT value FROM overview_meta WHERE key = 'schema'").get() as Row | undefined)?.value;
+      if (version !== OVERVIEW_INDEX_VERSION) {
+        db.exec(`DROP TABLE IF EXISTS overview_rows; DROP TABLE IF EXISTS overview_libraries;
+        CREATE TABLE overview_libraries (partition_id TEXT NOT NULL, install_id TEXT NOT NULL, plugin_id TEXT NOT NULL,
+          dirty INTEGER NOT NULL CHECK (dirty IN (0, 1)), refreshed_at TEXT, PRIMARY KEY (partition_id, install_id));
+        CREATE TABLE overview_rows (partition_id TEXT NOT NULL, install_id TEXT NOT NULL, plugin_id TEXT NOT NULL, kind TEXT NOT NULL,
+          row_id TEXT NOT NULL, fields_json TEXT NOT NULL, sort_at TEXT, PRIMARY KEY (partition_id, install_id, kind, row_id));
+        CREATE INDEX overview_rows_kind ON overview_rows (kind, sort_at);`);
+        db.prepare("INSERT OR REPLACE INTO overview_meta (key, value) VALUES ('schema', ?)").run(OVERVIEW_INDEX_VERSION);
+      }
+    });
   } catch (error) {
     try { db.close(); } catch { /* closing failed handle */ }
     throw error;
@@ -127,9 +128,6 @@ export function openOverviewIndex(options: { readonly homeDirectory: string; rea
   };
 
   return {
-    clear() {
-      transaction(() => db.exec(`DROP TABLE IF EXISTS overview_rows; DROP TABLE IF EXISTS overview_libraries; ${OVERVIEW_TABLES}`));
-    },
     state(partitionId, installId) {
       const row = db.prepare("SELECT dirty FROM overview_libraries WHERE partition_id = ? AND install_id = ?").get(partitionId, installId) as Row | undefined;
       return row ? { dirty: Number(row.dirty) === 1 } : null;

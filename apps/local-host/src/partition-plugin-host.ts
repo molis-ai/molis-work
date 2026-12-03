@@ -693,7 +693,6 @@ export class PartitionPluginHost {
     this.open.clear();
     const failures: unknown[] = [];
     void this.services?.timer.close();
-    await this.services?.stopRebuild();
     await this.stopSigned(undefined).catch(error => { failures.push(error); });
     await this.assembly.close().catch(error => { failures.push(error); });
     await this.services?.timer.drain().catch(error => { failures.push(error); });

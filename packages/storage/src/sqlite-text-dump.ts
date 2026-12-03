@@ -31,7 +31,7 @@ interface NormalizedColumn {
  */
 export const SQLITE_DUMP_NORMALIZED_COLUMNS: readonly NormalizedColumn[] = [
   { table: /^(?:[a-z][a-z0-9_]*_)?replica_state$/u, column: "device", value: normalizedDevice },
-  // `INSERT OR IGNORE … randomblob(8)` when the discussion library opens (server/src/database.ts).
+  // `INSERT OR IGNORE … randomblob(8)` when the discussion library opens (modules/local-collab/src/database.ts).
   { table: /^mw_server_identity$/u, column: "cookie_suffix", value: (path, table) => normalizedDevice(path, table).slice(0, 16) },
 ];
 

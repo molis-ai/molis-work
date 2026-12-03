@@ -112,7 +112,7 @@ test("RAC-1770: the Goals plugin's ./contract exports the contract with its old 
 // RAC-1771: nothing outside Goals reaches a Goals contract by the old platform paths; the entries, Coding, Feed and the server name the Goals package not at all.
 test("RAC-1771: no source outside Goals names the moved contract's old paths, and the entries, Coding, Feed and the server name no Goals package", () => {
   const OLD = /molis-work-contracts\/modules\/(?:goals|goal-[a-z-]+|governance-collaboration)(?:\.js)?["'`]|contracts\/(?:src|dist)\/modules\/(?:goals|goal-[a-z-]+|governance-collaboration)\b/u;
-  const outside = tracked("apps", "packages", "plugins", "server", "horizontal", "services", "scripts").filter(file => !file.startsWith("plugins/native/goals/") && !file.startsWith("tooling/"));
+  const outside = tracked("apps", "packages", "plugins", "server", "modules/local-collab", "horizontal", "services", "scripts").filter(file => !file.startsWith("plugins/native/goals/") && !file.startsWith("tooling/"));
   assert.ok(outside.length > 1000, "the scan reads the repository's sources");
   assert.deepEqual(outside.filter(file => OLD.test(source(file))), []);
   const named = tracked("apps/cli/src", "apps/mcp/src", "plugins/native/coding/src", "plugins/native/feed/src", "server/src")
@@ -150,7 +150,7 @@ function referencesIn(file: string, name: string): Record<string, [string, numbe
   return found;
 }
 interface RegisteredAction { capability_id: string; version: number; operation: string;
-  action: { kind: string; scope: string; permissions: readonly string[]; description: string; input_schema: { properties: Record<string, unknown>; required?: string[] } } }
+  action: { kind: string; effect?: string; scope: string; permissions: readonly string[]; description: string; input_schema: { properties: Record<string, unknown>; required?: string[] } } }
 const registered = (table: "goalEntryActions" | "goalPluginActions", key: string): RegisteredAction => (contract[table] as Record<string, RegisteredAction>)[key]!;
 
 test("RAC-1773 PEQ-15: the MCP, Feed and Coding tables hold the ids, versions and kinds of the actions Goals registers, the CLI and the management tools name none", () => {
@@ -169,10 +169,11 @@ test("RAC-1773 PEQ-15: the MCP, Feed and Coding tables hold the ids, versions an
   // Coding: the five plugin actions, with the kind, scope and the one permission its Manifest declares for them.
   const coding = referencesIn("plugins/native/coding/src/goals-actions.ts", "GOALS_ACTIONS");
   assert.deepEqual(Object.keys(coding).sort(), Object.keys(PLUGIN_ACTIONS).sort());
-  for (const [name, [id, version, operation]] of Object.entries(coding)) {
+  // The handle names a query, or a command by its effect (W1-d): the same shape Goals registers.
+  for (const [name, [id, version, shape]] of Object.entries(coding)) {
     const real = registered("goalPluginActions", name);
-    assert.deepEqual([id, version, operation], [real.capability_id, real.version, real.operation], `Coding ${name}`);
-    assert.deepEqual([real.action.kind, real.action.scope, [...real.action.permissions]], [operation === "query" ? "query" : "operation", "project", [operation === "query" ? "goals:read" : "goals:write"]], `Coding ${name}: the handle's kind and permission`);
+    assert.deepEqual([id, version, shape], [real.capability_id, real.version, real.operation === "query" ? "query" : real.action.effect], `Coding ${name}`);
+    assert.deepEqual([real.action.kind, real.action.scope, [...real.action.permissions]], [shape === "query" ? "query" : "operation", "project", [shape === "query" ? "goals:read" : "goals:write"]], `Coding ${name}: the handle's kind and permission`);
   }
   // The management tools: the names and order of the platform tools and the business fields of the review operations.
   assert.deepEqual(MCP_TOOLS.map(tool => tool.name), ["molis_work_v1_review_request", "molis_work_v1_review_decide", "molis_work_v1_context_resolve",

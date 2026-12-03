@@ -13,7 +13,7 @@ import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { surfaceCompositionActions } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import type { ImMessage, ImRoom } from "@molis-ai/molis-work-contracts/services/im";
-import { openServerDatabase } from "@molis-ai/molis-work-server";
+import { openServerDatabase } from "@molis-ai/molis-work-module-local-collab";
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";

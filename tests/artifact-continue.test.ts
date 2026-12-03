@@ -35,7 +35,7 @@ test("a pinned document, form, deck and table each continue as a new object of t
 
   // Forms: the questions come along; answers never do.
   let form = (await post("/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms", { title: "满意度" })).form as { id: string; version: number };
-  form = (await post(`/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms/${form.id}`, { description: "季度回访", questions: [{ type: "text", title: "哪里可以更好？", required: true }], expected_version: form.version })).form;
+  form = (await post(`/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms/${form.id}`, { description: "季度回访", questions: [{ type: "text", title: "哪里可以更好？", required: true }], read_version: form.version })).form;
   const pinnedForm = (await post(`/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms/${form.id}/promote`, { expected_version: form.version })).artifact as { artifact_id: string; version: number };
   const formOpen = await continueFrom(pinnedForm, "320281a5-951e-4d88-8059-982a0578e75e");
   const copiedForm = (await get(`/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms/${formOpen.id}`)).form as { title: string; description: string; questions: Array<{ title: string }> };
@@ -43,7 +43,7 @@ test("a pinned document, form, deck and table each continue as a new object of t
 
   // W5-01-PPT-02: slides and colours, using the current Runtime collection route.
   let deck = (await post("/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt", { title: "周会" })).presentation as { id: string; version: number };
-  deck = (await post(`/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt/${deck.id}`, { slides: [{ title: "进展", bullets: ["上线", "复盘"], notes: "" }], expected_version: deck.version })).presentation;
+  deck = (await post(`/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt/${deck.id}`, { slides: [{ title: "进展", bullets: ["上线", "复盘"], notes: "" }], read_version: deck.version })).presentation;
   const pinnedDeck = (await post(`/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt/${deck.id}/promote`, { expected_version: deck.version })).artifact as { artifact_id: string; version: number };
   const deckOpen = await continueFrom(pinnedDeck, "a1be8c16-c50b-45ea-9235-3bc9a4df9e89");
   const copiedDeck = (await get(`/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt/${deckOpen.id}`)).presentation as { title: string; slides: Array<{ title: string; bullets: string[] }> };
@@ -52,7 +52,7 @@ test("a pinned document, form, deck and table each continue as a new object of t
   // Dataset: columns and rows.
   let table = (await post("/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets", { title: "预算" })).dataset as { id: string; version: number; columns: Array<{ id: string }> };
   table = (await post(`/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets/${table.id}`, { columns: [{ id: "c1", name: "项目", type: "text" }, { id: "c2", name: "金额", type: "number" }],
-    rows: [{ id: "r1", cells: { c1: "差旅", c2: "1200" } }], expected_version: table.version })).dataset;
+    rows: [{ id: "r1", cells: { c1: "差旅", c2: "1200" } }], read_version: table.version })).dataset;
   const pinnedTable = (await post(`/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets/${table.id}/promote`, { expected_version: table.version })).artifact as { artifact_id: string; version: number };
   const tableOpen = await continueFrom(pinnedTable, "2c190cf4-acdf-4090-b805-ddfbc6327da3");
   const copiedTable = (await get(`/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets/${tableOpen.id}`)).dataset as { title: string; columns: Array<{ name: string }>; rows: Array<{ cells: Record<string, string> }> };

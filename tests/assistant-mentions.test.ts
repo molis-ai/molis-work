@@ -41,7 +41,7 @@ test("an object picked with “@” is checked with its owner and read by it bef
   const owner = await local.localPersonContext(reference);
   const client = local.actionClient(reference);
   const form = (await client.invoke(owner, formActions.create, { title: "供应商准入问卷" }) as { form: { id: string; version: number } }).form;
-  await client.invoke(owner, formActions.update, { id: form.id, expected_version: form.version, description: "准入前需要核对营业执照与银行账户，逾期不补齐的暂停合作" });
+  await client.invoke(owner, formActions.update, { id: form.id, read_version: form.version, description: "准入前需要核对营业执照与银行账户，逾期不补齐的暂停合作" });
 
   const requests: string[] = [];
   t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(text), async (url: unknown, init: RequestInit) => {

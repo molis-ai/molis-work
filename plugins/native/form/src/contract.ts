@@ -36,6 +36,11 @@ export function questionContent({ added_at_version: _added, changed_at_version: 
   return question;
 }
 
+/** The form with its questions' stamps left out, for a comparison. */
+export function formContent<T extends { readonly questions: readonly FormQuestion[] }>(form: T): T {
+  return { ...form, questions: form.questions.map(questionContent) };
+}
+
 export type FormQuestionInput = Partial<Omit<FormQuestion, "options">> & { readonly options?: readonly Partial<FormOption>[] };
 
 export interface FormRecord {

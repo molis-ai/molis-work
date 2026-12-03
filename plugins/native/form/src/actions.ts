@@ -2,7 +2,7 @@ import { objectSchema as object, arraySchema as array, createActionDefinition, t
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createFormDrafting, FORM_DRAFT_INPUT_SCHEMA, formDraftOutputSchema, type FormDraftRequest, type FormDraftResult } from "./drafting.js";
 import { bindActionHandler as bind, ActionError, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
-import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PROJECT_PLUGIN_ID, questionContent, type FormRecord, type FormQuestionInput, type FormSubmissionRecord, type FormSubmissionSource } from "./contract.js";
+import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PROJECT_PLUGIN_ID, formContent, type FormRecord, type FormQuestionInput, type FormSubmissionRecord, type FormSubmissionSource } from "./contract.js";
 import type { promoteForm } from "./promote.js";
 import { formErrors } from "./error.js";
 import type { FormStores } from "./store.js";
@@ -157,7 +157,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
       return { surface: FORM_PROJECT_PLUGIN_ID, id: created.id, title: created.title };
     })),
     // A pinned version holds questions without the store's stamps; the form is compared the same way.
-    bindArtifactCompare(formActions.artifactCompare, FORM_ARTIFACT_TYPE_ID, (id) => objectOrMissing(() => read(store => { const form = store.get(id); return { ...form, questions: form.questions.map(questionContent) }; })),
+    bindArtifactCompare(formActions.artifactCompare, FORM_ARTIFACT_TYPE_ID, (id) => objectOrMissing(() => read(store => formContent(store.get(id)))),
       (payload, object) => sameArtifactFields(payload, object, ["title", "description", "questions"]),
       // Moved to another project, it is not gone: only the owner can tell, from its Home-wide table.
       id => read(store => objectOrMissing(() => store.get(id)) !== null)),

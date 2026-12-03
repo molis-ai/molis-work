@@ -505,3 +505,9 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **收紧：** 本人改字段的键只收一段或两段，多于两段或任一段是 `__proto__`、`constructor`、`prototype` 时按 `invalid` 拒。删 `RELATIVE_DAYS` 及其 `common.action-card.prepared-another-day` 文案。卡按日期或时刻字段判过期的两条不变。
   - **对调用方：** 原来点了以后被取消、撤权或进程重启而停在 `running` 的卡，现在读作 `unknown`，可以收起。`ActionCard` 加可选字段不影响已有保管方。
   - **快照：** `plugins/plugin-sdk` 的 API 快照重生成。
+- **第 113 批 B2：表单、演示稿与数据表按读到的版本合并保存，SDK 加 `item-merge`**（决定 70；保存合并方案经统筹认可）：开发前阶段，原地改、不留兼容。
+  - **SDK 新增导出（`packages/plugin-sdk`，浏览器入口同出）：** `mergeUnseenItems({ server, body, readVersion, edited?, same, bothChanged, newId? })` 把读后别处加的、改的条目并进这次保存；`stampItems(previous, next, version, same)` 给每个条目记 `added_at_version` / `changed_at_version`；类型 `StampedItem`。纯函数，合并表逐行有单测。
+  - **三个插件的 `update`（页面路由、助理与外部工具同一个动作）：** 去掉 `expected_version` 与旧的版本不符即报 `<owner>.conflict`；改收可选 `read_version`（「先读后改时带上读到的版本」）与 `edited`（改过的条目 id）。数据表另收 `edited_cells: { row_id, column_id }[]`，按格合并：同一格两边都改以这次为准，读后别处加的列与行留下。表单题目与演示稿页两边都改时，另一处的版本作为相邻副本留下，副本带 `copy_of`（页面显示「另一处的修改」），不改标题。
+  - **条目上的戳：** 表单题目、演示稿页、数据表列与行加可选 `added_at_version` / `changed_at_version`，由存储写、调用方给的值被替换；导出、对比、固定版本与快照都不含戳，给模型的摘要输出也不含。回滚、整表替换与导入同样经 `stampItems`。同步校验接受这两个字段（演示稿与表单另接受 `copy_of`）。各插件 `./contract` 加去戳函数：`questionContent` / `formContent`、`slideContent` / `deckContent`、`datasetContent`。
+  - **对调用方：** 带 `expected_version` 的旧调用不再被拒，也不再起作用；要合并的先读后改调用改带 `read_version`。不带 `read_version` 的写按所写的整份保存。评测侧跟进（QRF-01）交 A 线。
+  - **快照：** `packages/plugin-sdk` 与三个插件 `./contract` 的 API 快照重生成。

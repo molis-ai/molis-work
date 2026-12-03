@@ -1,7 +1,59 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { Dataset, DatasetPage, Version } from "./types.js";
+import { mergeUnseenItems, messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { DatasetEditedCell } from "../contract.js";
+import type { Column, Dataset, DatasetPage, Draft, Row, Version } from "./types.js";
 
 const uiText = globalThis.t;
+const sameColumn = (a: Column, b: Column) => a.name === b.name && a.type === b.type;
+type Table = { readonly columns: readonly Column[]; readonly rows: readonly Row[] };
+const cellOf = (row: Row | undefined, columnId: string) => row?.cells?.[columnId] ?? "";
+const sameRow = (a: Row, b: Row) => Object.keys({ ...a.cells, ...b.cells }).every(column => cellOf(a, column) === cellOf(b, column));
+
+/** The columns on the page that differ from the ones in `before`, and the rows new since then: the person's edits (by id). */
+const editedIds = (before: Table, after: Table) => {
+  const columns = new Map(before.columns.map(column => [column.id, column])), rows = new Set(before.rows.map(row => row.id));
+  return [
+    ...after.columns.filter(column => !columns.has(column.id) || !sameColumn(columns.get(column.id)!, column)).map(column => column.id),
+    ...after.rows.filter(row => !rows.has(row.id)).map(row => row.id),
+  ];
+};
+
+/** The cells of rows already in `before` whose value the person changed since then. */
+const editedCells = (before: Pick<Table, "rows">, after: Table): DatasetEditedCell[] => {
+  const rows = new Map(before.rows.map(row => [row.id, row]));
+  return after.rows.flatMap(row => {
+    const was = rows.get(row.id);
+    return was ? after.columns.filter(column => cellOf(was, column.id) !== cellOf(row, column.id)).map(column => ({ row_id: row.id, column_id: column.id })) : [];
+  });
+};
+
+/**
+ * The table a save leaves on the page: the Host's, with what the person typed while it was in flight drawn over it. A field, column or
+ * cell the person changed after sending stays theirs; a column or row they removed meanwhile stays removed; the rest is the Host's.
+ */
+const afterSave = (read: Dataset, sent: Draft, now: Draft, saved: Dataset): Dataset => {
+  const gone = <I extends { readonly id: string }>(sentItems: readonly I[], nowItems: readonly I[]) => {
+    const nowIds = new Set(nowItems.map(item => item.id));
+    return new Set(sentItems.filter(item => !nowIds.has(item.id)).map(item => item.id));
+  };
+  const goneColumns = gone(sent.columns, now.columns), goneRows = gone(sent.rows, now.rows);
+  const columns = mergeUnseenItems({
+    server: saved.columns.filter(column => !goneColumns.has(column.id)), body: now.columns, readVersion: read.version,
+    edited: new Set(editedIds({ columns: sent.columns, rows: [] }, { columns: now.columns, rows: [] })), same: sameColumn, bothChanged: "mine",
+  }).items.map((column, index) => ({ ...column, order: index + 1 }));
+  // A row the person typed in after sending keeps the cells they typed; its other cells are the Host's.
+  const sentRows = new Map(sent.rows.map(row => [row.id, row]));
+  const typed = (row: Row) => Object.fromEntries(Object.entries(row.cells ?? {}).filter(([column, value]) => cellOf(sentRows.get(row.id), column) !== value));
+  const rows = mergeUnseenItems({
+    server: saved.rows.filter(row => !goneRows.has(row.id)), body: now.rows, readVersion: read.version,
+    edited: new Set([...editedIds({ columns: [], rows: sent.rows }, now), ...editedCells(sent, now).map(cell => cell.row_id)]), same: sameRow,
+    bothChanged: (theirs, mine) => ({ ...mine, cells: { ...theirs.cells, ...typed(mine) } }),
+  }).items;
+  return {
+    ...saved, columns, rows,
+    title: now.title !== sent.title ? now.title : saved.title,
+    description: now.description !== sent.description ? now.description : saved.description,
+  };
+};
 
 /** The open table: opening and closing the editor, and saving what has been typed. */
 export function installEditor(page: DatasetPage): void {
@@ -22,6 +74,7 @@ export function installEditor(page: DatasetPage): void {
     if (opening) page.arrive(el.workspace);
     el.titleInput.value = record.title;
     el.descInput.value = record.description || "";
+    s.read = record;
     page.remember(record, true);
     const payload = await page.request<{ versions?: Version[] }>("GET", `${page.api}/${encodeURIComponent(record.id)}/versions`);
     if (seq !== s.editorSeq) return;
@@ -35,10 +88,28 @@ export function installEditor(page: DatasetPage): void {
     s.saveError = null;
     s.saveRun = null;
     s.editorSeq += 1;
-    s.selected = null;
+    s.selected = s.read = null;
     el.bench.setAttribute("data-expanded", "false");
     el.workspace.hidden = true;
     page.publishContext();
+  };
+
+  // Redraw the table with what a save kept from elsewhere, leaving the caret in the cell or column name the person is typing in.
+  const redrawKeepingFocus = (record: Dataset) => {
+    const active = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+    const inTable = active && el.tableEl.contains(active) ? active : null;
+    const rowId = inTable?.closest<HTMLElement>("[data-dataset-row]")?.dataset.rowId;
+    const columnId = inTable?.dataset.columnId ?? inTable?.closest<HTMLElement>("[data-dataset-column]")?.dataset.columnId;
+    const caret = inTable && typeof inTable.selectionStart === "number" ? [inTable.selectionStart, inTable.selectionEnd ?? inTable.selectionStart] as const : null;
+    page.renderTable(record);
+    if (!inTable || !columnId) return;
+    const selector = rowId
+      ? `[data-dataset-row][data-row-id="${CSS.escape(rowId)}"] [data-cell][data-column-id="${CSS.escape(columnId)}"]`
+      : `[data-dataset-column][data-column-id="${CSS.escape(columnId)}"] [data-column-name]`;
+    const again = el.tableEl.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector);
+    if (!again) return;
+    again.focus();
+    if (caret) try { again.setSelectionRange(caret[0], caret[1]); } catch { /* a date or number input has no caret */ }
   };
 
   // Preserve edits made while the previous request was in flight.
@@ -49,14 +120,27 @@ export function installEditor(page: DatasetPage): void {
       if (seq !== s.editorSeq) return null;
       const savingId = s.selected.id;
       const revision = s.editRev;
-      const draft = page.readDraft();
+      const draft = page.readDraft(), read = s.read ?? s.selected;
       try {
-        const payload = await page.request<{ dataset: Dataset }>("POST", `${page.api}/${encodeURIComponent(savingId)}`, { ...draft, expected_version: s.selected.version });
+        // Sent with the version this page read, the columns and rows changed since and the cells typed in: what another writer added or
+        // changed meanwhile stays. A field goes only when the person changed it, so a page that read earlier does not put back another's.
+        const changed = Object.fromEntries((["title", "description"] as const).filter(field => draft[field] !== read[field]).map(field => [field, draft[field]]));
+        const payload = await page.request<{ dataset: Dataset }>("POST", `${page.api}/${encodeURIComponent(savingId)}`, {
+          ...changed, columns: draft.columns, rows: draft.rows, read_version: read.version,
+          edited: editedIds(read, draft), edited_cells: editedCells(read, draft),
+        });
         scope.assertCurrent();
         if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
-        const laterDraft = s.editRev > revision ? page.readDraft() : null;
         s.savedRev = revision;
-        page.remember(laterDraft ? { ...payload.dataset, ...laterDraft } : payload.dataset, false);
+        s.read = payload.dataset;
+        const before = page.readDraft(), next = afterSave(read, draft, before, payload.dataset);
+        // What the save kept from elsewhere reaches the fields and the cells the person is not typing in.
+        if (next.title !== before.title) el.titleInput.value = next.title;
+        if (next.description !== before.description) el.descInput.value = next.description;
+        const drawn = (table: Table) => JSON.stringify([table.columns.map(column => [column.id, column.name, column.type]),
+          table.rows.map(row => [row.id, table.columns.map(column => cellOf(row, column.id))])]);
+        page.remember(next, false);
+        if (drawn(next) !== drawn(before)) redrawKeepingFocus(next);
       } catch (error) {
         if (scope.alive && seq === s.editorSeq && s.selected?.id === savingId) s.saveError = error;
         throw error;

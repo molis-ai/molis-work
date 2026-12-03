@@ -85,7 +85,10 @@ export function mergeUnseenItems<T extends StampedItem>(input: ItemMergeInput<T>
       continue;
     }
     if (!after(theirs.changed_at_version)) placed.push({ id: mine.id, items: [mine] });
-    else if (!edited.has(mine.id)) { kept.push(theirs.id); placed.push({ id: mine.id, items: [theirs] }); }
+    else if (!edited.has(mine.id)) {
+      kept.push(theirs.id);
+      placed.push({ id: mine.id, items: [theirs] });
+    }
     // Both changed it to the same content: nothing to choose between.
     else if (bothChanged === "mine" || same(theirs, mine)) placed.push({ id: mine.id, items: [mine] });
     else if (bothChanged === "keep_both") {
@@ -101,7 +104,10 @@ export function mergeUnseenItems<T extends StampedItem>(input: ItemMergeInput<T>
   const following = new Map<string | null, T[]>();
   let anchor: string | null = null;
   for (const theirs of server) {
-    if (staying.has(theirs.id)) { anchor = theirs.id; continue; }
+    if (staying.has(theirs.id)) {
+      anchor = theirs.id;
+      continue;
+    }
     if (sent.has(theirs.id) || !after(theirs.added_at_version)) continue;
     following.set(anchor, [...following.get(anchor) ?? [], theirs]);
     kept.push(theirs.id);

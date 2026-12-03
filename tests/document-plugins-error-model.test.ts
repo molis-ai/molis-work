@@ -275,26 +275,21 @@ test("BSH-09 Runtime document routes reject mismatching query or body project fi
   }
 });
 
-test("real routes: a whole save made on a stale version is 409 <owner>.conflict at PPT, Dataset, Form and Workflows", async t => {
-  const datasets = await datasetRoutes(t);
-  const forms = await formRoutes(t);
-  const created = await forms.post("", { title: "原稿" });
-  assert.equal(created.status, 200, JSON.stringify(created.body));
-  const record = Object.values(created.body).find((value): value is { id: string; version: number } => typeof value === "object" && value !== null && "id" in value && "version" in value);
-  assert.ok(record, "form answers the record it created");
-  const staleForm = await forms.post(`/${record.id}`, { title: "改过", expected_version: record.version + 40 });
-  assert.deepEqual([staleForm.status, staleForm.body.code], [409, "form.conflict"], JSON.stringify(staleForm.body));
-  const createdTable = await datasets.post("", { title: "原稿" });
-  assert.equal(createdTable.status, 200, JSON.stringify(createdTable.body));
-  const table = (createdTable.body as { dataset: { id: string; version: number } }).dataset;
-  const staleTable = await datasets.post(`/${table.id}`, { title: "改过", expected_version: table.version + 40 });
-  assert.deepEqual([staleTable.status, staleTable.body.code], [409, "dataset.conflict"], JSON.stringify(staleTable.body));
-  const decks = await pptRoutes(t);
-  const createdDeck = await decks.post("", { title: "原稿" });
-  assert.equal(createdDeck.status, 200, JSON.stringify(createdDeck.body));
-  const deck = (createdDeck.body as { presentation: { id: string; version: number } }).presentation;
-  const staleDeck = await decks.post(`/${deck.id}`, { title: "改过", expected_version: deck.version + 40 });
-  assert.deepEqual([staleDeck.status, staleDeck.body.code], [409, "ppt.conflict"], JSON.stringify(staleDeck.body));
+test("real routes: a save made on a version another writer has since changed merges at PPT, Dataset and Form (决定 70); Workflows still answers 409 workflows.conflict", async t => {
+  const recordOf = (body: Record<string, unknown>) => Object.values(body).find((value): value is { id: string; version: number; title: string; description: string } =>
+    typeof value === "object" && value !== null && "id" in value && "version" in value);
+  for (const [owner, routes] of [["form", await formRoutes(t)], ["dataset", await datasetRoutes(t)], ["ppt", await pptRoutes(t)]] as const) {
+    const created = await routes.post("", { title: "原稿" });
+    assert.equal(created.status, 200, JSON.stringify(created.body));
+    const read = recordOf(created.body);
+    assert.ok(read, `${owner} answers the record it created`);
+    const other = await routes.post(`/${read.id}`, { description: "别处改的说明", read_version: read.version });
+    assert.equal(other.status, 200, JSON.stringify(other.body));
+    const late = await routes.post(`/${read.id}`, { title: "改过", read_version: read.version });
+    assert.equal(late.status, 200, `${owner}: ${JSON.stringify(late.body)}`);
+    const merged = recordOf(late.body);
+    assert.deepEqual([merged?.title, merged?.description], ["改过", "别处改的说明"], owner);
+  }
   const flows = await workflowsRoutes(t);
   const workflow = await flows.post("", { title: "流程" });
   assert.equal(workflow.status, 200, JSON.stringify(workflow.body));

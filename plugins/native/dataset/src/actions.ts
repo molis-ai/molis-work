@@ -3,7 +3,7 @@ import { objectSchema as object, arraySchema as array, createActionDefinition, t
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { DATASET_NAME_COLUMN } from "./prompts.js";
 import { bindActionHandler as bind, ActionError, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
-import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PROJECT_PLUGIN_ID, type DatasetRecord, type DatasetSummary, type DatasetVersionRecord, type DatasetColumnInput, type DatasetRowInput } from "./contract.js";
+import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PROJECT_PLUGIN_ID, type DatasetRecord, type DatasetSummary, type DatasetVersionRecord, type DatasetColumnInput, type DatasetRowInput, type DatasetEditedCell, datasetContent } from "./contract.js";
 import type { promoteDataset } from "./promote.js";
 import { toCsv, type DatasetStores } from "./store.js";
 import { createDatasetSearchHandlers, datasetSearchActions } from "./search.js";
@@ -11,9 +11,11 @@ import { datasetArtifactPreview, datasetArtifactPreviewHandler } from "./artifac
 import { datasetErrors } from "./error.js";
 
 const text = { type: "string" }, id = { ...text, minLength: 1, pattern: "\\S" }, version = { type: "integer", minimum: 1 };
+const stampFields = { added_at_version: { type: "integer", minimum: 0 }, changed_at_version: { type: "integer", minimum: 0 } };
 const columnFields = { id: text, name: text, type: { enum: ["text", "number", "date"] }, order: { type: "integer" } };
 const rowFields = { id: text, cells: { type: "object", additionalProperties: text } };
-const recordFields = { id, project_id: id, title: text, description: text, status: { enum: ["draft", "ready"] }, columns: array(object(columnFields)), rows: array(object(rowFields)), created_at: text, updated_at: text, version, artifact_id: text, artifact_version: { type: "integer", minimum: 0 } };
+const column = object({ ...columnFields, ...stampFields }, Object.keys(columnFields)), row = object({ ...rowFields, ...stampFields }, Object.keys(rowFields));
+const recordFields = { id, project_id: id, title: text, description: text, status: { enum: ["draft", "ready"] }, columns: array(column), rows: array(row), created_at: text, updated_at: text, version, artifact_id: text, artifact_version: { type: "integer", minimum: 0 } };
 const record = object({ ...recordFields, publication_pending: object({ version, source_version: version }) }, Object.keys(recordFields));
 const { columns: _columns, rows: _rows, ...summaryFields } = recordFields;
 const counted = { ...summaryFields, column_count: { type: "integer", minimum: 0 }, row_count: { type: "integer", minimum: 0 } };
@@ -23,7 +25,7 @@ const changed = object({ dataset: record });
 const identity = { id };
 const read = ["dataset:read"], write = ["dataset:read", "dataset:write"];
 type Identity = { id: string };
-type Edit = Identity & { expected_version?: number; title?: string; description?: string; columns?: readonly DatasetColumnInput[]; rows?: readonly DatasetRowInput[] };
+type Edit = Identity & { read_version?: number; edited?: readonly string[]; edited_cells?: readonly DatasetEditedCell[]; title?: string; description?: string; columns?: readonly DatasetColumnInput[]; rows?: readonly DatasetRowInput[] };
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(`dataset.${name}`, operation, { title, description, ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["dataset"], input_schema: input, output_schema: output, permissions, ...(name === "columns.ai" || name === "promote" ? { scheduling: "concurrent" as const } : {}) }, version);
 }
@@ -41,7 +43,7 @@ export const datasetActions = {
   list: define<Record<string, never>, { datasets: DatasetSummary[]; ai_available: boolean; ai_unavailable_reason: string | null }>("list", 1, "数据表列表", "读取当前项目数据表的摘要（标题、说明、列数与行数、版本与固定状态）及当前 AI 加列可用性；表的列与行用「读取数据表」逐张读", "query", object({}), object({ datasets: array(summary), ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })),
   get: define<{ id: string }, { dataset: DatasetRecord }>("get", 1, "读取数据表", "读取当前项目表格的完整列、行、版本及发布状态", "query", object({ id }), changed),
   create: define<{ title?: string }, { dataset: DatasetRecord }>("create", 1, "新建数据表", "在当前项目新建一张草稿数据表（可带标题）并返回它；只创建草稿，不会固定成成果版本。填内容用「修改数据表」", "local_write", object({ title: text }, []), changed),
-  update: define<Edit, { dataset: DatasetRecord }>("update", 1, "修改数据表", "替换指定字段；携带读取版本以避免覆盖其他编辑", "local_write", object({ ...identity, expected_version: version, title: text, description: text, columns: array(object(columnFields, [])), rows: array(object(rowFields, [])) }, ["id"]), changed),
+  update: define<Edit, { dataset: DatasetRecord }>("update", 1, "修改数据表", "替换指定字段或整张表的列与行。先读后改时带上读到的版本（read_version）、改过的列与行（edited）和改过的格子（edited_cells）：别处在那之后加的列与行、改的格子会留下，同一格两边都改了以这次为准", "local_write", object({ ...identity, read_version: version, edited: array(text), edited_cells: array(object({ row_id: id, column_id: id })), title: text, description: text, columns: array(object({ ...columnFields, ...stampFields }, [])), rows: array(object({ ...rowFields, ...stampFields }, [])) }, ["id"]), changed),
   delete: define<Identity, { ok: true }>("delete", 1, "删除数据表", "删除表及全部本机版本；未完成的发布需先恢复", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
   generate: define<Identity & { prompt: string }, { dataset: DatasetRecord }>("columns.add", 1, "按列名加列", "本地追加文本列，以输入作为列名；不调用模型", "local_write", object({ ...identity, prompt: text }, ["id", "prompt"]), changed),
   generateAi: define<Identity & { prompt: string }, { dataset: DatasetRecord }>("columns.ai", 1, "AI 拟列名并加列", "根据明确提示拟定一个列名并追加文本列；调用当前文字模型，失败时不写入；表在生成期间被改动时，仍按最新表加入这一列", "local_write", object({ ...identity, prompt: id }, ["id", "prompt"]), changed, [...write, "model:invoke"], { cost: "metered" }),
@@ -109,7 +111,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       return write(caller, store => ({ dataset: store.generateColumn(input.id, name) }));
     }, { availability: () => ports.modelAvailability() }),
     bind(datasetActions.import, (input, caller) => write(caller, store => ({ dataset: store.importCsv(input.id, input.csv) }))),
-    bind(datasetActions.export, (input) => read(store => { const dataset = store.get(input.id); return { dataset, csv: toCsv(dataset) }; })),
+    bind(datasetActions.export, (input) => read(store => { const dataset = store.get(input.id); return { dataset: datasetContent(dataset), csv: toCsv(dataset) }; })),
     bind(datasetActions.versions, (input) => read(store => ({ versions: store.listVersions(input.id) }))),
     bind(datasetActions.snapshot, (input, caller) => write(caller, store => ({ version: store.saveVersion(input.id, input.note) }))),
     bind(datasetActions.rollback, (input, caller) => write(caller, store => ({ dataset: store.rollback(input.id, input.version_id) }))),
@@ -125,7 +127,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
     })),
     // A table moved to another partition is not in this library: the 成果库 asks placement whether it moved (`artifact-library-http.ts`).
     bindArtifactCompare(datasetActions.artifactCompare, DATASET_ARTIFACT_TYPE_ID, id => objectOrMissing(() => read(store => store.get(id))),
-      (payload, object) => sameArtifactFields(payload, object, ["title", "description", "columns", "rows"])),
+      (payload, object) => sameArtifactFields(payload, datasetContent(object as DatasetRecord), ["title", "description", "columns", "rows"])),
     ...createDatasetSearchHandlers(read),
     bind(datasetActions.placementExport, input => read(store => store.exportRecord(input.subject.id))),
     bind(datasetActions.placementPut, (input, caller) => {

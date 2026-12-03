@@ -1,4 +1,5 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { datasetContent } from "../contract.js";
 import type { Dataset, DatasetPage, Failure, Version } from "./types.js";
 
 const uiText = globalThis.t;
@@ -60,7 +61,10 @@ export async function pinFixed(page: DatasetPage, wanted: string): Promise<void>
     if (isAbort(error)) throw error;
     if ((error as Failure).code !== "dataset.conflict") {
       const fresh = await page.request<Reply>("GET", urlOf(page, id)).catch(() => null);
-      if (page.scope.alive && fresh && s.selected?.id === id) page.remember(fresh.dataset, false);
+      if (page.scope.alive && fresh && s.selected?.id === id) {
+        s.read = fresh.dataset;
+        page.remember(fresh.dataset, false);
+      }
       await page.loadList().catch(() => {});
     }
     throw error;
@@ -68,7 +72,10 @@ export async function pinFixed(page: DatasetPage, wanted: string): Promise<void>
   page.placed({ verb: "versioned", title: payload.dataset.title, object: { kind: "dataset", id: payload.dataset.id }, artifact: payload.artifact,
     note: uiText.text("dataset.fixed.done-note", { version: payload.artifact.version }) });
   await page.loadList();
-  if (page.scope.alive && payload.dataset && s.selected && s.selected.id === payload.dataset.id) page.remember(payload.dataset, false);
+  if (page.scope.alive && payload.dataset && s.selected && s.selected.id === payload.dataset.id) {
+    s.read = payload.dataset;
+    page.remember(payload.dataset, false);
+  }
 }
 
 /** Adds a column from the prompt box: by its name, or named by the model. */
@@ -133,7 +140,7 @@ export async function exportJson(page: DatasetPage): Promise<void> {
   const seq = s.editorSeq;
   await page.save();
   if (!page.scope.alive || seq !== s.editorSeq || !s.selected) return;
-  await download(page, (s.selected.title || "dataset") + ".json", JSON.stringify(s.selected, null, 2), "application/json");
+  await download(page, (s.selected.title || "dataset") + ".json", JSON.stringify(datasetContent(s.selected), null, 2), "application/json");
   page.placed({ verb: "exported", title: s.selected.title, file: { name: (s.selected.title || "dataset") + ".json", format: uiText.text("dataset.export.json-format") } });
 }
 

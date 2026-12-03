@@ -59,6 +59,8 @@ export interface DatasetState {
   records: Summary[];
   /** The table open in the editor, as the Host last gave it, with what has been typed since drawn over it. */
   selected: Dataset | null;
+  /** The table as the Host last returned it: a save says what changed since, and which version it read. */
+  read: Dataset | null;
   saveTimer: ReturnType<typeof setTimeout> | undefined;
   /** Edits made, and the edits a save has taken: a table is unsaved while the first is ahead of the second. */
   editRev: number;

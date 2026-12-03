@@ -54,7 +54,11 @@ export const applySavedQuestions = (page: FormPage, sent: readonly Draft[], read
     const row = rows.get(question.id);
     const theirs = (question.changed_at_version ?? 0) > readVersion && (question.changed_at_version ?? 0) < saved.version;
     if (row) {
-      if (theirs && untouched(question.id)) { const fresh = renderQuestion(page, question); row.replaceWith(fresh); previous = fresh; }
+      if (theirs && untouched(question.id)) {
+        const fresh = renderQuestion(page, question);
+        row.replaceWith(fresh);
+        previous = fresh;
+      }
       else previous = row;
     } else if (!asSent.has(question.id)) {
       const fresh = renderQuestion(page, question);

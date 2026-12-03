@@ -23,6 +23,11 @@ export function slideContent({ added_at_version: _added, changed_at_version: _ch
   return slide;
 }
 
+/** The deck with its slides' stamps left out, for a comparison and the assistant's read. */
+export function deckContent<T extends { readonly slides: readonly PptSlide[] }>(deck: T): T {
+  return { ...deck, slides: deck.slides.map(slideContent) };
+}
+
 export type PptSlideInput = Partial<PptSlide>;
 
 export interface PptRecord {

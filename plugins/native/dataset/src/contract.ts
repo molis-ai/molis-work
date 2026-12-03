@@ -16,22 +16,40 @@ export const DATASET_TABLE_BODY_BYTES = 8_000_000;
 /** Bytes of the body the page saves this table with (`POST /datasets/:id`): its fields, the version it read and the project. */
 export function datasetSaveBodyBytes(table: Pick<DatasetRecord, "project_id" | "title" | "description" | "columns" | "rows" | "version">): number {
   const { project_id, title, description, columns, rows, version } = table;
-  return new TextEncoder().encode(JSON.stringify({ title, description, columns, rows, expected_version: version, project_id })).byteLength;
+  return new TextEncoder().encode(JSON.stringify({ title, description, columns, rows, read_version: version, project_id })).byteLength;
 }
 
 export type DatasetColumnType = "text" | "number" | "date";
 export type DatasetStatus = "draft" | "ready";
 
-export interface DatasetColumn {
+/** The table version whose save first held a column or row, and the one that last changed it; the store's, a caller's values are replaced. */
+interface DatasetStamps {
+  readonly added_at_version?: number;
+  readonly changed_at_version?: number;
+}
+
+export interface DatasetColumn extends DatasetStamps {
   readonly id: string;
   readonly name: string;
   readonly type: DatasetColumnType;
   readonly order: number;
 }
 
-export interface DatasetRow {
+export interface DatasetRow extends DatasetStamps {
   readonly id: string;
   readonly cells: Readonly<Record<string, string>>;
+}
+
+/** One cell the person changed since the page read the table: a save keeps every other cell of that row as stored. */
+export interface DatasetEditedCell {
+  readonly row_id: string;
+  readonly column_id: string;
+}
+
+/** The table without the store's stamps: what a pinned version and an export hold, and a comparison looks at. */
+export function datasetContent<T extends { readonly columns: readonly DatasetColumn[]; readonly rows: readonly DatasetRow[] }>(table: T): T {
+  const strip = <I extends DatasetStamps>({ added_at_version: _added, changed_at_version: _changed, ...item }: I) => item;
+  return { ...table, columns: table.columns.map(strip), rows: table.rows.map(strip) };
 }
 
 export type DatasetColumnInput = Partial<DatasetColumn>;

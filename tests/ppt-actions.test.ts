@@ -6,19 +6,21 @@ import { slideContent, type PptRecord } from "@molis-ai/molis-work-plugin-ppt/co
 import { openPptStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { pagesActions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
 import { openTestHome } from "./fixtures/test-home.js";
+import type { MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
 async function fixture(t: test.TestContext) {
   const { home, host, createProject } = await openTestHome(t);
   const { reference: ref } = await createProject("PPT actions", ["ppt", "pages"]);
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", permissions: PPT_ACTION_PERMISSIONS };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
-  return { home, host, ref, caller, client, bound };
+  const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => bound.invoke(actions[key] as never, args as never);
+  return { home, host, ref, caller, client, bound, invoke };
 }
 const slides = [{ id: "opening", title: "开场", bullets: ["一季度结果", "下一步"], notes: "讲者备注\n保留第二行", order: 1 },
   { id: "next", title: "后续计划", bullets: ["试用"], notes: "", order: 2 }];
 
 test("PPT actions share records, typed slides, colors and export", async t => {
   const f = await fixture(t);
-  const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => f.bound.invoke(actions[key] as never, args as never);
+  const { invoke } = f;
   const catalog = await f.bound.discover();
   for (const action of Object.values(actions)) assert.ok(catalog.some(item => item.capability_id === action.capability_id));
   let { presentation } = await invoke("create", { title: "季度演示" }); const id = presentation.id;
@@ -52,7 +54,7 @@ test("PPT actions share records, typed slides, colors and export", async t => {
 
 test("a slide list saved with the version it read keeps what another writer added or changed meanwhile (decision 70)", async t => {
   const f = await fixture(t);
-  const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => f.bound.invoke(actions[key] as never, args as never);
+  const { invoke } = f;
   const id = (await invoke("create", { title: "合并" })).presentation.id;
   const page = (title: string, slideId: string) => ({ id: slideId, title, bullets: [], notes: "" });
   const read: PptRecord = (await invoke("update", { id, slides: [page("甲", "a"), page("乙", "b"), page("丙", "c")] })).presentation;
@@ -71,7 +73,7 @@ test("a slide list saved with the version it read keeps what another writer adde
   assert.deepEqual((await invoke("update", { id, slides: [page("只留这一页", "a")] })).presentation.slides.map((s: { title: string }) => s.title), ["只留这一页"]);
   // A pinned version holds the slides without the store's stamps, and compares the same as the deck it came from.
   const pinned = await invoke("promote", { id });
-  const artifact = await f.host.withProject(f.ref, runtime => runtime.artifacts.query.getArtifactVersion(f.ref.project_id, pinned.artifact)!);
+  const artifact = await f.host.withProject(f.ref, (runtime: MolisWorkProjectRuntime) => runtime.artifacts.query.getArtifactVersion(f.ref.project_id, pinned.artifact)!);
   assert.deepEqual(Object.keys((artifact.payload as { slides: object[] }).slides[0]!).sort(), ["bullets", "id", "notes", "order", "title"]);
   assert.equal((await invoke("artifactCompare", { artifact })).state, "same");
 });

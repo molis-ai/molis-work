@@ -100,7 +100,7 @@ test("an external MCP client searches through the same action with only what it 
   try {
     const owner = await host.localPersonContext(reference);
     const form = (await host.actionClient(reference).invoke(owner, formActions.create, { title: "采购审批问卷" }) as { form: { id: string; version: number } }).form;
-    await host.actionClient(reference).invoke(owner, formActions.update, { id: form.id, expected_version: form.version, description: "预算审批流程" });
+    await host.actionClient(reference).invoke(owner, formActions.update, { id: form.id, read_version: form.version, description: "预算审批流程" });
     const origin = served.origin;
     const withHostCatalog = host.configurePersonalPlanning(home, withCatalog);
     await withHostCatalog({ homeDirectory: home }, catalog => catalog.bindRuntimeContext({
@@ -152,7 +152,7 @@ test("the Assistant finds content through search.query and reads the hit through
   try {
     const owner = await host.localPersonContext(reference);
     const form = (await host.actionClient(reference).invoke(owner, formActions.create, { title: "新员工入职问卷" }) as { form: { id: string; version: number } }).form;
-    await host.actionClient(reference).invoke(owner, formActions.update, { id: form.id, expected_version: form.version, description: "入职第一周的设备与账号准备" });
+    await host.actionClient(reference).invoke(owner, formActions.update, { id: form.id, read_version: form.version, description: "入职第一周的设备与账号准备" });
     const work = { work_id: "work-search", actor_id: "web-user", project_ref: reference, session_id: null } as unknown as StoredWork;
     const off = new Set<string>();
     const gateway = await assistantAuthority(host, work, () => off).actions!("prologue");

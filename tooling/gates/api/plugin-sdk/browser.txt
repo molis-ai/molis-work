@@ -26,6 +26,13 @@ export interface FloatingSize {
 
 export declare const NON_TEXT_TAGS: readonly ["script", "style", "textarea", "option", "xmp", "noscript", "template", "iframe", "object", "embed", "svg", "math", "form"];
 
+export interface StampedItem {
+    readonly id: string;
+    readonly added_at_version?: number;
+    readonly changed_at_version?: number;
+    readonly copy_of?: string;
+}
+
 export declare function clampTo(value: number, limit: number, length: number): number;
 
 export declare const codeOf: (error: unknown) => string | undefined;
@@ -39,6 +46,8 @@ export declare function followScroll(panel: Element, run: () => void): () => voi
 export declare const isAbort: (error: unknown) => boolean;
 
 export declare const jsonComparisonText: (value: unknown) => string | undefined;
+
+export declare function mergeUnseenItems<T extends StampedItem>(input: ItemMergeInput<T>): ItemMergeResult<T>;
 
 export declare const messageOf: (error: unknown) => string;
 

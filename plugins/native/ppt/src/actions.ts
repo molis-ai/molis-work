@@ -6,7 +6,7 @@ import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { slidesFromMarkdown } from "./content-actions.js";
 import { PPT_DRAFT_OUTLINE } from "./prompts.js";
-import { PPT_ARTIFACT_TYPE_ID, PPT_ARTIFACT_SCHEMA_VERSION, PPT_PLUGIN_ID, PPT_PROJECT_PLUGIN_ID, slideContent, type PptRecord, type PptSlideInput, PPT_SUBJECT_KIND } from "./contract.js";
+import { PPT_ARTIFACT_TYPE_ID, PPT_ARTIFACT_SCHEMA_VERSION, PPT_PLUGIN_ID, PPT_PROJECT_PLUGIN_ID, deckContent, type PptRecord, type PptSlideInput, PPT_SUBJECT_KIND } from "./contract.js";
 import type { promotePpt } from "./promote.js";
 import type { PptStore, PptStores } from "./store.js";
 import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -135,7 +135,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     bind(pptActions.update, (input, caller) => ports.write(caller, store => ({ presentation: store.update(input.id, input) }))),
     bind(pptActions.delete, (input, caller) => ports.write(caller, store => { store.delete(input.id); return { ok: true }; })),
     bind(pptActions.export, (input) => ports.read(store => {
-      const deck = store.get(input.id), presentation = { ...deck, slides: deck.slides.map(slideContent) };
+      const presentation = deckContent(store.get(input.id));
       return { filename: presentation.title.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_") + ".json", mime_type: "application/json" as const, content: JSON.stringify(presentation, null, 2) };
     })),
     bind(pptActions.promote, async (input, caller) => await promote(input.id, caller), publishable),
@@ -150,7 +150,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     })),
     // A deck moved to another partition is not in this library: the 成果库 asks placement whether it moved (`artifact-library-http.ts`).
     // A pinned version holds slides without the store's stamps; the deck is compared the same way.
-    bindArtifactCompare(pptActions.artifactCompare, PPT_ARTIFACT_TYPE_ID, id => objectOrMissing(() => ports.read(store => { const deck = store.get(id); return { ...deck, slides: deck.slides.map(slideContent) }; })),
+    bindArtifactCompare(pptActions.artifactCompare, PPT_ARTIFACT_TYPE_ID, id => objectOrMissing(() => ports.read(store => deckContent(store.get(id)))),
       (payload, object) => sameArtifactFields(payload, object, ["title", "description", "color_primary", "color_background", "color_text", "slides"])),
     bind(pptActions.pptx, (input) => ports.read(store => {
       const presentation = store.get(input.id);

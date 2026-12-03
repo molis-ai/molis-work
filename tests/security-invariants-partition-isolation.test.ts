@@ -3,6 +3,7 @@ import type { OverviewReadResult } from "@molis-ai/molis-work-contracts/platform
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -12,7 +13,7 @@ import {
   ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, createPluginPlatform, ensureProjectPlugins, existingPartitionPluginHost, HomeConsentLedger, homeStores, LocalProjectDatabase,
   mainOverviewLibrary, MolisWorkLocalHost, openHomePluginStore, onPartitionReminder, openPartitionPluginLibrary, openProjectVersionStores, overviewRowsFor, partitionChanged, PartitionPlatformServices,
   PartitionPluginAssembly, partitionOverviewLibraries, partitionPluginScope, pluginInstallRecords, projectPluginPlatform, refreshRunningProjectPlugins, releaseProjectPlugins,
-  runningProjectPluginState, startPartitionPluginInstance, type PartitionPluginScope,
+  runningProjectPluginState, startPartitionPluginInstance, handleProjectPluginHttp, type PartitionPluginScope,
 } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { inDirectoryPass } from "@molis-ai/molis-work-kernel";
@@ -657,6 +658,12 @@ test("UPP-21 S-partition-isolation a partition whose membership cannot be read s
   existingPartitionPluginHost(f.home)!.services!.registerDue({ install_id: installId, plugin_id: DATASET, partition_id: a.project_id },
     { entry_key: "k", due_at: new Date(Date.now() + 3_600_000).toISOString() });
   await f.host.close();
+  // The project's port wiring as the first Host left it: an unknown round binds no default and takes none off.
+  const wiringRows = (db: { prepare(sql: string): { all(): unknown[] } }) => ["plugin_port_bindings", "plugin_input_groups"].flatMap(table => {
+    try { return db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map(row => JSON.stringify({ table, row })); }
+    catch (error) { if (/no such table/u.test(String(error))) return []; throw error; }
+  });
+  const before = (() => { const db = new DatabaseSync(a.database_path, { readOnly: true }); try { return wiringRows(db); } finally { db.close(); } })();
 
   const second = new MolisWorkLocalHost({ homeDirectory: f.home, completeText: null });
   try {
@@ -675,6 +682,24 @@ test("UPP-21 S-partition-isolation a partition whose membership cannot be read s
     assert.deepEqual((await enabledIn()).filter(id => shipped.has(id)), [], "no supervisor counts a shipped plugin enabled");
     assert.deepEqual(await second.withProject(a.reference, runtime => refreshRunningProjectPlugins(runtime.store, a.project_id)), [], "a round with unknown membership switches nothing");
     assert.deepEqual(dueIn(), [a.project_id], "nothing was disabled: the member's due entry stays");
+    // The member's own HTTP routes are refused the same way, and the refusal starts no instance that could receive the page's events.
+    const home = await realpath(f.home);
+    const routed = await second.withProject(a.reference, runtime => new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const server = createServer((request, response) => {
+        void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), { store: runtime.store, ...openProjectVersionStores(runtime.store),
+          projectId: a.project_id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: home, actions: { project_id: a.project_id } as never })
+          .then(handled => { if (!handled) { response.writeHead(404); response.end(); } }, error => { response.writeHead(500); response.end(String(error)); });
+      });
+      server.listen(0, "127.0.0.1", () => {
+        const { port } = server.address() as { port: number };
+        fetch(`http://127.0.0.1:${port}/api/plugins/${DATASET}/page`).then(response => response.text().then(body => ({ status: response.status, body })))
+          .then(resolve, reject).finally(() => server.close());
+      });
+    }));
+    assert.ok(routed.status >= 400 && routed.status !== 500, `a member's route is refused while membership cannot be read (${routed.status} ${routed.body})`);
+    assert.deepEqual(startedIn(), [], "the refused route acquired no instance");
+    assert.deepEqual((await enabledIn()).filter(id => shipped.has(id)), []);
+    assert.deepEqual(await second.withProject(a.reference, runtime => wiringRows(runtime.store.db)), before, "no default wiring row was bound or taken off");
 
     second.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog);
     await until("the open partition starts its member once the catalog is bound", () => startedIn().includes(DATASET));

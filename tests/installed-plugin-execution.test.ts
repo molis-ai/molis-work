@@ -110,7 +110,7 @@ test('W3-07-8-02 PG-006 a real sandbox reaches the Goal actions through the prod
   const directory = await mkdtemp(join(tmpdir(), 'goal-sandbox-authority-')), databasePath = join(directory, 'project.db');
   await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
   seedBoard(databasePath);
-  const host = new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }), ref = molisWorkHostProjectReference({ projectId: DEMO_PROJECT_ID, databasePath });
+  const host = new MolisWorkLocalHost({ homeDirectory: directory, membersWithoutCatalog: "every shipped plugin", completeText: null }), ref = molisWorkHostProjectReference({ projectId: DEMO_PROJECT_ID, databasePath });
   const goal_id = 'SANDBOX-GOAL', ids = [goalPluginActions.contract, goalPluginActions.state, goalPluginActions.progress, goalPluginActions.receipt].map(item => item.capability_id);
   let runner: Awaited<ReturnType<typeof createSandboxRunner>> | undefined;
   try {
@@ -175,7 +175,7 @@ test('PG006-01 PG006-02 PG006-03 PG006-04 PG006-05 S-15 a sandbox reaches a Goal
   const directory = await mkdtemp(join(tmpdir(), 'goal-sandbox-grants-')), databasePath = join(directory, 'project.db'), otherPath = join(directory, 'other.db');
   await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
   seedBoard(databasePath); seedBoard(otherPath, 'other-project');
-  const host = new MolisWorkLocalHost({ homeDirectory: directory, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: directory, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const ref = molisWorkHostProjectReference({ projectId: DEMO_PROJECT_ID, databasePath }), otherRef = molisWorkHostProjectReference({ projectId: 'other-project', databasePath: otherPath });
   const goal_id = 'GRANTED-GOAL', progress = goalPluginActions.progress;
   const runners: Awaited<ReturnType<typeof createSandboxRunner>>[] = [];

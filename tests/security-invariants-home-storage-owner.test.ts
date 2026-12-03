@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import type { TestContext } from "node:test";
-import { acquireStorageOwner, assertStorageOwner, borrowStorageOwner, hasOnlyStorageOwnerFiles, hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
+import { acquireStorageOwner, assertStorageOwner, borrowStorageOwner, hasOnlyStorageOwnerFiles, hasStorageBusinessFiles, onStorageOwnerRelease } from "@molis-ai/molis-work-storage";
 import { storageOwnerProcesses, storageOwnerResources } from "./fixtures/home-storage-owner.js";
 import { homeStorageTree as tree } from "./fixtures/home-storage-files.js";
 
@@ -149,4 +149,22 @@ test("RAC-105-A-07: authenticated owner-only inspection never treats SDK or busi
   assert.equal(hasStorageBusinessFiles(root), false, "presence conveys no live ownership");
   assert.throws(() => hasOnlyStorageOwnerFiles(root, owner), { code: "storage.owner.closed" });
   await peer.stop();
+});
+
+test("RAC-105-A-08: a release listener that throws is reported, and the other listeners still run and the lock is still given up", t => {
+  const directory = join(scratch(t), "agent-runtime");
+  const owner = acquireStorageOwner(directory);
+  const heard: string[] = [];
+  onStorageOwnerRelease(directory, owner, () => { heard.push("first"); throw new Error("a listener's own failure"); });
+  onStorageOwnerRelease(directory, owner, () => { heard.push("second"); });
+  const warned = t.mock.method(process, "emitWarning", () => undefined);
+  owner.release();
+  warned.mock.restore();
+  assert.deepEqual(heard, ["first", "second"], "the listener after the one that threw still runs");
+  assert.deepEqual(warned.mock.calls.map(call => [String(call.arguments[0]).includes("a listener's own failure"), (call.arguments[1] as { code?: string } | undefined)?.code]),
+    [[true, "MOLIS_STORAGE_OWNER_RELEASE_LISTENER_FAILED"]]);
+  owner.release();
+  assert.deepEqual(heard, ["first", "second"], "the listeners were cleared: a second release hears nothing");
+  const again = acquireStorageOwner(directory);
+  again.release();
 });

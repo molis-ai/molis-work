@@ -1,5 +1,6 @@
 import { PLATFORM_SURFACE_CLIENT_PATHS } from "@molis-ai/molis-work-ui-host/platform-client-paths";
 import { deferredSurfaceClients } from "../../plugin-workbench.js";
+import { slowSurface } from "./slow-surface.js";
 
 /**
  * Trusted Host surfaces retain their client and lifetime. Registered plugin code runs only inside its opaque frame;
@@ -19,13 +20,13 @@ export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
     const waiting = new Promise((resolve, reject) => {
       const script = document.createElement('script'); script.src = url;
       let settled = false;
+      // No clock ends a load (decision 70): a slow one only shows the note (waiting); a request that fails still fails now.
       const finish = error => {
-        if (settled) return; settled = true; scope.clearTimeout(timer);
+        if (settled) return; settled = true;
         scope.signal.removeEventListener('abort', abort); script.onload = null; script.onerror = null;
         if (error) { script.remove(); scripts.delete(url); reject(error); } else resolve();
       };
       const abort = () => finish(scope.signal.reason);
-      const timer = scope.timeout(() => finish(new Error(globalThis.t.text('common.parent.view-not-ready'))), 10_000);
       scope.signal.addEventListener('abort', abort, { once: true });
       script.onload = () => finish();
       script.onerror = () => finish(new Error(globalThis.t.text('common.child.view-code-not-fetched')));
@@ -33,8 +34,18 @@ export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
     });
     scripts.set(url, waiting); return waiting;
   };
-  const frameAssets = async () => {
-    await load('/assets/molis-work-plugin-frame.js');
+  const slowSurface = ${slowSurface.toString()};
+  // A script still being fetched after 10 s says so on the surface. It offers no reload: a second request for the same
+  // script would run it twice once the first arrives (an inserted script runs even after it is removed).
+  const noted = (root, pending) => {
+    if (!root) return pending;
+    let dismiss;
+    const timer = scope.timeout(() => { if (root.isConnected && !root.closest('[hidden], [data-surface-pool]')) dismiss = slowSurface(root, globalThis.t.text); }, 10_000);
+    const done = () => { scope.clearTimeout(timer); dismiss?.(); };
+    return pending.then(value => { done(); return value; }, error => { done(); throw error; });
+  };
+  const frameAssets = async root => {
+    await noted(root, load('/assets/molis-work-plugin-frame.js'));
     const assets = globalThis.molisPluginFrames.assets;
     assets.configure(host.paneMessages);
     return assets;
@@ -56,13 +67,13 @@ export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
     const pending = (async () => {
       try {
         if (pack.plugin_id) {
-          await frameAssets();
+          await frameAssets(root);
           if (!root.isConnected || scope.signal.aborted) return;
           if(root.closest('[hidden], [data-surface-pool]')){mounting.delete(root);settle(root,'idle');return;}
           await globalThis.molisPluginFrames.mount(root, host, pack);
         } else {
-          for (const asset of pack.assets) await load(asset);
-          await loadPlatformClient(pack.id);
+          for (const asset of pack.assets) await noted(root, load(asset));
+          await noted(root, loadPlatformClient(pack.id));
           if (!root.isConnected || scope.signal.aborted) return;
           const factory = globalThis.molisWorkbenchPluginFactories?.[pack.bundle];
           if (!factory) throw new Error(globalThis.t.text('common.child.view-entry-missing'));

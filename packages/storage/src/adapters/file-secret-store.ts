@@ -581,7 +581,8 @@ function buildStore(master: ResolvedMaster): SecretStore {
     },
     deleteIfPresent(authRef) {
       return withSecretsLock(() => {
-        const file = writableFile();
+        // As `delete`: the entry being removed is not checked, so a bad entry can remove itself.
+        const file = writableFile(authRef);
         if (!Object.hasOwn(file.entries, authRef)) return false;
         delete file.entries[authRef];
         file.backend = master.kind;
@@ -656,7 +657,8 @@ export function resetSecretStoreCache(): void {
 /** Peek on-disk sealed blob for a ref (tests / diagnostics; not plaintext). */
 export function peekSealedEntry(authRef: string): string | null {
   const file = loadFile();
-  return file.entries[authRef] ?? null;
+  // Only the file's own entries: a reference named like an object's member (`toString`) is not one.
+  return Object.hasOwn(file.entries, authRef) ? file.entries[authRef]! : null;
 }
 
 /**

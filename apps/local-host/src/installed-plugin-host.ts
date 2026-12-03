@@ -20,6 +20,7 @@ import { projectPluginPlatformExtension, projectPluginSchemaInspector } from "./
 import { stageProjectDatabaseDiscard, SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
 import { SandboxError, type SandboxServices } from '@molis-ai/molis-work-plugin-sandbox';
 import type { LocalProjectDatabase } from './project-database.js';
+import type { PartitionMembershipRead } from './project-plugin-enablement.js';
 import type { PluginPlatform, PluginPlatformOptions } from './plugin-platform.js';
 import { ensureProjectPlugins, projectPlatformActions } from './project-plugins.js';
 import { existingPartitionPluginHost } from './partition-plugin-host.js';
@@ -54,10 +55,11 @@ export interface InstalledPluginHostOptions {
   /** Explicit fixture/embed replacement only; production uses the shared Home inference owner. */
   generate?: CapabilityImplementations['generate'];
   /**
-   * The plugins this partition enables (`partition_plugins`), read from the project catalog: a signed package is installed here when it is one
-   * of them (batch 109-3), whatever other partitions run it. Without it (a standalone test library) every installation is here.
+   * The plugins this partition enables (`partition_plugins`), read from the project catalog by the one read the built-in plugins take
+   * (`readPartitionMembership`): a signed package is installed here when it is one of them (batch 109-3), whatever other partitions run it.
+   * Without it (a library with no Home) every installation is here.
    */
-  membership?: () => Promise<PartitionMembers | null>;
+  membership?: () => Promise<PartitionMembershipRead<PartitionMembers>>;
 }
 
 /**
@@ -137,7 +139,10 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   // channel left is not one: it is not listed, started or read (user decision 2026-11-21, nothing is migrated).
   // Installed here: enabled in this partition (`partition_plugins`), or being installed into it now. The Home's one install table lists every
   // partition's packages; each partition lists, starts and controls only its own (batch 109-3).
-  let here: ReadonlySet<string> | undefined;
+  // While the membership is unknown (C-09) nothing new is here: what it lists from the last read stays, so nothing running stops and nothing the
+  // person switched off starts. `undefined`: every installation is here (no membership to read, or a Host built with `membersWithoutCatalog`).
+  let here: ReadonlySet<string> | undefined = options.membership ? new Set() : undefined;
+  let membershipRead = !options.membership;
   // Switched off here by the person (「停用」, kept in `partition_plugins`): restored here off, never started, until they enable it again. A stop
   // the system made (a crash, idle) is only the instance's, in memory, and does not hold it off after a restart.
   let switchedOff: Set<string> = new Set();
@@ -157,11 +162,14 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     return !!row && personalRow(row);
   };
   const listedHere = (pluginId: string) => !here || here.has(pluginId) || installing.has(pluginId);
-  const isHere = (pluginId: string) => listedHere(pluginId) || personalPack(pluginId);
+  // A personal Skill pack is here once the membership was read: before that, a 「停用」 of it here is not known either.
+  const isHere = (pluginId: string) => listedHere(pluginId) || membershipRead && personalPack(pluginId);
   const readHere = async () => {
-    const listed = await options.membership?.();
-    here = listed ? new Set(listed.plugins) : undefined;
-    switchedOff = new Set(listed?.disabled ?? []);
+    const read = await options.membership?.();
+    if (!read || read.state === 'unknown') return;
+    membershipRead = true;
+    here = read.state === 'known' ? new Set(read.value.plugins) : undefined;
+    switchedOff = new Set(read.state === 'known' ? read.value.disabled : []);
   };
   await readHere();
   // A package with a library in each partition runs as its own (package, partition) instance (ruling (b), batch 109-3): its running state is that
@@ -177,7 +185,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const listed = installedRecords(() => platform.runtime.list().map(row => {
     const own = partitionHost()?.signedPlatform(row.plugin_id, projectId);
     return own ? own.runtime.list().find(item => item.install_id === row.install_id) ?? row : row;
-  }), record => isInstalledPackage(record) && (listedHere(record.plugin_id) || personalRow(record)));
+  }), record => isInstalledPackage(record) && (listedHere(record.plugin_id) || membershipRead && personalRow(record)));
   const { pendingUninstalls } = listed;
   // The plugins this host has listed as its own: the close stops those even when a record went missing since, and never the built-in ones beside them.
   const owned = new Set<string>();

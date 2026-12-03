@@ -14,6 +14,8 @@ import type { RiskEvent, RiskHost, RiskLevel, RiskLink, RiskPage, RiskRecord, Ri
 
 type RecordAnswer = { risk: RiskRecord; links: RiskLink[]; events: RiskEvent[] };
 type ReviewAnswer = { state: "ok" | "unavailable"; review: RiskReview | null };
+/** How many results a picker shows at once. */
+const FOUND_SHOWN = 8;
 type Candidate = { kind: string; id: string; label: string; plugin_title: string; snippet: string };
 
 let linkSlots: { dispose(): void } | null = null;
@@ -76,8 +78,8 @@ async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boo
   const epoch = ++state.recordEpoch;
   const current = () => page.scope.alive && state.recordEpoch === epoch && state.view === "record";
   const same = state.record?.risk.risk_id === riskId;
-  Object.assign(state, { view: "record", recordError: "", editing: false, conflict: null, pop: "",
-    ...(same ? {} : { record: null, review: null, reviewError: "", readOnly: false, noteDraft: "" }), recordId: riskId });
+  Object.assign(state, { view: "record", recordError: "", editing: false, pop: "",
+    ...(same ? {} : { record: null, review: null, reviewError: "", noteDraft: "" }), recordId: riskId });
   page.render();
   try {
     const answer = await page.call<RecordAnswer>("risk.get", { risk_id: riskId });
@@ -126,13 +128,13 @@ async function loadReview(page: RiskPage, region: "review" | "record" = "review"
   else updateReviewSection(page);
 }
 
-/** A write refused for who-may-write reasons turns the record read-only and says so once; anything else is a toast. */
+/** A write refused for who-may-write reasons is said once for that write; the page stays as it was, and the next try is the person's (spec slimming §5.4). */
 async function write<O>(page: RiskPage, capability: string, input: unknown): Promise<O | null> {
   page.state.busy = true;
   page.render();
   try { return await page.call<O>(capability, input); }
   catch (error) {
-    if (isPermission(error)) { page.state.readOnly = true; page.toast(error instanceof Error ? error.message : text("record.read-only"), true); return null; }
+    if (isPermission(error)) { page.toast(error instanceof Error && error.message ? error.message : text("error.failed"), true); return null; }
     throw error;
   } finally { page.state.busy = false; }
 }
@@ -156,29 +158,14 @@ async function saveEdit(page: RiskPage, form: HTMLFormElement): Promise<void> {
   const epoch = page.state.recordEpoch;
   const draft = readDraft(form);
   if (!draft.title.trim() || !draft.statement.trim()) { page.toast(text("form.required"), true); return; }
-  const base = page.state.conflict?.current ?? record.risk;
-  const changed = changes(base, draft);
-  if (!Object.keys(changed).length) { page.state.editing = false; page.state.conflict = null; page.render(); return; }
-  try {
-    const answer = await write<{ risk: RiskRecord }>(page, "risk.update", { risk_id: base.risk_id, expected_revision: base.revision, ...changed });
-    if (!page.scope.alive || page.state.recordEpoch !== epoch) return;
-    if (!answer) { page.render(); return; }
-    page.state.editing = false;
-    page.state.conflict = null;
-    await reread(page, text("record.saved"));
-  } catch (error) {
-    if (!page.scope.alive || page.state.recordEpoch !== epoch) return;
-    const failure = failureOf(error);
-    const current = failure.details?.current as RiskRecord | undefined;
-    if (failure.code === "risk.conflict" && current) {
-      // Someone else changed it: theirs and the person's draft side by side, nothing of either lost.
-      page.state.conflict = { current, draft: { ...draft } };
-      page.state.editing = false;
-      page.render();
-      return;
-    }
-    throw error;
-  }
+  const changed = changes(record.risk, draft);
+  if (!Object.keys(changed).length) { page.state.editing = false; page.render(); return; }
+  // On this machine the last save wins (spec slimming §5.8): no revision is sent and nothing is compared.
+  const answer = await write<{ risk: RiskRecord }>(page, "risk.update", { risk_id: record.risk.risk_id, ...changed });
+  if (!page.scope.alive || page.state.recordEpoch !== epoch) return;
+  if (!answer) { page.render(); return; }
+  page.state.editing = false;
+  await reread(page, text("record.saved"));
 }
 
 async function create(page: RiskPage, form: HTMLFormElement): Promise<void> {
@@ -198,7 +185,7 @@ async function setStatus(page: RiskPage, status: RiskStatus): Promise<void> {
   if (!risk || risk.status === status) { page.state.pop = ""; page.render(); return; }
   const epoch = page.state.recordEpoch;
   const answer = await write<{ risk: RiskRecord; review_left?: { task_id: string | null } }>(page, "risk.status.set",
-    { risk_id: risk.risk_id, expected_revision: risk.revision, status });
+    { risk_id: risk.risk_id, status });
   if (!page.scope.alive || page.state.recordEpoch !== epoch) return;
   if (!answer) { page.render(); return; }
   await reread(page, text("record.status-set", { status: text(`status.${status}`) }));
@@ -245,7 +232,13 @@ function searchLinks(page: RiskPage, query: string): void {
   searchTimer = setTimeout(() => page.run(async () => {
     if (!page.scope.alive || seq !== searchSeq) return;
     let found: Candidate[];
-    try { found = (await page.call<{ candidates: Candidate[] }>("search.references", { kinds: ["goal"], query: query.trim(), limit: 8 })).candidates; }
+    // Anything in this project the person can find may be linked (links.add reads it again through its owner): the project's
+    // search, not a list of kinds. The risk itself is left out.
+    try {
+      const self = page.state.record?.risk.risk_id;
+      found = (await page.call<{ candidates: Candidate[] }>("risk.links.find", { query: query.trim(), limit: FOUND_SHOWN })).candidates
+        .filter(item => !(item.kind === "risk" && item.id === self));
+    }
     catch (error) {
       if (!page.scope.alive || seq !== searchSeq) return;
       list.innerHTML = `<li class="rk-muted">${esc(error instanceof Error && error.message ? error.message : text("error.failed"))}</li>`;
@@ -255,7 +248,7 @@ function searchLinks(page: RiskPage, query: string): void {
     const linked = new Set(page.state.record?.links.map(link => `${link.subject.kind}\n${link.subject.id}`));
     list.innerHTML = found.length ? found.map(item => `<li class="mw-item rk-found__item" role="button" tabindex="0" data-rk-act="link" data-rk-value="${esc(`${item.kind}\n${item.id}`)}"${
       linked.has(`${item.kind}\n${item.id}`) ? ' aria-disabled="true"' : ""}><span><strong>${esc(item.label)}</strong><small>${esc(item.snippet || item.plugin_title)}</small></span></li>`).join("")
-      : `<li class="rk-muted">${esc(text("record.no-goal-found"))}</li>`;
+      : `<li class="rk-muted">${esc(text("record.nothing-found"))}</li>`;
   }), 200);
 }
 
@@ -264,13 +257,13 @@ function searchLinked(page: RiskPage, query: string): void {
   const list = page.body.querySelector<HTMLElement>('[data-rk-found="linked"]');
   if (!list) return;
   if (!query.trim()) { list.innerHTML = ""; return; }
-  const kinds = [...new Set(page.state.rows.flatMap(risk => risk.links.filter(link => page.host.surfaceFor(link.kind)).map(link => link.kind)))].slice(0, 8);
+  const kinds = [...new Set(page.state.rows.flatMap(risk => risk.links.filter(link => page.host.surfaceFor(link.kind)).map(link => link.kind)))];
   if (!kinds.length) { list.innerHTML = `<li class="rk-muted">${esc(text("filter.no-kind"))}</li>`; return; }
   const seq = ++linkedSeq;
   linkedTimer = setTimeout(() => page.run(async () => {
     if (!page.scope.alive || seq !== linkedSeq) return;
     let found: Candidate[];
-    try { found = (await page.call<{ candidates: Candidate[] }>("search.references", { kinds, query: query.trim(), limit: 8 })).candidates; }
+    try { found = (await page.call<{ candidates: Candidate[] }>("risk.links.find", { kinds, query: query.trim(), limit: FOUND_SHOWN })).candidates; }
     catch (error) {
       if (!page.scope.alive || seq !== linkedSeq) return;
       list.innerHTML = `<li class="rk-muted">${esc(error instanceof Error && error.message ? error.message : text("error.failed"))}</li>`;
@@ -325,8 +318,6 @@ async function onAct(page: RiskPage, action: string, value: string, element: HTM
     case "cancel-edit": state.editing = false; page.render(); return;
     case "pop": state.pop = state.pop === value ? "" : value as typeof state.pop; page.render(); return;
     case "set-status": state.pop = ""; await setStatus(page, value as RiskStatus); return;
-    case "use-theirs": if (state.conflict) { state.record = state.record && { ...state.record, risk: state.conflict.current }; state.conflict = null; await reread(page); } return;
-    case "continue-on-theirs": if (state.conflict) { setDraft(state.conflict.draft); state.record = state.record && { ...state.record, risk: state.conflict.current }; state.conflict = null; state.editing = true; page.render(); } return;
     case "unlink": if (risk) { const answer = await write(page, "risk.links.remove", { risk_id: risk.risk_id, subject: subjectOf(value) }); if (answer) await reread(page); else page.render(); } return;
     case "link": if (risk && element.getAttribute("aria-disabled") !== "true") { const answer = await write(page, "risk.links.add", { risk_id: risk.risk_id, subject: subjectOf(value) }); if (answer) await reread(page, text("record.linked")); else page.render(); } return;
     case "expand": if (risk) page.host.openItem("risk", risk.risk_id, risk.title); return;
@@ -441,7 +432,7 @@ export function mountRisk(host: RiskHost): void {
       const capability = (event as CustomEvent<{ capability_id?: unknown } | undefined>).detail?.capability_id;
       if (typeof capability !== "string" || !capability.startsWith("risk.")) return;
       if (page.state.view === "overview") page.run(() => loadOverview(page));
-      else if (page.state.view === "record" && page.state.record && !page.state.editing && !page.state.conflict) page.run(() => reread(page));
+      else if (page.state.view === "record" && page.state.record && !page.state.editing) page.run(() => reread(page));
     });
   });
 }

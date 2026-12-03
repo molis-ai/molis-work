@@ -10,8 +10,8 @@ import { ChromeHarness, locateTestChrome, type CdpListener, type ChromeContext }
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, projectActionAvailability, type HostCompleteText, type WebServerOptions, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
-import { seedDemoGoals } from "./demo-seed.js";
-import { acquireUpgradedHomeOwner, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { catalogFixtureBoard, openFixtureBoard, seedDemoGoals } from "./demo-seed.js";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
 import { boardSnapshot } from "./goal-application.js";
 
@@ -193,19 +193,16 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
       await rm(`${databasePath}-shm`, { force: true });
       await seed(databasePath, projectId);
     }
-  } else {
+  } else if (catalogMode === "empty") {
     await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
     await seed(databasePath);
-  }
+  } else databasePath = await catalogFixtureBoard(directory, seed);
   // T405-FULL-01: initial setup owns the Home only before the serving Host is created.
   const { prepareHome, projectPlugins: _projectPlugins, chrome: _sharedChrome, ...serverOptions } = webOptions;
   await prepareHome?.(directory);
-  // The catalog fixture's observer must use the managed mode before it can hold a SQLite connection open.
-  if (projectId) {
-    const owner = acquireUpgradedHomeOwner(directory);
-    try { store = new LocalProjectDatabase(databasePath, { homeStorage: { home: directory, owner } }); }
-    finally { owner.release(); }
-  } else store = new LocalProjectDatabase(databasePath);
+  // The observer of a project the catalog lists (the fixture board is one too) must use the managed mode before it can hold a SQLite connection open.
+  if (catalogMode !== "empty") store = openFixtureBoard(directory, databasePath);
+  else store = new LocalProjectDatabase(databasePath);
   if (completion !== undefined || functions || workspaceFor || pluginFixtures) {
     localHost = new MolisWorkLocalHost({ homeDirectory: directory, completeText: completion, functions, workspaceFor, pluginFixtures,
       ...(projectId ? { actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), directory) } : {}) });

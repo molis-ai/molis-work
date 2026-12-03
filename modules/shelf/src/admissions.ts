@@ -167,8 +167,8 @@ export class ShelfAdmissions {
   }
 
   /**
-   * A link is captured as a page; everything else lands as text. The wheel's
-   * 发给终端 asks for `capture: false`, the way DropAgent sends the link itself.
+   * A link is captured as a page unless the caller asks for the link itself
+   * (`capture: false`); everything else lands as text.
    */
   admitText(body: string, title = "粘贴文字", capture = true, control?: ShelfExecutionControl, assertCurrent?: () => void): Promise<ShelfItemRecord> {
     return this.admitCapturedText(body, title, capture, control, assertCurrent);

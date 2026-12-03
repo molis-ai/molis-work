@@ -10,7 +10,7 @@ import type {
   ShelfShortcutAction,
 } from "./contract.js";
 import type { ExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
-import { now, requireItem, saveCatalog, type CatalogFile, type ShelfCatalogAccess, type StoredItem } from "./catalog.js";
+import { now, requireItem, saveCatalog, type ShelfCatalogAccess, type StoredItem } from "./catalog.js";
 import { contentHash } from "./copy-checks.js";
 import { appendEvent, copyTree, freezeReadOnly } from "./copy-tree.js";
 import { isShelfFailure, readShelfCopy, shelfErrors } from "./errors.js";
@@ -48,7 +48,6 @@ export interface StagedJob {
 export interface JobOutcomeState {
   execution?: ShelfJobRecord["execution"];
   coverage?: readonly string[];
-  validateResult?: () => void;
 }
 
 export function requireRecipe(recipe: ShelfRecipeId): ShelfRecipeSpec {
@@ -146,23 +145,11 @@ export async function stageJob(access: ShelfCatalogAccess, plan: JobPlan, jobId:
   return { jobId, jobRoot, inputRoot, outputFile: `${outputRoot}/${outputName}`, outputName, running, workNames };
 }
 
-/** The check run before each effect and inside the final write: the settings, the job row and every material are still what the run started with. */
-export function currentCheck(access: ShelfCatalogAccess, plan: JobPlan, staged: StagedJob, copyHashes: ReadonlyMap<string, string>): () => void {
-  const { settings, shortcut, items, spec } = plan;
-  return () => {
-    const current: CatalogFile = access.read();
-    if (spec.requires_agent && (JSON.stringify(normalizeShelfSettings(current.settings).model_selection) !== JSON.stringify(settings.model_selection)
-      || (shortcut && JSON.stringify(normalizeShelfSettings(current.settings).shortcuts.find(row => row.id === shortcut.id)) !== JSON.stringify(shortcut)))) {
-      throw shelfErrors.configuration_changed("生成期间模型选择或快捷动作已变化，结果未保存");
-    }
-    if (current.jobs.find(job => job.job_id === staged.jobId)?.status !== "running") throw shelfErrors.cancelled("任务已取消");
-    for (const [index, item] of items.entries()) {
-      const latest = requireItem(current, item.item_id);
-      if (latest.hidden || latest.relative_path !== item.relative_path) throw shelfErrors.item_not_found("材料已收起或改变，未保存结果");
-      if (contentHash(access.files, latest) !== copyHashes.get(item.item_id)
-        || contentHash(access.files, item, `${staged.inputRoot}/${staged.workNames[index]}`) !== copyHashes.get(item.item_id)) throw shelfErrors.hash_changed("架子上的副本 Hash 已变化，已停止写入");
-    }
-  };
+/** The one content check after staging: each `input/` copy is byte for byte the shelf copy hashed before the run started. */
+export function assertStagedCopy(files: ShelfCatalogAccess["files"], plan: JobPlan, staged: StagedJob, copyHashes: ReadonlyMap<string, string>): void {
+  for (const [index, item] of plan.items.entries()) {
+    if (contentHash(files, item, `${staged.inputRoot}/${staged.workNames[index]}`) !== copyHashes.get(item.item_id)) throw shelfErrors.hash_changed("架子上的副本 Hash 已变化，已停止这次任务");
+  }
 }
 
 /** The on-device path: each material is extracted through the Host's port and joined into one Markdown deliverable. */
@@ -172,7 +159,7 @@ export async function extractLocally(
   plan: JobPlan,
   staged: StagedJob,
   lifetime: ExecutionLifetime,
-  beforeCommit: () => Promise<void>,
+  beforeEffect: () => Promise<void>,
 ): Promise<string> {
   const { items, optionId } = plan;
   const parts: string[] = [];
@@ -181,7 +168,7 @@ export async function extractLocally(
     const extracted = await materials.extract!({ file_name: sourceName, bytes: readShelfCopy(access.files, `${staged.inputRoot}/${staged.workNames[index]}`) },
       { signal: lifetime.signal, pdfMode: "text", ...(item.kind === "image" ? { ocrLanguages: ocrLanguages(optionId) } : {}),
         timeoutMs: 60_000, limits: { maxBytes: 32 * 1024 * 1024 } });
-    await beforeCommit();
+    await beforeEffect();
     if (item.kind !== "image" && !extracted.text.trim()) throw shelfErrors.no_text("这份 PDF 没有可抽取的文字");
     const body = item.kind === "image" ? ocrMarkdown([{ name: item.name,
       lines: extracted.pages.flatMap(page => page.lines ?? (page.text ? [{ text: page.text, confidence: null }] : [])) }]) + extractionNote(extracted) : extractionText(extracted);

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { TEXT_REF_LIMITS, UI_FORMAT_VERSIONS, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { WORKBENCH_TEXT_OWNER, dateArg, numberArg, ownedTextRef, parseLocalePack, platformTextOwner, pluginTextOwner, textArgs, textPrefixProblem, textRefProblems, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { WORKBENCH_TEXT_OWNER, dateArg, numberArg, ownedTextRef, parseLocalePack, platformTextOwner, pluginTextOwner, resolveManifestText, textArgs, textPrefixProblem, textRefProblems, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // The code half of FSS-42, FSS-43 and FSS-45 (specs/font-and-skin-system/spec.md §11). The schema half is tests/ui-text-ref-contract.test.ts.
 
@@ -175,4 +175,28 @@ test("FSS-44: what business code writes becomes raw values, and needs no helper 
     { name: "share", kind: "number", number: 0.4, style: "percent" },
     { name: "year", kind: "number", number: 2026 },
   ]);
+});
+
+
+test("U-R: resolveManifestText shows a Manifest's localized word, and whatever it cannot read falls back to the source text", () => {
+  const asked: unknown[] = [];
+  const resolve = (word: { key: string; owner: string }, original: string) => { asked.push(word); return `${word.key}@${original}`; };
+  // No reference: the source text.
+  assert.equal(resolveManifestText(WORDS, "Notes", undefined, resolve), "Notes");
+  // No owner known: only a sound literal is shown; a literal with problems, or any key, gives the source text.
+  assert.equal(resolveManifestText(null, "Notes", { literal: "笔记" }, resolve), "笔记");
+  assert.equal(resolveManifestText(null, "Notes", { literal: "笔记", fallback: "x" } as never, resolve), "Notes");
+  assert.equal(resolveManifestText(null, "Notes", { literal: "" }, resolve), "Notes");
+  assert.equal(resolveManifestText(null, "Notes", { key: "notes.main.title" }, resolve), "Notes");
+  // With an owner: a literal is itself; the owner's own key and a common key are read through `resolve`, bound to their owners.
+  assert.equal(resolveManifestText(WORDS, "Notes", { literal: "笔记" }, resolve), "笔记");
+  assert.equal(resolveManifestText(WORDS, "Notes", { key: "notes.main.title" }, resolve), "notes.main.title@Notes");
+  assert.equal(resolveManifestText(WORDS, "Save", { key: "common.save" }, resolve), "common.save@Save");
+  // Another owner's prefix, or a key that is not one: the source text, and nothing is read.
+  assert.equal(resolveManifestText(WORDS, "Notes", { key: "todo.main.title" }, resolve), "Notes");
+  assert.equal(resolveManifestText(WORDS, "Notes", { key: "Notes.Main" }, resolve), "Notes");
+  assert.deepEqual(asked, [{ key: "notes.main.title", owner: OWNER }, { key: "common.save", owner: "workbench" }]);
+  // No `resolve`: a key gives the source text, and a literal is still itself.
+  assert.equal(resolveManifestText(WORDS, "Notes", { key: "notes.main.title" }), "Notes");
+  assert.equal(resolveManifestText(WORDS, "Notes", { literal: "笔记" }), "笔记");
 });

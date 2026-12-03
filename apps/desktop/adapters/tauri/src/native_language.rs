@@ -44,7 +44,6 @@ struct TrayWords {
 #[serde(deny_unknown_fields)]
 pub(crate) struct WheelWords {
     pub shelf: String,
-    pub send: String,
     pub summarize: String,
     pub extract: String,
     pub translate: String,
@@ -55,7 +54,6 @@ impl WheelWords {
     fn valid(&self) -> bool {
         [
             &self.shelf,
-            &self.send,
             &self.summarize,
             &self.extract,
             &self.translate,
@@ -68,7 +66,6 @@ impl WheelWords {
     fn label(&self, action: WheelAction) -> &str {
         match action {
             WheelAction::Shelf => &self.shelf,
-            WheelAction::Send => &self.send,
             WheelAction::Summarize => &self.summarize,
             WheelAction::Extract => &self.extract,
             WheelAction::Translate => &self.translate,
@@ -788,7 +785,6 @@ mod tests {
         let mut invalid_wheel = english.clone();
         invalid_wheel.wheel = Some(WheelWords {
             shelf: "<b>bad</b>".into(),
-            send: "Send".into(),
             summarize: "Summarize".into(),
             extract: "Extract".into(),
             translate: "Translate".into(),
@@ -878,7 +874,6 @@ mod tests {
         french.language.html_lang = "fr".into();
         french.wheel = Some(WheelWords {
             shelf: "Ajouter".into(),
-            send: "Terminal".into(),
             summarize: "Résumer".into(),
             extract: "Extraire".into(),
             translate: "Traduire".into(),

@@ -120,8 +120,8 @@ export class FeedIngest {
         material_id, item_id, canonical_url, title, source_name,
         published_at, preview, content_hash, content_ref, content_available,
         content_type, character_count, captured_at, provenance_json,
-        selected_for_context, imported_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        imported_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(material_id) DO UPDATE SET
         item_id = excluded.item_id,
         canonical_url = excluded.canonical_url,
@@ -139,10 +139,9 @@ export class FeedIngest {
         character_count = excluded.character_count,
         captured_at = excluded.captured_at,
         provenance_json = excluded.provenance_json,
-        selected_for_context = excluded.selected_for_context,
         imported_at = excluded.imported_at,
         updated_at = excluded.updated_at
-    `, material.material_id, material.item_id, material.canonical_url, material.title, material.source_name, material.published_at, material.preview, material.content_hash, material.content_ref, material.content_available ? 1 : 0, material.content_type, material.character_count, material.captured_at, JSON.stringify(material.provenance), material.selected_for_context ? 1 : 0, material.imported_at, material.updated_at);
+    `, material.material_id, material.item_id, material.canonical_url, material.title, material.source_name, material.published_at, material.preview, material.content_hash, material.content_ref, material.content_available ? 1 : 0, material.content_type, material.character_count, material.captured_at, JSON.stringify(material.provenance), material.imported_at, material.updated_at);
     return this.records.get(material.project_id, material.item_id).materials.find(
       (candidate) => candidate.material_id === material.material_id,
     )!;

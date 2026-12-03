@@ -25,7 +25,7 @@ const contentPermissions = [...feedManifest.actions!, ...Object.values(pagesCont
   .flatMap(definition => definition.action.permissions);
 const permissions = [...new Set([...contentPermissions, ...PAGES_ACTION_PERMISSIONS, ...FORM_ACTION_PERMISSIONS, ...PPT_ACTION_PERMISSIONS])];
 async function fixture(t: test.TestContext) {
-  const home = await mkdtemp(join(tmpdir(), "document-plugins-limits-")), host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const home = await mkdtemp(join(tmpdir(), "document-plugins-limits-")), host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
   await initializeBoard(host, ref, { actor_id: "owner", idempotency_key: "init" });

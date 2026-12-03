@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { assertReadOnlyEffects, captureActionRegistration, visibleAction } from "./action-execution-context.js";
 import { actionDirectoryLookup, actionKey } from "./action-directory-lookup.js";
 import { assertSceneHandler, consumeScene, protectSceneReads, runSceneEffect } from "./action-scene-execution.js";
-import { inDirectoryPass, rememberInDirectoryPass } from "./directory-pass.js";
+import { inDirectoryPass, outsideDirectoryPass, rememberInDirectoryPass } from "./directory-pass.js";
 import { discoveredActionViews, registeredActionMetadata, registeredOneActionMetadata, type ActionSelection, type ObserveActionRegistration } from "./action-metadata.js";
 import {
   ActionError, requireSynchronous,
@@ -15,7 +15,6 @@ import { CapabilityRegistry } from "./capability-registry.js";
 import { assertCallerProvenance } from "./action-authorship.js";
 import { assertCurrentAuthority, bindCall, describeCall, settleCall, settleCallSync, type CallContext, type CallInput, type CallReports } from "./action-settlement.js";
 import { actionSchemaAccepts, createActionSchemaCompiler, freezeActionDeclaration, undeclaredFields, validateActionValue, withoutUndeclared, type ActionValidator } from "./action-schema.js";
-import { validateActionInput } from "./version-precondition.js";
 import { registerActionExecution, type ActionExecutionEffects } from "./action-registered-execution.js";
 import { subjectOfferCompatibilityReason } from "./subject-offer-choices.js";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk/execution";
@@ -222,7 +221,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       { capability_id: offered.capability_id, version: offered.version, provider_id: offered.provider.provider_id }, context);
     if (saved.definition.operation !== offered.operation || !isDeepStrictEqual(saved.definition.action, offered.action)) throw new ActionError("actions.definition_changed", "审查的能力合同已经变化");
     assertReadOnlyEffects(context, offered); assertCallerProvenance(offered.action, context);
-    validateActionInput(createActionSchemaCompiler()(offered.action.input_schema), offered, context, input);
+    validateActionValue(createActionSchemaCompiler()(offered.action.input_schema), input, "input");
     return this.registrationReviewControl(context, saved);
   }
 
@@ -233,10 +232,11 @@ export class ActionService implements ActionClient, ActionRegistryPort {
   }
 
   private registrationReviewControl(context: ActionCallContext, saved: ReturnType<typeof captureActionRegistration>) {
-    const assertCurrent = () => {
+    // Guards an effect, so it reads what is current (C-09), never a directory pass's answer.
+    const assertCurrent = () => outsideDirectoryPass(() => {
       saved.assertCurrent(); this.effects.assertCurrent?.(context, saved.reference);
       assertCurrentAuthority(context, saved.reference, saved.permissions);
-    };
+    });
     assertCurrent();
     return { assertCurrent, beforeEffect: async () => {
       assertCurrent(); await context.validate_authority?.(saved.reference); await context.validate_permissions?.(saved.permissions);
@@ -257,15 +257,19 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     let resolved: HostCapabilityDescriptor | undefined;
     const given: CallInput = { value: input };
     return settleCall(this.effects, bindCall(context), call => describeCall(this.registry, call, reference, resolved), async call => {
+      // A call cancelled before it is admitted asks no host policy.
+      call.signal?.throwIfAborted();
       await this.effects.admit?.(call, reference);
       const definition = resolved = requireDefinition(this.actionDefinition(call, reference), reference);
+      // Stripped before the authority checks, so an authority refusal reports the kept input, not the raw one.
+      const kept = declaredOnly(definition, given);
       if (call.validate_authority) {
         const registration = this.registry.registrationToken(definition);
         await call.validate_authority({ ...reference, provider_id: definition.action_provider?.provider_id });
         if (registration !== this.registry.registrationToken(definition)) throw new ActionError("actions.provider_changed", "授权检查期间能力已重新加载，请重新执行");
       }
       assertCurrentAuthority(call, { ...reference, provider_id: definition.action_provider?.provider_id }, definition.action?.permissions);
-      return this.registry.invoke(call, definition, declaredOnly(definition, given));
+      return this.registry.invoke(call, definition, kept);
     }, given);
   }
 
@@ -276,11 +280,12 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     return settleCallSync(this.effects, bindCall(context), call => describeCall(this.registry, call, reference, resolved), call => {
       entryCheck?.();
       const definition = resolved = requireDefinition(this.actionDefinition(call, reference), reference);
+      const kept = declaredOnly(definition, given);
       const registration = this.registry.registrationToken(definition);
       requireSynchronous(call.validate_authority?.({ ...reference, provider_id: definition.action_provider?.provider_id }), "授权检查需要异步调用");
       if (registration !== this.registry.registrationToken(definition)) throw new ActionError("actions.provider_changed", "授权检查期间能力已重新加载，请重新执行");
       assertCurrentAuthority(call, { ...reference, provider_id: definition.action_provider?.provider_id }, definition.action?.permissions);
-      return this.registry.invokeSync(call, definition, declaredOnly(definition, given));
+      return this.registry.invokeSync(call, definition, kept);
     }, given);
   }
 
@@ -632,14 +637,15 @@ function roleDependencyAvailability(
   roles: readonly { readonly input_type: string; readonly output_type: string }[],
   metadata: boolean,
 ): ActionAvailability {
-  const byProvider = new Map<string, Map<number, ReturnType<typeof registry.descriptors>[number]>>();
+  // A provider fills a role when any of its actions of that shape is available; it may offer several.
+  const byProvider = new Map<string, Map<number, ReturnType<typeof registry.descriptors>>>();
   for (const descriptor of registry.descriptors(d => !!d.action && (!d.action_provider?.project_id || d.action_provider.project_id === context.project_id))) {
     const providerId = descriptor.action_provider?.provider_id;
     if (!providerId) continue;
     roles.forEach((role, index) => {
       if (descriptor.action?.input_type === role.input_type && descriptor.action?.output_type === role.output_type) {
         const group = byProvider.get(providerId) ?? new Map();
-        if (!group.has(index)) group.set(index, descriptor);
+        group.set(index, [...(group.get(index) ?? []), descriptor]);
         byProvider.set(providerId, group);
       }
     });
@@ -648,9 +654,14 @@ function roleDependencyAvailability(
   for (const group of byProvider.values()) {
     if (group.size < roles.length) continue;
     let providerFailure: ActionAvailability | null = null;
-    for (const dep of group.values()) {
-      const state = metadata ? registry.metadataAvailability(context, dep) : registry.availability(context, dep);
-      if (!state.available) { providerFailure = state; break; }
+    for (const candidates of group.values()) {
+      let roleFailure: ActionAvailability | null = null;
+      const filled = candidates.some(dep => {
+        const state = metadata ? registry.metadataAvailability(context, dep) : registry.availability(context, dep);
+        roleFailure ??= state.available ? null : state;
+        return state.available;
+      });
+      if (!filled) { providerFailure = roleFailure; break; }
     }
     if (!providerFailure) return { available: true };
     firstFailure ??= providerFailure;

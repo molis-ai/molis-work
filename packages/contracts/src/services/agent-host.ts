@@ -32,7 +32,7 @@ export type {
   AgentSessionWriteObservation,
   AgentSessionLifecycleView,
 } from "./agent-host-runtime.js";
-export { agentTextMaterialContent, AGENT_REASONING_EFFORTS, FIBONACCI_STORY_POINTS, isValidFibonacciStoryPoints, parseAgentRunBudget } from "./agent-host-start.js";
+export { agentTextMaterialContent, AGENT_TEXT_MATERIAL_CHARS, AGENT_REASONING_EFFORTS, FIBONACCI_STORY_POINTS, isValidFibonacciStoryPoints, parseAgentRunBudget } from "./agent-host-start.js";
 export type {
   AgentActionReviewControl,
   AgentActionReviewAuthority,

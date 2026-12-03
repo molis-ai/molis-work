@@ -152,6 +152,15 @@ export interface MolisWorkLocalHostOptions {
   bundledPluginsDirectory?: string;
   /** Tests only: the folder of Skill packs that come with the system, in place of the build output's. */
   systemSkillsDirectory?: string;
+  /**
+   * While this Host never binds a catalog, every plugin the app ships counts as a member of its partitions. Only for a Host whose Home
+   * never has a catalog, so nothing there was ever switched off and C-09 is not at stake: a test's, the one that seeds a demo project in a
+   * fresh temporary Home, and the plugin-development door's on its own development Home. Left out, a partition whose membership cannot
+   * be read (no catalog bound yet, the Home side already released while closing, or a bound catalog that does not list the project)
+   * starts no plugin the app ships or installed package and stops none (C-09); a bound catalog always wins over it. In production only `demo-seed.ts` and `local-plugin-development.ts` pass it; no Host that serves
+   * a person's Home (web, MCP, CLI, desktop) does (RAC-995, `tests/plugin-in-process-call-sites.test.ts`).
+   */
+  membersWithoutCatalog?: "every shipped plugin";
   sceneAvailability?: LocalHostOptions<MolisWorkProjectRuntime>["sceneAvailability"];
   actionAvailability?: LocalHostOptions<MolisWorkProjectRuntime>["actionAvailability"];
   onRuntimeOpen?: (reference: LocalHostProjectReference) => void;
@@ -417,6 +426,8 @@ export class MolisWorkLocalHost {
     this.personalPlanningHome = canonicalHome;
     this.catalogRunner = (options, operation) => withCatalog({ ...options, storageOwner }, operation);
     bindPluginCatalog(this, canonicalHome, this.catalogRunner);
+    // Membership read without a catalog was unknown and started nothing of the build; a partition already open reads it now.
+    void existingPartitionPluginHost(canonicalHome)?.refreshOpen().catch(error => hostLog.warn("plugins", "partition_refresh_after_catalog_failed", error));
     return this.catalogRunner;
   }
 

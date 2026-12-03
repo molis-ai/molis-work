@@ -107,9 +107,9 @@ export async function runWebSearch(home: string, input: { query: string; count?:
   if (!driver) throw webSearchErrors.source_unusable(`${source.title} 的搜索还不能由平台调用`);
   const maximum = driver.max_query_characters;
   if (maximum && [...query].length > maximum) throw webSearchErrors.query_invalid(`${source.title} 每次最多搜索 ${maximum} 个字符，请缩短搜索词`);
-  if (source.kind !== "connection") {
+  if (source.kind === "builtin") {
     const current = () => call.signal.throwIfAborted();
-    return searchThrough(home, source, driver, { query, count, fetch: controlledConnectorFetch(globalThis.fetch, { signal: call.signal, beforeEffect: () => call.beforeEffect(), current }) }, call, current);
+    return searchThrough(home, source, driver, { query, count, fetch: noFetch }, call, current);
   }
   return connectedSearch(home, source, driver, { query, count }, call);
 }
@@ -141,8 +141,8 @@ async function searchThrough(home: string, source: WebSearchSourceView, driver: 
     }
     if (failure.kind === "rate_limited") throw webSearchErrors.rate_limited(`${source.title} 说查得太快了${failure.retryAfterAt ? `，${failure.retryAfterAt} 之后再试` : "，稍后再试"}`);
     if (failure.status === 402) throw webSearchErrors.provider(`${source.title} 账户余额不足，充值后再搜`);
-    if (failure.kind === "network") throw webSearchErrors.network(`没连上 ${source.title}，稍后再试`);
-    throw webSearchErrors.provider(`${source.title} 没能完成这次搜索（${failure.status ?? "无效回复"}），稍后再试`);
+    if (failure.kind === "network") throw webSearchErrors.network(`没连上 ${source.title}${failure.status ? `（${failure.status}）` : ""}，稍后再试`);
+    throw webSearchErrors.provider(`${source.title} 没能完成这次搜索${failure.status ? `（${failure.status}）` : ""}，稍后再试`);
   }
   return finishSearch(home, source, results, call, current);
 }
@@ -176,10 +176,13 @@ async function connectedSearch(home: string, source: WebSearchSourceView, driver
   });
 }
 
+/** The built-in source's `fetch` port: AnySearch is reached only through its one transport, so a request through this port is refused. */
+const noFetch: typeof fetch = () => Promise.reject(new Error("AnySearch is reached only through anysearch-transport.ts"));
+
 /**
  * The built-in source's driver: one AnySearch `search` call through the one AnySearch transport (`anysearch-transport.ts`, S-10), read
- * with the search layer's own AnySearch adapter. It needs no key, and it does not use the `fetch` it is given: AnySearch is reached only
- * through that transport, which pins the public address it resolved. `beforeDispatch` is the call's own check, run before anything is
+ * with the search layer's own AnySearch adapter. It needs no key, and it is given a `fetch` that refuses (`noFetch`): AnySearch is reached
+ * only through that transport, which pins the public address it resolved. A caller with no signal gets a search it cannot stop. `beforeDispatch` is the call's own check, run before anything is
  * sent. Nothing is stored and no result page is fetched: the snippet is the one AnySearch returns.
  */
 function anySearchDriver(beforeDispatch: () => Promise<void>): WebSearchDriver {
@@ -199,7 +202,14 @@ function anySearchDriver(beforeDispatch: () => Promise<void>): WebSearchDriver {
       }
     },
     // The adapter turns whatever the transport throws into its own error; a refusal of the call is found again by the caller's own check.
-    failure: error => error instanceof SearchError ? { kind: error.code === "rate_limited" ? "rate_limited" : "provider" } : null,
+    // Not reaching AnySearch (no connection, a timeout, an error status) is said as such, with the status when there was one.
+    failure: error => {
+      if (!(error instanceof SearchError)) return null;
+      const status = error.safeContext?.status;
+      if (error.code === "rate_limited") return { kind: "rate_limited" };
+      if (error.code === "provider_unavailable" || error.code === "deadline_exceeded") return { kind: "network", ...(status ? { status } : {}) };
+      return { kind: "provider", ...(status ? { status } : {}) };
+    },
   };
 }
 

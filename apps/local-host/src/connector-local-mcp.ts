@@ -1,13 +1,13 @@
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { delimiter, isAbsolute } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { isJSONRPCErrorResponse, isJSONRPCRequest, isJSONRPCResultResponse, type RequestId } from "@modelcontextprotocol/sdk/types.js";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { connectorProtocolSecrets, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
+import { McpProcessGroupTransport } from "./connector-mcp-stdio.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 
 export interface LocalMcpLaunch {
@@ -40,6 +40,7 @@ export function trackMcpDispatch(onDispatch?: () => void) {
   let id: RequestId | undefined, reply: { code?: number } | undefined;
   return {
     dispatched: () => id !== undefined,
+    answered: () => reply !== undefined,
     refusal: () => reply?.code,
     send(requestId: RequestId) {
       if (id !== undefined) throw connectorErrors["connector.mcp.provider"]("MCP 工具已派发，请先核对原来的结果");
@@ -54,21 +55,25 @@ export function trackMcpDispatch(onDispatch?: () => void) {
   };
 }
 
-export function watchMcpReplies(transport: Transport, dispatch: ReturnType<typeof trackMcpDispatch> | undefined): void {
-  if (!dispatch) return;
+export type McpDispatch = ReturnType<typeof trackMcpDispatch>;
+/** The operation using a transport now. A pooled connection is used by one operation after another, so it is read at each message. */
+export interface McpDispatchWatch { assertCurrent?(): void; dispatch?: McpDispatch }
+
+export function watchMcpReplies(transport: Transport, current: () => McpDispatchWatch): void {
   const original = transport.onmessage;
-  transport.onmessage = (message, extra) => { dispatch.observe(message); original?.(message, extra); };
+  transport.onmessage = (message, extra) => { current().dispatch?.observe(message); original?.(message, extra); };
 }
 
-/** Check the original dispatch immediately before the existing transport writes to its pipe. */
-export function watchMcpStdioDispatch(transport: Transport, assertCurrent?: () => void, dispatch?: ReturnType<typeof trackMcpDispatch>): void {
-  watchMcpReplies(transport, dispatch);
+/** Check the operation's authority immediately before the existing transport writes a business request to its pipe. */
+export function watchMcpStdioDispatch(transport: Transport, current: () => McpDispatchWatch): void {
+  watchMcpReplies(transport, current);
   const send = transport.send.bind(transport);
   transport.send = async (message, options) => {
     const id = businessMcpRequestId(message);
     if (id !== undefined) {
-      requireSynchronous(assertCurrent?.());
-      dispatch?.send(id);
+      const operation = current();
+      requireSynchronous(operation.assertCurrent?.());
+      operation.dispatch?.send(id);
     }
     return send(message, options);
   };
@@ -93,40 +98,56 @@ export function localMcpEnvironment(launch: LocalMcpLaunch, values: Record<strin
   return Object.fromEntries(launch.environment_names.map(name => [name, values[name]!]));
 }
 
-export async function useLocalMcpClient<T>(config: LocalMcpConfiguration, environment: Record<string, string>,
-  options: { signal?: AbortSignal; beforeDispatch?(): void | Promise<void>; assertCurrent?(): void; dispatch?: ReturnType<typeof trackMcpDispatch> }, run: (client: Client) => Promise<T>): Promise<{ result: T }> {
+/**
+ * Starts the person's own local MCP program and connects to it; the caller closes the client, which ends the program. The operation
+ * starting it must still be current, checked before the program is started at all.
+ */
+export async function openLocalMcpClient(config: LocalMcpConfiguration, environment: Record<string, string>, current: () => McpDispatchWatch,
+  signal?: AbortSignal): Promise<Client> {
   const launch = validateLocalMcpLaunch(config.launch);
   if (launch.executable !== config.launch.executable || launch.cwd !== config.launch.cwd) throw invalid();
   const values = localMcpEnvironment(launch, environment);
   const client = new Client({ name: "molis-work", version: PRODUCT_VERSION }, { capabilities: {} });
   const env = { ...values, ...(launch.runtime_path ? { PATH: [...launch.runtime_path, "/usr/bin", "/bin"].join(delimiter) } : {}) };
-  const transport = new StdioClientTransport({ command: launch.executable, args: launch.args, cwd: launch.cwd, env, stderr: "pipe" });
-  watchMcpStdioDispatch(transport, options.assertCurrent, options.dispatch);
+  const transport = new McpProcessGroupTransport({ command: launch.executable, args: launch.args, cwd: launch.cwd, env, stderr: "pipe" });
+  watchMcpStdioDispatch(transport, current);
   // Child diagnostics may contain credentials. Drain without logging or returning their bytes.
   transport.stderr?.on("data", () => undefined);
   const abort = () => { void client.close().catch(() => {}); };
   try {
-    await options.beforeDispatch?.(); options.signal?.throwIfAborted(); requireSynchronous(options.assertCurrent?.());
-    options.signal?.addEventListener("abort", abort, { once: true });
-    await client.connect(transport, { timeout: 30_000, signal: options.signal });
+    signal?.throwIfAborted();
+    requireSynchronous(current().assertCurrent?.());
+    signal?.addEventListener("abort", abort, { once: true });
+    await client.connect(transport, { timeout: 30_000, signal });
+    return client;
+  } catch (error) {
+    await client.close().catch(() => {}); // The connection's own failure already owns the outcome.
+    throw error;
+  }
+  finally { signal?.removeEventListener("abort", abort); }
+}
+
+/** One use of a local MCP program, started for it and ended after it (checking a program before it is saved). */
+export async function useLocalMcpClient<T>(config: LocalMcpConfiguration, environment: Record<string, string>,
+  options: { signal?: AbortSignal; beforeDispatch?(): void | Promise<void>; assertCurrent?(): void; dispatch?: McpDispatch }, run: (client: Client) => Promise<T>): Promise<{ result: T }> {
+  await options.beforeDispatch?.();
+  options.signal?.throwIfAborted();
+  const client = await openLocalMcpClient(config, environment, () => options, options.signal);
+  try {
     await options.beforeDispatch?.(); options.signal?.throwIfAborted();
     const result = await run(client);
     await options.beforeDispatch?.(); options.signal?.throwIfAborted();
     return { result };
-  } finally {
-    options.signal?.removeEventListener("abort", abort);
-    await client.close().catch(() => {}); // The business result/error already owns the outcome.
-  }
+  } finally { await client.close().catch(() => {}); } // The business result/error already owns the outcome.
 }
 
-export function useLocalMcpConnection<T>(home: string, config: LocalMcpConfiguration,
-  options: Parameters<typeof useLocalMcpClient<T>>[2], run: (client: Client) => Promise<T>) {
-  const initial = withConnectorConnections(home, store => store.require(config.connectionId), "required");
+/** The saved environment of a local MCP connection, and a check that the connection is still enabled and unchanged since `revision`. */
+export function localMcpConnectionState(home: string, config: LocalMcpConfiguration) {
+  const revision = withConnectorConnections(home, store => store.require(config.connectionId), "required").updated_at;
   const raw = connectorProtocolSecrets(home, config.connectionId).get("environment");
   const environment: Record<string, string> = raw ? JSON.parse(raw) : {};
-  return useLocalMcpClient(config, environment, { ...options, beforeDispatch: async () => {
-    await options.beforeDispatch?.();
+  return { revision, environment, check() {
     const current = withConnectorConnections(home, store => store.require(config.connectionId), "required");
-    if (!current.enabled || current.disconnected_at || current.updated_at !== initial.updated_at) throw connectorErrors["connector.mcp.disconnected"]("本地 MCP 连接已停用或改变，请重新读取");
-  } }, run);
+    if (!current.enabled || current.disconnected_at || current.updated_at !== revision) throw connectorErrors["connector.mcp.disconnected"]("本地 MCP 连接已停用或改变，请重新读取");
+  } };
 }

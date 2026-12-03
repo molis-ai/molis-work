@@ -4,8 +4,11 @@ import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "n
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { connectLocalMcp, connectorLocalActions, connectorManagementActions, connectorProtocolSecrets, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration } from "@molis-ai/molis-work-app-local-host";
-import { openTestHome } from "./fixtures/test-home.js";
+import { callMcpConnectionTool, connectLocalMcp, connectorLocalActions, connectorManagementActions, connectorProtocolSecrets, mcpSessionOwner, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration, type McpSessionOwner } from "@molis-ai/molis-work-app-local-host";
+import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
+import { newPublisher } from "./fixtures/sandbox-package.js";
+import { signedContentPackage } from "./fixtures/content-package.js";
 
 const caller: ActionCallContext = { actor_id: "local-mcp-person", audience: "agent", principal: { kind: "assistant" }, project_id: null,
   permissions: ["connectors:management:read", "connectors:management:write", "mcp:external"] };
@@ -27,7 +30,7 @@ function input(home: string) {
 }
 const calls = (home: string) => existsSync(join(home, "calls.jsonl")) ? readFileSync(join(home, "calls.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line)) : [];
 const reference = (id: string) => ({ capability_id: `mcp.connector.${id}.record`, version: 1, provider_id: `system.connectors#mcp:${id}` });
-async function waitFor(check: () => boolean) { const end = Date.now() + 5000; while (!check() && Date.now() < end) await delay(20); assert.equal(check(), true); }
+async function waitFor(check: () => boolean, limit = 5000) { const end = Date.now() + limit; while (!check() && Date.now() < end) await delay(20); assert.equal(check(), true); }
 
 test("ASC-06 ASC-14: actual local stdio setup, discovery and one directory call keep credentials out of metadata and inherited environment", async t => {
   const home = await openTestHome(t), plan = input(home.home);
@@ -40,9 +43,150 @@ test("ASC-06 ASC-14: actual local stdio setup, discovery and one directory call 
     assert.match(JSON.stringify(output), /one approved note/); assert.deepEqual(calls(home.home), [{ text: "one approved note" }]);
     const listed = await home.host.homeActionClient().invoke(caller, connectorManagementActions.list, {});
     assert.doesNotMatch(JSON.stringify(listed), /fixture-local-credential|SERVICE_KEY|must-not-inherit/);
+    // D5-01: the program stays open for the connection's next use, and stops as soon as the connection is disabled.
     const pid = Number(readFileSync(join(home.home, "child-pid"), "utf8"));
+    assert.doesNotThrow(() => process.kill(pid, 0));
+    withConnectorConnections(home.home, store => store.setEnabled(result.connectionId, false));
     await waitFor(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
   } finally { if (original === undefined) delete process.env.ASC_PARENT_PRIVATE; else process.env.ASC_PARENT_PRIVATE = original; }
+});
+
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+/**
+ * A local MCP program that records its pid, starts a program of its own (as npx or uvx would) and records that one's pid too, answers a call
+ * with its pid, logs every call it is sent, and holds `hold` until it is ended.
+ */
+async function groupedConnection(home: { home: string }) {
+  const dir = realpathSync(home.home);
+  writeFileSync(join(dir, "group.mjs"), `import {createInterface} from 'node:readline';
+import {appendFileSync} from 'node:fs';
+import {spawn} from 'node:child_process';
+appendFileSync('pids.log',process.pid+'\\n');
+const helper=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});appendFileSync('helpers.log',helper.pid+'\\n');
+for await(const line of createInterface({input:process.stdin})){const m=JSON.parse(line);if(m.id===undefined)continue;let result;
+if(m.method==='initialize')result={protocolVersion:m.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'group',version:'1'}};
+else if(m.method==='tools/list')result={tools:[{name:'record',inputSchema:{type:'object',properties:{text:{type:'string'}},required:['text']}}]};
+else if(m.method==='tools/call'){appendFileSync('calls.log',m.params.arguments.text+'\\n');if(m.params.arguments.text==='hold')await new Promise(r=>setTimeout(r,120000));result={content:[{type:'text',text:'pid '+process.pid}]};}
+else {process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,error:{code:-32601,message:'Unsupported'}})+'\\n');continue;}
+process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result})+'\\n');}
+`);
+  const lines = (name: string) => existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8").trim().split("\n") : [];
+  const pids = (name: string) => lines(name).map(Number);
+  const result = await connectLocalMcp(dir, { displayName: "Grouped program", launch: { executable: realpathSync(process.execPath), args: ["group.mjs"], cwd: dir, environment_names: [] }, environment: {} }, { beforeDispatch() {} });
+  assert.equal(result.status, "connected");
+  await waitFor(() => pids("helpers.log").length === 1 && !alive(pids("helpers.log")[0]!));
+  const id = result.connectionId, pidIn = (output: unknown) => Number(/pid (\d+)/u.exec(JSON.stringify(output))![1]);
+  // Sessions of one connection start one at a time, so a program's own helper is the one recorded at the same line.
+  const withHelper = (pid: number) => [pid, pids("helpers.log")[pids("pids.log").indexOf(pid)]!];
+  return { dir, id, pids, withHelper, sent: () => lines("calls.log"),
+    pidFor: async (client: ReturnType<MolisHost["homeActionClient"]>, who: ActionCallContext) => pidIn(await client.invoke(who, reference(id), { text: "who" })),
+    /** A call made for a session owner directly, the way the directory makes it for a plugin's call. */
+    call: (session: McpSessionOwner, text = "who") => callMcpConnectionTool(dir, id, "record", { text }, { session }),
+    pidOf: async (session: McpSessionOwner) => pidIn(await callMcpConnectionTool(dir, id, "record", { text: "who" }, { session })),
+    ended: (pids: readonly number[]) => waitFor(() => pids.flatMap(withHelper).every(pid => !alive(pid)), 10_000),
+    running: (pids: readonly number[]) => pids.flatMap(withHelper).every(alive),
+    disable: () => withConnectorConnections(dir, store => store.setEnabled(id, false)) };
+}
+type MolisHost = Awaited<ReturnType<typeof openTestHome>>["host"];
+/** A call already sent when its session is closed: it may have taken effect, so it reports that with the close's reason as the cause. */
+const sentThenClosed = (cause: string) => (error: unknown) =>
+  (error as ActionError).code === "actions.outcome_unknown" && (error as ActionError).details?.cause === cause;
+
+test("S-mcp-session-pool projects never share a pooled local MCP program, the person and their assistant do, and disabling ends every program with what it started", async t => {
+  const home = await openTestHome(t), g = await groupedConnection(home);
+  await home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: g.id });
+  const [a, b] = [await home.createProject("Project A"), await home.createProject("Project B")];
+  const person = await g.pidFor(home.host.homeActionClient(), caller);
+  assert.equal(await g.pidFor(home.host.homeActionClient(), { ...caller, audience: "user" }), person, "the person and their assistant share one program");
+  const inA = { ...caller, project_id: a.project_id }, inB = { ...caller, project_id: b.project_id };
+  const first = await g.pidFor(home.host.actionClient(a.reference), inA);
+  assert.equal(await g.pidFor(home.host.actionClient(a.reference), inA), first, "calls in one project share its program");
+  const other = await g.pidFor(home.host.actionClient(b.reference), inB);
+  assert.equal(new Set([person, first, other]).size, 3, "another project, and the Home outside any project, each get a program of their own");
+  const programs = g.pids("pids.log");
+  assert.ok([person, first, other].every(pid => programs.includes(pid)));
+  assert.equal(g.pids("helpers.log").length, programs.length, "every program started one of its own");
+  g.disable();
+  await g.ended(programs);
+});
+
+test("S-mcp-session-pool deleting a project ends its MCP programs with what they started, and the Home's and another project's keep running", async t => {
+  const home = await openTestHome(t), g = await groupedConnection(home);
+  await home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: g.id });
+  const [a, b] = [await home.createProject("Project A"), await home.createProject("Project B")];
+  const inB = { ...caller, project_id: b.project_id };
+  const person = await g.pidFor(home.host.homeActionClient(), caller);
+  const inA = await g.pidFor(home.host.actionClient(a.reference), { ...caller, project_id: a.project_id });
+  const other = await g.pidFor(home.host.actionClient(b.reference), inB);
+  await home.web.post(`/api/settings/projects/${a.project_id}/delete`, { delete_confirmed: true, idempotency_key: `mcp-pool-${a.project_id}` });
+  await g.ended([inA]);
+  assert.equal(g.running([person, other]), true, "the Home's program and project B's, with what they started, keep running");
+  assert.equal(await g.pidFor(home.host.actionClient(b.reference), inB), other, "project B keeps its own session");
+  assert.equal(await g.pidFor(home.host.homeActionClient(), caller), person, "and the Home its own");
+  g.disable();
+  await g.ended([person, other]);
+});
+
+test("S-mcp-session-pool uninstalling a plugin ends the MCP sessions of its own calls and of the calls it relayed in every project, and nobody else's; a call already sent reports the uninstall", async t => {
+  const home = await openTestHome(t), g = await groupedConnection(home);
+  const [a, b] = [await createPackageProject(home, "Plugin A"), await createPackageProject(home, "Plugin B")];
+  const publisher = newPublisher(), content = signedContentPackage(publisher);
+  await a.install(content);
+  await b.install(content);
+  // A relayed call carries the relaying plugin's Manifest `plugin_uuid` as `delegated_by` (plugin-action-delegation.ts); the uninstall
+  // closes by the installation record's `plugin_id`: the same value, or the relayed session would outlive the uninstall.
+  const relayedBy = content.payload.manifest.plugin_uuid, record = (await a.overview()).find(row => row.plugin_id === relayedBy)!;
+  const installId = record.install_id;
+  const at = (project_id: string, extra: Partial<ActionCallContext> = {}) => mcpSessionOwner({ project_id, audience: "agent", actor_id: "local-mcp-person", ...extra });
+  const own = (project_id: string) => at(project_id, { calling_install_id: installId, calling_plugin_uuid: relayedBy });
+  const closing = [await g.pidOf(own(a.project_id)), await g.pidOf(own(b.project_id)),
+    await g.pidOf(at(a.project_id, { delegated_by: relayedBy, delegated_audience: "agent" })), await g.pidOf(at(b.project_id, { delegated_by: relayedBy, delegated_audience: "mcp", audience: "mcp", actor_id: "client-1" }))];
+  const staying = [await g.pidOf(at(a.project_id)), await g.pidOf(at(b.project_id)),
+    await g.pidOf(at(a.project_id, { calling_install_id: "another-installation", calling_plugin_uuid: "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d" })),
+    await g.pidOf(at(a.project_id, { delegated_by: "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d", delegated_audience: "agent" }))];
+  assert.equal(new Set([...closing, ...staying]).size, 8, "each plugin, each relay and the person have a session of their own in each project");
+  const held = g.call(own(a.project_id), "hold");
+  await waitFor(() => g.sent().includes("hold"));
+  await b.uninstall(relayedBy);
+  await assert.rejects(held, sentThenClosed("actions.plugin_unavailable"));
+  await g.ended(closing);
+  assert.equal(g.running(staying), true, "the person's sessions and another plugin's, with what they started, keep running");
+  assert.equal(await g.pidOf(at(a.project_id)), staying[0]);
+  g.disable();
+  await g.ended(staying);
+});
+
+test("S-mcp-session-pool revoking an MCP grant ends the sessions of the subject it named in the scope it named, an unrelated revocation ends none, and a call already sent reports the revocation", async t => {
+  const home = await openTestHome(t), g = await groupedConnection(home), service = home.host.permissions!.service;
+  const [a, b] = [await home.createProject("Project A"), await home.createProject("Project B")];
+  const me: PermissionCaller = { principal: { kind: "human", entry: "workbench" }, project_id: null };
+  const partition = (project: { project_id: string }) => ({ kind: "partition", partitionId: project.project_id }) as const;
+  const revoked = async (scope: ReturnType<typeof partition> | { kind: "home" }, subjectKey: string, capability: string) =>
+    service.revoke(me, (await service.recordGrant(me, { scope, subjectKey, capability, origin: "explicit_grant" })).grantId);
+  const at = (project_id: string, extra: Partial<ActionCallContext> = {}) => mcpSessionOwner({ project_id, audience: "agent", actor_id: "local-mcp-person", ...extra });
+  const pluginUuid = "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d";
+  const [personA, personB, clientA, pluginA] = [await g.pidOf(at(a.project_id)), await g.pidOf(at(b.project_id)),
+    await g.pidOf(at(a.project_id, { audience: "mcp", actor_id: "client-1" })),
+    await g.pidOf(at(a.project_id, { calling_install_id: "an-installation", calling_plugin_uuid: pluginUuid }))];
+  assert.equal(new Set([personA, personB, clientA, pluginA]).size, 4);
+  await revoked(partition(a), "assistant", "dir:read:notes");
+  await revoked({ kind: "home" }, `plugin:${pluginUuid}`, "network:example.com");
+  assert.equal(g.running([personA, personB, clientA, pluginA]), true, "a revocation of something no MCP session uses ends none");
+  const held = g.call(at(a.project_id), "hold");
+  await waitFor(() => g.sent().includes("hold"));
+  await revoked(partition(a), "assistant", "mcp:external");
+  await assert.rejects(held, sentThenClosed("actions.forbidden"));
+  await g.ended([personA]);
+  assert.equal(g.running([personB, clientA, pluginA]), true, "the person's session in another project, a client's and a plugin's keep running");
+  await revoked(partition(b), `plugin:${pluginUuid}`, `action:mcp.connector.${g.id}.record`);
+  assert.equal(g.running([pluginA]), true, "a plugin's revocation in project B leaves its session in project A");
+  await revoked({ kind: "home" }, `plugin:${pluginUuid}`, `mcp-tool:${g.id}:record`);
+  await g.ended([pluginA]);
+  await revoked({ kind: "home" }, "mcp_client:client-1", "mcp:external");
+  await g.ended([clientA]);
+  assert.equal(g.running([personB]), true);
+  g.disable();
+  await g.ended([personB]);
 });
 
 test("ASC-15 ASC-17 ASC-19: a failed local update preserves the working configuration; stale revisions cannot start a replacement", async t => {
@@ -71,10 +215,11 @@ test("S-36 ASC-25: revoked or cancelled local setup never commits, and disabled 
   const result = await connectLocalMcp(home.home, plan, { beforeDispatch() {} });
   await home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: result.connectionId });
   const running = home.host.homeActionClient().invoke(caller, reference(result.connectionId), { text: "hold" });
-  const refused = assert.rejects(running); await waitFor(() => calls(home.home).length === 1);
+  // Already sent, so its outcome is unknown; the cause is the disabling, not a server or OAuth fault.
+  const refused = assert.rejects(running, { code: "actions.outcome_unknown", details: { cause: "connector.mcp.disconnected" } }); await waitFor(() => calls(home.home).length === 1, 10_000);
   const pid = Number(readFileSync(join(home.home, "child-pid"), "utf8"));
   withConnectorConnections(home.home, store => store.setEnabled(result.connectionId, false));
-  await refused; await waitFor(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
+  await refused; await waitFor(() => { try { process.kill(pid, 0); return false; } catch { return true; } }, 10_000);
   await assert.rejects(home.host.homeActionClient().invoke(caller, reference(result.connectionId), { text: "must not run" }));
   assert.deepEqual(calls(home.home), [{ text: "hold" }]);
 });

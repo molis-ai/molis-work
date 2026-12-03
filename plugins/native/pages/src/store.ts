@@ -167,8 +167,10 @@ export class PagesStore extends PagesGenerationStore {
     goal_id?: string;
     artifact_id?: string;
     artifact_version?: number;
+    expected_version?: number;
   }): PagesRecord {
     const current = this.get(id);
+    if (patch.expected_version !== undefined && patch.expected_version !== current.version) throw pagesErrors.conflict("文档已被其他窗口修改，请重新读取后保存");
     const next: PagesRecord = {
       ...current,
       title: patch.title !== undefined ? normalizeTitle(patch.title) : current.title,

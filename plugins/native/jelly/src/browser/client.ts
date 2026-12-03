@@ -97,9 +97,24 @@ function readDraftForm(draft: Draft | null, view: HTMLElement): void {
   draft.notes = value("notes");
 }
 
+/** The draft's fields that differ from the entry as read; dates and times travel in pairs, so a moved range lands whole. */
+function changedFields(entry: JellyOccurrence, fields: Record<string, unknown>): Record<string, unknown> {
+  const patch: Record<string, unknown> = Object.fromEntries(Object.entries(fields).filter(([key, value]) => entry[key as keyof JellyOccurrence] !== value));
+  if ("start_date" in patch || "end_date" in patch) {
+    patch.start_date = fields.start_date;
+    patch.end_date = fields.end_date;
+  }
+  if ("start_time" in patch || "end_time" in patch) {
+    patch.start_time = fields.start_time;
+    patch.end_time = fields.end_time;
+  }
+  return patch;
+}
+
 /**
  * The Jelly page (batch 112, plan B): the calendar with the chosen day beside it, and the notes. Every change is one of Jelly's own actions on one
- * row, landing on it as it is now; a deletion is undone from the workbench's toast, and a row deleted elsewhere asks for that row alone.
+ * row: a note or category is saved at the revision the page read, an entry sends only the fields changed here; a deletion is undone from the
+ * workbench's toast, and a row changed or deleted elsewhere asks for that row alone.
  */
 export function mountJelly(host: JellyHost): void {
   const root = document.querySelector<HTMLElement>('[data-jelly="workbench"]');
@@ -296,7 +311,7 @@ export function mountJelly(host: JellyHost): void {
         host,
         "jelly.note.save",
         editor.note
-          ? { id: editor.note.id, body, day: editor.day }
+          ? { id: editor.note.id, body, day: editor.day, expected_revision: editor.note.revision }
           : { body, day: editor.day },
       );
       editor.note = note;
@@ -429,15 +444,7 @@ export function mountJelly(host: JellyHost): void {
           await call(host, "jelly.series.create", { series: { ...fields, ...rule, time_zone: homeZone() } });
         } else await call(host, "jelly.item.create", { item: { ...fields, time_zone: homeZone() } });
       } else if (entry.series_id) {
-        const patch: Record<string, unknown> = Object.fromEntries(Object.entries(fields).filter(([key, value]) => entry[key as keyof typeof fields] !== value));
-        if ("start_date" in patch || "end_date" in patch) {
-          patch.start_date = fields.start_date;
-          patch.end_date = fields.end_date;
-        }
-        if ("start_time" in patch || "end_time" in patch) {
-          patch.start_time = fields.start_time;
-          patch.end_time = fields.end_time;
-        }
+        const patch = changedFields(entry, fields);
         const originalRule = draft.originalRule;
         if (draft.scope !== "onlyThis" && originalRule) {
           if (draft.weekdays.join() !== originalRule.weekdays.join()) patch.weekdays = draft.weekdays;
@@ -449,7 +456,11 @@ export function mountJelly(host: JellyHost): void {
           scope: draft.scope,
           patch,
         });
-      } else await call(host, "jelly.item.update", { id: entry.id, patch: fields });
+      } else {
+        // Only the fields changed here, so a field someone changed elsewhere meanwhile is not written back over.
+        const patch = changedFields(entry, fields);
+        if (Object.keys(patch).length) await call(host, "jelly.item.update", { id: entry.id, patch });
+      }
       state.draft = null;
       if (!state.dayNote.dirty && !state.dayNote.saving) {
         state.selected = draft.start_date;
@@ -516,7 +527,7 @@ export function mountJelly(host: JellyHost): void {
     const category = state.categories.find((entry) => entry.id === id);
     if (!category) return;
     try {
-      await call(host, "jelly.category.save", { id, ...patch });
+      await call(host, "jelly.category.save", { id, ...patch, expected_revision: category.revision });
     } catch (error) {
       if (isConflict(error)) toast("jelly.conflict.category");
       else fail(error);

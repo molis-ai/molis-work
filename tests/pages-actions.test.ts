@@ -41,7 +41,8 @@ test("Pages auto-registers all business contracts; HTTP and workflow use the sam
     assert.match(JSON.stringify(receivedDocument.document.body), /Actual content/);
     await assert.rejects(client.invoke({ ...caller, allowed_capability_ids: [content.receive.capability_id] }, content.receive,
       { title: "Bypass", body: "Denied", request_id: "workflow:workflow-1:2" }), { code: "actions.forbidden" });
-    const updated = (await bound.invoke(actions.update, { id: document.id, body: body("Edited") })).document;
+    const updated = (await bound.invoke(actions.update, { id: document.id, body: body("Edited"), expected_version: document.version })).document;
+    await assert.rejects(bound.invoke(actions.update, { id: document.id, title: "Overwrite", expected_version: document.version }), { code: "pages.conflict" });
     assert.equal((await bound.invoke(actions.get, { id: document.id })).document.title, "Original");
     const store = openPagesStore(home, "b");
     let foreign: string;
@@ -104,7 +105,7 @@ test("a new document can be taken back only while unchanged: create names its un
     await bound.invoke(actions.discard, { id: kept.id, expected_version: kept.version });
     assert.equal((await bound.invoke(actions.list, {})).documents.some(doc => doc.id === kept.id), false, "taken back while unchanged");
     const { document: edited } = await bound.invoke(actions.create, { title: "Plan", body: body("v1") });
-    await bound.invoke(actions.update, { id: edited.id, body: body("v2 by the person") });
+    await bound.invoke(actions.update, { id: edited.id, body: body("v2 by the person"), expected_version: edited.version });
     await assert.rejects(bound.invoke(actions.discard, { id: edited.id, expected_version: edited.version }), { code: "pages.conflict" });
     assert.equal((await bound.invoke(actions.get, { id: edited.id })).document.version, edited.version + 1, "the edited document stays");
   });
@@ -117,17 +118,17 @@ test("an edit an agent made can be taken back while nothing changed since; the p
     const agent = { ...caller, audience: "agent" as const };
     const { document } = await bound.invoke(actions.create, { title: "Plan", body: body("v1") });
     // The person's edit (the Pages page): nothing kept.
-    const own = await bound.invoke(actions.update, { id: document.id, body: body("v2 by the person") });
+    const own = await bound.invoke(actions.update, { id: document.id, body: body("v2 by the person"), expected_version: document.version });
     assert.equal(own.change_id, null);
     // An agent's edit keeps what it replaced; taking it back restores the person's version.
-    const edited = await client.invoke(agent, actions.update, { id: document.id, body: body("v3 by the assistant") }) as { document: { version: number }; change_id: string };
+    const edited = await client.invoke(agent, actions.update, { id: document.id, body: body("v3 by the assistant"), expected_version: own.document.version }) as { document: { version: number }; change_id: string };
     assert.equal(typeof edited.change_id, "string");
     const back = await bound.invoke(actions.revert, { change_id: edited.change_id });
     assert.match(JSON.stringify(back.document.body), /v2 by the person/);
     await assert.rejects(bound.invoke(actions.revert, { change_id: edited.change_id }), { code: "pages.not_found" }, "taken back once");
     // Edited again after the agent's change: the revert refuses and the newer text stays.
-    const again = await client.invoke(agent, actions.update, { id: document.id, body: body("v5 by the assistant") }) as { document: { version: number }; change_id: string };
-    await bound.invoke(actions.update, { id: document.id, body: body("v6 by the person") });
+    const again = await client.invoke(agent, actions.update, { id: document.id, body: body("v5 by the assistant"), expected_version: back.document.version }) as { document: { version: number }; change_id: string };
+    await bound.invoke(actions.update, { id: document.id, body: body("v6 by the person"), expected_version: again.document.version });
     await assert.rejects(bound.invoke(actions.revert, { change_id: again.change_id }), { code: "pages.conflict" });
     assert.match(JSON.stringify((await bound.invoke(actions.get, { id: document.id })).document.body), /v6 by the person/);
   });
@@ -146,9 +147,9 @@ test("what an agent writes is what the editor can show: Markdown is converted by
     const types = JSON.stringify(document.body);
     for (const name of ["heading", "table", "bullet_list", "list_item"]) assert.match(types, new RegExp(`"type":"${name}"`));
     assert.match(types, /卡片测试/);
-    const { document: updated } = await client.invoke(agent, actions.update, { id: document.id, markdown: "## 下一步\n\n1. 补全目标定义" });
+    const { document: updated } = await client.invoke(agent, actions.update, { id: document.id, markdown: "## 下一步\n\n1. 补全目标定义", expected_version: document.version });
     assert.match(JSON.stringify(updated.body), /"type":"ordered_list"/);
-    await assert.rejects(client.invoke(agent, actions.update, { id: document.id, markdown: "x", body: foreign }), { code: "pages.invalid" });
+    await assert.rejects(client.invoke(agent, actions.update, { id: document.id, markdown: "x", body: foreign, expected_version: updated.version }), { code: "pages.invalid" });
     // The person's own editor writes Pages' structure; its saves are not second-guessed.
     const own = await client.invoke(caller, actions.update, { id: document.id, body: body("我自己改的") });
     assert.match(JSON.stringify(own.document.body), /我自己改的/);
@@ -160,7 +161,8 @@ test("rewriting a body from Markdown keeps the title the person gave; only a new
     const { document: titled } = await bound.invoke(actions.create, { title: "周会纪要" });
     const agent = bindActionClient(client, () => ({ ...caller, actor_id: "runtime:x", audience: "agent" }));
     for (const writer of [bound, agent]) {
-      await writer.invoke(actions.update, { id: titled.id, markdown: "## 进展\n\n- 上线灰度\n" });
+      const current = (await bound.invoke(actions.get, { id: titled.id })).document;
+      await writer.invoke(actions.update, { id: titled.id, expected_version: current.version, markdown: "## 进展\n\n- 上线灰度\n" });
       assert.equal((await bound.invoke(actions.get, { id: titled.id })).document.title, "周会纪要");
     }
     const { document: fresh } = await bound.invoke(actions.create, { markdown: "# 来自 Markdown 的标题\n\n正文" });
@@ -253,7 +255,7 @@ test("F-pm3-15: pages.create and pages.update reject non-integer or out-of-range
         const invalidBody = { type: "doc" as const, content: [{ type: "heading", attrs: { level }, content: [{ type: "text", text: "Bad" }] }] };
         await assert.rejects(client.invoke(actor, actions.create, { title: "Bad heading", body: invalidBody }), { code: "pages.invalid" });
         const nestedInvalid = { type: "doc" as const, content: [{ type: "blockquote", content: [{ type: "heading", attrs: { level }, content: [{ type: "text", text: "Nested" }] }] }] };
-        await assert.rejects(client.invoke(actor, actions.update, { id: document.id, body: nestedInvalid }), { code: "pages.invalid" });
+        await assert.rejects(client.invoke(actor, actions.update, { id: document.id, body: nestedInvalid, expected_version: document.version }), { code: "pages.invalid" });
       }
     }
     assert.equal((await bound.invoke(actions.list, {})).documents.length, 1);

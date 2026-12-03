@@ -3,7 +3,7 @@ import { TODO_STATUSES, TODO_SUBJECT_KIND, type TodoItem, type TodoLink, type To
 import { todoErrors } from "./error.js";
 import { TodoStoreBase } from "./store-base.js";
 import { EDITABLE, LINK_KINDS, RELATIONS, normalizeFields, normalizeOpen, normalizeSources } from "./store-normalize.js";
-import { conflict, invalid, text } from "./store-support.js";
+import { assertRevision, conflict, invalid, text } from "./store-support.js";
 import { todoRequestKey, type TodoAccess, type TodoCreateInput, type TodoFields, type TodoLinkInput } from "./store-types.js";
 
 /** The single-todo writes: each is one change on one todo, recorded in its history. */
@@ -55,9 +55,10 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
     return { item, change_id: changeId, replayed: false };
   }
 
-  update(id: string, patch: TodoFields, access: TodoAccess, batchId: string | null = null): { item: TodoItem; change_id: string | null } {
+  /** `expectedRevision` guards only the whole-text fields (title, notes); every other field lands on the current todo. */
+  update(id: string, patch: TodoFields, access: TodoAccess, batchId: string | null = null, expectedRevision?: number): { item: TodoItem; change_id: string | null } {
     let result!: { item: TodoItem; change_id: string | null };
-    this.transaction(() => { result = this.applyUpdate(id, patch, access, batchId); });
+    this.transaction(() => { result = this.applyUpdate(id, patch, access, batchId, expectedRevision); });
     return result;
   }
 
@@ -130,8 +131,10 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
     return { item: next, change_id: changeId };
   }
 
-  protected applyUpdate(id: string, patch: TodoFields, access: TodoAccess, batchId: string | null): { item: TodoItem; change_id: string | null } {
+  protected applyUpdate(id: string, patch: TodoFields, access: TodoAccess, batchId: string | null, expectedRevision?: number): { item: TodoItem; change_id: string | null } {
     const current = this.get(id, access);
+    // Title and notes are whole text: rewriting them from an older reading would drop an edit made since. Other fields land as given.
+    if ("title" in patch || "notes" in patch) assertRevision(current, expectedRevision);
     let next: TodoItem = { ...current, ...normalizeFields(patch, current, access) };
     if (!next.title) throw invalid("请写下要做什么");
     if (next.due_time && !next.due_date) throw invalid("有截止时间时要同时有截止日期");

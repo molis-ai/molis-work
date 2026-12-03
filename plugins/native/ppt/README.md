@@ -28,7 +28,7 @@ JSON 导出由动作服务读取已保存的演示稿，返回文件名、MIME �
 - 公开入口：`@molis-ai/molis-work-plugin-ppt`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；插件协议 `@molis-ai/molis-work-contracts/platform/plugin`，数据合同 `@molis-ai/molis-work-plugin-ppt/contract`（`src/contract.ts`）。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（`defineErrorCodes`，错误码都是 `ppt.<原因>`，状态由错误种类决定，PPT 不自带状态表）。方向：只依赖合同、SDK 与声明过的 Module/Service/UI 包；不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
-  - 从 Pages 等待原文期间保留大纲原调用的授权和读取版本；返回后经共享动作控制复查执行资格，版本变化拒绝写入。只有标题、正文与备注都空的唯一初始页可被自动填充，只有标题的页按已有内容保留。
+  - 大纲带调用者读取时的版本（`expected_version`，AI 与 MCP 必须带）；从 Pages 等待原文或等待模型期间保留原调用的授权，返回后经共享动作控制复查执行资格。演示稿在读取之后被改过时，「替换」改为追加到现有页之后，两边都保留，不整体覆盖。只有标题、正文与备注都空的唯一初始页可被自动填充，只有标题的页按已有内容保留。
   - 大纲弹窗的一次请求只采用它开始时的演示稿、编辑版本与输入；关闭/Escape 中止该请求，迟到回包不能清空后来的输入或关掉重开的弹窗。
   - 冲突保留当前输入，并阻止发布、导出和离开。
   - 固定事务在更新根行、登记成果及最终提交时复查原调用授权（S-18）。提交前取消、撤权或提供方变化会回滚演示稿引用、成果、事件及复制记录（`tests/creative-promote-authority.test.ts`）。

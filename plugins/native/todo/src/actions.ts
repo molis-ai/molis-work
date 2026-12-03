@@ -81,6 +81,8 @@ export interface TodoListResult {
 }
 type ListInput = { view?: TodoView; query?: string; archived?: boolean; today?: string };
 type Identity = { id: string };
+/** Title and notes are whole text: a rewrite of either from an older reading is refused. */
+type UpdateIdentity = Identity & { expected_revision?: number };
 
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema,
   extra: Partial<ActionDefinition["action"]> = {}): ActionDefinition<I, O> {
@@ -109,8 +111,8 @@ export const todoActions = {
   create: define<TodoCreateInput & { status?: TodoStatus }, { item: TodoItem; change_id: string; replayed: boolean }>("items.create", 1, "新建待办", "记下一件要推进的事。日期只写原文或用户明确给出的，不猜；request_id 用于同一次请求的恢复，重试不会重复创建", "local_write",
     object({ ...fieldInput, status: { ...status, title: "状态" }, sources: { ...array(sourceInput), maxItems: 20, title: "来源与形成原因" }, request_id: { ...id, title: "请求号" } }, ["title"]),
     object({ item, change_id: id, replayed: { type: "boolean" } }), { result_subject: resultSubject, result_view: { summary: "已加入待办", title_pointer: "/item/title" }, undo: undoChange, intake: TODO_INTAKE }),
-  update: define<TodoFields & Identity, { item: TodoItem; change_id: string | null }>("items.update", 1, "修改待办", "只改给出的字段，落在待办此刻的内容上；改错了可用 changes.revert 撤回", "local_write",
-    object({ id, ...fieldInput }, ["id"]), changed, { result_subject: resultSubject, result_view: { summary: "已修改待办", title_pointer: "/item/title" }, undo: undoChange }),
+  update: define<TodoFields & UpdateIdentity, { item: TodoItem; change_id: string | null }>("items.update", 1, "修改待办", "只改给出的字段，落在待办此刻的内容上；改错了可用 changes.revert 撤回。带上读取时的 expected_revision：标题和备注是整段文字，期间别处改过就拒绝、不覆盖；其他字段照给出的写", "local_write",
+    object({ id, expected_revision: revision, ...fieldInput }, ["id"]), changed, { result_subject: resultSubject, result_view: { summary: "已修改待办", title_pointer: "/item/title" }, undo: undoChange }),
   status: define<Identity & { status: TodoStatus }, { item: TodoItem; change_id: string | null }>("items.status", 1, "改待办状态", "改为待处理、进行中、等待他人、已完成或已取消。只在用户明确要求改状态时调用：“推进”“跟进”“帮我做”不等于改状态，需要时先提议、由用户决定；只在用户确认这件事做完时才标为已完成", "local_write",
     object({ id, status }, ["id", "status"]), changed, { result_subject: resultSubject, result_view: { summary: "已改状态", title_pointer: "/item/title" }, undo: undoChange }),
   archive: define<Identity & { archived: boolean }, { item: TodoItem; change_id: string | null }>("items.archive", 1, "归档或取回待办", "把已完成或已取消的待办收起，或取回；不改变状态", "local_write",
@@ -208,8 +210,8 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     bind(todoActions.fragmentOffers, input => ({ offers: prepareTodoFragmentOffers(input) })),
     bind(todoActions.create, (input, caller) => write(caller, store => store.create(input, todoAccess(caller)))),
     bind(todoActions.update, (input, caller) => write(caller, store => {
-      const { id: target, ...patch } = input;
-      return store.update(target, patch, todoAccess(caller));
+      const { id: target, expected_revision, ...patch } = input;
+      return store.update(target, patch, todoAccess(caller), null, expected_revision);
     })),
     bind(todoActions.status, (input, caller) => write(caller, store => store.setStatus(input.id, input.status, todoAccess(caller)))),
     bind(todoActions.archive, (input, caller) => write(caller, store => store.setArchived(input.id, input.archived, todoAccess(caller)))),

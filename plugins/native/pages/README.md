@@ -25,7 +25,7 @@ Pages 不读旧库，也不自动迁移：错版的库直接拒绝，开发期�
 
 `pages.create@1` 接受可选 `request_id`，只有本次真正新建才返回 `created_version`，用来安全撤销；重放交回当前文档但不提供撤销版本。它替换 1，MCP 工具为 `pages.create__v1`；固定旧版本的工作流、绑定和外部插件须重新发现、绑定当前版本。HTTP `/pages` 路径不变，其他 Pages 动作的版本不变。
 
-内部与 MCP 的项目来自可信调用上下文；HTTP 的项目由 Runtime 实例所在项目绑定，query/body 中声明不同项目会拒绝。`pages.update` 落在文档此刻的内容上，不比对读取时的版本（多设备同时改由同步的冲突出口处理，C-12）；助理、流程和「放进左边」的修改记下原样，可用 `pages.revert` 撤回；两次写入撞在同一刻时保存失败、保留草稿并阻止离开。写作助手（`pages.ai`）只出候选，等模型时继续打字也保留结果，候选落在跟随编辑移动的冻结范围上。提取任务/知识页和删除文件夹各自在原 SQLite 库事务内完成。原表、文档 ID、导入请求和历史均保留。
+内部与 MCP 的项目来自可信调用上下文；HTTP 的项目由 Runtime 实例所在项目绑定，query/body 中声明不同项目会拒绝。`pages.update` 是整份保存，接受 `expected_version`：编辑器自动带上读到的服务器版本，文档在那之后被别处改过就不保存、保留草稿并阻止离开（终态是按块合并没看见的修改，见保存合并方案）；助理、流程和「放进左边」的修改记下原样，可用 `pages.revert` 撤回。发布（`pages.promote`）固定文档此刻的内容；发布期间本人还在打字时，编辑器不借发布结果里的新版本，草稿不会盖掉别处刚写的正文。写作助手（`pages.ai`）只出候选，等模型时继续打字也保留结果，候选落在跟随编辑移动的冻结范围上。提取任务/知识页和删除文件夹各自在原 SQLite 库事务内完成。原表、文档 ID、导入请求和历史均保留。
 
 Inbox 通过 `pages.generations.get/list`、`pages.get` 和 `pages.generate` 读写文稿；项目上下文采纳通过 `pages.documents.import` 保存来源与摘要。`request_id` 与 `request_hash` 表示调用方已确认的稳定意图，保留旧值以支持历史重试，不用它们证明权限或来源。文档按 canonical project_id 分区；库只认当前 schema 基线（`PAGES_DATABASE`）。
 
@@ -56,7 +56,7 @@ Inbox 通过 `pages.generations.get/list`、`pages.get` 和 `pages.generate` 读
   - 新建、导入打开和提取返回时，先核对正在编辑的文档与本次编辑状态；新输入通过原版本保存，提取与输入冲突时保留草稿并明确报错，不用返回值确认未显示过的编辑。
   - 不支持的正文结构只读保留；返回、导入打开、发布、提取、导出和打印不把编辑器占位正文写回或当成原文。图片读取、写作候选及卡片浮层属于打开它们的文档；切文档结束这些资源，同文档的延迟图片沿原插入位置映射。
   - Markdown 与静态 HTML 保留表格单元格的所有段落和任务、日程、引用的可见文字；多篇合成沿现有 1500 个字符的节选范围，材料保留对象、版本与截断标记，成稿说明节选并链接原 Pages。
-  - HTTP 的项目由 Host 绑定，query 或 body 声明不同项目会拒绝；`pages.update` 落在文档此刻的内容上，两次写入撞在同一刻时保留草稿。
+  - HTTP 的项目由 Host 绑定，query 或 body 声明不同项目会拒绝；`pages.update` 带 `expected_version`，冲突保留草稿。
   - Markdown 转文档正文只经公开动作 `pages.documents.body_from_markdown`（只读转换，输入 `{ markdown }` 至多 1,000,000 字符，输出 `{ body }`，权限 `pages:read`，受众只有 `user`，`subject_kinds: []`，所以不进 MCP 工具名单，Agent 与工作流程也调不到）：宿主的项目引导（`context-onboarding-service.ts`）用它，不 import `blocksFromMarkdown` 或 ProseMirror；转换后超过单文档正文上限（`MAX_BODY_CHARS`，1,500,000 编码字符）返回 `pages.body_too_large`，不截断，调用方按自己的策略（引导是减半重试）处理。
   - 生成按请求保存材料快照；缺模型明确拒绝，不生成占位文稿。
   - 被取消或撤权的生成不写任何业务记录（调用记录里的“未执行”诊断行除外），本进程可以立即接手重试；其他进程的尝试仍守租约。

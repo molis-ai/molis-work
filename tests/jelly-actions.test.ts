@@ -28,9 +28,9 @@ function fixture(t: { after(fn: () => Promise<void>): void }) {
   return { home, host, caller, service, bound, month, events };
 }
 
-test("UPP-15 Jelly is a partition plugin with sixteen typed actions and no model, settings or routes; permissions and separate Homes hold", async t => {
+test("UPP-15 Jelly is a partition plugin with seventeen typed actions and no model, settings or routes; permissions and separate Homes hold", async t => {
   const f = fixture(t), other = fixture(t);
-  assert.equal(Object.keys(a).length, 16);
+  assert.equal(Object.keys(a).length, 17);
   assert.equal(jellyManifest.runtime, undefined, "no Home runtime: one instance per partition it is enabled in");
   assert.equal(jellyManifest.databases?.partition?.store_name, "jelly");
   assert.deepEqual(jellyManifest.overview_projection, { kinds: ["event"], rolling_window: true });
@@ -54,6 +54,16 @@ test("a single entry is created, moved as a whole, completed, changed on what it
   const created = await f.bound.invoke(a.createItem, input), { item } = created;
   assert.equal(item.title, "交稿"); assert.equal(item.revision, 1); assert.equal(item.kind, "task"); assert.equal(item.category_id, "uncategorized");
   assert.deepEqual(actionResultSubject(a.createItem.action, input, created), { subject: { kind: "jelly_item", id: item.id }, revision: "1" });
+  // Undoing a creation takes back only an entry no one has changed since; a changed one stays and says why.
+  assert.deepEqual(a.createItem.action.undo, { capability_id: "jelly.item.discard", version: 1, input: { id: "item.id", expected_revision: "item.revision" } });
+  const fresh = (await f.bound.invoke(a.createItem, { item: { title: "刚建", start_date: "2026-09-12" } })).item;
+  await f.bound.invoke(a.updateItem, { id: fresh.id, patch: { title: "刚建又改" } });
+  await assert.rejects(f.bound.invoke(a.discardItem, { id: fresh.id, expected_revision: fresh.revision }), { code: "jelly.conflict" });
+  assert.equal((await f.bound.invoke(a.item, { id: fresh.id })).item?.title, "刚建又改");
+  await f.bound.invoke(a.deleteItem, { id: fresh.id });
+  const untouched = (await f.bound.invoke(a.createItem, { item: { title: "撤回", start_date: "2026-09-12" } })).item;
+  assert.deepEqual(await f.bound.invoke(a.discardItem, { id: untouched.id, expected_revision: untouched.revision }), { ok: true });
+  await assert.rejects(f.bound.invoke(a.item, { id: untouched.id }), { code: "jelly.not_found" });
   // UPP-35: an open entry is an `event` row of the partition's overview, its times read in its own zone, with no reminder.
   assert.deepEqual(f.events(), [{ row_id: item.id, title: "交稿", starts_at: "2026-09-10T01:00:00.000Z", ends_at: "2026-09-11T02:00:00.000Z", all_day: 0, time_zone: zone, remind_at: null }]);
   const moved = (await f.bound.invoke(a.updateItem, { id: item.id, patch: { start_date: "2026-09-15" } })).item;
@@ -125,9 +135,11 @@ test("deleting a category moves its entries, including a single date's change, t
   const f = fixture(t);
   const { category } = await f.bound.invoke(a.saveCategory, { name: "工作", color: "#3366CC" });
   await assert.rejects(f.bound.invoke(a.saveCategory, { name: " 工作 " }), { code: "jelly.invalid" });
-  await assert.rejects(f.bound.invoke(a.saveCategory, { id: "uncategorized", name: "别的" }), { code: "jelly.invalid" });
-  const recolored = (await f.bound.invoke(a.saveCategory, { id: "uncategorized", color: "#123456" })).category;
+  await assert.rejects(f.bound.invoke(a.saveCategory, { id: "uncategorized", expected_revision: 0, name: "别的" }), { code: "jelly.invalid" });
+  const recolored = (await f.bound.invoke(a.saveCategory, { id: "uncategorized", expected_revision: 0, color: "#123456" })).category;
   assert.equal(recolored.revision, 1);
+  await assert.rejects(f.bound.invoke(a.saveCategory, { id: category.id, expected_revision: 0, color: "#000000" }), { code: "jelly.conflict" });
+  await assert.rejects(f.bound.invoke(a.saveCategory, { id: category.id, color: "#000000" }), { code: "jelly.invalid" });
   const { item } = await f.bound.invoke(a.createItem, { item: { title: "评审", start_date: "2026-09-02", category_id: category.id } });
   const { series } = await f.bound.invoke(a.createSeries, { series: { title: "周会", start_date: "2026-09-07", weekdays: [1] } });
   await f.bound.invoke(a.updateSeries, { id: series.id, original_date: "2026-09-14", scope: "onlyThis", patch: { category_id: category.id } });
@@ -172,11 +184,11 @@ test("an occurrence moved before its series' first date still shows in the range
   assert.deepEqual((await f.month()).items.map(entry => [entry.id, entry.start_date, entry.end_date]), [[`${series.id}@2026-10-05`, "2026-09-25", "2026-09-25"]]);
 });
 
-test("notes keep plain text or Markdown, pin to a day, list by day or words, save over what is there now and come back after delete", async t => {
+test("notes keep plain text or Markdown, pin to a day, list by day or words, refuse a stale save and come back after delete", async t => {
   const f = fixture(t);
   const calendarBeforeNotes = await f.month();
   const { note } = await f.bound.invoke(a.saveNote, { title: "周一", body: "# 要点\n\n- 订会议室", day: "2026-09-07" });
-  await f.service.invoke({ ...f.caller, audience: "agent" }, a.saveNote, { title: "随想", body: "没有日期" });
+  await f.service.invoke({ ...f.caller, audience: "agent" }, a.saveNote, { expected_revision: 0, title: "随想", body: "没有日期" });
   assert.deepEqual((await f.bound.invoke(a.notes, { day: "2026-09-07" })).notes.map(row => row.id), [note.id]);
   assert.deepEqual((await f.bound.invoke(a.notes, { day: null })).notes.map(row => row.title), ["随想"]);
   assert.deepEqual((await f.bound.invoke(a.notes, { query: "会议室" })).notes.map(row => [row.id, row.excerpt]), [[note.id, "# 要点 - 订会议室"]]);
@@ -187,14 +199,16 @@ test("notes keep plain text or Markdown, pin to a day, list by day or words, sav
   assert.deepEqual(await f.bound.invoke(a.noteDays, { start: "2026-09-08", end: "2026-09-30" }), { days: [] });
   await assert.rejects(f.bound.invoke(a.noteDays, { start: "2026-09-08", end: "2026-09-07" }), { code: "jelly.invalid" });
   assert.equal((await f.bound.invoke(a.notes, { limit: 1 })).notes.length, 1);
-  const saved = (await f.bound.invoke(a.saveNote, { id: note.id, body: "改过" })).note;
+  const saved = (await f.bound.invoke(a.saveNote, { id: note.id, expected_revision: 1, body: "改过" })).note;
   assert.deepEqual([saved.title, saved.body, saved.day, saved.revision], ["周一", "改过", "2026-09-07", 2]);
-  const later = (await f.bound.invoke(a.saveNote, { id: note.id, body: "后来的改动" })).note;
-  assert.deepEqual([later.body, later.revision], ["后来的改动", 3]);
+  await assert.rejects(f.bound.invoke(a.saveNote, { id: note.id, expected_revision: 1, body: "旧稿" }), { code: "jelly.conflict" });
+  await assert.rejects(f.bound.invoke(a.saveNote, { id: note.id, body: "没带版本" }), { code: "jelly.invalid" });
   const { restore } = await f.bound.invoke(a.deleteNote, { id: note.id });
   await assert.rejects(f.bound.invoke(a.note, { id: note.id }), { code: "jelly.not_found" });
+  // A stale whole save of a note deleted elsewhere does not create it again.
+  await assert.rejects(f.bound.invoke(a.saveNote, { id: note.id, expected_revision: 2, body: "删了还写" }), { code: "jelly.not_found" });
   await f.bound.invoke(a.restore, { rows: restore });
-  assert.equal((await f.bound.invoke(a.note, { id: note.id })).note.body, "后来的改动");
+  assert.equal((await f.bound.invoke(a.note, { id: note.id })).note.body, "改过");
 });
 
 test("B2R-04 a calendar full of past one-offs still projects the next reminder", { timeout: 90_000 }, async t => {

@@ -23,6 +23,8 @@
     "jelly.cap.item-create.title": "新建日程",
     "jelly.cap.item-delete.description": "删除一条单次日程，可以撤销",
     "jelly.cap.item-delete.title": "删除日程",
+    "jelly.cap.item-discard.description": "撤回刚新建的单次日程；新建后改过就不删",
+    "jelly.cap.item-discard.title": "撤销新建日程",
     "jelly.cap.item-get.description": "读取一条单次日程，或一条重复日程及它的规则",
     "jelly.cap.item-get.title": "读取一条日程",
     "jelly.cap.item-subject-read.description": "读取一条日程的标题、日期和备注",

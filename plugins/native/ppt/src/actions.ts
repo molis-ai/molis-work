@@ -22,10 +22,10 @@ const recordFields = { id, project_id: id, title: text, description: text, color
 const record = object({ ...recordFields, publication_pending: object({ version, source_version: version }) }, Object.keys(recordFields));
 const changed = object({ presentation: record }), identity = { id };
 const read = ["ppt:read"], write = ["ppt:read", "ppt:write"];
-const outlineInput = object({ ...identity, text: { ...text, minLength: 1, maxLength: 20000 }, page_id: { ...id, maxLength: 200 }, replace: { type: "boolean" } }, ["id"]);
+const outlineInput = object({ ...identity, expected_version: version, text: { ...text, minLength: 1, maxLength: 20000 }, page_id: { ...id, maxLength: 200 }, replace: { type: "boolean" } }, ["id"]);
 type Identity = { id: string };
 /** Exactly one source: pasted text, or a Pages document read with the caller's own authority. */
-type OutlineInput = Identity & { text?: string; page_id?: string; replace?: boolean };
+type OutlineInput = Identity & { expected_version?: number; text?: string; page_id?: string; replace?: boolean };
 type Edit = Identity & { expected_version?: number; title?: string; description?: string; color_primary?: string; color_background?: string; color_text?: string; slides?: readonly PptSlideInput[] };
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]): ActionDefinition<I, O> {
   // An action that waits on a model discloses the cost and runs beside the serial queue, like Forms' AI drafting.
@@ -55,10 +55,10 @@ export const pptActions = {
     "按已保存的版本生成 .pptx（每页标题、要点、讲者备注与配色），PowerPoint、Keynote、WPS 可直接打开和放映；不含图片与图表", "query", object(identity, ["id"]),
     object({ filename: text, mime_type: { const: PPTX_MIME_TYPE }, content_base64: text, slide_count: { type: "integer", minimum: 1 } })),
   outline: define<OutlineInput, { presentation: PptRecord; slide_count: number }>("outline", 1, "按文字生成大纲",
-    "把一段要点或 Markdown 变成幻灯片：`#` 是演示稿标题，`##` 分页，列表成为要点，`>` 成为讲者备注；没有标题时每 6 条要点一页。也可以给 page_id 用一篇 Pages 文档的正文（以调用者自己的权限读取）。追加到现有页之后，或替换现有页（读文档期间演示稿被改过时改为追加）；本地处理，不调用模型", "local_write",
+    "把一段要点或 Markdown 变成幻灯片：`#` 是演示稿标题，`##` 分页，列表成为要点，`>` 成为讲者备注；没有标题时每 6 条要点一页。也可以给 page_id 用一篇 Pages 文档的正文（以调用者自己的权限读取）。追加到现有页之后，或替换现有页；带上读取时的 expected_version，演示稿在那之后被改过时「替换」改为追加，两边都保留；本地处理，不调用模型", "local_write",
     outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 } })),
   outlineAi: define<OutlineInput, { presentation: PptRecord; slide_count: number }>("outline_ai", 1, "AI 整理成大纲",
-    "让当前文字模型把一段文字或一篇 Pages 文档整理成幻灯片大纲，再按标题分页；模型失败或返回空时不写入；等待期间演示稿被改过时，「替换」改为追加到现有页之后，两边都保留", "local_write",
+    "让当前文字模型把一段文字或一篇 Pages 文档整理成幻灯片大纲，再按标题分页；模型失败或返回空时不写入；带上读取时的 expected_version，演示稿在那之后（含等待模型期间）被改过时，「替换」改为追加到现有页之后，两边都保留", "local_write",
     outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 } }), [...write, "model:invoke"], { cost: "metered" }),
   outlinePages: define<Record<string, never>, { documents: Array<{ id: string; title: string; updated_at: string | null }>; unavailable_reason: string | null }>("outline_pages", 1, "可做成大纲的文档",
     "列出当前项目里已装的文档内容站中可拿来生成大纲的文档（以调用者自己的权限按角色发现读取）；无可用内容站或无权读取时返回空列表与原因", "query", object({}),
@@ -88,8 +88,8 @@ export interface PptActionPorts extends PptStores {
 const isBlank = (deck: PptRecord) => deck.slides.length === 1 && !deck.slides[0]!.title && !deck.slides[0]!.bullets.length && !deck.slides[0]!.notes;
 /**
  * Slides parsed from an outline join the deck after its pages, or replace them; a deck that is still one blank page is simply filled.
- * `asked` is the version the outline was asked on: a deck changed while the text or the model was awaited is not replaced but added to,
- * so the person's edits and the new slides both stay.
+ * `asked` is the version the caller read the deck at (or, without one, the version when the call began): a deck changed since — before
+ * the call, or while the text or the model was awaited — is not replaced but added to, so edits the caller never saw and the new slides both stay.
  */
 function applyOutline(store: PptStore, input: { id: string; replace?: boolean }, asked: number, markdown: string): { presentation: PptRecord; slide_count: number } {
   const current = store.get(input.id);
@@ -160,13 +160,13 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       catch (error) { return { documents: [], unavailable_reason: error instanceof Error ? error.message : t.text("ppt.actions.pages-unreadable") }; }
     }),
     bind(pptActions.outline, async (input, caller) => {
-      const asked = ports.read(store => store.get(input.id)).version;
+      const asked = input.expected_version ?? ports.read(store => store.get(input.id)).version;
       const source = await outlineSource(input, caller);
       caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
       return ports.write(caller, store => applyOutline(store, input, asked, source));
     }),
     bind(pptActions.outlineAi, async (input, caller) => {
-      const asked = ports.read(store => store.get(input.id)).version;
+      const asked = input.expected_version ?? ports.read(store => store.get(input.id)).version;
       const source = await outlineSource(input, caller);
       caller.signal?.throwIfAborted();
       if (!ports.complete) throw new ActionError("actions.connection_required", t.text("ppt.actions.configure-model-first"));

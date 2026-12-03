@@ -1,4 +1,4 @@
-import type { Failure, Ppt, PptPage } from "./types.js";
+import type { Ppt, PptPage } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -56,11 +56,10 @@ export async function pinFixed(page: PptPage, wanted: string): Promise<void> {
   try {
     payload = await page.request("POST", urlOf(page, id, "/promote"), {});
   } catch (error) {
-    if ((error as Failure).code !== "ppt.conflict") {
-      const fresh = await page.request<Reply>("GET", urlOf(page, id)).catch(() => null);
-      if (fresh && s.selected?.id === id) page.remember(fresh.presentation, false);
-      await page.loadList().catch(() => {});
-    }
+    // Publication may have committed before the reply was lost: show what the deck holds now.
+    const fresh = await page.request<Reply>("GET", urlOf(page, id)).catch(() => null);
+    if (fresh && s.selected?.id === id) page.remember(fresh.presentation, false);
+    await page.loadList().catch(() => {});
     throw error;
   }
   page.placed({ verb: "versioned", title: payload.presentation.title, object: { kind: "presentation", id: payload.presentation.id }, artifact: payload.artifact,
@@ -101,9 +100,7 @@ export async function deleteDeck(page: PptPage): Promise<void> {
     if (!same()) return;
     await page.save();
     if (!same()) return;
-    const open = page.open();
-    try { await page.request("POST", urlOf(page, open.id, "/delete"), {}); }
-    catch (error) { if (same() && (error as Failure).code === "ppt.conflict") s.saveError = error; throw error; }
+    await page.request("POST", urlOf(page, page.open().id, "/delete"), {});
   });
   if (!deleted) return;
   if (same()) page.closeEditor();

@@ -75,6 +75,7 @@ export function draftOf(page: PagesPage): Draft | null {
     title: page.titleInput.value,
     body: page.editor ? page.Editor.getDoc(page.editor) : sel.body,
     version: page.editRev,
+    server_version: sel.version,
   };
 }
 
@@ -85,10 +86,16 @@ export function storeDocument(page: PagesPage, document: PagesRecord) {
   renderList(page);
 }
 
-/** What the Host saved comes back to the page: kept in the list, and shown unless the person has typed since the draft was taken. */
-export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): PagesRecord {
+/**
+ * What the Host saved comes back to the page: kept in the list, and shown unless the person has typed since the draft was taken.
+ * A save of the draft was checked against the version the page read, so it holds the draft. A publication (`asIs`) fixes the
+ * document as it is now and may carry someone else's edit: shown when nothing was typed, and otherwise its version is not taken
+ * on, so the typing is not saved over that edit without the person seeing it.
+ */
+export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord, asIs = false): PagesRecord {
   storeDocument(page, saved);
   if (!page.sel || page.sel.id !== draft.id) return saved;
+  const elsewhere = asIs && (saved.title !== draft.title || JSON.stringify(saved.body) !== JSON.stringify(draft.body));
   if (page.editRev !== draft.version || page.saveTimer) {
     page.sel = {
       ...page.sel,
@@ -96,14 +103,11 @@ export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): P
       artifact_id: saved.artifact_id,
       artifact_version: saved.artifact_version,
       publication_pending: saved.publication_pending,
-      version: saved.version,
-      updated_at: saved.updated_at,
+      ...(elsewhere ? {} : { version: saved.version, updated_at: saved.updated_at }),
     };
     return saved;
   }
-  // Nothing was typed since the draft was taken (checked above). A write lands on the document as it is now,
-  // so the saved body can carry someone else's edits: show it rather than keep an editor that would save over them.
-  if (JSON.stringify(saved.body) !== JSON.stringify(draft.body)) {
+  if (elsewhere) {
     remember(page, saved, true);
     page.editRev += 1;
     return saved;
@@ -113,6 +117,7 @@ export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): P
   page.statusEl.textContent = uiText.text("pages.status.saved"); page.statusEl.dataset.mwState = "saved";
   markSelected(page, saved.id);
   syncEditorChrome(page);
+  // Nothing was typed since the draft was taken (checked above), so the saved title is what the box holds.
   page.titleInput.value = saved.title;
   return saved;
 }
@@ -122,6 +127,7 @@ export function enqueueSave(page: PagesPage, draft: Draft, patch?: Record<string
   const run = page.saveQueue.then(async () => {
     const payload = await page.api<DocumentAnswer>("POST", pageTail(draft.id), {
       ...(patch || { title: draft.title, body: draft.body }),
+      expected_version: page.sel && page.sel.id === draft.id ? page.sel.version : draft.server_version,
     });
     if (!payload.document || payload.document.id !== draft.id) throw new Error(uiText.text("pages.error.request"));
     if (!patch) savedByPerson(page, payload.document);

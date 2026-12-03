@@ -31,7 +31,7 @@ async function fixture(t: TestContext, completion: Parameters<typeof openGoalBro
   return { ...b, frame, a, path, create, read, documents, title, text };
 }
 
-for (const dirty of [false, true]) test(`QEA-69: a publication lands on the document as it is now; ${dirty ? "typing meanwhile stays in the editor and saves" : "the editor then shows the other writer's body"}`, { timeout: 90_000 }, async t => {
+for (const dirty of [false, true]) test(`QEA-69: a publication fixes the document as it is now; ${dirty ? "typing meanwhile is not saved over the other writer's body" : "the editor then shows the other writer's body"}`, { timeout: 90_000 }, async t => {
   const f = await fixture(t); if (!f) return;
   await f.frame.evaluate(`(() => {
     const original=window.molisWorkRequest, target=${JSON.stringify(f.path)};
@@ -42,7 +42,10 @@ for (const dirty of [false, true]) test(`QEA-69: a publication lands on the docu
         await new Promise(resolve=>publicationRace.releasePromote=resolve);
         const result=await original(url,options);publicationRace.promoted=true;return result;
       }
-      if(path===target&&method==='POST') {const result=await original(url,options);publicationRace.writes.push('saved');return result;}
+      if(path===target&&method==='POST') {
+        try {const result=await original(url,options);publicationRace.writes.push('saved');return result;}
+        catch(error){publicationRace.writes.push('failed');throw error;}
+      }
       return original(url,options);
     },original);
   })()`);
@@ -55,13 +58,18 @@ for (const dirty of [false, true]) test(`QEA-69: a publication lands on the docu
   assert.equal(f.read().artifact_version, 1, "the publication is not refused because another writer saved meanwhile");
   await f.frame.waitFor(`ownershipEditor.view.state.doc.textContent===${JSON.stringify(dirty ? "Original body" : "Other writer body")}`);
   const writes = await f.frame.evaluate<number>("publicationRace.writes.length");
-  await f.title(dirty ? "My draft is saved" : "Edited current document");
+  await f.title(dirty ? "My draft remains unsubmitted" : "Edited current document");
   // Wait for the real request to settle, not merely the editor's debounce timer.
   await f.frame.waitFor(`publicationRace.writes.length > ${writes}`, 15_000);
+  assert.equal(await f.frame.evaluate("publicationRace.writes.at(-1)"), dirty ? "failed" : "saved");
   const stored = f.read();
-  assert.equal(stored.title, dirty ? "My draft is saved" : "Edited current document", "the person's later edit lands");
   assert.equal((stored.body as { content: Array<{ content: Array<{ text: string }> }> }).content[0]!.content[0]!.text,
-    dirty ? "Original body" : "Other writer body", "an untouched editor saves on top of the other writer's body; typing meanwhile is kept and saved");
+    "Other writer body", "no later autosave overwrites the other writer's body");
+  if (dirty) {
+    assert.equal(stored.title, "Other writer", "typing that never saw the other writer's version is not saved over it");
+    assert.equal(await f.frame.evaluate("document.querySelector('[data-pages-title]').value"), "My draft remains unsubmitted", "the person's typing stays in the editor");
+    await f.frame.waitFor("document.querySelector('[data-pages-note]')?.textContent.length > 0");
+  } else assert.equal(stored.title, "Edited current document", "the later edit lands on the version the editor now shows");
 });
 
 // The global search result goes through the registered select-item event and the real document GET.
@@ -80,7 +88,7 @@ async function selectFromSearch(f: NonNullable<Awaited<ReturnType<typeof fixture
   await f.click(hit);
 }
 
-for (const remote of [false, true]) test(`QEA-70: selecting a document while reading it saves later edits before switching${remote ? ", on top of a remote edit made meanwhile" : ""}`, { timeout: 90_000 }, async t => {
+for (const refused of [false, true]) test(`QEA-70: selecting a document while reading it ${refused ? "keeps later edits visible when the real save is refused" : "saves later edits before switching"}`, { timeout: 90_000 }, async t => {
   const f = await fixture(t); if (!f) return;
   const other = f.create("Document newly available in search", "Other document body");
   const otherPath = `/projects/${f.projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${other.id}`;
@@ -92,7 +100,7 @@ for (const remote of [false, true]) test(`QEA-70: selecting a document while rea
       const path=new URL(url,'http://plugin.invalid').pathname,method=options?.method||'GET';
       if(path===a&&method==='POST') {
         selectionRace.releaseSave=selectionRace.allowSave;await saving;
-        return original(url,options);
+        try{return await original(url,options);}catch(error){selectionRace.saveFailed=true;throw error;}
       }
       const result=await original(url,options);
       if(path===b&&method==='GET') await new Promise(resolve=>selectionRace.releaseRead=resolve);
@@ -103,12 +111,21 @@ for (const remote of [false, true]) test(`QEA-70: selecting a document while rea
   await f.frame.waitFor("typeof selectionRace.releaseRead==='function'");
   await f.title("Draft typed while opening another document");
   await f.frame.waitFor("typeof selectionRace.releaseSave==='function'");
-  if (remote) await f.web.post(f.path, { title: "Remote edit", body: body("Remote body") });
+  const previous = f.read();
+  if (refused) await f.web.post(f.path, { expected_version: previous.version, title: "Remote edit", body: body("Remote body stays") });
+  const remote = f.read();
   await f.frame.evaluate("selectionRace.releaseRead()");
   await f.frame.evaluate("selectionRace.releaseSave()");
-  await f.frame.waitFor(`document.querySelector('[data-pages-title]').value===${JSON.stringify(other.title)}`);
-  assert.equal(f.read().title, "Draft typed while opening another document", "the person's draft lands on the document as it is now");
-  assert.equal(await f.text(), "Other document body");
+  if (refused) {
+    await f.frame.waitFor("selectionRace.saveFailed && document.querySelector('[data-pages-note]')?.textContent.length>0");
+    assert.equal(await f.frame.evaluate("document.querySelector('[data-pages-title]').value"), "Draft typed while opening another document");
+    assert.equal(await f.text(), "Original body");
+    assert.deepEqual(f.read(), remote, "the rejected local draft did not modify either owner's persisted version");
+  } else {
+    await f.frame.waitFor(`document.querySelector('[data-pages-title]').value===${JSON.stringify(other.title)}`);
+    assert.equal(f.read().title, "Draft typed while opening another document");
+    assert.equal(await f.text(), "Other document body");
+  }
 });
 
 async function translation(f: NonNullable<Awaited<ReturnType<typeof fixture>>>, expected: string) {

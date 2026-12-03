@@ -7,13 +7,11 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {
   ShelfAiStatus,
-  ShelfCustomRuntime,
   ShelfDeviceSettings,
   ShelfHotKeyChord,
   ShelfHotKeySlot,
   ShelfItemKind,
   ShelfPanelKeySlot,
-  ShelfRuntimeStatus,
   ShelfSnapshot,
 } from "../contract.js";
 import {
@@ -33,7 +31,6 @@ export const SHELF_SETTINGS_UI_CONTRIBUTION_ID = "io.molis.work.native.shelf.set
 
 export interface ShelfSettingsUiModel {
   readonly settings: ShelfDeviceSettings;
-  readonly runtime?: ShelfRuntimeStatus;
   readonly ai?: ShelfAiStatus;
   readonly storage_path?: string;
   readonly primitives: ShelfUiPrimitives;
@@ -59,7 +56,7 @@ export const shelfSettingsUiContribution: UiContribution<SettingsPageModel<Shelf
     }
     const { data, primitives } = request.model;
     if (!data) throw new Error("Shelf 设置页缺少 settings_data 的结果");
-    return renderShelfSettings({ settings: data.settings, runtime: data.runtime, ai: data.ai, storage_path: data.root, primitives });
+    return renderShelfSettings({ settings: data.settings, ai: data.ai, storage_path: data.root, primitives });
   },
 };
 
@@ -217,70 +214,23 @@ function guidePane(): string {
 
 function machinePane(model: ShelfSettingsUiModel): string {
   const { primitives: p, settings } = model;
-  const runtime = model.runtime;
-  const line = runtime?.runtime_key ? p.escape(runtime.title) : uiText.text("shelf.settings-ui.no-terminal-agent-found-staging-preview-drag-out");
   const selection = settings.model_selection;
   const encode = (value: { provider_id: string; model_id: string }) => JSON.stringify([value.provider_id, value.model_id]);
   const modelOptions = (model.ai?.choices ?? []).map(choice => `<option value="${p.escape(encode(choice))}"${selection && encode(selection) === encode(choice) ? " selected" : ""}>${p.escape(choice.label)}${choice.vision ? ` · ${uiText.text("shelf.settings-ui.supports-images")}` : ""}</option>`).join("");
   const missingModel = selection && !(model.ai?.choices ?? []).some(choice => encode(selection) === encode(choice))
     ? `<option value="${p.escape(encode(selection))}" selected>${uiText("shelf.settings-ui.selected-model-unavailable")}</option>` : "";
-  const catalog = runtime?.catalog ?? [];
-  const options = [{ runtime_key: "auto", title: "自动", executable: "auto", can_run_job: true, capability_pending: false, install_url: "" }, ...catalog];
-  const rows = options.map((entry) => {
-    const on = settings.engine === entry.runtime_key;
-    const missing = entry.runtime_key !== "auto" && !entry.executable;
-    const state = entry.runtime_key === "auto" ? uiText.text("shelf.settings-ui.picks-first-one-installed") : missing ? uiText.text("shelf.settings-ui.not-installed") : uiText.text("shelf.settings-ui.manual-terminal");
-    const install = entry.install_url
-      ? `<a class="shelf-paper quiet" href="${p.escape(entry.install_url)}" target="_blank" rel="noreferrer">${uiText("shelf.settings-ui.how-install")}</a>`
-      : "";
-    return `<div class="shelf-runtime-pick${missing ? " is-missing" : ""}">
-        <label>
-          <input type="radio" name="shelf-engine" value="${p.escape(entry.runtime_key)}" data-shelf-engine${on ? " checked" : ""}${missing ? " disabled" : ""}>
-          <span class="shelf-runtime-name">${entry.runtime_key === "auto" ? uiText("shelf.settings-ui.automatic") : p.escape(entry.title)}</span>
-          <span class="shelf-runtime-state${entry.executable && entry.can_run_job && entry.runtime_key !== "auto" ? " is-on" : ""}">${state}</span>
-        </label>
-        ${install}
-      </div>`;
-  }).join("");
   return `<div class="shelf-settings-block mw-settings-section__block">
       <h3>${uiText("shelf.settings-ui.ai-model-automatic-actions")}</h3>
       <label>${uiText("shelf.settings-ui.model")} <select data-shelf-model><option value=""${!selection ? " selected" : ""}>${uiText("shelf.settings-ui.choose-available-model-automatically")}</option>${missingModel}${modelOptions}</select></label>
       <p class="settings-hint">${uiText("shelf.settings-ui.summaries-translations-shortcuts-use-selected-model-through-prol")}</p>
       ${model.ai?.reason ? `<p class="settings-hint">${p.escape(model.ai.reason)}</p>` : ""}
       <a class="shelf-paper quiet" href="/settings/models">${uiText("shelf.settings-ui.configure-ai-models")}</a>
-    </div><div class="shelf-settings-block mw-settings-section__block">
-      <h3>${uiText("shelf.settings-ui.manual-terminal")}</h3>
-      <p class="shelf-settings-line" data-shelf-agent-line>${line}</p>
-      <div class="shelf-runtime-picks">${rows}</div>
-      <p class="settings-hint">${uiText("shelf.settings-ui.used-when-open-send-terminal-automatic-actions-use")}</p>
-    </div>
-    <div class="shelf-settings-block mw-settings-section__block">
-      <h3>${uiText("shelf.settings-ui.custom-runtime")}</h3>
-      <ul class="shelf-runtime-custom" data-shelf-runtime-list>${settings.custom_runtimes.map((runtime) => customRuntimeRow(p, runtime)).join("")}</ul>
-      <form class="shelf-shortcut-form" data-shelf-runtime-form>
-        <label class="shelf-field"><span>${uiText("shelf.settings-ui.name")}</span><input type="text" data-shelf-runtime-title maxlength="60" placeholder="${uiText("shelf.settings-ui.example-our-internal-cli")}"></label>
-        <label class="shelf-field"><span>${uiText("shelf.settings-ui.executable")}</span><input type="text" data-shelf-runtime-path placeholder="/usr/local/bin/my-agent"></label>
-        <label class="shelf-field"><span>${uiText("shelf.settings-ui.kind")}</span><select data-shelf-runtime-kind><option value="tui">${uiText("shelf.settings-ui.terminal-session-tui")}</option><option value="cli">${uiText("shelf.settings-ui.headless-cli")}</option></select></label>
-        <div class="shelf-form-actions">
-          <button class="shelf-primary" type="submit">${uiText("shelf.settings-ui.add")}</button>
-        </div>
-      </form>
-      <p class="shelf-settings-line" data-shelf-runtime-error hidden></p>
     </div>
     <div class="shelf-settings-block mw-settings-section__block">
       <h3>${uiText("shelf.settings-ui.where-lives")}</h3>
       <p class="shelf-settings-line">${p.escape(model.storage_path ?? "~/.molis-work/shelf")}</p>
       <p class="settings-hint">${uiText("shelf.settings-ui.copies-job-folders-results-live-here-deleting-copy")}</p>
     </div>`;
-}
-
-function customRuntimeRow(p: ShelfUiPrimitives, runtime: ShelfCustomRuntime): string {
-  return `<li class="shelf-runtime-row" data-shelf-runtime-id="${p.escape(runtime.id)}">
-      <span class="shelf-runtime-name">${p.escape(runtime.title)}</span>
-      <span class="shelf-runtime-state">${p.escape(runtime.executable)}</span>
-      <span class="shelf-runtime-state">${runtime.kind === "cli" ? uiText("shelf.settings-ui.headless-cli") : uiText("shelf.settings-ui.terminal-session-tui")}</span>
-      <button class="shelf-paper quiet is-danger" type="button" data-shelf-runtime-delete>${uiText("shelf.settings-ui.delete")}</button>
-    </li>`;
 }
 
 function appearancePane(model: ShelfSettingsUiModel): string {

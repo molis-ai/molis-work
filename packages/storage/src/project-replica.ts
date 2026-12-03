@@ -1,3 +1,4 @@
+import { readFields, readRow } from '@molis-ai/molis-work-plugin-sdk';
 import { installReplicaTrigger } from './replica-triggers.js';
 import { replicaError } from './project-replica-errors.js';
 import type { ProjectReplicaDefinition, ProjectReplicaRow, ProjectReplicaRows, ProjectReplicaSection } from '@molis-ai/molis-work-contracts/platform/sync-transport';
@@ -95,19 +96,14 @@ export function createProjectReplicaSection(db: ReplicaDatabase, definition: Pro
 }
 
 export function validateProjectReplicaRows(value: unknown, definition: ProjectReplicaDefinition, projectId: string): ProjectReplicaRows {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw replicaError('replica_rows_invalid');
-  const input = value as Record<string, unknown>;
-  if (Object.keys(input).length !== definition.tables.length) throw replicaError('replica_tables_invalid');
+  const input = readFields(value, definition.tables.map(table => table.name), () => { throw replicaError('replica_tables_invalid'); });
   const result: ProjectReplicaRows = {};
   for (const table of definition.tables) {
     const list = input[table.name];
     if (!Array.isArray(list) || list.length > 10000) throw replicaError('replica_rows_invalid');
     const seen = new Set<string>();
     result[table.name] = list.map(value => {
-      if (!value || typeof value !== 'object' || Array.isArray(value)) throw replicaError('replica_row_invalid');
-      const row = value as ProjectReplicaRow;
-      if (Object.keys(row).length !== table.columns.length || table.columns.some(c => !Object.hasOwn(row, c))) throw replicaError('replica_columns_invalid');
-      if (Object.values(row).some(v => v !== null && typeof v !== 'string' && (typeof v !== 'number' || !Number.isFinite(v)))) throw replicaError('replica_value_invalid');
+      const row: ProjectReplicaRow = readRow(value, table.columns, () => { throw replicaError('replica_columns_invalid'); }, () => { throw replicaError('replica_value_invalid'); });
       if (table.columns.includes('project_id') && row.project_id !== projectId) throw replicaError('replica_scope_mismatch');
       for (const column of table.columns.filter(c => c.endsWith('_json'))) if (row[column] !== null) {
         if (typeof row[column] !== 'string') throw replicaError('replica_json_invalid');
@@ -116,7 +112,7 @@ export function validateProjectReplicaRows(value: unknown, definition: ProjectRe
       const identity = JSON.stringify(table.keys.map(k => row[k]));
       if (table.keys.some(k => row[k] === null || row[k] === '') || seen.has(identity)) throw replicaError('replica_identity_invalid');
       seen.add(identity);
-      return { ...row };
+      return row;
     });
   }
   return result;

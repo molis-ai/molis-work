@@ -38,7 +38,8 @@ test('PCSYNC-02 new-device consent is accessible, retains errors and saves only 
   await b.command('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27},b.sessionId);
   await b.command('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27},b.sessionId);
   await b.waitFor("!document.querySelector('[data-sync-consent]')");
-  await b.evaluate("dispatchEvent(new Event('focus'))");
+  // The next account check (here: the network coming back; focus checks at most once a minute) re-reads the device choice.
+  await b.evaluate("dispatchEvent(new Event('online'))");
   await b.waitFor('window.syncDeviceWrites===2');
   assert.equal(await b.evaluate("!!document.querySelector('[data-sync-consent]')"),false);
 });

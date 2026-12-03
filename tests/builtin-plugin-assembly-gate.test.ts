@@ -233,7 +233,7 @@ test("W5-01-GIT-01..03: the Host keeps no Git wiring of its own and no workspace
   assert.deepEqual(sources.filter(file => /\/workspace-git[a-z-]*\.ts$/.test(file)), [], "a workspace Git file is back in the Host");
   // W5-01-GIT-03: the Host registers no Git action and none of the old projects.workspace.git.* / .writers.* ids; Git's own are its
   // Runtime's, and the writer and integration ones only plugins call.
-  const home = await mkdtemp(join(tmpdir(), "git-host-wiring-")), host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const home = await mkdtemp(join(tmpdir(), "git-host-wiring-")), host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   try {
     const registered = host.status().capabilities;
     assert.deepEqual(registered.filter(row => /^(git\.|projects\.workspace\.(git|writers)\.)/.test(row.capability_id)).map(row => row.capability_id), [],
@@ -273,7 +273,7 @@ test("RAC-44: the Host keeps no Cognia wiring of its own; Cognia is assembled on
 // names Home code since batch 109-3).
 test("Home Runtime declarations resolve shipped factories and start once without a project", async () => {
   assert.deepEqual(HOME_RUNTIME_ENTRIES, [], "no catalog plugin runs in the Home");
-  const home = await mkdtemp(join(tmpdir(), "home-assembly-")), host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const home = await mkdtemp(join(tmpdir(), "home-assembly-")), host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   try {
     const platform = await host.homePlugins!.ready();
     for (const entry of HOST_FRAMED_SURFACES.filter(surface => surface.runtime)) {
@@ -293,7 +293,7 @@ test("RAC-571 a project's Runtime installs every registration's project_runtime,
   const home = await mkdtemp(join(tmpdir(), "project-assembly-"));
   const project = await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "装配", actor_id: "owner" }));
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   try {
     await host.localPersonContext(reference);
     const records = await host.withProject(reference, runtime => installRecordsOf(runtime.store.db).list());

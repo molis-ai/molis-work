@@ -31,7 +31,7 @@ test("Goals work actions keep atomic reports, original receipts, user authority,
   const project = await withCatalog({ homeDirectory: home }, c => c.createProject({ display_name: "Commands", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   let denied: string | undefined;
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: (_caller, view) => view.capability_id === denied
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: (_caller, view) => view.capability_id === denied
     ? { available: false, code: "actions.plugin_disabled", reason: "操作停用" } : { available: true } });
   const actor_id = "runtime:commands:session", actor_kind = "runtime" as const, project_id = project.project_id, goal_id = "COMMAND-GOAL";
   const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "runtime:commands", audit_actor_id: actor_id,
@@ -140,7 +140,7 @@ test("Goals work actions keep atomic reports, original receipts, user authority,
     await assert.rejects(actions.invoke(goalPluginActions.receipt, receiptQuery), { code: "actions.plugin_disabled" });
     assert.equal((await state()).goal_event_cursor, beforeDenied);
     await host.close();
-    const restarted = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+    const restarted = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
     try {
       const replay = await managementGoals(restarted.actionClient(ref), project_id).invoke(goalsActions.report, report);
       assert.equal(replay.replayed, true); assert.equal(replay.events[0]?.event_id, recorded.events[0]?.event_id);

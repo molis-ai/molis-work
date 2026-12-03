@@ -40,7 +40,7 @@
 | `packages/test-kit` | 边界规则、无头 Chrome、本机 HTTP 测试客户端 | 无 | T | 不变 |
 | `packages/im-ui` | — | — | U | **删除**：并入 `apps/workbench` 单一聊天底座（`D6-04`、`BLIND-25`） |
 | `packages/system-skills`（非 pnpm 包） | — | — | X | **并入** `plugins/content`（统一内容技能包，`D3-06`） |
-| `tooling/plugin-cli` | 插件作者命令：`validate`、`create`、`pack`、`dev` | 无 | X 线独立写手（统筹已登记） | 删 `identity`、`sign`、`verify`；`create` 铸造 `plugin_uuid` |
+| `tooling/plugin-cli` | 插件作者命令：`create`、`dev`、`pack`、`install`（`BLIND-13`；`validate` 不单列） | 无 | X 线独立写手（统筹已登记） | 删 `identity`、`sign`、`verify`；`create` 铸造 `plugin_uuid` |
 
 ### 2.3 模块（`modules/`）
 

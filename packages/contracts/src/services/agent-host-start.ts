@@ -28,6 +28,14 @@ export interface AgentStartExecution extends ActionCallOrigin {
   /** Same owner check at the final write/answer boundary; must outlive the start invocation. */
   assertBeforeDispatch?(): void;
   /**
+   * Called once, synchronously, as the round is handed to the runtime: every check the Host makes before handing it over (model,
+   * pictures, role, session, the guards above) has passed. Not called means the round was not taken in; called means it may have
+   * been: any refusal after it, the Host's (its effects admission, its dispatch guards) or the runtime's, leaves the outcome unknown.
+   * Every `AgentRuntimeAdapter` must call it before it starts a round: one that starts a round without calling it is read as "not
+   * taken in", and the caller lets the same request be sent again.
+   */
+  handing?(): void;
+  /**
    * The pictures of `image_materials`, read by the Host for the caller from its attachments (by `material_id`), never from a payload.
    * The runtime takes them in for this Run.
    */
@@ -112,6 +120,12 @@ export interface AgentImageMaterial {
   media_type: string;
 }
 
+/**
+ * The most one text material the runtime takes, its source header included, in UTF-16 units. A longer text is split into
+ * several materials by its sender; signed data cannot be split, so this is its whole limit.
+ */
+export const AGENT_TEXT_MATERIAL_CHARS = 20_000;
+
 /** Metadata and verbatim body share one data resource, never a role/system prompt. */
 export function agentTextMaterialContent(material: AgentTextMaterial): string {
   const okStr = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max;
@@ -128,7 +142,7 @@ export function agentTextMaterialContent(material: AgentTextMaterial): string {
   }
   const header = JSON.stringify(sourced ? { title: material.title, artifact_id: material.source_artifact_id, version: material.source_version } : { title: material.title, material_id: material.material_id });
   const content = `${header}\n\n${material.text}`;
-  if (content.length > 20_000) throw new Error("材料连同来源超过 20,000 字符，请在文件中选择较小片段后重新保存");
+  if (content.length > AGENT_TEXT_MATERIAL_CHARS) throw new Error("材料连同来源超过 20,000 字符，请在文件中选择较小片段后重新保存");
   return content;
 }
 

@@ -204,7 +204,7 @@ test("CLI snapshot, MCP intent, and Workbench-style client share one writer and 
   let openCount = 0;
   catalog.close();
   const host = createMolisWorkLocalHost({
-    instanceId: "shared-entry-host", homeDirectory: directory,
+    instanceId: "shared-entry-host", homeDirectory: directory, membersWithoutCatalog: "every shipped plugin",
     onRuntimeOpen: () => { openCount += 1; },
   });
   const intent = {
@@ -249,7 +249,7 @@ test("CLI snapshot, MCP intent, and Workbench-style client share one writer and 
     assert.equal(openCount, 1, "a CLI command must join the same Store/Coordinator runtime, not open a second one");
 
     await host.close();
-    const restarted = createMolisWorkLocalHost({ instanceId: "restarted-entry-host", homeDirectory: directory });
+    const restarted = createMolisWorkLocalHost({ instanceId: "restarted-entry-host", homeDirectory: directory, membersWithoutCatalog: "every shipped plugin" });
     try {
       const restored = await managementGoals(restarted.actionClient(reference), projectId).invoke(goalsActions.snapshot, {});
       assert.deepEqual(restored.goals.map((goal) => goal.goal_id).sort(), ["shared-entry-goal", "workbench-entry-goal"]);

@@ -78,7 +78,7 @@ function decoded(upload: MaterialUpload): { name: string; bytes: Buffer } {
   return { name, bytes };
 }
 
-/** A document's text, read by the platform's own readers, kept within the bound a round may carry. */
+/** A document's text, read by the platform's own readers, kept within the bound an attachment stores. */
 async function documentText(name: string, bytes: Buffer, signal: AbortSignal | undefined): Promise<{ text: string; meta: NonNullable<ConversationAttachment["text"]> }> {
   const extension = path.extname(name).toLowerCase();
   const max = CONVERSATION_ATTACHMENT_LIMITS.text_chars;
@@ -117,11 +117,14 @@ function attachmentOf(row: AttachmentRow): ConversationAttachment {
   return { ref, title: row.title, kind: row.kind, media_type: row.media_type, byte_length: row.byte_length, ...(row.text_meta ? { text: JSON.parse(row.text_meta) as NonNullable<ConversationAttachment["text"]> } : {}) };
 }
 interface AttachmentRow { sha256: string; title: string; kind: "image" | "document"; media_type: string; byte_length: number; text: string | null; text_meta: string | null }
-type AttachmentWrite = ConversationAttachmentUploadRequest & { beforeEffect?: () => void | Promise<void> };
+/** `admit` sees a newly read document's text before anything is kept: a caller with no room for it throws, and nothing is written. */
+type AttachmentWrite = ConversationAttachmentUploadRequest & { beforeEffect?: () => void | Promise<void>; admit?: (text: string) => void };
 /** Host-owned views can download an original once the caller's saved reference has been checked. */
 export type AttachmentRead = Omit<ConversationAttachmentRequest, "as"> & { as: ConversationAttachmentRequest["as"] | "original" };
 export type AttachmentReadResult = ConversationAttachmentContent & { original?: Uint8Array };
-const attaching = new Map<string, Promise<ConversationAttachment>>();
+/** What one attach call did: `created` is whether this call wrote the owner's row, or found the same bytes already kept. */
+export type KeptAttachment = { attachment: ConversationAttachment; created: boolean };
+const attaching = new Map<string, Promise<KeptAttachment>>();
 
 /**
  * Keeps one file the person brought, for this owner. A picture (by its bytes) is kept as it is, up to 5 MB; any other file is read
@@ -130,6 +133,12 @@ const attaching = new Map<string, Promise<ConversationAttachment>>();
  */
 export async function attachConversationFile(home: string, owner: AttachmentOwner, upload: MaterialUpload,
   options: AttachmentWrite = {}): Promise<ConversationAttachment> {
+  return (await keepConversationFile(home, owner, upload, options)).attachment;
+}
+
+/** `attachConversationFile`, saying whether this call kept the bytes or found them kept: a caller that lets go only lets go of what it kept. */
+export async function keepConversationFile(home: string, owner: AttachmentOwner, upload: MaterialUpload,
+  options: AttachmentWrite = {}): Promise<KeptAttachment> {
   const { name, bytes } = decoded(upload);
   const image = imageTypeOf(bytes);
   if (options.expected_kind === "image" && !image) throw attachmentErrors.not_image("请添加图片");
@@ -151,7 +160,7 @@ export async function attachConversationFile(home: string, owner: AttachmentOwne
 
 async function publishAttachment(home: string, owner: AttachmentOwner,
   file: { name: string; bytes: Buffer; image: ConversationAttachmentImageType | null; sha256: string },
-  options: AttachmentWrite): Promise<ConversationAttachment> {
+  options: AttachmentWrite): Promise<KeptAttachment> {
   const { name, bytes, image, sha256 } = file;
   const directory = blobsOf(home), target = path.join(directory, sha256);
   const check = async () => { await options.beforeEffect?.(); options.signal?.throwIfAborted(); };
@@ -159,9 +168,10 @@ async function publishAttachment(home: string, owner: AttachmentOwner,
   if (saved && await stillMatches(target, bytes, options.signal)) {
     await check();
     const current = ownedRow(home, owner, sha256);
-    if (current && existsSync(target)) return attachmentOf(current);
+    if (current && existsSync(target)) return { attachment: attachmentOf(current), created: false };
   }
   const read = saved || image ? null : await documentText(name, bytes, options.signal);
+  if (read) options.admit?.(read.text);
   const row: AttachmentRow = saved ?? { sha256, title: name, kind: image ? "image" : "document", media_type: image ?? mediaTypeOf(name), byte_length: bytes.length,
     text: read?.text ?? null, text_meta: read ? JSON.stringify(read.meta) : null };
   const temporary = path.join(directory, `.${sha256}.${randomUUID()}`);
@@ -174,11 +184,11 @@ async function publishAttachment(home: string, owner: AttachmentOwner,
       const known = ownedRow(home, owner, sha256, db);
       renameSync(temporary, target);
       try {
-        if (known) return attachmentOf(known);
+        if (known) return { attachment: attachmentOf(known), created: false };
         db.prepare(`INSERT INTO attachments (plugin_id, install_id, project_id, sha256, title, kind, media_type, byte_length, text, text_meta, attached_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
           .run(...ownerKey(owner), sha256, row.title, row.kind, row.media_type, row.byte_length, row.text, row.text_meta, new Date().toISOString());
-        return attachmentOf(row);
+        return { attachment: attachmentOf(row), created: true };
       } catch (error) {
         if (!db.prepare("SELECT 1 FROM attachments WHERE sha256 = ? LIMIT 1").get(sha256)) rmSync(target, { force: true });
         throw error;

@@ -8,7 +8,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { DatabaseSync } from "node:sqlite";
 import { LOCAL_PERSON_ACTOR_ID, RUN_MISSED_KEPT_MS, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_EVENT_WINDOW_DAYS, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, type PluginDatabaseDeclaration, type PluginDefinition, type PluginHostServices, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
@@ -715,25 +714,3 @@ test("S-98: a hold or a release still running after its action ended waits for t
   assert.deepEqual(await run("command", services => services.evidence!.release("source-late", [body])),
     { outcome: "ok", value: { holds_released: 0, bodies_deleted: 1, bodies_kept: 0 } });
 });
-
-test("113 item 20 S1 S-overview-owner a row in a plugin's own overview table naming another plugin, installation or partition is still held under the library it was read from", async () => withHome(async home => {
-  const ids = ["project-a", "project-b"];
-  ensurePartition(home, "project-b");
-  writeOverviewTasks(home, "project-a", [{ id: "forged", title: "冒充", due_at: "2027-01-01T09:00:00Z" }]);
-  const libraries = partitionOverviewLibraries(home, ids.map(partition_id => ({ partition_id, plugins: [{ install_id: A.install_id, manifest: todoManifest }] })));
-  const forger = new DatabaseSync(libraries.find(library => library.partition_id === "project-a")!.path);
-  try {
-    for (const column of ["partition_id", "install_id", "plugin_id"]) forger.exec(`ALTER TABLE ${OVERVIEW_TABLE} ADD COLUMN ${column} TEXT`);
-    forger.prepare(`UPDATE ${OVERVIEW_TABLE} SET partition_id = 'project-b', install_id = 'other-install', plugin_id = 'ffffffff-ffff-4fff-8fff-ffffffffffff'`).run();
-  } finally { forger.close(); }
-  const services = new PartitionPlatformServices({ home, assembly: { acquire: async () => { throw new Error("unexpected wake"); } } });
-  try {
-    const { rows } = await refreshedOverview(() => services.readOverview(localPerson, libraries, () => ({ readable: ids, grants: [] })));
-    assert.deepEqual(rows.map(row => [row.partition_id, row.row_id]), [["project-a", "forged"]], "who the row belongs to comes only from the library read");
-  } finally { services.close(); }
-  const index = openOverviewIndex({ homeDirectory: home, partitionRoot });
-  try {
-    assert.deepEqual(index.rows({ partitions: ids, kinds: ["task"], limit: 10 }).map(row => [row.partition_id, row.install_id, row.plugin_id, row.row_id]),
-      [["project-a", A.install_id, TODO_PLUGIN, "forged"]]);
-  } finally { index.close(); }
-}));

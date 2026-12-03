@@ -35,7 +35,8 @@ export type LibraryTransactionResult<T> = T extends PromiseLike<unknown> ? never
  * The one place a library's write transaction begins, commits and rolls back: `BEGIN IMMEDIATE`, the synchronous `body`, `COMMIT`; on a throw or
  * a body that returns a promise, `ROLLBACK`. Effects registered with `afterCommit` run only after `COMMIT` succeeded, in the order registered;
  * a rollback drops them all and a rolled-back savepoint drops those registered inside it. Hooks used once the transaction is over are refused.
- * The type refuses a body that returns a promise; one that gets through anyway is refused when it returns.
+ * The type refuses a body that returns a promise; one that gets through anyway is refused when it returns. An effect that throws stops
+ * the ones after it and reaches the caller as is, with the library already committed.
  */
 export function runLibraryTransaction<T>(connection: LibraryCommitConnection, body: (hooks: LibraryTransactionHooks) => LibraryTransactionResult<T>,
   options: LibraryTransactionOptions = {}): T {

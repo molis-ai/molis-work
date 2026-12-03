@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { checkedOwnerFilesBase, createLibraryPool, ensureOwnerFilesBase, ensurePlatformOwnerFilesBase, ensureStorageSpace, forgetHomeProject, ownerFilesBase, removeOwnerFiles, stageOwnerFiles, openHomeDatabase, openPartitionLibrary, partitionLibraryFile, readDatabaseSpace, registerHomeTables,
-  releaseHeldHomeSqlite, homeTransaction, runLibraryTransaction, withHomeDatabase, withHomeTransaction, deriveOwner, rebuildDerivedIndex, type DerivedIndexRegistration, type LibraryTransactionHooks } from "@molis-ai/molis-work-storage";
+  releaseHeldHomeSqlite, homeTransaction, runLibraryTransaction, withHomeDatabase, withHomeTransaction, type LibraryTransactionHooks } from "@molis-ai/molis-work-storage";
 
 const UUID = "0b9d6c1e-5f1a-4c77-9a0e-3c1f2d4e5a60";
 
@@ -684,7 +684,7 @@ test("SLIM-05 113-4② a home.db table whose registered statement changed is ref
   } finally { after.close(); }
 });
 
-test("113 item 20 S1 C-09 a library transaction runs its after-commit effects only once COMMIT succeeded, in order and once each when asked; a rollback or a rolled-back savepoint drops theirs, and its hooks are refused once it is over", () => {
+test("113 item 20 S1 C-09 a library transaction runs its after-commit effects only once COMMIT succeeded, in order and once each when asked; a rollback or a rolled-back savepoint drops theirs, its hooks are refused once it is over, and an effect that throws leaves the library committed", () => {
   const db = new DatabaseSync(":memory:");
   notes(db);
   const connection = { exec: (sql: string) => db.exec(sql), inTransaction: () => db.isTransaction };
@@ -721,79 +721,15 @@ test("113 item 20 S1 C-09 a library transaction runs its after-commit effects on
   assert.deepEqual(ran, [], "no effect of a rolled-back transaction ran");
   assert.equal(db.isTransaction, false);
   assert.deepEqual(db.prepare("SELECT id FROM notes ORDER BY id").all().map(row => row.id), ["a"]);
+  // An effect that throws once COMMIT succeeded stops the ones after it and reaches the caller, with the library already committed.
+  assert.throws(() => runLibraryTransaction(connection, hooks => {
+    db.prepare("INSERT INTO notes VALUES ('f', 'committed')").run();
+    hooks.afterCommit(() => { throw new Error("effect failed"); });
+    hooks.afterCommit(effect("after-the-failed-one"));
+  }), /effect failed/);
+  assert.deepEqual(ran, [], "the effects after the failed one did not run");
+  assert.equal(db.isTransaction, false);
+  assert.deepEqual(db.prepare("SELECT id FROM notes ORDER BY id").all().map(row => row.id), ["a", "f"], "the caller saw the error, the library is committed");
   db.close();
 });
 
-test("113 item 20 S1 C-09 a derived index reads an owner only while it is current, forgets one known to be gone, keeps what it holds of one it cannot place, and a failure, a throw or a stop never reaches the caller", async () => {
-  const held = new Map<string, string>();
-  const current = new Set(["a", "b", "c", "broken"]);
-  const unplaceable = new Map<string, "unknown" | "throws">();
-  const derived: string[] = [];
-  let cleared = 0;
-  const registration: DerivedIndexRegistration<string> = {
-    name: "test",
-    clear: () => { cleared += 1; held.clear(); },
-    owners: async () => ["a", "b", "c", "broken"],
-    standing: owner => {
-      const unplaced = unplaceable.get(owner);
-      if (unplaced === "throws") throw new Error("the catalog could not be read");
-      return unplaced ?? (current.has(owner) ? "current" : "gone");
-    },
-    derive: owner => {
-      if (owner === "broken") throw new Error("unreadable");
-      derived.push(owner);
-      held.set(owner, `rows of ${owner}`);
-      return owner !== "c";
-    },
-    forget: owner => { held.delete(owner); },
-  };
-  held.set("b", "stale rows of b");
-  current.delete("b");
-  assert.equal(deriveOwner(registration, "b"), "forgotten", "an owner no longer current is forgotten, never read");
-  assert.equal(held.has("b"), false);
-  assert.equal(deriveOwner(registration, "broken"), "failed", "a throw while reading only leaves the owner unread");
-  // An owner whose standing cannot be read is a failed read, never a forgotten one: what the index holds of it stays, and nothing is read.
-  held.set("c", "rows of c");
-  for (const unplaced of ["unknown", "throws"] as const) {
-    unplaceable.set("c", unplaced);
-    assert.equal(deriveOwner(registration, "c"), "failed", `standing ${unplaced}: not forgotten`);
-    assert.equal(held.get("c"), "rows of c", `standing ${unplaced}: the index keeps its rows`);
-  }
-  assert.deepEqual(derived, [], "no owner was read so far");
-  unplaceable.clear();
-  current.add("b");
-
-  const rebuild = rebuildDerivedIndex(registration);
-  assert.equal(cleared, 0, "the caller returns before the index is dropped");
-  // Revoked after the owners were listed and before its turn came (C-09): its rows are not taken back in.
-  setImmediate(() => { current.delete("b"); });
-  const stats = await rebuild.done;
-  assert.equal(rebuild.running(), false);
-  assert.equal(cleared, 1);
-  assert.deepEqual(derived, ["a", "c"]);
-  assert.deepEqual([...held.keys()].sort(), ["a", "c"]);
-  assert.deepEqual({ ...stats, ms: 0 }, { name: "test", owners: 4, derived: 1, failed: 2, forgotten: 1, ms: 0, stopped: false });
-
-  const stopped = rebuildDerivedIndex(registration);
-  assert.deepEqual({ ...await stopped.stop(), ms: 0 }, { name: "test", owners: 0, derived: 0, failed: 0, forgotten: 0, ms: 0, stopped: true });
-  assert.equal(cleared, 1, "a rebuild stopped before its first turn drops nothing");
-
-  // Stopped while the owners are being listed (the listing may borrow a store the caller is about to close): the stop settles only once the
-  // listing returned, and no owner is read after it.
-  let listed!: (owners: readonly string[]) => void;
-  const pending = rebuildDerivedIndex({ ...registration, owners: () => new Promise<readonly string[]>(resolve => { listed = resolve; }) });
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(typeof listed, "function", "the listing is under way");
-  let settled = false;
-  const stopping = pending.stop().then(stats => { settled = true; return stats; });
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(settled, false, "the stop waits for the listing");
-  derived.length = 0;
-  listed(["a"]);
-  assert.deepEqual({ ...await stopping, ms: 0 }, { name: "test", owners: 1, derived: 0, failed: 0, forgotten: 0, ms: 0, stopped: true });
-  assert.deepEqual(derived, [], "nothing is read after the stop");
-
-  const listing = new Error("no catalog");
-  const failed = await rebuildDerivedIndex({ ...registration, owners: async () => { throw listing; } }).done;
-  assert.equal(failed.error, listing, "a failed listing settles the rebuild instead of rejecting");
-});

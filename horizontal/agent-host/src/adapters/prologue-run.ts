@@ -527,8 +527,10 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   const surfaceHost = deps.surfaces();
   const end = type === "completed" || type === "failed" ? type : "stopped";
   if (type === "cancelled" || type === "tripped") onAborted();
-  // Asked before the round's controls go: a round stopped, or whose caller is no longer current, writes no more (C-09).
-  const current = end !== "stopped" && (() => { try { state.activeRuns.get(started.run.ref.id)?.assertAuthority(); return true; } catch { return false; } })();
+  // Asked before the round's controls go: a round stopped, or whose caller is no longer current, writes no more (C-09); one
+  // no longer registered has no caller to ask, and counts as withdrawn.
+  const registered = state.activeRuns.get(started.run.ref.id);
+  const current = end !== "stopped" && registered !== undefined && (() => { try { registered.assertAuthority(); return true; } catch { return false; } })();
   actionController.abort(); state.actionControllers.delete(started.run.ref.id); state.dispatchChecks.delete(started.run.ref.id); state.activeRuns.delete(started.run.ref.id);
   deps.options.reviewQueue?.permissions.releaseRun(started.run.ref.id);
   state.childAdmissions.delete(started.run.ref.id);
@@ -784,11 +786,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const materials = await roundMaterials(deps, input, index, session, mode.none, onBoard, plan, textResources);
     surface = await roundSurface(deps, input, index, session, mode.business, surfaceControl);
     // A round the person queued and starts now anyway: its queue cell is settled by the person and its wait goes with it,
-    // so nothing starts it a second time and the cell does not keep the conversation waiting on them. Settling it is this
-    // start's first write, so the start's check runs first: a start revoked or stopped by now leaves the queue as it was.
+    // so nothing starts it a second time and the cell does not keep the conversation waiting on them. Each write of that
+    // settling passes the start's check like any write of the start: a start revoked or stopped by now leaves the queue as it was.
     const queuedCell = input.queued_wait_id && !index.parent_run ? await deps.conversationBoards.project.queuedCell(session.ref.id, input.queued_wait_id) : undefined;
     if (queuedCell) {
-      await surfaceControl.beforeEffect();
       await deps.conversationBoards.project.release(index.owner.project_id, { session: session.ref.id, cell: queuedCell }, index.owner.actor_id ?? "user",
         "你没有等，直接开始了这一轮").catch(() => undefined);
     }

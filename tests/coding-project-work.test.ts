@@ -155,7 +155,11 @@ test("case A and case B: a round queued behind another conversation sees how tha
   } finally { releaseA(); releaseC(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test("C-09: a queued round whose start is revoked before it begins leaves its queue as it was: the cell still waits and its wait is kept", { timeout: 60_000 }, async t => {
+// Where the grant is withdrawn during B's start: as the round is handed to the runtime, after the Host's own checks; or as the
+// runtime settles its queue cell, once its text materials are staged: past the hand-off the start stages its two texts (the
+// material and the round's own, two writes each) and then settles the cell, so the fifth check past the hand-off is that one.
+for (const [when, revokeAt] of [["as it is handed to the runtime", "handing"], ["as its queue cell is settled, after its text materials are staged", "queue-cell"]] as const)
+test(`C-09: a queued round whose start is revoked ${when} leaves its queue as it was: the cell still waits and its wait is kept`, { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-project-queue-revoked-")); await mkdir(join(root, "src"));
   let releaseA!: () => void; const holdA = new Promise<void>(resolve => { releaseA = resolve; });
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
@@ -163,8 +167,7 @@ test("C-09: a queued round whose start is revoked before it begins leaves its qu
     if (first.startsWith("A_TASK")) { await holdA; return response("A 做完了。"); }
     return response("其他。");
   });
-  // The grant is withdrawn while B's start is under way: as the round is handed to the runtime, after the Host's own checks.
-  let revokeOnHanding = false, revoked = false;
+  let armed = false, revoked = false, handed = false, checks = 0;
   const queue = new AgentReviewQueue();
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "06b0e933-6612-422f-8634-67800f8e9abb", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
@@ -172,9 +175,15 @@ test("C-09: a queued round whose start is revoked before it begins leaves its qu
     const host = new AgentHost({ reviews: queue }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root],
-      beforeStart() { if (revoked) throw Object.assign(new Error("授权已撤回"), { code: "actions.revoked" }); },
+      beforeStart() {
+        if (handed && revokeAt === "queue-cell" && ++checks === 5) revoked = true;
+        if (revoked) throw Object.assign(new Error("授权已撤回"), { code: "actions.revoked" });
+      },
       assertBeforeStart() { if (revoked) throw Object.assign(new Error("授权已撤回"), { code: "actions.revoked" }); },
-      handing() { if (revokeOnHanding) revoked = true; } };
+      handing() {
+        handed = armed;
+        if (armed && revokeAt === "handing") revoked = true;
+      } };
     const [sessionA, sessionB] = await Promise.all(["甲", "乙"].map(title => adapter.createSession({ ...owner, directory, title })));
     await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "reader", task: "A_TASK 看看 src/a.ts" } as never, authority);
     const board = adapter.projectBoard!;
@@ -182,9 +191,10 @@ test("C-09: a queued round whose start is revoked before it begins leaves its qu
       if (Date.now() > deadline) throw new Error("A never ran " + JSON.stringify((await board.read("b")).items)); await new Promise(resolve => setTimeout(resolve, 20));
     }
     const waiting = await board.queue("b", { session: sessionB, directory: root, task: "B_TASK 等甲办完", after: sessionA.session_id }, "user");
-    revokeOnHanding = true;
-    await assert.rejects(host.start("prologue", { ...owner, session: sessionB, directory, role_id: "builder", task: "B_TASK 不等了", queued_wait_id: waiting.wait_id } as never, authority), /授权已撤回/);
-    assert.ok(revoked, "the grant was withdrawn as B was handed over, not before");
+    armed = true;
+    await assert.rejects(host.start("prologue", { ...owner, session: sessionB, directory, role_id: "builder", task: "B_TASK 不等了", queued_wait_id: waiting.wait_id,
+      text_materials: [{ material_id: "m1", title: "说明", text: "B 要读的材料" }] } as never, authority), /授权已撤回/);
+    assert.ok(revoked, "the grant was withdrawn while B was starting, not before");
     const itemB = (await board.read("b")).items.find(item => item.session_id === sessionB.session_id)!;
     assert.deepEqual([itemB.state, itemB.waits_for, itemB.wait_id], ["waiting-conversation", [sessionA.session_id], waiting.wait_id], "the queue cell was not given up");
     const kept = (await adapter.collaboration!.read("b", sessionB.session_id))[0]!;
@@ -192,12 +202,18 @@ test("C-09: a queued round whose start is revoked before it begins leaves its qu
   } finally { releaseA(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test("C-09 S-18: a round stopped while another conversation waits on it writes nothing more to the project board: its cell stays in hand and the wait on it is kept", { timeout: 60_000 }, async t => {
+// A round that ends without its caller current (stopped by the person, or ended normally after its grant was withdrawn)
+// writes nothing more to the project board. The closing point is C, a round that ends normally after A and takes the same
+// path to the board: once C's cell is released, a write A's end had sent out would have landed before it.
+for (const [ending, how] of [["stopped while another conversation waits on it", "stop"], ["ended normally after its caller's grant was withdrawn", "withdrawn"]] as const)
+test(`C-09 S-18: a round ${ending} writes nothing more to the project board: its cell stays in hand and the wait on it is kept`, { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-project-queue-stopped-")); await mkdir(join(root, "src"));
   let releaseA!: () => void; const holdA = new Promise<void>(resolve => { releaseA = resolve; });
+  let releaseC!: () => void; const holdC = new Promise<void>(resolve => { releaseC = resolve; });
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const first = opening(bodyOf(init).messages.find((message: { role: string }) => message.role === "user"));
     if (first.startsWith("A_TASK")) { await holdA; return response("A 做完了。"); }
+    if (first.startsWith("C_TASK")) { await holdC; return response("C 做完了。"); }
     return response("其他。");
   });
   const queue = new AgentReviewQueue();
@@ -207,22 +223,28 @@ test("C-09 S-18: a round stopped while another conversation waits on it writes n
     const host = new AgentHost({ reviews: queue }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
-    const [sessionA, sessionB] = await Promise.all(["甲", "乙"].map(title => adapter.createSession({ ...owner, directory, title })));
-    const runA = await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "reader", task: "A_TASK 看看 src/a.ts" } as never, authority);
+    let withdrawn = false;
+    const authorityA = { ...authority, assertBeforeDispatch() { if (withdrawn) throw Object.assign(new Error("授权已撤回"), { code: "actions.revoked" }); } };
+    const [sessionA, sessionB, sessionC] = await Promise.all(["甲", "乙", "丙"].map(title => adapter.createSession({ ...owner, directory, title })));
+    const runA = await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "reader", task: "A_TASK 看看 src/a.ts" } as never, authorityA);
+    await host.start("prologue", { ...owner, session: sessionC, directory, role_id: "reader", task: "C_TASK 看看 src/c.ts" } as never, authority);
     const board = adapter.projectBoard!;
     const stateOf = async (session: string) => (await board.read("b")).items.find(item => item.session_id === session)?.state;
-    for (const deadline = Date.now() + 10_000; await stateOf(sessionA.session_id) !== "running";) {
-      if (Date.now() > deadline) throw new Error("A never ran " + JSON.stringify((await board.read("b")).items)); await new Promise(resolve => setTimeout(resolve, 20));
-    }
+    const until = async (what: string, done: () => Promise<boolean>) => {
+      for (const deadline = Date.now() + 10_000; !(await done());) {
+        if (Date.now() > deadline) throw new Error(what + " " + JSON.stringify((await board.read("b")).items)); await new Promise(resolve => setTimeout(resolve, 20));
+      }
+    };
+    await until("A and C never ran", async () => await stateOf(sessionA.session_id) === "running" && await stateOf(sessionC.session_id) === "running");
     const waiting = await board.queue("b", { session: sessionB, directory: root, task: "B_TASK 等甲办完", after: sessionA.session_id }, "user");
-    await adapter.control(runA.ref, { kind: "stop" });
-    for (const deadline = Date.now() + 10_000; await stateOf(sessionA.session_id) === "running";) {
-      if (Date.now() > deadline) throw new Error("A never stopped " + JSON.stringify((await board.read("b")).items)); await new Promise(resolve => setTimeout(resolve, 20));
-    }
-    // A finished round would release its cell right after it ends; a stopped one leaves it as it was.
-    await new Promise(resolve => setTimeout(resolve, 200));
+    if (how === "stop") await adapter.control(runA.ref, { kind: "stop" });
+    else { withdrawn = true; releaseA(); }
+    await until("A never ended", async () => await stateOf(sessionA.session_id) !== "running");
+    if (how === "withdrawn") assert.ok(["completed", "failed"].includes((await adapter.read(runA.ref)).phase), "A ended on its own, not stopped");
+    releaseC();
+    await until("C's cell was never released", async () => await stateOf(sessionC.session_id) === "idle");
     assert.deepEqual([await stateOf(sessionA.session_id), await stateOf(sessionB.session_id)], ["waiting-person", "waiting-conversation"]);
     const kept = (await adapter.collaboration!.read("b", sessionB.session_id))[0]!;
     assert.deepEqual([kept.wait?.wait_id, kept.wait?.state], [waiting.wait_id, "waiting"], JSON.stringify(kept));
-  } finally { releaseA(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
+  } finally { releaseA(); releaseC(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });

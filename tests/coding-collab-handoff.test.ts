@@ -144,21 +144,23 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
     // Handover: B's conversation has unfinished work; A adds a cell for B on B's board and tells B.
     const a = await run("A", { task: "A_TASK 按计划执行", execution_plan: plan, text_materials: [material] });
     const b = await run("B", { task: "B_TASK 做你名下的事" });
-    await ended((await b.start()).ref);
-    const bCalls = seen.B!.length;
+    const bFirst = (await b.start()).ref;
+    await ended(bFirst);
     const aRound = await a.start();
     await ended(aRound.ref);
     assert.match(seen.A![4]!, /board \S+ at version \d+\\nnodes ready to start: from-a/, "A's cell is on B's board, ready");
     // Handing B a cell starts nothing in B (the user's 12-01 decision: B takes it up in its next round): a wait's
-    // continuation goes only to the session that armed it, so B's board waits, untouched, for a round the person starts.
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(seen.B!.length, bCalls, "no round of B ran between A's hand-off and the person's next start in B");
+    // continuation goes only to the session that armed it, so B's board waits, untouched, for a round the person starts
+    // (checked once that round has ended: B's runs are its first and that one, nothing between).
     assert.notEqual(bBoard, board, "B's board is not A's");
     assert.match(seen.A![6]!, /envelope \S+ is queued/, "A's letter finds B");
     const mail = await adapter.messages!.read("b", b.session.session_id);
     assert.deepEqual(mail.map(message => [message.kind, message.from_title, message.state]), [["notice", "A", "queued"]]);
     // B's next round reads its own board: the cell A added is B's, ready; B takes it up and finishes it.
-    await ended((await b.start()).ref);
+    const bNext = (await b.start()).ref;
+    await ended(bNext);
+    assert.deepEqual((await adapter.readSession(b.session)).runs.map(one => one.run_id), [bFirst.run_id, bNext.run_id],
+      "no round of B ran between A's hand-off and the person's next start in B");
     assert.match(seen.B![3]!, /from-a \[ready\] — 改 b\.ts（A 交来） — owner you \(this session\)/);
     assert.match(seen.B![2]!, /来自会话「A」（session \S+）的通知/, "A's letter reaches B at the start of its round");
     assert.match(seen.B![4]!, /you hold from-a/);

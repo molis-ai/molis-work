@@ -25,6 +25,7 @@ const META = { scope: "global", shape: 2, state: "active" };
 function fakeHost() {
   const rows = new Map<string, { version: number; metadata: Body; body: Body }>();
   const writes: string[] = [];
+  let conflicts = 0;
   const key = (input: { kind: string; id: string }) => `${input.kind}/${input.id}`;
   const record = (kind: string, id: string) => {
     const row = rows.get(key({ kind, id }));
@@ -46,14 +47,22 @@ function fakeHost() {
     readSecure: async (input: { kind: string; id: string }) => new TextEncoder().encode(JSON.stringify(rows.get(key(input))!.body)),
     list: async () => ({ records: [] }),
     commit: async (input: Parameters<typeof commit>[0]) => commit(input),
-    commitBatch: async (inputs: ReadonlyArray<Parameters<typeof commit>[0]>) => inputs.map(commit),
+    commitBatch: async (inputs: ReadonlyArray<Parameters<typeof commit>[0]>) => {
+      if (conflicts > 0) {
+        conflicts--;
+        throw new Error("STORAGE_CONFLICT");
+      }
+      return inputs.map(commit);
+    },
     remove: async (input: { kind: string; id: string }) => removed("remove", input),
     purge: async (input: { kind: string; id: string }) => { removed("purge", input); },
     discard: async (input: { kind: string; id: string }) => { removed("discard", input); },
   };
   const seed = (kind: string, id: string, version: number, body: Body) => rows.set(key({ kind, id }), { version, metadata: META, body });
   const host: NodeHost = { ...realHost, storage };
-  return { host, rows, writes, seed };
+  /** The next batch write fails as if another writer moved its rows on first, and writes nothing. */
+  const conflictOnce = () => { conflicts++; };
+  return { host, rows, writes, seed, conflictOnce };
 }
 
 const continuation = { requestKey: "req-1", target: { session: { kind: "session", id: "s1" } }, revision: 3, state: "claimed", claim: { mode: "start" } };
@@ -71,11 +80,11 @@ function seeded(node: Body = before) {
 }
 const row = (id: string, expectedVersion: number, body: Body) => ({ kind: BOARDS, id, expectedVersion, metadata: META, secureBody: new TextEncoder().encode(JSON.stringify(body)) });
 /** The board batch the SDK writes for one changed step, over the rows as stored now: the head one version on and that step's cell. */
-function batch(fake: ReturnType<typeof fakeHost>, change: (node: Body) => Body, headChange: Body = {}) {
-  const held = fake.rows.get(`${BOARDS}/b1`)!, cell = fake.rows.get(`${BOARDS}/b1.0`)!;
+function batch(fake: ReturnType<typeof fakeHost>, change: (node: Body) => Body, headChange: Body = {}, at = { board: "b1", cell: "b1.0" }) {
+  const held = fake.rows.get(`${BOARDS}/${at.board}`)!, cell = fake.rows.get(`${BOARDS}/${at.cell}`)!;
   const version = (held.body.version as number) + 1;
-  return [row("b1", held.version, { ...held.body, version, ...headChange }),
-    row("b1.0", cell.version, { ...cell.body, node: { ...change(cell.body.node as Body), changedAt: version } })];
+  return [row(at.board, held.version, { ...held.body, version, ...headChange }),
+    row(at.cell, cell.version, { ...cell.body, node: { ...change(cell.body.node as Body), changedAt: version } })];
 }
 const nodeOf = (fake: ReturnType<typeof fakeHost>) => fake.rows.get(`${BOARDS}/b1.0`)!.body.node as Body & { attempts: Body[]; continuation: Body };
 const opened = (node: Body) => ({ ...node, attempts: [...(node.attempts as Body[]), a1] });
@@ -85,11 +94,12 @@ const { claim: _claim, ...unclaimed } = continuation;
 const givenBack = (node: Body) => ({ ...node, continuation: { ...unclaimed, revision: 4, state: "eligible" } });
 
 /** A start that opens its attempt on the step while still allowed (the SDK's `openCollaborationAttempt`), then is refused. */
-async function refusedStart(fake: ReturnType<typeof fakeHost>, work: (storage: NodeHost["storage"]) => Promise<void>, open = (node: Body) => opened(node)) {
+async function refusedStart(fake: ReturnType<typeof fakeHost>, work: (storage: NodeHost["storage"]) => Promise<void>,
+  open = async (storage: NodeHost["storage"]) => { await storage.commitBatch(batch(fake, opened)); }) {
   const effects = prologueEffects(fake.host);
   let revoked = false;
   await effects.start({ beforeStart: async () => { if (revoked) throw new Error("授权已撤回"); }, assertBeforeStart: () => undefined }, async () => {
-    await effects.host.storage.commitBatch(batch(fake, open));
+    await open(effects.host.storage);
     revoked = true;
     await assert.rejects(effects.beforeEffect(), /授权已撤回/);
     fake.writes.length = 0;
@@ -121,6 +131,9 @@ test("S-18 C-09 after a refused start, a board write carrying anything more than
       ["the step marked done", batch(fake, node => ({ ...refused(node), state: "succeeded" }))],
       ["an attempt settled other than refused", batch(fake, node => ({ ...node, attempts: [a0, { ...a1, state: "settled", settledAtMs: 9 }] }))],
       ["a refusal reason carrying text", batch(fake, node => ({ ...node, attempts: [a0, { ...a1, state: "refused", settledAtMs: 9, reason: { code: "X", detail: "正文" } }] }))],
+      ["a refusal code that is text", batch(fake, node => ({ ...node, attempts: [a0, { ...a1, state: "refused", settledAtMs: 9, reason: { code: "授权已撤回" } }] }))],
+      ["a refusal code past one error code's length", batch(fake, node => ({ ...node, attempts: [a0, { ...a1, state: "refused", settledAtMs: 9, reason: { code: "A".repeat(65) } }] }))],
+      ["a refusal code that is no string", batch(fake, node => ({ ...node, attempts: [a0, { ...a1, state: "refused", settledAtMs: 9, reason: { code: ["ACTION_REVOKED"] } }] }))],
       ["the step back to waiting while the attempt this start opened is still live", batch(fake, waiting)],
       ["the continuation given back while the attempt this start opened is still live", batch(fake, givenBack)],
       ["only the version moved on", batch(fake, node => node)],
@@ -157,6 +170,57 @@ test("S-18 C-09 a refused start's bookkeeping lands once: a move already written
   assert.deepEqual(fake.writes, ["app~taskboards/b1", "app~taskboards/b1.0", "app~taskboards/b1", "app~taskboards/b1.0"]);
   const node = nodeOf(fake);
   assert.deepEqual([node.state, node.attempts.map(one => [one.id, one.state, (one.reason as Body | undefined)?.code]), node.continuation.state], ["waiting", [["a0", "settled", undefined], ["a1", "refused", "ACTION_REVOKED"]], "claimed"]);
+});
+
+test("S-18 C-09 a refused start's bookkeeping lands on one step only: a step on the same board, or on another board, whose attempt the same start opened stays as it was", async () => {
+  for (const [where, at] of [["the same board", { board: "b1", cell: "b1.1" }], ["another board", { board: "b2", cell: "b2.0" }]] as const) {
+    const fake = seeded();
+    // The start opened an attempt on a second step too, and settled that one refused itself while still allowed: that step
+    // then holds nothing of this start's still live, and only its waiting and its continuation are left to move.
+    const a2 = { id: "a2", state: "dispatching", requestKey: "start:req-2" };
+    const second = { ...before, id: "n2", title: "发邮件", attempts: [], continuation: { ...continuation, requestKey: "req-2" } };
+    if (at.board === "b2") fake.seed(BOARDS, "b2", 2, { ...head, id: "b2", key: "k2" });
+    fake.seed(BOARDS, at.cell, 1, { kind: "cell", board: at.board, cell: Number(at.cell.split(".")[1]), node: second });
+    const settledSecond = (node: Body) => ({ ...node, attempts: [{ ...a2, state: "refused", settledAtMs: 8, reason: { code: "ACTION_REVOKED" } }] });
+    await refusedStart(fake, async storage => {
+      await storage.commitBatch(batch(fake, settle("a1")));
+      await assert.rejects(storage.commitBatch(batch(fake, waiting, {}, at)), /授权已撤回/, `the second step left waiting on ${where}`);
+      await assert.rejects(storage.commitBatch(batch(fake, givenBack, {}, at)), /授权已撤回/, `the second step's continuation given back on ${where}`);
+    }, async storage => {
+      await storage.commitBatch(batch(fake, opened));
+      await storage.commitBatch(batch(fake, node => ({ ...node, attempts: [a2] }), {}, at));
+      await storage.commitBatch(batch(fake, settledSecond, {}, at));
+    });
+    assert.deepEqual(fake.writes, ["app~taskboards/b1", "app~taskboards/b1.0"], where);
+    const other = fake.rows.get(`${BOARDS}/${at.cell}`)!.body.node as Body & { continuation: Body };
+    assert.deepEqual([other.state, other.continuation.state], ["running", "claimed"], where);
+  }
+});
+
+test("S-18 C-09 two of a refused start's batches carrying the same move at once: one lands, the other is refused and writes nothing", async () => {
+  const fake = seeded();
+  await refusedStart(fake, async storage => {
+    const [first, second] = await Promise.allSettled([storage.commitBatch(batch(fake, settle("a1"))), storage.commitBatch(batch(fake, settle("a1")))]);
+    assert.equal(first.status, "fulfilled");
+    assert.equal(second.status, "rejected");
+    assert.match(String((second as PromiseRejectedResult).reason), /授权已撤回/);
+  });
+  assert.deepEqual(fake.writes, ["app~taskboards/b1", "app~taskboards/b1.0"]);
+  assert.deepEqual(nodeOf(fake).attempts.map(one => [one.id, one.state]), [["a0", "settled"], ["a1", "refused"]]);
+});
+
+test("S-18 C-09 a refused start's move whose write failed is not used up: written again over the rows as they stand, it lands", async () => {
+  const fake = seeded();
+  await refusedStart(fake, async storage => {
+    fake.conflictOnce();
+    await assert.rejects(storage.commitBatch(batch(fake, settle("a1"))), /STORAGE_CONFLICT/);
+    await storage.commitBatch(batch(fake, settle("a1")));
+    await storage.commitBatch(batch(fake, waiting));
+    await storage.commitBatch(batch(fake, givenBack));
+  });
+  assert.deepEqual(fake.writes, ["app~taskboards/b1", "app~taskboards/b1.0", "app~taskboards/b1", "app~taskboards/b1.0", "app~taskboards/b1", "app~taskboards/b1.0"]);
+  const node = nodeOf(fake);
+  assert.deepEqual([node.state, node.attempts.map(one => [one.id, one.state]), node.continuation.state], ["waiting", [["a0", "settled"], ["a1", "refused"]], "eligible"]);
 });
 
 test("S-18 C-09 the refusal's bookkeeping is no pass outside a refused start: a start still allowed asks its authority for every write", async () => {

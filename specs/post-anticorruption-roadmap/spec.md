@@ -12,7 +12,7 @@
 
 <a id="execution-batches"></a>
 
-## 01～127
+## 01～128
 
 2026-11-18 按未开工批次复查调整（[决定 52](reference/decisions.md#decision-52)）：新增 36A 逐屏打磨（排在 37 前）与 63A 记忆 P2（从 64 拆出），72 并入 77，各批的前提、范围与前置按代码更正，见各批次文件「11-18 复查」一节。同日新增 [91](reference/batches/91.md)（决定 54）并随后合并全产品界面／布局／行为反馈打磨与开发指引收口，拆成紧邻双段 [91（91A）](reference/batches/91.md) 与 [91B](reference/batches/91b.md)（按最大批号编在 90 后，实际前置为 35-2、36A、37-2，不等 38～89；[90](reference/batches/90.md) 仍为整条路线最终交付对账，[决定 55](reference/decisions.md#decision-55)）。
 
@@ -37,6 +37,8 @@
 2026-12-01 同日定稿第 113 批任务板重构与对话生命周期（`specs/taskboard-refactor/spec.md`、总规范 §5.9 第 19～32 条）、工作终端收归个人助理 [`117-10`](reference/batches/117.md#batch-117-item-10)（[决定 77](reference/decisions.md#decision-77)）及 113 后 Goal×TaskBoard 正交底座与双仓分窗通用化收口（[决定 78](reference/decisions.md#decision-78)，**严守不打扰在途第 113 批**）：113 交付按对话分板、项目常驻板（`molis-project:<id>`）、单一委派引擎与 `agent.conversation.end@1` 三态生命周期（无「主对话」与「已关闭」）；原 `62-4` 拆为并行 [`62-4A`](reference/batches/62.md#batch-62-item-4a)（Goal×TaskBoard 通用底座、3+1 插话与即时反馈、共享 `/plan→cells`、中性 `step_pause_mode`、Opt-In 对话板/清理接入、唯一共享 `/` `prompt-commands` 与退役 `ending-review` 二次裁判）∥ [`62-4B`](reference/batches/62.md#batch-62-item-4b)（中性会话底座、`AgentReviewRow`、`agent-host` 二级函数口与单点 `project-guidance` 注入）；`91B` 拆出 [`91B-0`](reference/batches/91b.md#batch-91b-item-0)（管道/`C-10` 隔离/统一侧栏槽/`CharacterMembers`）→ [`91B-1`](reference/batches/91b.md#batch-91b-item-1)（视觉打磨；5→1 审批卡与 3→1 恢复卡归 [`121-2`](reference/batches/121.md#batch-121-item-2) 独占）；项目常驻板界面并入 [`121-3`](reference/batches/121.md#batch-121-item-3) 与 [`122-2/3`](reference/batches/122.md#batch-122-item-2)（不另建第三张表）；113 任务板提示词在 `127` 登记为 `internal`；`TB-06` 离线回放入 `63-2`；子代理默认采用可配置 `SubagentLimits.maxDepth: 1`（非硬编码禁令）；按 `91B-0 → 91B-1 → 62 → 65-0+116 → 115–127` 推进双仓通用化，并严守用户 5 项产品取舍（保留 `ask_each_step`［通用化 `step_pause_mode`］、简化 `goal-context-changed`、保留自动划选 Context Bus［切默认模型二级口］、`62-4A` 后退役 `ending-review` 二次裁判、保留独立 `project-guidance`［单点注入］）。
 
 2026-12-03 按 Agent 执行质量、防走歪与流程控制总纲（[决定 79](reference/decisions.md#decision-79)、[总纲](../agent-execution-governance/spec.md) `AEG-01`～`AEG-14`）及同日 113 后全路线交叉审计 5 项用户拍板（`A1`–`A5`）：不新增独立批次，所有执行质量增量挂入既有 [`62-0`](reference/batches/62.md#batch-62-item-0)（`continuationCoalesceMs` 短窗合流＋`NodeAttempt` 回执索引）、[`62-4A`](reference/batches/62.md#batch-62-item-4a)（L2 反填表软指引：工具入参极简、零填表元数据、提供英文 `model_description`）、[`62-4B`](reference/batches/62.md#batch-62-item-4b)（L0/L1＋4 条 L3 对话尾部非阻断轻提醒）、[`127-2`/`127-3`/`127-5`](reference/batches/127.md)（6 类英文执行策略、L4 Coding 技能自检、反填表软指引，且 `127-3` 独占 `recipes.ts → Skill`［`A1`］）、[`115`](reference/batches/115.md)（`115-7`/`115-8`/`115-9` 保留原编号［`A3`］，`115-8` 微观反例＋宏观防腐双镜头替代 0–100 打分）、[`116`](reference/batches/116.md)（`Zone 1` 冻进 `Static system`、`reply_language` 放 `Dynamic system` 尾部，记忆正文改自然语言禁填表，会话临时上下文留 Prologue Session 且不设 7–30 天自动硬删［`A5`］）与 [`117`](reference/batches/117.md)；同步钉死显式无环链 `125-3 → 122-2 → 121-2`（`A2`）与新项目默认预设 `Pages + Todo + Jelly`（`A4`）。
+
+2026-12-03 同日按空间传递动效平台能力拍板（[决定 80](reference/decisions.md#decision-80)、[需求](../spatial-transfer/spec.md)）：新增 [128](reference/batches/128.md)（`128-1`～`128-3` 三个递进 PR，验收 `STF-01`～`STF-15`），把跨表面/跨插件/AI 协作的「原样卡片/缩略图 → 软夹紧（`280–300px`）→ 收拢成小胶囊 → 吸入落点」飞入收纳动效沉淀为全平台平权能力（`UiPageTransfer` 合同、`molisCraft.transfer`、`host.transfer`、`data-mw-transfer-source` 与 12 类逻辑锚点降级链，覆盖 7 大类 31 场景，含中键后台新开标签与克制的 AI 跨插件投影）；`128-1` 排在 [`91B-1`](reference/batches/91b.md#batch-91b-item-1)（含 `91B-0`/`113`/`111`/`91`）之后先出 `/__ui/catalog` 交互定样，绝不打扰在途 `113`，与 `91B-2/3`、`62`、`104`、`105` 并行，不阻塞 `114`～`126` 专项第 1 步定样；`128-3` 另等 [`62-1A`](reference/batches/62.md#batch-62-item-1)；第 `90` 批对账范围扩至 `01～128`。
 
 | 批次 | 批次内内容 |
 | --- | --- |
@@ -407,12 +409,15 @@
 |  | [`127-3` · 角色、技能与场景能力收口（对齐 115–126 新结构，搬迁前留一次本机默认模型轻量对照）](reference/batches/127.md#batch-127-item-3) |
 |  | [`127-4` · 界面文案侧：平台不点名插件、不走词典的出口收回、二元语言分支清零、未引用词条升 CI 报错](reference/batches/127.md#batch-127-item-4) |
 |  | [`127-5` · 开发文档英文化与对账（排在 `111-3` 后；只收口已落地 `113`/`111` 规范英文终稿与决定 79 反填表软指引，6 份 Opt-In 合同文档由 `91B-0`/`62-4A`/`119-5`/`121-2`/`124-6`/`125-3` 各自同 PR 追加）](reference/batches/127.md#batch-127-item-5) |
+| [128](reference/batches/128.md) | [`128-1` · 平台合同、`molisCraft.transfer` 动效内核与 `/__ui/catalog` 交互定样（定样关口）](reference/batches/128.md#batch-128-item-1)（2026-12-03 新增，等 `91B-1` 合入，与 `91B-2/3`、`62`、`104`、`105` 并行；3 项各一个 PR，[决定 80](reference/decisions.md#decision-80)、[需求](../spatial-transfer/spec.md)） |
+|  | [`128-2` · 外壳 `spatial-transfer` 锚点引擎、`srcdoc` 安全快照桥接与全平台既有枢纽自动接管（覆盖 A～E、G 类含 `openBehind` 后台开标签）](reference/batches/128.md#batch-128-item-2) |
+|  | [`128-3` · AI 跨插件协作与端口联动 SSE `transfer_hint`（克制触发＋叠堆节流）、文档/Skill 同步与全量验收](reference/batches/128.md#batch-128-item-3) |
 
 <a id="server-batch"></a>
 
 ## 服务端批
 
-排在 01～127 及 M1（[`REL-5`](reference/batches/rel-5.md) `1.0.0`）发出之后，开工时间由用户定；01～127 不等它。后续服务端需求继续加在这一批。
+排在 01～128 及 M1（[`REL-5`](reference/batches/rel-5.md) `1.0.0`）发出之后，开工时间由用户定；01～128 不等它。后续服务端需求继续加在这一批。
 
 | 批次 | 批次内内容 |
 | --- | --- |
@@ -441,7 +446,7 @@
 
 ## 发行批
 
-只为对外发行才要的事（2026-11-14 用户定，[决定 45](reference/decisions.md#decision-45)，[发行批总则](reference/release-batch.md)）：开工时间由用户定，01～127 不等它；`REL-5`（M1 `1.0.0`）排在第 `90` 批 Clean v1 封板之后发出，保阶段 3～4 开发全程零历史兼容迁移包袱。
+只为对外发行才要的事（2026-11-14 用户定，[决定 45](reference/decisions.md#decision-45)，[发行批总则](reference/release-batch.md)）：开工时间由用户定，01～128 不等它；`REL-5`（M1 `1.0.0`）排在第 `90` 批 Clean v1 封板之后发出，保阶段 3～4 开发全程零历史兼容迁移包袱。
 
 | 批次 | 批次内内容 |
 | --- | --- |

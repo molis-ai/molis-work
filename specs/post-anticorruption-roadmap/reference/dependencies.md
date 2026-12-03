@@ -965,3 +965,30 @@ flowchart LR
 | `workflows` 与资产引用链 | `127-2 → 124-3 → 123-4 → 123-5 → 124-6`（先由 `124-3` 删除旧 `step-runner.ts` 重写 `workflows`，`123-4` 再叠加查询步骤；`124-6` 明确等 `123-5` 资产引用图；`124` 共同前置补齐 `91B-2`/`91B-3`） | [123](batches/123.md)、[124](batches/124.md) |
 | `AttentionStore` 与通知／Schedule 链（`A2`） | `125-3 → 122-2 → 121-2`（`A2` 显式串行）；`125-3 → 117-4 → 125-4 → {117-7, 118-5, 120-5}`（`125-3` 先注册已存在渠道，后续批次落地再挂；`120-5` 移除已无独立聊天库的 `Schedule`；`125-4` 先把 `assistant-followups` 收口至 `horizontal/scheduler`，`117-7` 直接消费）；新项目默认预设统一为 `Pages + Todo + Jelly`（`A4`） | [125](batches/125.md)、[122](batches/122.md)、[121](batches/121.md)、[117](batches/117.md)、[118](batches/118.md)、[120](batches/120.md) |
 | 跨专项同文件防撞与系统技能链 | `122-3 → {114-6, 121-3}`（`blueprints/adopt.ts` 与 `horizontal/surfaces` 串行）；`115-6` 与 `117-7`/`117-10` 协调 `horizontal/sessions`（统一用 `home.db`）；`113-5` + `127-2` → `70-10`（写 `plugins/content` 英文 `SKILL.md`）→ `89-C`；`91` + `91B` 纳入 `116` 共同前置 | [122](batches/122.md)、[114](batches/114.md)、[121](batches/121.md)、[70](batches/70.md)、[89](batches/89.md)、[116](batches/116.md) |
+
+<a id="deps-2026-12-03-spatial-transfer"></a>
+
+### 12-03 空间传递动效平台能力：新增第 128 批（[决定 80](decisions.md#decision-80)）
+
+[128](batches/128.md) 排在 `91B-0`（`srcdoc` `MessagePort` 生命周期、清退双 `rAF` 叠层与统一侧栏槽）及 `91B-1`（外壳与 `packages/design-system` 共享令牌收口）合入之后开工，**绝不打扰在途第 `113` 批**，可与 `91B-2/3`、`62`（前两项）、`104`、`105` 并行，且**不阻塞** `114`～`126` 各专项第 1 步定样；`128-3` 另等 `62-1A`（稳定 `agent-host` 工具流与单复用 SSE 投递口）。第 `90` 批、`REL-5` 与服务端批覆盖范围扩至 `01～128`。
+
+```mermaid
+flowchart LR
+  B91B0["91B-0 管道与统一侧栏槽"] --> B91B1["91B-1 外壳与设计令牌"]
+  B91B1 --> S128_1
+  subgraph S128["128 空间传递动效平台能力"]
+    direction LR
+    S128_1["① 合同、molisCraft.transfer 与 catalog 定样"] --> S128_2["② 外壳锚点引擎、srcdoc 桥接与既有枢纽接管"] --> S128_3["③ AI 跨插件 SSE 投影、文档同步与验收"]
+  end
+  B62_1A["62-1A Agent 工具流"] --> S128_3
+  S128_2 -.非阻塞按需复用.-> MODS["114、117-10、119～122 新入口"]
+  S128_3 --> B90["90 最终交付对账 (01～128)"]
+```
+
+| 批次／子项 | 前置与衔接 | 文件 |
+| --- | --- | --- |
+| `128-1` | 等 `91B-1`（隐含 `91B-0`、`113`、`111`、`91`）；与 `91B-2/3`、`62`、`104`、`105` 并行；交付合同、动效内核与 `/__ui/catalog` 交互定样关口 | [128](batches/128.md#batch-128-item-1) |
+| `128-2` | 等 `128-1` 合入且用户定样确认；交付外壳 `spatial-transfer` 锚点引擎、`srcdoc` 安全快照桥接与 A～E、G 类既有枢纽自动接管 | [128](batches/128.md#batch-128-item-2) |
+| `128-3` | 等 `128-2`、`62-1A`；交付 F 类 AI 跨插件与端口联动单复用 SSE `transfer_hint`（守 D-5 克制规则）、文档/Skill 同步与全量验收 | [128](batches/128.md#batch-128-item-3) |
+| `114`、`117-10`、`119`～`122` | **非阻塞弱衔接**：不挡各专项第 1 步定样；`128-2` 合入后各专项新入口自动继承平台枢纽或按需标 `data-mw-transfer-source` / 调 `host.transfer` | [114](batches/114.md)、[117](batches/117.md)、[119](batches/119.md)～[122](batches/122.md) |
+| `90`、`REL-5`、服务端批 | 覆盖范围改为 `01～128` | [90](batches/90.md) |

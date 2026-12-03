@@ -109,6 +109,10 @@ export function statusOf(fact, reached, supervisor, declared = false) {
 export const CUTOVER = "2026-09-08";
 export const SPINE = ["packages/kernel", "packages/plugin-runtime"];
 const points = (value, high, low) => (value >= high ? 2 : value >= low ? 1 : 0);
+// The sizes above which a file, class or function counts as a giant unit for the planned-depth suggestion of --table only
+// (docs/system/PACKAGE-BOUNDARIES.md 计划深度). Since batch 113-2 no gate holds code to these sizes.
+const GIANT_UNIT_SIZES = { file: 2500, classLines: 1200, classMethods: 60, functionLines: 600 };
+
 export function plannedDepth({ path: packagePath, lines, churn, dependedBy, giants }) {
   const score = points(lines, 9000, 3000) + points(churn, 100, 40) + points(dependedBy, 17, 4) + points(giants, 10, 4);
   if (score >= 4 || SPINE.includes(packagePath)) return "深";
@@ -217,8 +221,7 @@ async function main() {
     const owner = line ? ownerOf(sorted, line) : undefined;
     if (owner && !seen.has(owner.path)) { seen.add(owner.path); churn.set(owner.path, (churn.get(owner.path) ?? 0) + 1); }
   }
-  const limits = JSON.parse(readFileSync(path.join(root, "tooling/gates/limits.json"), "utf8"));
-  const giantUnits = Object.keys(measureGiantUnits(snapshot, limits));
+  const giantUnits = Object.keys(measureGiantUnits(snapshot, GIANT_UNIT_SIZES));
   const giants = new Map();
   for (const unit of giantUnits) {
     const owner = ownerOf(sorted, unit.replace(/^(?:file|class|function) /, "").split("#")[0]);

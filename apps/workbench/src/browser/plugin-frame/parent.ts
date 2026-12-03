@@ -77,7 +77,10 @@ function openProjectHome(path: string, held: () => void): void {
   // and a second jump right after the first is said, not dropped in silence.
   try {
     const last = Number(sessionStorage.getItem(PROJECT_JUMP_KEY) ?? 0);
-    if (Date.now() - last < PROJECT_JUMP_COOLDOWN_MS) { held(); return; }
+    if (Date.now() - last < PROJECT_JUMP_COOLDOWN_MS) {
+      held();
+      return;
+    }
     sessionStorage.setItem(PROJECT_JUMP_KEY, String(Date.now()));
   } catch { /* Without storage the jump still happens; the shell's own load is the limit. */ }
   let shell: Window = window;

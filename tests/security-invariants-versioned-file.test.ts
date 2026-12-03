@@ -174,7 +174,7 @@ test("S-upgrade-too-new-untouched: the other files that used to read as empty: n
       const records = new ComputerRecords(home);
       assert.equal(records.get(id), null);
       assert.deepEqual(records.list(), []);
-      assert.equal(records.finish(id, { outcome: "completed", conclusion: "", unfinished: [] }), null);
+      assert.equal(records.finish(id, { outcome: "completed", unfinished: [] }), null);
       assert.equal(records.step(id, { kind: "note" } as never), null);
       // Removing goes by the id alone: a record this build does not show is not this build's to take away.
       assert.throws(() => records.remove(id), { code: "storage.store_too_new" });

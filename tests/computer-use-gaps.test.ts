@@ -225,7 +225,7 @@ test("a record without its start time is skipped, so the others are still listed
   const records = new ComputerRecords(home);
   const good = records.start({ session_id: "s", run_id: null, project_id: null, goal: "完整的一轮" });
   records.step(good.id, { kind: "act", app: null, summary: "点一下" }, new Uint8Array([1, 2, 3]));
-  records.finish(good.id, { outcome: "completed", conclusion: "做完了", unfinished: [] });
+  records.finish(good.id, { outcome: "completed", unfinished: [] });
   const broken = records.start({ session_id: "s", run_id: null, project_id: null, goal: "缺开始时间" });
   const file = path.join(home, "computer", "records", broken.id, "record.json");
   const { started_at: _started, ...rest } = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
@@ -292,9 +292,8 @@ test("the desktop driver stores the round's project and frees the computer when 
     assert.equal(desk.holding(), null);
     assert.equal(desk.state().record_id, null);
     const finished = records.get(openId);
-    // 「打开备忘录」 names no window, file or record to check: not completed, and the reason says so.
-    assert.equal(finished?.outcome, "failed");
-    assert.match(finished?.conclusion ?? "", /没有写要核对的窗口、文件或记录/);
+    // BM-1166: the run completed, so the record is completed; the goal's wording is not graded.
+    assert.equal(finished?.outcome, "completed");
     assert.equal(typeof finished?.ended_at, "string");
 
     driver.describeRound!(next, { run_id: null, project_id: "project-b", goal: "下一轮" });
@@ -436,7 +435,7 @@ test("W3-10-4-01 RAC-910: the computer tab hands the record's words to the Host,
     routePrefix: string; say: (text: string) => void; sayError: (error: unknown, fallback?: string) => void;
     readText: typeof readText; state: { record_id?: string };
   }) => Promise<void>;
-  const record = { outcome: "completed", goal: "算一笔", conclusion: "", started_at: "2026-10-11T00:00:00.000Z", steps: [{ summary: "打开", shot: "001.png", app: { name: "TextEdit" } }] };
+  const record = { outcome: "completed", goal: "算一笔", started_at: "2026-10-11T00:00:00.000Z", steps: [{ summary: "打开", shot: "001.png", app: { name: "TextEdit" } }] };
   const run = async (shelved: { ok: boolean; status: number; body: unknown }) => {
     const calls: { url: string; method: string; body?: string }[] = [];
     const said: string[] = [];

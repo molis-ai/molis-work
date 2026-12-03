@@ -56,7 +56,6 @@ function renderMarkdown(record: ComputerRecord): string {
     "# " + uiText.text("workbench.computer-record.title"),
     record.goal ? uiText.text("workbench.computer-record.goal", { goal: record.goal }) : "",
     uiText.text("workbench.computer-record.timing", { start: date(record.started_at), end: record.ended_at ? date(record.ended_at) : uiText.text("workbench.computer-record.not-ended"), outcome }),
-    record.conclusion ? `\n${record.conclusion}` : "",
     record.unfinished.length ? "\n" + uiText.text("workbench.computer-record.unfinished") + "\n" + record.unfinished.map(one => "- " + one).join("\n") : "",
     "\n## " + uiText.text("workbench.computer-record.steps"),
   ];

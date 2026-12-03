@@ -13,7 +13,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { localWebActionContext } from "./local-web-actions.js";
-import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebJson, sendLocalWebJson } from "./web-http.js";
 import { captureRuntimeStageOwner, type HomeStageHalves, type StageEntry } from "./project-plugin-stages.js";
 import { hostLog } from "./host-log.js";
 import { dispatchRuntimePluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
@@ -162,7 +162,7 @@ export async function handleHomePluginHttp(request: IncomingMessage, response: S
       stop,
       readBody: async (request, maxBytes) => {
         // The route's own limit, or every plugin route's default (`PLUGIN_ROUTE_DEFAULT_BODY_BYTES`). Each plugin also validates its input.
-        try { return await readLocalWebBody(request, maxBytes); }
+        try { return await readLocalWebJson(request, maxBytes); }
         catch (error) { if (error instanceof ActionError) throw error; throw new ActionError(error instanceof RangeError ? "actions.input_too_large" : "actions.input_invalid",
           localizeWebErrorMessage(error, "common.error.invalid")); }
       },

@@ -233,7 +233,7 @@ export class PartitionPlatformServices {
       ...(options.expired ? { expired: options.expired } : {}),
       ...(options.failed ? { failed: options.failed } : {}),
     });
-    this.overview = new OverviewService(openOverviewIndex({ homeDirectory: options.home }), {
+    this.overview = new OverviewService(openOverviewIndex({ homeDirectory: options.home, partitionRoot }), {
       // A reminder time read from a plugin's overview table becomes a due entry of that plugin in that partition, so one synced in rings too.
       reminders: (library, entries) => {
         this.due.replaceOverview({ install_id: library.install_id, plugin_id: library.plugin_id, partition_id: library.partition_id }, entries);
@@ -329,7 +329,7 @@ export function forgetInstallationPlatformRecords(home: string, installId: strin
     try { due.clearInstall(installId, partition); } finally { due.close(); }
   });
   ifStore(home, TEXT_SEARCH_STORE, () => {
-    const index = new OverviewService(openOverviewIndex({ homeDirectory: home }));
+    const index = new OverviewService(openOverviewIndex({ homeDirectory: home, partitionRoot }));
     try { index.removeInstall(installId, partition); } finally { index.close(); }
   });
   if (options.dataGoes) forgetRetainedPlatformRecords(home, installId, partition, options.installedElsewhere);
@@ -355,7 +355,7 @@ export function forgetRetainedPlatformRecords(home: string, installId: string, p
 /** A synchronized write or a restore reached a partition while no services run: mark its libraries dirty in the overview index, if there is one. */
 export function markPartitionChanged(home: string, partitionId: string, installId?: string): void {
   ifStore(home, TEXT_SEARCH_STORE, () => {
-    const index = new OverviewService(openOverviewIndex({ homeDirectory: home }));
+    const index = new OverviewService(openOverviewIndex({ homeDirectory: home, partitionRoot }));
     try { index.markDirty(partitionId, installId); } finally { index.close(); }
   });
 }
@@ -367,7 +367,7 @@ export function forgetPartitionPlatformRecords(home: string, partitionId: string
     try { due.clearPartition(partitionId); } finally { due.close(); }
   });
   ifStore(home, TEXT_SEARCH_STORE, () => {
-    const index = new OverviewService(openOverviewIndex({ homeDirectory: home }));
+    const index = new OverviewService(openOverviewIndex({ homeDirectory: home, partitionRoot }));
     try { index.removePartition(partitionId); } finally { index.close(); }
   });
   ifStore(home, EVIDENCE_STORE, () => {

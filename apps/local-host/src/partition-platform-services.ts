@@ -334,6 +334,11 @@ export class PartitionPlatformServices {
     this.timer.arm();
   }
 
+  /** Settles once the overview rebuild under way, if any, has read every library or stopped; never rejects. */
+  async rebuildSettled(): Promise<void> {
+    await this.rebuild?.done;
+  }
+
   /** Stops the overview rebuild; settles once it no longer borrows anything (its listing of the partitions may be under way). */
   async stopRebuild(): Promise<void> {
     await this.rebuild?.stop();

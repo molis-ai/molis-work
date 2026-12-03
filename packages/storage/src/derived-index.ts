@@ -80,10 +80,16 @@ export function rebuildDerivedIndex<Owner>(registration: DerivedIndexRegistratio
     settle({ name: registration.name, ...counts, ms: Math.round(performance.now() - started), stopped, ...(error === undefined ? {} : { error }) });
   };
   const next = (queue: readonly Owner[], at: number) => {
-    if (stopped || at >= queue.length) { finish(); return; }
+    if (stopped || at >= queue.length) {
+      finish();
+      return;
+    }
     turn = setImmediate(() => {
       turn = undefined;
-      if (stopped) { finish(); return; }
+      if (stopped) {
+        finish();
+        return;
+      }
       counts[deriveOwner(registration, queue[at]!)]++;
       next(queue, at + 1);
     });
@@ -91,7 +97,10 @@ export function rebuildDerivedIndex<Owner>(registration: DerivedIndexRegistratio
   // Even dropping the index waits for a turn of its own: the caller (the Host getting ready) returns first.
   turn = setImmediate(() => {
     turn = undefined;
-    if (stopped) { finish(); return; }
+    if (stopped) {
+      finish();
+      return;
+    }
     listing = true;
     void (async () => {
       registration.clear();
@@ -105,7 +114,10 @@ export function rebuildDerivedIndex<Owner>(registration: DerivedIndexRegistratio
     running: () => !finished,
     stop() {
       stopped = true;
-      if (turn) { clearImmediate(turn); turn = undefined; }
+      if (turn) {
+        clearImmediate(turn);
+        turn = undefined;
+      }
       // A listing under way finishes the rebuild itself once it returns (`next` sees `stopped`).
       if (!listing) finish();
       return done;

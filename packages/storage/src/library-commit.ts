@@ -53,7 +53,10 @@ export function runLibraryTransaction<T>(connection: LibraryCommitConnection, bo
       // The point's name is the primitive's: nothing a caller passes reaches the SQL text.
       const name = `library_savepoint_${++savepoints}`, mark = effects.length;
       connection.exec(`SAVEPOINT ${name}`);
-      const undo = () => { effects.length = mark; connection.exec(`ROLLBACK TO ${name}`); };
+      const undo = () => {
+        effects.length = mark;
+        connection.exec(`ROLLBACK TO ${name}`);
+      };
       try {
         const result = savepointBody();
         requireSynchronous(result, "保存点必须同步完成，不能包含异步等待");
@@ -63,7 +66,10 @@ export function runLibraryTransaction<T>(connection: LibraryCommitConnection, bo
         return result.value;
       } catch (error) {
         try {
-          if (connection.inTransaction()) { undo(); connection.exec(`RELEASE ${name}`); }
+          if (connection.inTransaction()) {
+            undo();
+            connection.exec(`RELEASE ${name}`);
+          }
         } catch (rollbackError) { options.rollbackFailed?.(rollbackError); }
         throw error;
       }

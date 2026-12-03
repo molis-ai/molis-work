@@ -19,7 +19,8 @@ function enablementMap(reachable: ReadonlySet<string>): ReadonlyMap<string, bool
  *   the demo seed's), or a platform a test starts with no Host and that option on its ports (`everyWithoutCatalog`): every plugin is a member.
  * - `unknown`: no catalog is bound (before the Host binds it, or once its Home side is released while closing), or the catalog does not list the
  *   partition. Nothing starts, stops or is written because of it: a stop would also drop the plugin's due entries and overview rows there.
- *   A project that was really deleted is closed by the project deletion service (`project-deletion-service.ts`), never by this read.
+ *   A project deleted or put in the recycle bin (here, or by a synced recycle through `admitSync`) is closed first by the project deletion
+ *   service (`project-deletion-service.ts`: its plugin instances, clock and Home jobs stop, and a recycled one cannot reopen), never by this read.
  */
 export type PartitionMembershipRead<T> = { readonly state: "known"; readonly value: T } | { readonly state: "unknown" } | { readonly state: "every" };
 

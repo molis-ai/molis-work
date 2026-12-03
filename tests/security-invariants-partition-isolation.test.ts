@@ -13,12 +13,12 @@ import {
   ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, createPluginPlatform, ensureProjectPlugins, existingPartitionPluginHost, HomeConsentLedger, homeStores, LocalProjectDatabase,
   mainOverviewLibrary, MolisWorkLocalHost, openHomePluginStore, onPartitionReminder, openPartitionPluginLibrary, openProjectVersionStores, overviewRowsFor, partitionChanged, PartitionPlatformServices,
   PartitionPluginAssembly, partitionOverviewLibraries, partitionPluginScope, pluginInstallRecords, projectPluginPlatform, refreshRunningProjectPlugins, releaseProjectPlugins,
-  runningProjectPluginState, startPartitionPluginInstance, handleProjectPluginHttp, type PartitionPluginScope,
+  runningProjectPluginState, startPartitionPluginInstance, handleProjectPluginHttp, type PartitionPluginScope, createPersonalCatalogRegistration, ProjectDeletionService,
 } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { inDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { createPluginRuntimeReleaseArtifact, installIdentity, pluginManifestDigest, SqlitePluginPrivateStorage, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository, UNSIGNED_TRUST } from "@molis-ai/molis-work-plugin-runtime";
-import { openOverviewIndex } from "@molis-ai/molis-work-storage";
+import { ensureStorageSpace, openOverviewIndex, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -783,6 +783,66 @@ test("UPP-21 S-partition-isolation a partition the bound catalog no longer lists
   assert.equal(disabled.mock.callCount(), 0);
   assert.deepEqual(dueIn(), [a.project_id]);
   assert.deepEqual(await wiringRows(), wiringBefore);
+});
+
+// An unknown membership stops nothing, so the recycle bin cannot lean on it: both ways a project goes there close it first, through the one
+// `ProjectDeletionService` and the Host's `closeProject` (the product entry's ports, and the ports the Host hands the personal catalog sync).
+test("UPP-21 S-partition-isolation recycling a project, here or by a synced recycle, closes it first: its plugin instance stops, no request or due wake reopens it, its due entry waits and a restore brings it back", { timeout: 175_000 }, async t => {
+  // The recycle bin is a personal space's (a local Home deletes instead): the Home is one before its Host starts.
+  const owner = personalStorageSpace("https://auth.example.test", "work", "alice");
+  const personalHome = await realpath(await mkdtemp(join(tmpdir(), "molis-work-recycle-")));
+  ensureStorageSpace(personalHome, owner);
+  const f = await serveHomeRuntime(t, { homeDirectory: personalHome });
+  const here = await f.project("本机回收", ["dataset"]), synced = await f.project("同步回收", ["dataset"]), kept = await f.project("留下的项目", ["dataset"]);
+  for (const p of [here, synced, kept]) await f.host.actionClient(p.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, p.project_id), datasetActions.create, { title: p.project_id });
+  const host = existingPartitionPluginHost(f.home), services = host?.services;
+  assert.ok(host && services, "the Host started the partition services");
+  const installId = installIdentity((await import("@molis-ai/molis-work-plugin-dataset")).datasetManifest);
+  for (const p of [here, synced]) services.registerDue({ install_id: installId, plugin_id: DATASET, partition_id: p.project_id }, { entry_key: "k", due_at: new Date(Date.now() + 3_600_000).toISOString() });
+  const running = () => host.assembly.instances().filter(item => item.plugin_id === DATASET).map(item => item.partition_id).sort();
+  const open = () => f.host.projects().map(row => row.project_id).sort();
+  const dueIn = () => { const due = openDueRegistry(f.home); try { return due.entries().filter(entry => entry.install_id === installId).map(entry => entry.partition_id).sort(); } finally { due.close(); } };
+  assert.deepEqual(running(), [here.project_id, synced.project_id, kept.project_id].sort());
+  const closed = async (p: typeof here, how: string) => {
+    assert.equal(running().includes(p.project_id), false, `${how}: the plugin instance stopped`);
+    assert.equal(open().includes(p.project_id), false, `${how}: the project's runtime (its clock and Home jobs) is closed`);
+    await assert.rejects(f.host.withProject(p.reference, async () => undefined), { code: "host.project_closing" }, `${how}: a request does not reopen it`);
+    await assert.rejects(host.assembly.acquire(DATASET, p.project_id, "due"), unavailable, `${how}: a due wake does not reopen it`);
+    assert.equal(running().includes(p.project_id), false);
+    assert.equal(dueIn().includes(p.project_id), true, `${how}: its due entry waits for a restore`);
+  };
+
+  // ① The product entry: the recycle route of the settings page.
+  const catalog = f.host.ensureWebCatalog(f.home, openMolisWorkProjectCatalog);
+  const stateOf = (projectId: string) => catalog.withCatalog({ homeDirectory: f.home }, value => value.recycle.inspect(projectId).state);
+  const recycle = async (recycled: boolean, operation: string) => f.request(`/api/settings/projects/${here.project_id}/recycle`, { method: "POST",
+    body: { recycled, confirmed: true, expected_state: await stateOf(here.project_id), operation_id: operation } });
+  const recycled = await recycle(true, "upp21-recycle-here");
+  assert.equal(recycled.status, 200, await recycled.clone().text());
+  await closed(here, "recycled here");
+
+  // ② Another device recycled it: the personal catalog registration receives it through the lifecycle service the Host gives it.
+  const lifecycle = new ProjectDeletionService(catalog.withCatalog, { isPanelAlive: () => false,
+    isProjectBusy: databasePath => f.host.synchronization.isProjectBusy(databasePath), releaseProject: async databasePath => { await f.host.closeProject(databasePath); } });
+  const registration = createPersonalCatalogRegistration(f.home, owner.spaceId, "alice", () => {}, catalog.withCatalog, "molis", { service: lifecycle, assertChildrenSettled() {} });
+  await registration.refresh();
+  let revision = 0; const base = new Map<string, number>();
+  for (let next = registration.withReplica(r => r.next()); next; next = registration.withReplica(r => r.next())) {
+    const event = next; revision++; registration.withReplica(r => r.acknowledge(event.key, event.operationId, revision)); base.set(event.key, revision);
+  }
+  const remote = { key: synced.project_id, operationId: "upp21-remote-recycle", base: base.get(synced.project_id)!, revision: revision + 1, value: null };
+  await registration.prepare(remote);
+  await registration.withMutation!({ kind: "receive", event: remote, retry: false }, () => registration.withReplica(r => r.receive(remote)));
+  assert.equal(await catalog.withCatalog({ homeDirectory: f.home }, value => value.recycle.isRecycled(synced.project_id)), true, "the synced recycle landed");
+  await closed(synced, "recycled by sync");
+  assert.deepEqual(running(), [kept.project_id], "the project that stayed keeps its instance");
+
+  // A restore here brings the project, its plugin and its due entry back.
+  const restored = await recycle(false, "upp21-restore-here");
+  assert.equal(restored.status, 200, await restored.clone().text());
+  await f.host.actionClient(here.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, here.project_id), datasetActions.list, {});
+  assert.equal(running().includes(here.project_id), true, "the restored project runs its plugin again");
+  assert.deepEqual(dueIn(), [here.project_id, synced.project_id].sort());
 });
 
 test("UPP-21 batch 107 an instance read as enabled and switched off before it starts never starts; a new instance waits for the old one to finish stopping", async () => withPartitions(async (home, a) => {

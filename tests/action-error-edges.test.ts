@@ -159,8 +159,8 @@ test("placement: a Todo that is gone or archived reads as 原对象已删除 (th
   assert.deepEqual([alive.state, alive.title, alive.can.move], ["ok", "发布后回访五位用户", true]);
 
   const archived = (await person.invoke(todoActions.create, { title: "已经做完的事" })).item;
-  const done = (await person.invoke(todoActions.status, { id: archived.id, status: "done" })).item;
-  await person.invoke(todoActions.archive, { id: archived.id, expected_revision: done.revision, archived: true });
+  await person.invoke(todoActions.status, { id: archived.id, status: "done" });
+  await person.invoke(todoActions.archive, { id: archived.id, archived: true });
   const removed = (await person.invoke(todoActions.create, { title: "删掉的事" })).item;
   await person.invoke(todoActions.remove, { id: removed.id });
   for (const [reader, itemReason, projectReason] of [

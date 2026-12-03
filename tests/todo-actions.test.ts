@@ -198,7 +198,6 @@ test("links: todo relations read from both ends; unreachable todos cannot be lin
   await assert.rejects(f.me.invoke(actions.link, { id: send.id, add: { kind: "todo", subject: { kind: "todo_item", id: wait.id }, title: "重复" } }), { code: "todo.invalid" });
   // A todo of another partition is not here to link to.
   const other = (await f.inA.invoke(actions.create, { title: "A 的事" })).item;
-  const sendNow = (await f.me.invoke(actions.get, { id: send.id })).item;
   await assert.rejects(f.agent.invoke(actions.link, { id: send.id, add: { kind: "todo", subject: { kind: "todo_item", id: other.id }, title: "A 的事", relation: "related", open: null, outcome: null } }), { code: "todo.not_found" });
   const outcome = await f.me.invoke(actions.link, { id: send.id, add: { kind: "outcome", subject: { kind: "page", id: "doc-1" }, title: "回复张总的草稿", outcome: "draft", open: { surface: "pages", id: "doc-1" } } });
   assert.equal(outcome.item.links.length, 2);
@@ -255,12 +254,12 @@ test("search entries and the object reader read this partition's todos", async t
   await assert.rejects(f.agent.invoke(todoSearchActions.subject, { subject_id: inA.id }), { code: "todo.not_found" });
   assert.equal((await f.agentA.invoke(todoSearchActions.subject, { subject_id: inA.id })).title, "A 项目的事");
   // What the person changed is said in the page's words, not as stored field names (search shows this text).
-  const changed = await f.me.invoke(actions.update, { id: mine.id, due_date: "2026-10-05", planned_date: "2026-10-02" });
+  await f.me.invoke(actions.update, { id: mine.id, due_date: "2026-10-05", planned_date: "2026-10-02" });
   const edited = (await f.agent.invoke(todoSearchActions.subject, { subject_id: mine.id })).content;
   assert.match(edited, /你手动改过：(截止日期、计划处理日期|计划处理日期、截止日期)/u);
   assert.doesNotMatch(edited, /due_date|planned_date/u);
   // Archived reads as gone from use (the readers' shared convention), though Todo still lists it under 已归档.
-  const done = await f.me.invoke(actions.status, { id: mine.id, status: "done" });
+  await f.me.invoke(actions.status, { id: mine.id, status: "done" });
   await f.me.invoke(actions.archive, { id: mine.id, archived: true });
   await assert.rejects(f.agent.invoke(todoSearchActions.subject, { subject_id: mine.id }), { code: "todo.not_found" });
 });

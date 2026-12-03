@@ -152,7 +152,7 @@ test("APR-07/08: publication pins the document's current association, and an exp
   assert.equal(artifact.version, 2);
   assert.equal(saved.goal_id, ""); assert.equal(saved.publication_pending, undefined);
   assert.deepEqual((await f.bound.invoke(pagesActions.get, { id: original.id })).document, saved);
-  const version = (await f.artifacts(original.id)).find(entry => entry.version === 2);
+  const version = (await f.artifacts(original.id)).find((entry: { version: number }) => entry.version === 2);
   assert.deepEqual(version?.payload, { title: edited.title, page_id: edited.id, goal_id: "", body: edited.body });
 });
 

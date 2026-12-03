@@ -68,7 +68,7 @@ test('Dataset transfers saved immutable snapshots and permits owner rollback on 
   const f=fixture(t),a=f.open(openDatasetStore,0),b=f.open(openDatasetStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
   const d=a.create({title:'预算'});a.importCsv(d.id,'项目,金额\n设计,100\n开发,200');const version=a.saveVersion(d.id,'原始版本');a.update(d.id,{title:'最新预算'});
   f.send(ra,rb);assert.deepEqual(b.listVersions(d.id),a.listVersions(d.id));assert.deepEqual(b.get(d.id).rows,a.get(d.id).rows);
-  b.rollback(d.id,version.id,b.get(d.id).version);assert.equal(b.get(d.id).title,'预算');f.send(rb,ra);assert.equal(a.get(d.id).title,'预算');
+  b.rollback(d.id,version.id);assert.equal(b.get(d.id).title,'预算');f.send(rb,ra);assert.equal(a.get(d.id).title,'预算');
 });
 
 test('PPT preserves slides, notes and colors; both sides survive conflicts and restart',t=>{

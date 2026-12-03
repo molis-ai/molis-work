@@ -600,7 +600,7 @@ test("WLN-09 WLN-14: an event's card lists the tasks done for it; parked in the 
   // A duplicate title chip is hidden in this card. Refresh the owner's actual presentation while the card stays open.
   const owner = openTodoStore(homeDirectory, undefined, projectId!);
   try {
-    owner.update(item.id, { title: "给王总回电话（已确认）" }, item.revision, { actor: "user", actorId: "test" });
+    owner.update(item.id, { title: "给王总回电话（已确认）" }, { actor: "user", actorId: "test" });
   } finally { owner.close(); }
   await evaluate("document.dispatchEvent(new CustomEvent('molis-work:plugins-changed'))");
   await waitFor(`${CARD}?.querySelector('[data-card-body]')?.textContent.includes('给王总回电话（已确认）')`, 15_000);

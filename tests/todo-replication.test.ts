@@ -91,7 +91,7 @@ test("PCSYNC-TODO-UNDO-02: undo keeps later edits protected across round trips, 
   const created = a!.create({ title: "原始标题" }, access).item;
   const remote = a!.update(created.id, { notes: "来自 A" }, access);
   f.replicas[1]!.receive(f.take());
-  const received = b!.get(created.id, access);
+  assert.equal(b!.get(created.id, access).notes, "来自 A", "B received A's edit");
   const local = b!.update(created.id, { title: "来自 B" }, access);
   assert.throws(() => b!.revert({ change_id: remote.change_id! }, access), { code: "todo.conflict" });
   assert.equal(b!.get(created.id, access).title, "来自 B");

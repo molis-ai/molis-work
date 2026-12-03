@@ -88,9 +88,9 @@ test("a weekly series answers each scope at one occurrence, and its occurrences 
   const ids = async () => (await f.month()).items.map(entry => entry.id);
   assert.equal((await ids()).length, 8);
   assert.deepEqual((await f.bound.invoke(a.item, { id: `${series.id}@2026-09-09` })).series?.id, series.id);
-  const one = (await f.bound.invoke(a.updateSeries, { id: series.id, original_date: "2026-09-09", scope: "onlyThis", patch: { title: "改期站会", start_date: "2026-09-10", end_date: "2026-09-10" } })).series;
+  await f.bound.invoke(a.updateSeries, { id: series.id, original_date: "2026-09-09", scope: "onlyThis", patch: { title: "改期站会", start_date: "2026-09-10", end_date: "2026-09-10" } });
   assert.equal((await f.month()).items.find(entry => entry.id === `${series.id}@2026-09-09`)?.start_date, "2026-09-10");
-  const ticked = (await f.bound.invoke(a.updateSeries, { id: series.id, original_date: "2026-09-14", scope: "onlyThis", patch: { completed: true } })).series;
+  await f.bound.invoke(a.updateSeries, { id: series.id, original_date: "2026-09-14", scope: "onlyThis", patch: { completed: true } });
   const split = await f.bound.invoke(a.updateSeries, { id: series.id, original_date: "2026-09-21", scope: "thisAndFuture", patch: { title: "新站会" } });
   assert.equal(split.ended?.until, "2026-09-20"); assert.notEqual(split.series.id, series.id);
   assert.deepEqual((await f.month()).items.filter(entry => entry.title === "新站会").map(entry => entry.start_date), ["2026-09-21", "2026-09-23", "2026-09-28", "2026-09-30"]);

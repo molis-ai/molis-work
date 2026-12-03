@@ -15,8 +15,8 @@ test("EC-01 OCL-05: each manual save of a document keeps that save's own words, 
   const person = await home.host.localPersonContext(project.reference);
   const actions = bindActionClient(home.host.actionClient(project.reference), () => person);
   const { document } = await actions.invoke(pagesActions.create, { title: "周报", markdown: "第一节：周一写的初稿" });
-  const read = await actions.invoke(pagesActions.get, { id: document.id });
-  await actions.invoke(pagesActions.update, { id: document.id, expected_version: read.document.version, markdown: "第一节：周三改过的稿" });
+  await actions.invoke(pagesActions.get, { id: document.id });
+  await actions.invoke(pagesActions.update, { id: document.id, markdown: "第一节：周三改过的稿" });
 
   const layer = home.host.observation!.layer; layer.flush();
   // The Home's own evidence key, as the Host opens it: the bodies are sealed at rest.

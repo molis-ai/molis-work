@@ -108,14 +108,14 @@ test("AC-M1-02 a partition's brief restores its content and retains concurrent e
   assert.equal(await code(call(target, riskActions.get, { risk_id: risk.risk.risk_id })), "risk.not_found");
   assert.equal(b.withReplica(replica => replica.next()), null);
 
-  const edit = (device: typeof source, current: BriefSaved, text: string) => call<BriefSaved>(device, workBriefActions.edit, { brief_id: briefId,
+  const edit = (device: typeof source, text: string) => call<BriefSaved>(device, workBriefActions.edit, { brief_id: briefId,
     claim_id: saved.version!.claims[0]!.claim_id, text });
-  const next = await edit(source, saved, "Incremental edit");
+  await edit(source, "Incremental edit");
   await syncOne();
   const both = await view();
   assert.equal(both.version!.claims[0]!.text, "Incremental edit");
-  await edit(target, { ...both, brief: both.brief! }, "Local brief");
-  await edit(source, next, "Remote brief");
+  await edit(target, "Local brief");
+  await edit(source, "Remote brief");
   const update = await syncOne();
   const conflict = b.withReplica(replica => replica.inspectConflict!(update.key));
   assert.ok(conflict);
@@ -644,7 +644,7 @@ test("F-plugins-rest-w2-04 / B-2: a brief keeps as many sentences as it is given
   assert.equal(added.version!.claims.length, 41);
   // Edit claim #1, then save a fresh 41-claim draft that drops the person's sentences: resolving with "mine" keeps them on top of the 41.
   const firstClaim = saved.version!.claims[0]!.claim_id;
-  const edited = await call<BriefSaved>(workBriefActions.edit, { brief_id: briefId, claim_id: firstClaim, text: "本人保留第 1 条" });
+  await call<BriefSaved>(workBriefActions.edit, { brief_id: briefId, claim_id: firstClaim, text: "本人保留第 1 条" });
   const proposed = await call<BriefSaved>(workBriefActions.save, {
     request_id: once(), brief_id: briefId,
     draft: { claims: Array.from({ length: 41 }, (_, i) => ({ text: `新提案 ${i + 1}`, supplied_by: "owner" as const })) },

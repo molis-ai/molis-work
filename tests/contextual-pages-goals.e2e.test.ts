@@ -142,7 +142,7 @@ test("S2 W4-2-08 contextual Pages: the bar recommends another plugin's entry and
 
   // Edited elsewhere since: 撤销 is refused by Pages, and the document stays as edited.
   const editor = openPagesStore(browser.homeDirectory, projectId!);
-  try { editor.update(made.id, { title: "改过的文档", expected_version: made.version }); } finally { editor.close(); }
+  try { editor.update(made.id, { title: "改过的文档" }); } finally { editor.close(); }
   assert.equal((await undo(first.out.undo_token!)).ok, false, "refused");
   assert.deepEqual(documents().map(item => item.title).sort(), ["改过的文档", SOURCE].sort(), "not removed, not changed again");
 

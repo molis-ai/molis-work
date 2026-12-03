@@ -81,7 +81,7 @@ test("BSH-03 Dataset refuses the joined row write and the next pin uses the edit
     assert.equal(await host.withProject(ref, ({ artifacts }) => artifacts.query.latestArtifactVersion(ref.project_id, "dataset-" + id)), null);
     db.exec("DROP INDEX fail_publication");
   } finally { db.close(); }
-  const edited = (await bound.invoke(actions.update, { id, title: "Later edit" })).dataset;
+  await bound.invoke(actions.update, { id, title: "Later edit" });
   await host.closeProject(ref);
   const pinned = await bound.invoke(actions.promote, { id });
   assert.equal(pinned.recovered, false);

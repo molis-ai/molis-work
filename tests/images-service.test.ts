@@ -127,7 +127,7 @@ for (const change of ["base_url", "model", "api_format", "delete"] as const) {
     const held = Promise.withResolvers<void>();
     const f = await imageRuntimeFixture(t, { context: context => {
       const background = context.services!.background!;
-      return { ...context, services: { ...context.services, background: { ...background, start: (run, options) => background.start(async task => { await held.promise; return run(task); }, options) } } };
+      return { ...context, services: { ...context.services!, background: { ...background, start: (run, options) => background.start(async task => { await held.promise; return run(task); }, options) } } };
     } });
     const client = f.client(), { connection } = await f.connection();
     const { job } = await client.invoke(actions.start, { request_id: `changed-${change}`, connection_id: connection.id, prompt: "还没发出" });
@@ -294,7 +294,7 @@ test("ARF-3 settled generations stop consuming Home capacity and disappear from 
     if (f.calls.length > 2) imageReply(response); else held.push(response);
   } });
   // The cap is counted in each partition's own library (batch 108): both generations and the refused third are in one partition.
-  const config = f.client(null), a = f.client("project-a"), b = f.client("project-a");
+  const a = f.client("project-a"), b = f.client("project-a");
   const { connection } = await f.connection();
   const input = (key: string) => ({ connection_id: connection.id, request_id: key, prompt: key });
   const first = (await a.invoke(actions.start, input("one"))).job;

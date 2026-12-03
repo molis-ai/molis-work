@@ -505,3 +505,19 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **收紧：** 本人改字段的键只收一段或两段，多于两段或任一段是 `__proto__`、`constructor`、`prototype` 时按 `invalid` 拒。删 `RELATIVE_DAYS` 及其 `common.action-card.prepared-another-day` 文案。卡按日期或时刻字段判过期的两条不变。
   - **对调用方：** 原来点了以后被取消、撤权或进程重启而停在 `running` 的卡，现在读作 `unknown`，可以收起。`ActionCard` 加可选字段不影响已有保管方。
   - **快照：** `plugins/plugin-sdk` 的 API 快照重生成。
+- **第 113 批 W2-G3：Feed / Inbox / Risk 去掉非安全的运行期限制**（#2475；决定 70，总规范 §5.4、§5.8）：只放宽，安全拒绝（C-08 删除选择、C-09 撤权零写入、C-11/C-12 同步形状与冲突出口）不变。
+  - **去掉 `expected_revision`（单机后写为准）：** `feed.items.inbox`／`disposition`／`restore`／`promote`、`inbox.entry.status`、`risk.update`／`risk.status.set` 的输入；Risk 的 `risk.conflict` 错误码随之删除。场景绑定的 `expected_revision`（平台协议）不在其内。
+  - **`FeedCommands`：** `setDisposition`、`restore` 去掉末位的版本参数；新增 `attachGoal(projectId, itemId, goalId)`，只给「升格已建好 Goal、消息在这期间被忽略」这一种情况记关联（消息保持已忽略，`linkGoal` 对已忽略的消息照旧拒绝）；`FeedMaterialRecord` 删 `selected_for_context`。
+  - **其余输入：** Inbox `inbox.pages.generate` 去掉 `expected_materials`（重试只认请求本身）；Feed 规则名与关键字不再限长；Risk 的关联不再限 20 个、任何有读取器的内容都可关联。
+  - **库结构：** Feed 项目库 `feed_items` 删 `selected_for_context` 列，同步形状同删，仍是第 1 版；开发前阶段零迁移，旧库按基线比对拒开，删掉重建（113.md「批内库结构变化清单」）。
+  - **对调用方：** 原来多发的 `expected_revision` 在 W1-b 之后于处理器前被丢掉，不会被拒；仓内页面、测试与 sync-worker 已同 PR 改。快照 `tooling/gates/api/plugins/native/feed/contract.txt` 由 `pnpm api:update` 重生成。
+- **第 113 批（B 线）：置物架不再带终端**（用户 2026-12-01「也收进助理」）：置物架只暂存材料、跑配方，不再找本机终端 Agent、不开终端。开发前阶段，原地改、不留兼容。
+  - **动作与入口：** 删除 `shelf.terminal.open` 与宿主 `/api/platform/shelf/settings` 写入口（`shelf.settings.write`）。置物架 Manifest 不再声明 `local_tools`，也不再申请 `local-tools:read`。平台的 `local_tools` 能力保留，置物架原是它唯一的使用者，去留交 113-8 定。
+  - **`modules/shelf` 合同：** 删除 `ShelfRuntimeStatus`、`ShelfRuntimeInstall`、`ShelfRuntimeKind`、`ShelfIsolationGrade`、`ShelfCustomRuntime`，设置里的 `engine`、`custom_runtimes` 与偏好键 `shelf.engine`。快照上原来的 `runtime` 只留下 `image_text`（本机能否从图片读字），平铺到快照上。
+  - **`platform/dom-events`：** 删除 `molis:shelf-send-tui` 与 `molis:shelf-tui-unsent`。原生放置轮盘不再有「发给终端」，改为「加入材料」加四个配方，配方按快照 `recipes[]` 的可用性显示。
+  - **任务留住付费结果（SLIM-10）：** 配方任务跑起来以后，置物架自己存的模型选择、快捷动作和来源副本再变，不再丢掉结果；只有取消、中止、撤权或另一请求关掉任务行才不提交。宿主在调用期间发现模型或连接被停用、改动而扣下答案（`actions.configuration_changed`）也算撤回：置物架原样转出这个码，不写失败行和结果项。合同里的 `validateResult` 随之删除。
+  - **不再有整次任务的时限：** 删除整次任务 10 分钟的上限，`shelf.jobs.generate` 与 `shelf.jobs.extract` 不再声明 `execution.timeout_ms`；每一步仍有自己的时限（单次模型调用 600 秒、单个文件提取 60 秒），本人可随时取消。删除错误码 `shelf.job_timeout`、`shelf.configuration_changed` 与导出 `SHELF_JOB_TIMEOUT_MS`。
+  - **`results.list` 不再逐条打开正文：** 可放进置物架的成果列表只看生产方是否声明了文档或预览角色，不再为每个候选调一次生产方；打不开的那一份在预览时被拒（如 `coding.shelf_material_invalid`），列表里可能出现点了打不开的行。
+  - **旧目录被拒：** 置物架的 `catalog.json` 只认现行键集合。以前建的目录都带 `engine` 与 `custom_runtimes`（默认值里就有），打开置物架会报 `shelf.invalid_file`（「Shelf 目录格式不符……请恢复当前格式的目录」），文件不改写。开发前阶段不迁移：现有 Home（含各开发 Home）要清空 `shelf/` 目录重建。目录版本号仍是 1（决定 69 后不登记库版本）。
+  - **对调用方：** 仓内调用方与测试同批改完；外部插件不受影响（这些都是置物架自己的合同）。
+  - **快照：** `contracts/platform/dom-events.txt`、`modules/shelf/contract.txt` 重生成。

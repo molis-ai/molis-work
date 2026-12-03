@@ -105,17 +105,18 @@ export function createFeedSceneRuntime(options: FeedSceneRuntimeOptions): { hand
     save: async (rule, binding, saveOptions, caller) => {
       const save = () => {
         const next = feed.outRules.prepareUpdate(projectId, rule.rule_id, { judgment: binding.function, enabled: binding.enabled });
-        feed.outRules.saveUpdate(next, saveOptions?.expected_revision ?? rule.revision);
+        // The Runtime's scene configuration may name the binding revision it read (its own protocol); Feed adds no check of its own.
+        feed.outRules.saveUpdate(next, saveOptions?.expected_revision ?? undefined);
       };
       await (writes ? writes.commit(caller, save) : save());
     },
-    record: async (item, rule, binding, result, caller) => {
+    record: async (item, rule, binding, result, caller, current) => {
       await writes?.beforeRecord(caller);
       const judgment = host.recordJudgment({ function: binding.function,
         subject: { kind: "feed_item", id: item.item_id, project_id: projectId }, scene_id: feedCaptureScene.scene_id,
         scene_provenance: { binding_id: binding.binding_id, binding_revision: binding.revision!, function: binding.function, subject_revision: feedCaptureSubjectRevision(item) },
         outcome: result.status, suggested_behavior_ids: result.suggested_behavior_ids, error_code: result.error_code ?? null });
-      const entryId = writes ? await writes.commit(caller, () => feed.capture.recordJudgment(item, rule, judgment)) : feed.capture.recordJudgment(item, rule, judgment);
+      const entryId = writes ? await writes.commit(caller, () => feed.capture.recordJudgment(item, rule, judgment, current)) : feed.capture.recordJudgment(item, rule, judgment, current);
       if (entryId && !writes) await feed.flushPendingInboxJudgments(caller, [entryId]);
       return judgment;
     },

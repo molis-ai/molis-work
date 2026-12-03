@@ -22,6 +22,8 @@
 
 - [提示词与文案资产治理](prompt-governance/spec.md)：2026-11-29 用户确认的 12 条口径——提示词升格为独立包 `horizontal/prompts`、模型侧统一英文单份正文、回复语言调用时注入、正文哈希替代版本、改温和提醒照存、四类分工（场景能力收口到 Skill、装配给 Character）、开发文档改英文；附[文案资产盘点](prompt-governance/inventory.md)；路线书[第 127 批](post-anticorruption-roadmap/reference/batches/127.md)，`113` 之后、与 `110`、`111` 并行、`114` 之前（[决定 74](post-anticorruption-roadmap/reference/decisions.md#decision-74)，验收 `PRM-01` ～ `PRM-18`）。
 
+- [Agent 执行质量、防走歪与流程控制总纲](agent-execution-governance/spec.md)：2026-12-03 用户弹窗拍板五项口径（[决定 79](post-anticorruption-roadmap/reference/decisions.md#decision-79)，验收 `AEG-01` ～ `AEG-14`）——确立反填表与宿主客观事实自动挂接、说人话与决策杠杆、非强制起步对齐、宏观微观分离治理（复用 `AGENTS.md` 与独立「项目指导」）、TaskBoard 极简骨架与 5 秒纠偏、父子攒批与空闲续跑短窗合流、过程账本黑板/日记/草稿三类分离、去同源盲视双镜头客观校验、`116` 记忆自然语言反填表校准，以及「声明式三挂口＋4 象限分诊＋翻车即样本＋随模型消融瘦身」低成本演进闭环；不新增独立批次，增量挂入既有批次 [127](post-anticorruption-roadmap/reference/batches/127.md)、[62](post-anticorruption-roadmap/reference/batches/62.md)、[115](post-anticorruption-roadmap/reference/batches/115.md)、[116](post-anticorruption-roadmap/reference/batches/116.md)、[117](post-anticorruption-roadmap/reference/batches/117.md) 与上游 Prologue 窗口 B。
+
 - [全仓架构收敛](architecture-convergence/spec.md)。负责人 Codex。基线依赖图、状态归属、重复清单、逐批迁移与验证。
 - [第 108 批 B2 复核修复](b108-review-remediation/spec.md)。负责人 Codex。五插件迁移、真实提醒、总览授权和休眠同步。
 - [第 112 批复核修复](batch-112-review-fixes/spec.md)。Codex 负责素材、Jelly、平台模型合同与两片收尾记录。

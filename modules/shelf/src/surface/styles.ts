@@ -20,8 +20,6 @@ export const SHELF_STYLES = `
     --da-action-press: var(--content-accent-press);
     --da-on-accent: var(--content-on-accent);
     --da-select: var(--content-select);
-    --da-tty: var(--content-tty);
-    --da-tty-ink: var(--content-tty-ink);
     --slate: var(--mark-slate);
     --blue: var(--mark-blue);
     --ochre: var(--mark-ochre);
@@ -365,30 +363,6 @@ export const SHELF_STYLES = `
   }
   [data-shelf] .shelf-find li:hover { background: var(--da-hover); }
   [data-shelf] .shelf-find small { margin-left: auto; color: var(--da-muted); font-size: 11px; }
-  [data-shelf] .shelf-tty {
-    display: none; flex-direction: column; height: 168px; border-top: 1px solid var(--da-line);
-    background: var(--da-tty); color: var(--da-tty-ink);
-  }
-  [data-shelf] .shelf-stage.is-talk .shelf-tty { display: flex; }
-  [data-shelf] .shelf-stage.is-talk.is-confirm .shelf-tty,
-  [data-shelf] .shelf-stage.is-talk.is-run .shelf-tty,
-  [data-shelf] .shelf-stage.is-talk.is-fail .shelf-tty { height: 72px; }
-  [data-shelf] .shelf-tty-bar {
-    height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 12px;
-    font-size: 11px; color: var(--da-muted); border-bottom: 1px solid var(--da-line);
-  }
-  [data-shelf] .shelf-tty pre {
-    flex: 1; margin: 0; padding: 12px 16px; overflow: auto;
-    font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
-  }
-  [data-shelf] .shelf-tty-screen { flex: 1; min-height: 0; padding: 8px 12px; overflow: hidden; }
-  [data-shelf] .shelf-tty-screen .xterm { height: 100%; }
-  [data-shelf] .shelf-tty.is-drop { outline: 2px solid var(--da-accent); outline-offset: -2px; }
-  [data-shelf] .shelf-tty-in { display: flex; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--da-line); }
-  [data-shelf] .shelf-tty-in input {
-    flex: 1; height: 32px; border: 1px solid var(--da-text); border-radius: 8px;
-    background: var(--da-field); color: var(--da-text); padding: 0 12px; font-size: 12px; box-shadow: none;
-  }
   [data-shelf] .shelf-drawer {
     display: none; padding: 12px 16px 8px; border-top: 1px solid var(--da-line); background: var(--da-panel);
   }
@@ -542,38 +516,18 @@ export const SHELF_STYLES = `
   [data-shelf="settings"] .settings-hint { margin: 8px 0 12px; font-size: 12px; color: var(--da-muted); line-height: 1.55; }
   /* What the Mac asks for and why: a sentence of the card at a setting row's height, with nothing to press. */
   [data-shelf="settings"] .shelf-settings-fact { display: flex; align-items: center; min-height: 60px; margin: 0; padding: 12px 0; border-bottom: 1px solid var(--da-line); box-sizing: border-box; color: var(--da-text); font-size: 13px; line-height: 1.5; }
-  [data-shelf] .shelf-runtime-list, [data-shelf] .shelf-runtime-custom, [data-shelf] .shelf-action-list {
+  [data-shelf] .shelf-action-list {
     margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px;
   }
-  [data-shelf] .shelf-runtime-row, [data-shelf] .shelf-action-row {
+  [data-shelf] .shelf-action-row {
     display: flex; align-items: center; gap: 12px; min-height: 31px; padding: 0 8px;
     border-radius: 8px; font-size: 12px;
   }
-  [data-shelf] .shelf-runtime-row:hover, [data-shelf] .shelf-action-row:hover { background: var(--da-hover); }
-  [data-shelf] .shelf-runtime-name, [data-shelf] .shelf-action-name { color: var(--da-text); }
-  [data-shelf] .shelf-runtime-state { color: var(--da-muted); }
-  [data-shelf] .shelf-runtime-state.is-on { color: var(--da-accent); }
+  [data-shelf] .shelf-action-row:hover { background: var(--da-hover); }
+  [data-shelf] .shelf-action-name { color: var(--da-text); }
   [data-shelf] .shelf-action-tag { color: var(--ochre); }
   [data-shelf] .shelf-action-ops { margin-left: auto; display: flex; gap: 4px; }
   [data-shelf] .shelf-action-row[data-dragging="1"] { background: var(--da-press); }
-  [data-shelf] .shelf-runtime-picks { display: flex; flex-direction: column; gap: 4px; }
-  [data-shelf] .shelf-runtime-pick {
-    display: flex; align-items: center; gap: 12px; min-height: 36px; padding: 0 8px;
-    border-radius: 8px; font-size: 12px;
-  }
-  [data-shelf] .shelf-runtime-pick > label {
-    min-width: 0; flex: 1; display: flex; align-items: center; gap: 12px; cursor: pointer;
-  }
-  [data-shelf] .shelf-runtime-pick:hover { background: var(--da-hover); }
-  [data-shelf] .shelf-runtime-pick:has(input:checked) { background: var(--da-select); }
-  [data-shelf] .shelf-runtime-pick.is-missing { color: var(--da-faint); }
-  [data-shelf] .shelf-runtime-pick.is-missing > label { cursor: default; opacity: .55; }
-  [data-shelf] .shelf-runtime-pick .shelf-paper { margin-left: auto; flex: none; }
-  [data-shelf] .shelf-runtime-pick input[type="radio"] {
-    appearance: radio; -webkit-appearance: radio;
-    width: 13px; height: 13px; margin: 0; flex: none;
-    accent-color: var(--action);
-  }
   [data-shelf] .shelf-shortcut-form { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; max-width: 520px; }
   [data-shelf] .shelf-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--da-muted); }
   [data-shelf] .shelf-field input, [data-shelf] .shelf-field textarea, [data-shelf] .shelf-field select {

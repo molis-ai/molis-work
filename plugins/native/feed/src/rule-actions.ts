@@ -9,9 +9,9 @@ import { feedOutRuleMatches, type FeedOutRuleWrite } from "./out-rules.js";
 
 const text = { type: "string" };
 const id = { type: "string", minLength: 1 };
-const match = { type: "object", properties: { contains: { type: "string", maxLength: 200 }, source_id: text, source_kind: text } };
+const match = { type: "object", properties: { contains: { type: "string" }, source_id: text, source_kind: text } };
 const reference = { type: "object", properties: { capability_id: id, version: { type: "integer", minimum: 1 }, provider_id: id }, required: ["capability_id", "version", "provider_id"] };
-const fields = { name: { type: "string", minLength: 1, maxLength: 80 }, match, enabled: { type: "boolean" },
+const fields = { name: { type: "string", minLength: 1 }, match, enabled: { type: "boolean" },
   judgment: { anyOf: [reference, { type: "null" }] }, admission: { enum: ["suggest", "inbox"] } };
 const rule = { type: "object", properties: { ...fields, project_id: id, rule_id: id, created_at: text, updated_at: text, revision: id },
   required: ["project_id", "rule_id", "name", "match", "enabled", "judgment", "admission", "revision", "created_at", "updated_at"] };
@@ -40,7 +40,7 @@ export const feedRuleActions = {
   update: define<{ rule_id: string; patch: Partial<FeedOutRuleWrite> }, { rule: FeedOutRuleRecord }>("update", 1, "修改捕捉规则", "修改当前项目的原规则；不复制规则或自动重新处理消息。", object({ rule_id: id, patch: object(fields) }, ["rule_id", "patch"]), result, "local_write"),
   delete: define<{ rule_id: string }, { rule: FeedOutRuleRecord }>("delete", 1, "删除捕捉规则", "删除当前项目指定规则及其绑定；保留已捕捉材料和判断历史。", object({ rule_id: id }, ["rule_id"]), result, "local_write"),
   evaluate: define<{ item_ids: string[] }, { evaluated: number }>("evaluate", 1, "处理已有消息", "按当前捕捉规则处理指定消息并保存真实判断结果。", object({ item_ids: { type: "array", minItems: 1, maxItems: 20, items: id } }, ["item_ids"]), object({ evaluated: { type: "integer", minimum: 0 } }, ["evaluated"]), "local_write", ["feed:read", "feed:write", "inbox:write", "model:invoke"], { cost: "metered" }),
-  preview: define<{ source_id: string; contains?: string }, FeedRulePreview>("preview", 1, "预览关键词命中", "只读取当前来源最近五条消息，展示关键词是否命中及原文；不会运行模型、写入 Inbox 或生成成果。", object({ source_id: id, contains: { type: "string", maxLength: 200 } }, ["source_id"]), {
+  preview: define<{ source_id: string; contains?: string }, FeedRulePreview>("preview", 1, "预览关键词命中", "只读取当前来源最近五条消息，展示关键词是否命中及原文；不会运行模型、写入 Inbox 或生成成果。", object({ source_id: id, contains: { type: "string" } }, ["source_id"]), {
     type: "object", properties: { samples: { type: "array", items: { type: "object", properties: { item_id: id, title: text, matched: { type: "boolean" }, input: text }, required: ["item_id", "title", "matched", "input"] } } }, required: ["samples"],
   }),
 } as const;
@@ -58,13 +58,19 @@ export interface FeedRuleJudgmentSelection {
 export type FeedRuleCommit = <T>(caller: ActionExecutionContext, body: () => T) => Promise<T>;
 
 export function createFeedRuleHandlers(feed: FeedApplication, projectId: string, hydrate: FeedHydrate, judgments?: FeedRuleJudgmentSelection, commit?: FeedRuleCommit): ActionHandlerBinding[] {
-  const select = async (next: FeedOutRuleRecord, patch: Partial<FeedOutRuleWrite>, caller: ActionCallContext, current?: FeedOutRuleRecord) => {
-    const changed = "judgment" in patch;
-    if (next.enabled && next.admission === "inbox" && (!current || changed || "match" in patch || "admission" in patch || patch.enabled === true)
+  // Automatic admission writes to Inbox, so a save that makes or keeps it on through a change of its own needs `inbox:write`.
+  const checkAdmission = (next: FeedOutRuleRecord, patch: Partial<FeedOutRuleWrite>, caller: ActionCallContext, current?: FeedOutRuleRecord) => {
+    if (next.enabled && next.admission === "inbox" && (!current || "judgment" in patch || "match" in patch || "admission" in patch || patch.enabled === true)
       && !caller.permissions.includes("inbox:write")) throw new ActionError("actions.forbidden", "启用自动入箱需要 Inbox 写入权限");
-    if ((changed || (next.enabled && !current?.enabled)) && next.judgment) {
+  };
+  // A judgment is checked against the action directory when it is given, and when a rule using it is turned on.
+  const needsCheck = (next: FeedOutRuleRecord, patch: Partial<FeedOutRuleWrite>, current?: FeedOutRuleRecord) =>
+    Boolean(next.judgment) && ("judgment" in patch || (next.enabled && !current?.enabled));
+  const select = async (next: FeedOutRuleRecord, patch: Partial<FeedOutRuleWrite>, caller: ActionCallContext, current?: FeedOutRuleRecord) => {
+    checkAdmission(next, patch, caller, current);
+    if (needsCheck(next, patch, current)) {
       if (!judgments) throw new ActionError("actions.binding_invalid", "判断能力不可用，请重新选择");
-      next.judgment = await judgments.validate(next.judgment, caller);
+      next.judgment = await judgments.validate(next.judgment!, caller);
     }
     return next;
   };
@@ -95,9 +101,24 @@ export function createFeedRuleHandlers(feed: FeedApplication, projectId: string,
     }),
     bind(feedRuleActions.update, async (args, caller) => {
       checkSource(args.patch.match?.source_id);
-      const current = feed.outRules.list(projectId).find(rule => rule.rule_id === args.rule_id);
-      const next = await select(feed.outRules.prepareUpdate(projectId, args.rule_id, args.patch), args.patch, caller, current);
-      return { rule: await write(caller, () => feed.outRules.saveUpdate(next, current!.revision)) };
+      const read = () => feed.outRules.list(projectId).find(rule => rule.rule_id === args.rule_id);
+      const before = feed.outRules.prepareUpdate(projectId, args.rule_id, args.patch);
+      const asked = before.judgment, first = read(), checkedAsked = needsCheck(before, args.patch, first);
+      const checked = await select(before, args.patch, caller, first);
+      // On this machine the last save wins (spec slimming §5.8), and only for the fields this save gives: the rule is read again after the
+      // judgment was checked, so a field edited elsewhere during that wait is kept, not overwritten by the copy read before it. What is
+      // written is checked again as written: automatic admission still needs `inbox:write`, and a judgment that is turned on is the one
+      // checked above (a different one put on the rule meanwhile is not turned on unchecked).
+      return { rule: await write(caller, () => {
+        const current = read(), next = feed.outRules.prepareUpdate(projectId, args.rule_id, args.patch);
+        checkAdmission(next, args.patch, caller, current);
+        if ("judgment" in args.patch) next.judgment = checked.judgment;
+        else if (needsCheck(next, args.patch, current)) {
+          if (!checkedAsked || JSON.stringify(next.judgment) !== JSON.stringify(asked)) throw new ActionError("actions.binding_changed", "捕捉判断在保存期间被改了，请再启用一次");
+          next.judgment = checked.judgment;
+        }
+        return feed.outRules.saveUpdate(next);
+      }) };
     }),
     bind(feedRuleActions.delete, args => ({ rule: feed.outRules.delete(projectId, args.rule_id) })),
     bind(feedRuleActions.evaluate, (args, caller) => feed.evaluateItems(projectId, args.item_ids, retainActionAuthority(caller, feedRuleActions.evaluate, caller.beforeEffect))),

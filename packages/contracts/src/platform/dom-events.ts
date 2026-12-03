@@ -150,8 +150,8 @@ export const PAGE_STATE_OWNERS = {
     state: "The effective Home appearance that this document has finished preparing and rendered.",
   },
   shelf: {
-    files: ["modules/shelf/src/surface/browser/document.ts", "modules/shelf/src/surface/browser/tui.ts", "modules/shelf/src/surface/browser/terminal.ts", "modules/shelf/src/surface/browser/settings/reload.ts"],
-    state: "The Shelf surface: its list and selection, the notice line and the input to the terminal Agent.",
+    files: ["modules/shelf/src/surface/browser/document.ts", "modules/shelf/src/surface/browser/settings/reload.ts"],
+    state: "The Shelf surface: its list and selection and the notice line.",
   },
   "character-run": {
     files: ["apps/workbench/src/browser/characters/import-client.ts"],
@@ -549,22 +549,12 @@ export const DOM_EVENTS = [
   {
     name: "molis:shelf-notice", kind: "request", owner: "shelf", on: "window",
     detail: "{ message }",
-    summary: "Show a one-line notice in the Shelf. Sent by the desktop shell, the native drop wheel and the Shelf's own terminal.",
+    summary: "Show a one-line notice in the Shelf. Sent by the desktop shell and the native drop wheel.",
   },
   {
     name: "molis:shelf-refresh", kind: "request", owner: "shelf", on: "window",
     detail: "{ item_ids? }",
     summary: "Reload the Shelf list and select the last of item_ids. Sent when something landed in the Shelf outside its page (desktop shell, drop wheel, Shelf settings).",
-  },
-  {
-    name: "molis:shelf-send-tui", kind: "request", owner: "shelf", on: "window",
-    detail: "{ item_ids, text? }",
-    summary: "Send the named Shelf items, or text, to the terminal Agent. Sent by the native drop wheel (Rust).",
-  },
-  {
-    name: "molis:shelf-tui-unsent", kind: "announcement", owner: "shelf", on: "window",
-    detail: "{ texts, message }",
-    summary: "The Shelf terminal was not connected, so typed text was not sent; the Shelf puts it back into its input.",
   },
   {
     name: "molis:side-browser-control", kind: "announcement", owner: "side-panel", on: "document",

@@ -39,7 +39,7 @@ test('Shelf saves the last keystroke before returning and keeps a failed draft a
   const b = await openGoalBrowser(t, true); if (!b) return;
   const { navigate, command, sessionId, origin, projectId, click, evaluate, waitFor } = b;
   const child = await pluginFrameBrowser(t,b,'shelf');
-  const shelf = openTestShelfStore(b.homeDirectory, { disabled: true });
+  const shelf = openTestShelfStore(b.homeDirectory);
   const a = await shelf.admit({ filename: '最后输入.md', bytes: Buffer.from('# A\n原文 A'), mime: 'text/markdown' });
   const second = await shelf.admit({ filename: '独立材料.md', bytes: Buffer.from('# B\n原文 B'), mime: 'text/markdown' });
   await command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=window.fetch;window.failShelfEdit=false;window.fetch=(url,options)=>window.failShelfEdit && String(url).endsWith('/${a.item_id}/edit')?Promise.resolve(new Response(JSON.stringify({error:'暂时无法写入副本'}),{status:503})):original(url,options)})()`},sessionId);

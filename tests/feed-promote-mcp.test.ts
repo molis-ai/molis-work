@@ -66,7 +66,7 @@ test("a Runtime without a stable Session cannot write Goals' session-authored re
   const before = await f.written();
   const mcp = f.server();
   try {
-    await assert.rejects(mcp.callTool(PROMOTE, { item_id: f.item.item_id, expected_revision: f.item.revision }),
+    await assert.rejects(mcp.callTool(PROMOTE, { item_id: f.item.item_id }),
       refusedWithoutSession);
     assert.deepEqual(await f.written(), before, "no Goal, no input receipt, and the item is untouched");
   } finally { await mcp.close(); await f.done(); }
@@ -76,7 +76,7 @@ test("with a stable Session the promotion runs and the Goal and its input are th
   const f = await fixture();
   const mcp = f.server("native-session");
   try {
-    const promoted = JSON.parse(await mcp.callTool(PROMOTE, { item_id: f.item.item_id, expected_revision: f.item.revision })) as { goal_id: string; created: boolean };
+    const promoted = JSON.parse(await mcp.callTool(PROMOTE, { item_id: f.item.item_id })) as { goal_id: string; created: boolean };
     assert.equal(promoted.created, true);
     const state = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.state.read__v1", { goal_id: promoted.goal_id })) as { intent: { source_kind: string } };
     assert.equal(state.intent.source_kind, "runtime");

@@ -1,6 +1,6 @@
 import { assertSandboxJson, canonicalJsonText, type SettingSnapshot, type SettingsOwnerScope, type SettingsTransaction } from "@molis-ai/molis-work-plugin-sdk";
 import type { SandboxJson } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
-import type { ShelfAiPorts, ShelfDeviceSettings, ShelfSettingsPatch } from "./contract.js";
+import type { ShelfAiPorts, ShelfDeviceSettings } from "./contract.js";
 import { saveCatalog, type CatalogFile, type ShelfCatalogAccess } from "./catalog.js";
 import { shelfErrors } from "./errors.js";
 import { SHELF_PREFERENCE_FIELDS, shelfPreferenceKey, type ShelfPreferenceKey } from "./preference-keys.js";
@@ -19,8 +19,6 @@ function valueOf(settings: ShelfDeviceSettings, key: ShelfPreferenceKey): Sandbo
 }
 
 function valueProblem(settings: ShelfDeviceSettings, key: ShelfPreferenceKey, ai?: ShelfAiPorts) {
-  if (key === "shelf.engine" && settings.engine.startsWith("custom:") && !settings.custom_runtimes.some(runtime => "custom:" + runtime.id === settings.engine))
-    return "所选终端工具已移除";
   if (key === "shelf.model" && settings.model_selection && !ai?.status(settings.model_selection).available)
     return "所选模型或连接当前不可用";
 }
@@ -37,16 +35,6 @@ export function shelfPreferenceSnapshot(catalog: CatalogFile, key: ShelfPreferen
 function advance(catalog: CatalogFile, key: ShelfPreferenceKey, explicit: boolean) {
   const revision = (catalog.preferences.layers[key]?.revision ?? 0) + 1;
   catalog.preferences.layers[key] = { revision, explicit };
-}
-
-/** Original local administration and the desktop panel edit the same layers as a scene. */
-export function saveDevicePatch(catalog: CatalogFile, patch: ShelfSettingsPatch) {
-  const previous = normalizeShelfSettings(catalog.settings);
-  catalog.settings = normalizeShelfSettings(mergeShelfSettings(previous, patch));
-  for (const name of Object.keys(SHELF_PREFERENCE_FIELDS)) {
-    const key = requireKey(name);
-    if (SHELF_PREFERENCE_FIELDS[key].some(field => Object.hasOwn(patch, field))) advance(catalog, key, true);
-  }
 }
 
 export class ShelfDevicePreferences {

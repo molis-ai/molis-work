@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { DEFAULT_TOOL_LIMITS, type DynamicTool, type EffectOrigin, type PackParameterBranches, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, actionEffect, exactBoundActionView, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isIrreversible, ActionError, exactBoundActionView, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { AgentFrozenRole, AgentRunOffer, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { assertPinnedMaterialResult, capabilityInput, GATEWAY_TOOLS, offerWords, withPinnedKnowledgeRevision } from "./prologue-action-gateway.js";
@@ -116,8 +116,8 @@ export function prologueActionTools(
     };
     // Provider and effect lead the description: the name is a hash, and deferred tools are found by searching this text.
     // Kept strictly locale-invariant so switching UI/reply language never mutates toolsFingerprint or invalidates KV-Cache (Decision 67 #5).
-    const effect = actionEffect(view.action, view.capability_id);
-    const label = `${view.provider.title} · ${effect === "read" ? "读取" : effect === "irreversible" ? "不可撤回" : "修改"} · ${view.action.title} [${view.provider.provider_id} / ${view.capability_id}@${view.version}]`;
+    const effect = view.action.effect;
+    const label = `${view.provider.title} · ${effect === "read" ? "读取" : isIrreversible(effect) ? "不可撤回" : "修改"} · ${view.action.title} [${view.provider.provider_id} / ${view.capability_id}@${view.version}]`;
     return { executor: name, registration: { name, description: [label, view.action.description, scenarioDescription(view)].filter(Boolean).join("\n"),
       // A copy: the directory's declarations are frozen, and the runtime owns what it is handed.
       parameters: wrapped ? { type: "object", properties: { input: structuredClone(view.action.input_schema) }, required: ["input"] } : structuredClone(view.action.input_schema),

@@ -82,7 +82,7 @@ export const projectReviewEntryActions = {
   read: reviewEntryAction(door.define({ ...trustedReviewActions.read, scope: "project", effect: "read", title: "读取原决定请求",
     description: "向原动作提供方读取本人的待审对象和选项，或按原引用打开已决定的记录。", input_schema: TRUSTED_REVIEW_READ_SCHEMA }, unreachable),
   (entry, input, controls) => readProjectReview(entry.host, entry.project, input, controls)),
-  decide: reviewEntryAction(door.define({ ...trustedReviewActions.decide, scope: "project", title: "提交本人决定",
+  decide: reviewEntryAction(door.define({ ...trustedReviewActions.decide, scope: "project", effect: "local_write", title: "提交本人决定",
     description: "对原请求的已阅版本选择一项，并在原动作实际提交时保存决定。", input_schema: TRUSTED_REVIEW_COMMAND_SCHEMA }, unreachable),
   (entry, input, controls) => decideProjectReview(entry.host, entry.project, input, controls)),
 };
@@ -97,7 +97,7 @@ const projectRuleEntries = {
       requireSynchronous(caller.assert_authority_current?.());
       return projectApprovalRules(runtime.store.db, project.project_id).page(input.cursor);
     })),
-  change: door.define({ ...projectApprovalRuleActions.change, scope: "project", title: "修改项目审批规则",
+  change: door.define({ ...projectApprovalRuleActions.change, scope: "project", effect: "local_write", title: "修改项目审批规则",
     description: "本人按已阅版本修改项目默认要求或撤回现有规则，保留原因及历史。", input_schema: PROJECT_APPROVAL_RULE_CHANGE_SCHEMA },
     ({ host, project }, input, caller) => host.withProject(project, async runtime => {
       const owner = projectApprovalRules(runtime.store.db, project.project_id);

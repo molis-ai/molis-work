@@ -24,7 +24,7 @@ test("APR-08: fixed SDK action reviews keep the original MCP grant generation an
   const project = { project_id: "project", storage_key: "memory:project" }, owner = { project_id: "project", plugin_id: "caller", install_id: "original", actor_id: "person" };
   const db = new DatabaseSync(join(home, "notes.sqlite")); db.exec("CREATE TABLE notes (body TEXT NOT NULL)");
   const definition: ActionDefinition = { capability_id: "fixture.notes.write", version: 1, operation: "command", action: {
-    title: "Save note", description: "Write a reviewed note", kind: "operation", scope: "project", audiences: ["agent"], permissions: ["notes:write"], subject_kinds: [],
+    title: "Save note", description: "Write a reviewed note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: ["notes:write"], subject_kinds: [],
     input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } };
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, definitions: [definition],
     handlers: [{ ...definition, handle: (_context, input) => { db.prepare("INSERT INTO notes VALUES (?)").run((input as { text: string }).text); return { saved: true }; } }] });
@@ -86,11 +86,11 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const project = { project_id: "project", storage_key: "memory:project" };
   const definition: ActionDefinition = { capability_id: "unknown.notes.write", version: 1, operation: "command", action: {
-    title: "Save a note", description: "Store a note in the original project", kind: "operation", scope: "project", audiences: ["agent"],
+    title: "Save a note", description: "Store a note in the original project", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"],
     permissions: ["notes:write"], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
     output_schema: { type: "object", properties: { saved: { type: "string" } }, required: ["saved"] } } };
   const query: ActionDefinition = { ...definition, capability_id: "unknown.notes.count", operation: "query", action: { ...definition.action,
-    title: "Count notes", kind: "query", input_schema: { type: "array", maxItems: 0 }, output_schema: { type: "integer" } } };
+    title: "Count notes", kind: "query", effect: "read", input_schema: { type: "array", maxItems: 0 }, output_schema: { type: "integer" } } };
   let reads = 0;
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "21f3b918-1a4d-4074-8ecc-03f960be96b4", kind: "plugin", title: "Notes" }, definitions: [definition, query],
     handlers: [{ ...definition, handle(context, input) { const text = (input as { text: string }).text;
@@ -201,7 +201,7 @@ test("real SDK binds identical tools to separate callers and cancellation reache
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const project = { project_id: "p", storage_key: "memory:p" };
   const definition: ActionDefinition = { capability_id: "unknown.actor.read", version: 1, operation: "query", action: {
-    title: "Read caller", description: "Read using the original caller", kind: "query", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [], subject_kinds: [],
+    title: "Read caller", description: "Read using the original caller", kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { key: { type: "string" } }, required: ["key"] },
     output_schema: { type: "object", properties: { actor: { type: "string" } }, required: ["actor"] } } };
   const firstEntered = Promise.withResolvers<void>(), firstRelease = Promise.withResolvers<void>();
@@ -265,7 +265,7 @@ test("Agent tool declarations preserve provider deadlines within the Agent ceili
   const { ActionService } = await import('@molis-ai/molis-work-kernel');
   const service = new ActionService();
   const definitions: ActionDefinition[] = [2_000, 120_000, undefined].map((timeout_ms, index) => ({ capability_id: 'arbitrary.tool' + index, version: 1, operation: 'query',
-    action: { title: 'tool', description: 'tool', kind: 'query', scope: 'home', audiences: ['agent'], permissions: [], subject_kinds: [], input_schema: { type: 'object' },
+    action: { title: 'tool', description: 'tool', kind: 'query', effect: "read", scope: 'home', audiences: ['agent'], permissions: [], subject_kinds: [], input_schema: { type: 'object' },
       ...(timeout_ms === undefined ? {} : { execution: { timeout_ms } }) } }));
   service.registerProvider({ provider: { provider_id: 'fixture', title: 'fixture', kind: 'system' }, definitions, handlers: definitions.map(definition => ({ ...definition, handle: () => ({}) })) });
   const context = { actor_id: 'agent', project_id: null, audience: 'agent' as const, permissions: [] };
@@ -278,7 +278,7 @@ test("Agent tool declarations preserve provider deadlines within the Agent ceili
   assert.deepEqual(checks.map(tool => [tool.registration.name, tool.registration.effectKind]), [["molis-after-write-" + projected.scope, "read"]]);
   // PA-22: a read only when both say so (specs/prologue-adoption §2 item 4): the runtime may start a read before the model has
   // finished speaking, so a query that declares a write, and any command, go through the change path.
-  const writes: ActionDefinition = { ...definitions[0]!, capability_id: 'arbitrary.writes', action: { ...definitions[0]!.action, effect: 'write' } };
+  const writes: ActionDefinition = { ...definitions[0]!, capability_id: 'arbitrary.writes', action: { ...definitions[0]!.action, effect: 'local_write' } };
   const command: ActionDefinition = { ...definitions[0]!, capability_id: 'arbitrary.command', operation: 'command', action: { ...definitions[0]!.action, kind: 'operation', effect: 'read' } };
   service.registerProvider({ provider: { provider_id: 'fixture-effects', title: 'fixture', kind: 'system' }, definitions: [writes, command],
     handlers: [writes, command].map(definition => ({ ...definition, handle: () => ({}) })) });
@@ -294,7 +294,7 @@ test("a round's action pack id names one declaration: the suggest tool and each 
   const { prologueActionTools, actionToolRefs } = await actionToolsModule();
   const { ActionService } = await import('@molis-ai/molis-work-kernel');
   const definition: ActionDefinition = { capability_id: 'arbitrary.read', version: 1, operation: 'query',
-    action: { title: 'read', description: 'read', kind: 'query', scope: 'home', audiences: ['agent'], permissions: [], subject_kinds: [], input_schema: { type: 'object' } } };
+    action: { title: 'read', description: 'read', kind: 'query', effect: "read", scope: 'home', audiences: ['agent'], permissions: [], subject_kinds: [], input_schema: { type: 'object' } } };
   const context = { actor_id: 'agent', project_id: null, audience: 'agent' as const, permissions: [] };
   const actions = (title: string) => {
     const service = new ActionService();

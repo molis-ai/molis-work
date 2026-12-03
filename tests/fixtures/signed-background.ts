@@ -82,7 +82,7 @@ export function signedBackgroundPackage(publisher = newPublisher(), options: { d
     launch.output = jobOutput; launch.examples = [{ input: { text: '{"job_id":"example"}' }, output: example }];
     launch.effects = { database: ['read', 'write'], background: ['job.work'],...(options.model?{model:['invoke']}: {}) }; launch.background_job = metadata;
     const op = (id: string, kind: 'command' | 'query', input: SandboxSchema, output: SandboxSchema, effects: SandboxOperationContract['effects'], sample: unknown): SandboxOperationContract =>
-      ({ id, kind, input, output, effects, errors: [], examples: [sample as SandboxOperationContract['examples'][number]] });
+      ({ id, kind, ...(kind === 'command' ? { effect: 'local_write' as const } : {}), input, output, effects, errors: [], examples: [sample as SandboxOperationContract['examples'][number]] });
     contract.operations.push(
       op('job.status','query',jobInput,jobOutput,{database:['read'],...(options.statusDependency?{capabilities:['fixture.bgwait']}: {})},{input:{job_id:'example'},output:example}),
       ...['job.cancel','job.cancel.other'].map(id => ({...op(id,'command',object({job_id:text,execution_id:text}),jobOutput,

@@ -40,18 +40,18 @@ function reply(tool?: { name: string; input: unknown }, text = "Done."): Respons
 const noteSchema = { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] };
 // Saving a note says how it is taken back: remove the note its output names.
 const add: ActionDefinition = { capability_id: "fixture.notes.add", version: 1, operation: "command", action: {
-  title: "Add a note", description: "Store a note", kind: "operation", scope: "project", audiences: ["agent"], permissions: ["notes:write"], subject_kinds: [],
+  title: "Add a note", description: "Store a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: ["notes:write"], subject_kinds: [],
   input_schema: noteSchema, output_schema: { type: "object", properties: { note: { type: "object", properties: { id: { type: "string" } } } } },
   undo: { capability_id: "fixture.notes.remove", version: 1, input: { note_id: "note.id" } } } };
 const remove: ActionDefinition = { capability_id: "fixture.notes.remove", version: 1, operation: "command", action: {
-  title: "Remove a note", description: "Remove a note", kind: "operation", scope: "project", audiences: ["user", "agent"], permissions: ["notes:write"], subject_kinds: [],
+  title: "Remove a note", description: "Remove a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "agent"], permissions: ["notes:write"], subject_kinds: [],
   input_schema: { type: "object", properties: { note_id: { type: "string" } }, required: ["note_id"] } } };
 
 test("an undo is declared only on a change that can be taken back, pointing at its input in the output", () => {
   assert.deepEqual(inspectActionDeclarations([add, remove], []), []);
   const onQuery = { ...add, operation: "query" as const };
   assert.match(inspectActionDeclarations([onQuery], []).join(), /撤销声明/);
-  const irreversible = { ...add, action: { ...add.action, effect: "irreversible" as const } };
+  const irreversible = { ...add, action: { ...add.action, effect: "destructive" as const } };
   assert.match(inspectActionDeclarations([irreversible], []).join(), /撤销声明/);
   const badPath = { ...add, action: { ...add.action, undo: { capability_id: "fixture.notes.remove", version: 1, input: { note_id: "not a path" } } } };
   assert.match(inspectActionDeclarations([badPath], []).join(), /撤销声明/);

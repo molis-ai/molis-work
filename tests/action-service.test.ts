@@ -18,7 +18,7 @@ const textInput = { type: "object", properties: { text: { type: "string", minLen
 const decisionOutput = { type: "object", properties: { follow_up: { type: "boolean" } }, required: ["follow_up"] };
 const judgment: ActionDefinition = {
   capability_id: "judgments.follow-up", version: 1, operation: "command",
-  action: { title: "判断跟进", description: "判断一段反馈是否需要跟进", kind: "judgment", scope: "project",
+  action: { title: "判断跟进", description: "判断一段反馈是否需要跟进", kind: "judgment", effect: "local_write", scope: "project",
     audiences: ["user", "workflow", "mcp", "agent"], permissions: [], subject_kinds: ["feedback"],
     input_schema: textInput, output_schema: decisionOutput },
 };
@@ -40,12 +40,12 @@ test("unknown SDK plugin registers a real write and read through Runtime; stoppi
   const id = "2f107d94-bd94-4f2d-aee0-94c9fe7d8d71";
   const write = defineAction<{ text: string }, { id: number }>({
     capability_id: `${id}.create`, version: 1, operation: "command",
-    action: { title: "新建笔记", description: "将内容保存到当前项目", kind: "operation", scope: "project",
+    action: { title: "新建笔记", description: "将内容保存到当前项目", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user", "workflow", "agent", "mcp"], permissions: ["notes:write"], subject_kinds: ["text"],
       input_schema: textInput, output_schema: { type: "object", properties: { id: { type: "integer" } }, required: ["id"] } },
   }, (c, input) => ({ id: Number(db.prepare("INSERT INTO notes (project, body) VALUES (?, ?)").run(c.project_id, input.text).lastInsertRowid) }));
   const read = defineAction<Record<string, never>, unknown[]>({ capability_id: `${id}.list`, version: 1, operation: "query",
-    action: { ...write.definition.action, title: "读取笔记", kind: "query", permissions: [],
+    action: { ...write.definition.action, title: "读取笔记", kind: "query", effect: "read", permissions: [],
       input_schema: { type: "object" }, output_schema: { type: "array", items: { type: "object" } } },
   }, c => db.prepare("SELECT id, body FROM notes WHERE project = ? ORDER BY id").all(c.project_id));
   const plugin = definePlugin({ manifest: { plugin_uuid: id, version: "1.0.0", name: "测试笔记",
@@ -198,6 +198,12 @@ test("registration fails atomically for unfulfilled handlers or invalid schemas"
   assert.throws(() => service.registerProvider({ provider, definitions: [judgment, broken], handlers: [judgment, broken].map(d => ({ ...d, handle: () => ({ follow_up: true }) })) }), (e: ActionError) => e.code === "actions.schema_invalid");
   assert.deepEqual(service.discover(context), []);
   assert.throws(() => service.registerProvider({ provider, definitions: [], handlers: [], scenes: [scene], scene_handlers: [] }), (e: ActionError) => e.code === "actions.unredeemed");
+  // 113 W1-d: what an action does is written on it; the kernel refuses a definition without an effect instead of guessing one from its kind or id.
+  const unmarked = structuredClone(judgment);
+  Reflect.deleteProperty(unmarked.action, "effect");
+  assert.throws(() => service.registerProvider({ provider, definitions: [unmarked], handlers: [{ ...unmarked, handle: () => ({ follow_up: true }) }] }),
+    (e: ActionError) => e.code === "actions.definition_invalid" && /要写明 effect/u.test(e.message));
+  assert.deepEqual(service.discover(context), []);
 });
 
 test("reloading either provider during a judgment cannot deliver an old result into the replacement", async () => {
@@ -326,7 +332,7 @@ test("single capability lookups keep metadata and project isolation without copy
   }
   const registry = new CountingRegistry(); const service = new ActionService(registry);
   const read: ActionDefinition = { capability_id: "lookup.note.read", version: 1, operation: "query", action: {
-    title: "Original title", description: "Read this project's record", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["note"],
+    title: "Original title", description: "Read this project's record", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["note"],
     input_schema: { type: "object" }, output_schema: { type: "object", properties: { project: { type: "string" } }, required: ["project"] } } };
   const write = { ...read, capability_id: "lookup.note.update", operation: "command" as const, action: { ...read.action, kind: "operation" as const, required_actions: [{ capability_id: read.capability_id, version: 1 }] } };
   const register = (project: string) => service.registerProvider({ provider: { provider_id: "notes-" + project, title: "Notes", kind: "plugin", project_id: project },
@@ -581,7 +587,7 @@ test("F-cf-01 query delivery tail rechecks validate_authority and blocks result 
     action: {
       title: "Read sensitive data",
       description: "Query subject to mid-flight authority revocation",
-      kind: "query",
+      kind: "query", effect: "read",
       scope: "project",
       scheduling: "concurrent",
       audiences: ["user"],

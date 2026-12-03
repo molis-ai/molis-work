@@ -40,7 +40,7 @@ function probe(options: ProbeOptions = {}) {
   const id = testPluginUuid(`com.example.${name}`);
   const shape = { scope: "project" as const, audiences: ["user" as const], permissions: [], subject_kinds: [] };
   const note: ActionDefinition<{ text: string }, string> = { capability_id: `${id}.note`, version: 1, operation: "command",
-    action: { ...shape, title: "记一行", description: "把一行字写进插件自己的库", kind: "operation",
+    action: { ...shape, title: "记一行", description: "把一行字写进插件自己的库", kind: "operation", effect: "local_write",
       input_schema: { type: "object", required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } };
   const started: Array<PluginHostServices | undefined> = [];
   const manifest: PluginManifest = { plugin_uuid: id, version, name: id, kind: "app",

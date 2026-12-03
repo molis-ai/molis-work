@@ -7,7 +7,7 @@ import { PLATFORM_PLUGIN_REGISTRATIONS } from "@molis-ai/molis-work-app-local-ho
 import { datasetManifest } from "@molis-ai/molis-work-plugin-dataset";
 import { createActionDefinition, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 
-export const probeAction = createActionDefinition<Record<string, never>, unknown>("dataset.fixture.artifact-join", "command", {
+export const probeAction = createActionDefinition<Record<string, never>, unknown>("dataset.fixture.artifact-join", "local_write", {
   title: "Fixture pin", description: "Exercises a fixed version through a registered plugin action.", scheduling: "concurrent",
   audiences: ["user"], permissions: ["dataset:read", "dataset:write", "artifact:write"], subject_kinds: ["dataset"],
   input_schema: objectSchema({}), output_schema: objectSchema({ ok: { type: "boolean" } }),

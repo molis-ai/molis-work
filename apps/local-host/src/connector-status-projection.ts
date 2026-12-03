@@ -29,7 +29,7 @@ export function projectConnectorStatus(input: {
   const connectivity = !active ? "disconnected" : input.live === false ? check?.outcome === "failed" ? "failed" : "disconnected"
     : recentCall ? run === "unavailable" ? "failed" : recentCall.outcome === "unknown" ? "unknown" : "connected" : check?.outcome ?? (input.live ? "connected" : "unchecked");
   const authorized = (view: ActionView) => view.action.permissions.every(permission => caller.permissions.includes(permission))
-    && actionReachesAudience(view.action, view.capability_id, caller.audience)
+    && actionReachesAudience(view.action, caller.audience)
     && (!caller.allowed_actions || caller.allowed_actions.some(ref => ref.capability_id === view.capability_id && ref.version === view.version && (!ref.provider_id || ref.provider_id === view.provider.provider_id)));
   const entries = actions.map(view => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id,
     title: view.action.title, operation: view.operation, input_schema: view.action.input_schema, permissions: view.action.permissions,

@@ -151,7 +151,7 @@ test("S-91 RAC-245 a write past its time is killed with its transaction: none of
 });
 
 /** One operation of the sandboxed stand-in: it takes its call as JSON text and answers with what it got back, or the code it was refused with. */
-const sandboxed = (id: string, kind: "query" | "command", effects: SandboxEffects): SandboxOperationContract => ({ id, kind, effects, errors: [], input: { type: "string" },
+const sandboxed = (id: string, kind: "query" | "command", effects: SandboxEffects): SandboxOperationContract => ({ id, kind, ...(kind === "command" ? { effect: "local_write" as const } : {}), effects, errors: [], input: { type: "string" },
   output: { type: "object", properties: { value: { type: "string" }, refused: { type: "string" } }, required: [] },
   examples: [{ input: "[]", outputIncludes: {} }] });
 

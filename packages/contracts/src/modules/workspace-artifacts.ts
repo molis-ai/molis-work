@@ -578,7 +578,7 @@ export function parseCodingChangeSet(value: unknown): CodingChangeSet {
  * own inspect action (batch 109-2).
  */
 const workspaceRead = (title: string, description: string, input: Record<string, unknown>, required: readonly string[]): ActionMetadata => ({
-  title, description, kind: "query", scope: "project", audiences: ["user", "agent", "workflow", "mcp"], permissions: ["workspace:read"], subject_kinds: ["workspace"],
+  title, description, kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "workflow", "mcp"], permissions: ["workspace:read"], subject_kinds: ["workspace"],
   input_schema: { type: "object", properties: input, required }, output_schema: { type: "object" },
 });
 export const workspaceReadActions = {

@@ -313,7 +313,7 @@ export const mainlineActions = {
    */
   place: { capability_id: "mainline.place", version: 1, operation: "command", action: { ...metadata,
     title: "安放后台任务", description: "改变后台任务所服务的事件（to）或所属事项（item），至少传其中一项；写动作，只改归属关联，任务继续运行且授权、预算与数据范围不变。调整事项归属需同时具备 mainline:arrange；事件不可读、事项不存在或任务类型不支持安放时拒绝。",
-    kind: "operation", effect: "write", audiences: ["user", "agent", "mcp"], permissions: [MAINLINE_PLACE_PERMISSION],
+    kind: "operation", effect: "local_write", audiences: ["user", "agent", "mcp"], permissions: [MAINLINE_PLACE_PERMISSION],
     input_schema: inputSchemaFor<TaskPlaceRequest>()({ type: "object", properties: { task: ACTION_SUBJECT_SCHEMA,
       to: { type: "object", properties: { kind: { enum: ["event", "new_event", "none"] }, subject: ACTION_SUBJECT_SCHEMA }, required: ["kind"] }, window: WORK_EVENT_WINDOW_SCHEMA,
       item: { type: "object", properties: { kind: { enum: ["item", "none"] }, item_id: ITEM_ID_SCHEMA }, required: ["kind"] } },
@@ -332,7 +332,7 @@ export const mainlineActions = {
    */
   command: { capability_id: "background.tasks.command", version: 1, operation: "command", action: { ...metadata,
     title: "对后台任务执行命令", description: "重新读取任务的提供方，确认这条停止、暂停或继续的命令仍由它给出后，以本人身份调用它写明的动作。",
-    kind: "operation", effect: "write", audiences: ["user"], permissions: [MAINLINE_CONTROL_PERMISSION],
+    kind: "operation", effect: "local_write", audiences: ["user"], permissions: [MAINLINE_CONTROL_PERMISSION],
     input_schema: inputSchemaFor<BackgroundTaskCommandRequest>()({ type: "object", properties: { source, subject: ACTION_SUBJECT_SCHEMA, command: COMMAND_SCHEMA }, required: ["source", "subject", "command"] } as const),
     output_schema: { type: "object", properties: { role: { enum: ["stop", "pause", "resume"] }, output: {} }, required: ["role", "output"] } } } as ActionDefinition<BackgroundTaskCommandRequest, BackgroundTaskCommandResult>,
   /**
@@ -352,7 +352,7 @@ export const mainlineActions = {
       required: ["subject", "title", "target"] } } } as ActionDefinition<ObjectOpenRequest, ObjectOpenResult>,
   decide: { capability_id: "background.tasks.decide", version: 1, operation: "command", action: { ...metadata,
     title: "回答后台任务要你定的事", description: "重新读取任务，确认它还在等这项决定。插件自己的问题交给它的动作，Agent 待审操作由本人按卡上版本交给平台审批。",
-    kind: "operation", effect: "write", audiences: ["user"], permissions: [MAINLINE_CONTROL_PERMISSION],
+    kind: "operation", effect: "local_write", audiences: ["user"], permissions: [MAINLINE_CONTROL_PERMISSION],
     input_schema: inputSchemaFor<BackgroundTaskDecideRequest>()({ type: "object", properties: { source, subject: ACTION_SUBJECT_SCHEMA, decision: id, role: { enum: ["approve", "revise", "reject"] },
       note: { type: "string", minLength: 1, maxLength: 2000 }, review_version: { ...id, maxLength: 240 } }, required: ["source", "subject", "decision", "role"] } as const),
     output_schema: { type: "object", properties: { role: { enum: ["approve", "revise", "reject"] }, output: {} }, required: ["role", "output"] } } } as ActionDefinition<BackgroundTaskDecideRequest, BackgroundTaskDecideResult>,
@@ -379,7 +379,7 @@ const arranged = (properties: Record<string, unknown>, required: string[]) => ({
 
 const reads = { ...metadata, kind: "query" as const, effect: "read" as const, audiences: ["user" as const, "agent" as const, "workflow" as const, "mcp" as const], permissions: [MAINLINE_READ_PERMISSION] };
 /** The person, an Agent and MCP arrange the same way (MLN-13); a workflow only reads. */
-const writes = { ...metadata, kind: "operation" as const, effect: "write" as const, audiences: ["user" as const, "agent" as const, "mcp" as const], permissions: [MAINLINE_ARRANGE_PERMISSION] };
+const writes = { ...metadata, kind: "operation" as const, effect: "local_write" as const, audiences: ["user" as const, "agent" as const, "mcp" as const], permissions: [MAINLINE_ARRANGE_PERMISSION] };
 const holds = { kinds: [], permissions: [MAINLINE_ARRANGE_PERMISSION] };
 
 /**
@@ -413,7 +413,7 @@ export const mainlineItemActions = {
   complete: { capability_id: "mainline.items.complete", version: 1, operation: "command", action: { ...writes,
     title: "收进已完成", description: "将一件事项标记为已完成并移入已完成区，或撤销完成放回原分组；写动作，仅调整主线编排，不改变来源对象或装入对象的状态。事项不存在时拒绝。",
     input_schema: inputSchemaFor<MainlineItemCompleteRequest>()(arranged({ completed: { type: "boolean" } }, ["completed"]) as never), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemCompleteRequest, MainlineResult>,
-  remove: { capability_id: "mainline.items.remove", version: 1, operation: "command", action: { ...writes,
+  remove: { capability_id: "mainline.items.remove", version: 1, operation: "command", action: { ...writes, effect: "destructive",
     title: "从主线移出事项", description: "从本人主线移除这件事项及其「装进事项」关联；写动作，只删主线条目与关联，不会删除来源对象或装入其中的任何对象。事项不存在时拒绝。",
     input_schema: inputSchemaFor<MainlineItemRemoveRequest>()(arranged({}, []) as never), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemRemoveRequest, MainlineResult>,
   groups: { capability_id: "mainline.groups.edit", version: 1, operation: "command", action: { ...writes,

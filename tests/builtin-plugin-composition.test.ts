@@ -11,7 +11,7 @@ import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, createWorkbenchUiHost, pl
 import { pluginOnDemandStylesheet, pluginWorkbenchClientBootstrap, pluginWorkbenchStyles, pluginSearchRows } from '../apps/workbench/dist/plugin-workbench.js';
 
 const action: ActionDefinition = { capability_id: 'fixture.future.read', version: 1, operation: 'query',
-  action: { title: 'Read', description: 'Read a fixture value', kind: 'query', scope: 'project', audiences: ['mcp'], permissions: ['fixture:read'], subject_kinds: [],
+  action: { title: 'Read', description: 'Read a fixture value', kind: 'query', effect: "read", scope: 'project', audiences: ['mcp'], permissions: ['fixture:read'], subject_kinds: [],
     input_schema: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] },
     output_schema: { type: 'string' } } };
 function futurePlugin(): PluginRegistration {

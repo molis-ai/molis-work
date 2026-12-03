@@ -2,7 +2,7 @@
  * Host side of the capabilities generated plugins call: execution limits and policy bindings for entries of the
  * project's action catalog. The platform's own `model.generate` is implemented by `generate`.
  */
-import type { ActionCallContext, ActionExecutionPolicy } from '@molis-ai/molis-work-contracts/platform/actions';
+import type { ActionCallContext, ActionExecutionPolicy, EffectClass } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { SandboxEffects } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import type { SandboxLimits } from '@molis-ai/molis-work-plugin-sandbox';
 
@@ -15,7 +15,7 @@ export type PluginModelCaller = Pick<ActionCallContext, 'project_id' | 'plugin_i
 
 export interface CapabilityExecution {
   id: string; version?: number; provider_id?: string; scope?: 'home' | 'project'; offered?: boolean; installed?: boolean;
-  effect?: 'read' | 'write' | 'irreversible'; execution?: ActionExecutionPolicy;
+  effect?: EffectClass; execution?: ActionExecutionPolicy;
   permissions?: readonly string[];
 }
 

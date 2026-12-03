@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ActionError, actionEffect, bindActionClient, type ActionReference, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isIrreversible, ActionError, bindActionClient, type ActionReference, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { SurfaceConsequence } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { subjectOfferChoices } from "@molis-ai/molis-work-kernel";
@@ -27,7 +27,7 @@ export function offerConsequences(view: ActionView): SurfaceConsequence[] {
   return [
     ...(view.action.external ? ["external" as const] : []),
     ...(view.action.execution?.cost === "metered" ? ["cost" as const] : []),
-    ...(actionEffect(view.action, view.capability_id) === "irreversible" ? ["irreversible" as const] : []),
+    ...(isIrreversible(view.action.effect) ? ["irreversible" as const] : []),
   ];
 }
 

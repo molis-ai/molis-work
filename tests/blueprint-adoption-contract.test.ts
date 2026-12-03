@@ -52,7 +52,7 @@ test("SPC-C03/SPC-C07: draft and pack actions wrap the Blueprint body and preser
   assert.deepEqual(draftSave.action.audiences, ["user", "agent"]);
   assert.deepEqual(draftRead.action.audiences, ["user", "agent"]);
   for (const definition of [draftSave, draftRead]) {
-    assert.equal(actionReachesAudience(definition.action, definition.capability_id, "plugin"), false);
+    assert.equal(actionReachesAudience(definition.action, "plugin"), false);
   }
   assert.deepEqual(packSave.action.audiences, ["user"]);
   assertActionInput(draftSave.action.input_schema, { expected_revision: null, blueprint: body });
@@ -159,7 +159,7 @@ const declaration: AdoptsDeclaration = {
 };
 function definition(ref: AdoptsDeclaration["adopt"], operation: "command" | "query", input_schema: ActionSchema, output_schema: ActionSchema): ActionDefinition {
   return { ...ref, operation, action: { input_schema, output_schema, scope: "project", title: "Outline", description: "Weekly outline",
-    kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "write", audiences: ["user"], permissions: [], subject_kinds: [] } };
+    kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", audiences: ["user"], permissions: [], subject_kinds: [] } };
 }
 const adoptInput = contentAdoptionInputSchema(contentSchema);
 const readInput = contentAdoptionReadInputSchema(contentSchema);
@@ -186,7 +186,7 @@ test("SPC-C07: adopter declarations pin owner's exact actions, body schema, effe
     { ...manifest, actions: [{ ...adoptAction, action: { ...adoptAction.action, input_schema: withoutCas } }, readAction, revertAction] },
     { ...manifest, actions: [dualUse(withoutCas), readAction, revertAction] },
     { ...manifest, actions: [adoptAction, { ...readAction, action: { ...readAction.action, scope: "home" } }, revertAction] },
-    { ...manifest, actions: [adoptAction, { ...readAction, action: { ...readAction.action, effect: "write" } }, revertAction] },
+    { ...manifest, actions: [adoptAction, { ...readAction, action: { ...readAction.action, effect: "local_write" } }, revertAction] },
     { ...manifest, adopts: [{ ...declaration, schema: { type: "string" } }] },
     { ...manifest, adopts: [{ ...declaration, adopt: { ...declaration.adopt, provider_id: "other-install" } }] },
     { ...manifest, adopts: [{ ...declaration, title: { key: "someone.outline.title", owner: "forged" } }] },

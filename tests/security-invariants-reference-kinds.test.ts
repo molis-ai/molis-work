@@ -61,7 +61,7 @@ test("S-32 RAC-650 at most the SDK's limit of kinds reach the schema, each insta
 const view = (provider: Partial<ActionView["provider"]>, action: Partial<ActionView["action"]>, available = true): ActionView => ({
   capability_id: `${provider.provider_id}.${action.title}`, version: 1, operation: "query", availability: available ? { available: true } : { available: false, code: "actions.plugin_disabled", reason: "停用" },
   provider: { provider_id: "p", title: "插件", kind: "plugin", ...provider },
-  action: { title: "a", description: "a", kind: "query", scope: "project", audiences: ["user", "agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, ...action } as ActionView["action"] });
+  action: { title: "a", description: "a", kind: "query", effect: "read", scope: "project", audiences: ["user", "agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, ...action } as ActionView["action"] });
 const offering = (provider: Partial<ActionView["provider"]>, kind: string, title: string, read = true, available = true): ActionView[] => {
   const search = defineSearchEntriesAction(`${provider.provider_id}.search`, 1, [{ kind, title, surface: "s" }], title, []).action;
   const reader = defineSubjectContextAction(`${provider.provider_id}.subject.read`, 1, kind, title, []).action;

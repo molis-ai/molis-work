@@ -17,7 +17,7 @@ function definition(name: string, key: string, options: {
 } = {}): PluginDefinition {
   const plugin_id = testPluginUuid(`com.example.admission.${name}`);
   const action = (operation: string) => ({ capability_id: `${plugin_id}.settings.${operation}`, version: 1, title: operation, description: operation, permissions: [] });
-  const { read, write } = defineSettingsActions({ scope: "project", read: action("read"), write: action("write") });
+  const { read, write } = defineSettingsActions({ scope: "project", read: action("read"), write: { ...action("write"), effect: "local_write" } });
   return {
     manifest: { kind: "app", plugin_uuid: plugin_id, name, version: options.next ? "2.0.0" : "1.0.0",
       publisher: { publisher_id: "admission", signature: "settings-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "index.js" }],
@@ -49,6 +49,14 @@ test("SPC-C01: public Manifest parsing validates setting text, layers and the ow
   };
   assert.throws(changed(draft => { draft.settings_entries!.read.version++; }), pathOfRefusal("settings_entries.read"));
   assert.throws(changed(draft => { draft.actions![1]!.action!.input_schema = { type: "object" }; }), pathOfRefusal("settings_entries.write"));
+  // 113 W1-d: a settings write declares local_write or destructive; reading or starting a program is not a settings write.
+  for (const effect of ["read", "exec", "external_send"] as const) {
+    assert.throws(changed(draft => { Reflect.set(draft.actions![1]!.action!, "effect", effect); }), pathOfRefusal("settings_entries.write"), effect);
+  }
+  assert.throws(changed(draft => { Reflect.deleteProperty(draft.actions![1]!.action!, "effect"); }),
+    (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && /effect|效果/u.test(JSON.stringify(error.details ?? error.message)),
+    "a settings write without an effect is refused, never read as a write");
+  assert.doesNotThrow(changed(draft => { Reflect.set(draft.actions![1]!.action!, "effect", "destructive"); }), "a settings write that cannot be taken back declares destructive");
   assert.throws(changed(draft => { draft.settings_entries!.entries[0]!.title = { key: "somebody.else.title" }; }), pathOfRefusal("settings_entries.entries[0].title"));
   assert.throws(changed(draft => { Reflect.set(draft.settings_entries!.entries[0]!, "layers", ["task"]); }), pathOfRefusal("settings_entries.entries[0].layers"));
   assert.equal(parsePluginPackageManifest(manifest), manifest, "signed app packages accept valid settings_entries");

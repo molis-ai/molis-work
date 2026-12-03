@@ -19,7 +19,7 @@ test('WUA-32 logout fences a waiting action before any late business effect or n
  const lease=f.auth.accountLease(),entered=Promise.withResolvers<void>(),release=Promise.withResolvers<void>(),settled=Promise.withResolvers<void>();
  let writes=0;
  const service=new ActionService();
- const action:ActionDefinition={capability_id:'fixture.account.wait',version:1,operation:'command',scheduling:'concurrent',action:{title:'Wait',description:'Synthetic external wait',kind:'operation',scope:'project',audiences:['user'],permissions:[],subject_kinds:[],input_schema:{type:'object'},output_schema:{type:'integer'}}};
+ const action:ActionDefinition={capability_id:'fixture.account.wait',version:1,operation:'command',scheduling:'concurrent',action:{title:'Wait',description:'Synthetic external wait',kind:'operation', effect: "local_write",scope:'project',audiences:['user'],permissions:[],subject_kinds:[],input_schema:{type:'object'},output_schema:{type:'integer'}}};
  const dispose=service.registerProvider({provider:{provider_id:'ec1fd0f5-9ae9-48e1-a8fd-d5dc3a2c892d',title:'Account fixture',kind:'system'},definitions:[action],handlers:[{...action,handle:async context=>{entered.resolve();try{await release.promise;await context.beforeEffect();return ++writes;}finally{settled.resolve();}}}]});
  try {
   const pending=service.invoke({actor_id:'alice',project_id:'project',audience:'user',permissions:[],assert_authority_current:()=>lease.assertCurrent()},action,{}, {signal:lease.signal});

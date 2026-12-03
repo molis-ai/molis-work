@@ -32,6 +32,7 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // Connector record binding, MCP configuration usage reports and connection list reads use this same action exit.
   // Jelly reads note dates for the month through jelly.note.days; the query and each undo use the same action exit.
   // The action exit also covers the work line's `mainline.line.contains` and `background.tasks.decide` and Coding's `agent.reviews.pending-ids` and `agent.write-checks.read`.
+  // The Studio's drafts (`plugin_builder.drafts.create`, `.list`, `.get`, `.delete`, batch 113 K2-a) are catalog actions: this same exit records them.
   // A plugin's evidence holds (`services.evidence`, batch 109-1, in place of a plugin's own content-ledger actions) are part of its own
   // action or kept background job that makes them: releasing and reclaiming run only inside its own action (S-98), and the ledger keeps
   // references, never content.
@@ -73,6 +74,8 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // Each start and stop of a per-partition plugin instance, with why (opened, due, push, sync; idle, switched off, partition gone, Host
   // closing) and the error's code when it failed (`PartitionPluginAssembly` lifecycle, batch 108).
   { owner: "service:home", fact: "home.partition_plugin_lifecycle", entries: ["host"], state: "complete" },
+  // Team discussion content and delivery receipts belong to the room. The Host keeps its offline cache per account.
+  { owner: "service:home", fact: "home.cloud_discussion", entries: ["workbench", "host"], state: "by_rule", reason: "owner_keeps_history" },
   // A deferred overview rebuild records how many sources refreshed or failed, without rows, fields or grants.
   { owner: "service:home", fact: "home.overview_rebuild", entries: ["background"], state: "complete" },
   // The background pass that settles a carry a cut left half done (`placement-actions.ts`): the move that started it is the action exit's

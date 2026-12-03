@@ -12,7 +12,7 @@ const taskRef = { type: "string", minLength: 1, maxLength: 2000 };
 const request = { type: "object", properties: { session_id: ref, run_id: ref }, required: ["session_id", "run_id"] };
 const task = { ...request, properties: { ...request.properties, task_key: taskRef }, required: ["session_id", "run_id", "task_key"] };
 const result = { type: "object", properties: { outcome: { enum: ["completed", "skipped"] } }, required: ["outcome"] };
-const command = { scope: "project", kind: "operation", effect: "write", audiences: ["plugin"], permissions: [], subject_kinds: [], scheduling: "concurrent", execution: { cost: "metered" } } as const;
+const command = { scope: "project", kind: "operation", effect: "local_write", audiences: ["plugin"], permissions: [], subject_kinds: [], scheduling: "concurrent", execution: { cost: "metered" } } as const;
 
 /** Admission, current source owner invocation, and formation share the original memory.learn runner. */
 export const memoryLearningActions = {

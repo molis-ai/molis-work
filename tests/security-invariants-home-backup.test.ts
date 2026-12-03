@@ -582,7 +582,7 @@ test("HB-08 a restore takes memories, candidates and grants back to the snapshot
   { // After the snapshot: remove one, switch one off, clear the candidate, add a memory; revoke the folder grant.
     const s = await serve(home);
     try {
-      await s.client.invoke(memoryActions.change, { memory_id: memories.removed.memory_id, expected_version: memories.removed.version, action: "remove" });
+      await s.client.invoke(memoryActions.remove, { memory_id: memories.removed.memory_id, expected_version: memories.removed.version });
       await s.client.invoke(memoryActions.change, { memory_id: memories.disabled.memory_id, expected_version: memories.disabled.version, action: "disable" });
       const raw = await s.raw(), candidate = (await raw.candidates.get({ ...user, candidate_id: candidateId }))!;
       // One table: a suggestion is cleared for good like a memory, a bodiless tombstone and then the removal of its id.

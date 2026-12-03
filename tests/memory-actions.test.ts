@@ -114,7 +114,7 @@ test("memory is one system.memory provider in the shared directory: the person m
   const memoryViews = views.filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID);
   assert.deepEqual(memoryViews.map(view => view.capability_id).sort(), ["memory.batch.apply", "memory.batch.preview", "memory.candidates.accept", "memory.candidates.discard", "memory.candidates.list", "memory.change", "memory.changes.list",
     "memory.changes.undo", "memory.export", "memory.history", "memory.import", "memory.list", "memory.operations.list", "memory.page", "memory.pairs.list", "memory.pairs.resolve", "memory.preferences.read", "memory.preferences.write", "memory.prefs.read", "memory.prefs.write",
-    "memory.recall", "memory.scope.clear", "memory.scope.preview", "memory.session.clear.apply", "memory.session.clear.preview", "memory.signals.report", "memory.upkeep.run", "memory.write"]);
+    "memory.recall", "memory.remove", "memory.scope.clear", "memory.scope.preview", "memory.session.clear.apply", "memory.session.clear.preview", "memory.signals.report", "memory.upkeep.run", "memory.write"]);
   const agentViews = (await client.discover(currentAgent)).filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID).map(view => view.capability_id).sort();
   assert.deepEqual(agentViews, ["memory.list", "memory.preferences.read", "memory.recall", "memory.write"], "the settings read is listed alongside ordinary memory actions");
 
@@ -137,7 +137,7 @@ test("memory is one system.memory provider in the shared directory: the person m
   assert.equal(off.state, "off");
   assert.match(off.reason ?? "", /AI 任务执行/);
   // Management is the person's own: an agent cannot reach it at all.
-  await assert.rejects(client.invoke(currentAgent, memoryActions.change, { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version, action: "remove" }));
+  await assert.rejects(client.invoke(currentAgent, memoryActions.remove, { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version }));
   // Undo and history by the person.
   const history = await asPerson.invoke(memoryActions.history, { memory_id: kept.memory!.memory_id });
   assert.equal(history.revisions.length, 1);
@@ -154,7 +154,10 @@ test("memory is one system.memory provider in the shared directory: the person m
     const accepted = ledger.changesOf(kept.memory!.memory_id).find(change => change.kind === "accepted")!;
     assert.ok(accepted.operation_id); assert.equal(accepted.applied_version, kept.memory!.version);
   } finally { ledger.close(); }
-  const removed = await asPerson.invoke(memoryActions.change, { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version, action: "remove" });
+  // Deleting is its own destructive action; memory.change no longer takes "remove" (113 W1-d).
+  await assert.rejects(asPerson.invoke(memoryActions.change, { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version, action: "remove" } as never), { code: "actions.input_invalid" });
+  assert.equal(memoryActions.remove.action.effect, "destructive");
+  const removed = await asPerson.invoke(memoryActions.remove, { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version });
   assert.equal(removed.memory, null);
   assert.equal("operation_id" in removed.change, false); assert.equal("applied_version" in removed.change, false);
   assert.equal((await asPerson.invoke(memoryActions.list, {})).items.length, 0);
@@ -284,7 +287,7 @@ for (const stop of ["cancel", "revoke"] as const)
     t.mock.method(localHost, "actionRegistry", (...args: Parameters<typeof originalRegistry>) => {
       const registry = originalRegistry(...args);
       return { ...registry, registerProvider: (registration: ActionProviderRegistration) => registry.registerProvider({ ...registration,
-        handlers: registration.handlers?.map(binding => binding.capability_id !== memoryActions.change.capability_id ? binding : {
+        handlers: registration.handlers?.map(binding => binding.capability_id !== memoryActions.remove.capability_id ? binding : {
           ...binding, handle: async (context: ActionExecutionContext, input: unknown) => {
             try { return await binding.handle(context, input); } finally { finished.resolve(); }
           },
@@ -298,22 +301,22 @@ for (const stop of ["cancel", "revoke"] as const)
     const id = saved.memory!.memory_id;
     await memory.service.recall(memory.caller(person), { scopes: ["personal"], query: "发布说明" }, { readMode: "explicit" });
     assert.ok(ledger.revisions(id).length); assert.ok(ledger.uses({ memory_id: id }).length);
-    const request = { action: "remove" as const, memory_id: id, expected_version: saved.memory!.version };
+    const request = { memory_id: id, expected_version: saved.memory!.version };
     const original = { ...person, memory_operation_id: "dd107dba-fb95-4195-a74c-315aeb72b665" };
-    await assert.rejects(client.invoke(original, memoryActions.change, request)); await finished.promise;
+    await assert.rejects(client.invoke(original, memoryActions.remove, request)); await finished.promise;
     assert.equal((await memory.service.list(memory.caller(person))).items.length, 0);
     const before = { revisions: ledger.revisions(id), uses: ledger.uses({ memory_id: id }), changes: ledger.changesOf(id) };
     finished = Promise.withResolvers<void>();
     const controller = new AbortController();
     const retry: ActionCallContext = { ...original, signal: controller.signal, validate_authority: reference => {
-      if (revoked && reference.capability_id === memoryActions.change.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked");
+      if (revoked && reference.capability_id === memoryActions.remove.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked");
     } };
-    const pending = client.invoke(retry, memoryActions.change, request), rejected = assert.rejects(pending);
+    const pending = client.invoke(retry, memoryActions.remove, request), rejected = assert.rejects(pending);
     await entered.promise;
     if (stop === "cancel") controller.abort(); else revoked = true;
     holding = false; release.resolve(); await Promise.all([rejected, finished.promise]);
     assert.deepEqual({ revisions: ledger.revisions(id), uses: ledger.uses({ memory_id: id }), changes: ledger.changesOf(id) }, before);
-    await client.invoke(original, memoryActions.change, request);
+    await client.invoke(original, memoryActions.remove, request);
     assert.deepEqual(ledger.revisions(id), []); assert.deepEqual(ledger.uses({ memory_id: id }), []);
     assert.ok(ledger.changesOf(id).every(change => change.text === ""));
   });

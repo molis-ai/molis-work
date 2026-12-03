@@ -90,9 +90,9 @@ test("S-ui-text-page FSS-09 a scope that ends during the batch check delivers no
     const fixture = connectText(f.home, project.project_id, "Never delivered");
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), completed = Promise.withResolvers<void>();
     const session = await pageSession(f.origin, prefix + "/");
-    pages.open = (plugin, project, actor, scope, registered, selected) => open(plugin, project, actor, async shown => {
+    pages.open = (plugin, project, actor, scope, selected) => open(plugin, project, actor, async shown => {
       await scope?.(shown); entered.resolve(); await release.promise;
-    }, registered, selected);
+    }, selected);
     pages.withPageText = async (...args) => {
       try { await batch(...args); } finally { completed.resolve(); }
     };

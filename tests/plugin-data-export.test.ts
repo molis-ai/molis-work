@@ -56,7 +56,7 @@ function exportablePackage(): PluginPackageBundle {
       acceptance: [],
       operations: [
         {
-          id: "items.add", kind: "command",
+          id: "items.add", kind: "command", effect: "local_write",
           input: { type: "object", properties: { label: { type: "string", maxLength: 100 }, fileBase64: { type: "string", maxLength: 400 } }, required: ["label"] },
           output: { type: "boolean" }, errors: [], effects: { projectDatabase: ["read", "write"], ownerFiles: ["read", "write"] },
           examples: [{ input: { label: "alpha" }, output: true }],

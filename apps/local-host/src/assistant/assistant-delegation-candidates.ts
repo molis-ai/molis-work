@@ -1,4 +1,4 @@
-import { actionEffect, type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDeepStrictEqual } from "node:util";
 import type { PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { PRESENTATION_LIMITS } from "@molis-ai/molis-work-contracts/platform/presentation";
@@ -132,7 +132,7 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
     const view = asked.get(actionKey(choice.action));
     const candidate = { action: choice.action, title: view?.action.title ?? "原操作", provider_title: view?.provider.title ?? "" };
     const unavailable = (reason: string): AgentDelegationCandidate => ({ ...candidate, state: "unavailable", reason });
-    if (!view || view.operation !== "command" || actionEffect(view.action, view.capability_id) === "read") return { unavailable: unavailable("这项改动目前无法授权给助理") };
+    if (!view || view.operation !== "command" || view.action.effect === "read") return { unavailable: unavailable("这项改动目前无法授权给助理") };
     if (!view.availability.available) return { unavailable: unavailable(view.availability.reason) };
     if (confirmation.has(actionKey(choice.action)) || view.action.delegation === "confirmation-only") return { unavailable: unavailable("这项操作需要本人确认") };
     if (choice.kind === "exact" && view.action.delegation === undefined) {

@@ -24,7 +24,7 @@ type Part = Record<string, unknown>;
 function defined(over: Part = {}, top: Part = {}): Part {
   return {
     capability_id: "example.read", version: 1, operation: "query",
-    action: { title: "Read", description: "Reads one thing", kind: "query", scope: "project", permissions: [], subject_kinds: [],
+    action: { title: "Read", description: "Reads one thing", kind: "query", effect: "read", scope: "project", permissions: [], subject_kinds: [],
       audiences: ["user"], input_schema: { type: "object" }, ...over },
     ...top,
   };
@@ -62,9 +62,10 @@ test("the fixture Manifest is clean, so a problem in a case below is the case's 
 // ---- (b) actions: one rule, one violation ---------------------------------------------------------------------------
 
 const incomplete = [`能力 ${KEY} 的输入输出、权限或展示定义不完整`];
+const unmarked = [`能力 ${KEY} 要写明 effect：read | local_write | exec | external_send | destructive 之一（读、改本机数据、起进程、发出 Home、删了找不回）`];
 const workflowShape = { id: "example-list", title: "Example", icon: "list", protocol: 1, role: "list" };
 /** A `receive` as the protocol declares it now (W4-6-01): the current flat input with a required request id. */
-const receiveNow = { workflow_content: { ...workflowShape, role: "receive" }, kind: "operation", scope: "project", audiences: ["user", "agent", "workflow", "mcp"],
+const receiveNow = { workflow_content: { ...workflowShape, role: "receive" }, kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "agent", "workflow", "mcp"],
   input_type: "molis.workflow.content.receive.input.v1", output_type: "molis.workflow.content.receive.output.v1",
   input_schema: WORKFLOW_CONTENT_SCHEMAS.receive.input, output_schema: WORKFLOW_CONTENT_SCHEMAS.receive.output };
 const oldReceiveInput = { type: "object", required: ["payload", "context"],
@@ -92,7 +93,9 @@ const ACTION_RULES: ReadonlyArray<{ rule: string; actions: unknown; scenes?: unk
   { rule: "subject kinds that are not strings", actions: [defined({ subject_kinds: "note" })], expected: incomplete },
   { rule: "no audience", actions: [defined({ audiences: [] })], expected: incomplete },
   { rule: "an unknown audience", actions: [defined({ audiences: ["robot"] })], expected: incomplete },
-  { rule: "an unknown effect", actions: [defined({ effect: "danger" })], expected: incomplete },
+  // 113 W1-d: the effect is written on the action, one of the five; a missing or unknown one is refused, never guessed from the id.
+  { rule: "an unknown effect", actions: [defined({ effect: "danger" })], expected: unmarked },
+  { rule: "no effect", actions: [defined({ effect: undefined })], expected: unmarked },
   { rule: "plugin: true", actions: [defined({ plugin: true })], expected: incomplete },
   { rule: "no input schema", actions: [defined({ input_schema: undefined })], expected: incomplete },
   { rule: "an output schema that is not an object", actions: [defined({ output_schema: "x" })], expected: incomplete },

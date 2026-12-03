@@ -15,7 +15,7 @@ const HOST_WRITERS: Readonly<Record<string, string>> = {
   "apps/local-host/src/demo-deliverable.ts": "seeds the demo project",
   "apps/local-host/src/project-version-stores.ts": "the restore from a work-assets bundle (S-81)",
   "apps/local-host/src/system-materials-actions.ts": "the platform materials service (system.materials) pins its own snapshots; it is a Host producer, not a plugin (batch 06)",
-  "server/tooling/continuity-demo.mts": "a demo script",
+  "modules/local-collab/tooling/continuity-demo.mts": "a demo script",
 };
 
 function sources(directory: string): string[] {
@@ -40,7 +40,7 @@ test("Host writer scan distinguishes explicit colocated tests from production so
 });
 
 test("RAC-860 PG-080 only the Host's own files register a version on a plugin's behalf, and Pages is not among them", () => {
-  const files = ["apps", "server"].flatMap(sources).filter(file => !file.includes("/tests/"));
+  const files = ["apps", "modules/local-collab", "server"].flatMap(sources).filter(file => !file.includes("/tests/"));
   const callers = files.filter(file => {
     const source = readFileSync(join(root, file), "utf8");
     return !isColocatedTest(file, source) && /\bregisterVersion\(|\bregisterVersion:/.test(source);

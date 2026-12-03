@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { actionErrorResponse, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import type { ContinuityService, Identity, ImRequest, ImSession, createImDomain } from "@molis-ai/molis-work-server";
+import type { ContinuityService, Identity, ImRequest, ImSession, createImDomain } from "@molis-ai/molis-work-module-local-collab";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { discussionSurfaceRequest } from "./surface-project-read.js";
 import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";

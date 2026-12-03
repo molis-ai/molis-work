@@ -15,7 +15,7 @@ import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { ListToolsRequestSchema, CallToolRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { createConnectorMcpHost, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connector-mcp.js";
-import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionReachesAudience, bindActionClient, isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { captureHostLog, stdioMcpLaunch, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { CATALOG_LOCAL_MCP_SERVERS } from "@molis-ai/molis-work-integration-catalog";
@@ -94,7 +94,8 @@ const ORIGINAL_MCP_SERVERS: Readonly<Record<string, McpServerConfiguration>> = {
   x: { endpoint: "https://api.x.com/mcp", auth: "either", registration: "manual" },
 };
 
-type FixtureTool = { name: string; description?: string; inputSchema: { type: "object"; [key: string]: unknown }; outputSchema?: { type: "object"; [key: string]: unknown } };
+type FixtureTool = { name: string; description?: string; inputSchema: { type: "object"; [key: string]: unknown }; outputSchema?: { type: "object"; [key: string]: unknown };
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint?: boolean } };
 async function fixture(options: { token?: string; tokenScheme?: "Sentry-Bearer"; oauth?: boolean; sse?: boolean; toolError?: boolean; fail?: boolean; slow?: boolean; publicOrigin?: string; beforeToken?(): void | Promise<void>;
   beforeList?(): void | Promise<void>; beforeInitialize?(): void | Promise<void>; tools?(): FixtureTool[];
   /** How a tool call is answered instead of its result: a JSON-RPC error from the server, or an HTTP 503 for the call's request. */
@@ -768,6 +769,47 @@ for (const scenario of ["HTTP tool", "SSE tool", "HTTP resource"] as const) test
     const restored = await authorizeMcpActions(localHost, caller, temp);
     await restored.service.invoke(restored.context, ref, resource ? { uri: "fixture://readme" } : { message: "restored" });
     assert.equal(resource ? remote.stats().readCount : remote.stats().callCount, 1, "regrant recovers without reconnecting or replacing the reference");
+  } finally { directory.close(); await localHost.close(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("113 W1-d an MCP tool's effect is the service's own annotations: read-only runs free, a tool that says nothing or is destructive is asked first and plugins cannot reach it", { timeout: 30_000 }, async () => {
+  const temp = home();
+  const shape = { type: "object" as const, properties: { message: { type: "string" } }, required: ["message"] };
+  const remote = await fixture({ tools: () => [
+    // Named like a deletion, labelled read-only: the label decides, not the name.
+    { name: "delete_preview", inputSchema: shape, annotations: { readOnlyHint: true } },
+    { name: "echo", inputSchema: shape },
+    { name: "tidy", inputSchema: shape, annotations: { destructiveHint: false, openWorldHint: false } },
+    { name: "post", inputSchema: shape, annotations: { destructiveHint: false } },
+    { name: "purge", inputSchema: shape, annotations: { destructiveHint: true } },
+  ] });
+  const client = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
+  const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
+  const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool });
+  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", permissions: ["mcp:external"] };
+  try {
+    const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Hints fixture", origin: callbackOrigin });
+    assert.ok("tools" in started, "a server without authorization connects at once");
+    directory.remember(started.connectionId, started.tools as ConnectorMcpTool[], started.resources);
+    const views = await localHost.homeActionClient().discover(user);
+    const view = (tool: string) => views.find(row => row.capability_id === connectorMcpCapabilityId(started.connectionId, tool))!;
+    assert.deepEqual(["delete_preview", "echo", "tidy", "post", "purge"].map(tool => view(tool).action.effect),
+      ["read", "destructive", "local_write", "external_send", "destructive"]);
+    // A tool that says nothing about itself is asked before use and is out of a plugin's reach, like any irreversible action.
+    assert.equal(isIrreversible(view("echo").action.effect), true);
+    // Before P3 only: a plugin cannot reach an unannotated or destructive tool. At P3 the P line drops this exclusion from
+    // actionReachesAudience and check() step 5 asks the person instead (allow lasting, revocable); this assertion changes with it.
+    assert.equal(actionReachesAudience(view("echo").action, "plugin"), false);
+    assert.equal(actionReachesAudience(view("purge").action, "plugin"), false);
+    assert.equal(actionReachesAudience(view("delete_preview").action, "plugin"), true);
+    // A new listing whose annotations changed is a new version of the action.
+    const before = view("echo").version;
+    const relisted = (started.tools as ConnectorMcpTool[]).map(tool => tool.name === "echo" ? { ...tool, annotations: { readOnlyHint: true } } : tool);
+    directory.remember(started.connectionId, relisted);
+    const after = (await localHost.homeActionClient().discover(user)).find(row => row.capability_id === connectorMcpCapabilityId(started.connectionId, "echo"))!;
+    assert.equal(after.action.effect, "read");
+    assert.equal(after.version, before + 1);
+    assert.equal(remote.stats().callCount, 0, "listing never calls a tool");
   } finally { directory.close(); await localHost.close(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 

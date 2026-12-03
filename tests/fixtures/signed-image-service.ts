@@ -22,7 +22,7 @@ export function signedImageService(key: string, version: string, incomplete: boo
       const example: SandboxOperationExample = role === 'services.list' ? { input: {}, output: { connections: [{ id: connection, available: true }] } }
         : role === 'image.read' ? { input: { id: job.id, image_id: image.id }, output: imageReply }
         : { input: role === 'generate' ? { connection_id: connection, request_id: 'one', prompt: 'test' } : { id: job.id }, output: { job } };
-      contract.operations.push({ id: 'picture.' + role, kind: role === 'generate' ? 'command' : 'query',
+      contract.operations.push({ id: 'picture.' + role, ...(role === 'generate' ? { kind: 'command' as const, effect: 'local_write' as const } : { kind: 'query' as const }),
         action_protocol: { kind: 'image_generation', role }, input: { ...schema.input }, output: { ...schema.output },
         effects: { storage: role === 'generate' ? ['read', 'write'] : ['read'] }, errors: [], examples: [example] });
     }

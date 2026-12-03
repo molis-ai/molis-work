@@ -42,11 +42,11 @@ function reply(tool?: { name: string; input: unknown }, text = "Done."): Respons
 /** A small notes plugin with what the continuity protocol asks of an owner: a subject reader and version-checked writes. */
 const note = { type: "object", properties: { id: { type: "string" }, version: { type: "integer" }, text: { type: "string" } } };
 const create: ActionDefinition = { capability_id: "fixture.notes.create", version: 1, operation: "command", action: {
-  title: "New note", description: "Create a note", kind: "operation", scope: "project", audiences: ["agent", "user"], permissions: ["notes:write"], subject_kinds: ["note"],
+  title: "New note", description: "Create a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent", "user"], permissions: ["notes:write"], subject_kinds: ["note"],
   input_schema: { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] },
   output_schema: { type: "object", properties: { note } } } };
 const update: ActionDefinition = { capability_id: "fixture.notes.update", version: 1, operation: "command", action: {
-  title: "Edit note", description: "Change a note", kind: "operation", scope: "project", audiences: ["agent", "user"], permissions: ["notes:write"], subject_kinds: ["note"],
+  title: "Edit note", description: "Change a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent", "user"], permissions: ["notes:write"], subject_kinds: ["note"],
   result_subject: { id: "note.id", revision: "note.version" },
   input_schema: { type: "object", properties: { id: { type: "string" }, text: { type: "string", title: "内容" }, expected_version: { type: "integer", minimum: 1 } }, required: ["id", "text"] },
   output_schema: { type: "object", properties: { note } } } };
@@ -236,7 +236,7 @@ test("an object the person moved to another project is named where it went, not 
   // The placement service follows moves: the old identity finds the object in its new place.
   const where = new Map<string, { project_id: string; title: string }>();
   const describe: ActionDefinition = { capability_id: "placement.describe", version: 1, operation: "query", action: {
-    title: "对象放在哪里", description: "按对象身份说明它现在存放在哪里", kind: "query", scope: "project", audiences: ["user", "agent"], permissions: ["notes:read"], subject_kinds: [],
+    title: "对象放在哪里", description: "按对象身份说明它现在存放在哪里", kind: "query", effect: "read", scope: "project", audiences: ["user", "agent"], permissions: ["notes:read"], subject_kinds: [],
     input_schema: { type: "object", properties: { object: { type: "object" } }, required: ["object"] } } };
   f.local.actionRegistry(f.project).registerProvider({ provider: { provider_id: "system.placement", kind: "system", title: "放置" }, definitions: [describe],
     handlers: [{ ...describe, handle(_c, input) {

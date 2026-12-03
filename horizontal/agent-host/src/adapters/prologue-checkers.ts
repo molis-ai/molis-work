@@ -3,7 +3,7 @@ import { isRecord as object } from "@molis-ai/molis-work-plugin-sdk";
 import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { CheckRequest, CheckerResult, ConditionCheckers, HeldWait, Runtime } from "@prologue/sdk";
-import { actionEffect, exactBoundActionView, platformErrorKind, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { exactBoundActionView, platformErrorKind, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { ownedConditionChecks, type OwnedConditionChecker } from "./prologue-owned-checkers.js";
@@ -167,7 +167,7 @@ async function readableAction(round: Remembered, tool: string): Promise<{ view: 
   catch (error) { if (notAllowed(error)) return { refused: refused(codeOf(error, REFUSED), "这一轮现在不能再查动作") }; throw error; }
   if (!view || !view.action.audiences.includes("agent")) return { refused: refused(REFUSED, "这一轮现在不能调用这个动作") };
   // A judgment asks a model (it is a command), a navigation opens something: only a plain query that reads is looked at again and again.
-  if (view.operation !== "query" || view.action.kind !== "query" || actionEffect(view.action, view.capability_id) !== "read") {
+  if (view.operation !== "query" || view.action.kind !== "query" || view.action.effect !== "read") {
     return { refused: refused(NOT_READ, "只能查只读的查询动作") };
   }
   // Looked at again and again, a query that asks a model (it declares model:invoke) would spend on every look (coordinator 2026-10-16).

@@ -101,13 +101,13 @@ test("SCS-02 SCS-05 SCS-10 corrections, the form ladder and hard mount limits ap
 
 test("SCS-03 SCS-12 SCS-15 resolves exact providers, replaces the locked operation and preserves the next action's inputs", async () => {
   const edit: ActionDefinition = { capability_id: "notes.edit", version: 1, operation: "command", action: {
-    ...reader().action, input_type: undefined, output_type: undefined, kind: "operation", effect: "irreversible", external: true, execution: { cost: "metered" },
+    ...reader().action, input_type: undefined, output_type: undefined, kind: "operation", effect: "destructive", external: true, execution: { cost: "metered" },
   } };
   const details: ActionDefinition = { ...edit, capability_id: "notes.details", operation: "query", action: {
     ...reader().action, input_type: undefined, output_type: undefined, kind: "query", effect: "read", input_schema: { type: "object", required: ["note_id"] },
   } };
-  const remove: ActionDefinition = { ...edit, capability_id: "notes.remove", action: { ...edit.action, effect: undefined, external: undefined, execution: undefined } };
-  const purge: ActionDefinition = { ...remove, capability_id: "notes.purge", action: { ...remove.action, effect: "write" } };
+  const remove: ActionDefinition = { ...edit, capability_id: "notes.remove", action: { ...edit.action, effect: "destructive", external: undefined, execution: undefined } };
+  const purge: ActionDefinition = { ...remove, capability_id: "notes.purge", action: { ...remove.action, effect: "local_write" } };
   const display: PresentationObject = { ...object, actions: [{ ref: "notes.edit@1", primary: true, when: { slots: ["discussion"] }, unavailable: {
     when: { status: ["draft"], codes: ["notes.locked"] }, reason: { key: "surface-notes.edit.locked" }, next: "notes.details@1",
   } }, { ref: "notes.details@1", primary: true, input_from: { note_id: "title" } }, { ref: "notes.remove@1" }, { ref: "notes.purge@1" }] };
@@ -225,7 +225,7 @@ test("IUI-02 rejects unknown cost, external, model, delegated, command and mis-s
     { ...context, action: { ...local, permissions: ["model:invoke"] } },
     { ...context, action: { ...local, permissions: ["network:example.org"] } },
     { ...context, action: { ...local, permissions: ["actions:delegate"] } },
-    { ...context, action: { ...local, effect: "write" as const } },
+    { ...context, action: { ...local, effect: "local_write" as const } },
     { ...context, operation: "command" as const, action: local },
     { ...context, provider: { ...context.provider, project_id: "another-project" }, action: local },
   ]) {

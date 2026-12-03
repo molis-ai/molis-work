@@ -957,16 +957,16 @@ test("home install fails when a workspace package is missing declared files or u
   });
 });
 
-test("F-host-subsystems-w2-01 build fingerprint covers server, bundled skill/content packs, and package runtime assets", async () => {
+test("F-host-subsystems-w2-01 build fingerprint covers local collaboration, bundled skill/content packs, and package runtime assets", async () => {
   await withTemporaryDirectory(async directory => {
     const source = await fixtureSource(directory, "1.0.0");
     await mkdir(join(source, "src"), { recursive: true });
     await writeFile(join(source, "src", "entry.ts"), "export const ok = true;\n");
     await writeFile(join(source, "tsconfig.json"), "{}\n");
-    await writeFile(join(source, "pnpm-workspace.yaml"), "packages:\n  - 'apps/*'\n  - 'server'\n");
+    await writeFile(join(source, "pnpm-workspace.yaml"), "packages:\n  - 'apps/*'\n  - 'modules/*'\n");
     const trackedFiles = [
-      join(source, "server", "package.json"),
-      join(source, "server", "public", "client.js"),
+      join(source, "modules", "local-collab", "package.json"),
+      join(source, "modules", "local-collab", "public", "client.js"),
       join(source, "packages", "system-skills", "demo", "pack-content.json"),
       join(source, "plugins", "content", "demo", "pack-content.json"),
       join(source, "apps", "workbench", "resources", "languages.json"),
@@ -976,7 +976,7 @@ test("F-host-subsystems-w2-01 build fingerprint covers server, bundled skill/con
       join(source, "plugins", "official-integrations", "github", "locales", "en.json"),
     ];
     for (const dir of [
-      join(source, "server", "public"),
+      join(source, "modules", "local-collab", "public"),
       join(source, "packages", "system-skills", "demo"),
       join(source, "plugins", "content", "demo"),
       join(source, "apps", "workbench", "resources"),

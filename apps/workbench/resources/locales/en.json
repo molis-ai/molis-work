@@ -10089,7 +10089,7 @@
     "common.error.not-found": "Couldn’t find this item. It may have been deleted or moved.",
     "common.error.conflict": "This item just changed. Refresh to check the latest state and try again.",
     "common.error.image-over-runtime-size": "One image is larger than the model can take in one piece, so nothing was sent. Try a smaller image.",
-    "common.error.images-over-runtime-total": "The model is already holding as many images as it can in all, so this round wasn’t sent. Try fewer images, or try again after other conversations finish.",
+    "common.error.images-over-runtime-total": "Everything this personal space is handling at once, not just images, has filled the shared room, so this round wasn’t sent. Try again after the work in progress finishes, or bring fewer images.",
     "common.error.too-large": "This content is over the size limit. Trim it down and try again.",
     "common.error.rate-limited": "Too many requests right now. Wait a moment and try again.",
     "common.error.cancelled": "Canceled. Unfinished changes weren’t applied.",

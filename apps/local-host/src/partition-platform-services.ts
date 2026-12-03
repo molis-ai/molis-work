@@ -6,7 +6,8 @@ import { DUE_REGISTRY_STORE, DueTimer, openDueRegistry, type DueEntryOwner, type
 import { EVIDENCE_STORE, openEvidenceLedger } from "@molis-ai/molis-work-service-evidence";
 import { PERSON_SETTINGS_STORE, openPersonSettings, type PersonSettingsInstallation } from "@molis-ai/molis-work-service-person-settings";
 import { OverviewService, overviewReach, type OverviewGrant, type OverviewLibrary } from "@molis-ai/molis-work-service-search";
-import { createEvidenceContentStore, createLazyFileSecretStore, homeSqlitePath, openHomeSqliteFile, openOverviewIndex, runWithMolisWorkHome, TEXT_SEARCH_STORE } from "@molis-ai/molis-work-storage";
+import { createEvidenceContentStore, createLazyFileSecretStore, homeSqlitePath, openHomeSqliteFile, openOverviewIndex, rebuildDerivedIndex, runWithMolisWorkHome, TEXT_SEARCH_STORE,
+  type DerivedIndexRebuild, type DerivedIndexRebuildStats } from "@molis-ai/molis-work-storage";
 import { attentionOverviewRows } from "@molis-ai/molis-work-module-attention-resumption";
 import { partitionPluginScope, type PartitionPluginLease } from "./partition-plugin-assembly.js";
 import { liveObservation } from "./observation-live.js";
@@ -214,6 +215,7 @@ export class PartitionPlatformServices {
   readonly overview: OverviewService;
   private readonly resolveLibraries?: PartitionPlatformServicesOptions["libraries"];
   private readonly home: string;
+  private rebuild?: DerivedIndexRebuild;
 
   constructor(options: PartitionPlatformServicesOptions) {
     this.home = canonical(options.home);
@@ -296,6 +298,35 @@ export class PartitionPlatformServices {
     return { rows, ...(refreshing.length && { updating: true, refreshing }), ...(missing.length && { unavailable: missing }) };
   }
 
+  /**
+   * Drops the overview index and reads every library of `partitions` again in the background, one library per event-loop turn (the derived
+   * index's rebuild, `derived-index.ts`): the Host answers meanwhile, and a read meanwhile reports the libraries not read yet as still being
+   * read. Each library is resolved again right before it is read, so one whose plugin was disabled or uninstalled since is not read (C-09).
+   * A failure only leaves libraries to the next read or write; the plugins' writes are never touched.
+   */
+  rebuildOverview(partitions: () => Promise<readonly string[]>): Promise<DerivedIndexRebuildStats> {
+    const resolve = this.resolveLibraries;
+    if (!resolve) return Promise.reject(new Error("总览重建需要库的解析"));
+    void this.rebuild?.stop();
+    const same = (a: OverviewLibrary, b: OverviewLibrary) => a.install_id === b.install_id && a.table === b.table && a.path === b.path;
+    const rebuild = this.rebuild = rebuildDerivedIndex<OverviewLibrary>({
+      name: "overview",
+      clear: () => this.overview.clear(),
+      owners: async () => (await partitions()).flatMap(partitionId => resolve(partitionId)),
+      current: library => resolve(library.partition_id, library.install_id).some(found => same(found, library)),
+      derive: library => this.overview.refresh(library) !== null,
+      forget: library => this.pluginDisabled(library.install_id, library.partition_id),
+    });
+    return rebuild.done.then(stats => {
+      if (this.rebuild === rebuild) this.rebuild = undefined;
+      // Stopped means the services closed: nothing is written into the Home after that.
+      if (!stats.stopped) liveObservation(this.home)?.sink("home").bind({ kind: "background", entry: "background", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null })
+        .record({ fact: "home.overview_rebuild", outcome: stats.error !== undefined || stats.failed ? "failed" : "succeeded", stage: "startup",
+          detail: { owners: stats.owners, refreshed: stats.derived, failed: stats.failed, forgotten: stats.forgotten, ms: stats.ms, stopped: stats.stopped } });
+      return stats;
+    });
+  }
+
   /** The plugin was disabled in this partition: its due entries and overview rows there go now. */
   pluginDisabled(installId: string, partitionId: string): void {
     this.due.clearInstall(installId, partitionId);
@@ -303,8 +334,14 @@ export class PartitionPlatformServices {
     this.timer.arm();
   }
 
+  /** Stops the overview rebuild; settles once it no longer borrows anything (its listing of the partitions may be under way). */
+  async stopRebuild(): Promise<void> {
+    await this.rebuild?.stop();
+  }
+
   close(): void {
     if (running.get(this.home) === this) running.delete(this.home);
+    void this.rebuild?.stop();
     this.timer.close();
     this.due.close();
     this.overview.close();

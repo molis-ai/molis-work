@@ -82,7 +82,16 @@ export class OverviewService {
   private turn?: NodeJS.Immediate;
   private readonly failedReads = new Map<string, { library: OverviewLibrary; retryAt: number }>();
 
-  constructor(private readonly port: OverviewIndexPort, private readonly options: OverviewServiceOptions = {}) {}
+  constructor(private readonly port: OverviewIndexPort & { clear(): void }, private readonly options: OverviewServiceOptions = {}) {}
+
+  /** Drops everything the index holds (a rebuild's first step): every library is unread, and a read reports it as still being read. */
+  clear(): void {
+    if (this.turn) clearImmediate(this.turn);
+    this.turn = undefined;
+    this.pending.clear();
+    this.failedReads.clear();
+    this.port.clear();
+  }
 
   /** A synchronized write or a restore reached this partition (or one installation in it): read it again on the next open. */
   markDirty(partitionId: string, installId?: string): void {

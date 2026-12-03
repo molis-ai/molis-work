@@ -15,6 +15,7 @@ import { ASSISTANT_PERSONAL_OWNER } from "@molis-ai/molis-work-contracts/service
 import { assistantAuthority, AssistantStore, installHostUiText, LocalHost, stopOriginalRun, stopOriginalRunWithSettlement } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, presentActivity } from "../apps/local-host/dist/assistant/assistant-service.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
@@ -49,14 +50,14 @@ test("an answer continues its own question; a rejection stays a rejection; a lat
     (body: any) => { assert.match(JSON.stringify(body.messages), /两段/, "the answer reaches the round that asked"); return reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "两段的笔记" } } }); },
     () => reply(undefined, "你拒绝了，我没有写。"),
   ];
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     requests.push(body);
     return (script[requests.length - 1] ?? (() => reply(undefined, "再说一次。")))(body);
   });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-answers-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");

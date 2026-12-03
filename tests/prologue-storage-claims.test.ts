@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 /**
  * The Home's execution service holds the runtime's storage owner lock for its whole life. A write claim the runtime's
@@ -15,7 +16,7 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
  */
 test("a write claim left by a crashed owner does not lock a session's index after the restart", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-storage-claims-"));
-  t.mock.method(globalThis, "fetch", async () => {
+  const modelEndpoint = await loopbackModel(t, async () => {
     const events: string[] = [], emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
     emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], usage: { input_tokens: 5, output_tokens: 0 } } });
     emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
@@ -27,7 +28,7 @@ test("a write claim left by a crashed owner does not lock a session's index afte
   });
   const storageRoot = join(root, "runtime");
   const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.claims-test", appVersion: "1.0.0" }, storageRoot,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   const directory = { canonical_path: root, realpath_verified: true };
   const role = { role_id: "reader", version: 1, execution: "read-only" as const, host_tools: [], prompts: [] };

@@ -18,6 +18,7 @@ installHostUiText();
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { installHostUiText, AssistantService, AssistantStore, LocalHost, assistantAuthority, assistantServiceFor, homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 function reply(text: string): Response {
   const events: string[] = [], emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -39,14 +40,14 @@ test("RCPT-323: the Assistant takes back a supplement its round has not read, an
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-correct-"));
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const bodies: string[] = [], held = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>();
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init?: { body?: string | Uint8Array }) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init?: { body?: string | Uint8Array }) => {
     const request = bodies.push(typeof init?.body === "string" ? init.body : new TextDecoder().decode(init?.body as Uint8Array));
     if (request === 1) { asked.resolve(); await held.promise; }
     return reply("好的。");
   });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-correct-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const service = new AssistantService(new AssistantStore(new DatabaseSync(":memory:")), { pages: async () => ["home"], host: async () => host, authority: async work => assistantAuthority(local, work, () => new Set()), timeZone: "Asia/Shanghai" }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); });
@@ -92,9 +93,9 @@ test("RAC-2639/2641/2642 S-105 signed supplements keep an 8000-unit body, reject
   const enteredModel = Promise.withResolvers<void>(), releaseModel = Promise.withResolvers<void>(), enteredSend = Promise.withResolvers<void>(), releaseSend = Promise.withResolvers<void>();
   const requests: string[] = [], queue = new AgentReviewQueue(), agentHost = new AgentHost({ reviews: queue });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "1b90b094-2392-451e-aa8d-71009784da6a", appVersion: "1.0.0" }, storageRoot: join(h.home, "test-sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   agentHost.register(adapter);
-  t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)); enteredModel.resolve(); await releaseModel.promise; return reply("检查完成。");
   }));
   const { service } = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, agentHost, agentReady: async () => {}, projectTitle: async () => "正文项目", pages: async () => [] });

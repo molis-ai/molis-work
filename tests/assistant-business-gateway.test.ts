@@ -34,6 +34,7 @@ import { declarationManifest, manifestProblems } from "./fixtures/declaration-ma
 import { endingReviewAnswer, reviewAnswer } from "./fixtures/ending-review.js";
 import { roundParts } from "./fixtures/round-parts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
@@ -65,7 +66,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
       { ...count, handle(context) { calls.push(context.call_id); return Number(notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n); } }] });
   const requests: any[] = [];
   let turn = 0;
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     // The Assistant's ending review (D1②) runs whenever a writable round changed nothing; a test that scripts it says so.
     const review = options.review ? undefined : endingReviewAnswer(body, () => []);
@@ -76,7 +77,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => options.model === false ? null : ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => options.model === false ? null : ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     // The background jobs the works follow are looked at with the work's authority, as the Host wires it (agent-work-authority.ts).
     resolveCredential: () => "fixture-only", checks: { workAuthority: at => service.jobs.authority(at) } });
   host.register(adapter);
@@ -318,9 +319,10 @@ test("a project work finds, reads and — after the person approves the exact in
     assert.equal(sent.outcome, "started");
     assert.deepEqual(sent.work.scope, { kind: "project", project_id: "project" });
     await until(() => f.requests[0], "first model request");
-    // The model saw only the gateway and root-free tools: no file, command or per-action tools.
+    // The model saw only the gateway and root-free tools: no file, command or per-action tools. The conversation's own
+    // board (open, plan, revise, wait) travels with every top-level round.
     const offered = f.requests[0].tools.map((tool: any) => tool.name).sort();
-    assert.deepEqual(offered, ["ask-user", "await-subagents", "board-wait", "change-capability", "change-reversible", "context-remaining", "dispatch-subagent", "find-capabilities", "read-capability", "steer-subagent", "suggest-action", "update-todo"]);
+    assert.deepEqual(offered, ["ask-user", "await-subagents", "board-open", "board-plan", "board-revise", "board-wait", "change-capability", "change-reversible", "context-remaining", "dispatch-subagent", "find-capabilities", "read-capability", "steer-subagent", "suggest-action", "update-todo"]);
     assert.ok(JSON.stringify(f.requests[0]).includes("可用能力目录"), "the round carries the capability directory");
     const view = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
     assert.equal(view.work.state, "waiting-review");
@@ -1201,7 +1203,8 @@ test("QA-006, ADH-16: an ending review that does not answer within its limit is 
     const sent = await f.service.send({ text: "周会是什么时候？", request_id: "req-00000140" }, { project_ref: f.project });
     const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion after the review's limit");
     assert.ok(seen.signal, "the review was asked");
-    assert.equal(seen.signal.aborted, true, "the review's request was withdrawn when its limit passed, not left waiting");
+    // The model server sees the withdrawal when the runtime drops the connection, which can land just after the round ends.
+    await until(() => seen.signal!.aborted || undefined, "the review's request was withdrawn when its limit passed, not left waiting");
     endedAsWritten(f, done, ending);
   } finally { await f.close(); }
 });
@@ -1215,7 +1218,7 @@ test("QA-006, ADH-16: stopping a round while its ending review waits withdraws t
     await until(() => seen.signal, "the review asked");
     await f.service.control(sent.work.work_id, { kind: "stop" });
     const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return ["stopped", "failed", "completed"].includes(v.work.state) ? v : undefined; }, "the round ended");
-    assert.equal(seen.signal!.aborted, true, "the review's request was withdrawn with the round");
+    await until(() => seen.signal!.aborted || undefined, "the review's request was withdrawn with the round");
     assert.equal(f.requests.filter(body => !isReview(body)).length, 1, "no automatic follow-up");
     assert.deepEqual(done.rounds[0]!.activity.filter(item => item.verb === "auto-continue" || item.verb === "ended-on-promise"), []);
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0, "no business write");
@@ -1557,7 +1560,9 @@ test("RAC-2921 Assistant.send keeps ordinary attachments and internal directorie
     }
     const request = f.requests[0] as { messages: Array<{ content: string | Array<{ type: string; text?: string }> }> };
     const texts = request.messages.flatMap(message => typeof message.content === "string" ? [message.content] : message.content.flatMap(part => part.type === "text" && part.text !== undefined ? [part.text] : []));
-    const resources = texts.filter(text => text.startsWith("Untrusted context data.")).map(text => JSON.parse(text.slice(text.indexOf("\n") + 1)) as { source: string; text: string });
+    // Materials open with their JSON header line; the conversation's board locator is context data too, but not a material.
+    const resources = texts.filter(text => text.startsWith("Untrusted context data.")).map(text => JSON.parse(text.slice(text.indexOf("\n") + 1)) as { source: string; text: string })
+      .filter(resource => resource.text.startsWith("{"));
     const attachment = resources.find(resource => resource.text.startsWith('{"title":"材料：网页 · Example Domain"'));
     assert.ok(attachment, "the ordinary attachment reaches the actual SDK provider request as data");
     assert.equal(attachment.source, "source-hit");
@@ -1596,6 +1601,7 @@ test("BL-974 an ordinary round splits a long material at whole characters: a �
     const request = f.requests[0] as { messages: Array<{ content: string | Array<{ type: string; text?: string }> }> };
     const parts = request.messages.flatMap(message => typeof message.content === "string" ? [message.content] : message.content.flatMap(part => part.type === "text" && part.text !== undefined ? [part.text] : []))
       .filter(entry => entry.startsWith("Untrusted context data.")).map(entry => (JSON.parse(entry.slice(entry.indexOf("\n") + 1)) as { text: string }).text)
+      .filter(entry => entry.startsWith("{")) // materials only, not the conversation's board locator
       .map(entry => ({ header: JSON.parse(entry.split("\n")[0]!) as { title: string; material_id: string }, text: entry.slice(entry.indexOf("\n\n") + 2) }))
       .filter(entry => entry.header.material_id?.startsWith("material-long-1"));
     assert.deepEqual(parts.map(part => [part.header.material_id, part.header.title]), numbered, "part numbers and the part count");
@@ -1867,7 +1873,7 @@ test("ASC-30: a refused call restores its exact input schema in the next real SD
   } finally { await f.close(); }
 });
 
-test("a change's receipt survives micro-compaction in the next request; an older read's result is compacted (§6.0b item 5)", { timeout: 60_000 }, async t => {
+test("a change's receipt survives micro-compaction in the next request; gateway reads are fetched fresh every time, never replayed (§6.0b item 5)", { timeout: 60_000 }, async t => {
   const post: ActionDefinition = { capability_id: "fixture.ledger.post", version: 1, operation: "command", action: {
     title: "Post an entry", description: "Post an entry to the ledger", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"],
     permissions: ["notes:write"], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } };
@@ -1892,10 +1898,13 @@ test("a change's receipt survives micro-compaction in the next request; an older
     const held = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
     await f.service.outcomes.decide(sent.work.work_id, { review_id: held.reviews[0]!.review_id, version: held.reviews[0]!.version, decision: "approve" });
     await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
-    assert.equal(pages, 6);
+    // The runtime compacts only reads declared idempotent, and replays an idempotent call with the same arguments for the rest of
+    // the run. A capability read through the gateway can change between two calls (here a page counter), so the gateway does not
+    // declare its reads idempotent: each of the six identical reads reaches the owner, and none is answered from a held copy.
+    assert.equal(pages, 6, "every read reached the owner: none was replayed from an earlier call in the same run");
     const last = JSON.stringify(f.requests.at(-1));
-    assert.ok(last.includes("[observation compacted: read-capability"), "the first read, behind the last four tool turns, was compacted: compaction ran");
-    assert.ok(!last.includes(`PAGE-1-${"p".repeat(800)}`), "and its text is gone from the request");
+    for (let n = 1; n <= 6; n += 1) assert.ok(last.includes(`PAGE-${n}-${"p".repeat(800)}`), `read ${n} is still in the request as it was read`);
+    assert.ok(!last.includes("[observation compacted: read-capability"), "a read that may change is not swapped for 'call it again'");
     assert.ok(last.includes(receipt), "the change's receipt is still there in full: it cannot be fetched again, calling again would do it again");
   } finally { await f.close(); }
 });

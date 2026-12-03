@@ -1,44 +1,45 @@
 // The Host of tests/assistant-delegation-handback.test.ts's restart case: a work hands one part out and ends its round;
 // once that is over, the part's round answers, and this process is killed at the first task-graph write after it — so
 // the part's step end is not on disk, the way a Host that stops between a round's end and its step's end leaves it.
-import fs from "node:fs";
 
 // The Assistant words every round's materials in the language it runs in (`format.date`): the process needs the
 // Host's text context installed, as a running Host has it.
 installHostUiText();
-import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, StatementSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { installHostUiText, AssistantService, AssistantStore, LocalHost, assistantAuthority } from "@molis-ai/molis-work-app-local-host";
 import { reply } from "./fixture-replies.js";
 import { sameProjectBoards } from "./board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const [home, database] = process.argv.slice(2);
 if (!home || !database || !process.send) throw new Error("Expected a Home, a database and IPC");
 const send = (message: object) => process.send!(message);
 
 let dying = false;
-const rename = fs.renameSync;
-// The SDK's storage writes a record as a temporary file renamed into place: the graph's next write is the one lost.
-fs.renameSync = (from, to) => { if (dying && String(to).includes("~taskboards")) process.kill(process.pid, "SIGKILL"); return rename(from, to); };
-syncBuiltinESMExports();
+const run = StatementSync.prototype.run;
+// The SDK keeps every record as a row of its own SQLite store (kind, id, envelope): the graph's next row is the one lost.
+StatementSync.prototype.run = function (this: StatementSync, ...args: Parameters<StatementSync["run"]>) {
+  if (dying && typeof args[0] === "string" && args[0].endsWith("~taskboards")) process.kill(process.pid, "SIGKILL");
+  return run.apply(this, args);
+};
 
 const parentDone = Promise.withResolvers<void>();
 let parentStep = 0;
 const parentScript = [() => reply({ name: "delegate-work", input: { title: "开头", brief: "起草「开头」。", acceptance: "一段话" } }), () => reply(undefined, "已交给子任务，做完我再汇总。")];
-globalThis.fetch = async (_url: unknown, init?: RequestInit) => {
+const modelEndpoint = await loopbackModel({ after() {} }, async (_url: unknown, init?: RequestInit) => {
   const said = JSON.stringify(JSON.parse(typeof init?.body === "string" ? init.body : new TextDecoder().decode(init?.body as Uint8Array)).messages);
   if (!said.includes("委托的子任务")) return (parentScript[parentStep++] ?? (() => reply(undefined, "不该有这一轮。")))();
   await parentDone.promise;
   dying = true;
   return reply(undefined, "「开头」的草稿：三句话。");
-};
+});
 
 const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
 const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
 const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "08cc60c4-83a1-4a7e-86f1-3f8418845fc1", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-  modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
 host.register(adapter);
 const store = new AssistantStore(new DatabaseSync(database));
 const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,

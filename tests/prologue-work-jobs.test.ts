@@ -9,6 +9,7 @@ import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/a
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { reply } from "./fixtures/fixture-replies.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 // specs/prologue-adoption §6.0o: a job a work follows is a step under the work's root that no session holds. The Host's
 // wait on the owner's status query ends it the way the job ended; nothing goes on from it, the work's wait for its parts
@@ -29,7 +30,7 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
   const held: Array<() => void> = [], hold = () => { const one = Promise.withResolvers<void>(); held.push(one.resolve); return one; };
   const answers = script(hold);
   let calls = 0;
-  t.mock.method(globalThis, "fetch", async () => (answers[calls++] ?? (() => reply(undefined, "好的。")))());
+  const modelEndpoint = await loopbackModel(t, async () => (answers[calls++] ?? (() => reply(undefined, "好的。")))());
   const job = { state: "running", looks: 0, inputs: [] as unknown[] };
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const project = { project_id: "project", storage_key: "memory:project" };
@@ -46,7 +47,7 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
   };
   const queue = new AgentReviewQueue();
   const open = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work-jobs", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only",
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only",
     checks: { workAuthority } });
   let adapter = await open();
   const host = new AgentHost({ reviews: queue }); host.register(adapter);

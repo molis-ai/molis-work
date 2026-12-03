@@ -8,6 +8,7 @@ import { ActionError, type ActionDefinition, type ExactActionReference } from "@
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { readyWithin } from "./continuation-ready.js";
 import { sameProjectBoards } from "./board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 /**
  * A Coding builder round on the real Node adapter that registers a step's wait on something outside (specs/prologue-adoption
@@ -88,13 +89,12 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
   await writeFile(join(root, "README.md"), "sandbox\n");
   // A writers round needs one authorized directory per write subtask, apart from the main one.
   const writer = await mkdtemp(join(tmpdir(), "molis-external-checks-writer-"));
-  const requests: string[] = [], replies: ToolUse[][] = [], said: string[] = [], real = globalThis.fetch;
+  const requests: string[] = [], replies: ToolUse[][] = [], said: string[] = [];
   // What the provider reported spending, over every reply; `unreported` counts replies that said nothing (left unknown, not 0).
   const usage = { input_tokens: 0, cache_tokens: 0, output_tokens: 0, unreported: 0 };
-  t.mock.method(globalThis, "fetch", async (url: Parameters<typeof fetch>[0], init: RequestInit) => {
-    // With a real model, only its endpoint is the model: anything else (the resolver's DNS over HTTPS) goes out as it is.
-    if (live && String(url instanceof Request ? url.url : url) !== live.endpoint) return real(url, init);
-    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+  // The runtime calls a local listener; with a real model, the listener passes each call on to it and records the reply.
+  const modelEndpoint = await loopbackModel(t, async (_url, init) => {
+    const body = JSON.parse(init.body);
     const messages = JSON.stringify(body.messages);
     requests.push(messages);
     const tools: { name: string; description?: string; input_schema?: unknown }[] = body.tools ?? [];
@@ -103,12 +103,13 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
     const offered: OfferedTool[] = [...tools.map(tool => ({ name: tool.name, description: tool.description ?? "", schema: tool.input_schema })), ...deferred.map(row => ({ name: row[1]!, description: row[2]! }))];
     if (!live) return sse(script(requests.length, messages, offered));
     // Only the request's messages and the reply's tool calls are kept; headers (the key) are not.
-    const response = await real(url, init);
-    const stream = await response.clone().text();
+    const passed = Object.fromEntries(Object.entries(init.headers).filter(([name]) => !["host", "connection", "content-length", "transfer-encoding"].includes(name)));
+    const response = await fetch(live.endpoint, { method: init.method, headers: passed, body: init.body });
+    const stream = await response.text();
     replies.push(toolUses(stream)); said.push(textOf(stream));
     const spent = usageOf(stream);
     if (spent.reported) { usage.input_tokens += spent.input; usage.cache_tokens += spent.cached; usage.output_tokens += spent.output; } else usage.unreported++;
-    return response;
+    return new Response(stream, { status: response.status, headers: { "content-type": response.headers.get("content-type") ?? "text/event-stream" } });
   });
   const switches = { pluginActive: true, actionsGranted: true, directoryAuthorized: true, state: "running" as string | Error };
   const calls = { status: 0, cancel: 0, judge: 0, summary: 0, roundChecks: 0, discovers: 0, lookups: {} as Record<string, number> };
@@ -153,8 +154,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
     queueMicrotask(() => void queue.respond({ review_id: request.review_id, version: request.reference.version, decision: approved ? "approve" : "reject", actor_id: "user" }).catch(() => undefined));
   });
   const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "2c342280-e644-4e4d-b4bb-45dd2c676308", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
-    modelConfiguration: async () => live ? { protocol: "anthropic-compatible", endpoint: live.endpoint, model: live.model, credential_ref: "live:minimax" }
-      : { protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" },
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: live?.model ?? "fixture", credential_ref: live ? "live:minimax" : "fixture" }),
     resolveCredential: () => live ? live.key() : "test-only", checks: { directoryAuthorized: async (projectId, directory) => switches.directoryAuthorized && projectId === "p" && directory === root,
       // A job a work follows (§6.0o) is looked at with that work's own action client, taken back with the same switch.
       workAuthority: async () => ({ actions: { client: await authority.actions!("prologue") } }) } });

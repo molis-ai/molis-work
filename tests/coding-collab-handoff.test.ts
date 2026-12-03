@@ -7,6 +7,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { readyWithin } from "./fixtures/continuation-ready.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
   const events: string[] = [], emit = (type: string, value: any) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -38,7 +39,7 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
   const ids: Record<string, string> = {}, seen: Record<string, string[]> = {}, toolsOf: Record<string, string[]> = {};
   let board = "", prefix = "", releaseHolders!: () => void; const holders = new Promise<void>(resolve => { releaseHolders = resolve; });
   let releaseK!: () => void; const holdK = new Promise<void>(resolve => { releaseK = resolve; });
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = bodyOf(init), messages = JSON.stringify(body.messages), system = JSON.stringify(body.system);
     const who = body.messages.filter((message: any) => message.role === "user").map(opening).reverse().map((text: string) => text.match(/^(A|B|C|D|E|F|G|H|I|J|K)_TASK/)?.[1]).find(Boolean);
     if (!who) return response("其他。");
@@ -97,7 +98,7 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
   const queue = new AgentReviewQueue();
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "f80e3a80-38e5-4aaf-b300-bd46969a91e5", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const host = new AgentHost({ reviews: queue }); host.register(adapter);
   const run = async (title: string, input: Record<string, unknown>) => {
     const session = await adapter.createSession({ ...owner, directory, title });

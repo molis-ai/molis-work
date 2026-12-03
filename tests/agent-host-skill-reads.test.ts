@@ -12,6 +12,7 @@ import type { AgentRunHandle, AgentRuntimeAdapter, AgentStartRequest } from "@mo
 import { SKILLS_READ_PERMISSION, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 // specs/capability-pack/contract-design.md §3.2–§3.4 (batch 09, 9-5): a round reads the shared Skill catalog once, whatever it selects;
 // a catalog Skill's `tools` only describe it and never widen the role, at the Agent Host and at the Prologue registration alike; and the
@@ -135,7 +136,7 @@ test("SKC-13: the Prologue registration of a catalog Skill names only the role's
   const home = await mkdtemp(join(tmpdir(), "agent-skill-tools-"));
   const offered: string[][] = [];
   const systems: string[] = [];
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
     const body = JSON.parse(await new Request(input, init).text()) as { tools?: Array<{ name: string }>; system?: unknown };
     offered.push((body.tools ?? []).map(tool => tool.name));
     systems.push(JSON.stringify(body.system ?? ""));
@@ -143,7 +144,7 @@ test("SKC-13: the Prologue registration of a catalog Skill names only the role's
   });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "c4adb8d0-db3a-429c-9385-aa9ffce62491", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
     reviewQueue: new AgentReviewQueue(),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { project_id: "skills", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };

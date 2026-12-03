@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { AssistantService, AssistantStore, composeAgentHost, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentDelegationActions, agentHostCapabilities as agent, type AgentSessionRef, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -87,11 +88,11 @@ test("MEM-V0-A4-L Runtime close during the public caller preparation cannot admi
   const home = await mkdtemp(join(tmpdir(), "lifecycle-late-start-")), app = { appId: "io.molis.lifecycle-close", appVersion: "1.0.0" };
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); t.after(() => release.resolve());
   let preparing = true, network = 0, dispatchDisposed = 0;
-  t.mock.method(globalThis, "fetch", async () => { network++; throw new Error("a closed preparation must never dispatch"); });
+  const modelEndpoint = await loopbackModel(t, async () => { network++; throw new Error("a closed preparation must never dispatch"); }, "/v1/chat/completions");
   const options = { boardPermission: sameProjectBoards, app, storageRoot: home,
     memory: currentMemoryOptions({ appId: app.appId, scopesFor: caller => [{ scope: "user", owner: caller.actor_id }],
       callerForSession: async () => { if (preparing) { entered.resolve(); await release.promise; } return undefined; } }),
-    modelConfiguration: async () => ({ protocol: "openai-compatible" as const, endpoint: "http://127.0.0.1:1/v1/chat/completions", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" };
+    modelConfiguration: async () => ({ protocol: "openai-compatible" as const, endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" };
   let adapter = await createPrologueNodeAdapter(options);
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { actor_id: "alice", project_id: "project", plugin_id: "fixture", install_id: "install" };

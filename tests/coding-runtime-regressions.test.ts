@@ -77,7 +77,7 @@ test("revocation after an actual SDK send flush preserves the outbox but returns
 // W2-18-CODING-BACKGROUND-01: real SDK command observation, owner cache preservation on failure, and recovery.
 test("a failed SDK background read preserves the last actual command observation and marks it unreadable", { timeout: 30_000 }, async t => {
   const fixture = await codingSdkRuntime(t); await fixture.create("A"); let turn = 0;
-  t.mock.method(globalThis, "fetch", async () => ++turn === 1 ? codingToolResponse("start-command", { executable: "node", argv: ["-e", "setTimeout(()=>{},30000)"] }) : cogniaModelResponse("The command is running in the background."));
+  fixture.answerModel(async () => ++turn === 1 ? codingToolResponse("start-command", { executable: "node", argv: ["-e", "setTimeout(()=>{},30000)"] }) : cogniaModelResponse("The command is running in the background."));
   const started = body<Started>(await fixture.call("/sessions/A/runs", { ...configuration, task: "Start a controlled background command.", intent: "execute" }));
   await until("command approval did not appear", () => fixture.reviews.list(DEMO_PROJECT_ID, "pending").length > 0);
   for (const review of fixture.reviews.list(DEMO_PROJECT_ID, "pending")) await fixture.reviews.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "web-user", decision: "approve" });
@@ -101,7 +101,7 @@ test("a failed SDK background read preserves the last actual command observation
 // result is unknown, so the step is held for the person (needs-reconciliation) and nothing is started.
 test("Coding activation resumes a persisted SDK wait without opening a page and keeps retrying transient owner failures", { timeout: 100_000 }, async t => {
   const fixture = await codingSdkRuntime(t); await fixture.create("A"); let turn = 0; const requests: string[] = [];
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  fixture.answerModel(async (_url: unknown, init: RequestInit) => {
     const wire = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const messages = JSON.stringify(JSON.parse(wire).messages); requests.push(messages); turn++;
     if (turn === 1) return codingToolResponse("start-command", { executable: "node", argv: ["-e", "setTimeout(()=>{},4000)"] });
@@ -142,13 +142,13 @@ test("Coding activation resumes a persisted SDK wait without opening a page and 
 // W2-18-CODING-REPORT-01: current SDK inserted graph -> user verdict -> immutable report, including SDK reopening.
 test("a real inserted SDK step and its verdict are saved in a fixed report that later evaluation cannot rewrite", { timeout: 45_000 }, async t => {
   const fixture = await codingSdkRuntime(t); await fixture.create("A");
-  t.mock.method(globalThis, "fetch", async () => cogniaModelResponse(JSON.stringify({ title: "One step", steps: [{ title: "Read", acceptance: "Record evidence" }], blockers: "", change_reason: "" })));
+  fixture.answerModel(async () => cogniaModelResponse(JSON.stringify({ title: "One step", steps: [{ title: "Read", acceptance: "Record evidence" }], blockers: "", change_reason: "" })));
   const planning = await start(fixture, "A", "Plan this task.", "plan");
   body(await fixture.call("/sessions/A/plan", { run_id: planning.run_id, expected_revision: 0 }));
   const confirmed = body<{ plan: { revision: number } }>(await fixture.call("/sessions/A/plan/confirm", { expected_revision: 1 }));
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let turn = 0, execution: AgentRunRef;
   t.after(() => release.resolve());
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  fixture.answerModel(async (_url: unknown, init: RequestInit) => {
     const wire = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     turn++; const request = JSON.parse(wire), system = JSON.stringify(request.system), project = system.match(/本轮确认计划在项目任务图 (\S+) 上/)?.[1], prefix = system.match(/编号以 (\S+?)\. 开头/)?.[1]; assert.ok(project && prefix);
     if (turn === 1) return codingToolResponse("board-read", { board: project });
@@ -184,7 +184,7 @@ const pick = (reference: ArtifactReference, title: string): Piece => ({
 // W2-18-CODING-DELIVERY-01: actual SDK letters, fixed reports and the next SDK Run's frozen material version (capacity 200 per C14).
 test("200 materials refuse a new delivery without committing receipts; removing one permits acceptance and actual consumption", { timeout: 120_000 }, async t => {
   const fixture = await codingSdkRuntime(t); await fixture.create("A"); body(await fixture.call("/sessions/A", { configuration }, "PATCH"));
-  t.mock.method(globalThis, "fetch", async () => cogniaModelResponse("DELIVERED_FIXED_TEXT"));
+  fixture.answerModel(async () => cogniaModelResponse("DELIVERED_FIXED_TEXT"));
   const delegated = body<Delegated>(await fixture.call("/sessions/A/delegations", { title: "Report", task: "Produce fixed reports." })), target = delegated.session.session_id;
   const firstRun = await start(fixture, target, "Fixed report 0");
   const firstRef = body<{ reference: ArtifactReference }>(await fixture.call(`/sessions/${target}/runs/${firstRun.run_id}/report`, {})).reference;

@@ -11,6 +11,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
 import { ObservationLayer, observationKeys, readRecords, snapshotText } from "@molis-ai/molis-work-service-observation";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 // OCL-01, OCL-03, OCL-05, OCL-06 (specs/observation-collection/spec.md; contract-design §4): an Agent round is recorded by agent-host through the
 // recorder the Host binds when the round starts, from the runtime's own events, joined to the call that started it. Real Node, HTTP and
@@ -140,7 +141,7 @@ test("OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent ar
     emit("content_block_stop", { index: 0 }); emit("message_delta", { delta: { stop_reason: tool ? "tool_use" : "end_turn" }, usage: { output_tokens: 8 } }); emit("message_stop", {});
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   };
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array), body = JSON.parse(raw);
     // The child's opening message is its instruction; the parent's later requests carry that text only inside the dispatch call.
     const opening = (message: { content: unknown }) => typeof message.content === "string" ? message.content : ((message.content ?? []) as { text?: string }[]).map(block => block.text ?? "").join("");
@@ -158,7 +159,7 @@ test("OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent ar
   await mkdir(root); await writeFile(join(root, "sample.txt"), "CHILD FILE");
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "f7e68f29-be72-4729-9737-7e4751bf746c", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), reviewQueue: queue,
     observeRun: start => layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: start.owner.actor_id, project_id: start.owner.project_id, install_id: start.owner.install_id }),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); layer.close(); await rm(home, { recursive: true, force: true }); });
   const host = new AgentHost({ reviews: queue }); host.register(adapter);
   const directory = { canonical_path: root, realpath_verified: true };
@@ -214,9 +215,10 @@ test("OCL-01 OCL-05: a nested grandchild subagent's model request routes along i
     },
     async shutdown() { return {}; },
   };
+  const modelEndpoint = await loopbackModel(t, () => { throw new Error("the fake runtime sends no model request"); });
   const adapter = new PrologueAgentAdapter({
     runtime,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     observeRun: start => layer.sink("agent").bind({
       kind: "background", entry: "agent", actor_id: start.owner.actor_id,
       project_id: start.owner.project_id, install_id: start.owner.install_id,

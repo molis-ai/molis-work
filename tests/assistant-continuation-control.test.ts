@@ -17,6 +17,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { cogniaScriptedResponse as respond } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 test("ASC-18: rejecting controls on an idle work changes neither its stored choice nor its setup requests", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
@@ -377,8 +378,7 @@ for (const removal of ["project", "title"] as const) test(`B2R-02 the next model
     return respond({ name: "read-capability", input: { capability_id: overviewReadAction.capability_id, version: 1,
       provider_id: OVERVIEW_PROVIDER_ID, input: { kinds: ["task"] } } });
   });
-  t.mock.method(globalThis, "fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
-    assert.ok(String(url).startsWith("https://1.1.1.1/"));
+  const modelEndpoint = await loopbackModel(t, async (url: RequestInfo | URL, init?: RequestInit) => {
     const body = init?.body;
     assert.ok(typeof body === "string" || body instanceof Uint8Array, "the model transport supplied a request body");
     wire[round]!.push(typeof body === "string" ? body : new TextDecoder().decode(body));
@@ -387,7 +387,7 @@ for (const removal of ["project", "title"] as const) test(`B2R-02 the next model
   const queue = new AgentReviewQueue(), agents = new AgentHost({ reviews: queue });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "8d922f02-391b-4e91-9785-06a8bd58815c", appVersion: "1.0.0" },
     storageRoot: join(home.home, "test-model"), reviewQueue: queue, modelConfiguration: async () => ({
-      protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
+      protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   agents.register(adapter);
   closeAssistantService(home.host);
   const { service, store } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, agentHost: agents, agentReady: async () => {},

@@ -17,6 +17,7 @@ import {ensureStorageSpace,personalStorageSpace,validateProjectContentReplicatio
 import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';
 import type {ProjectReplicaRows,SyncEvent} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 async function fixture(t:TestContext){
  const root=mkdtempSync(join(tmpdir(),'coding-owner-sync-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
@@ -148,8 +149,8 @@ test('S-116 PCSYNC-06 late revocation rolls back imported rows and high-water ma
 // PCSYNC-22/23: real SDK event ledgers, not fabricated session-view metadata.
 test('canonical saved SDK conversations round-trip through the Coding owner with no target execution binding', {timeout:45000},async t=>{
  const f=await fixture(t),p=f.project.project_id,identity={project_id:p,plugin_id:codingManifest.plugin_uuid,install_id:'source-coding',actor_id:'web-user'};
- let calls=0;t.mock.method(globalThis,'fetch',async()=>cogniaModelResponse('Actual SDK reply '+(++calls)+' — 完整中文结尾'));
- const adapter=await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'c1b98244-07c4-4ccb-b3df-d7eeb39157b5',appVersion:'1.0.0'},storageRoot:join(f.root,'sdk'),modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:'https://1.1.1.1/v1/messages',model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture-only'});
+ let calls=0;const modelEndpoint=await loopbackModel(t,async()=>cogniaModelResponse('Actual SDK reply '+(++calls)+' — 完整中文结尾'));
+ const adapter=await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'c1b98244-07c4-4ccb-b3df-d7eeb39157b5',appVersion:'1.0.0'},storageRoot:join(f.root,'sdk'),modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture-only'});
  t.after(()=>adapter.close());const runtime=await adapter.createSession({...identity,workspace:'business',title:'Portable conversation'});
  (await f.stores[0]!.create(noEffect,{project_id:p,session_id:'conversation',title:'Portable conversation',runtime_id:'prologue',at:'2026-10-19T00:00:00Z'}));
  (await f.stores[0]!.setRuntimeSession(noEffect,p,'conversation',runtime.session_id,'2026-10-19T00:00:00Z'));

@@ -36,7 +36,7 @@ test("two live Coding Runs expand explicit reads into their own Context, with bo
       return cogniaScriptedResponse({ name: tool.name, input: { scope: "project", query: `C1_SOURCE_${key}` } });
     }
     return cogniaScriptedResponse(undefined, "核对完成。");
-  }, { loopbackProvider: true });
+  });
   const projects = { A: f.project, B: f.other }, workspaces = { A: f.workspaceId, B: "" };
   const managerFor = (key: "A" | "B") => {
     const row = projects[key], reference = molisWorkHostProjectReference({ databasePath: row.database_path, projectId: row.project_id });

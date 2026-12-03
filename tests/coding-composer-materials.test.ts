@@ -43,7 +43,7 @@ for (const mode of ["next-boundary", "interrupt"] as const) test(`QEA-43: ${mode
   const f = await codingProductHost(t, async (_request, turn) => {
     if (turn === 1) { await release.promise; return codingToolResponse("read", { path: "notes.md" }); }
     return cogniaModelResponse("已采用所选材料。");
-  }, { loopbackProvider: true });
+  });
   await writeFile(join(f.directory, "notes.md"), "这一轮读取的工作区文件");
   const picked = await material(f, `实际 ${mode} 材料正文`), s = await session(f), run = await s.start();
   await untilSetup(async () => f.requests.length ? true : undefined, "the original model call is in flight");

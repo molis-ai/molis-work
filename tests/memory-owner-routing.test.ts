@@ -60,7 +60,7 @@ async function ownerFixture(t: TestContext) {
       t.diagnostic(JSON.stringify({ provider_script_step: seen.length, error_type: error instanceof Error ? error.constructor.name : typeof error, code }));
       throw error;
     }
-  }, { loopbackProvider: true });
+  });
   let host = f.host, web = f.web, closeReopened: (() => Promise<void>) | undefined;
   const reference = (project = f.project) => molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const person = (project = f.project) => bindActionClient(host.actionClient(reference(project)), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID,

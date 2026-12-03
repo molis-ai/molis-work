@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { AgentHost, AgentReviewQueue, BUILTIN_LANGUAGE_SERVERS, createCodeIntelligence, createPrologueNodeAdapter, languageServersFrom } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const fake = join(here, "fixtures/fake-lsp-server.mjs");
@@ -256,7 +257,7 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
     { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 5 } },
     { type: "message_stop" },
   ]);
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as {
       messages: Array<{ role: string; content: unknown }>;
       system?: unknown;
@@ -298,7 +299,7 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
     storageRoot: join(runtimeDir, "sdk"),
     reviewQueue: queue,
     codeIntelligence: { servers: servers(home.log) },
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only",
   });
   try {

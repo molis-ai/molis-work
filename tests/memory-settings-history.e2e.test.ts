@@ -197,7 +197,7 @@ test("an existing missing-snapshot ledger revision offers only confirmed text ad
 // Real Coding business owner + Runtime Session binding, not a Session identity supplied by a URL.
 test("protected Session history restores old text while disclosing that current classification, binding and expiry are retained", { timeout: 180_000 }, async t => {
   let chrome: ChromeHarness | undefined; t.after(async () => { await chrome?.close(); });
-  const f = await codingProductHost(t, request => cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "已核对，不更改文件。"), { loopbackProvider: true });
+  const f = await codingProductHost(t, request => cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "已核对，不更改文件。"));
   const prefix = `/projects/${f.project.project_id}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, coding + "/sessions", { title: "真实会话历史" }); assert.equal(created.status, 200);
   const id = created.body.session.session_id;

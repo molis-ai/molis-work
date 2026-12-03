@@ -10,6 +10,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, registerAgentHo
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const until = async <T>(read: () => T | Promise<T>, what: string): Promise<NonNullable<T>> => {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 25)); }
@@ -33,9 +34,9 @@ async function heldRound(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), "molis-origin-race-"));
   let release = () => {}, started = false;
   const held = new Promise<void>(resolve => { release = resolve; });
-  t.mock.method(globalThis, "fetch", async () => { started = true; await held; return answer(); });
+  const modelEndpoint = await loopbackModel(t, async () => { started = true; await held; return answer(); });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.origin-race.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const plan = { source: { artifact_id: "plan-a", version: 1 }, title: "改登录", steps: [{ id: "step-1", title: "改登录接口", acceptance: "测试通过" }] };
   const session = await adapter.createSession({ ...owner, directory, title: "origins" });

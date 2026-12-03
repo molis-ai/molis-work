@@ -15,6 +15,7 @@ import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const EN = replyLanguagePrompt("en").body, ZH = replyLanguagePrompt("zh").body, JA = replyLanguagePrompt("ja").body;
 const VERSION = replyLanguagePrompt("en").version;
@@ -54,7 +55,7 @@ function modelReply(text = "好的。", tool?: string): Response {
 async function assistantOn(t: TestContext, answer: (request: { system: unknown; messages: unknown }, count: number) => Response | Promise<Response> = () => modelReply()) {
   const defer = closing(t), home = await tempHome(defer);
   const requests: Array<{ system: unknown; messages: unknown }> = [];
-  t.mock.method(globalThis, "fetch", answeringEndingReviews(text => modelReply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => modelReply(text), async (_url: unknown, init: RequestInit) => {
     const request = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as { system: unknown; messages: unknown };
     requests.push(request);
     return answer(request, requests.length);
@@ -62,7 +63,7 @@ async function assistantOn(t: TestContext, answer: (request: { system: unknown; 
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "a5926474-eebb-4910-a330-5bd2345ea338", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, lastLocale: () => lastUsedLocale(home),

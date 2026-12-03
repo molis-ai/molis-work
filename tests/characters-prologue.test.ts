@@ -8,6 +8,7 @@ import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-
 import type { AgentFrozenCharacter, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 function completionResponse(text = "Fixture complete."): Response {
   const events: string[] = [];
@@ -23,12 +24,12 @@ function completionResponse(text = "Fixture complete."): Response {
 
 test("packed SDK consumes the Host-frozen Character instructions and narrowed tools, and restores the exact source after restart", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-character-sdk-")), requests: any[] = [];
-  t.mock.method(globalThis, "fetch", answeringEndingReviews(text => completionResponse(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => completionResponse(text), async (_url: unknown, init: RequestInit) => {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
     return completionResponse();
   }));
   const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "c1075047-a79e-4f3f-899c-71ca74f5b58f", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture-model", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture-model", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter: Awaited<ReturnType<typeof make>> | undefined;
   try {
     adapter = await make(); const host = new AgentHost(); host.register(adapter);
@@ -71,7 +72,7 @@ test("packed SDK consumes the Host-frozen Character instructions and narrowed to
 test("packed SDK sends full Coding prompts and the current Character on consecutive runs", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-coding-character-wire-"));
   const requests: any[] = [];
-  t.mock.method(globalThis, "fetch", answeringEndingReviews(text => completionResponse(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => completionResponse(text), async (_url: unknown, init: RequestInit) => {
     const request = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     if (JSON.stringify(request.system).includes(codingPrompts.find(prompt => prompt.prompt_id === "coding-compaction")!.body.split("\n")[0]!)) return completionResponse(JSON.stringify({ selections: [] }));
     requests.push(request);
@@ -80,7 +81,7 @@ test("packed SDK sends full Coding prompts and the current Character on consecut
   const host = new AgentHost({ reviews: new AgentReviewQueue() });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "36150fc9-5642-4e92-aa07-590cd61cd052", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"), reviewQueue: host.reviews,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture-model", credential_ref: "fixture", prompt_cache: "off" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture-model", credential_ref: "fixture", prompt_cache: "off" }),
     resolveCredential: () => "fixture-only" });
   try {
     host.register(adapter);

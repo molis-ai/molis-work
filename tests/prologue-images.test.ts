@@ -29,13 +29,13 @@ test("W2-18-PARSE-RESOURCES-01 a Run's pictures are taken in through an emptied 
   const home = await mkdtemp(join(tmpdir(), "prologue-images-"));
   try {
     const { runtime, seen } = fakeRuntime();
-    const intake = createPrologueImageIntake(runtime as never, home);
+    const intake = createPrologueImageIntake(runtime as never, join(home, "agent-runtime"));
     const port = { images: intake } as never;
     const taken = await takeImagesIn(port, [image("one"), image("two")], { images: [{ material_id: "one", bytes: pixel }, { material_id: "two", bytes: pixel }] } as never);
     assert.deepEqual(taken.materials.map(item => item.resource.id), ["res-1", "res-2"]);
     assert.equal(seen.published, 2);
     assert.equal(seen.authorized.length, 1, "the intake directory is authorized once");
-    assert.deepEqual(await readdir(join(home, "image-intake")), [], "no copy is left in the intake directory");
+    assert.deepEqual(await readdir(join(home, "agent-image-intake")), [], "no copy is left in the intake directory, which sits beside the runtime's store");
     taken.release(); taken.release();
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(seen.revoked, ["res-1", "res-2"], "each picture is revoked exactly once");
@@ -46,13 +46,13 @@ test("a picture whose bytes were not read, or that the runtime does not take as 
   const home = await mkdtemp(join(tmpdir(), "prologue-images-"));
   try {
     const { runtime, seen } = fakeRuntime();
-    const port = { images: createPrologueImageIntake(runtime as never, home) } as never;
+    const port = { images: createPrologueImageIntake(runtime as never, join(home, "agent-runtime")) } as never;
     await assert.rejects(takeImagesIn(port, [image("one"), image("two")], { images: [{ material_id: "one", bytes: pixel }] } as never), /图片「two\.png」没有读到/);
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(seen.revoked, ["res-1"], "the one already taken in is let go");
 
     const other = fakeRuntime("application/pdf");
-    const refusing = { images: createPrologueImageIntake(other.runtime as never, home) } as never;
+    const refusing = { images: createPrologueImageIntake(other.runtime as never, join(home, "agent-runtime")) } as never;
     await assert.rejects(takeImagesIn(refusing, [image("one")], { images: [{ material_id: "one", bytes: pixel }] } as never), /只能带 PNG、JPEG、GIF 或 WebP 图片/);
     assert.equal(other.seen.cancelled, 1);
     assert.equal(other.seen.published, 0);

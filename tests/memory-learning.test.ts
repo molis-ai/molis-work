@@ -16,6 +16,7 @@ import { MEMORY_EXTRACT } from "../apps/local-host/dist/agent-definitions/system
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 function newProjectConvention(prompt: string): string {
   const data = parseFencedMaterials<{
@@ -271,7 +272,7 @@ async function queuedLearning(t: test.TestContext) {
   let roundGate: Promise<void> | null = null, modelCalls = 0, alive = true, completeEvidence = false;
   let duringEffect: () => Promise<void> = async () => {};
   const asked = Promise.withResolvers<void>();
-  t.mock.method(globalThis, "fetch", async () => { asked.resolve(); await roundGate; return cogniaModelResponse("完成。"); });
+  const modelEndpoint = await loopbackModel(t, async () => { asked.resolve(); await roundGate; return cogniaModelResponse("完成。"); });
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME), originals = new AssistantStore(db), ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
   let service: MemoryService, memoryAlive = true, beforeCandidateWrite: (() => void) | undefined;
   let formed = false, afterCandidateRead: (() => Promise<void>) | undefined, afterCandidateCheck: (() => void) | undefined;
@@ -313,7 +314,7 @@ async function queuedLearning(t: test.TestContext) {
         sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON_ACTOR_ID && owner.project_id === "project-q4"
           && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID,
       }))), promotion: { policy: "memory.write-gate", version: 1, decide: (caller, request) => service.promotion.decide(caller, request) } },
-      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
     const withCaller = value.memory!.withCaller.bind(value.memory!);
     t.mock.method(value.memory!, "withCaller", (caller: Parameters<AgentMemoryCapability["withCaller"]>[0]) => observe(withCaller(caller)));
     memoryAlive = true;

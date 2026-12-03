@@ -11,6 +11,7 @@ import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 // specs/ai-interaction-experience §15.8 example 1 (AC-12, AC-04): the model asks for a moment, a length and a Goal in one card;
 // one field filled wrong is named on its own; the corrected answer lets the same run go on. Examples 2 and 3 are covered where
@@ -27,7 +28,7 @@ const ASKED = { why: "约下周的复盘会", questions: [
 test("AC-12 §15.8 example 1: one card asks for a moment, a length and a Goal; a wrong length is named on its own field, and the corrected answer lets the run go on", { timeout: 30_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "interaction-example-1-"));
   const bodies: Array<{ messages?: unknown }> = [];
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
     bodies.push(JSON.parse(await new Request(input, init).text()) as { messages?: unknown });
     return bodies.length === 1 ? cogniaScriptedResponse({ name: "ask-user", input: ASKED }) : cogniaModelResponse("复盘会已安排。");
   });
@@ -36,7 +37,7 @@ test("AC-12 §15.8 example 1: one card asks for a moment, a length and a Goal; a
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "3808057d-47f9-4d6e-ba23-77093b968953", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"), questionTypes: hostQuestionTypes(), referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue(),
     readReferences: async (_owner, picked) => { read.push(picked); return picked.map(item => item.id === "g1" ? { label: "Q4 发布" } : null); },
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",
   });
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });

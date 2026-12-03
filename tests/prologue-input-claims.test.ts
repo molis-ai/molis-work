@@ -10,6 +10,7 @@ import test from "node:test";
 import { AgentReviewQueue, applyRunEvent, createPrologueNodeAdapter, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRunView, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 /** The runtime's own projection, resolved the way the Host resolves its SDK. */
 interface RuntimeReceipt { steerId: string; state: string; key?: string; questions?: Array<{ pending: string; state: string }> }
@@ -41,7 +42,7 @@ test("RCPT-302 a real round's questions about its supplements reach the run view
   let release = () => {};
   const held = new Promise<void>(resolve => { release = resolve; });
   let round = 0;
-  t.mock.method(globalThis, "fetch", async () => {
+  const modelEndpoint = await loopbackModel(t, async () => {
     round += 1;
     if (round === 1) { await held; return sse({ tool: { name: "read", input: { path: "a.ts" } } }, round); }
     if (round === 2) return sse({ tool: { name: "ask-user", input: { why: "日志要改成中文吗？", about: ids.logs } } }, round);
@@ -49,7 +50,7 @@ test("RCPT-302 a real round's questions about its supplements reach the run view
   });
   const queue = new AgentReviewQueue();
   const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.input-claims.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
   let adapter = await make();
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: project, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "input claims" });
@@ -133,7 +134,7 @@ test("RCPT-303 the step board carries the inputs a report refers to", { timeout:
   let place = { board: "", prefix: "" }, input = "", release = () => {}, round = 0;
   const held = new Promise<void>(resolve => { release = resolve; });
   const results: string[] = [];
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as Body;
     const messages = JSON.stringify(body.messages), version = Number([...messages.matchAll(/version (\d+)/g)].at(-1)?.[1] ?? 1);
     round += 1; results.push(messages.slice(-400));
@@ -147,7 +148,7 @@ test("RCPT-303 the step board carries the inputs a report refers to", { timeout:
     return sse({ text: "记下了。" }, round);
   });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.input-origins.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const plan = { source: { artifact_id: "plan-a", version: 1 }, title: "改 a.ts", steps: [{ id: "step-1", title: "改 a.ts", acceptance: "测试通过" }] };
   const session = await adapter.createSession({ ...owner, directory, title: "origins" });

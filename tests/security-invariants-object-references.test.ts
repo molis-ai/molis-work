@@ -9,6 +9,7 @@ import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-wor
 import { confirmReferences, findReferenceCandidates } from "@molis-ai/molis-work-service-search";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 // S-26 (docs/system/SECURITY-INVARIANTS.md): a reference a person picked is used only while its owner still hands it to them.
 
@@ -55,7 +56,7 @@ test("S-26 a reference answer the Host cannot confirm never reaches the run", { 
   const home = await mkdtemp(join(tmpdir(), "molis-s26-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const requests: string[] = [];
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     requests.push(body);
     return requests.length === 1
@@ -71,7 +72,7 @@ test("S-26 a reference answer the Host cannot confirm never reaches the run", { 
       questionTypes: ["choice", "reference"],
       ...(confirm ? { readReferences: async (owner: { project_id: string; actor_id: string }, picked: readonly { kind: string; id: string }[], kinds: readonly string[]) => {
         asked.push({ owner, picked, kinds }); return picked.map(() => verdict); } } : {}),
-      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
     const owner = { project_id: "a", plugin_id: "caller", install_id: "i", actor_id: "web-user" };
     const session = await adapter.createSession({ ...owner, workspace: "business", title: "S-26" });
     const role = { role_id: "asker", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };

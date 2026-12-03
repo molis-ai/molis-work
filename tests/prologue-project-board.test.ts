@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
   const events: string[] = [], emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -44,7 +45,7 @@ test("PA-03: two sessions on the project's board report at once and both land; a
   let reads = 0, releaseReads!: () => void; const bothRead = new Promise<void>(resolve => { releaseReads = resolve; });
   let reported = 0; let releaseAmended!: () => void; const amended = new Promise<void>(resolve => { releaseAmended = resolve; });
   let ids: Record<string, string> = {};
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = bodyOf(init), messages = JSON.stringify(body.messages), system = JSON.stringify(body.system);
     const who = body.messages.filter(message => message.role === "user").map(opening).reverse().map((text: string) => text.match(/^(ONE|TWO|OUT)_TASK/)?.[1]).find(Boolean);
     if (!who) return response("其他。");
@@ -84,7 +85,7 @@ test("PA-03: two sessions on the project's board report at once and both land; a
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
   const queue = new AgentReviewQueue();
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "cc7d3161-a175-4231-9069-2fd086f80b27", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const host = new AgentHost({ reviews: queue }); host.register(adapter);
   const ended = async (ref: { session_id: string; run_id: string }) => {
     for (const deadline = Date.now() + 30_000; ;) {

@@ -16,6 +16,7 @@ import { memoryHostFor, registerMemoryHost } from "../apps/local-host/dist/memor
 import { LOCAL_OWNER_PERMISSIONS } from "../apps/local-host/dist/local-owner-permissions.js";
 import { assistantAuthority, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 function freshMemoryOwner(home: string) {
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
@@ -47,7 +48,7 @@ function currentMemory(localHost: MolisWorkLocalHost): NonNullable<PrologueNodeA
 
 test("the production learning Host queues original identities only, and respects settings changed after enqueue", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "memory-learning-host-")), localHost = new MolisWorkLocalHost({ completeText: null });
-  t.mock.method(globalThis, "fetch", async () => cogniaModelResponse("完成。"));
+  const modelEndpoint = await loopbackModel(t, async () => cogniaModelResponse("完成。"));
   const storageOwner = freshMemoryOwner(home);
   let adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>;
   adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
@@ -58,7 +59,7 @@ test("the production learning Host queues original identities only, and respects
         sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON_ACTOR_ID && owner.project_id === "project-q4"
           && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID };
     }) },
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   const agentHost = new AgentHost(); agentHost.register(adapter);
   const memory = registerMemoryHost({ localHost, homeDirectory: home, storageOwner, agentHost, ready: async () => {}, executes: () => true, projectExists: async () => true });
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME), store = new AssistantStore(db);

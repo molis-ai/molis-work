@@ -8,6 +8,7 @@ import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-wor
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 async function until<T>(read: () => Promise<T | undefined>, message: string): Promise<T> {
   for (const limit = Date.now() + 10_000; ;) {
@@ -36,16 +37,13 @@ for (const remoteSession of [true, false]) test(`ASC-51/APR-11: stopping a nativ
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address === "object");
-  const originalFetch = globalThis.fetch;
-  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    const request = new Request(input, init);
-    if (request.url.startsWith("http://127.0.0.1:")) return originalFetch(input, init);
-    const body = await request.json() as { tools?: Array<{ name: string; input_schema?: { properties?: { note?: unknown } } }> };
+  const modelEndpoint = await loopbackModel(t, async (_url, init) => {
+    const body = JSON.parse(init.body) as { tools?: Array<{ name: string; input_schema?: { properties?: { note?: unknown } } }> };
     const tool = body.tools?.find(entry => entry.input_schema?.properties?.note); assert.ok(tool, "the real selected MCP tool is declared");
     return cogniaScriptedResponse({ name: tool.name, input: { note: "Original request" } });
   });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "1a2d05a5-3d47-4ec1-a94d-33fe195a7f83", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(async () => {
     await adapter.close(); server.closeAllConnections();
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
@@ -81,7 +79,7 @@ test("APR-07/08/11: a real MCP pipe reuses an exact work authorization after res
   await writeFile(script, delayedFixture);
   let note = "Exact note", send = true, directoryGeneration = "original-directory", directoryAvailable = true;
   const modelInputs: string[] = [];
-  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (input: RequestInfo | URL, init?: RequestInit) => {
     const body = await new Request(input, init).text();
     modelInputs.push(body);
     if (!send) return cogniaScriptedResponse(undefined, "Finished checking the note.");
@@ -103,7 +101,7 @@ test("APR-07/08/11: a real MCP pipe reuses an exact work authorization after res
         assertCurrent();
         return { identity, assertCurrent, beforeEffect: assertCurrent };
       } },
-      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "test-only" });
     return { adapter, queue };
   };

@@ -16,6 +16,7 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { reply } from "./fixtures/fixture-replies.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 installHostUiText();
 
@@ -50,7 +51,7 @@ async function assistantFixture(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "molis-mainline-assistant-"));
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const requests: string[] = [];
-  t.mock.method(globalThis, "fetch", answeringEndingReviews((text) => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews((text) => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     return reply(undefined, "收到，按当前事项推进。");
   }));
@@ -59,7 +60,7 @@ async function assistantFixture(t: TestContext) {
     app: { appId: "3d9973fc-56dd-49eb-bfa9-ef3500834fd5", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"),
     reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",
   });
   host.register(adapter);

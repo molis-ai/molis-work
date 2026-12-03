@@ -20,6 +20,7 @@ import type { AgentInputSend } from "@molis-ai/molis-work-contracts/services/age
 installHostUiText();
 import { serveTestHost } from "./fixtures/test-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 function reply(text: string): Response {
   const events: string[] = [], emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -45,13 +46,13 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const held = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>();
   let requests = 0;
-  t.mock.method(globalThis, "fetch", async () => {
+  const modelEndpoint = await loopbackModel(t, async () => {
     if (++requests === 1) { asked.resolve(); await held.promise; }
     return reply("好的。");
   });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-delivery-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const sent: AgentInputSend[] = [], send = adapter.inputs!.send.bind(adapter.inputs!);
   t.mock.method(adapter.inputs!, "send", async (...args: Parameters<typeof send>) => { sent.push(args[1]); return send(...args); });

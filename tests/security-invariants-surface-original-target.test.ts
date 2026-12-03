@@ -11,6 +11,7 @@ import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { desktopState, surfaceContext, surfaceTarget } from "./fixtures/surface-target.js";
 import { browserTransport, focusResponse, helperTransport } from "./fixtures/surface-transport.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 function latch() {
   let release!: () => void;
@@ -276,7 +277,7 @@ const textAction = { do: "text", text: "original approved text" };
 async function realRun(t: TestContext, surface: HostSurfaceDriver, actions: readonly Readonly<Record<string, unknown>>[] = [textAction]) {
   const root = await mkdtemp(join(tmpdir(), "molis-original-surface-")), queue = new AgentReviewQueue();
   let turn = 0, target: string | undefined;
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const raw = init.body;
     assert.ok(typeof raw === "string" || raw instanceof Uint8Array);
     const body: unknown = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw));
@@ -304,7 +305,7 @@ async function realRun(t: TestContext, surface: HostSurfaceDriver, actions: read
   });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
     app: { appId: "7a87e44a-d54b-4c78-bdfc-b7f8604afdcc", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only", surfaces: { driverFor: () => surface.kind === "browser" ? surface : null,
       ...(surface.kind === "desktop" ? { desktop: () => surface } : {}), siteDecisions: () => [] },
   });

@@ -9,6 +9,7 @@ import { AgentReviewQueue, createCommandDispatchGuard, createPrologueNodeAdapter
 import type { AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 type NodeHostModule = {
@@ -60,11 +61,11 @@ async function until<T>(read: () => Promise<T | undefined>, message: string): Pr
 async function fixture(t: TestContext, tool: "run-command" | "start-command", execution: AgentStartExecution) {
   const root = await mkdtemp(join(tmpdir(), "molis-run-dispatch-")), queue = new AgentReviewQueue();
   let requests = 0;
-  t.mock.method(globalThis, "fetch", async () => ++requests === 1
+  const modelEndpoint = await loopbackModel(t, async () => ++requests === 1
     ? cogniaScriptedResponse({ name: tool, input: { executable: "node", argv: ["-e", "require('node:fs').writeFileSync('effect.txt','executed')"] } })
     : cogniaScriptedResponse(undefined, "Finished checking the command receipt."));
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "f71341ff-d63d-4c26-8d1f-0b9b1c5def59", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture", actor_id: "person" }, directory = { canonical_path: root, realpath_verified: true };
@@ -120,7 +121,7 @@ test("APR-07/08/11: the original command is reused across rounds and restart; ch
   const pending = [{ name: "run-command", input: { executable: "node", argv: ["-e", "require('node:fs').appendFileSync('receipt.txt', 'ran\\n')"] } }];
   let send = true, directoryAvailable = true, waitDispatch = false, waiting = false;
   const barrier = deferred();
-  t.mock.method(globalThis, "fetch", async () => {
+  const modelEndpoint = await loopbackModel(t, async () => {
     if (send) { send = false; return cogniaScriptedResponse(pending[0]); }
     return cogniaScriptedResponse(undefined, "Finished checking the command receipt.");
   });
@@ -134,7 +135,7 @@ test("APR-07/08/11: the original command is reused across rounds and restart; ch
         check();
         return { assertCurrent: check, beforeEffect: check };
       } },
-      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "test-only" });
     return { queue, adapter };
   };
@@ -375,9 +376,9 @@ test("APR-11: interactive spawns are fail-closed without control, with revoked n
 
 test("APR-11: an async final Run fence is refused before a model request", { timeout: 20_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-run-sync-fence-")); let requests = 0;
-  t.mock.method(globalThis, "fetch", async () => { requests++; return cogniaScriptedResponse(); });
+  const modelEndpoint = await loopbackModel(t, async () => { requests++; return cogniaScriptedResponse(); });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "856a8af6-3d90-409b-ab28-ce0a93f7131b", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture", actor_id: "person" };
   const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Bad final fence" });

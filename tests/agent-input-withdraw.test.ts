@@ -9,6 +9,7 @@ import test from "node:test";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRunRef, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const until = async <T>(read: () => T | Promise<T>, what: string): Promise<NonNullable<T>> => {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 25)); }
@@ -33,13 +34,13 @@ async function runtime(t: test.TestContext, reply: (request: number) => { tool?:
   const root = await mkdtemp(join(tmpdir(), "molis-input-withdraw-"));
   const bodies: string[] = [], gates: Array<PromiseWithResolvers<void>> = [];
   const gate = (request: number) => (gates[request] ??= Promise.withResolvers<void>());
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init?: { body?: string | Uint8Array }) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init?: { body?: string | Uint8Array }) => {
     const request = bodies.push(typeof init?.body === "string" ? init.body : new TextDecoder().decode(init?.body as Uint8Array));
     await gate(request).promise;
     return sse(reply(request), request);
   });
   const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.input-withdraw.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
   let adapter = await open();
   t.after(async () => { await adapter.close?.(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };

@@ -6,6 +6,8 @@ export interface LoopbackModelRequest {
   readonly method: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly body: string;
+  /** Aborts when the runtime drops the connection before the answer is sent, as a `fetch` stand-in's signal would. */
+  readonly signal: AbortSignal;
 }
 
 /** Each request is answered with a `Response`, built the way a `fetch` stand-in would build it. */
@@ -18,12 +20,14 @@ export type LoopbackModelAnswer = (url: string, init: LoopbackModelRequest) => R
  */
 export async function loopbackModel(t: { after(fn: () => unknown): void }, answer: LoopbackModelAnswer, path = "/v1/messages"): Promise<string> {
   const server = createServer(async (request, response) => {
+    const dropped = new AbortController();
+    response.on("close", () => { if (!response.writableFinished) dropped.abort(new DOMException("The runtime dropped the request", "AbortError")); });
     try {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(Buffer.from(chunk));
       const headers = Object.fromEntries(Object.entries(request.headers).flatMap(([name, value]) => value === undefined ? [] : [[name, String(value)]]));
       const origin = `http://${request.headers.host ?? "127.0.0.1"}`;
-      const reply = await answer(new URL(request.url ?? "/", origin).href, { method: request.method ?? "POST", headers, body: Buffer.concat(chunks).toString("utf8") });
+      const reply = await answer(new URL(request.url ?? "/", origin).href, { method: request.method ?? "POST", headers, body: Buffer.concat(chunks).toString("utf8"), signal: dropped.signal });
       response.writeHead(reply.status, Object.fromEntries(reply.headers));
       response.end(Buffer.from(await reply.arrayBuffer()));
     } catch (error) {

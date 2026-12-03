@@ -14,6 +14,7 @@ import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 /*
  * R8 (PG-035, BL-364): the agent Host's letters between sessions and background commands are its actions. A plugin that consumes
@@ -309,7 +310,7 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
     app: { appId: "17d4c274-699c-4667-8aac-41941d49a6af", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"),
     reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only",
   });
   composition.agentHost.register(adapter);
@@ -343,7 +344,7 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   };
   const seenByTag: Record<string, string[]> = {};
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init?: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init?: RequestInit) => {
     const raw = typeof init?.body === "string" ? init.body : new TextDecoder().decode(init?.body as Uint8Array);
     const body = JSON.parse(raw) as { messages: Array<{ role: string; content: unknown }> };
     const opening = (message: { content: unknown }) => typeof message.content === "string"

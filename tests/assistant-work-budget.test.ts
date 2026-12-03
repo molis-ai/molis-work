@@ -16,6 +16,7 @@ import { AssistantService, stopInWords } from "../apps/local-host/dist/assistant
 import { assistantAuthority } from "@molis-ai/molis-work-app-local-host";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
@@ -39,10 +40,10 @@ test("a cap the person puts on one work holds its rounds: what is left bounds th
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-work-budget-"));
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   let calls = 0;
-  t.mock.method(globalThis, "fetch", async () => { calls += 1; return reply(); });
+  const modelEndpoint = await loopbackModel(t, async () => { calls += 1; return reply(); });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-work-budget-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantAuthority(local, work, () => new Set()), timeZone: "Asia/Shanghai" }, "web-user");

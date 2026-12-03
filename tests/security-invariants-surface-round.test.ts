@@ -9,6 +9,7 @@ import { AgentReviewQueue, PrologueApprovalBridge, createPrologueNodeAdapter, cr
 import type { HostSurfaceContext, HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const deferred = () => { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; };
 const session = (id: string) => ({ ref: { kind: "session" as const, id, revision: 1 } });
@@ -211,9 +212,9 @@ async function until<T>(read: () => Promise<T | undefined>, message: string): Pr
 test("APR-11: actual Adapter credential failure after attach releases that Surface; the same session can start a fresh round", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-surface-start-")), page = driver();
   let fail = true, modelCalls = 0;
-  t.mock.method(globalThis, "fetch", async () => { modelCalls += 1; return cogniaScriptedResponse(undefined, "Finished."); });
+  const modelEndpoint = await loopbackModel(t, async () => { modelCalls += 1; return cogniaScriptedResponse(undefined, "Finished."); });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "d2beca80-79bd-47a8-b416-6fa24cf32cbe", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: new AgentReviewQueue(),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential() { if (fail) throw new Error("credential temporarily unreadable"); return "test-only"; },
     surfaces: { driverFor: () => page.surface, siteDecisions: () => [] },
   });
@@ -251,14 +252,14 @@ const observationId = (body: Record<string, unknown>) => {
 
 async function sdkFixture(t: TestContext, surface: HostSurfaceDriver, script: (body: Record<string, unknown>, turn: number) => Response) {
   const root = await mkdtemp(join(tmpdir(), "molis-surface-round-")), queue = new AgentReviewQueue(); let calls = 0;
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const raw = init.body;
     assert.ok(typeof raw === "string" || raw instanceof Uint8Array);
     const body: unknown = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw));
     assert.ok(record(body)); return script(body, calls++);
   });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "d6abc687-0054-4e64-bfc7-f2a49e4659b7", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only", surfaces: { driverFor: () => surface.kind === "browser" ? surface : null,
       ...(surface.kind === "desktop" ? { desktop: () => surface } : {}), siteDecisions: () => [] },
   });

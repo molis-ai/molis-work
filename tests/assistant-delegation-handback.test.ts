@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { spawn } from "node:child_process";
-import fs from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
-import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, StatementSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { AssistantService, AssistantStore, LocalHost, assistantAuthority, installHostUiText } from "@molis-ai/molis-work-app-local-host";
@@ -14,6 +12,7 @@ import { reply } from "./fixtures/fixture-replies.js";
 import { roundParts } from "./fixtures/round-parts.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 installHostUiText();
 
@@ -35,7 +34,7 @@ async function fixture(t: TestContext, name: string, children: string[], options
   let parentStep = 0;
   const parentScript = [...children.map(title => () => reply({ name: "delegate-work", input: { title, brief: `起草「${title}」。`, acceptance: "一段话" } })),
     () => reply(undefined, "已交给子任务，它们还在做，做完我再汇总。")];
-  t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const body = JSON.parse(raw), said = JSON.stringify(body.messages);
     if (said.includes("委托的子任务")) {
@@ -49,7 +48,7 @@ async function fixture(t: TestContext, name: string, children: string[], options
   }));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: `be1771d4-198c-4b0a-ac9f-c3ce5688b8a1${name}`, appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const services: AssistantService[] = [];
@@ -121,7 +120,7 @@ test("WLN-RETURN-02: each sub-task that finishes hands back once: the work goes 
 // The parent Session gains one Run, the continuation is taken up once, and the Host coming back starts nothing.
 // PWA-128 PWA-133: the person's own round runs while sub-tasks are out; results arriving together are one round, each named.
 test("PA-08: two sub-task results and the person's own round arriving together start one parent Run; the continuation is taken up once and the Host coming back starts nothing", { timeout: 90_000 }, async t => {
-  const { service, open, hooks, adapter, store, parentId, release, later, rounds, root } = await fixture(t, "together", ["开头", "结尾"]);
+  const { service, open, hooks, adapter, store, parentId, release, later, rounds, root, nodes } = await fixture(t, "together", ["开头", "结尾"]);
   const parentSession = { session_id: store.get("web-user", parentId).session_id! };
   const runs = async () => (await adapter.readSession(parentSession)).runs.length;
   assert.equal(await runs(), 1);
@@ -130,6 +129,9 @@ test("PA-08: two sub-task results and the person's own round arriving together s
   hooks.beforeAuthority = async () => { hooks.beforeAuthority = undefined; entered.resolve(); await held.promise; };
   release("开头"); release("结尾");
   await entered.promise;
+  // The first part to land sets the hand-back going (§6.0n: it does not wait for the rest); the other lands while that
+  // start is held, so both are back before the person's round goes in.
+  await until(async () => { const parts = (await nodes()).filter(node => node.parent === "work"); return parts.length === 2 && parts.every(node => ["succeeded", "failed", "cancelled"].includes(node.state)); }, "both parts back");
   assert.equal(rounds().length, 1, "the hand-back is held before it starts");
   await service.send({ work_id: parentId, text: "两段都交回了吧？我来接着核对", request_id: "req-together-person" }, {});
   await until(async () => (await service.read(parentId)).work.state === "completed" && rounds().length === 2, "the person's round");
@@ -232,15 +234,14 @@ test("a refused hand-back tells the person why; after a restart it is taken up o
 // the graph has it (its work still waits) until the Host's next start ends it (W2-18-HANDBACK-RESTART-01).
 test("W2-18-HANDBACK-STEP-END-01: a part's step end that could not be written shows in the diagnostics", { timeout: 90_000 }, async t => {
   const { service, release, root, nodes, store, parentId } = await fixture(t, "unwritten", ["开头"]);
-  const rename = fs.renameSync, failures = async () => (await service.reads.diagnostics()).runtime?.ledger_failures ?? [];
+  const run = StatementSync.prototype.run, failures = async () => (await service.reads.diagnostics()).runtime?.ledger_failures ?? [];
   let failing = true;
-  // The SDK writes a graph as a temporary file renamed into place: from the part's answer on, no graph write lands.
-  fs.renameSync = (from, to) => {
-    if (failing && String(to).includes("~taskboards")) throw Object.assign(new Error("EIO: i/o error, rename"), { code: "EIO" });
-    return rename(from, to);
+  // The SDK keeps every record as a row of its own SQLite store (kind, id, envelope): from the part's answer on, no graph row lands.
+  StatementSync.prototype.run = function (this: StatementSync, ...args: Parameters<StatementSync["run"]>) {
+    if (failing && typeof args[0] === "string" && args[0].endsWith("~taskboards")) throw Object.assign(new Error("EIO: i/o error, write"), { code: "EIO" });
+    return run.apply(this, args);
   };
-  syncBuiltinESMExports();
-  t.after(() => { fs.renameSync = rename; syncBuiltinESMExports(); });
+  t.after(() => { StatementSync.prototype.run = run; });
   release("开头");
   const shown = await until(async () => (await failures()).find(entry => entry.kind === "work-graph-step-end-failed"), "the unwritten step end in the diagnostics");
   failing = false;
@@ -262,11 +263,11 @@ test("W2-18-HANDBACK-RESTART-01: a part's round that ended just before the Host 
   const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(resolve => killed.on("exit", (code, signal) => resolve({ code, signal })));
   assert.equal(exit.signal, "SIGKILL", `the Host was killed at the step's write: ${JSON.stringify({ exit, said })}\n${stderr.slice(-2000)}`);
   const later: string[] = [];
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => { later.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)); return reply(undefined, "已核对子任务的结果，汇总好了。"); });
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => { later.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)); return reply(undefined, "已核对子任务的结果，汇总好了。"); });
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "08cc60c4-83a1-4a7e-86f1-3f8418845fc1", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(database));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,

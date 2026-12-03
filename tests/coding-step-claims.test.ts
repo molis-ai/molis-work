@@ -7,6 +7,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
   const events: string[] = [], emit = (type: string, value: any) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -32,19 +33,19 @@ const plan = { source: { artifact_id: "fixed-plan", version: 1 }, title: "三步
 const material = { material_id: "plan", source_artifact_id: plan.source.artifact_id, source_version: 1, title: plan.title, text: JSON.stringify(plan) };
 const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
 
-async function bench(t: { mock: { method: Function } }, script: (side: "parent" | "child", body: any, turn: number) => Promise<Response> | Response) {
+async function bench(t: { mock: { method: Function }; after(fn: () => unknown): void }, script: (side: "parent" | "child", body: any, turn: number) => Promise<Response> | Response) {
   // Plans with subtasks run under the parallel-writers role: each subtask in its own directory.
   const root = await mkdtemp(join(tmpdir(), "molis-step-claims-")), main = join(root, "main"), writer = join(root, "writer-0");
   await mkdir(main); await mkdir(writer); await writeFile(join(writer, "b.ts"), "export const b = 1;\n");
   const turns = { parent: 0, child: 0 };
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = bodyOf(init), child = body.messages.some((message: any) => message.role === "user" && opening(message).startsWith("CHILD_TWO"));
     const side = child ? "child" : "parent";
     return script(side, body, ++turns[side]);
   });
   const queue = new AgentReviewQueue();
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "67e2b822-c330-453f-a03e-2d9b83a1a342", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const host = new AgentHost({ reviews: queue }); host.register(adapter);
   const directory = { canonical_path: main, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "Claims" });

@@ -28,8 +28,7 @@ export const MCP_ACCESS_CLIENT_SCRIPT = `
   const feedback = root.querySelector('[data-mcp-access-feedback]');
   const refresh = root.querySelector('[data-mcp-access-refresh]');
   let busy = false;
-  // Shown in place and read out once through the page's one announcer; the line itself is not a live region.
-  const message = (text, failed = false) => { if(failed && text && typeof text==='object')molisWorkRequest.show(feedback,text);else feedback.textContent = text; feedback.hidden = !text; feedback.dataset.tone = failed ? 'error' : 'success'; if (feedback.textContent) window.molisAnnounce?.(feedback.textContent, { urgent: failed }); };
+  const message = (text, failed = false) => { if(failed && text && typeof text==='object')molisWorkRequest.show(feedback,text);else feedback.textContent = text; feedback.hidden = !text; feedback.setAttribute('role', failed ? 'alert' : 'status'); };
   const setBusy = value => { busy = value; root.setAttribute('aria-busy', String(value)); root.querySelectorAll('button,select,input').forEach(node => { node.disabled = value; }); };
   async function update() {
     const query = new URLSearchParams({ client_id: root.dataset.clientId, project_id: root.dataset.projectId, format: 'html', q: form.elements.q.value, filter: form.elements.filter.value });

@@ -45,9 +45,7 @@ async function size(b: Browser, direction: "ArrowLeft" | "ArrowRight") {
   for (const type of ["rawKeyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", { type, key: direction, code: direction, windowsVirtualKeyCode: direction === "ArrowLeft" ? 37 : 39, modifiers: mod | 1 | 8 }, b.sessionId);
   await new Promise((resolve) => setTimeout(resolve, 80));
 }
-// The announcer writes on the next frame; wait for that write rather than read once after a fixed sleep.
-const said = (b: Browser) => b.evaluate<string>(`new Promise((resolve) => { const end = Date.now() + 2000; const read = () => { const node = document.querySelector('[data-mw-announce=polite]');
-  if ((node && !node.hasAttribute('data-mw-queued') && node.textContent) || Date.now() > end) resolve(node?.textContent ?? ''); else requestAnimationFrame(read); }; read(); })`);
+const said = (b: Browser) => b.evaluate<string>("document.querySelector('[role=status].mw-sr-only')?.textContent ?? ''");
 const attrs = (b: Browser) => b.evaluate<{ cols: number[]; shares: number[]; image: number }>(`(() => { const doc = sizeEditor.view.state.doc; const out = { cols: [], shares: [], image: -1 };
   doc.descendants((node) => { if (node.type.name === 'table_row' && !out.cols.length) node.forEach(c => out.cols.push(c.attrs.colwidth));
     if (node.type.name === 'column') out.shares.push(node.attrs.width); if (node.type.name === 'image') out.image = node.attrs.width; });

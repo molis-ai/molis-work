@@ -126,7 +126,7 @@ export function renderConnectionAccount(connection: ConnectorSettingsConnection,
   return `<section class="settings-connection-account" data-connection-row="${id}" ${scopeAttrs(connection, p)}>${facts}
     ${actions || external ? `<div class="settings-connection-row__actions">${actions}${external}</div>` : ""}
     ${switchable && connection.enabled !== false ? renderSwitch(connection, others, p) : ""}
-    <div class="settings-connection-result" data-connection-result hidden></div>
+    <div class="settings-connection-result" data-connection-result role="status" aria-live="polite" hidden></div>
   </section>`;
 }
 
@@ -149,7 +149,7 @@ export function renderConnectionManage(connection: ConnectorSettingsConnection, 
     <div class="settings-connection-scopes"><span>${e(uiText.text("workbench.settings-connector-account.raw-permissions"))}</span>${scopes?.length ? scopes.map(scope => renderBadge({ label: scope })).join("") : `<small>${e(uiText.text("workbench.settings-connector-account.service-reported-no-scopes"))}</small>`}</div>
     ${renderConnectionStatus(connection.status, p)}
     ${!project && connection.auth_method === "mcp" && connection.state !== "disconnected" ? `<details class="settings-connection-tool"><summary>${uiText("workbench.settings-connector-account.developer-tools-call-mcp-manually")}</summary><label class="settings-connector-field"><span>${uiText("workbench.settings-connector-account.tool-name-list-tools-first")}</span><input class="mw-input" data-mcp-tool-name></label><label class="settings-connector-field"><span>${uiText("workbench.settings-connector-account.arguments-json")}</span><textarea class="mw-input" data-mcp-tool-arguments rows="4">{}</textarea></label><p>${uiText("workbench.settings-connector-account.check-scope-tool-s-description-running-performs-tool")}</p><button type="button" class="mw-btn mw-btn--secondary" data-mcp-tool-call="${id}">${uiText("workbench.settings-connector-account.run-tool")}</button></details><details class="settings-connection-tool"><summary>${uiText("workbench.settings-connector-account.developer-tools-read-mcp-resource")}</summary><label class="settings-connector-field"><span>URI</span><input class="mw-input" data-mcp-resource-uri></label><button type="button" class="mw-btn mw-btn--secondary" data-mcp-resource-read="${id}">${uiText("workbench.settings-connector-account.read-resource")}</button></details>` : ""}
-    <div class="settings-connection-result" data-connection-result hidden></div>
+    <div class="settings-connection-result" data-connection-result role="status" aria-live="polite" hidden></div>
   </section>`;
 }
 

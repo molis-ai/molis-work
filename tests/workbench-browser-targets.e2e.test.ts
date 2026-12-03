@@ -6,10 +6,6 @@ import test, { type TestContext } from "node:test";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { armResponse, clickBrowserPoint, openAuditBrowser, openSideBrowser, releaseResponse, setPickerFiles, typeField, until, waitHeld, type AuditBrowser } from "./fixtures/workbench-audit-browser.js";
 
-// The step's card is said urgently; a refusal is said urgently in its place, as some other line.
-const ALERT = "(document.querySelector('[data-mw-announce=assertive]')?.textContent || '')";
-const saidOtherThan = (line: string) => `(${ALERT}) !== '' && (${ALERT}) !== ${JSON.stringify(line)}`;
-
 async function site(t: TestContext, title: string) {
   const uploads: Array<Array<{ name: string; text: string }>> = [];
   let effects = 0;
@@ -55,7 +51,7 @@ async function observedSideBrowser(t: TestContext, browser: AuditBrowser, url: s
     await browser.command('Network.enable', {}, browser.sessionId);
     await openSideBrowser(browser, url);
   } catch (error) {
-    const state = await browser.command('Runtime.evaluate', { expression: `(()=>{const q=s=>document.querySelector(s),view=q('[data-browser-view]'),canvas=q('[data-browser-canvas]');return {address:q('[data-browser-address]')?.value,stopHidden:q('[data-browser-action=stop]')?.hidden,coverHidden:q('[data-browser-cover]')?.hidden,cover:q('[data-browser-cover]')?.textContent.slice(0,500),live:[...document.querySelectorAll('[data-mw-announce]')].map(n=>n.textContent),canvas:canvas?{width:canvas.width,height:canvas.height,box:canvas.getBoundingClientRect().toJSON()}:null,viewport:view?.getBoundingClientRect().toJSON(),tab:q('[data-side-tab=browser]')?.getAttribute('aria-selected'),requests:window.__auditRequests?.filter(r=>r.path.includes('/browser')).slice(-8)}})()`, returnByValue: true }, browser.sessionId, 1500).catch(observation => ({ unavailable: String(observation) }));
+    const state = await browser.command('Runtime.evaluate', { expression: `(()=>{const q=s=>document.querySelector(s),view=q('[data-browser-view]'),canvas=q('[data-browser-canvas]');return {address:q('[data-browser-address]')?.value,stopHidden:q('[data-browser-action=stop]')?.hidden,coverHidden:q('[data-browser-cover]')?.hidden,cover:q('[data-browser-cover]')?.textContent.slice(0,500),live:q('[data-browser-live]')?.textContent,canvas:canvas?{width:canvas.width,height:canvas.height,box:canvas.getBoundingClientRect().toJSON()}:null,viewport:view?.getBoundingClientRect().toJSON(),tab:q('[data-side-tab=browser]')?.getAttribute('aria-selected'),requests:window.__auditRequests?.filter(r=>r.path.includes('/browser')).slice(-8)}})()`, returnByValue: true }, browser.sessionId, 1500).catch(observation => ({ unavailable: String(observation) }));
     t.diagnostic('T405 side browser open failed ' + JSON.stringify({ url, messages, state }));
     throw error;
   } finally { for (const stop of off) stop(); }
@@ -98,7 +94,7 @@ test("W2-18-BROWSER-UPLOAD-01 / W2-18-BROWSER-UPLOAD-02: a delayed FileReader fo
   const chooserB = await chooser(browser); assert.notEqual(chooserB, chooserA);
   await browser.click("[data-browser-action=file-pick]");
   await browser.evaluate("window.__auditReleaseReader()");
-  await browser.waitFor("[document.querySelector('[data-mw-announce=polite]'),document.querySelector('[data-mw-announce=assertive]')].some(node => node?.textContent.includes('文件没有交给网页'))");
+  await browser.waitFor("document.querySelector('[data-browser-live]').textContent.includes('文件没有交给网页')");
   assert.deepEqual(b.uploads, [], "B's receiver got no A bytes");
   assert.equal(await browser.evaluate("document.querySelector('[data-browser-sheet]').dataset.id"), chooserB, "B is still waiting on its own chooser");
   assert.equal(await browser.evaluate("window.__auditRequests.filter(row=>row.path.endsWith('/api/browser/upload')).length"), 0);
@@ -179,21 +175,19 @@ test("W2-18-BROWSER-GRANT-01: a real Host rejection of the site save does not ap
       init={...init,headers:{...init.headers,'x-molis-work-page-session':'fixture-invalid-proof'}};
     } return send(input,init);}; })()`);
   await armResponse(browser, "denied-grant", "/api/browser/sites", "POST");
-  // The step's own card is said first, as an alert; it is waited for, since the announcer writes on the next frame. The refusal
-  // must then be said in its place, as another line.
-  await browser.waitFor(`${ALERT} !== ''`, 15_000);
-  const card = await browser.evaluate<string>(ALERT);
+  // What the side says before the press (the step's own alert, "the Assistant asks you to confirm …"); the refusal must replace it.
+  const before = await browser.evaluate<string>("document.querySelector('[data-browser-live]').textContent");
   await browser.click("[data-browser-action=approve-site]"); await waitHeld(browser, "denied-grant");
-  // Every line the page says from here on, to show what came in which order if the last one is not the refusal.
-  await browser.evaluate(`(() => { window.__said = [];
-    for (const live of document.querySelectorAll('[data-mw-announce]')) new MutationObserver(() => { if (live.textContent) window.__said.push({ region: live.dataset.mwAnnounce, text: live.textContent }); })
-      .observe(live, { childList: true, characterData: true, subtree: true }); })()`);
+  // Every line the side says from here on, to show what came in which order if the last one is not the refusal.
+  await browser.evaluate(`(() => { const live = document.querySelector('[data-browser-live]'); window.__said = [];
+    new MutationObserver(() => window.__said.push({ role: live.getAttribute('role'), text: live.textContent }))
+      .observe(live, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['role'] }); })()`);
   await releaseResponse(browser, "denied-grant");
   // The refused save is answered once the step's choices can be pressed again: the decision's `finally`, after its failure was said.
   await browser.waitFor("document.querySelector('[data-browser-action=approve-site]')?.ariaDisabled !== 'true'");
-  // The refusal is said as an alert, in place of the card's line.
-  await browser.waitFor(saidOtherThan(card), 5_000)
-    .catch(async error => { throw new Error(String(error) + " " + JSON.stringify(await browser.evaluate("window.__said"))); });
+  assert.equal(await browser.evaluate("document.querySelector('[data-browser-live]').getAttribute('role')"), "alert",
+    JSON.stringify(await browser.evaluate("window.__said")));
+  assert.notEqual(await browser.evaluate("document.querySelector('[data-browser-live]').textContent"), before, JSON.stringify(await browser.evaluate("window.__said")));
   assert.equal(queue.receipt("save-rejected")?.status, "pending");
   assert.equal(await browser.evaluate("window.__auditRequests.filter(row=>row.path.endsWith('/api/agent/reviews/decide')).length"), 0);
   assert.deepEqual((await (await fetch(browser.origin + "/api/browser/sites")).json()).sites, []);
@@ -285,26 +279,23 @@ test("BL-side-browser-alert-overwritten: a refused site save stays announced as 
   await until(() => slow.answer, value => value !== undefined, "the slow page's request reached the site");
   await browser.waitFor("!document.querySelector('[data-browser-action=stop]').hidden", 15_000);
   await armResponse(browser, "refused", "/api/browser/sites", "POST");
-  // The step's own card is said first, as an alert; it is waited for, since the announcer writes on the next frame. The refusal
-  // must then be said in its place, as another line.
-  await browser.waitFor(`${ALERT} !== ''`, 15_000);
-  const card = await browser.evaluate<string>(ALERT);
+  // The step's own card is already said as an alert ("the Assistant asks you to confirm …"); the refusal must replace it.
+  const before = await browser.evaluate<string>("document.querySelector('[data-browser-live]').textContent");
   await browser.click("[data-browser-action=approve-site]"); await waitHeld(browser, "refused");
   await releaseResponse(browser, "refused");
   // The refused save is answered once the step's choices can be pressed again: the decision's `finally`, after its failure was said.
   await browser.waitFor("document.querySelector('[data-browser-action=approve-site]')?.ariaDisabled !== 'true'", 15_000);
-  await browser.waitFor(saidOtherThan(card), 5_000);
-  const refusal = await browser.evaluate<string>("document.querySelector('[data-mw-announce=assertive]').textContent");
-  const politeBefore = await browser.evaluate<string>("document.querySelector('[data-mw-announce=polite]').textContent");
+  assert.equal(await browser.evaluate("document.querySelector('[data-browser-live]').getAttribute('role')"), "alert");
+  const refusal = await browser.evaluate<string>("document.querySelector('[data-browser-live]').textContent");
+  assert.ok(refusal && refusal !== before, `the refusal replaced the card's line: ${JSON.stringify({ before, refusal })}`);
   slow.answer!();
   // The render that shows the loaded page's title is the one that would say it was opened.
   await browser.waitFor("document.querySelector('[data-browser-action=stop]').hidden && document.querySelector('[data-browser-view]').getAttribute('aria-label').includes('Slow page')", 15_000);
-  // While the alert is held, the page having opened is not said over it.
-  assert.equal(await browser.evaluate("document.querySelector('[data-mw-announce=assertive]').textContent"), refusal);
-  assert.equal(await browser.evaluate("document.querySelector('[data-mw-announce=polite]').textContent"), politeBefore);
+  assert.equal(await browser.evaluate("document.querySelector('[data-browser-live]').getAttribute('role')"), "alert");
+  assert.equal(await browser.evaluate("document.querySelector('[data-browser-live]').textContent"), refusal);
   assert.equal(queue.receipt("refused-then-loaded")?.status, "pending");
   // The person's own next action frees the alert: the next page opened is said again.
   await typeField(browser, "[data-browser-address]", origin + "/again");
   await browser.evaluate("document.querySelector('[data-browser-bar]').requestSubmit()");
-  await browser.waitFor("document.querySelector('[data-mw-announce=polite]').textContent.includes('Again page')", 15_000);
+  await browser.waitFor("document.querySelector('[data-browser-live]').getAttribute('role')==='status' && document.querySelector('[data-browser-live]').textContent.includes('Again page')", 15_000);
 });

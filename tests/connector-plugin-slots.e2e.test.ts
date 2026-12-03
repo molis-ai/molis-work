@@ -18,7 +18,7 @@ const account = "[data-plugin-slot-account]";
 interface HeldRequest { method: string | undefined; url: string | undefined; body: string; response: ServerResponse }
 interface SlotState {
   value: string; saved: string; disabled: boolean; busy: string | null;
-  hidden: boolean; tone: string | undefined; role: string | null; live: string | null; text: string;
+  hidden: boolean; tone: string | undefined; role: string | null; text: string;
 }
 
 function settings(project: boolean): MolisWorkSettingsView {
@@ -96,24 +96,12 @@ for (const project of [false, true]) {
     const state = () => page.evaluate<SlotState>(`(() => {
       const select = document.querySelector('${account}'), result = document.querySelector('[data-plugin-slot-result]');
       return { value: select.value, saved: select.dataset.saved, disabled: select.disabled, busy: select.getAttribute('aria-busy'),
-        hidden: result.hidden, tone: result.dataset.tone, role: result.getAttribute('role'), live: result.getAttribute('aria-live'), text: result.textContent.trim() };
+        hidden: result.hidden, tone: result.dataset.tone, role: result.getAttribute('role'), text: result.textContent.trim() };
     })()`);
-    // The result box is no live region of its own: its words are handed once to the page's one announcer (U-S), which reads them out
-    // politely after a save and at once after a refusal. Every hand-off is recorded, and the announcer's region must then hold the words.
-    await page.evaluate(`(() => { const real = window.molisAnnounce; window.__said = [];
-      window.molisAnnounce = (text, options) => { window.__said.push({ text, urgent: Boolean(options?.urgent) }); real(text, options); }; })()`);
-    const heard = async (text: string, urgent: boolean) => {
-      assert.deepEqual(await page.evaluate("window.__said.splice(0)"), [{ text, urgent }], "the result is said once, through the page's announcer");
-      const kind = urgent ? "assertive" : "polite";
-      await page.wait(`document.querySelector('[data-mw-announce="${kind}"]')?.textContent === ${JSON.stringify(text)}`);
-      assert.equal(await page.evaluate(`document.querySelector('[data-mw-announce="${kind}"]').getAttribute('aria-live')`), kind);
-    };
     assert.equal(await page.evaluate("document.querySelector('[data-plugin-slots]').dataset.pluginSlots"), "plugin-slots" + (project ? projectQuery : ""));
     assert.deepEqual(await page.evaluate(`({value: document.querySelector('${account}').value, saved: document.querySelector('${account}').dataset.saved})`),
       { value: "account-original", saved: "account-original" });
     const change = async (value: string, saved: string) => {
-      // Emptied, so the same words said again must arrive again to be seen.
-      await page.evaluate("document.querySelectorAll('[data-mw-announce]').forEach(node => { node.textContent = ''; })");
       await page.evaluate(`(() => { const select = document.querySelector('${account}'); select.value = ${JSON.stringify(value)}; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
       const request = await next();
       assert.equal(request.method, "POST");
@@ -129,10 +117,9 @@ for (const project of [false, true]) {
       response.writeHead(status, { "content-type": "application/json" }); response.end(JSON.stringify(body));
       await page.wait(`document.querySelector('${account}').getAttribute('aria-busy') === 'false'`);
       const result = await state();
-      const text = status === 200 ? "已保存，插件之后的请求用这个账号。" : "没有权限保存账号";
       assert.deepEqual(result, { value, saved: value, disabled: false, busy: "false", hidden: false,
-        tone: status === 200 ? "success" : "error", role: null, live: null, text });
-      await heard(text, status !== 200);
+        tone: status === 200 ? "success" : "error", role: status === 200 ? "status" : "alert",
+        text: status === 200 ? "已保存，插件之后的请求用这个账号。" : "没有权限保存账号" });
     };
     await settle(await change("account-next", "account-original"), 200, {}, "account-next");
     await settle(await change("account-original", "account-next"), 403,

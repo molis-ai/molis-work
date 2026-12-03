@@ -1,20 +1,20 @@
 import { readLocaleText } from "../ui-text-safe.js";
 import type { CopyLabels as Labels } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { COPY_DONE_HOLD_MS, COPY_FAILED_HOLD_MS } from "../copy-decay.js";
-import { announce, installAnnouncer } from "./announce.js";
 
 /**
  * One copy feedback for every copy button (specs/visual-ui-experience §feedback-lifecycle, VUX-19): `window.molisCopy(button,
  * text, labels)` writes the text and answers on the button itself. idle → copying → done | failed: "done" only after
  * `clipboard.writeText` resolved; it holds ~2.5s and fades back. A newer press renews the hold and an older result never
  * overwrites a newer one. The three faces share one grid cell, so the button keeps the width of its longest label. The
- * result is also read out once through the page's announcer; a button that is only an icon answers with a check or a cross
+ * result is also read out once through a polite status region; a button that is only an icon answers with a check or a cross
  * instead of words. Returns whether the text reached the clipboard.
  */
 type Source = string | (() => string | Promise<string>);
 
 const presses = new WeakMap<HTMLElement, number>();
 const timers = new WeakMap<HTMLElement, number>();
+let status: HTMLElement | null = null;
 
 function face(name: string, label: string) {
   const node = document.createElement("span");
@@ -39,6 +39,16 @@ function prepare(button: HTMLElement, labels: Labels) {
     if (glyphs) node.innerHTML = `<svg aria-hidden="true"><use href="#icon-${name === "done" ? "check" : "x"}"></use></svg>`;
     else node.textContent = label;
   }
+}
+function announce(text: string) {
+  if (!status?.isConnected) {
+    status = document.createElement("span");
+    status.setAttribute("role", "status");
+    status.className = "mw-sr-only";
+    document.body.append(status);
+  }
+  status.textContent = "";
+  requestAnimationFrame(() => { if (status) status.textContent = text; });
 }
 function settle(button: HTMLElement, state: "done" | "failed") {
   clearTimeout(timers.get(button));
@@ -71,4 +81,5 @@ async function molisCopy(button: HTMLElement, source: Source, labels: Labels = {
 }
 
 window.molisCopy ??= molisCopy;
-installAnnouncer();
+// The status region is the page's one: anything else that has to be read out once (a size changed by keys) uses it too.
+window.molisAnnounce ??= announce;

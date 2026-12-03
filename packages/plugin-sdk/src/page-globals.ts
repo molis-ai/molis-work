@@ -85,8 +85,6 @@ export type StreamTextResult = {
 
 /** The words a copy button answers with; an icon-only button reads them out and shows a check or a cross. */
 export type CopyLabels = { done?: string; failed?: string };
-/** How `window.molisAnnounce` says its words: `urgent` interrupts, as a failure does; otherwise they wait their turn. */
-export type AnnounceOptions = { urgent?: boolean };
 
 /** A scroller's state: following its end, or detached because the person read back. */
 export type FollowState = "following" | "detached";
@@ -417,10 +415,8 @@ declare global {
     molisStreamText?: (container: HTMLElement, html: string, options?: StreamTextOptions) => StreamTextResult;
     /** `window.molisCopy(button, text, labels)`: writes the text and answers on the button; resolves whether the clipboard took it. */
     molisCopy?: (button: HTMLElement, source: string | (() => string | Promise<string>), labels?: CopyLabels) => Promise<boolean>;
-    /** `window.molisAnnounce(text, options)`: reads `text` out once through the page's one announcer (copy results, a size changed by keys);
-     * `urgent` says it at once, as a failure is. In a plugin's view the host page says it. Say one short line, the outcome and not a
-     * description of the screen: lines said before the next frame are read together and only the latest few are kept. */
-    molisAnnounce?: (text: string, options?: AnnounceOptions) => void;
+    /** `window.molisAnnounce(text)`: reads `text` out once through the page's one polite status region (copy results, a size changed by keys). */
+    molisAnnounce?: (text: string) => void;
     /** `window.molisFit(field)`: fits a `data-fit` field again after its value was set by code (a draft put back). */
     molisFit?: (field: HTMLTextAreaElement) => void;
     /** `window.molisBusy(button, work, options)`: disables only the action button and waits 250ms before showing its spinner. */

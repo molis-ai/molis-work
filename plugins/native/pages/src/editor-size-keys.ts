@@ -3,7 +3,7 @@ import type { Translate } from "./editor-types.js";
 // The keyboard's way to size what a pointer sizes by its handle (specs/visual-ui-experience VUX-06, VUX-23): with the caret
 // in it, Mod-Alt-Shift-← and → narrow and widen a selected image, else the table column or layout column the caret is in,
 // the innermost first. The same commands as the handles; the handles name these keys (`aria-keyshortcuts`). The new width is
-// read out once through the page's one announcer (`window.molisAnnounce`, said by the host page's polite region), at a limit too.
+// read out once through the page's status region (`window.molisAnnounce`), at a limit too.
 import { NodeSelection, TextSelection, type Command, type Selection, type Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { nudgeColumnShare } from "./commands-containers.js";

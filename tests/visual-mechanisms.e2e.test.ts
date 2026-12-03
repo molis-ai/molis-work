@@ -56,7 +56,7 @@ test("VUX-19 copy feedback: done only after the clipboard took it, same width, r
   await page.evaluate(`window.writes[0].resolve()`);
   await page.wait(`document.getElementById("copy").dataset.copy === "done"`);
   assert.equal(await width(), idleWidth, "the success label takes no more room than the reserved width");
-  await page.wait(`document.querySelector("[data-mw-announce=polite]")?.textContent === "已复制"`);
+  await page.wait(`document.querySelector("[role=status].mw-sr-only")?.textContent === "已复制"`);
 
   // A newer press renews the hold: still done after the first hold would have ended.
   await sleep(COPY_DONE_HOLD_MS - 1000);
@@ -92,15 +92,15 @@ test("VUX-19 an icon-only copy button answers with a check or a cross in its own
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll("#copy > [data-copy-face]")].map((n) => [n.dataset.copyFace, n.textContent.trim(), n.querySelector("use")?.getAttribute("href") ?? ""])`),
     [["idle", "", "#icon-copy"], ["done", "", "#icon-check"], ["failed", "", "#icon-x"]], "no words inside an icon button: a check for done, a cross for failed");
   assert.deepEqual(await box(), before, "the icon button keeps its size");
-  await page.wait(`document.querySelector("[data-mw-announce=polite]")?.textContent === "已复制"`);
+  await page.wait(`document.querySelector("[role=status].mw-sr-only")?.textContent === "已复制"`);
   await page.evaluate(`void window.molisCopy(document.getElementById("copy"), "坏", { done: "已复制", failed: "复制失败" })`);
   await page.wait(`document.getElementById("copy").dataset.copy === "failed"`);
-  await page.wait(`document.querySelector("[data-mw-announce=polite]")?.textContent === "复制失败"`);
+  await page.wait(`document.querySelector("[role=status].mw-sr-only")?.textContent === "复制失败"`);
   // AC-21: the standalone script sees a reader installed after loading and falls back when it echoes a key.
   await page.evaluate(`window.t = { text: key => key }; void window.molisCopy(document.getElementById("copy"), "ok")`);
-  await page.wait(`document.querySelector("[data-mw-announce=polite]")?.textContent === "Copied"`);
+  await page.wait(`document.querySelector("[role=status].mw-sr-only")?.textContent === "Copied"`);
   await page.evaluate(`window.t = { text: key => key === "common.request-client.copied" ? "コピーしました" : key }; void window.molisCopy(document.getElementById("copy"), "ok")`);
-  await page.wait(`document.querySelector("[data-mw-announce=polite]")?.textContent === "コピーしました"`);
+  await page.wait(`document.querySelector("[role=status].mw-sr-only")?.textContent === "コピーしました"`);
 });
 
 test("VUX-08 show more: one over the limit is shown, drawn again it keeps one button, and the press reveals and focuses by keyboard", { timeout: 60_000 }, async t => {

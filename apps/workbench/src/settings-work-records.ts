@@ -27,6 +27,7 @@ export function renderWorkRecordsSettings(options: WorkRecordsSettingsOptions): 
       <p class="wr-sub mw-loading" role="status">${uiText("workbench.settings-work-records.loading")}</p>
     </div>
     <dialog class="mw-dialog" data-slot="dialog" aria-labelledby="wr-dlg-title" data-wr-dialog></dialog>
+    <div class="mw-sr-only" role="status" aria-live="polite" data-wr-live></div>
   </section>`;
 }
 

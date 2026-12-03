@@ -51,19 +51,18 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
       const settled = () => { void page.saved?.('connection'); void page.saved?.('setup'); };
       const stopWaiting = () => { if (waiting) { waiting.stopped = true; waiting.stop?.(); clearTimeout(waiting.timer); } waiting = null; remember(stateKey, null); };
       const busy = (node, on) => { if (node) { node.disabled = on; node.setAttribute('aria-busy', String(on)); } };
-      // A result box is shown in place and read out once through the page's one announcer; the box itself is not a live region.
-      const say = (message, urgent = false) => { if (message) window.molisAnnounce?.(message, { urgent }); };
       const output = (node, message, error = false, details) => {
         if (!node) return;
         node.hidden = false; node.dataset.tone = error ? 'error' : 'success';
-        const text = make('p'); text.textContent = message; node.replaceChildren(text); say(message, error);
+        node.setAttribute('role', error ? 'alert' : 'status');
+        const text = make('p'); text.textContent = message; node.replaceChildren(text);
         if (details !== undefined) {
           const fold = make('details'); const summary = make('summary'); summary.textContent = globalThis.t.text("workbench.connectors-settings.technical-details");
           const pre = make('pre'); pre.className = 'settings-connection-output'; pre.textContent = typeof details === 'string' ? details : JSON.stringify(details, null, 2);
           fold.append(summary, pre); node.append(fold);
         }
       };
-      const fail = (node, error) => { if (!node) return; output(node, '', true); const text = node.querySelector('p'); molisWorkRequest.show(text, error, globalThis.t.text("workbench.connectors-settings.that-didn-t-finish-please-retry")); say(text.textContent, true); };
+      const fail = (node, error) => { if (!node) return; output(node, '', true); molisWorkRequest.show(node.querySelector('p'), error, globalThis.t.text("workbench.connectors-settings.that-didn-t-finish-please-retry")); };
       const api = (path, body, method = 'POST', timeout = 45000) => molisWorkRequest('/api/settings/connectors/' + path, {method, body, signal: AbortSignal.timeout(timeout), fallback: globalThis.t.text("workbench.connectors-settings.can-t-reach-service-right-now-please-retry")});
       const template = name => box.querySelector('[data-connector-template="' + name + '"]')?.content.firstElementChild?.cloneNode(true);
       const pageUrl = id => {
@@ -234,7 +233,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
       const deviceFlow = async (area, body, popup, name) => {
         const started = await api('methods/device/start', body);
         watchConnection(area, undefined, started.verification_uri, Date.now() + started.expires_in * 1000, started.authorization_id);
-        const code = make('p'); code.textContent = globalThis.t.text("workbench.connectors-settings.enter-device-code-name-code", { name, code: started.user_code }); resultFor(area).prepend(code); say(code.textContent);
+        const code = make('p'); code.textContent = globalThis.t.text("workbench.connectors-settings.enter-device-code-name-code", { name, code: started.user_code }); resultFor(area).prepend(code);
         await openAuthorization(started.verification_uri, popup);
       };
       click('[data-protocol-start]', async button => {
@@ -257,7 +256,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
           if (url) {
             const opened = await openAuthorization(url, popup);
             watchConnection(area, id, url, undefined, payload.authorization_id);
-            if (!opened) say(resultFor(area).querySelector('p').textContent = globalThis.t.text("workbench.connectors-settings.browser-blocked-new-window-click-open-sign-page"));
+            if (!opened) resultFor(area).querySelector('p').textContent = globalThis.t.text("workbench.connectors-settings.browser-blocked-new-window-click-open-sign-page");
             const manual = area.querySelector('[data-oauth-return]');
             if (manual) manual.hidden = !(payload.manual_callback || body.redirect_uri);
           } else { popup?.close(); await completed(payload, body.service_id, globalThis.t.text("workbench.connectors-settings.tools-connected-can-now-view-available-tools"), area.dataset.replaces); }
@@ -428,8 +427,6 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
         const show = (message, lines, nodes, error, notes = []) => {
           output(result, message, error); listInto(result, lines);
           for (const note of notes) { const text = make('p'); text.textContent = note; result.append(text); }
-          // The lines and notes are part of the result: said with the message, in the same breath.
-          for (const line of [...lines, ...notes]) say(line, error);
           controls(nodes);
         };
         // A step that fails says why and leaves the same choices, so the person can try again or keep both connections.
@@ -444,10 +441,10 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
           await reload(service, { message: globalThis.t.text("workbench.connectors-settings.removed-name", { name }) });
         });
         // Removing cuts off whatever still uses the old connection, and the page cannot see all of it, so it asks once first. Cancel puts back
-        // what was there (its words and tone), so a switch still to do is not lost.
+        // what was there (its words, tone and role), so a switch still to do is not lost.
         const remove = button(globalThis.t.text("workbench.connectors-settings.remove-old-connection"), 'danger-outline', async () => {
-          const back = [...result.childNodes], before = shown, tone = result.dataset.tone;
-          const cancel = button(globalThis.t.text("common.control.cancel"), 'secondary', async () => { result.replaceChildren(...back); result.dataset.tone = tone; shown = before; result.focus(); });
+          const back = [...result.childNodes], before = shown, tone = result.dataset.tone, role = result.getAttribute('role');
+          const cancel = button(globalThis.t.text("common.control.cancel"), 'secondary', async () => { result.replaceChildren(...back); result.dataset.tone = tone; result.setAttribute('role', role); shown = before; result.focus(); });
           show(glue(globalThis.t.text("workbench.connectors-settings.removing-old-name-disconnects-whatever-still-uses", { name }), left ? globalThis.t.text("workbench.connectors-settings.count-known-count-not-moved", { count: left }) : ''), [], [cancel, confirm]);
         });
         const intro = globalThis.t.text(mcp ? "workbench.connectors-settings.logged-again-place-name" : "workbench.connectors-settings.account-was-added-replace-name", { name });

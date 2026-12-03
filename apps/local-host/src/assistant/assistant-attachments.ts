@@ -81,13 +81,17 @@ export class AssistantMaterialAccess {
       return { material_id: `image-${randomUUID()}`, kind: "image", title: name, explicit: true,
         image: { attachment: attached.ref, media_type: attached.media_type, byte_length: attached.byte_length } };
     }
-    const read = await attachments.read(attached.ref, { as: "text", signal: control.signal }).catch(error => { throw assistantErrors.invalid(said(error)); });
+    // A file kept but then not used is let go again, unless a work already refers to it: one that cannot be read, or has no words.
+    const letGo = async () => {
+      if (!(this.store.referencesAttachment?.(attached.ref.subject.id) ?? false)) await attachments.forget?.([attached.ref]).catch(() => undefined);
+    };
+    const read = await attachments.read(attached.ref, { as: "text", signal: control.signal }).catch(async error => {
+      await letGo();
+      throw assistantErrors.invalid(said(error));
+    });
     const whole = read.text ?? "";
     if (!whole.trim()) {
-      const referenced = this.store.referencesAttachment ? this.store.referencesAttachment(attached.ref.subject.id) : false;
-      if (!referenced) {
-        await attachments.forget?.([attached.ref]).catch(() => undefined);
-      }
+      await letGo();
       const issues = attached.text?.issues.slice(0, 2);
       const details = issues?.length ? uiText.text("common.punctuation.in-parens", { value: issues.join(uiText.text("common.list.separator")) }) : "";
       const title = uiText.text("common.punctuation.quoted", { value: name });
@@ -101,13 +105,14 @@ export class AssistantMaterialAccess {
   }
 
   /** The composer supplies references. Get the text from their owner, once for each original in this Send. */
-  async documentInputs(materials: AssistantMaterial[]): Promise<AssistantMaterial[]> {
+  async documentInputs(materials: AssistantMaterial[]): Promise<Array<AssistantMaterial & { truncated?: true }>> {
     if (!materials.some(item => item.file_attachment)) return materials;
-    const textById = new Map<string, string>();
+    const textById = new Map<string, string>(), cut = new Set<string>();
     let total = 0;
-    const resolved: AssistantMaterial[] = [];
+    const resolved: Array<AssistantMaterial & { truncated?: true }> = [];
     for (const item of materials) {
       let text = item.text;
+      let truncated = false;
       if (item.file_attachment) {
         const ref = item.file_attachment;
         const key = JSON.stringify([ref.subject.id, ref.pin]);
@@ -116,13 +121,16 @@ export class AssistantMaterialAccess {
           const read = await this.attachments?.read(ref, { as: "text" }).catch(() => null);
           if (read?.attachment.kind !== "document" || !read.text?.trim()) throw assistantErrors.invalid(`文件「${item.title}」已读不到，请重新添加`);
           text = cutHead(read.text, MAX_ATTACHMENT_TEXT);
+          if (read.text.length > MAX_ATTACHMENT_TEXT || read.attachment.text?.truncated === true) cut.add(key);
           textById.set(key, text);
         }
+        // Cut here as `readAttachment` cuts it, and said the same way: the material carries `truncated`.
+        truncated = cut.has(key);
       }
       // Same budget as the composer's ordinary text. Images and registered capabilities have their own limits.
       if (item.kind !== "image" && item.kind !== "capability" && !item.reference) total += text?.length ?? 0;
       if (total > MAX_MATERIAL_TEXT) throw assistantErrors.invalid("材料正文合计过长，请只带需要的片段");
-      resolved.push(item.file_attachment ? { ...item, text } : item);
+      resolved.push(item.file_attachment ? { ...item, text, ...(truncated ? { truncated: true as const } : {}) } : item);
     }
     return resolved;
   }

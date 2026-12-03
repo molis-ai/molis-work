@@ -67,7 +67,6 @@ export function scopedDeskContext(desk: DeskContext, context: HostSurfaceContext
     describeRound: (_context, metadata) => use(() => desk.describeRound(context, metadata)),
     noteRun: (_context, runId) => use(() => desk.noteRun(context, runId)),
     release: (_context, ended) => desk.release(context, ended),
-    noteWindow: title => use(() => desk.noteWindow?.(title)), noteFile: name => use(() => desk.noteFile?.(name)),
     ...(desk.now ? { now: () => use(() => desk.now!()) } : {}),
   };
   return { ctx, assertCurrent, dispatches: () => dispatches, acknowledged: () => acknowledged,

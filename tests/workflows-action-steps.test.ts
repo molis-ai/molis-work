@@ -59,7 +59,7 @@ test("a workflow step runs any registered action — even one the Host never hea
   const installed = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["tickets:write"] }).install;
   await runtime.start(installed.install_id);
 
-  const caller = { actor_id: "web-user", project_id: PROJECT, audience: "user" as const,
+  const caller = { actor_id: "web-user", project_id: PROJECT, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
     permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS, ...SCHEDULE_ACTION_PERMISSIONS, "tickets:write"] };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   try {

@@ -15,7 +15,7 @@ test("local administrator grants through the protected owner API and gateway kee
   const project=await withCatalog({homeDirectory:home},async c => { const created = await c.createProject({display_name:'Shared gateway',actor_id:'user'}); c.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: 'user' }); return created; });
   const host=new MolisWorkLocalHost({homeDirectory:home,membersWithoutCatalog:"every shipped plugin",completeText:null});
   const ref=molisWorkHostProjectReference({projectId: project.project_id,databasePath:project.database_path});
-  const local=host.actionClient(ref),owner={actor_id:'owner',project_id:project.project_id,audience:'user' as const,permissions:['goals:read','goals:write']};
+  const local=host.actionClient(ref),owner={actor_id:'owner',project_id:project.project_id,audience:'user' as const, principal: { kind: "human" as const, entry: "workbench" as const },permissions:['goals:read','goals:write']};
   await local.invoke(owner,goalsActions.create,{goal_id:'gateway-goal',title:'跨进程记录',idempotency_key:'seed'});
   const web=createMolisWorkWebServer({homeDirectory:home,localHost:host});
   await new Promise<void>(resolve=>web.listen(0,'127.0.0.1',resolve));

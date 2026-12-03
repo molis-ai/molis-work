@@ -28,7 +28,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 const PERSON: ActionCallContext = {
   actor_id: LOCAL_PERSON_ACTOR_ID,
   project_id: null,
-  audience: "user",
+  audience: "user", principal: { kind: "human", entry: "workbench" },
   permissions: [...LOCAL_OWNER_PERMISSIONS],
 };
 
@@ -84,7 +84,7 @@ test("SRB-02 SRB-06: search indexes only external_session metadata for the local
   assert.equal(qBody.hits.filter(hit => hit.subject.kind === EXTERNAL_SESSION_SUBJECT_KIND).length, 0, "SRB-02: search never indexes conversation body");
 
   // Agent caller never sees `external_session` in search (`audiences: ["user"]`).
-  const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: proj.project_id, audience: "agent", permissions: ["search:read", "sessions:read"] };
+  const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: proj.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["search:read", "sessions:read"] };
   const qAgent = await home.host.actionClient(proj.reference).invoke(agentCaller, { ...searchActions.query, provider_id: SEARCH_PROVIDER_ID }, { query: "LinkedVisibleTitle" }) as SearchQueryResponse;
   assert.equal(qAgent.hits.some(hit => hit.subject.kind === EXTERNAL_SESSION_SUBJECT_KIND), false);
 

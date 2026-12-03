@@ -164,11 +164,11 @@ test("F-host-subsystems-01 runCard enforces decision cancellation/signal on assi
     host: async () => host,
     authority: async work => assistantAuthority(local, work, () => new Set()),
     scopeActions: async (_work, decision) => ({
-      discover: async () => local.actionClient(project).discover({ actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: ["receipts:write"] }),
+      discover: async () => local.actionClient(project).discover({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["receipts:write"] }),
       invoke: async (action, input) => {
         await decision?.beforeEffect();
         decision?.assertCurrent();
-        return local.actionClient(project).invoke({ actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: ["receipts:write"], signal: decision?.signal }, action, input);
+        return local.actionClient(project).invoke({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["receipts:write"], signal: decision?.signal }, action, input);
       },
     }),
   }, "web-user");

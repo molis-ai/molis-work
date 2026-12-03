@@ -91,8 +91,8 @@ test("a change that can be undone runs when asked without a confirmation, and th
     authority: async work => assistantAuthority(local, work, () => store.disabledActions("web-user"), undefined, (view, input, output) => service.outcomes.recordResult(work, view, input, output),
       undefined, undefined, undefined, () => store.confirmAlways("web-user")),
     // The person's own actions, for taking a change back by their click.
-    scopeActions: async () => ({ discover: async () => local.actionClient(project).discover({ actor_id: "web-user", project_id: "project", audience: "user", permissions: ["notes:write"] }),
-      invoke: async (action, input) => local.actionClient(project).invoke({ actor_id: "web-user", project_id: "project", audience: "user", permissions: ["notes:write"] }, action, input) }),
+    scopeActions: async () => ({ discover: async () => local.actionClient(project).discover({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }),
+      invoke: async (action, input) => local.actionClient(project).invoke({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }, action, input) }),
     projectTitle: async () => "Fixture project", timeZone: "Asia/Shanghai" }, "web-user");
   try {
     const sent = await service.send({ text: "记一下：周三前交方案", request_id: "undo-send-1" }, { project_ref: project });
@@ -175,8 +175,8 @@ async function undoFixture(t: import("node:test").TestContext, script: Array<(bo
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
     authority: async work => assistantAuthority(local, work, () => store.disabledActions("web-user"), undefined, (view, input, output) => service.outcomes.recordResult(work, view, input, output),
       undefined, undefined, undefined, () => store.confirmAlways("web-user")),
-    scopeActions: async () => ({ discover: async () => local.actionClient(project).discover({ actor_id: "web-user", project_id: "project", audience: "user", permissions: ["notes:write"] }),
-      invoke: async (action, input) => local.actionClient(project).invoke({ actor_id: "web-user", project_id: "project", audience: "user", permissions: ["notes:write"] }, action, input) }),
+    scopeActions: async () => ({ discover: async () => local.actionClient(project).discover({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }),
+      invoke: async (action, input) => local.actionClient(project).invoke({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }, action, input) }),
     projectTitle: async () => "Fixture project", timeZone: "Asia/Shanghai" }, "web-user");
   const noteAdded = () => reply({ name: "change-reversible", input: { capability_id: "fixture.notes.add", version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "周三前交方案" } } });
   return { service, store, host, requests, flags, removes, project, notes, noteAdded,

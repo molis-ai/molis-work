@@ -26,7 +26,7 @@ test("a handoff is delivered once: a lost race delivers nothing and a retry re-s
   let prompts = 0;
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: async () => { prompts++; await new Promise(resolve => setTimeout(resolve, 30)); return `整理稿 ${prompts}\n\n只交一次。`; } });
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
-  const caller = { actor_id: "test-user", project_id: PROJECT, audience: "user" as const, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS] };
+  const caller = { actor_id: "test-user", project_id: PROJECT, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS] };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   const pages = () => { const store = openPagesStore(home, PROJECT); try { return store.list().length; } finally { store.close(); } };
   try {
@@ -95,7 +95,7 @@ for (const stage of ["preparation", "response"] as const) test(`workflow AI revo
     return "整理稿\n\n已获授权的正文。";
   } });
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
-  const caller = { actor_id: "user", project_id: PROJECT, audience: "user" as const, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS],
+  const caller = { actor_id: "user", project_id: PROJECT, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS],
     validate_authority: () => { if (!allowed) throw new ActionError("actions.revoked", "原调用已撤权"); } };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   const pages = openPagesStore(home, PROJECT);

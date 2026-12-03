@@ -73,7 +73,7 @@ export async function capabilityCatalog(actions: ProjectActions, actorId: string
   const client = actions.client as ActionClient & { inspect?(context: ActionCallContext): ActionView[] };
   const locale = activeLocale();
   // Metadata inspection when the composition offers it; otherwise what the caller can discover, never an empty board.
-  const ask = async (audience: 'plugin' | 'agent', permissions: string[]) => { const caller: ActionCallContext = { actor_id: actorId, project_id: actions.project_id, audience, permissions, ...(locale === null ? {} : { locale }) };
+  const ask = async (audience: 'plugin' | 'agent', permissions: string[]) => { const caller: ActionCallContext = { actor_id: actorId, project_id: actions.project_id, audience, principal: { kind: 'system' }, permissions, ...(locale === null ? {} : { locale }) };
     return [...(actions.inspect ? await actions.inspect(caller) : client.inspect ? client.inspect(caller) : await client.discover(caller))]; };
   // Asked again holding every permission the actions need (an installation's grant brings them), so what is still
   // unavailable says why for real: its plugin is not enabled here, or it only answers its own installation.
@@ -176,7 +176,7 @@ export function catalogCapabilities(options: { actions: ProjectActions; catalog(
       if (!granted.includes(entry.id)) throw new SandboxError('plugin.capability_refused', '插件没有声明或没有获得这项能力的授权：' + id);
       const author = options.author?.(context.identity.pluginId);
       const withdraw = issuePluginCaller(plugin, grantedPermissions(catalog, granted));
-      const caller: ActionCallContext = { actor_id: plugin.actor_id, actor_kind: 'runtime', project_id: actions.project_id, audience: 'plugin', host_plugin: plugin,
+      const caller: ActionCallContext = { actor_id: plugin.actor_id, actor_kind: 'runtime', project_id: actions.project_id, audience: 'plugin', principal: { kind: 'plugin', plugin_uuid: plugin.plugin_id }, host_plugin: plugin,
         plugin_install_id: context.identity.installationId, permissions: [...entry.permissions], ...(author ? { audit_actor_id: '插件「' + author + '」' } : {}),
         allowed_actions: [{ capability_id: registeredId, version: entry.version, provider_id: entry.provider_id }], signal: context.signal,
         validate_authority: async () => {

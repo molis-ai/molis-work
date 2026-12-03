@@ -74,7 +74,7 @@ test("S-work-line-person-doors PWA-144: the person's doors take who is asking fr
   // person's plain one in this project, whatever the body claimed.
   const plain = await (await post(project.project_id, "/api/acceptance/read", { subjects: [SUBJECT] })).json() as AcceptanceReadResult;
   assert.notDeepEqual(plain.views[0]!.requirements, []);
-  for (const claim of [{ actor_id: "agent:assistant" }, { audience: "agent" }, { project_id: other.project_id }, { person: true }]) {
+  for (const claim of [{ actor_id: "agent:assistant" }, { audience: "agent", principal: { kind: "assistant" } }, { project_id: other.project_id }, { person: true }]) {
     const claimed = await post(project.project_id, "/api/acceptance/read", { subjects: [SUBJECT], ...claim });
     assert.equal(claimed.status, 200, `a claim of ${Object.keys(claim)[0]} in the body is dropped`);
     assert.deepEqual(await claimed.json(), plain);

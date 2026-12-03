@@ -148,12 +148,12 @@ test("S-71 UPP-15 a bound installation slot is refused to an MCP client or a pro
   const url = "https://api.cloudflare.com/client/v4/user/tokens/verify";
   const as = <T>(caller: Partial<ActionExecutionContext>, run: () => Promise<T>) => runInPluginAction({ install_id: target.install_id, installation_generation: "1",
     definition: { capability_id: "slots.use", version: 1 } as ActionDefinition, caller: { project_id: "personal", permissions: [], ...caller } as ActionExecutionContext }, run);
-  for (const caller of [{ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "mcp" as const }, { actor_id: "agent:project-a", audience: "agent" as const }]) {
+  for (const caller of [{ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: LOCAL_PERSON_ACTOR_ID } }, { actor_id: "agent:project-a", audience: "agent" as const, principal: { kind: "assistant" as const } }]) {
     await assert.rejects(as(caller, () => port.request(target, dispatch(url))),
       (error: unknown) => code("connector.plugin_requests.connection_unavailable")(error) && !String((error as Error).message).includes(BEARER_VALUE), caller.audience);
   }
   assert.equal(seen.length, 0, "no refused request reached the server");
-  assert.equal((await as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" }, () => port.request(target, dispatch(url)))).authenticated, true, "the person's own call uses it");
+  assert.equal((await as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" } }, () => port.request(target, dispatch(url)))).authenticated, true, "the person's own call uses it");
 });
 
 const BOUND = { plugin_id: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", slot_id: "account" };

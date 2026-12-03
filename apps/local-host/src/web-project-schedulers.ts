@@ -65,7 +65,8 @@ export function startWebProjectSchedulers(options: {
     const key = reference.storage_key;
     const wake = (async () => {
       try {
-        await localHost.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: reference.project_id, audience: "user", permissions: [] }, reference);
+        // The Host wakes the project so its plugins start and register their timers: no one asked, so it is the Host's own (113 W1-e).
+        await localHost.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: reference.project_id, audience: "user", principal: { kind: "system" }, permissions: [] }, reference);
       } catch (error) {
         if (stopped || failingOpens.has(key)) return;
         failingOpens.add(key);

@@ -29,7 +29,7 @@ export const homePackage = (publisher = newPublisher(), options: { pluginId?: st
     if (options.prompt) files[SANDBOX_PACKAGE_FILES.prompts] = JSON.stringify([{ id: "summary", title: "Summary", purpose: "Summarize the notes", body: "Summarize the notes." }]);
   }, options);
 export const ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
-export const person = (projectId: string | null = DEMO_PROJECT_ID): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: projectId, permissions: PLUGIN_INSTALL_PERMISSIONS,
+export const person = (projectId: string | null = DEMO_PROJECT_ID): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: PLUGIN_INSTALL_PERMISSIONS,
   user_action: { source: "management", conversation_ref: "bl628:install", message_ref: "bl628:confirm" } });
 export const operationsOf = async (client: ActionClient, caller: ActionCallContext, pluginId = PACKAGE_PLUGIN_ID) =>
   (await client.discover(caller)).filter(view => view.provider.plugin_id === pluginId);
@@ -76,8 +76,8 @@ export async function fixture(t: TestContext, options: { completeText?: HostComp
   return { home, reference, install, store, ledger: new HomeConsentLedger(home), open,
     get host() { return host; },
     async reopen() { await host.close(); host = newHost(); await open(); await host.homePlugins!.ready(); return host; },
-    homeClient: () => host.homeActionClient(), projectClient: () => host.actionClient(reference), homeCaller: (): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: null, permissions: [] }),
-    projectCaller: (): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: DEMO_PROJECT_ID, permissions: [] }) };
+    homeClient: () => host.homeActionClient(), projectClient: () => host.actionClient(reference), homeCaller: (): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [] }),
+    projectCaller: (): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: [] }) };
 }
 
 export const runtimeStore = <Result>(home: string, read: (db: DatabaseSync) => Result): Result => {

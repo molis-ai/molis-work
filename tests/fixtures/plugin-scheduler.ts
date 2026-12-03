@@ -56,7 +56,7 @@ export async function pluginSchedulerFixture(t: TestContext, options: { director
         platform.runtime.install({ definition, deployment: "local", trust: { level: "host" } }); await platform.runtime.start(install().install_id); },
       onWake: (handler: typeof onWake) => { onWake = handler; },
       invoke: (execute: typeof work, caller: Partial<ActionCallContext> = {}) => { work = execute; return actions.client.invoke({ actor_id: "tester", project_id: DEMO_PROJECT_ID,
-        audience: "user", permissions: ["schedule:write"], ...caller }, command, {}); },
+        audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["schedule:write"], ...caller }, command, {}); },
       count: () => Number((store.db.prepare(`SELECT COUNT(*) AS n FROM ${name}_notes`).get() as { n: number }).n),
       stop: () => platform.runtime.stop(install().install_id) };
   };

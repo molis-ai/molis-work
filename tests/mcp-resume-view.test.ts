@@ -115,7 +115,7 @@ test("context_resolve restores Host focus outside the discovery window and write
     runtime = new MolisWorkServer("runtime", connection, runtimeHost, host);
     // The MCP server binds this Host to the Home, so this Host serves the access settings the grants go through.
     served = await serveTestHost(null, { home: directory, host });
-    const views = await host.inspectActions({ actor_id: "runtime:codex", audience: "mcp", project_id: project.project_id, permissions: [] }, molisWorkHostProjectReference(connection));
+    const views = await host.inspectActions({ actor_id: "runtime:codex", audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:codex" }, project_id: project.project_id, permissions: [] }, molisWorkHostProjectReference(connection));
     const viewOf = (definition: { capability_id: string }) => views.find(view => view.capability_id === definition.capability_id)!;
     await served.grant("runtime:codex", project.project_id, [projectGuidanceActions.read, goalsActions.list].map(viewOf));
     const resolve = async () => JSON.parse(await runtime!.callTool("molis_work_v1_context_resolve", {}));

@@ -7,14 +7,14 @@ import { COPY_DONE_HOLD_MS, COPY_FAILED_HOLD_MS } from "../copy-decay.js";
  * text, labels)` writes the text and answers on the button itself. idle → copying → done | failed: "done" only after
  * `clipboard.writeText` resolved; it holds ~2.5s and fades back. A newer press renews the hold and an older result never
  * overwrites a newer one. The three faces share one grid cell, so the button keeps the width of its longest label. The
- * result is also read out once through a polite status region; a button that is only an icon answers with a check or a cross
- * instead of words. Returns whether the text reached the clipboard.
+ * result is also read out once through the page's announcer (`window.molisAnnounce`, installed by the feedback script every page
+ * with copy buttons also loads); a button that is only an icon answers with a check or a cross instead of words. Returns whether
+ * the text reached the clipboard.
  */
 type Source = string | (() => string | Promise<string>);
 
 const presses = new WeakMap<HTMLElement, number>();
 const timers = new WeakMap<HTMLElement, number>();
-let status: HTMLElement | null = null;
 
 function face(name: string, label: string) {
   const node = document.createElement("span");
@@ -40,22 +40,12 @@ function prepare(button: HTMLElement, labels: Labels) {
     else node.textContent = label;
   }
 }
-function announce(text: string) {
-  if (!status?.isConnected) {
-    status = document.createElement("span");
-    status.setAttribute("role", "status");
-    status.className = "mw-sr-only";
-    document.body.append(status);
-  }
-  status.textContent = "";
-  requestAnimationFrame(() => { if (status) status.textContent = text; });
-}
 function settle(button: HTMLElement, state: "done" | "failed") {
   clearTimeout(timers.get(button));
   button.dataset.copy = state;
   button.removeAttribute("aria-busy");
   const label = button.querySelector<HTMLElement>(`:scope > [data-copy-face="${state}"]`)?.dataset.label;
-  if (label) announce(label);
+  if (label) window.molisAnnounce?.(label);
   timers.set(button, window.setTimeout(() => {
     timers.delete(button);
     if (button.dataset.copy === state) delete button.dataset.copy;
@@ -81,5 +71,3 @@ async function molisCopy(button: HTMLElement, source: Source, labels: Labels = {
 }
 
 window.molisCopy ??= molisCopy;
-// The status region is the page's one: anything else that has to be read out once (a size changed by keys) uses it too.
-window.molisAnnounce ??= announce;

@@ -11,7 +11,7 @@ import {issuesManifest} from "@molis-ai/molis-work-plugin-issues";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 
 const caller = {
-  actor_id: "alice", project_id: null, audience: "user" as const,
+  actor_id: "alice", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
   permissions: ["issues:read", "issues:write"], beforeEffect: async () => {},
 };
 

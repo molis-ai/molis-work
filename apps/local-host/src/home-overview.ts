@@ -42,7 +42,7 @@ export function hostOverviewSource(host: Pick<MolisWorkLocalHost, "overviewHome"
   return home ? { home, currentReach: host.currentProjectPluginReach?.bind(host), readable: host.overviewReadable?.bind(host), reach: partitionId => host.projectPluginReach(partitionId) } : undefined;
 }
 
-export const overviewPerson: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: null, permissions: [] };
+export const overviewPerson: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [] };
 
 /** The Manifests that may write rows of these kinds: shipped plugins, declared per-partition plugins, and active Home-installed packages (read-only, zero wakes). */
 function overviewManifests(home: string, kinds: readonly OverviewKind[]): { readonly manifests: Map<string, PluginManifest>; readonly installIds: Map<string, string> } {

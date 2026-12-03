@@ -116,8 +116,8 @@ test("RAC-1013: only the platform's notification service can call a receiver", a
   const permissions = [...feedNotificationActions.receive.action.permissions];
   const reference = { capability_id: feedNotificationActions.receive.capability_id, version: feedNotificationActions.receive.version };
   for (const call of [
-    { actor_id: "workflow-events", audience: "workflow" as const }, { actor_id: "web-user", audience: "workflow" as const },
-    { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "user" as const }, { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "agent" as const },
+    { actor_id: "workflow-events", audience: "workflow" as const, principal: { kind: "workflow" as const, workflow_id: "workflow-events" } }, { actor_id: "web-user", audience: "workflow" as const, principal: { kind: "workflow" as const, workflow_id: "web-user" } },
+    { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const } }, { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, audience: "agent" as const, principal: { kind: "assistant" as const } },
   ]) {
     await assert.rejects(f.client.invoke({ ...call, project_id: f.project.project_id, permissions }, reference, delivery), (error: unknown) => error instanceof ActionError && error.code.startsWith("actions."));
   }

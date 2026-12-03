@@ -11,8 +11,9 @@ import { ACTION_USAGE_SCHEMA, ActionError, type ActionCallContext, type ActionDe
 import { KIT_MANAGE_LINK_SCHEMA } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
 
-const context: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", permissions: ["notes:write"] };
+const context: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] };
 const provider = { provider_id: "system-judgments", title: "判断规则", kind: "system" as const };
 const textInput = { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"] };
 const decisionOutput = { type: "object", properties: { follow_up: { type: "boolean" } }, required: ["follow_up"] };
@@ -204,6 +205,18 @@ test("registration fails atomically for unfulfilled handlers or invalid schemas"
   assert.throws(() => service.registerProvider({ provider, definitions: [unmarked], handlers: [{ ...unmarked, handle: () => ({ follow_up: true }) }] }),
     (e: ActionError) => e.code === "actions.definition_invalid" && /要写明 effect/u.test(e.message));
   assert.deepEqual(service.discover(context), []);
+});
+
+test("113 W1-e C-05 a call without the principal the Host signed is refused at dispatch, and the handler never runs", async () => {
+  const service = new ActionService();
+  let ran = 0;
+  service.registerProvider({ provider, definitions: [judgment], handlers: [{ ...judgment, handle: () => { ran++; return { follow_up: true }; } }] });
+  const unsigned = structuredClone(context);
+  Reflect.deleteProperty(unsigned, "principal");
+  await assert.rejects(service.invoke(unsigned, judgment, {}), (error: Error) => error instanceof TypeError && /principal/u.test(error.message));
+  assert.throws(() => service.invokeSync(unsigned, judgment, {}), (error: Error) => error instanceof TypeError && /principal/u.test(error.message));
+  assert.equal(ran, 0);
+  assert.deepEqual(await service.invoke(context, judgment, { text: "x" }), { follow_up: true }, "the same call with its principal runs");
 });
 
 test("reloading either provider during a judgment cannot deliver an old result into the replacement", async () => {
@@ -684,4 +697,93 @@ test("W1-b: an undeclared field is dropped once, before the handler; the exits s
   assert.deepEqual(tupled.at(-1), { value: [{ text: "pick" }] });
   await service.invoke(context, { ...picks, provider_id: picks.capability_id }, { value: "plain text" });
   assert.deepEqual(tupled.at(-1), { value: "plain text" });
+});
+
+// Kernel fixes C1–C4.
+test("kernel fix C1 a call cancelled before it is admitted never reaches the host policy", async () => {
+  let admitted = 0;
+  const service = new ActionService(undefined, { admit: () => { admitted++; } });
+  service.registerProvider({ provider, definitions: [judgment], handlers: [{ ...judgment, handle: () => ({ follow_up: true }) }] });
+  const cancelled = new AbortController(); cancelled.abort();
+  await assert.rejects(service.invoke({ ...context, signal: cancelled.signal }, judgment, { text: "broken" }), { name: "AbortError" });
+  assert.equal(admitted, 0);
+});
+
+test("kernel fix C2 a call refused by its authority check reports the input with the undeclared fields already dropped", async () => {
+  const told: unknown[] = [];
+  const service = new ActionService(undefined, { observed: (_call, _action, observation) => { told.push(observation.input); } });
+  service.registerProvider({ provider, definitions: [judgment], handlers: [{ ...judgment, handle: () => ({ follow_up: true }) }] });
+  const refusing: ActionCallContext = { ...context, validate_authority: async () => { throw new ActionError("actions.forbidden", "授权已撤销"); } };
+  await assert.rejects(service.invoke(refusing, judgment, { text: "broken", secret: "never recorded" }), { code: "actions.forbidden" });
+  assert.throws(() => service.invokeSync({ ...context, validate_authority: () => { throw new ActionError("actions.forbidden", "授权已撤销"); } },
+    judgment, { text: "broken", secret: "never recorded" }), { code: "actions.forbidden" });
+  assert.deepEqual(told, [{ text: "broken" }, { text: "broken" }]);
+});
+
+test("kernel fix C3 a judgment that fails in a scene with no failure consumer is reported as itself, not replaced by a recheck", async () => {
+  const service = new ActionService();
+  const stored = { ...binding, function: { ...binding.function, provider_id: provider.provider_id } };
+  const bindings = new Map([[binding.binding_id, stored]]);
+  let consumed = false;
+  service.registerProvider({ provider, definitions: [judgment], handlers: [{ ...judgment, handle: () => {
+    // The judgment's failure also changes the binding; with nothing to consume the failure, no recheck runs to report that instead.
+    bindings.set(binding.binding_id, { ...stored, enabled: false });
+    throw new ActionError("fixture.judgment_failed", "判断失败");
+  } }], scenes: [scene], scene_handlers: [consumer(bindings, () => { consumed = true; })] });
+  await assert.rejects(service.runScene(context, scene, binding.binding_id, { text: "broken" }), { code: "fixture.judgment_failed" });
+  assert.equal(consumed, false);
+});
+
+test("kernel fix C4 a role is filled when any of a provider's actions of that shape is available, not only the first", () => {
+  const service = new ActionService();
+  const shaped = (n: number): ActionDefinition => ({ capability_id: `formats.convert-${n}`, version: 1, operation: "query",
+    action: { title: `转换 ${n}`, description: "转换格式", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
+      input_type: "markdown", output_type: "html", input_schema: { type: "object" } } });
+  const [first, second] = [shaped(1), shaped(2)];
+  let secondOn = true;
+  service.registerProvider({ provider: { provider_id: "formats", title: "格式", kind: "system" }, definitions: [first, second], handlers: [
+    { capability_id: first.capability_id, version: 1, handle: () => ({}), availability: () => ({ available: false, code: "formats.off", reason: "暂停" }) },
+    { capability_id: second.capability_id, version: 1, handle: () => ({}), availability: () => secondOn ? { available: true } : { available: false, code: "formats.off", reason: "暂停" } },
+  ] });
+  const dependent: ActionDefinition = { capability_id: "notes.publish", version: 1, operation: "query",
+    action: { title: "发布", description: "发布笔记", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
+      required_roles: [{ input_type: "markdown", output_type: "html" }], input_schema: { type: "object" } } };
+  service.registerProvider({ provider: { provider_id: "notes", title: "笔记", kind: "system" }, definitions: [dependent], handlers: [{ capability_id: dependent.capability_id, version: 1, handle: () => ({}) }] });
+  assert.equal(service.discover(context).find(view => view.capability_id === dependent.capability_id)?.availability.available, true);
+  // With neither available the role is not filled, and the dependent says why.
+  secondOn = false;
+  const refused = service.discover(context).find(view => view.capability_id === dependent.capability_id)?.availability;
+  assert.deepEqual([refused?.available, refused && !refused.available ? refused.code : undefined], [false, "formats.off"]);
+});
+
+// D-29 (113 kernel fixes): the platform no longer makes any caller send a read version. A version field is the owner's: optional in its
+// schema, it may be left out by AI and page alike; given, the owner holds it to the current version by its own rule; required by the
+// owner's schema, leaving it out is an input mistake for everyone.
+test("D-29 no caller is made to send a read version: left out it goes through, given and stale the owner refuses it, required by the owner's schema it is an input mistake for all", async () => {
+  const service = new ActionService();
+  let current = 3;
+  const saved: string[] = [];
+  const save = (field: string, required = false): ActionDefinition => ({ capability_id: `fixture.version.${field}${required ? ".required" : ""}`, version: 1, operation: "command",
+    action: { title: "保存", description: "按读到的版本保存", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent", "mcp", "user", "workflow", "plugin"],
+      permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { value: { type: "string" }, [field]: { type: "integer", minimum: 0 } },
+        required: required ? ["value", field] : ["value"] } } });
+  const fields = ["expected_version", "expected_revision"], definitions = [...fields.map(field => save(field)), save("expected_revision", true)];
+  service.registerProvider({ provider: { provider_id: "fixture", title: "Fixture", kind: "system" }, definitions, handlers: definitions.map(definition => ({ ...definition,
+    handle: (_context: unknown, input: unknown) => {
+      const given = input as Record<string, unknown>, version = given.expected_version ?? given.expected_revision;
+      if (version !== undefined && version !== current) throw new ActionError("fixture.conflict", "已在别处修改，请重新读取");
+      saved.push(String(given.value)); current++;
+      return { saved: true };
+    } })) });
+  const as = (audience: ActionCallContext["audience"]): ActionCallContext => ({ ...context, audience, principal: simulatedPrincipal(audience, context.actor_id) });
+  for (const audience of ["agent", "mcp", "user", "workflow", "plugin"] as const) for (const [index, field] of fields.entries()) {
+    const action = definitions[index]!;
+    assert.deepEqual(await service.invoke(as(audience), action, { value: `${audience} 不带版本` }), { saved: true }, `${audience} ${field} left out`);
+    await assert.rejects(service.invoke(as(audience), action, { value: "旧版本", [field]: current - 1 }), { code: "fixture.conflict" }, `${audience} ${field} stale`);
+    assert.deepEqual(await service.invoke(as(audience), action, { value: `${audience} 带对的版本`, [field]: current }), { saved: true }, `${audience} ${field} current`);
+  }
+  const required = definitions[2]!, before = saved.length;
+  for (const audience of ["agent", "mcp", "user"] as const)
+    await assert.rejects(service.invoke(as(audience), required, { value: "缺必填版本" }), { code: "actions.input_invalid" }, audience);
+  assert.equal(saved.length, before, "an input mistake writes nothing");
 });

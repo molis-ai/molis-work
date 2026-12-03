@@ -10,6 +10,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { TodoOrganizer, TODO_BATCH_SUBJECT_KIND, type TodoCandidateDecision, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, organizeParts, passageFound, todoActions, todoManifest, todoOrganizeActions as organize, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 const TODAY = "2026-09-28";
 
 // W2-18-TODO-DATE-01: assertions below exercise extraction, protected-field adoption and owner readback.
@@ -35,7 +36,7 @@ function fixture(t: { after(fn: () => void): void }, model: Model | null) {
   };
   t.after(() => { for (const { store } of partitions.values()) store.close(); rmSync(home, { recursive: true, force: true }); });
   const as = (project_id: string, audience: ActionCallContext["audience"] = "user") =>
-    bindActionClient(open(project_id).service, () => ({ actor_id: audience === "user" ? "web-user" : "assistant", project_id, audience, permissions: [...TODO_ACTION_PERMISSIONS] }));
+    bindActionClient(open(project_id).service, () => ({ actor_id: audience === "user" ? "web-user" : "assistant", project_id, audience, principal: simulatedPrincipal(audience), permissions: [...TODO_ACTION_PERMISSIONS] }));
   return { home, store: open("personal").store, storeOf: (project_id: string) => open(project_id).store, me: as("personal"), agent: as("personal", "agent"),
     inA: as("project-a"), agentA: as("project-a", "agent"), inB: as("project-b"), prompts };
 }

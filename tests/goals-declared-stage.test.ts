@@ -43,7 +43,7 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   });
   assert.equal(response.status, 201, await response.clone().text());
   const { goal } = await response.json() as { goal: { goal_id: string } };
-  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, project_id: project.project_id, permissions: ["goals:read"] };
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: project.project_id, permissions: ["goals:read"] };
   const actions = bindActionClient(served.host.actionClient(project.reference), () => caller);
   const command = bindActionClient(served.host.actionClient(project.reference), () => ({ ...caller, permissions: ["goals:read", "goals:write"] }));
   const subjects = ["WAITING-CHOICE", "WAITING-ACCEPTANCE"].map(id => ({ kind: "goal", id }));

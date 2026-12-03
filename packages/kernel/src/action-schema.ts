@@ -56,7 +56,11 @@ export function undeclaredFields(given: unknown, kept: unknown, path = ""): stri
   return Object.keys(given).flatMap(key => Object.hasOwn(kept, key) ? undeclaredFields(given[key], kept[key], path ? `${path}.${key}` : key) : [path ? `${path}.${key}` : key]);
 }
 
-/** Each declared field and its one schema (`undefined` when more than one names it); `null` when the object takes fields it does not name. */
+/**
+ * Each declared field and its one schema (`undefined` when more than one names it); `null` when the object takes fields it does not name or
+ * says what to do with them. `additionalProperties: false` is that author's choice to refuse an undeclared field rather than drop it (C-08:
+ * a write whose narrowing fields are optional would otherwise run on "all" after a misspelled one is dropped), so it is left to the check.
+ */
 function declaredShapes(schema: Record<string, unknown>, value: Record<string, unknown>, $schema: unknown): Map<string, unknown> | null {
   if (schema.additionalProperties !== undefined || Object.hasOwn(schema, "patternProperties") || Object.hasOwn(schema, "$ref")) return null;
   const shapes = new Map<string, unknown>();

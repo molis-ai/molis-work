@@ -21,6 +21,7 @@ import type {
   AgentRuntimeAdapter,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 
+import { hostOwnClient } from "./fixtures/principals.js";
 /**
  * C4 的接线证明：组合根用 registerAction 把 Agent Host 的动作接进宿主，
  * 插件经动作真的够得到它。在此之前这条注册入口只有测试在调用。
@@ -141,7 +142,7 @@ test("组合根把 Agent Host 接进宿主之后，插件经动作够得到它",
     const plugin = callerPlugin("wiring", "project", {}, [agentHostCapabilities.listRuntimes, agentHostCapabilities.availableRoles, agentCollaborationActions.read, agentCollaborationActions.control]
       .map(definition => definition.capability_id));
     await startPlugin(localHost, reference, store, plugin);
-    const client = localHost.client(reference), actions = plugin.actions(reference.project_id);
+    const client = hostOwnClient(localHost, reference), actions = plugin.actions(reference.project_id);
     const runtimes = await actions.invoke(agentHostCapabilities.listRuntimes, []);
     assert.deepEqual(runtimes.map((entry) => entry.runtime_id), ["fixture-read-only"]);
 

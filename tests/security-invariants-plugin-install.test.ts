@@ -73,7 +73,7 @@ async function harness(ledger: PluginConsentLedger = new MemoryPluginConsentLedg
 }
 
 const signRef = { capability_id: localPackageSignAction.capability_id, version: localPackageSignAction.version, provider_id: "plugin-install" };
-const signPerson: ActionCallContext = { ...who, audience: "user", permissions: PLUGIN_INSTALL_PERMISSIONS,
+const signPerson: ActionCallContext = { ...who, audience: "user", principal: { kind: "human", entry: "cli" }, permissions: PLUGIN_INSTALL_PERMISSIONS,
   user_action: { source: "management", conversation_ref: "local-package", message_ref: "publish" } };
 const localContentId = "993e477b-1bdb-4ab7-a403-f0a221162406";
 const localDraft = (scope: "home" | "project" = "project", version = "1.0.0") => contentPackageDraft({
@@ -416,7 +416,7 @@ test("RAC-393 S-84 only the person's own action installs: no other audience reac
   try {
     const actions = new ActionService();
     actions.registerProvider(pluginConsentProvider(h.ledger)); actions.registerProvider(pluginInstallProvider(h.service));
-    const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: who.project_id, permissions: PLUGIN_INSTALL_PERMISSIONS, ...extra });
+    const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: who.project_id, permissions: PLUGIN_INSTALL_PERMISSIONS, ...extra });
     const bundle = signedPackage(newPublisher());
     const preview = (context: ActionCallContext) => actions.invoke(context, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle });
     for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
@@ -453,7 +453,7 @@ test("RAC-961 RAC-962 S-80 S-84 a package that asks for the Home is refused at t
     const actions = new ActionService();
     actions.registerProvider(pluginConsentProvider(h.ledger)); actions.registerProvider(pluginInstallProvider(h.service));
     const call = (context: ActionCallContext) => actions.invoke(context, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: home() });
-    const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: who.project_id, permissions: PLUGIN_INSTALL_PERMISSIONS, ...extra });
+    const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: who.project_id, permissions: PLUGIN_INSTALL_PERMISSIONS, ...extra });
     for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) await assert.rejects(call(caller({ audience })), error => error instanceof ActionError, `${audience} cannot preview a Home package`);
     await assert.rejects(call(caller()), refused("actions.forbidden"), "a user call without the entry's user action");
     h.nothingWritten();
@@ -680,7 +680,7 @@ test("RAC-382 S-84 confirming in a real Host installs the package under pinned t
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   try {
     const publisher = newPublisher(), client = host.actionClient(ref);
-    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: DEMO_PROJECT_ID, permissions: PLUGIN_INSTALL_PERMISSIONS,
+    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: PLUGIN_INSTALL_PERMISSIONS,
       user_action: { source: "management", conversation_ref: "cli:plugin-install", message_ref: "call-host" } };
     const preview = await client.invoke(person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: signedPackage(publisher) }) as { preview_id: string };
     await client.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true, pin_label: "Example" });
@@ -752,7 +752,7 @@ test("D0246 D0247 S-84 complete signed bodies and changed tails are reviewed on 
     assert.equal(preview.agent_bodies![0]!.body, prefix + "新尾部");
     assert.equal(h.projectRecords[0]!.version, "1.1.0", "preview does not install");
     const actions = new ActionService(); actions.registerProvider(pluginInstallProvider(h.service));
-    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: who.project_id, permissions: PLUGIN_INSTALL_PERMISSIONS, user_action: { source: "management", conversation_ref: "cli:review", message_ref: "review" } };
+    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: who.project_id, permissions: PLUGIN_INSTALL_PERMISSIONS, user_action: { source: "management", conversation_ref: "cli:review", message_ref: "review" } };
     for (const version of [3, 4]) await assert.rejects(actions.invoke(person, { capability_id: pluginInstallActions.preview.capability_id, version }, { bundle: next }));
   } finally { await h.done(); }
 });

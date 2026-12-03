@@ -4,7 +4,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, bindActionClient, retainActionAuthority, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration, type ActionReference,
   type ActionSceneBinding, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 
-const caller: ActionCallContext = { actor_id: "owner", project_id: "project", audience: "user", permissions: ["fixture:write", "fixture:consume", "fixture:configure"] };
+const caller: ActionCallContext = { actor_id: "owner", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["fixture:write", "fixture:consume", "fixture:configure"] };
 const empty = { type: "object" };
 const effect: ActionDefinition = { capability_id: "fixture.tail.effect", version: 1, operation: "command", action: {
   title: "Commit", description: "A real dispatcher effect", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["fixture:write"],
@@ -247,7 +247,7 @@ const reviewDefinition: ActionDefinition = {
     input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
   },
 };
-const reviewCaller: ActionCallContext = { actor_id: "agent", project_id: "p", audience: "agent", permissions: ["fixture:write"] };
+const reviewCaller: ActionCallContext = { actor_id: "agent", project_id: "p", audience: "agent", principal: { kind: "assistant" }, permissions: ["fixture:write"] };
 const reviewGate = () => {
   let release!: () => void;
   const promise = new Promise<void>(resolve => { release = resolve; });

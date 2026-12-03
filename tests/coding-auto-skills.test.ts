@@ -16,6 +16,7 @@ import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-m
 import { signedContentPackage } from "./fixtures/content-package.js";
 import { newPublisher } from "./fixtures/sandbox-package.js";
 
+import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 // SKP-10 (specs/skill-packs/spec.md §7, specs/capability-pack/contract-design.md §2.3/§3.1): a Coding round lists the Skills set to 「自动」 that
 // apply to Coding, the model reads one through that round's own `skills.body.read@1` tool — where the Host writes `skill_round` — and an
 // unnamed `manual` Skill stays `not_named`. SKP-03: a plugin that is no round lists only directory metadata, never a body.
@@ -43,7 +44,7 @@ test("SKP-03 SKP-10: a plugin that is no round lists the class it asks for; bodi
       resource: () => new Uint8Array(), publishers: () => new Map() });
     for (const skill of [codingAuto, bothAuto, assistantAuto]) definitions.skills.set("project-a", "notes-install", skill.ref.skill_id, "auto", 0, "person");
     definitions.skills.set("project-a", "notes-install", "coding-manual", "manual", 0, "person");
-    const plugin: ActionCallContext = { actor_id: "plugin:coding", project_id: "project-a", audience: "plugin", permissions: [SKILLS_READ_PERMISSION] };
+    const plugin: ActionCallContext = { actor_id: "plugin:coding", project_id: "project-a", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, permissions: [SKILLS_READ_PERMISSION] };
     const ids = (skills: readonly SkillCatalogEntry[]) => skills.map(skill => skill.ref.skill_id);
 
     // The page's own menu read: the class it asked for, including coding-only Skills (before SKP-03 the second filter dropped them).
@@ -117,7 +118,7 @@ test("SKP-10: Coding's round lists the automatic Skills for Coding and offers th
   const f = await codingProductHost(t, () => cogniaModelResponse("好的。"));
   const projectId = f.project.project_id;
   const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId }));
-  const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user",
+  const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" },
     user_action: { source: "management", conversation_ref: "coding-auto-skills", message_ref: "confirm" },
     permissions: ["artifact:read", "artifact:write", "storage:private", ...PLUGIN_INSTALL_PERMISSIONS, ...SKILLS_PERMISSIONS] };
   const preview = await client.invoke(person, action(pluginInstallActions.preview), { bundle: signedContentPackage(newPublisher(), { skills: [
@@ -227,7 +228,7 @@ test("SKP-10: the model reads an automatic Skill through the round's own tool; a
   });
   const projectId = f.project.project_id;
   const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId }));
-  const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user",
+  const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" },
     user_action: { source: "management", conversation_ref: "coding-auto-read", message_ref: "confirm" },
     permissions: ["artifact:read", "artifact:write", "storage:private", ...PLUGIN_INSTALL_PERMISSIONS, ...SKILLS_PERMISSIONS] };
   const preview = await client.invoke(person, action(pluginInstallActions.preview), { bundle: signedContentPackage(newPublisher(), { skills: [

@@ -188,6 +188,15 @@ Home 判断前会读取原对象、准备其实际可用动作，并把当前选
 
 完整例子见 [Inbox 动作](../../plugins/native/inbox/src/actions.ts)；未知插件正式注册、真实写入、失效拒绝及 MCP 共用执行测试见 [home-offer-actions.test.ts](../../tests/home-offer-actions.test.ts)，浏览器真实执行见 [home-offers.e2e.test.ts](../../tests/home-offers.e2e.test.ts)。
 
+## 同步接收：`readFields` / `readRow`
+
+从 SDK 根入口取。收到别的设备的同步副本时，按本版本认识的字段读（D-03，SLIM-08）：
+
+- `readFields(value, fields, invalid)`：`value` 须是对象（不论原型），点名的字段缺失或为 `undefined` 就交给 `invalid`，不认识的字段忽略。返回只含点名字段的新对象，不查类型、不做规整。
+- `readRow(value, columns, invalid, badCell?)`：一行 SQL；每格只能是文字、有限数字或 `null`，其他类型交给 `badCell`（缺省同 `invalid`）。
+- `invalid` / `badCell` 由主人给，错误码仍归主人。比较、保存和冲突副本都只用返回值，多出的字段不会落库。
+- 宽容只朝一个方向：缺字段的旧副本照样拒绝，不补默认值。挂起冲突时存的副本由主人的 `readReceived(key, value)` 给出。写法与已知代价见 [`skills/molis-plugin-dev/sync.md`](../../skills/molis-plugin-dev/sync.md)。
+
 ## 设置
 
 从 SDK 根入口用 `defineSettingsActions` 生成主人的读写动作，`validateSettingsDeclaration` 检查条目与动作引用。设置值走条目的 `SandboxSchema`，凭据走连接。公共形状在 contracts 的 `/platform/settings`，项目和操作者从动作上下文读取。

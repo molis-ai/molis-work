@@ -42,7 +42,7 @@ test("lingguang.create refuses a reused request id for different content, whoeve
   const store = fixture(t);
   const handlers = createLingguangActionHandlers({ ...ownLingguangStores(run => run(store)), modelAvailability: () => ({ available: false }) });
   const handler = handlers.find(handler => handler.capability_id === "lingguang.create")!;
-  const caller = (actor: string) => ({ actor_id: actor, project_id: "P", audience: "mcp", permissions: ["lingguang:write"], beforeEffect: async () => {} }) as never;
+  const caller = (actor: string) => ({ actor_id: actor, project_id: "P", audience: "mcp", principal: { kind: "mcp_client", client_id: actor }, permissions: ["lingguang:write"], beforeEffect: async () => {} }) as never;
   const create = async (actor: string, input: Record<string, string>) => (await handler.handle(caller(actor), input)) as { spark: { id: string } };
   const a = await create("mcp:A", { title: "A idea", body: "A body", request_id: "req-1" });
   await assert.rejects(create("mcp:B", { title: "B idea", body: "B body", request_id: "req-1" }), { code: "lingguang.request_conflict" });

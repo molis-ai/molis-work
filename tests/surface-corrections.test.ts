@@ -8,7 +8,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceCorrectionInput, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { createSurfaceCorrections } from "@molis-ai/molis-work-service-surfaces";
 
-const user = { actor_id: "first", audience: "user" } as const;
+const user = { actor_id: "first", audience: "user", principal: { kind: "human", entry: "workbench" } } as const;
 const slot = { kind: "plugin-slot", plugin_id: "owner:part", slot_id: "surface" } as const;
 const subject = { kind: "record:part", id: "one" };
 const empty = { revision: "0", corrections: [] };

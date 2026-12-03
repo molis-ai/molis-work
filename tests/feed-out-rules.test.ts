@@ -574,7 +574,7 @@ test("Feed rule preview matches recent source messages without writes or backfil
     const service = new ActionService();
     service.registerProvider({ provider: { provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", title: "Feed", kind: "plugin", project_id: "preview-project" },
       definitions: Object.values(feedRuleActions), handlers: createFeedRuleHandlers(data.feed, DEMO_PROJECT_ID, item => item) });
-    const routes = feedTestRoutes(bindActionClient(service, () => ({ actor_id: "preview", project_id: "preview-project", audience: "user", permissions: ["feed:read"] })));
+    const routes = feedTestRoutes(bindActionClient(service, () => ({ actor_id: "preview", project_id: "preview-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read"] })));
     const writesBefore = data.store.db.prepare("SELECT total_changes() AS n").get();
     const before = data.feed.snapshot(DEMO_PROJECT_ID);
     const request = { method: "POST" as const, pathname: `${FEED_API}/out-rules/preview`, query: new URLSearchParams(), body: { source_id: data.source.source_id, contains: "launch" } };
@@ -604,7 +604,7 @@ test("Feed rule saves the fields it gives and keeps a field edited elsewhere whi
         preview: async () => ({ status: "ok", suggested_behavior_ids: [] }),
         validate: async reference => { entered(); await new Promise<void>(resolve => { release = resolve; }); return reference; },
       }) });
-    const client = bindActionClient(service, () => ({ actor_id: "fixture", project_id: DEMO_PROJECT_ID, audience: "user", permissions: ["feed:read", "feed:write"] }));
+    const client = bindActionClient(service, () => ({ actor_id: "fixture", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "feed:write"] }));
     const pending = client.invoke(feedRuleActions.update, { rule_id: rule.rule_id, patch: {
       judgment: { capability_id: "fixture.judgment", version: 1, provider_id: "fixture" }, name: "旧页面修改" } });
     await ready;
@@ -630,7 +630,7 @@ test("Feed rule save checks what it writes after the wait: no field it did not g
         preview: async () => ({ status: "ok", suggested_behavior_ids: [] }),
         validate: async reference => { entered(); await new Promise<void>(resolve => { release = resolve; }); return reference; },
       }) });
-    const client = bindActionClient(service, () => ({ actor_id: "fixture", project_id: DEMO_PROJECT_ID, audience: "user", permissions: ["feed:read", "feed:write"] }));
+    const client = bindActionClient(service, () => ({ actor_id: "fixture", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "feed:write"] }));
     const read = (id: string) => data.feed.outRules.list(DEMO_PROJECT_ID).find(value => value.rule_id === id)!;
     const turnOn = async (id: string, meanwhile: () => void) => {
       gate();

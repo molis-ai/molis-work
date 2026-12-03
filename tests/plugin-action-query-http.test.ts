@@ -21,7 +21,7 @@ const request = (s: { origin: string; controlToken: string }, path: string, body
 test("AQD-04 real catalog project HTTP retains caller for Pages; copied controls, direct routes and forged body never acquire delegation", async t => {
   const probe = queryProbe("queryhttp", "project"), s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
   const project = await s.createProject("Query HTTP", ["pages"]), client = s.host.actionClient(project.reference);
-  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, project_id: project.project_id, permissions: ["pages:write", "pages:read"] };
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: project.project_id, permissions: ["pages:write", "pages:read"] };
   const page = await client.invoke(caller, pagesActions.create, { title: "HTTP material", markdown: "Trusted HTTP query" }) as { document: { id: string } };
   const prefix = `/projects/${project.project_id}/api/plugins/${probe.id}`;
   const response = await request(s, `${prefix}/read`, { item_id: page.document.id });
@@ -60,7 +60,7 @@ test("AQD-04 standalone database root does not manufacture a catalog Runtime plu
   // Open the project's runtime, so the probe runs; a database with no catalog project runs no per-partition plugin (batch 107), so
   // the item named is only an id: nothing reads it.
   await host.actionClient(molisWorkHostProjectReference({ projectId: DEMO_PROJECT_ID, databasePath }))
-    .discover({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: DEMO_PROJECT_ID, permissions: [] });
+    .discover({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: [] });
   const response = await request({ origin: `http://127.0.0.1:${address.port}`, controlToken }, `/api/plugins/${probe.id}/read`, { item_id: "root-material" });
   // Single-database mode has no catalog project; the existing route policy refuses before any plugin action.
   assert.equal(response.status, 403); assert.equal((await response.json()).code, "actions.plugin_disabled");
@@ -72,7 +72,7 @@ test("AQD-04 real Home root HTTP has no project fallback and text-only input nee
   // falls back to no other project's Pages, and text-only input still needs no Pages grant.
   const probe = queryProbe("queryhomehttp", "project"), s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
   const project = await s.createProject("No project fallback");
-  await s.host.actionClient(project.reference).discover({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", permissions: [] });
+  await s.host.actionClient(project.reference).discover({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
   probe.target.current = pagesContentActions.list;
   const response = await request(s, `/projects/${project.project_id}/api/plugins/${probe.id}/read`, {});
   assert.notEqual(response.status, 200);
@@ -83,7 +83,7 @@ test("AQD-04 real Home root HTTP has no project fallback and text-only input nee
 test("AQD-04 disconnected project HTTP prevents a held delegated query result from being delivered", async t => {
   const probe = queryProbe("querydisconnect", "project"), s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
   const project = await s.createProject("Disconnect query", ["pages"]), client = s.host.actionClient(project.reference);
-  await client.discover({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", permissions: ["pages:read"] });
+  await client.discover({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read"] });
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), over = Promise.withResolvers<void>(), cancelled = Promise.withResolvers<void>();
   probe.behavior.handle = async (context, caller) => {
     try { assert.ok(caller.signal); caller.signal.addEventListener("abort", () => cancelled.resolve(), { once: true }); entered.resolve(); await release.promise; const result = await context.services!.actions!.invokeQuery(pagesContentActions.list, {}); await caller.beforeEffect(); context.services!.storage!.set("delivered", JSON.stringify(result)); return result; }
@@ -99,7 +99,7 @@ test("AQD-04 disconnected project HTTP prevents a held delegated query result fr
 test("AQD-04 forged own metadata cannot drop source grants required by the actual nested target", async t => {
   const probe = queryProbe("queryforged", "project", false), s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
   const project = await s.createProject("Source grant intersection", ["pages"]), client = s.host.actionClient(project.reference);
-  await client.discover({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", permissions: ["pages:read"] });
+  await client.discover({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read"] });
   probe.behavior.handle = async (context, caller) => {
     // The public dispatcher supplies the real child's permissions even when this query omits beforeEffect.
     const result = await client.invoke(caller, pagesContentActions.list, {});

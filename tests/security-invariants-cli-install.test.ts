@@ -7,7 +7,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import { createCliPackageFixture } from "./fixtures/connector-cli-package.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 
-const caller: ActionCallContext = { actor_id: "cli-installer", runtime_session_id: "cli-install-session", audience: "agent", project_id: null,
+const caller: ActionCallContext = { actor_id: "cli-installer", runtime_session_id: "cli-install-session", audience: "agent", principal: { kind: "assistant" }, project_id: null,
   permissions: ["connectors:management:read", "connectors:management:write", CONNECTOR_RECORDS_READ] };
 type Setup = { authorization_id: string; url: string; setup: { cli_setup: { package: string } } };
 type Status = { status: string; installation_ready?: boolean; connection_id: string; completion_ready?: boolean };

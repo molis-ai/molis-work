@@ -71,7 +71,7 @@ test("SCC-01 96-2: an open task's detail shows the round that just failed and wh
   await browser.setViewport(1440, 900);
   const child = await pluginFrameBrowser(t, browser, "schedule");
   const ref = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! });
-  const caller: ActionCallContext = { actor_id: "browser-test", project_id: browser.projectId!, audience: "user", permissions: SCHEDULE_ACTION_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "browser-test", project_id: browser.projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS };
   const actions = browser.localHost!.actionClient(ref);
   // One-off tasks due shortly: their rounds run for real (this Home has no model, so each fails and says why).
   const soon = async (title: string, seconds: number) => (await actions.invoke(caller, scheduleActions.createTask,
@@ -147,7 +147,7 @@ test("BL-schedule-one-off-detail editing a real one-off task says the day and ti
   await browser.setViewport(1440, 900);
   const child = await pluginFrameBrowser(t, browser, "schedule");
   const ref = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! });
-  const caller: ActionCallContext = { actor_id: "browser-test", project_id: browser.projectId!, audience: "user", permissions: SCHEDULE_ACTION_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "browser-test", project_id: browser.projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS };
   const actions = browser.localHost!.actionClient(ref);
   // Made the way a risk's review makes one: by Schedule's action, with a day and a time. Nothing on the page is marked by hand.
   const at = new Date(); at.setDate(at.getDate() + 2); at.setHours(14, 35, 0, 0);
@@ -192,7 +192,7 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
   const child = await pluginFrameBrowser(t, browser, "schedule");
   const ref = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! });
   // The changes below come through Schedule's actions as the Assistant's or an MCP client's would, not through the page.
-  const caller: ActionCallContext = { actor_id: "browser-test", project_id: browser.projectId!, audience: "user", permissions: SCHEDULE_ACTION_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "browser-test", project_id: browser.projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS };
   const actions = browser.localHost!.actionClient(ref);
   const daily = async (title: string, time: string) => (await actions.invoke(caller, scheduleActions.createTask, { title, instructions: "Read the project", time, notify_important: true })).task;
   const alpha = await daily("Alpha", "06:00"), beta = await daily("Beta", "07:00");

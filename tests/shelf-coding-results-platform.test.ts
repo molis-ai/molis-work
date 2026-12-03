@@ -11,6 +11,7 @@ import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 /**
  * What the real platform lets Shelf have of Coding's text: the project's own action directory, the Manifest's `consumes` and the plugin's
  * grant decide, and nothing else (specs/coding-plugin 验收 W5-01-CODING-13..14). The consumers below are fixtures that declare what Shelf declares.
@@ -79,7 +80,7 @@ test("W5-01-CODING-14 without the declaration, without the grant, without Coding
   assert.ok(views.some(view => view.capability_id.startsWith("coding.")), "the same directory does list Coding's actions open to an MCP client");
   assert.deepEqual(views.filter(view => view.capability_id === codingResultDocument.capability_id), []);
   const person = (audience: "user" | "agent" | "workflow" | "mcp") => home.host.actionClient(project.reference).invoke(
-    { actor_id: OWNER, project_id: project.project_id, audience, permissions: ["artifact:read"] }, codingResultDocument, input);
+    { actor_id: OWNER, project_id: project.project_id, audience, principal: simulatedPrincipal(audience, OWNER), permissions: ["artifact:read"] }, codingResultDocument, input);
   for (const audience of ["user", "agent", "workflow", "mcp"] as const) {
     await assert.rejects(person(audience), { code: "actions.forbidden", message: "当前调用者不可使用此能力" }, `${audience}: the action is open to the plugin audience only`);
   }

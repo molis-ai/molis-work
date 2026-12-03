@@ -28,6 +28,7 @@ function skeleton(pluginUuid: string, title: string): Record<string, string> {
 
 /** The Studio's tables in `home.db`. Statements run on every open, so each one is `IF NOT EXISTS`. */
 export const PLUGIN_STUDIO_HOME_TABLES: HomeTables = {
+  block: "home",
   owner: "horizontal/plugin-studio",
   schema: `CREATE TABLE IF NOT EXISTS plugin_studio_drafts (
     build_uuid TEXT PRIMARY KEY, plugin_uuid TEXT NOT NULL UNIQUE, title TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL

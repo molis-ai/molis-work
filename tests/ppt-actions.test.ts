@@ -10,7 +10,7 @@ import type { MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-hos
 async function fixture(t: test.TestContext) {
   const { home, host, createProject } = await openTestHome(t);
   const { reference: ref } = await createProject("PPT actions", ["ppt", "pages"]);
-  const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", permissions: PPT_ACTION_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
   const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => bound.invoke(actions[key] as never, args as never);
   return { home, host, ref, caller, client, bound, invoke };

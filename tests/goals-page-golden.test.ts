@@ -69,6 +69,9 @@ import type { MolisWorkWebView } from "./workbench-renderer-fixture.js";
 // drawn in the shell. Drawn on main and on this branch and compared token by token, only that stage changed, -5114 characters in Chinese
 // and -5434 in English, in the 16 page records; the other records are byte for byte the same. Recorded again,
 // and again after main took W1-c2 (1a21344de6): the same 16 records, the same two differences from main.
+// Batch 113 U-S gave each page one announcer, so the side browser's own hidden live line (`data-browser-live`) went: the 16 page
+// records each lose that one line, -91 characters in both languages. Drawn on this branch with only that line put back, all 16
+// had main a6ec34bc0d's recorded SHA-256 exactly; the other records did not move. Recorded again.
 // The view is the demo project read once by the real owners (times and ids fixed), so the pages have a Goal tree with children, a decision
 // waiting, an archived and a trashed Goal and a proposal.
 const GOLDEN = new URL("./fixtures/goals-page-golden/", import.meta.url);

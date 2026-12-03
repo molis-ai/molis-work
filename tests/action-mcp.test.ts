@@ -4,7 +4,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { actionMcpToolName, createActionMcpPorts, handleMcpMessage, molisWorkActionToolName, MOLIS_WORK_ACTION_TOOL_PREFIX } from "@molis-ai/molis-work-app-mcp";
 import { ActionError, type ActionCallContext, type ActionClient, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 
-const context: ActionCallContext = { actor_id: "alice", project_id: "p", audience: "user", permissions: ["read"] };
+const context: ActionCallContext = { actor_id: "alice", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["read"] };
 const definition: ActionDefinition = { capability_id: "test:words", version: 2, operation: "query",
   action: { title: "分词", description: "返回文本中的单词", kind: "query", effect: "read", scope: "project", audiences: ["mcp"],
     permissions: ["read"], subject_kinds: [], input_schema: { type: "string", minLength: 1 },

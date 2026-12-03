@@ -32,7 +32,7 @@ test("S-42 only the person saves a checker: a model's tool, an MCP client, a wor
   try {
     const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
     const client = host.actionClient(reference);
-    const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: ["projects:settings"] };
+    const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["projects:settings"] };
     const { list, save } = agentWriteCheckerActions;
     await client.invoke(person, save, { workspace_id: "app", expected_version: 0, checkers: [NODE] });
     const foreign = { ...NODE, checker_id: "evil", executable: "touch", args: ["pwned", "{file}"] };

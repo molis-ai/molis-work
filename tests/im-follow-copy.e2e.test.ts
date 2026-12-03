@@ -82,6 +82,6 @@ test("RAC-129-IM / VUX-26 VUX-19: the discussion preserves DOM and focus, follow
   assert.match(copied.faces, /grid$/, "the copy rule comes after the IM button rules, so the faces share one cell");
   assert.ok(Math.abs(copied.after - copied.before) <= 1, `the button keeps its width (${copied.before} → ${copied.after})`);
   assert.equal(await evaluate("navigator.clipboard.readText()"), "molis");
-  await waitFor(`${im}.querySelector('[role=status].mw-sr-only')?.textContent === '已复制'`);
-  assert.equal(await evaluate<boolean>(`${im}.querySelector('[role=status].mw-sr-only').getBoundingClientRect().width <= 1`), true, "the read-out stays off screen");
+  await waitFor(`${im}.querySelector('[data-mw-announce=polite]')?.textContent === '已复制'`);
+  assert.equal(await evaluate<boolean>(`${im}.querySelector('[data-mw-announce=polite]').getBoundingClientRect().width <= 1`), true, "the read-out stays off screen");
 });

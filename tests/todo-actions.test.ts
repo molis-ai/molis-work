@@ -10,6 +10,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { TODO_DATABASE, TODO_ACTIONS as TODO_ALL_ACTIONS, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, parseTodoQuickText, todoActions as actions, todoDue, todoManifest, todoSearchActions, type TodoListResult, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 const TODAY = "2026-09-28";
 
 /**
@@ -23,7 +24,7 @@ function partition(t: { after(fn: () => void): void }, home: string, project_id:
     definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY, now }) });
   t.after(() => store.close());
   const as = (audience: ActionCallContext["audience"]) =>
-    bindActionClient(service, () => ({ actor_id: audience === "user" ? "web-user" : "assistant", project_id, audience, permissions: TODO_ACTION_PERMISSIONS }));
+    bindActionClient(service, () => ({ actor_id: audience === "user" ? "web-user" : "assistant", project_id, audience, principal: simulatedPrincipal(audience), permissions: TODO_ACTION_PERMISSIONS }));
   return { store, service, me: as("user"), agent: as("agent") };
 }
 
@@ -60,7 +61,7 @@ test("each partition keeps its own todos: a list holds only its own, another par
   assert.deepEqual(titles(await f.inA.invoke(actions.list, {})), ["A 项目的事"]);
   await assert.rejects(f.me.invoke(actions.get, { id: inA.id }), { code: "todo.not_found" });
   await assert.rejects(f.agent.invoke(actions.update, { id: inA.id, read_revision: inA.revision, title: "越界修改" }), { code: "todo.not_found" });
-  const outside = bindActionClient(f.service, () => ({ actor_id: "web-user", project_id: null, audience: "user" as const, permissions: TODO_ACTION_PERMISSIONS }));
+  const outside = bindActionClient(f.service, () => ({ actor_id: "web-user", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: TODO_ACTION_PERMISSIONS }));
   await assert.rejects(outside.invoke(actions.list, {}), { code: "actions.project_required" });
 });
 
@@ -120,6 +121,25 @@ test("保存合并: a title or notes written from an older read merges by line w
   // Without read_revision the text is a whole replacement, as given.
   const whole = await f.agent.invoke(actions.update, { id: item.id, notes: "只剩这一行" });
   assert.equal(whole.item.notes, "只剩这一行");
+});
+
+test("D-29 an Agent may change a todo without the revision it read; a revision it does give is held to the current one by Todo", async t => {
+  const f = fixture(t);
+  const { item } = await f.agent.invoke(actions.create, { title: "约设计评审" });
+  // The platform no longer requires a read version of anyone (D-29): Todo's own optional `expected_revision` is the whole rule.
+  const unread = await f.agent.invoke(actions.update, { id: item.id, notes: "没带版本也能改" });
+  assert.equal(unread.item.notes, "没带版本也能改");
+  // A revision that is given and no longer current is Todo's conflict, and nothing is written.
+  const stale = { code: "todo.conflict" };
+  await assert.rejects(f.agent.invoke(actions.status, { id: item.id, status: "doing", expected_revision: item.revision }), stale);
+  await assert.rejects(f.agent.invoke(actions.batch, { ids: [item.id], change: { status: "doing" }, expected_revisions: { [item.id]: item.revision } }), stale);
+  assert.equal((await f.me.invoke(actions.get, { id: item.id })).item.revision, unread.item.revision, "nothing was written");
+  // With the current revision the same writes go through; the person's page writes without one too.
+  const moved = await f.agent.invoke(actions.status, { id: item.id, status: "doing", expected_revision: unread.item.revision });
+  const batched = await f.agent.invoke(actions.batch, { ids: [item.id], change: { status: "open" }, expected_revisions: { [item.id]: moved.item.revision } });
+  assert.equal(batched.changed_count, 1);
+  const mine = await f.me.invoke(actions.update, { id: item.id, notes: "我自己改的" });
+  assert.equal(mine.item.notes, "我自己改的");
 });
 
 test("status, completion and archiving; archiving needs a closed todo and reopening brings it back", async t => {

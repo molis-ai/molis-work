@@ -15,6 +15,7 @@ import { refreshRefused, shownState } from "./connector-refresh-refusals.js";
 import { inRun, useOfError, useOfStatus, type ConnectionUse } from "./connector-failure-runs.js";
 import { recordConnectionUse } from "./connector-call-observation.js";
 import { withConnectorObservations } from "./connector-observations.js";
+import { closeProjectMcpSessions } from "./connector-mcp.js";
 import { sendPublicHttps, type PublicHttpsFailure, type PublicHttpsTestServer, type PublicLookup } from "./public-https.js";
 
 // The Host's side of a plugin's `services.connections` (S0b-2, security invariants S-57 and S-69): which account a slot is bound to, the
@@ -38,6 +39,7 @@ export function pluginSlotScope(install_id: string): string {
 
 /** A deleted project's `per_record` bindings, of every plugin (S-57 extension X4); a Home that never saved an account has none. */
 export function forgetProjectConnectionBindings(home: string, project_id: string): void {
+  void closeProjectMcpSessions(home, project_id); // Its open MCP sessions close with it (C-09).
   if (existsSync(homeSqlitePath(home, "connectors"))) withConnectorConnections(home, store => store.forgetProjectBindings(project_id));
 }
 

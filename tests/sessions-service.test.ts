@@ -18,7 +18,7 @@ import {
 const PERSON_CALLER: ActionCallContext = {
   actor_id: LOCAL_PERSON_ACTOR_ID,
   project_id: null,
-  audience: "user",
+  audience: "user", principal: { kind: "human", entry: "workbench" },
   permissions: [],
 };
 
@@ -495,7 +495,7 @@ test("F-horiz-runtime-44: cold-start historyAuthorize succeeds in linked_project
 
     // Reopen a fresh SessionsService (cold memory cache) and call historyAuthorize directly without warming via list/scopeRead.
     const svc2 = new SessionsService(homeDir, buildTestPorts(homeDir, userHome, state));
-    const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-1", audience: "agent", permissions: [] };
+    const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-1", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
     try {
       const auth1 = await svc2.historyAuthorize({ session_keys: [sessionKey] }, agentCaller);
       assert.ok(auth1.scope_revision.length > 0 && auth1.revision.length > 0);

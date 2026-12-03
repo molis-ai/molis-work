@@ -8,6 +8,7 @@ import { blueprintActions } from "@molis-ai/molis-work-contracts/services/bluepr
 import { pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
+import { observed } from "./fixtures/observation-block.js";
 
 test("S-blueprint-consent-context: adoption passes its person's settings authority and never delegates installation consent", async t => {
   const { host, createProject } = await openTestHome(t);
@@ -49,7 +50,7 @@ test("S-blueprint-consent-context: adoption passes its person's settings authori
   assert.equal(result.steps[0]?.state, "applied");
   assert.equal(checked, 1);
   const layer = host.observation!.layer; layer.flush();
-  const records = readRecords(layer.writer.database()!.db, { limit: 5000 });
+  const records = observed(layer, db => readRecords(db, { limit: 5000 }))!.value;
   const parent = records.find(r => r.fact === "action.call" && r.detail.action === "blueprints.adoption.apply@1" && r.outcome === "succeeded");
   assert.ok(parent?.work.invocation_id);
   assert.ok(records.some(r => r.detail.action === "projects.settings.write@1" && r.outcome === "succeeded" &&

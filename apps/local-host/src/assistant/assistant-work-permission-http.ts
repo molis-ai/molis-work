@@ -39,7 +39,7 @@ export async function workPermissionHttp(workId: string, method: "GET" | "POST",
     if (method === "POST") assertHumanReview(computerHolderFor(ports.localHost)?.(), work.session_id ?? undefined);
   };
   const project = ports.projectRef;
-  const request: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", project_id: project?.project_id ?? null,
+  const request: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project?.project_id ?? null,
     permissions: [], validate_authority: control.beforeEffect, assert_authority_current: assertCurrent };
   const client = bindActionClient(project ? ports.localHost.actionClient(project, false) : ports.localHost.homeActionClient(), () => request);
   const proposal = { work_id: work.work_id, lifetime } satisfies Omit<AgentDelegationProposal, "choices">;

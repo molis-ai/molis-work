@@ -99,7 +99,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     assert.ok(!JSON.stringify(agentSees).includes("7731"), "not even in a snippet or a source status");
     const agentOpen = await host.actionClient(refA).invoke(agent, searchActions.open, { hit_id: clipHit.hit_id }) as { state: string };
     assert.notEqual(agentOpen.state, "ok", "a user's clipboard hit does not authorize an Agent to open it");
-    const shelfClient: ActionCallContext = { actor_id: "mcp:shelf-client", project_id: refA.project_id, audience: "mcp", permissions: ["search:read", "shelf:read"],
+    const shelfClient: ActionCallContext = { actor_id: "mcp:shelf-client", project_id: refA.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp:shelf-client" }, permissions: ["search:read", "shelf:read"],
       allowed_actions: [searchActions.query, shelfActions.searchEntries, shelfActions.clipboardSearchEntries].map(definition => ({ capability_id: definition.capability_id, version: definition.version })) };
     assert.deepEqual(ids(await host.actionClient(refA).invoke(shelfClient, searchActions.query, { query: "暗号" }) as SearchQueryResponse), [], "a grant cannot widen a local-only source");
 
@@ -117,7 +117,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     assert.equal((await call(refA, searchActions.open, { hit_id: hit.hit_id })).state, "missing");
 
     // An external client sees only what it was granted, through the same action.
-    const mcp = (allowed: ActionDefinition[]): ActionCallContext => ({ actor_id: "mcp:test-client", project_id: refA.project_id, audience: "mcp",
+    const mcp = (allowed: ActionDefinition[]): ActionCallContext => ({ actor_id: "mcp:test-client", project_id: refA.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp:test-client" },
       permissions: [...new Set(allowed.flatMap(definition => definition.action.permissions))],
       allowed_actions: allowed.map(definition => ({ capability_id: definition.capability_id, version: definition.version })) });
     const asClient = (allowed: ActionDefinition[], query: string) => host.actionClient(refA).invoke(mcp(allowed), searchActions.query, { query }) as Promise<SearchQueryResponse>;

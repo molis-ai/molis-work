@@ -119,7 +119,7 @@ test('Publication is never transferred or overwritten, and missing fixed artifac
 test('Invalid fields, wrong space, cross-project collisions and oversized payloads do not partially apply',t=>{
   const f=fixture(t),a=f.open(openPptStore,0),b=f.open(openPptStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
   const p=a.create({title:'safe'});f.send(ra,rb);const source=f.events[0]!;
-  for(const change of [(v:TestEnvelope)=>v.spaceId='other',(v:TestEnvelope)=>v.record.secret='oops',(v:TestEnvelope)=>v.record.slides_json='[]',(v:TestEnvelope)=>v.record.title='x'.repeat(600000)]){
+  for(const change of [(v:TestEnvelope)=>v.spaceId='other',(v:TestEnvelope)=>v.record.slides_json='[]',(v:TestEnvelope)=>v.record.title='x'.repeat(600000)]){
     const v=structuredClone(source.value);change(v);rb.receive({...source,operationId:crypto.randomUUID(),value:v,revision:f.nextRevision()});assert.equal(b.get(p.id).title,'safe');assert.equal(rb.counts().conflicts,1);
   }
   assert.throws(()=>b.replica({...f.context,spaceId:'other'}),/空间/);
@@ -127,6 +127,20 @@ test('Invalid fields, wrong space, cross-project collisions and oversized payloa
   const conflicted=rb.conflicts()[0]!.key;
   const db=new DatabaseSync(partitionLibraryFile(f.homes[1]!,'project','ppt'));try{const context=(db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE 'sync\\_%\\_context' ESCAPE '\\'").get() as {name:string}).name;db.prepare(`UPDATE ${context} SET project_id='another-project' WHERE id=1`).run();}finally{db.close();}
   assert.throws(()=>rb.resolve(conflicted,'remote'),/其他分区/);
+});
+
+test('SLIM-08: fields this version does not know are ignored on apply, kept out of the library, uploads and held conflicts',t=>{
+  const f=fixture(t),a=f.open(openPptStore,0),b=f.open(openPptStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
+  const unknown=(value:unknown)=>{const v=structuredClone(value) as TestEnvelope&{extra?:unknown};v.record.secret='oops';v.extra={from:'newer'};return v;};
+  const p=a.create({title:'fresh'}),m=ra.next()!,revision=f.nextRevision();ra.receive({...m,revision});rb.receive({...m,revision,value:unknown(m.value)});
+  assert.equal(rb.counts().conflicts,0);assert.equal(b.get(p.id).title,'fresh');
+  const db=new DatabaseSync(partitionLibraryFile(f.homes[1]!,'project','ppt'));try{const columns=(db.prepare('PRAGMA table_info(presentations)').all() as {name:string}[]).map(c=>c.name);assert.ok(columns.includes('title'));assert.ok(!columns.includes('secret'));}finally{db.close();}
+  b.update(p.id,{title:'本机改动'});const up=rb.next()!;assert.doesNotMatch(JSON.stringify(up.value),/secret|oops|newer/);
+  const held={...up,operationId:crypto.randomUUID(),revision:f.nextRevision(),value:unknown(structuredClone(up.value))};(held.value as TestEnvelope).record.title='远端改动';
+  a.update(p.id,{title:'设备 A'});ra.receive(held);assert.equal(ra.counts().conflicts,1);
+  const stored=(sql:string)=>{const db=new DatabaseSync(partitionLibraryFile(f.homes[0]!,'project','ppt'));try{return JSON.stringify(db.prepare(sql.replace('$',a.namespace)).all());}finally{db.close();}};
+  assert.match(stored('SELECT event FROM $_replica_conflicts'),/远端改动/);assert.doesNotMatch(stored('SELECT event FROM $_replica_conflicts'),/secret|oops|newer/);
+  ra.resolve(ra.conflicts()[0]!.key,'remote');assert.equal(a.get(p.id).title,'远端改动');const resolution=stored('SELECT remote_json FROM $_replica_resolutions');assert.match(resolution,/远端改动/);assert.doesNotMatch(resolution,/secret|oops|newer/);
 });
 
 test('Disabled project and revoked account never yield queued uploads; local Home is not admitted',t=>{

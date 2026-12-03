@@ -7,7 +7,7 @@ const query: ActionDefinition = { capability_id: "query.result", version: 1, ope
   title: "Read", description: "Read bounded content", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: ["fixture:read"], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "string" },
 } };
-const caller: ActionCallContext = { actor_id: "person", project_id: "project", audience: "user", permissions: ["fixture:read"] };
+const caller: ActionCallContext = { actor_id: "person", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["fixture:read"] };
 
 for (const change of ["replacement", "permission", "cancel"] as const) {
   test(`A4-K a plain async query with no effect rejects its result after ${change}`, { timeout: 5_000 }, async () => {

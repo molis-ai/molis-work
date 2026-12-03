@@ -15,9 +15,10 @@ export function createPrologueImageIntake(runtime: Runtime, storageRoot: string 
   let intakeRoot: Promise<{ path: string; ref: ExactRef<"authorized-root"> }> | undefined;
   return {
     intake: async input => {
-      // The runtime takes files in only from an authorized directory: a private one of the Host's, emptied at once.
+      // The runtime takes files in only from an authorized directory: a private one of the Host's, emptied at once. It sits beside
+      // the runtime's store, never inside it: the runtime refuses to authorize any path within its own store.
       const dir = await (intakeRoot ??= (async () => {
-        const where = storageRoot ? path.join(storageRoot, "image-intake") : await mkdtemp(path.join(tmpdir(), "molis-image-intake-"));
+        const where = storageRoot ? path.join(path.dirname(path.resolve(storageRoot)), "agent-image-intake") : await mkdtemp(path.join(tmpdir(), "molis-image-intake-"));
         await mkdir(where, { recursive: true, mode: 0o700 });
         const canonical = await realpath(where);
         return { path: canonical, ref: (await runtime.workspace.authorize({ path: canonical })).ref };

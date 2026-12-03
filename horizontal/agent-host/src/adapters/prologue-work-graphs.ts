@@ -112,11 +112,11 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     },
     async add(input) {
       const ref = boardRef(input.board_id);
-      const add = async () => place(ref, await sessionOf(input.session_id), { id: input.node_id, title: input.title, parent: input.under ?? ROOT });
+      const add = async () => place(ref, await sessionOf(input.session_id), { id: input.node_id, title: input.title, parent: ROOT });
       if (!input.wait_reason) return add();
       // A step this hand-out adds is ended again when the work cannot wait for it; one that was there already stays as it was.
       const remove = runtime.boards.get(ref).nodes.some(node => node.id === input.node_id) ? undefined
-        : () => port.end({ board_id: input.board_id, node_id: input.node_id, note: "没能让这项工作等它，交出撤回" });
+        : () => endStep({ board_id: input.board_id, node_id: input.node_id, note: "没能让这项工作等它，交出撤回" });
       await waits.handOut(input.board_id, { node: input.node_id, add, remove }, input.wait_reason);
     },
     async read(graphId) { return runtime.boards.get(boardRef(graphId)).nodes.map(node => view(graphId, node)); },
@@ -125,19 +125,45 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     onReady: waits.onReady,
     follow: jobs.follow,
     onJobEnded: jobs.onJobEnded,
+    /** A step nobody ran brought nothing back: the work stops waiting for it before it ends, so its end wakes nothing. */
     async end(input) {
-      const ref = boardRef(input.board_id), board = runtime.boards.get(ref), node = board.nodes.find(one => one.id === input.node_id);
+      const node = runtime.boards.get(boardRef(input.board_id)).nodes.find(one => one.id === input.node_id);
       if (!node) throw agentErrors.collaboration_unknown("工作的任务图上没有这一步");
-      if (ENDED.includes(node.state) || (input.if_ready && node.state !== "ready")) return;
-      const holder = node.assignee?.kind === "session" ? node.assignee : undefined;
-      await runtime.boards.report({ ref, expectedVersion: board.version, nodeId: node.id, by: undefined, note: input.note.slice(0, 480), atMs: Date.now(), to: "cancelled",
-        ...(input.actor_id ? { human: { kind: "human", id: input.actor_id }, override: true } : holder ? { session: holder } : {}) });
+      if (node.attempts.length) return endStep(input);
+      await waits.withdraw(input.board_id, input.node_id, () => endStep(input));
     },
   };
+  async function endStep(input: Parameters<AgentConversationBoardPort["end"]>[0]): Promise<void> {
+    const ref = boardRef(input.board_id), board = runtime.boards.get(ref), node = board.nodes.find(one => one.id === input.node_id);
+    if (!node) throw agentErrors.collaboration_unknown("工作的任务图上没有这一步");
+    if (ENDED.includes(node.state) || (input.if_ready && node.state !== "ready")) return;
+    const holder = node.assignee?.kind === "session" ? node.assignee : undefined;
+    await runtime.boards.report({ ref, expectedVersion: board.version, nodeId: node.id, by: undefined, note: input.note.slice(0, 480), atMs: Date.now(), to: "cancelled",
+      ...(input.actor_id ? { human: { kind: "human", id: input.actor_id }, override: true } : holder ? { session: holder } : {}) });
+  }
 
   return {
     port,
     failures: () => [...failures],
+    /**
+     * Where a round of `session` stands: where its conversation board puts it, else, for a work's own session, on the
+     * work's root step, as its rounds stand there while the work goes on (hand-outs and their waits hang on it). A root
+     * held for the person goes back to ready: the person starting a round is their decision, recorded as theirs.
+     */
+    async binding(session: string, actor: string): Promise<{ board: string; node?: string; requestKey?: string }> {
+      const at = await boards.bindingFor(session);
+      if (at.node || !(await isWorkGraph(at.board))) return at;
+      const ref = boardRef(at.board), step = runtime.boards.get(ref).nodes.find(node => node.id === ROOT && !node.parent);
+      if (!step) return at;
+      // Ending the conversation (archive) cancelled the root; restoring it and starting a round goes on on the same board.
+      if (step.state === "cancelled") await runtime.boards.retry({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: ROOT,
+        human: { kind: "human", id: actor }, note: "你重新开始了这项工作", atMs: Date.now() });
+      else if (ENDED.includes(step.state)) return at;
+      else if (step.state === "blocked") await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: ROOT, by: undefined,
+        human: { kind: "human", id: actor }, override: true, note: "你开始了这项工作的新一轮", atMs: Date.now(), to: "ready" });
+      else if (step.state === "needs-reconciliation") await runtime.boards.transition({ ref, nodeId: ROOT, to: "ready" });
+      return { board: at.board, node: ROOT };
+    },
     /** A round on a work's graph ended: a part's step ends the same way; the work's root stays open. */
     ended(run: ExactRef<"run">, type: TerminalRunState): void {
       const at = runtime.boards.attemptOf(run);

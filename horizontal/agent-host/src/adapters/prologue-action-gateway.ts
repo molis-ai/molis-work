@@ -345,6 +345,8 @@ export function withRoundSkillHandles(client: AgentActionClient, handles: Readon
 }
 
 function gatewayToolDefinitions(timeoutMs: number) {
+  // No tool here is declared idempotent: the runtime replays an idempotent call with the same arguments for the rest of the run,
+  // and what a capability, the catalog or the memories answer can change between two calls in one run.
   const tool = (name: string, description: string, parameters: Record<string, unknown>, effectKind: "read" | "external_send") => ({
     executor: name,
     registration: { name, description, parameters, effectKind, timeoutMs },

@@ -175,12 +175,12 @@ async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: S
 
 /**
  * Where a round that works on the board stands (the user's 12-01 plan): on its conversation's board — under a
- * continuation's request key when one of its cells may go on now, so the round takes it up. A subtask session and a round
- * that does not work on the board stand nowhere.
+ * continuation's request key when one of its cells may go on now, so the round takes it up; a round of a work's own
+ * session stands on the work's root step. A subtask session and a round that does not work on the board stand nowhere.
  */
 async function roundBinding(deps: RunDeps, index: SessionIndex, session: Session, onBoard: boolean) {
   if (index.parent_run || !onBoard) return undefined;
-  return deps.conversationBoards.bindingFor(session.ref.id);
+  return deps.workGraphs.binding(session.ref.id, index.owner.actor_id ?? "user");
 }
 
 /**

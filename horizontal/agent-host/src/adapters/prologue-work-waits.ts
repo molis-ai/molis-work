@@ -108,9 +108,22 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
         throw error;
       }
     }),
+    /**
+     * A step handed out that nobody ran is taken back: the Host's wait on the root is narrowed to the other parts first, so the
+     * step's end brings nothing back and starts no round. One that cannot be narrowed now (the root is going on from its last
+     * wait) still ends; its next round reads it as ended.
+     */
+    withdraw: (graph: string, node: string, end: () => Promise<void>) => serially(graph, async () => {
+      const step = rootOf(graph), mine = open(graph).find(one => one.by === "app" && partsOf(one).includes(node));
+      if (step?.assignee?.kind === "session" && step.state === "running" && mine)
+        await waitForParts(graph, { session: step.assignee, generation: step.generation }, mine.reason, partsOf(mine).filter(one => one !== node))
+          .catch(error => { if (!NOT_NOW.includes(codeOf(error)) && codeOf(error) !== "agent.collaboration_conflict") throw error; });
+      await end();
+    }),
     hold: (input => serially(input.board_id, async () => {
       await cancelOwn(input.board_id, input.note.slice(0, 200));
-      // Over already: taken from the work's next round (what it brought is in the session already), if the Host armed it.
+      // Over already: taken from the work's next round (the SDK's board offers the Host no hold for a continuation; handing the
+      // root over to its own holder cancels it), if the Host armed it. The person's next round goes on without it.
       const step = rootOf(input.board_id), continuation = step?.continuation;
       if (step && continuation?.state === "eligible" && runtime.waits.get(continuation.wait.ref.id)?.by === "app")
         await runtime.boards.handOver({ ref: boardRef(input.board_id), nodeId: root, from: step.assignee, to: step.assignee, scope: { node: root, generation: step.generation },

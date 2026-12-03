@@ -80,7 +80,8 @@ const PRESERVED_PATTERNS = [
 /** Belongs to one running process or is rebuilt on demand: not copied, and the Home's current copy goes with the replaced contents. */
 const SKIPPED_PATTERNS = [
   /\.lock\.sqlite(?:-journal|-wal|-shm)?$/u,
-  /^agent-runtime\/(?:leases|image-intake)$/u,
+  /^agent-runtime\/leases$/u,
+  /^agent-image-intake$/u,
   /^(?:cache|search|runtime\/connectors\/cache)$/u,
   /(?:^|\/)(?:node_modules|\.venv|\.cache)$/u,
 ];

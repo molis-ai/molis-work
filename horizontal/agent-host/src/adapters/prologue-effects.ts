@@ -39,7 +39,13 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
       if (closed || observation.closed || observation.invalid) throw agentErrors.memory_read_changed("实际来源会话在本次准备后已改变，旧来源不能继续提交");
     }, dispose() { observation.closed = true; observers.delete(observation); } };
   };
-  const calls = new AsyncLocalStorage<{ control: AgentMemoryExecutionControl; active: boolean; accepted: boolean; memory?: true }>();
+  // `start` marks a run start's frame; `refused` is set once that start's own authority said no. From then on only the
+  // SDK's board bookkeeping of the refusal (the refused attempt, the continuation it claimed given back) still lands —
+  // it is no business write, and leaving the claim held would let a recovery run the work by itself (C-09).
+  const calls = new AsyncLocalStorage<{ control: AgentMemoryExecutionControl; active: boolean; accepted: boolean; memory?: true; start?: true; refused?: true }>();
+  const BOARDS = "taskboards";
+  const boardsOnly = (kinds: readonly string[]) => kinds.length > 0 && kinds.every(kind => kind.slice(kind.lastIndexOf("~") + 1) === BOARDS);
+  const refusedBookkeeping = (kinds: readonly string[]) => calls.getStore()?.refused === true && boardsOnly(kinds);
   let memoryWrites = 0, writingMemory = 0;
   const isMemoryKind = (kind: string) => kind === "memories" || kind === "memory-candidates";
   const observeMemoryWrites = () => {
@@ -50,8 +56,16 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
     };
     unchanged(); return unchanged;
   };
-  const beforeEffect = async () => { const frame = calls.getStore(); if (frame?.active) await frame.control.beforeEffect(); };
-  const assertCurrent = () => { const frame = calls.getStore(); if (frame?.active) requireSynchronous(frame.control.assert_current(), "最终授权检查必须同步完成"); };
+  const beforeEffect = async () => {
+    const frame = calls.getStore();
+    if (!frame?.active) return;
+    try { await frame.control.beforeEffect(); } catch (error) { if (frame.start) frame.refused = true; throw error; }
+  };
+  const assertCurrent = () => {
+    const frame = calls.getStore();
+    if (!frame?.active) return;
+    try { requireSynchronous(frame.control.assert_current(), "最终授权检查必须同步完成"); } catch (error) { if (frame.start) frame.refused = true; throw error; }
+  };
   const memoryTrackers = new WeakMap<StorageWriteContext, () => void>();
   const storageGuard: StorageGuard = {
     onWriteStart(context) {
@@ -86,6 +100,7 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
       const frame = calls.getStore();
       const trackMemory = memoryTrackers.get(context);
       if (!frame?.active) return trackMemory ? () => { trackMemory(); } : undefined;
+      if (refusedBookkeeping(context.entries.map(entry => entry.kind))) return undefined;
       // Only Memory's put/remove follows its canonical authorization without reopening an asynchronous window.
       if (frame.memory && (context.operation === "commit" || context.operation === "remove")) {
         assertCurrent();
@@ -94,21 +109,21 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
       return beforeEffect().then(() => () => { assertCurrent(); trackMemory?.(); });
     },
   };
-  const commitApp = <T>(write: () => Promise<T>): Promise<T> => {
-    if (!calls.getStore()?.active) return write();
+  const commitApp = <T>(kinds: readonly string[], write: () => Promise<T>): Promise<T> => {
+    if (!calls.getStore()?.active || refusedBookkeeping(kinds)) return write();
     return (async () => { await beforeEffect(); assertCurrent(); return write(); })();
   };
   const storage: NodeHost["storage"] = {
     ...(host.storage.observations === undefined ? {} : { observations: host.storage.observations.bind(host.storage) }),
     get: input => host.storage.get(input), list: input => host.storage.list(input), readSecure: input => host.storage.readSecure(input),
-    commit: input => commitApp(() => host.storage.commit(input)),
-    commitBatch: inputs => commitApp(() => host.storage.commitBatch(inputs)),
+    commit: input => commitApp([input.kind], () => host.storage.commit(input)),
+    commitBatch: inputs => commitApp(inputs.map(input => input.kind), () => host.storage.commitBatch(inputs)),
     ...(host.storage.commitGuarded === undefined ? {} : {
-      commitGuarded: (inputs, check) => commitApp(() => host.storage.commitGuarded!(inputs, check)),
+      commitGuarded: (inputs, check) => commitApp(inputs.map(input => input.kind), () => host.storage.commitGuarded!(inputs, check)),
     }),
-    remove: input => commitApp(() => host.storage.remove(input)),
-    purge: input => commitApp(() => host.storage.purge(input)),
-    discard: input => commitApp(() => host.storage.discard(input)),
+    remove: input => commitApp([input.kind], () => host.storage.remove(input)),
+    purge: input => commitApp([input.kind], () => host.storage.purge(input)),
+    discard: input => commitApp([input.kind], () => host.storage.discard(input)),
   };
   const wrap = <T extends object>(target: T, control: AgentMemoryExecutionControl): T => new Proxy(target, {
     get(object, key) {
@@ -133,7 +148,8 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
       const inherited = calls.getStore();
       return inherited?.active && inherited.memory ? call(inherited.control, work) : work();
     }
-    return call({ beforeEffect: () => execution.beforeStart?.(), assert_current: () => execution.assertBeforeStart?.() }, work);
+    const frame = { control: { beforeEffect: () => execution.beforeStart?.(), assert_current: () => execution.assertBeforeStart?.() }, active: true, accepted: false, start: true as const };
+    return calls.run(frame, work);
   };
   const bindStart = (execution: AgentStartExecution) => {
     const frame = calls.getStore();

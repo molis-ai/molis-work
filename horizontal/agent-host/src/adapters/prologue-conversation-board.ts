@@ -117,7 +117,10 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
   const projectBoard = (project: string) => open(projectBoardKey(project), 0, { kind: "project", project });
   const unfinished = (board: Board) => board.nodes.some(node => !ENDED_CELL.includes(node.state));
 
-  /** End a cell the App keeps (a conversation's cell on the project board), retrying the board's own version races. */
+  /**
+   * End a cell the App keeps (a conversation's cell on the project board), retrying the board's own version races. One that
+   * another end took down meanwhile (the project board keeps no finished cell) is ended already.
+   */
   const settleCell = async (ref: ExactRef<"task-board">, nodeId: string, to: "succeeded" | "cancelled", note: string) => {
     for (let tries = 0; ; tries++) {
       const node = runtime.boards.get(ref).nodes.find(one => one.id === nodeId);
@@ -127,7 +130,10 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
           await runtime.boards.transition({ ref, nodeId, to: "running", scope: { node: nodeId, generation: node.generation } });
         await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId, by: undefined, app: true, note, atMs: Date.now(), to });
         return;
-      } catch (error) { if (!NOT_OURS.includes(codeOf(error)) || tries >= 2) throw error; }
+      } catch (error) {
+        if (codeOf(error) === "TASKBOARD_NOT_FOUND" && !runtime.boards.get(ref).nodes.some(one => one.id === nodeId)) return;
+        if (!NOT_OURS.includes(codeOf(error)) || tries >= 2) throw error;
+      }
     }
   };
 
@@ -274,8 +280,16 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         for (const node of board.nodes) {
           const continuation = node.continuation;
           const asked = continuation?.state === "claimed" && continuation.claim?.mode === "start" && hostStarting(runtime, continuation.requestKey);
-          if ((continuation?.state === "eligible" || asked) && continuation!.target.session.id === session)
-            return { board: board.ref.id, node: node.id, requestKey: continuation!.requestKey };
+          if (!(continuation?.state === "eligible" || asked) || continuation!.target.session.id !== session) continue;
+          // A key a refused start already used starts nothing else under it (the SDK takes the same key only for the same
+          // start): that continuation is set aside — handed to its own holder, which cancels it — and the round goes on
+          // without it; what the wait brought is already in the session.
+          if (!asked && await runtime.findAgentStart(continuation!.requestKey).then(found => found !== undefined, () => true)) {
+            await runtime.boards.handOver({ ref: board.ref, nodeId: node.id, from: node.assignee, to: node.assignee, scope: { node: node.id, generation: node.generation },
+              note: "接着做的那一轮没能开始；这一轮不带它接着做", atMs: Date.now() }).catch(() => undefined);
+            continue;
+          }
+          return { board: board.ref.id, node: node.id, requestKey: continuation!.requestKey };
         }
       }
       const handed = elsewhere.flatMap(held => held.nodes.filter(node => ["ready", "running", "waiting"].includes(node.state)).map(node => ({ board: held.ref.id, node: node.id }))).at(-1);

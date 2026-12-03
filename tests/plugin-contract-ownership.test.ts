@@ -52,6 +52,8 @@ test("RAC-820: Form, Lingguang, PPT and Dataset each expose their own public con
   assert.deepEqual({ ...lingguang }, {
     LINGGUANG_PLUGIN_ID: "1664eed4-14e6-4a1d-816d-0583cff24bab",
     LINGGUANG_PROJECT_PLUGIN_ID: "lingguang",
+    LINGGUANG_SUMMARY_CHARS: 200,
+    sparkSummaryText: lingguang.sparkSummaryText,
   });
   assert.deepEqual({ ...ppt }, {
     PPT_PLUGIN_ID: "a1be8c16-c50b-45ea-9235-3bc9a4df9e89",

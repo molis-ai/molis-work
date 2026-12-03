@@ -1,4 +1,4 @@
-import { resolveActionProviderId, resolveManifestText, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { assertStageInstallation, installedStageIdentity } from "./installed-stage-identity.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectPluginJudge } from "./project-action-availability.js";
@@ -19,7 +19,7 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import { readLocalWebBody, sendLocalWebJson as sendJson } from "./web-http.js";
-import { escapeHtml, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readRollbackHold, readRollbackPoint } from "./installer/home-rollback.js";
 import { openedAgentDefinitions } from "./agent-definitions/agent-definitions.js";
 import { agentDisplayModel } from "./agent-definitions/display-words.js";

@@ -1,7 +1,7 @@
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { ComposerHandle, ComposerOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { renderComposer } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { composerKey, composing } from "../composer-rules.js";
+import { composerKey, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { composerDrafts, type ComposerDrafts } from "./composer-drafts.js";
 import { retainComposer } from "./composer-retained.js";
 import { composerMenus, type ComposerMenus } from "./composer-menus.js";

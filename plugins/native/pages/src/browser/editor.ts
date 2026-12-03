@@ -49,6 +49,7 @@ function ensureEditor(page: PagesPage, body: unknown) {
       if (!page.sel) throw new Error(uiText.text("pages.error.request"));
       const id = page.sel.id;
       if (page.saveTimer || page.dirty) await persist(page);
+      if (!page.sel || page.sel.id !== id) throw new Error(uiText.text("pages.ai.doc-changed"));
       const result = await page.api<{ text: string }>("POST", pageTail(id, "/ai"), input);
       // Typing meanwhile keeps the result: the candidate lands at the frozen range, which follows the edits. Another document open now has nowhere for it.
       if (!page.sel || page.sel.id !== id) throw new Error(uiText.text("pages.ai.doc-changed"));

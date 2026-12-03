@@ -3,7 +3,7 @@ import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/mo
 import { randomUUID } from "node:crypto";
 import { LINGGUANG_CONVERSATION } from "./prompts.js";
 import { ActionError, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { LingguangSpark } from "./contract.js";
+import type { LingguangSpark, LingguangSparkSummary } from "./contract.js";
 import type { LingguangConversationState, LingguangStores } from "./store.js";
 import { createLingguangSearchHandlers, lingguangSearchActions, revisionOf } from "./search.js";
 import { lingguangErrors } from "./error.js";
@@ -13,6 +13,7 @@ const text = { type: "string" };
 const id = { type: "string", minLength: 1 };
 const ids = { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: id };
 const spark = object({ id, project_id: id, title: text, body: text, source_kind: { const: "manual" }, status: { enum: ["inbox", "discarded"] }, created_at: text, updated_at: text });
+const sparkSummary = object({ id, project_id: id, title: text, summary: text, source_kind: { const: "manual" }, status: { enum: ["inbox", "discarded"] }, created_at: text, updated_at: text });
 const conversation = object({ id, project_id: id, spark_ids: { type: "array", items: id }, created_at: text, updated_at: text });
 const message = object({ id, conversation_id: id, role: { enum: ["user", "assistant", "stub"] }, body: text, created_at: text });
 const conversationState = object({ conversation, sparks: { type: "array", items: spark }, messages: { type: "array", items: message } });
@@ -47,7 +48,7 @@ const LINGGUANG_INTAKE = { intake_id: "capture", item_kind: "lingguang_spark", t
   start: { title: "记下一点灵感", hint: "还没想清楚，也可以先留下。", title_text: { key: "lingguang.directory.start-title" }, hint_text: { key: "lingguang.directory.start-hint" } } } as const;
 
 export const lingguangActions = {
-  list: define<Record<string, never>, { sparks: LingguangSpark[] }>("list", 1, "灵光列表", "读取当前项目尚未丢弃的全部灵光", "query", object({}), object({ sparks: { type: "array", items: spark } }), read),
+  list: define<Record<string, never>, { sparks: LingguangSparkSummary[] }>("list", 1, "灵光列表", "列出当前项目尚未丢弃的全部灵光：每条只带标题与正文的第一行（summary），正文用 get 读", "query", object({}), object({ sparks: { type: "array", items: sparkSummary } }), read),
   get: define<{ id: string }, { spark: LingguangSpark }>("get", 1, "读取灵光", "读取当前项目的一条灵光，包括已丢弃记录", "query", object({ id }), object({ spark }), read),
   // Noting a spark is taken back by discarding it (kept as a discarded record, not erased), only while it is as it was noted:
   // A replay keeps created_at even after edits, so it cannot bless a later revision for undo.

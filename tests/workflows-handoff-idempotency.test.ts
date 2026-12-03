@@ -71,7 +71,7 @@ test("a handoff is delivered once: a lost race delivers nothing and a retry re-s
     const twice = await lingguang.receive("lingguang", { title: "灵光", body: "只记一次" }, "workflow:retry-instance:2");
     assert.equal(twice.item_id, once.item_id);
     const sparks = openLingguangStore(home, PROJECT);
-    try { assert.equal(sparks.list().filter(spark => spark.body === "只记一次").length, 1); } finally { sparks.close(); }
+    try { assert.equal(sparks.list().filter(spark => spark.summary === "只记一次").length, 1, "the list carries each spark's first line, not its body"); } finally { sparks.close(); }
   } finally {
     await host.close(); db.close();
     rmSync(home, { recursive: true, force: true });

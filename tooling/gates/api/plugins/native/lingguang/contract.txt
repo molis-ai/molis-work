@@ -6,6 +6,8 @@ export declare const LINGGUANG_PLUGIN_ID = "1664eed4-14e6-4a1d-816d-0583cff24bab
 
 export declare const LINGGUANG_PROJECT_PLUGIN_ID = "lingguang";
 
+export declare const LINGGUANG_SUMMARY_CHARS = 200;
+
 export interface LingguangConversation {
     readonly id: string;
     readonly project_id: string;
@@ -37,4 +39,10 @@ export interface LingguangSpark {
     readonly updated_at: string;
 }
 
+export interface LingguangSparkSummary extends Omit<LingguangSpark, "body"> {
+    readonly summary: string;
+}
+
 export type LingguangStatus = "inbox" | "discarded";
+
+export declare function sparkSummaryText(body: string): string;

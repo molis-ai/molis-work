@@ -11,13 +11,14 @@ export const lingguangSearchActions = {
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
 /** A spark's version as every reader, result and page names it: a change of text or of status is a new version. */
-export const revisionOf = (spark: LingguangSpark) => `${spark.updated_at}:${spark.status}`;
+export const revisionOf = (spark: Pick<LingguangSpark, "updated_at" | "status">) => `${spark.updated_at}:${spark.status}`;
 
 export function createLingguangSearchHandlers(withStore: <T>(run: (store: LingguangStore) => T) => T): ActionHandlerBinding[] {
   return [
     bindSearchEntriesHandler(lingguangSearchActions.entries, () => withStore(store => store.list().map(spark => ({
-      subject: { kind: "lingguang_spark", id: spark.id }, revision: revisionOf(spark), title: spark.title || searchText(spark.body, 80), summary: "",
+      subject: { kind: "lingguang_spark", id: spark.id }, revision: revisionOf(spark), title: spark.title || searchText(spark.summary, 80), summary: "",
       updated_at: spark.updated_at, content: "context" as const, open: { surface: LINGGUANG_PROJECT_PLUGIN_ID, id: spark.id } })))),
+    // The body is read a page at a time (the platform's `subjectContext` paging), never whole.
     { ...lingguangSearchActions.subject, handle: (_caller, input) => withStore(store => {
       let spark: LingguangSpark;
       try { spark = store.get((input as { subject_id: string }).subject_id); }
@@ -27,7 +28,7 @@ export function createLingguangSearchHandlers(withStore: <T>(run: (store: Linggu
       }
       if (spark.status === "discarded") throw lingguangErrors.not_found("这条灵光已丢弃");
       return subjectContext({ subject: { kind: "lingguang_spark", id: spark.id }, revision: revisionOf(spark), title: spark.title || searchText(spark.body, 80),
-        content: spark.body, open: { surface: LINGGUANG_PROJECT_PLUGIN_ID, id: spark.id } });
+        content: spark.body, open: { surface: LINGGUANG_PROJECT_PLUGIN_ID, id: spark.id } }, input as { offset?: number });
     }) },
   ];
 }

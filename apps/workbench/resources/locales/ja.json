@@ -9435,6 +9435,7 @@
     "workbench.blueprints.error.change-target-mismatch": "同じ設定項目の提案内容のみ変更できます。",
     "workbench.blueprints.error.owner-not-in-preview": "プレビューに表示されている設定の提供元のみ選択できます。",
     "workbench.brought-text.beginning-only": "{title}（冒頭のみ）",
+    "workbench.brought-text.round-too-full": "選んだ方法と資料が多すぎて、一度には渡せません。何回かに分けて送ってください。",
     "workbench.package-install-card.permission-count": {
       "plural_arg": "count",
       "forms": {

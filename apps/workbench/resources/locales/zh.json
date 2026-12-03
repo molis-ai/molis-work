@@ -9605,6 +9605,7 @@
     "workbench.blueprints.error.change-target-mismatch": "只能修改同一项设置的建议内容",
     "workbench.blueprints.error.owner-not-in-preview": "只能选择预览里列出的设置来源",
     "workbench.brought-text.beginning-only": "{title}（只带了开头）",
+    "workbench.brought-text.round-too-full": "这一轮选的方法和材料太多，一次带不下：请分几次发",
     "workbench.package-install-card.permission-count": {
       "plural_arg": "count",
       "forms": {

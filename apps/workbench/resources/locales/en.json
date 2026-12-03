@@ -10407,6 +10407,7 @@
     "workbench.blueprints.error.change-target-mismatch": "You can only edit the proposed value for the same setting.",
     "workbench.blueprints.error.owner-not-in-preview": "You can only choose a setting owner listed in the preview.",
     "workbench.brought-text.beginning-only": "{title} (beginning only)",
+    "workbench.brought-text.round-too-full": "This message brings more methods and materials than one round can carry. Please send them over a few messages.",
     "workbench.package-install-card.permission-count": {
       "plural_arg": "count",
       "forms": {

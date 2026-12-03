@@ -21,8 +21,8 @@ const { material_text_chars: MAX_ATTACHMENT_TEXT, round_text_chars: MAX_MATERIAL
 export const ASSISTANT_ATTACHMENT_OWNER: AttachmentOwner = { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, project_id: null };
 
 export interface AssistantAttachmentPort {
-  /** `existing` hears when the same bytes were already kept: then this call has nothing of its own to let go. */
-  attach(upload: MaterialUpload, options?: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void>; existing?: () => void }): Promise<ConversationAttachment>;
+  /** `admit` sees a newly read document's text before it is kept, and refuses it by throwing: then nothing is kept. */
+  attach(upload: MaterialUpload, options?: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void>; admit?: (text: string) => void }): Promise<ConversationAttachment>;
   read(ref: MaterialRef, request: AttachmentRead): Promise<AttachmentReadResult>;
   /** Whether the bytes are still kept: an attachment the person can see and send again. */
   holds(ref: MaterialRef): boolean;
@@ -67,7 +67,7 @@ export class AssistantMaterialAccess {
    * is read once by the platform's readers (PDF, Word, text, a picture's words) into bounded text for this
    * Send's materials. What cannot be read says why (scanned, encrypted, damaged, a kind no reader takes); nothing is guessed.
    * `room` is how much text the Send still has room for (`round_text_chars` less what the strip already carries): a document whose
-   * text does not fit is let go again and refused (`assistant.limit`), so no attachment is kept that no Send can carry.
+   * text does not fit is refused (`assistant.limit`) before it is kept, so no attachment is kept that no Send can carry.
    */
   async readAttachment(input: { name: string; data: string; room?: number }, control: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void> } = {}): Promise<AssistantMaterial & { pages?: number; truncated?: boolean }> {
     const name = typeof input?.name === "string" ? cutHead(input.name.trim(), 200) : "";
@@ -75,17 +75,27 @@ export class AssistantMaterialAccess {
     const attachments = this.attachments;
     if (!attachments) throw assistantErrors.unsupported("当前环境不能保存附件");
     const said = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^[A-Z_]+:\s*/, "");
-    let attached: ConversationAttachment, existing = false;
-    try { attached = await attachments.attach({ file_name: name, data_base64: input.data }, { ...control, existing: () => { existing = true; } }); }
-    catch (error) { throw (error as { code?: string }).code === "material.attachment.unsupported" ? assistantErrors.unsupported(said(error)) : assistantErrors.invalid(said(error)); }
+    const room = typeof input.room === "number" ? Math.max(0, input.room) : Infinity;
+    const tooLong = () => assistantErrors.limit("材料正文合计过长，请只带需要的片段");
+    let attached: ConversationAttachment;
+    let refused = false;
+    const admit = (text: string) => {
+      if (cutHead(text, MAX_ATTACHMENT_TEXT).length <= room) return;
+      refused = true;
+      throw tooLong();
+    };
+    try { attached = await attachments.attach({ file_name: name, data_base64: input.data }, { ...control, admit }); }
+    catch (error) {
+      if (refused) throw tooLong();
+      throw (error as { code?: string }).code === "material.attachment.unsupported" ? assistantErrors.unsupported(said(error)) : assistantErrors.invalid(said(error));
+    }
     if (attached.kind === "image") {
       return { material_id: `image-${randomUUID()}`, kind: "image", title: name, explicit: true,
         image: { attachment: attached.ref, media_type: attached.media_type, byte_length: attached.byte_length } };
     }
-    // A file kept by this call but then not used is let go again: one that cannot be read, has no words, or does not fit. Not one
-    // kept before (the same bytes already on the strip, or named by a work): that one is still someone's.
+    // A file kept but then not used is let go again, unless a work already refers to it: one that cannot be read, or has no words.
     const letGo = async () => {
-      if (!existing && !(this.store.referencesAttachment?.(attached.ref.subject.id) ?? false)) await attachments.forget?.([attached.ref]).catch(() => undefined);
+      if (!(this.store.referencesAttachment?.(attached.ref.subject.id) ?? false)) await attachments.forget?.([attached.ref]).catch(() => undefined);
     };
     const read = await attachments.read(attached.ref, { as: "text", signal: control.signal }).catch(async error => {
       await letGo();
@@ -100,10 +110,8 @@ export class AssistantMaterialAccess {
       throw assistantErrors.invalid(`${title}里没有读到文字${details}`);
     }
     const text = cutHead(whole, MAX_ATTACHMENT_TEXT), truncated = whole.length > MAX_ATTACHMENT_TEXT || attached.text?.truncated === true;
-    if (typeof input.room === "number" && text.length > Math.max(0, input.room)) {
-      await letGo();
-      throw assistantErrors.limit("材料正文合计过长，请只带需要的片段");
-    }
+    // The same bytes kept before (on the strip already, or named by a work) were not read again: still someone's, refused as they are.
+    if (text.length > room) throw tooLong();
     const pages = attached.text?.pages ?? undefined;
     const note = pages ? `${pages} 页${truncated ? "，只取了前面一部分" : ""}` : truncated ? "只取了前面一部分" : "";
     return { material_id: `file-${randomUUID()}`, kind: "file", title: name + (note ? `（${note}）` : ""),

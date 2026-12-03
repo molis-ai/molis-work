@@ -234,7 +234,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     await assert.rejects(service.materialAccess.readAttachment({ name: "notes.txt", data: unreadable.toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid");
     failing.mock.restore();
     assert.equal(existsSync(unreadableBlob), false, "an attachment whose reading failed leaves no orphan blob on disk");
-    // U-LIM a document whose text is past what the Send still has room for is let go, not kept, and says why.
+    // U-LIM a document whose text is past what the Send still has room for is refused before it is kept, and says why.
     const tooMuch = Buffer.from("多".repeat(1_001), "utf8");
     const tooMuchBlob = join(home, "conversation-attachments", "blobs", createHash("sha256").update(tooMuch).digest("hex"));
     await assert.rejects(service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64"), room: 1_000 }),
@@ -246,6 +246,14 @@ test("a picture the person brings is kept by the platform's attachments and show
     await assert.rejects(service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64"), room: 0 }),
       (error: unknown) => error instanceof ActionError && error.code === "assistant.limit");
     assert.equal(attachments.holds(fitting.file_attachment!), true, "refusing a second copy does not let go of the first");
+    // Two offers of the same new bytes at once, one past its room: the refused one kept nothing, so it lets go of nothing the other kept.
+    const both = Buffer.from("并".repeat(1_001), "utf8");
+    const [over, kept] = await Promise.allSettled([
+      service.materialAccess.readAttachment({ name: "both.txt", data: both.toString("base64"), room: 1_000 }),
+      service.materialAccess.readAttachment({ name: "both.txt", data: both.toString("base64"), room: 1_001 }),
+    ]);
+    assert.ok(over.status === "rejected" && over.reason instanceof ActionError && over.reason.code === "assistant.limit");
+    assert.ok(kept.status === "fulfilled" && attachments.holds(kept.value.file_attachment!), "the offer that fits keeps its attachment");
     // LH4C-3 text cut to the bound when a Send reads it again says so, as when it was first read.
     const long = await service.materialAccess.readAttachment({ name: "long.txt", data: Buffer.from("长".repeat(60_001), "utf8").toString("base64") });
     assert.equal(long.truncated, true);

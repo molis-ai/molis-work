@@ -12,6 +12,7 @@ import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-def
 import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
+import { MAX_SKILL_BODY_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { AssistantService, AssistantStore, assistantAuthority, assistantServiceFor, homeAgentDefinitions, homeStores } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
 import { createPagesPlugin } from "@molis-ai/molis-work-plugin-pages";
@@ -277,11 +278,13 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   clock = new Date("2026-11-23T09:15:58.999Z");
   const second = await roundMaterials([]);
   assert.equal(second.materials.find(m => m.material_id === "situation")!.text, firstSituation, "situation stays cache-identical within the same minute");
-  // Decision 58: 35 dynamic materials still never truncate pinned `situation` under the 30-item cap.
-  const flood = Array.from({ length: 35 }, (_, i) => ({ material_id: `extra-${i}`, kind: "text" as const, title: `材料 ${i}`, explicit: true, text: `正文 ${i}` }));
+  // Decision 58: sent materials filling every dynamic slot (29 with no roles) never truncate pinned `situation`
+  // under the 30-item cap; the other dynamic context gives way and every sent material arrives whole.
+  const flood = Array.from({ length: 29 }, (_, i) => ({ material_id: `extra-${i}`, kind: "text" as const, title: `材料 ${i}`, explicit: true, text: `正文 ${i}` }));
   const capped = await roundMaterials(flood);
   assert.equal(capped.materials.length, 30, "total materials stay within the 30-item cap");
   assert.ok(capped.materials.some(m => m.material_id === "situation"), "situation is pinned and never truncated");
+  assert.equal(capped.materials.filter(m => m.material_id.startsWith("material-extra-")).length, 29, "every sent material arrives");
 
   // Gateway handle translation boundary: translates sN on check & invoke, passes full SkillRef through, rejects unknown handles, never wraps offer.
   const handles = first.skillHandles!;
@@ -461,7 +464,8 @@ test("P1 #4: 30-item cap prioritizes dynamic safety context over semi-static cat
       recordSignedUse: () => {},
       recordSkillUse: () => {},
       skills: async () => currentMethods,
-      readSkills: async () => [],
+      // A chosen Skill's body at the longest a round takes whole: two parts each (Case E).
+      readSkills: async (_project, refs) => refs.map(ref => ({ ref, ok: true as const, name: ref.skill_id, body: "做".repeat(MAX_SKILL_BODY_CHARS) })),
     },
   }, "web-user");
   try {
@@ -536,6 +540,20 @@ test("P1 #4: 30-item cap prioritizes dynamic safety context over semi-static cat
     const [kept] = store.rounds(sentD.work.work_id)[0]!.materials;
     assert.equal(kept!.text!.length, one, "the text is cut to one material's bound");
     assert.ok(kept!.title !== "长文" && kept!.title.includes("长文"), "its title says only the beginning came along");
+
+    // Case E (U-LIM): a chosen method's body is outside the text total, so methods chosen with “/” can outgrow a round. As many as
+    // fit go whole; one more and the Send is refused before anything starts — never sent with the later methods' parts left out.
+    const methodsOf = (count: number) => Array.from({ length: count }, (_, i) => ({ material_id: `e${i}`, kind: "method" as const, title: "方法", explicit: true,
+      method: { kind: "skill" as const, ref: manyMethods[i]!.ref } }));
+    const fits = Math.floor(29 / 2);
+    const sentE = await service.send({ text: "按这些方法做", request_id: "overflow-methods-1", materials: methodsOf(fits) }, {});
+    await until(async () => (await service.read(sentE.work.work_id)).work.state === "completed", "case E");
+    const methodParts = capturedMaterials.filter(item => item.material_id.startsWith("material-"));
+    assert.equal(methodParts.length, fits * 2, "every part of every chosen method reaches the round");
+    const workE = store.create({ actor_id: "web-user", scope: { kind: "personal" }, title: "方法过多", origin: null });
+    await assert.rejects(service.send({ work_id: workE.work_id, text: "按这些方法做", request_id: "overflow-methods-2", materials: methodsOf(fits + 1) }, {}),
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.limit", "one method more is refused at the Send");
+    assert.equal(store.rounds(workE.work_id).length, 0, "no round started with some methods left out");
   } finally {
     service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true });
   }

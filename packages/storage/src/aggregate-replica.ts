@@ -1,10 +1,11 @@
 import { compileAggregateTrackingSql, aggregateTrackingSeedSql, aggregateNamesProject } from './aggregate-tracking.js';
 import {readDatabaseSpace} from './space.js';
 import { syncError } from './project-replica-sync-errors.js';
+import { readFields, readRow } from '@molis-ai/molis-work-plugin-sdk';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { createSqliteReplica, initializeReplica, replicaTransaction, type ReplicaDatabase } from './replica.js';
 
-import type { SyncPortableRow as PortableRow, SyncAggregateRecords as AggregateRecords, SyncAggregateDefinition as AggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
+import type { SyncAggregateRecords as AggregateRecords, SyncAggregateDefinition as AggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 export type { SyncPortableRow as PortableRow, SyncAggregateRecords as AggregateRecords, SyncAggregateDefinition as AggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 export const AGGREGATE_REPLICA_SCHEMA_SQL='CREATE TABLE IF NOT EXISTS aggregate_editor_versions (key TEXT PRIMARY KEY, version INTEGER NOT NULL);';
 export type {AggregateReplicaContext} from '@molis-ai/molis-work-contracts/platform/plugin-registration';
@@ -62,7 +63,7 @@ export function createAggregatePortableOwner(db:ReplicaDatabase,definitions:read
     read(key:string) {
       const {projectId,id,definition:d}=decode(key),project=context.project(projectId),row=local(d,id,projectId);
       if(!row)return null;
-      const value:AggregateRecords={record:pick(row,d.columns),children:Object.fromEntries(d.children.map(c=>[c.table,db.prepare(`SELECT ${c.columns.join(',')} FROM ${c.table} WHERE ${c.parent}=? ORDER BY ${c.orderBy}`).all(id).map(row=>validateAggregatePortableRow(row,c.columns))]))};
+      const value:AggregateRecords={record:readRow(row,d.columns,invalid),children:Object.fromEntries(d.children.map(c=>[c.table,db.prepare(`SELECT ${c.columns.join(',')} FROM ${c.table} WHERE ${c.parent}=? ORDER BY ${c.orderBy}`).all(id).map(row=>readRow(row,c.columns,invalid))]))};
       d.validate(value);
       const envelope={format:1,spaceId:context.spaceId,project:{id:projectId,title:project.title},...value};
       size(envelope);return envelope;
@@ -75,17 +76,17 @@ export function createAggregatePortableOwner(db:ReplicaDatabase,definitions:read
         if(aggregateNamesProject(d))db.prepare(`DELETE FROM ${d.table} WHERE id=? AND project_id=?`).run(id,projectId);else db.prepare(`DELETE FROM ${d.table} WHERE id=?`).run(id);
         return;
       }
-      size(value);const wire=object(value);exact(wire,['format','spaceId','project','record','children']);
-      const project=object(wire.project);exact(project,['id','title']);
+      size(value);const wire=readFields(value,['format','spaceId','project','record','children'],[],invalid);
+      const project=readFields(wire.project,['id','title'],[],invalid);
       if(wire.format!==1||wire.spaceId!==context.spaceId||project.id!==projectId||typeof project.title!=='string'||project.title.length>120)invalid();
-      const record=validateAggregatePortableRow(wire.record,d.columns),children=object(wire.children);exact(children,d.children.map(c=>c.table));
+      const record=readRow(wire.record,d.columns,invalid),children=readFields(wire.children,d.children.map(c=>c.table),[],invalid);
       if(record.id!==id||aggregateNamesProject(d)&&record.project_id!==projectId)invalid();
       const parsed:AggregateRecords={record,children:{}};
       for(const c of d.children){
         const rows=children[c.table];if(!Array.isArray(rows)||rows.length>10000)invalid();
         const seen=new Set<string>();
         parsed.children[c.table]=rows.map(row=>{
-          const result=validateAggregatePortableRow(row,c.columns);
+          const result=readRow(row,c.columns,invalid);
           const identity=c.identityColumns??['id'],values=identity.map(k=>result[k]);
           if(result[c.parent]!==id||values.some(v=>typeof v!=='string'||!v||v.length>200)||seen.has(JSON.stringify(values)))invalid();
           seen.add(JSON.stringify(values));
@@ -109,9 +110,5 @@ export function createAggregatePortableOwner(db:ReplicaDatabase,definitions:read
   };
 }
 
-function pick(row:Readonly<Record<string,unknown>>,columns:readonly string[]):PortableRow{return validateAggregatePortableRow(Object.fromEntries(columns.map(k=>[k,row[k]!])),columns);}
-function object(value:unknown):Record<string,unknown>{if(!value||typeof value!=='object'||Array.isArray(value))invalid();return value as Record<string,unknown>;}
-function exact(row:Record<string,unknown>,columns:readonly string[]){if(Object.keys(row).length!==columns.length||columns.some(k=>!Object.hasOwn(row,k)))invalid();}
-export function validateAggregatePortableRow(value:unknown,columns:readonly string[]):PortableRow{const row=object(value);exact(row,columns);if(Object.values(row).some(v=>v!==null&&typeof v!=='string'&&(typeof v!=='number'||!Number.isFinite(v))))invalid();return row as PortableRow;}
 function size(value:unknown){if(Buffer.byteLength(JSON.stringify(value))>100000000)throw syncError("limit",'此资产超过账号容量上限（100 MB），原数据仍保留在本机');}
 function invalid():never{throw syncError("invalid",'同步资产格式不合法');}

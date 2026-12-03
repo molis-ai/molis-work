@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { DatabaseSync } from 'node:sqlite';
 import { FUNCTIONS_DEFAULT_MODEL, type JudgmentRuleActionMap, type JudgmentRuleCriteria } from '@molis-ai/molis-work-contracts/modules/functions';
-import { personalConfigRecord, personalConfigJournal, personalConfigReplica } from '@molis-ai/molis-work-storage';
+import { readFields } from '@molis-ai/molis-work-plugin-sdk';
+import { personalConfigJournal, personalConfigReplica } from '@molis-ai/molis-work-storage';
 import { assertFunctionKey, functionsErrors, isPinnedJevModel } from './keys.js';
 import { FIRST_PUBLISHED_RULE_REVISION, assertPrimitive, assertSceneReference, normalizeActionMap, normalizeCriteria, normalizeDraftInstructions, normalizeName, normalizeSceneId, normalizeSceneMap, normalizeSubjectKinds } from './record-rules.js';
 import { buildRecord, insert } from './record-rows.js';
@@ -9,6 +10,7 @@ import { buildRecord, insert } from './record-rows.js';
 const namespace = 'personal_judgment_rules';
 export const judgmentConfigJournal = personalConfigJournal(namespace, 'functions', row => `${row}.id`, row => `${row}.id NOT LIKE 'declared:%'`);
 const invalid = () => functionsErrors.invalid('判断规则的同步定义无效');
+const refuse = (): never => { throw invalid(); };
 const fields = ['name', 'function_key', 'primitive', 'status', 'version', 'model', 'instructions', 'criteria', 'scene_id', 'scene_version',
   'scene_provider_id', 'subject_kinds', 'scene_map', 'action_map', 'created_at', 'published_at'] as const;
 const validId = (value: string) => /^[A-Za-z0-9_.-]{1,160}$/u.test(value);
@@ -25,7 +27,7 @@ function rowToDefinition(row: Record<string, unknown>) {
 }
 
 function definition(input: unknown) {
-  const row = personalConfigRecord(input, fields);
+  const row = readFields(input, fields, [], refuse);
   if (typeof row.name !== 'string' || typeof row.function_key !== 'string' || typeof row.primitive !== 'string'
     || (row.status !== 'draft' && row.status !== 'published') || typeof row.model !== 'string' || typeof row.instructions !== 'string'
     || !(row.scene_id === null || typeof row.scene_id === 'string') || !(row.scene_provider_id === null || typeof row.scene_provider_id === 'string')

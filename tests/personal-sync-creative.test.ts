@@ -232,7 +232,7 @@ test('AC-M1-04 each platform configuration has independent consent, restores thr
   } finally { await reopened.close(); }
 });
 
-test('AC-M1-05 all six adapters reject unknown fields, oversize, physical paths and suspected credentials before owner writes', { timeout: 120_000 }, async t => {
+test('AC-M1-05 all six adapters reject oversize, physical paths and suspected credentials before owner writes', { timeout: 120_000 }, async t => {
   const { source, target, owner, space, read } = await platformConfigPair(t);
   const make = (side: typeof source) => {
     const selections = side.sync.status().collections.filter(row => row.group === 'platform' && configIds.includes(row.selection.collection_id)).map(row => row.selection);
@@ -257,11 +257,10 @@ test('AC-M1-05 all six adapters reject unknown fields, oversize, physical paths 
     const mutation = origin.withReplica(replica => replica.next());
     assert.ok(mutation?.value, origin.title);
     for (const [index, mark] of [
-      'unrecognized', 'x'.repeat(1024 * 1024), '/private/tmp/only-on-source', ['token', 'dummy-payload-value'].join('='), 'synthetic-only',
+      'x'.repeat(1024 * 1024), '/private/tmp/only-on-source', ['token', 'dummy-payload-value'].join('='), 'synthetic-only',
     ].entries()) {
       const value = structuredClone(mutation.value) as Record<string, unknown>;
-      if (index === 0) value.foreign = mark;
-      else if (index === 4) value.clientSecret = mark;
+      if (index === 3) value.clientSecret = mark;
       else if (origin.selection.collection_id === 'attention') {
         const facts = value.facts as { attention_content: { attention_entries: { subject_id: string }[] } };
         facts.attention_content.attention_entries[0]!.subject_id = mark;

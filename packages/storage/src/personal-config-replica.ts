@@ -1,8 +1,9 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import { createSyncConflictState, isRecord } from '@molis-ai/molis-work-plugin-sdk';
+import { createSyncConflictState, isRecord, readFields } from '@molis-ai/molis-work-plugin-sdk';
 import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkRowsSql, replicaMarkSql, replicaSchemaSql, type ReplicaDatabase } from './replica.js';
 
 const invalid = () => new ActionError('actions.input_invalid', '个人配置的同步内容无效，原内容已保留');
+const refuse = (): never => { throw invalid(); };
 const secretName = /(?:^|[_ .-])(?:password|passwd|secrets?|tokens?|credentials?|api[_ -]?keys?|private[_ -]?keys?|authorization|keychain)(?:$|[_ .-])/iu;
 const secretValue = /-----BEGIN [^-\r\n]*PRIVATE KEY-----|\b(?:Bearer\s+[A-Za-z0-9._~+/=-]{12,}|(?:gh[pousr]_|github_pat_|sk-(?:proj-)?)[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{35}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b|\b(?:password|passwd|secret|token|credentials?|api[_ -]?key|private[_ -]?key)["']?\s*[:=]\s*["']?[^\s"',;}]{4,}/iu;
 const physicalPath = /(?:^|[\s="'`([,:])(?:file:\/\/|~[\\/]|[a-z]:[\\/]|\\\\|\/(?!\/)[^\s/]+(?:\/[^\s]*|(?=$|[\s"'`,)])))/iu;
@@ -33,11 +34,6 @@ export function assertPortableConfig(value: unknown, maximumBytes: number): void
   if (Buffer.byteLength(JSON.stringify(value)) > maximumBytes) throw new ActionError('actions.input_invalid', '个人配置超过同步体积上限，原内容已保留');
 }
 
-export function personalConfigRecord(value: unknown, fields: readonly string[]): Record<string, unknown> {
-  if (!isRecord(value) || Object.keys(value).length !== fields.length || fields.some(field => !Object.hasOwn(value, field))) throw invalid();
-  return value;
-}
-
 /** Static SQL supplied by the same owner that declares the business table. The seed runs only in the explicit upgrade. */
 export function personalConfigJournal(namespace: string, table: string, key: (row: string) => string, eligible: (row: string) => string = () => '1=1') {
   const seed = replicaMarkRowsSql(`SELECT DISTINCT ${key('saved')} AS key FROM ${table} AS saved WHERE ${eligible('saved')}`, namespace);
@@ -60,7 +56,7 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
   const unseal = (value: unknown) => {
     if (value === null) return null;
     assertPortableConfig(value, owner.maximumBytes);
-    const row = personalConfigRecord(value, ['space_id', 'data']);
+    const row = readFields(value, ['space_id', 'data'], [], refuse);
     if (row.space_id !== context.spaceId || row.data === null) throw new ActionError('actions.forbidden', '个人配置不属于当前空间');
     return row.data;
   };

@@ -5,13 +5,14 @@ import { isDeepStrictEqual } from 'node:util';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { UiAppearanceSelection } from '@molis-ai/molis-work-contracts/platform/ui';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { createSyncDocument, parseSyncDocumentValue } from '@molis-ai/molis-work-plugin-sdk';
-import { assertPortableConfig, personalConfigRecord, createAtomicFileDocument, readStorageSpace } from '@molis-ai/molis-work-storage';
+import { createSyncDocument, parseSyncDocumentValue, readFields } from '@molis-ai/molis-work-plugin-sdk';
+import { assertPortableConfig, createAtomicFileDocument, readStorageSpace } from '@molis-ai/molis-work-storage';
 import { builtinAppearance } from './builtins.js';
 import { APPEARANCE_STATE_FILE, isSelection, parseAppearanceValues, type AppearanceState, type AppearanceValues, type createStateFile } from './state.js';
 
 const appearanceKey = 'appearance';
 const invalid = () => new ActionError('actions.input_invalid', '外观的同步选择无效');
+const refuse = (): never => { throw invalid(); };
 
 export function appearanceDocument(home: string, file: ReturnType<typeof createStateFile>, spaceId: string, actor: string,
   authorize: () => void, changed: (revision: number) => void) {
@@ -32,7 +33,7 @@ export function appearanceDocument(home: string, file: ReturnType<typeof createS
   const decode = (source: string | null) => source === null ? file.empty : APPEARANCE_STATE_FILE.parse(JSON.parse(source));
   const selection = (value: unknown): UiAppearanceSelection => {
     assertPortableConfig(value, 4096);
-    const row = personalConfigRecord(value, ['space_id', 'selection']);
+    const row = readFields(value, ['space_id', 'selection'], [], refuse);
     if (row.space_id !== spaceId || !isSelection(row.selection)) throw invalid();
     if (builtinAppearance().resolve(row.selection).problems.length) throw new ActionError('actions.unavailable', '这套外观在当前设备不可用', { details: { sync_waiting: true } });
     return row.selection;
@@ -57,7 +58,7 @@ export function appearanceDocument(home: string, file: ReturnType<typeof createS
       if (key !== appearanceKey) throw invalid();
       if (value !== undefined && value !== null) {
         assertPortableConfig(value, 4096);
-        const row = personalConfigRecord(value, ['space_id', 'selection']);
+        const row = readFields(value, ['space_id', 'selection'], [], refuse);
         if (row.space_id !== spaceId || !isSelection(row.selection)) throw invalid();
       }
     },

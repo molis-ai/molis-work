@@ -1,7 +1,8 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PERSON_SETTING_LIMITS, type PersonSettingDeclaration, type PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PersonSettingRecord } from "@molis-ai/molis-work-contracts/services/person-settings";
-import { assertPortableConfig, openBaselineHomeSqlite, personalConfigJournal, personalConfigRecord, personalConfigReplica, type HomeStoreDeclaration, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { readFields } from "@molis-ai/molis-work-plugin-sdk";
+import { assertPortableConfig, openBaselineHomeSqlite, personalConfigJournal, personalConfigReplica, type HomeStoreDeclaration, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 
 export type { PersonSettingRecord };
 
@@ -181,7 +182,7 @@ export function personSettingsConfigReplica(db: Parameters<typeof personalConfig
         scheduleRefresh?.(target.install_id);
         return;
       }
-      const { value } = personalConfigRecord(data, ["value"]);
+      const { value } = readFields(data, ["value"], [], () => { throw new ActionError("actions.input_invalid", "个人配置的同步内容无效，原内容已保留"); });
       assertPortableConfig(value, PERSON_SETTING_LIMITS.value_bytes);
       const current = db.prepare("SELECT revision FROM person_settings WHERE install_id = ? AND key = ?").get(target.install_id, target.key) as { revision: number } | undefined;
       db.prepare(`INSERT INTO person_settings (install_id, plugin_id, key, kind, portable, value_json, revision, updated_at) VALUES (?, ?, ?, 'preference', 1, ?, ?, ?)

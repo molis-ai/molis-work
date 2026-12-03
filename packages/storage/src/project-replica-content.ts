@@ -1,5 +1,6 @@
 import type {ProjectReplicaDefinition,ProjectReplicaRows} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import {defineErrorCodes} from '@molis-ai/molis-work-contracts/platform/actions';
+import {readFields} from '@molis-ai/molis-work-plugin-sdk';
 import {createProjectReplicaSection,validateProjectReplicaRows} from './project-replica.js';
 import {createSqliteReplica,namespacedReplicaDatabase,type ReplicaDatabase} from './replica.js';
 import {readDatabaseSpace} from './space.js';
@@ -13,9 +14,9 @@ export const PROJECT_SECTIONS_INLINE_ENCODING={format:1} as const;
 
 /** Complete pure owner validation before project creation; target identity and execution guards remain transactional. */
 export function validateProjectContentReplication(value:unknown,definitions:readonly ProjectReplicaDefinition[],context:{spaceId:string;projectId:string;authorize():void}){
- context.authorize();size(value);const wire=object(value);exact(wire,['format','spaceId','project','facts']);const project=object(wire.project);exact(project,['id','title']);
+ context.authorize();size(value);const wire=readFields(value,['format','spaceId','project','facts'],[],invalid);const project=readFields(wire.project,['id','title'],[],invalid);
  if(wire.format!==PROJECT_SECTIONS_INLINE_ENCODING.format||wire.spaceId!==context.spaceId||project.id!==context.projectId||typeof project.title!=='string'||!project.title.trim()||project.title.length>120)invalid();
- const facts=object(wire.facts);exact(facts,definitions.map(d=>d.id));const rows=definitions.map(d=>{const part=validateProjectReplicaRows(facts[d.id],d,context.projectId);d.validate(part,context.projectId);return part;});
+ const facts=readFields(wire.facts,definitions.map(d=>d.id),[],invalid);const rows=definitions.map(d=>{const part=validateProjectReplicaRows(facts[d.id],d,context.projectId);d.validate(part,context.projectId);return part;});
  context.authorize();return rows;
 }
 /** Transactional project replication of explicit owner sections, without discovery or execution. */
@@ -37,7 +38,5 @@ export function createProjectContentReplicaFactory(definitions:readonly ProjectR
   });
  };
 }
-function object(value:unknown):Record<string,unknown>{if(!value||typeof value!=='object'||Array.isArray(value))invalid();return value as Record<string,unknown>;}
-function exact(row:Record<string,unknown>,keys:readonly string[]):void{if(Object.keys(row).length!==keys.length||keys.some(k=>!Object.hasOwn(row,k)))invalid();}
 function size(value:unknown):void{if(Buffer.byteLength(JSON.stringify(value))>100000000)throw errors.sync_sections_limit('项目内容超过同步容量上限');}
 function invalid():never{throw errors.sync_sections_invalid('项目同步内容、归属或关联无效');}

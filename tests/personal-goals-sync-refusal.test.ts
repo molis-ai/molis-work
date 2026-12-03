@@ -10,7 +10,7 @@ import type { ReviewRequest } from '@molis-ai/molis-work-contracts/platform/ui';
 import type { ProjectTrustedDecision } from '@molis-ai/molis-work-contracts/services/project-approvals';
 import { mcpGoalReviews } from './fixtures/project-review-entry.js';
 
-type GoalWire = { spaceId: string; facts: Record<string, ProjectReplicaRows>; journal: { events: Array<Record<string, string>> } };
+type GoalWire = { spaceId: string; project: { id: string; title: string }; facts: Record<string, ProjectReplicaRows>; journal: { events: Array<Record<string, string>> } };
 test('GSYNC-05 invalid journal anchors, cross-project rows and decisions fail atomically even during explicit resolution', async t => {
   const f = await fixture(t), p = f.project.project_id;
   f.edit(0, app => work(app, p)); await f.enable();
@@ -18,7 +18,8 @@ test('GSYNC-05 invalid journal anchors, cross-project rows and decisions fail at
   const before = f.edit(1, (app, db) => ({ state: app.goalEvents.readState(p, 'goal-main'), events: db.readEventsDescending(p) }));
   const edits: Array<(w: GoalWire) => void> = [
     w => { w.spaceId = 'foreign'; },
-    w => { w.facts.goals!.goals![0]!.project_id = 'foreign-project'; },
+    // A Goals library is one project's, so its rows name no project (batch 109-1); the envelope does.
+    w => { w.project.id = 'foreign-project'; },
     w => { w.facts.goals!.goal_work_events![0]!.journal_seq = '@event:missing'; },
     w => { w.facts.goals!.goal_work_events![0]!.journal_seq = '@start'; },
     w => { w.facts.goals!.goal_event_applied_decisions![0]!.authority_source = 'runtime_dialogue'; },
@@ -196,7 +197,7 @@ test('GSYNC-05 malformed facts and foreign space roll back all Goal facts; revok
   const original = f.events[0]!;
   const before = f.edit(1, (app, db) => ({ state: app.goalEvents.readState(p, 'goal-main'), events: db.readEventsDescending(p) }));
   const wire = structuredClone(original.value);
-  (goalWire(wire) as {facts:{goals:{goals:Array<Record<string,unknown>>}}}).facts.goals.goals[0]!.injected = 'unknown field';
+  delete (goalWire(wire) as {facts:{goals:{goals:Array<Record<string,unknown>>}}}).facts.goals.goals[0]!.outcome;
   f.replica(1, r => r.receive({ ...original, operationId: 'malformed', value: wire, revision: original.revision + 1 }));
   assert.match(f.replica(1, r => r.conflicts()[0]!.reason), /replica_columns_invalid/);
   assert.deepEqual(f.edit(1, (app, db) => ({ state: app.goalEvents.readState(p, 'goal-main'), events: db.readEventsDescending(p) })), before);
@@ -209,7 +210,7 @@ test('GSYNC-05 malformed facts and foreign space roll back all Goal facts; revok
 /** A concern on the wire's first event, complete but for what it cites. */
 function citeConcern(w: GoalWire, cited: string): void {
   const goals = w.facts.goals!, event = goals.goal_work_events![0]!, at = String(event.created_at);
-  (goals.goal_event_concerns ??= []).push({ concern_id: 'concern-cited', project_id: goals.goals![0]!.project_id, goal_id: event.goal_id, event_id: event.event_id,
+  (goals.goal_event_concerns ??= []).push({ concern_id: 'concern-cited', goal_id: event.goal_id, event_id: event.event_id,
     title: '供应商', statement: '可能延期', scope_json: '{}', blocks_closure: 0, status: 'open', resolution_reason: null, resolution_event_id: null,
     cited_decision_id: null, previous_status: null, created_at: at, updated_at: at, cited_subjects_json: cited });
 }

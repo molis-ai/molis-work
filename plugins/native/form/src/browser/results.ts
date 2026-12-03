@@ -110,10 +110,10 @@ export const submitPreview = async (page: FormPage) => {
   try {
     const answers = collectAnswers(page.previewEl);
     if (missingRequired(page.previewQuestions, answers)) { showNote(page, uiText.text("form.fill.missing-required"), true, "required"); return; }
-    const input = { id: sel.id, expected_version: page.previewVersion, answers };
+    const input = { id: sel.id, answers };
     const fingerprint = JSON.stringify(input);
     if (!page.submitCall || page.submitCall.fingerprint !== fingerprint) page.submitCall = { fingerprint, request_id: crypto.randomUUID() };
-    await page.request("POST", "/" + encodeURIComponent(sel.id) + "/submit", { answers, expected_version: page.previewVersion, request_id: page.submitCall.request_id, source: "preview" });
+    await page.request("POST", "/" + encodeURIComponent(sel.id) + "/submit", { answers, request_id: page.submitCall.request_id, source: "preview" });
     page.dirty = false;
     await loadResults(page);
     setTab(page, "results");

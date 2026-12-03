@@ -114,8 +114,8 @@ test("B112-01 editing a series from an exception only propagates fields changed 
   const { series } = await client.invoke(jellyActions.createSeries, { series: {
     title: "周会", notes: "系列备注", start_date: first, until: last, weekdays: [new Date(first + "T12:00:00Z").getUTCDay() || 7],
   } });
-  await client.invoke(jellyActions.updateSeries, { id: series.id, expected_revision: 1, scope: "onlyThis", original_date: exception, patch: { notes: "仅此日" } });
-  await client.invoke(jellyActions.updateSeries, { id: series.id, expected_revision: 2, scope: "onlyThis", original_date: completed, patch: { completed: true } });
+  await client.invoke(jellyActions.updateSeries, { id: series.id, scope: "onlyThis", original_date: exception, patch: { notes: "仅此日" } });
+  await client.invoke(jellyActions.updateSeries, { id: series.id, scope: "onlyThis", original_date: completed, patch: { completed: true } });
   await browser.evaluate("window.dispatchEvent(new CustomEvent('molis:assistant-effect',{detail:{capability_id:'jelly.series.update'}}))");
   for (const scope of ["all", "thisAndFuture"]) {
     const selector = '[data-jelly-open="' + series.id + "@" + exception + '"]';
@@ -129,7 +129,7 @@ test("B112-01 editing a series from an exception only propagates fields changed 
     assert.deepEqual(items.map(item => item.title), ["all", scope, scope, scope]);
     assert.deepEqual(items.filter(item => item.completed_at).map(item => item.start_date), [completed]);
   }
-  await t.test("B112-12 external selection keeps a conflicting draft and its search until the person resolves it", async () => {
+  await t.test("B112-12 external selection saves the open draft on the note as it is now and moves on", async () => {
     const write = async (selector: string, value: string) => frame.evaluate(`(() => {
       const field = document.querySelector(${JSON.stringify(selector)}); field.value = ${JSON.stringify(value)};
       field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -144,17 +144,12 @@ test("B112-01 editing a series from an exception only propagates fields changed 
     await frame.waitFor("document.querySelectorAll('[data-jelly-note]').length === 1");
     await frame.click('[data-jelly-note-mode="write"]');
     await frame.waitFor("!!document.querySelector('[data-jelly-notes-editor] textarea')");
-    await client.invoke(jellyActions.saveNote, { id: first.id, expected_revision: first.revision, body: "Original remote revision" });
+    await client.invoke(jellyActions.saveNote, { id: first.id, body: "Original remote revision" });
     await write("[data-jelly-notes-editor] textarea", "Unsaved local draft");
     await select(target.id);
-    await frame.waitFor("!!document.querySelector('[data-jelly-notes-editor] [data-jelly-act=reload-note]')");
-    assert.equal(await frame.evaluate("document.querySelector('[data-jelly-notes-editor] textarea').value"), "Unsaved local draft");
-    assert.equal(await frame.evaluate("document.querySelector('[data-jelly-tab=notes]').getAttribute('aria-selected')"), "true");
-    await frame.click('[data-jelly-act="reload-note"]');
-    await frame.waitFor("document.querySelector('[data-jelly-notes-editor]')?.innerText.includes('Original remote revision')");
-    assert.equal(await frame.evaluate("document.querySelector('[data-jelly-note-search]').value"), "Original");
-    await select(target.id);
+    // The person's draft lands on the note as it is now: no revision is compared (devices writing at once go to sync, C-12).
     await frame.waitFor(`document.querySelector('[data-jelly-note="${target.id}"]')?.getAttribute('aria-current') === 'true'`);
+    assert.equal((await client.invoke(jellyActions.note, { id: first.id })).note.body, "Unsaved local draft");
     assert.equal(await frame.evaluate("document.querySelector('[data-jelly-note-search]').value"), "");
     assert.match(await frame.evaluate<string>("document.querySelector('[data-jelly-notes-editor]').innerText"), /Other note/);
   });

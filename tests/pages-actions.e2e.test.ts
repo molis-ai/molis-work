@@ -122,7 +122,7 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
 });
 
 for (const width of [1440, 390]) {
-  test(`Pages ${width}px: real create/edit, model candidate, restart and conflicting save`, { timeout: 90_000 }, async t => {
+  test(`Pages ${width}px: real create/edit, model candidate, restart and a save over another window's edit`, { timeout: 90_000 }, async t => {
     const prompts: string[] = [];
     const browser = await openGoalBrowser(t, true, undefined, async prompt => { prompts.push(prompt); return "整理后的文稿：把讨论转成可执行的下一步。"; }, undefined, undefined, { chrome });
     if (!browser) return;
@@ -189,12 +189,11 @@ for (const width of [1440, 390]) {
     const other = openPagesStore(homeDirectory, projectId!);
     try { const page = other.list()[0]!; other.update(page.id, { title: "另一窗口的新标题" }); } finally { other.close(); }
     await evaluate(`(() => { const title = document.querySelector('[data-pages-title]'); title.value = '当前未保存的草稿'; title.dispatchEvent(new InputEvent('input', {bubbles:true})); })()`);
-    await waitFor("document.querySelector('[data-pages-note]').textContent.includes('其他窗口修改')");
-    assert.equal(await evaluate("document.querySelector('[data-pages-title]').value"), "当前未保存的草稿");
-    await click('[data-pages-back]');
-    assert.equal(await evaluate("document.querySelector('[data-pages-stage-workspace]').hidden"), false);
+    // The draft lands on the document as it is now (decision 70); the other window's earlier title is not a refusal.
+    await waitFor("document.querySelector('[data-pages-editor-status]').dataset.mwState==='saved' && document.querySelector('[data-pages-title]').value==='当前未保存的草稿'");
     const final = openPagesStore(homeDirectory, projectId!);
-    try { assert.equal(final.list()[0]!.title, "另一窗口的新标题"); } finally { final.close(); }
+    try { for (const deadline = Date.now() + 15_000; final.list()[0]!.title !== "当前未保存的草稿" && Date.now() < deadline;) await new Promise(resolve => setTimeout(resolve, 100));
+      assert.equal(final.list()[0]!.title, "当前未保存的草稿"); } finally { final.close(); }
   });
 }
 
@@ -228,7 +227,7 @@ test("the open page never saves over what it cannot show or has not seen: change
   assert.equal(await evaluate(namesItself("别处会改的文档", shown.version)), true, "shown again, the document keeps Pages' own naming");
   // Another window saves a new version; coming back to this one shows it instead of keeping the old text under it.
   const other = openPagesStore(homeDirectory, projectId!);
-  const changed = (() => { try { return other.update(shown.id, { body: paragraph("另一个窗口的第二版"), expected_version: shown.version }); } finally { other.close(); } })();
+  const changed = (() => { try { return other.update(shown.id, { body: paragraph("另一个窗口的第二版") }); } finally { other.close(); } })();
   await evaluate("window.dispatchEvent(new Event('focus'))");
   await waitFor("document.querySelector('[data-pages-editor] .ProseMirror').textContent.includes('另一个窗口的第二版')");
   await waitFor(namesItself("别处会改的文档", changed.version));

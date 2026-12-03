@@ -131,9 +131,8 @@ export class FormStore {
     return next;
   }
 
-  publish(id: string, expectedVersion?: number): FormRecord {
+  publish(id: string): FormRecord {
     const current = this.get(id);
-    assertFormVersion(current, expectedVersion);
     const share_id = current.share_id ?? crypto.randomUUID().slice(0, 12);
     const next: FormRecord = {
       ...current,
@@ -153,16 +152,15 @@ export class FormStore {
       const prior = this.db.get("SELECT target_id FROM form_copies WHERE request_id = ?", ["receive:" + requestId]) as { target_id: string } | undefined;
       if (prior) return this.get(prior.target_id);
       const created = this.create({ title });
-      const filled = this.update(created.id, { questions, expected_version: created.version });
+      const filled = this.update(created.id, { questions });
       this.db.run("INSERT INTO form_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", ["receive:" + requestId, "", filled.id, filled.updated_at]);
       return filled;
     });
   }
 
   /** Stop collecting: the fill page says so and takes no more answers; answers already in stay. */
-  closeCollection(id: string, expectedVersion?: number): FormRecord {
+  closeCollection(id: string): FormRecord {
     const current = this.get(id);
-    assertFormVersion(current, expectedVersion);
     const next: FormRecord = { ...current, status: "closed", updated_at: new Date().toISOString(), version: current.version + 1 };
     const result = this.db.run("UPDATE forms SET status = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?", [next.status, next.updated_at, next.version, id, current.version]);
     if (result.changes !== 1) throw formErrors.conflict("问卷已改变，请重新读取后再停止收集");
@@ -268,16 +266,16 @@ export class FormStore {
     });
   }
 
-  delete(id: string, expectedVersion?: number): void {
+  delete(id: string): void {
     this.atomically(() => {
-      const current = this.get(id); assertFormVersion(current, expectedVersion);
+      const current = this.get(id);
       if (current.publication_pending) throw formErrors.publication_pending("请先恢复上次成果发布，再删除问卷");
       this.db.run("DELETE FROM submissions WHERE form_id = ?", [id]);
       this.db.run("DELETE FROM forms WHERE id = ?", [id]);
     });
   }
 
-  generateQuestions(id: string, prompt: string, expectedVersion?: number): FormRecord {
+  generateQuestions(id: string, prompt: string): FormRecord {
     const current = this.get(id);
     const title = prompt.trim() || "请填写你的回答";
     const question: FormQuestion = {
@@ -287,11 +285,11 @@ export class FormStore {
       required: false,
       order: current.questions.length + 1,
     };
-    return this.update(id, { questions: [...current.questions, question], expected_version: expectedVersion ?? current.version });
+    return this.update(id, { questions: [...current.questions, question] });
   }
 
   submit(id: string, answers: Readonly<Record<string, string>>,
-    options: { expectedVersion?: number; requestId?: string; source?: Exclude<FormSubmissionSource, "file"> } = {}): FormSubmissionRecord {
+    options: { requestId?: string; source?: Exclude<FormSubmissionSource, "file"> } = {}): FormSubmissionRecord {
     return this.atomically(() => {
       const form = this.get(id);
       const source = options.source ?? "preview";
@@ -301,13 +299,11 @@ export class FormStore {
         if (existing) {
           const prior = submissionFromRow(existing);
           const normalized = normalizeAnswers(prior.questions, answers);
-          if (options.expectedVersion !== undefined && prior.form_version !== options.expectedVersion
-            || Object.keys(normalized).some(key => prior.answers[key] !== normalized[key]))
+          if (Object.keys(normalized).some(key => prior.answers[key] !== normalized[key]))
             throw formErrors.request_conflict("这次提交已保存为其他内容，请重新填写后提交");
           return prior;
         }
       }
-      assertFormVersion(form, options.expectedVersion);
       const normalized = normalizeAnswers(form.questions, answers);
       const submission: FormSubmissionRecord = { id: crypto.randomUUID(), form_id: id, answers: normalized,
         submitted_at: new Date().toISOString(), form_version: form.version, questions: form.questions, request_id: options.requestId ?? null, source };

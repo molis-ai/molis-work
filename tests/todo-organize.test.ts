@@ -76,7 +76,7 @@ test("W2-18-TODO-DATE-01: new and existing todos use the same literal date and t
       assert.deepEqual(candidate.existing?.changes, {});
       assert.deepEqual(candidate.existing?.protected, [{ field: "due_date", value: "2026-10-02" }, { field: "due_time", value: "10:00" }]);
     }
-    const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, expected_revision: batch.revision, decisions: [{ candidate_id: candidate.candidate_id,
+    const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [{ candidate_id: candidate.candidate_id,
       action: before ? "update" : "add", ...(mode === "accepted" ? { accept_protected: ["due_date", "due_time"] } : {}) }] });
     const id = before?.id ?? applied.results[0]!.item_id!;
     const readback = await f.me.invoke(todoActions.get, { id }), stored = readback.item;
@@ -157,7 +157,7 @@ test("applying choices: added with sources and waiting state, linked by dependen
   const f = fixture(t, () => exampleAnswer());
   const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] });
   const [send, wait, nudge] = batch.candidates;
-  const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, expected_revision: batch.revision, decisions: [
+  const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [
     { candidate_id: send!.candidate_id, action: "add", edits: { planned_date: "2026-10-01" } },
     { candidate_id: wait!.candidate_id, action: "add" },
     { candidate_id: nudge!.candidate_id, action: "ignore", ignore_reason: "不需要" },
@@ -431,7 +431,7 @@ test("RAC-1678: adopting a candidate keeps its whole why as the source's reason,
   ] }));
   const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] });
   const [added, skipped] = batch.candidates;
-  const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, expected_revision: batch.revision, decisions: [
+  const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [
     { candidate_id: added!.candidate_id, action: "add" }, { candidate_id: skipped!.candidate_id, action: "ignore", ignore_reason: reason }] });
   const { item } = await f.me.invoke(todoActions.get, { id: applied.results[0]!.item_id! });
   assert.deepEqual(item.sources.map(source => source.reason), [why], "the added todo's source keeps the 500-character why as its reason");
@@ -729,7 +729,7 @@ test("batch subject preserves storage and decode failures and hides inaccessible
   await assert.rejects(read(f.inA, batch.batch_id), /SQLite read failed/);
 });
 
-test("onboarding keeps six candidate relations through the registered action and refuses stale revisions", async t => {
+test("onboarding keeps six candidate relations through the registered action; keeping again returns the same result", async t => {
   const f = fixture(t, () => exampleAnswer());
   const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] });
   const db = f.store.database();
@@ -748,12 +748,12 @@ test("onboarding keeps six candidate relations through the registered action and
   }
   db.run("UPDATE todo_batches SET body_json = ? WHERE batch_id = ?", [JSON.stringify(body), batch.batch_id]);
   const keep = todoManifest.actions!.find(definition => definition.capability_id === "todo.onboarding.keep")!;
+  // The contract (packages/contracts) still carries expected_revision; Todo no longer refuses on it.
   const input = { id: batch.batch_id, expected_revision: batch.revision, keep: relations.map((_, i) => String(i)) };
   const first = await f.me.invoke(keep, input);
   const saved = (await f.me.invoke(organize.get, { id: batch.batch_id })).batch;
   assert.deepEqual(saved.candidates.map(c => c.decision?.action), ["added", "merged", "updated", "updated", "updated", "updated"]);
   const changed = await Promise.all(saved.candidates.map(c => f.me.invoke(todoActions.get, { id: c.decision!.item_id! })));
   assert.deepEqual(changed.slice(2).map(({ item }) => [item.due_date, item.status]), [[date, "open"], [null, "open"], [null, "done"], [null, "open"]]);
-  await assert.rejects(f.me.invoke(keep, input), { code: "todo.conflict" });
-  assert.deepEqual(await f.me.invoke(keep, { ...input, expected_revision: saved.revision }), first);
+  assert.deepEqual(await f.me.invoke(keep, input), first, "keeping again skips what is already kept");
 });

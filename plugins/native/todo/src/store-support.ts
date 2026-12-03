@@ -29,10 +29,6 @@ export function restore(current: TodoItem, change: TodoChange, at: string): Todo
   return "remind_at" in before ? { ...restored, reminder_acknowledged_at: null } : restored;
 }
 
-export function assertRevision(item: TodoItem, expected: number | undefined): void {
-  if (expected !== undefined && item.revision !== expected) throw conflict(item.title);
-}
-
 export const text = (value: unknown, max: number) => typeof value === "string" && value.trim().length > 0 && value.length <= max;
 export const invalid = (message: string) => todoErrors.invalid(message);
 export const conflict = (title?: string) => todoErrors.conflict(title ? `「${title}」已在别处修改，请重新读取后再改` : "待办已在别处修改，请重新读取后再改");

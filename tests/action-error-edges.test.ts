@@ -60,8 +60,10 @@ test("MCP action port: a Todo failure comes out as its own code and message, not
   const missing = await call(actionMcpToolName(todoActions.get), { id: "no-such-todo" });
   assert.deepEqual(missing, { isError: true, code: "todo.not_found", error: "找不到这件待办，可能已被删除" });
   const created = await person.invoke(todoActions.create, { title: "写周报" });
-  const stale = await call(actionMcpToolName(todoActions.update), { id: created.item.id, expected_revision: created.item.revision + 5, title: "改过的标题" });
-  assert.deepEqual([stale.isError, stale.code], [true, "todo.conflict"]);
+  // An undo that would reach past a later edit is the owner's conflict, and comes out as such.
+  await person.invoke(todoActions.update, { id: created.item.id, title: "改过的标题" });
+  const late = await call(actionMcpToolName(todoActions.revert), { change_id: created.change_id });
+  assert.deepEqual([late.isError, late.code], [true, "todo.conflict"]);
 });
 
 test("the Host's own MCP server: a Todo failure carries its code line", async t => {

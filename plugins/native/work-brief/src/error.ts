@@ -8,8 +8,6 @@ export const workBriefErrors = defineErrorCodes("work_brief", {
   conflict: "conflict",
   /** A cite of the draft cannot be read as the caller; `details` names the claim and the object. */
   cite_unreadable: "invalid",
-  /** A fixed version is read-only. */
-  fixed: "conflict",
   /** The draft's shape is wrong: a claim with no basis, an unknown choice. */
   invalid: "invalid",
   /** The object of a next step moved on, or its action is no longer offered: the old card does not run. */

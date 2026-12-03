@@ -60,10 +60,10 @@ test("a workflow hand-off past a receiver's limits is cut to fit instead of bein
 test("a form submission's source comes from the call, not from the input: only a user's fill page records fill", async t => {
   const f = await fixture(t);
   let { form } = await f.bound.invoke(formActions.create, { title: "问卷" });
-  form = (await f.bound.invoke(formActions.update, { id: form.id, questions: [{ id: "q", type: "text", title: "Q?" }], expected_version: form.version })).form;
-  form = (await f.bound.invoke(formActions.publish, { id: form.id, expected_version: form.version })).form;
+  form = (await f.bound.invoke(formActions.update, { id: form.id, questions: [{ id: "q", type: "text", title: "Q?" }] })).form;
+  form = (await f.bound.invoke(formActions.publish, { id: form.id })).form;
   const submit = async (audience: ActionAudience, source?: "preview" | "fill") =>
-    (await f.as(audience).invoke(formActions.submit, { id: form.id, expected_version: form.version, answers: { q: `${audience}-${source ?? "none"}` }, ...(source ? { source } : {}) })).submission.source;
+    (await f.as(audience).invoke(formActions.submit, { id: form.id, answers: { q: `${audience}-${source ?? "none"}` }, ...(source ? { source } : {}) })).submission.source;
   assert.equal(await submit("user", "fill"), "fill", "the fill page in the workbench names itself");
   assert.equal(await submit("user", "preview"), "preview");
   assert.equal(await submit("user"), "preview");

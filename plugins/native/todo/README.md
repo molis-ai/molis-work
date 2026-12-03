@@ -24,7 +24,7 @@ Todo 把每件还要做的待办写成平台总览表的一行 `task`（`src/ove
 - 公开入口：`@molis-ai/molis-work-plugin-todo`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；插件协议 `@molis-ai/molis-work-contracts/platform/plugin`，数据合同 `@molis-ai/molis-work-plugin-todo/contract`（`src/contract.ts`）；别的使用方按动作 id 调用，就地声明自己用到的字段，不 import 它。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（`defineErrorCodes`，错误码都是 `todo.<原因>`，状态由错误种类决定，Todo 不自带状态表）。方向：只依赖合同、SDK 与声明过的 Module/Service/UI 包；不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
-  - 公开更新动作接受可选的 `expected_revision`。传入时若修订已变则拒绝，省略时按当前事项应用改动。
+  - 更新动作落在事项此刻的内容上（多端同时改由同步冲突出口 C-12 处理），改错了按历史撤回；确认提醒仍核对读取时的 `remind_at`，提醒时间已改就不确认。
   - 每次修改记一条历史；用户本人改过的字段记入 `edited_fields`，之后的自动更新据此保护。
   - 撤销按历史进行，之后又被改过就拒绝；删除不可撤销，执行前确认。
   - 个人同步不按来源设备限制撤销。接收时历史修订与待办修订一同平移，保持可撤销关系及版本间隙；历史按修订排序，不依赖设备时钟。旧页面与后续编辑仍按原规则拒绝；同步的载荷不带分区，接收方写进自己这一分区的库并同步更新总览行。回归：`tests/todo-replication.test.ts`。

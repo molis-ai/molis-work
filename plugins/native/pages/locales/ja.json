@@ -34,7 +34,7 @@
     "pages.comments.assistant": "アシスタント",
     "pages.comments.blank-block": "空のブロック",
     "pages.comments.comments": "コメント",
-    "pages.comments.detached": "元の文章が変更されました（引用は保持しています）",
+    "pages.comments.detached": "元の文章はもうありません（コメントは残しています）",
     "pages.comments.discuss": "この部分を相談",
     "pages.comments.doc-changed": "本文が変更されています。保存してからもう一度コメントしてください",
     "pages.comments.draft-too-long": "コメントと添付した下書きが長すぎるため送信できませんでした。先にドキュメントを保存するか、内容を短くしてもう一度お試しください。",

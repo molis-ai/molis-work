@@ -55,7 +55,7 @@ export async function pinFixed(page: DatasetPage, wanted: string): Promise<void>
   if (!record) return;
   let payload: { dataset: Dataset; artifact: { version: number } };
   try {
-    payload = await page.request("POST", urlOf(page, id, "/promote"), { expected_version: record.version });
+    payload = await page.request("POST", urlOf(page, id, "/promote"), {});
   } catch (error) {
     if (isAbort(error)) throw error;
     if ((error as Failure).code !== "dataset.conflict") {
@@ -79,7 +79,7 @@ export async function generateColumn(page: DatasetPage, withModel: boolean): Pro
   if (!page.scope.alive || seq !== s.editorSeq || !s.selected) return;
   const id = s.selected.id;
   const payload = await page.request<Reply>("POST", urlOf(page, id, withModel ? "/generate-ai-column" : "/generate-column"), {
-    prompt: el.aiPrompt.value, expected_version: s.selected.version,
+    prompt: el.aiPrompt.value,
   });
   if (!page.scope.alive || seq !== s.editorSeq || s.selected?.id !== id) return;
   await page.fillEditor(payload.dataset);
@@ -96,7 +96,7 @@ export async function importPasted(page: DatasetPage): Promise<void> {
   await page.save();
   if (!page.scope.alive || seq !== s.editorSeq || !s.selected) return;
   const id = s.selected.id;
-  const payload = await page.request<Reply>("POST", urlOf(page, id, "/import-csv"), { csv: el.csvInput.value, expected_version: s.selected.version });
+  const payload = await page.request<Reply>("POST", urlOf(page, id, "/import-csv"), { csv: el.csvInput.value });
   if (!page.scope.alive || seq !== s.editorSeq || s.selected?.id !== id) return;
   await page.fillEditor(payload.dataset);
   page.scope.assertCurrent();
@@ -143,7 +143,7 @@ export async function saveVersion(page: DatasetPage): Promise<void> {
   await page.save();
   if (!page.scope.alive || seq !== s.editorSeq || !s.selected) return;
   const id = s.selected.id;
-  await page.request("POST", urlOf(page, id, "/versions"), { note: el.versionNote.value, expected_version: s.selected.version });
+  await page.request("POST", urlOf(page, id, "/versions"), { note: el.versionNote.value });
   page.scope.assertCurrent();
   if (seq !== s.editorSeq || s.selected?.id !== id) return;
   el.versionNote.value = "";
@@ -159,7 +159,7 @@ export async function rollBack(page: DatasetPage, versionId: string | undefined)
   await page.save();
   if (!page.scope.alive || seq !== s.editorSeq || !s.selected) return;
   const id = s.selected.id;
-  const payload = await page.request<Reply>("POST", urlOf(page, id, "/rollback"), { version_id: versionId, expected_version: s.selected.version });
+  const payload = await page.request<Reply>("POST", urlOf(page, id, "/rollback"), { version_id: versionId });
   if (!page.scope.alive || seq !== s.editorSeq || s.selected?.id !== id) return;
   await page.fillEditor(payload.dataset);
   page.showNote(uiText.text("dataset.version.rolled-back"), false);
@@ -174,7 +174,7 @@ export async function deleteTable(page: DatasetPage): Promise<void> {
   await page.save();
   if (!page.scope.alive || seq !== s.editorSeq || !s.selected) return;
   const id = s.selected.id;
-  await page.request("POST", urlOf(page, id, "/delete"), { expected_version: s.selected.version });
+  await page.request("POST", urlOf(page, id, "/delete"), {});
   if (!page.scope.alive) return;
   if (seq === s.editorSeq && s.selected?.id === id) page.closeEditor();
   await page.loadList();

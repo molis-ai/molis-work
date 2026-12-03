@@ -178,7 +178,7 @@ test("W3-09-1-01 T2: an owner refusal preserves its literal error and each page/
   assert.deepEqual(await home.web.get(path), before, "all refused paths leave the owner's persisted tasks unchanged");
 });
 
-test("W3-09-1-01 T7: stale Todo revisions in a project refuse page and actual MCP equally, with no new item or history", { timeout: 60_000 }, async t => {
+test("W3-09-1-01 T7: Todo writes in a project made from an earlier read land on the latest item through the page and actual MCP alike, each recorded once", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Home scope caller", ["todo"]);
   // Todo answers in the partition it is in (batch 108): the page and the MCP client both reach this project's.
   const items = `/projects/${project.project_id}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`;
@@ -188,19 +188,20 @@ test("W3-09-1-01 T7: stale Todo revisions in a project refuse page and actual MC
   assert.equal(created.status, 200, JSON.stringify(created.body));
   const item = object(created.body.item); assert.ok(typeof item.id === "string"); assert.ok(typeof item.revision === "number");
   const path = `${items}/${encodeURIComponent(item.id)}`;
-  const updated = await page(home, path + "/status", { status: "doing", expected_revision: item.revision });
+  const updated = await page(home, path + "/status", { status: "doing" });
   assert.equal(updated.status, 200, JSON.stringify(updated.body));
-  const before = await home.web.get(path), stale = { id: item.id, status: "done", expected_revision: item.revision };
-  const refusedPage = await page(home, path + "/status", { status: stale.status, expected_revision: stale.expected_revision });
-  assert.equal(refusedPage.status, 409); assert.equal(refusedPage.body.code, todo.conflict); assert.equal(refusedPage.callId, refusedPage.body.call_id);
-  const refusedMcp = await mcpCall(mcp, todo.status.capability_id, stale);
-  assert.equal(refusedMcp.result.isError, true); assert.equal(refusedMcp.body.code, todo.conflict);
-  for (const [id, expectedProject] of [[refusedPage.callId, project.project_id], [refusedMcp.body.call_id, project.project_id]]) {
+  // Both callers read the item before the change above: neither is refused, and each lands on the item as it is now.
+  const fromPage = await page(home, path + "/status", { status: "done" });
+  assert.equal(fromPage.status, 200, JSON.stringify(fromPage.body));
+  const fromMcp = await mcpCall(mcp, todo.status.capability_id, { id: item.id, status: "doing" });
+  assert.notEqual(fromMcp.result.isError, true, JSON.stringify(fromMcp.result));
+  for (const id of [fromPage.callId, fromMcp.callId]) {
     const record = row(home, id, todo.status.capability_id);
-    assert.deepEqual([record.ok, record.code, record.project_id, record.refused], [false, todo.conflict, expectedProject, undefined]);
+    assert.deepEqual([record.ok, record.project_id, record.refused], [true, project.project_id, undefined]);
   }
-  assert.notEqual(refusedPage.callId, refusedMcp.body.call_id);
-  assert.deepEqual(await home.web.get(path), before, "refusals preserve the current revision, status and complete owner history");
+  assert.notEqual(fromPage.callId, fromMcp.callId);
+  const state = await home.web.get<{ item: { status: string; revision: number } }>(path);
+  assert.equal(state.item.status, "doing"); assert.equal(state.item.revision, item.revision + 3);
 });
 
 test("W3-09-1-01 T5: a real Shelf page caller retains the operation id on schema refusal before any owner write", { timeout: 60_000 }, async t => {
@@ -269,7 +270,7 @@ test("W3-09-2-01: a stopped Runtime removes the MCP tool even with a saved grant
   assert.equal(home.host.callLog!.recent(100).filter(row => row.capability_id === subject.create.capability_id).length, 0, "revoked authority never enters the Host");
 });
 
-test("W3-09-3-01/02: actual Todo MCP writes in a project require complete read revisions while the person's page keeps its contract", { timeout: 60_000 }, async t => {
+test("W3-09-3-01/02: actual Todo MCP batch writes in a project land on the items as they are, the same as the person's page", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Versioned external caller", ["todo"]);
   // Todo answers in the partition it is in (batch 108): the page and the MCP client both reach this project's.
   const items = `/projects/${project.project_id}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`;
@@ -279,25 +280,14 @@ test("W3-09-3-01/02: actual Todo MCP writes in a project require complete read r
   assert.equal(first.status, 200); assert.equal(second.status, 200);
   const a = object(first.body.item), b = object(second.body.item);
   assert.ok(typeof a.id === "string" && typeof b.id === "string" && typeof a.revision === "number" && typeof b.revision === "number");
-  const ids = [a.id, b.id], paths = ids.map(id => `${items}/${encodeURIComponent(id)}`), before = await Promise.all(paths.map(path => home.web.get(path)));
-  for (const expected of [undefined, {}, { [a.id]: a.revision }]) {
-    const input = { ids, change: { status: "doing" }, ...(expected === undefined ? {} : { expected_revisions: expected }) };
-    const refused = await mcpCall(mcp, todo.batch.capability_id, input);
-    assert.equal(refused.result.isError, true); assert.equal(refused.body.code, "actions.version_required");
-    const record = row(home, refused.body.call_id, todo.batch.capability_id);
-    assert.deepEqual([record.code, record.refused, record.ok], ["actions.version_required", true, false]);
-    assert.deepEqual(await Promise.all(paths.map(path => home.web.get(path))), before, "missing or incomplete prerequisites change neither item nor history");
-  }
-  const invalid = await mcpCall(mcp, todo.batch.capability_id, { ids, change: { status: "doing" }, expected_revisions: null });
-  assert.equal(invalid.body.code, "actions.input_invalid");
-  assert.deepEqual(await Promise.all(paths.map(path => home.web.get(path))), before);
-  const changed = await mcpCall(mcp, todo.batch.capability_id, { ids, change: { status: "doing" }, expected_revisions: { [a.id]: a.revision, [b.id]: b.revision } });
+  const ids = [a.id, b.id], paths = ids.map(id => `${items}/${encodeURIComponent(id)}`);
+  const changed = await mcpCall(mcp, todo.batch.capability_id, { ids, change: { status: "doing" } });
   assert.notEqual(changed.result.isError, true, JSON.stringify(changed.result));
   for (const [index, path] of paths.entries()) {
     const state = await home.web.get<{ item: { status: string; revision: number } }>(path);
     assert.equal(state.item.status, "doing"); assert.equal(state.item.revision, Number([a.revision, b.revision][index]) + 1);
   }
   const fromPerson = await page(home, paths[0]! + "/status", { status: "done" });
-  assert.equal(fromPerson.status, 200, "the person's existing optional-version HTTP contract is preserved");
+  assert.equal(fromPerson.status, 200);
   assert.equal((await home.web.get<{ item: { status: string } }>(paths[0]!)).item.status, "done");
 });

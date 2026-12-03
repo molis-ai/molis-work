@@ -72,10 +72,9 @@ const version: Command = {
     const id = found.dataset.formArtifact || (page.sel && page.sel.id);
     if (!id) return;
     if (page.sel && page.sel.id === id) await save(page);
-    const record = page.sel?.id === id ? page.sel : page.records.find((item) => item.id === id);
     let payload: Versioned;
     try {
-      payload = await page.request<Versioned>("POST", path(id, "/promote"), { expected_version: record!.version });
+      payload = await page.request<Versioned>("POST", path(id, "/promote"), {});
     } catch (error) {
       if ((error as FormFailure).code !== "form.conflict") {
         // Refresh the record in case the response was lost after the atomic commit.
@@ -192,7 +191,7 @@ const generate: Command = {
   async run(page) {
     await save(page);
     const sel = open(page);
-    const payload = await page.request<FormAnswer>("POST", path(sel.id, "/generate-questions"), { prompt: page.aiPrompt.value, expected_version: sel.version });
+    const payload = await page.request<FormAnswer>("POST", path(sel.id, "/generate-questions"), { prompt: page.aiPrompt.value });
     await generated(page, payload.form);
   },
 };
@@ -206,7 +205,7 @@ const publish: Command = {
     await save(page);
     const sel = open(page);
     if (!(sel.questions || []).length) { showNote(page, uiText.text("form.note.no-questions-collect"), true); return; }
-    const payload = await page.request<FormAnswer>("POST", path(sel.id, "/publish"), { expected_version: sel.version });
+    const payload = await page.request<FormAnswer>("POST", path(sel.id, "/publish"), {});
     remember(page, payload.form, false);
     await loadList(page);
     showNote(page, uiText.text("form.note.collecting"), false);
@@ -219,7 +218,7 @@ const stopCollecting: Command = {
     closeMenu(target);
     await save(page);
     const sel = open(page);
-    const payload = await page.request<FormAnswer>("POST", path(sel.id, "/close"), { expected_version: sel.version });
+    const payload = await page.request<FormAnswer>("POST", path(sel.id, "/close"), {});
     remember(page, payload.form, false);
     await loadList(page);
     showNote(page, uiText.text("form.note.stopped"), false);
@@ -277,7 +276,7 @@ const remove: Command = {
     if (!await ask(page, uiText.text("form.dialog.delete-confirm"), uiText.text("form.action.delete"), async () => {
       await save(page);
       const sel = open(page);
-      await page.request("POST", path(sel.id, "/delete"), { expected_version: sel.version });
+      await page.request("POST", path(sel.id, "/delete"), {});
     })) return;
     closeEditor(page);
     await loadList(page);

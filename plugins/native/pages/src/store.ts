@@ -167,10 +167,8 @@ export class PagesStore extends PagesGenerationStore {
     goal_id?: string;
     artifact_id?: string;
     artifact_version?: number;
-    expected_version?: number;
   }): PagesRecord {
     const current = this.get(id);
-    if (patch.expected_version !== undefined && patch.expected_version !== current.version) throw pagesErrors.conflict("文档已被其他窗口修改，请重新读取后保存");
     const next: PagesRecord = {
       ...current,
       title: patch.title !== undefined ? normalizeTitle(patch.title) : current.title,
@@ -266,7 +264,7 @@ export class PagesStore extends PagesGenerationStore {
     const current = this.get(String(row.page_id));
     if (current.version !== Number(row.to_version)) throw pagesErrors.conflict(`《${current.title || "未命名"}》在这次修改之后又改过（现在是第 ${current.version} 版），没有撤销；需要时请在 Pages 里自己改回`);
     const before = JSON.parse(String(row.before_json)) as Pick<PagesRecord, "title" | "body" | "folder_id" | "starred" | "goal_id">;
-    const restored = this.update(String(row.page_id), { ...before, expected_version: current.version });
+    const restored = this.update(String(row.page_id), before);
     this.db.run("DELETE FROM page_changes WHERE change_id = ?", [changeId]);
     return restored;
   }
@@ -283,7 +281,7 @@ export class PagesStore extends PagesGenerationStore {
     return this.atomically(() => {
       const current = this.get(id);
       const extracted = extractFromPagesBody(current.title, current.body);
-      const document = this.update(id, { body: extracted.body, expected_version: current.version });
+      const document = this.update(id, { body: extracted.body });
       const created = unpublishedKnowledgePages(this.list().map(page => page.title), extracted.knowledge)
         .map(page => this.create({ ...page, folder_id: current.folder_id }));
       return { document, cards: extracted.cards, created };

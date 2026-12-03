@@ -93,7 +93,6 @@ export const missingRequired = (questions: readonly FormQuestion[], answers: Rec
   questions.find((question) => question.required && !String(answers[question.id] || "").trim());
 
 export const renderPreview = (page: FormPage, record: FormRecord) => {
-  page.previewVersion = record.version;
   page.previewQuestions = record.questions || [];
   page.dirty = false;
   page.submitCall = null;

@@ -62,7 +62,7 @@ test("a todo made from an Inbox entry or a 灵光 keeps it as its source; conver
   assert.equal(spark.item.sources[0]!.kind, "lingguang");
   await assert.rejects(inA.invoke(todoActions.create, { title: "x", sources: [{ kind: "mail" as never, title: "x" }] }));
   // Deleting it lets the entry be converted afresh.
-  await inA.invoke(todoActions.remove, { id: first.item.id, expected_revision: first.item.revision });
+  await inA.invoke(todoActions.remove, { id: first.item.id });
   const afresh = await inA.invoke(todoActions.create, fromInbox);
   assert.equal(afresh.replayed, false);
   assert.notEqual(afresh.item.id, first.item.id);

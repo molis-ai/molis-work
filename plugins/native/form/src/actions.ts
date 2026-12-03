@@ -20,10 +20,10 @@ const record = object({ ...recordFields, publication_pending: object({ version, 
 const answers = { type: "object", additionalProperties: text };
 const submission = object({ id, form_id: id, request_id: { type: ["string", "null"], maxLength: 200 }, answers, submitted_at: text, form_version: { type: "integer", minimum: 1 }, questions: array(question),
   source: { enum: ["preview", "fill", "file", "agent", "mcp", "workflow", "plugin"] } }, ["id", "form_id", "answers", "submitted_at", "form_version", "questions", "source"]);
-const changed = object({ form: record }), identity = { id, expected_version: version };
+const changed = object({ form: record }), identity = { id };
 const read = ["form:read"], write = ["form:read", "form:write"];
-type Identity = { id: string; expected_version?: number };
-type Edit = Identity & { title?: string; description?: string; questions?: readonly FormQuestionInput[] };
+type Identity = { id: string };
+type Edit = Identity & { expected_version?: number; title?: string; description?: string; questions?: readonly FormQuestionInput[] };
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(`form.${name}`, operation, { title, description, ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["form"], input_schema: input, output_schema: output, permissions, ...(name === "questions.draft" || name === "promote" ? { scheduling: "concurrent" as const } : {}) }, version);
 }
@@ -41,7 +41,7 @@ export const formActions = {
   list: define<Record<string, never>, { forms: FormRecord[]; ai_available: boolean; ai_unavailable_reason: string | null }>("list", 1, "问卷列表", "读取当前项目问卷和 AI 加题可用性", "query", object({}), object({ forms: array(record), ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })),
   get: define<{ id: string }, { form: FormRecord }>("get", 1, "读取问卷", "读取题目、选项、状态、版本和发布状态", "query", object({ id }), changed),
   create: define<{ title?: string }, { form: FormRecord }>("create", 1, "新建问卷", "在当前项目新建一份草稿问卷（可带标题）并返回它；只创建草稿，不会固定成成果版本。添加题目用「编辑问卷」", "local_write", object({ title: text }, []), changed),
-  update: define<Edit, { form: FormRecord }>("update", 1, "编辑问卷", "替换指定字段或题目列表；提交读取版本以避免覆盖其他编辑", "local_write", object({ ...identity, title: text, description: text, questions: array(questionInput) }, ["id"]), changed),
+  update: define<Edit, { form: FormRecord }>("update", 1, "编辑问卷", "替换指定字段或题目列表；提交读取版本以避免覆盖其他编辑", "local_write", object({ ...identity, expected_version: version, title: text, description: text, questions: array(questionInput) }, ["id"]), changed),
   publish: define<Identity, { form: FormRecord }>("publish", 1, "开始收集答卷", "开始在这台电脑上收集答卷：本机填写页可以提交，也可以导出填写页文件发给别人，对方生成的答卷文件导回结果；收集中才接受助理、MCP、流程和插件的提交与答卷文件导入；不会生成外网链接，也不发布成果", "local_write", object(identity, ["id"]), changed),
   delete: define<Identity, { ok: true }>("delete", 1, "删除问卷", "原子删除问卷和答卷；未完成的成果发布需先恢复", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
   generate: define<Identity & { prompt: string }, { form: FormRecord }>("questions.add", 1, "按题目加题", "本地追加一题填空，以输入作为题目，不调用模型", "local_write", object({ ...identity, prompt: text }, ["id", "prompt"]), changed),
@@ -74,7 +74,7 @@ export const FORM_ACTION_PERMISSIONS = [...new Set(Object.values(formActions).fl
 export interface FormActionPorts extends FormStores {
   modelAvailability(): ActionAvailability;
   completeText?(prompt: InstructedPrompt, options: { signal?: AbortSignal; beforeDispatch?: () => Promise<void> }): Promise<string>;
-  promote?(id: string, expectedVersion?: number): ReturnType<typeof promoteForm>;
+  promote?(id: string): ReturnType<typeof promoteForm>;
 }
 /**
  * Where an answer came from is the call's, not the caller's word: the fill page and the trial fill are a person at the
@@ -87,10 +87,10 @@ function submissionSource(caller: ActionCallContext, claimed: "preview" | "fill"
 export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerBinding[] {
   const project = (caller: ActionCallContext) => { if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目"); return caller.project_id; };
   const { read, write } = ports;
-  const promote = (id: string, caller: ActionExecutionContext, expectedVersion?: number) => {
+  const promote = (id: string, caller: ActionExecutionContext) => {
     project(caller);
     if (!ports.promote) throw formErrors.unavailable("当前环境不能发出成果");
-    return ports.promote(id, expectedVersion);
+    return ports.promote(id);
   };
   const publishable = () => ports.promote ? { available: true as const } : { available: false as const, code: "form.unavailable", kind: "conflict" as const, reason: "当前环境不能发出成果" };
   const drafting = ports.completeText ? createFormDrafting({ completeText: ports.completeText }) : null;
@@ -104,25 +104,24 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     bind(formActions.get, (input) => read(store => ({ form: store.get(input.id) }))),
     bind(formActions.create, (input, caller) => write(caller, store => ({ form: store.create(input) }))),
     bind(formActions.update, (input, caller) => write(caller, store => ({ form: store.update(input.id, input) }))),
-    bind(formActions.publish, (input, caller) => write(caller, store => ({ form: store.publish(input.id, input.expected_version) }))),
-    bind(formActions.delete, (input, caller) => write(caller, store => { store.delete(input.id, input.expected_version); return { ok: true }; })),
-    bind(formActions.generate, (input, caller) => write(caller, store => ({ form: store.generateQuestions(input.id, input.prompt, input.expected_version) }))),
+    bind(formActions.publish, (input, caller) => write(caller, store => ({ form: store.publish(input.id) }))),
+    bind(formActions.delete, (input, caller) => write(caller, store => { store.delete(input.id); return { ok: true }; })),
+    bind(formActions.generate, (input, caller) => write(caller, store => ({ form: store.generateQuestions(input.id, input.prompt) }))),
     bind(formActions.draft, async (input, caller) => {
       const current = read(store => store.get(input.id));
-      if (input.expected_version !== undefined && current.version !== input.expected_version) throw formErrors.conflict("问卷已改变，请重新读取后生成");
       if (!drafting) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
       const result = await drafting.draft(input, current, caller);
       if (result.status !== "drafted") return result;
       // The questions are paid for: a form edited while the model answered still gets them, added to its latest version.
       const form = await write(caller, store => {
         const latest = store.get(input.id);
-        return store.update(input.id, { questions: [...latest.questions, ...result.questions], expected_version: latest.version });
+        return store.update(input.id, { questions: [...latest.questions, ...result.questions] });
       });
       drafting.forget(input.interaction?.interaction_id);
       return { status: "done" as const, form };
     }, { availability: () => ports.modelAvailability() }),
-    bind(formActions.submit, (input, caller) => write(caller, store => ({ submission: store.submit(input.id, input.answers, { expectedVersion: input.expected_version, requestId: input.request_id, source: submissionSource(caller, input.source) }) }))),
-    bind(formActions.close, (input, caller) => write(caller, store => ({ form: store.closeCollection(input.id, input.expected_version) }))),
+    bind(formActions.submit, (input, caller) => write(caller, store => ({ submission: store.submit(input.id, input.answers, { requestId: input.request_id, source: submissionSource(caller, input.source) }) }))),
+    bind(formActions.close, (input, caller) => write(caller, store => ({ form: store.closeCollection(input.id) }))),
     bind(formActions.importAnswers, (input, caller) => write(caller, store => store.importAnswers(input.id, input.files, { source: submissionSource(caller) }))),
     bind(formActions.csv, (input) => read(store => {
       const form = store.get(input.id);
@@ -147,7 +146,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
       const submissions = store.listSubmissions(input.id);
       return { analysis: { form_id: input.id, submission_count: submissions.length }, submissions };
     })),
-    bind(formActions.promote, (input, caller) => promote(input.id, caller, input.expected_version), { availability: publishable }),
+    bind(formActions.promote, (input, caller) => promote(input.id, caller), { availability: publishable }),
     bind(formActions.artifactPin, async (input, caller) => { const { artifact, recovered } = await promote(input.subject_id, caller); return { artifact, recovered }; }, { availability: publishable }),
     bindArtifactContinue(formActions.artifactContinue, [FORM_ARTIFACT_TYPE_ID], (artifact, caller) => write(caller, store => {
       const payload = (artifact.payload ?? {}) as Record<string, unknown>;

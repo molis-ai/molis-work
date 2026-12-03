@@ -3,7 +3,7 @@ import { TODO_STATUSES, TODO_SUBJECT_KIND, type TodoItem, type TodoLink, type To
 import { todoErrors } from "./error.js";
 import { TodoStoreBase } from "./store-base.js";
 import { EDITABLE, LINK_KINDS, RELATIONS, normalizeFields, normalizeOpen, normalizeSources } from "./store-normalize.js";
-import { assertRevision, conflict, invalid, text } from "./store-support.js";
+import { conflict, invalid, text } from "./store-support.js";
 import { todoRequestKey, type TodoAccess, type TodoCreateInput, type TodoFields, type TodoLinkInput } from "./store-types.js";
 
 /** The single-todo writes: each is one change on one todo, recorded in its history. */
@@ -55,28 +55,27 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
     return { item, change_id: changeId, replayed: false };
   }
 
-  update(id: string, patch: TodoFields, expectedRevision: number | undefined, access: TodoAccess, batchId: string | null = null): { item: TodoItem; change_id: string | null } {
+  update(id: string, patch: TodoFields, access: TodoAccess, batchId: string | null = null): { item: TodoItem; change_id: string | null } {
     let result!: { item: TodoItem; change_id: string | null };
-    this.transaction(() => { result = this.applyUpdate(id, patch, expectedRevision, access, batchId); });
+    this.transaction(() => { result = this.applyUpdate(id, patch, access, batchId); });
     return result;
   }
 
-  setStatus(id: string, status: TodoStatus, expectedRevision: number | undefined, access: TodoAccess, batchId: string | null = null): { item: TodoItem; change_id: string | null } {
+  setStatus(id: string, status: TodoStatus, access: TodoAccess, batchId: string | null = null): { item: TodoItem; change_id: string | null } {
     let result!: { item: TodoItem; change_id: string | null };
-    this.transaction(() => { result = this.applyStatus(id, status, expectedRevision, access, batchId); });
+    this.transaction(() => { result = this.applyStatus(id, status, access, batchId); });
     return result;
   }
 
-  setArchived(id: string, archived: boolean, expectedRevision: number | undefined, access: TodoAccess): { item: TodoItem; change_id: string | null } {
+  setArchived(id: string, archived: boolean, access: TodoAccess): { item: TodoItem; change_id: string | null } {
     let result!: { item: TodoItem; change_id: string | null };
-    this.transaction(() => { result = this.applyArchive(id, archived, expectedRevision, access, null); });
+    this.transaction(() => { result = this.applyArchive(id, archived, access, null); });
     return result;
   }
 
   /** Permanent: the item, its history and the request receipts that pointed at it are removed. */
-  delete(id: string, expectedRevision: number | undefined, access: TodoAccess): void {
+  delete(id: string, access: TodoAccess): void {
     const current = this.get(id, access);
-    assertRevision(current, expectedRevision);
     this.transaction(() => {
       this.db.run("DELETE FROM todo_changes WHERE item_id = ?", [id]);
       this.db.run("DELETE FROM todo_requests WHERE item_id = ?", [id]);
@@ -86,9 +85,8 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
     });
   }
 
-  link(id: string, change: { add?: TodoLinkInput; remove_link_id?: string }, expectedRevision: number | undefined, access: TodoAccess, batchId: string | null = null): { item: TodoItem; change_id: string } {
+  link(id: string, change: { add?: TodoLinkInput; remove_link_id?: string }, access: TodoAccess, batchId: string | null = null): { item: TodoItem; change_id: string } {
     const current = this.get(id, access);
-    assertRevision(current, expectedRevision);
     let links = [...current.links];
     let after: Record<string, unknown>;
     let before: Record<string, unknown>;
@@ -132,9 +130,8 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
     return { item: next, change_id: changeId };
   }
 
-  protected applyUpdate(id: string, patch: TodoFields, expectedRevision: number | undefined, access: TodoAccess, batchId: string | null): { item: TodoItem; change_id: string | null } {
+  protected applyUpdate(id: string, patch: TodoFields, access: TodoAccess, batchId: string | null): { item: TodoItem; change_id: string | null } {
     const current = this.get(id, access);
-    assertRevision(current, expectedRevision);
     let next: TodoItem = { ...current, ...normalizeFields(patch, current, access) };
     if (!next.title) throw invalid("请写下要做什么");
     if (next.due_time && !next.due_date) throw invalid("有截止时间时要同时有截止日期");
@@ -156,10 +153,9 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
     return { item: saved, change_id: changeId };
   }
 
-  protected applyStatus(id: string, status: TodoStatus, expectedRevision: number | undefined, access: TodoAccess, batchId: string | null): { item: TodoItem; change_id: string | null } {
+  protected applyStatus(id: string, status: TodoStatus, access: TodoAccess, batchId: string | null): { item: TodoItem; change_id: string | null } {
     if (!TODO_STATUSES.includes(status)) throw invalid("状态无效");
     const current = this.get(id, access);
-    assertRevision(current, expectedRevision);
     if (current.status === status) return { item: current, change_id: null };
     const at = this.now().toISOString();
     const closed = status === "done" || status === "cancelled";
@@ -173,9 +169,8 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
     return { item: next, change_id: changeId };
   }
 
-  protected applyArchive(id: string, archived: boolean, expectedRevision: number | undefined, access: TodoAccess, batchId: string | null): { item: TodoItem; change_id: string | null } {
+  protected applyArchive(id: string, archived: boolean, access: TodoAccess, batchId: string | null): { item: TodoItem; change_id: string | null } {
     const current = this.get(id, access);
-    assertRevision(current, expectedRevision);
     if ((current.archived_at !== null) === archived) return { item: current, change_id: null };
     if (archived && current.status !== "done" && current.status !== "cancelled") throw todoErrors.invalid(`「${current.title}」还没完成或取消，不能归档`);
     const at = this.now().toISOString();

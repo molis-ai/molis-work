@@ -11,8 +11,8 @@ export interface AppendPagesComment {
   request_id: string;
   body: string;
   reply_to?: string;
-  anchor?: { kind: "document" | "text"; mark_id?: string };
-  expected_version?: number;
+  /** `excerpt`: the words the person picked, kept as the quote when the paragraph is gone by the time the comment lands. */
+  anchor?: { kind: "document" | "text"; mark_id?: string; excerpt?: string };
 }
 
 
@@ -63,11 +63,11 @@ export class PagesComments {
         return this.present(thread!, pageAnnotations(page.body));
       }
       if (!thread) {
-        if (page.version !== input.expected_version) throw pagesErrors.invalid("正文已改变，请保存后重新发起评论");
         if (!input.anchor) throw pagesErrors.invalid("新评论缺少引用范围");
+        // Anchored on the body as it is now. A paragraph gone meanwhile keeps the comment, shown as 「原文已不在」 (`detached`).
         const mark = input.anchor.kind === "text" ? pageAnnotations(page.body).get(input.anchor.mark_id ?? "") : null;
-        if (input.anchor.kind === "text" && !mark) throw pagesErrors.invalid("所选原文已不存在，请重新选择");
-        const anchor: PagesCommentAnchor = { kind: input.anchor.kind, excerpt: mark?.excerpt ?? page.title,
+        const picked = input.anchor.kind === "text" ? cutCharacters(input.anchor.excerpt?.trim() ?? "", 2000) : "";
+        const anchor: PagesCommentAnchor = { kind: input.anchor.kind, excerpt: mark?.excerpt || picked || page.title,
           ...(input.anchor.kind === "text" ? { mark_id: input.anchor.mark_id } : {}) };
         thread = { thread_id: input.thread_id, page_id: page.id, revision: 0, anchor, messages: [] };
         // An explicit reply starts a discussion about an existing annotation; its text remains in the document.

@@ -48,11 +48,10 @@ function ensureEditor(page: PagesPage, body: unknown) {
     runAi: async (input) => {
       if (!page.sel) throw new Error(uiText.text("pages.error.request"));
       const id = page.sel.id;
-      const revision = page.editRev;
       if (page.saveTimer || page.dirty) await persist(page);
-      if (!page.sel || page.sel.id !== id || page.editRev !== revision) throw new Error(uiText.text("pages.ai.doc-changed"));
-      const result = await page.api<{ text: string }>("POST", pageTail(id, "/ai"), { ...input, expected_version: page.sel.version });
-      if (!page.sel || page.sel.id !== id || page.editRev !== revision) throw new Error(uiText.text("pages.ai.doc-changed"));
+      const result = await page.api<{ text: string }>("POST", pageTail(id, "/ai"), input);
+      // Typing meanwhile keeps the result: the candidate lands at the frozen range, which follows the edits. Another document open now has nowhere for it.
+      if (!page.sel || page.sel.id !== id) throw new Error(uiText.text("pages.ai.doc-changed"));
       return result;
     },
     onCreateFromAi: async (input, current) => {
@@ -75,7 +74,6 @@ export function draftOf(page: PagesPage): Draft | null {
     title: page.titleInput.value,
     body: page.editor ? page.Editor.getDoc(page.editor) : sel.body,
     version: page.editRev,
-    server_version: sel.version,
   };
 }
 
@@ -102,12 +100,18 @@ export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): P
     };
     return saved;
   }
+  // Nothing was typed since the draft was taken (checked above). A write lands on the document as it is now,
+  // so the saved body can carry someone else's edits: show it rather than keep an editor that would save over them.
+  if (JSON.stringify(saved.body) !== JSON.stringify(draft.body)) {
+    remember(page, saved, true);
+    page.editRev += 1;
+    return saved;
+  }
   page.sel = saved;
   page.titleEl.textContent = saved.title;
   page.statusEl.textContent = uiText.text("pages.status.saved"); page.statusEl.dataset.mwState = "saved";
   markSelected(page, saved.id);
   syncEditorChrome(page);
-  // Nothing was typed since the draft was taken (checked above), so the saved title is what the box holds.
   page.titleInput.value = saved.title;
   return saved;
 }
@@ -117,7 +121,6 @@ export function enqueueSave(page: PagesPage, draft: Draft, patch?: Record<string
   const run = page.saveQueue.then(async () => {
     const payload = await page.api<DocumentAnswer>("POST", pageTail(draft.id), {
       ...(patch || { title: draft.title, body: draft.body }),
-      expected_version: page.sel && page.sel.id === draft.id ? page.sel.version : draft.server_version,
     });
     if (!payload.document || payload.document.id !== draft.id) throw new Error(uiText.text("pages.error.request"));
     if (!patch) savedByPerson(page, payload.document);

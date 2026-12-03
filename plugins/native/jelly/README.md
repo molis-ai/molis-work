@@ -28,7 +28,7 @@ Jelly 是日历和随手记，在个人空间或哪个项目里启用，就在�
 | `jelly_series` | 每周重复的系列：星期几、截止日，以及每一天的例外（改过或删掉）和完成记录。 |
 | `jelly_notes` | 随手记：标题、正文（纯文本或 Markdown）、可选的日期。 |
 
-- 每次写入只在一个事务里改它要改的那几行，并核对读取时拿到的 `revision`。
+- 每次写入只在一个事务里改它要改的那几行，落在它们此刻的内容上；同一条语句仍按刚读到的 `revision` 条件写，防止同一时刻的两次写互相覆盖。
 - 改日程和写随手记互不锁表。
 - 同步按行进行（`src/replication.ts`），键是 `["jelly", 种类, id]`。
 - 总览（`src/overview.ts`）：每条还没完成的单次日程在平台的总览表里有一行 `event`，和日程在同一个事务里写；同步来的日程也一样。Jelly 照原样迁过来（2026-11-26 定），没有提醒时间，所以不登记到期；重复系列不展开进总览。每种至多 500 行，满了时开始最晚的那行让位给更早开始的。
@@ -52,7 +52,7 @@ Jelly 是日历和随手记，在个人空间或哪个项目里启用，就在�
 - 重复系列的改动按范围分三种：只改这一次（`onlyThis`）、改这次和以后（`thisAndFuture`，旧系列在前一天截止，另起一个新系列）、改全部（`all`）。
   - 挪日期按这一次现在的位置量（单独挪过的也算），整个系列挪同样的天数，星期跟着转；`weekdays` 只有和原来不同才算改了规则。
   - 单独改过的日子和完成记录跟着挪，只去掉不再落在系列上的。
-- 新建时 `expected_revision` 不填或填 0。助理和 MCP 调用必须写明版本，所以新建填 0。
+- 修改与删除落在这一行此刻的内容上，不按读到的版本拒绝（多端同时改由同步冲突出口 C-12 处理）；删除与分类搬动可用 `jelly.restore` 撤销。
 
 ## 开发要求
 
@@ -62,7 +62,7 @@ Jelly 是日历和随手记，在个人空间或哪个项目里启用，就在�
 - 依赖：只依赖 `@molis-ai/molis-work-contracts` 和 `@molis-ai/molis-work-plugin-sdk`，不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 启动不需要 `context.services.model`，也不需要 `model.configuration`。Manifest 不申请 `model:*` 权限，也没有 HTTP 路由和设置入口。
-  - 每次写入核对行的 `revision`。版本对不上报 `jelly.conflict`，并带上最新的 `revision`。
+  - 写入不按调用方读到的 `revision` 拒绝；只有同一事务里条件写失手时报 `jelly.conflict`，撤销 `jelly.restore` 仍只放回未被另改的行。
   - 失败统一用 `jellyErrors` 的 `jelly.<原因>`，只有 `invalid`、`conflict`、`not_found`、`corrupt` 四种。
   - 按分区运行（`src/registration.ts` 的 `project_runtime`）：每个启用 Jelly 的分区一个实例、一个库，彼此不读；动作都是项目范围，分区由调用上下文给。
   - 写入口是上面那 11 个命令动作，加上内容站点的 `jelly.content.receive` 和同步的按行写入，每一次都在一个事务里完成，日程的总览行随同一个事务。

@@ -99,7 +99,7 @@ function readDraftForm(draft: Draft | null, view: HTMLElement): void {
 
 /**
  * The Jelly page (batch 112, plan B): the calendar with the chosen day beside it, and the notes. Every change is one of Jelly's own actions on one
- * row, at the revision the page read; a deletion is undone from the workbench's toast, and a row changed elsewhere asks for that row alone.
+ * row, landing on it as it is now; a deletion is undone from the workbench's toast, and a row deleted elsewhere asks for that row alone.
  */
 export function mountJelly(host: JellyHost): void {
   const root = document.querySelector<HTMLElement>('[data-jelly="workbench"]');
@@ -296,7 +296,7 @@ export function mountJelly(host: JellyHost): void {
         host,
         "jelly.note.save",
         editor.note
-          ? { id: editor.note.id, body, day: editor.day, expected_revision: editor.note.revision }
+          ? { id: editor.note.id, body, day: editor.day }
           : { body, day: editor.day },
       );
       editor.note = note;
@@ -345,7 +345,6 @@ export function mountJelly(host: JellyHost): void {
     const note = editor.note;
     const { restore } = await call<{ restore: JellyRestoreReceipt }>(host, "jelly.note.delete", {
       id: note.id,
-      expected_revision: note.revision,
     });
     state.notes = state.notes.filter((row) => row.id !== note.id);
     Object.assign(editor, blankNote(editor === state.dayNote ? state.selected : null));
@@ -446,12 +445,11 @@ export function mountJelly(host: JellyHost): void {
         }
         if (Object.keys(patch).length) await call(host, "jelly.series.update", {
           id: entry.series_id,
-          expected_revision: entry.revision,
           original_date: entry.original_date,
           scope: draft.scope,
           patch,
         });
-      } else await call(host, "jelly.item.update", { id: entry.id, expected_revision: entry.revision, patch: fields });
+      } else await call(host, "jelly.item.update", { id: entry.id, patch: fields });
       state.draft = null;
       if (!state.dayNote.dirty && !state.dayNote.saving) {
         state.selected = draft.start_date;
@@ -468,11 +466,10 @@ export function mountJelly(host: JellyHost): void {
     const { restore } = entry.series_id
       ? await call<{ restore: JellyRestoreReceipt }>(host, "jelly.series.delete", {
           id: entry.series_id,
-          expected_revision: entry.revision,
           original_date: entry.original_date,
           scope,
         })
-      : await call<{ restore: JellyRestoreReceipt }>(host, "jelly.item.delete", { id: entry.id, expected_revision: entry.revision });
+      : await call<{ restore: JellyRestoreReceipt }>(host, "jelly.item.delete", { id: entry.id });
     state.draft = null;
     await refresh();
     toast("jelly.item.deleted", { title: entry.title }, () => {
@@ -484,13 +481,12 @@ export function mountJelly(host: JellyHost): void {
     if (entry.series_id)
       await call(host, "jelly.series.update", {
         id: entry.series_id,
-        expected_revision: entry.revision,
         original_date: entry.original_date,
         scope: "onlyThis",
         patch: { completed },
       });
     else
-      await call(host, "jelly.item.update", { id: entry.id, expected_revision: entry.revision, patch: { completed } });
+      await call(host, "jelly.item.update", { id: entry.id, patch: { completed } });
     await refresh();
   }
   async function quickAdd(input: HTMLInputElement): Promise<void> {
@@ -520,7 +516,7 @@ export function mountJelly(host: JellyHost): void {
     const category = state.categories.find((entry) => entry.id === id);
     if (!category) return;
     try {
-      await call(host, "jelly.category.save", { id, ...patch, expected_revision: category.revision });
+      await call(host, "jelly.category.save", { id, ...patch });
     } catch (error) {
       if (isConflict(error)) toast("jelly.conflict.category");
       else fail(error);
@@ -532,7 +528,6 @@ export function mountJelly(host: JellyHost): void {
     if (!category) return;
     const { restore } = await call<{ restore: JellyRestoreReceipt }>(host, "jelly.category.delete", {
       id,
-      expected_revision: category.revision,
     });
     state.filter.delete(id);
     await refresh();

@@ -14,8 +14,8 @@ import { pluginInstallRecords, scheduleServiceFor } from '@molis-ai/molis-work-a
 import { scheduledOwnerPlugin, scheduleRuntimeFixture } from './fixtures/schedule-runtime.js';
 import { openGoalBrowser } from './fixtures/goal-browser.js';
 
-const inputFor = (view: ScheduledOperationView) => ({ operation_id: view.id, decision: 'skip' as const, expected_revision: view.revision,
-  expected_installation_id: view.installation!.installationId, expected_generation: view.installation!.generation, expected_version: view.installation!.version });
+const inputFor = (view: ScheduledOperationView) => ({ operation_id: view.id, decision: 'skip' as const,
+  expected_installation_id: view.installation!.installationId, expected_generation: view.installation!.generation });
 
 async function makeUnknown(sdk: BoundActionClient,
   tick: (at: string) => Promise<unknown>) {
@@ -42,7 +42,7 @@ test('operation recovery is a public authorized Host/HTTP action; plugin callers
   const response = await routes.handle({ method: 'POST', pathname: `/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/operations/${id}/recover`, query: new URLSearchParams(), body: input });
   assert.equal(response?.status, 200); assert.equal(changes, 1);
   assert.equal((response?.body as { operation: ScheduledOperationView }).operation.state, 'completed');
-  await assert.rejects(bound.invoke(scheduleActions.recoverOperation, input), /已变更/);
+  await assert.rejects(bound.invoke(scheduleActions.recoverOperation, input), /已经完成/);
   assert.equal(f.calls(), 1, 'confirmation never dispatches again');
 });
 
@@ -69,7 +69,7 @@ test('narrow Schedule UI reviews unknown outcomes, cancels safely and rejects a 
   await child.click('[data-schedule-operation-decision=skip]');
   pluginInstallRecords(store.db).save({ ...original, installation_generation: 'replacement' });
   await child.click('[data-schedule-operation-form] [type=submit]');
-  await child.waitFor("document.querySelector('[data-operation-review-error]').textContent.includes('安装或版本已变更')");
+  await child.waitFor("document.querySelector('[data-operation-review-error]').textContent.includes('安装已变更')");
   assert.equal(getScheduledOperation(b.store.db, id)?.state, 'needs_review');
   await b.evaluate(`{ const original = window.fetch; window.restoreOperationFetch = () => window.fetch = original;
     window.fetch = (url, options) => new URL(url, location.href).pathname === location.pathname ? Promise.resolve(new Response('unavailable', { status: 503 })) : original(url, options); }`);

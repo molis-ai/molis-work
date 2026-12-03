@@ -5,7 +5,7 @@ import { todoErrors } from "./error.js";
 import { TODO_DATABASE } from "./database.js";
 export { TODO_DATABASE };
 import { TodoStoreWrites } from "./store-writes.js";
-import { assertRevision, changeFromRow, changeRows, invalid, restore, toRow } from "./store-support.js";
+import { changeFromRow, changeRows, invalid, restore, toRow } from "./store-support.js";
 import { writeTodoOverview } from "./overview.js";
 import { carriedTodo, todoRecord } from "./carry.js";
 import type { TodoAccess, TodoBatchChange, TodoFields } from "./store-types.js";
@@ -53,7 +53,7 @@ export class TodoStore extends TodoStoreWrites {
   }
 
   /** One change applied to several todos, all or nothing; undone together through its batch id. */
-  batch(ids: readonly string[], change: TodoBatchChange, expected: Readonly<Record<string, number>> | undefined, access: TodoAccess): { items: TodoItem[]; changed_count: number; batch_id: string | null } {
+  batch(ids: readonly string[], change: TodoBatchChange, access: TodoAccess): { items: TodoItem[]; changed_count: number; batch_id: string | null } {
     const unique = [...new Set(ids)];
     if (!unique.length) throw invalid("先选中要处理的待办");
     const batchId = crypto.randomUUID();
@@ -65,17 +65,16 @@ export class TodoStore extends TodoStoreWrites {
     };
     this.transaction(() => {
       for (const id of unique) {
-        const revision = expected?.[id];
-        if ("status" in change) collect(this.applyStatus(id, change.status, revision, access, batchId));
-        else if ("archive" in change) collect(this.applyArchive(id, change.archive, revision, access, batchId));
+        if ("status" in change) collect(this.applyStatus(id, change.status, access, batchId));
+        else if ("archive" in change) collect(this.applyArchive(id, change.archive, access, batchId));
         else if ("shift_days" in change) {
           if (!Number.isInteger(change.shift_days) || Math.abs(change.shift_days) > 366) throw invalid("推后的天数无效");
           const current = this.get(id, access);
           const from = current.planned_date ?? current.due_date;
-          if (!from) { assertRevision(current, revision); items.push(current); continue; }
+          if (!from) { items.push(current); continue; }
           const patch: TodoFields = current.planned_date ? { planned_date: addDays(current.planned_date, change.shift_days) } : { due_date: addDays(from, change.shift_days) };
-          collect(this.applyUpdate(id, patch, revision, access, batchId));
-        } else collect(this.applyUpdate(id, change, revision, access, batchId));
+          collect(this.applyUpdate(id, patch, access, batchId));
+        } else collect(this.applyUpdate(id, change, access, batchId));
       }
     });
     return { items, changed_count: changed, batch_id: changed ? batchId : null };

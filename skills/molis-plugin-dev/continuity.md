@@ -66,6 +66,6 @@ Shelf 文字副本用 `shelf.items.read@1` 的完整 `content_hash` 作为 `shel
 
 编辑读取入口返回对象及完整内容 `etag`；对应的修改动作必须携带该次读取的 `expectedEtag`。旧编辑在同步选择另一分支后也必须拒绝；不能临保存时重取最新指纹替旧内容补前提。MCP 修改工具与动作同版（__v1）。
 
-- 完整样例：Pages（`plugins/native/pages`：`pages.subject.read`、`result_subject`、`expected_version`、页面声明与刷新）和 Coding（`plugins/native/coding`：`coding.subject.read` 路由、页面声明、方式同步、两个入口同一会话）。
+- 完整样例：Pages（`plugins/native/pages`：`pages.subject.read`、`result_subject`、改动落在文档此刻的内容上并可经 `pages.revert` 撤回、「放进左边」的落点带 `expected_version` 且文档变了改放文末、页面声明与刷新）和 Coding（`plugins/native/coding`：`coding.subject.read` 路由、页面声明、方式同步、两个入口同一会话）。
 - 测试：`tests/assistant-work-continuity.test.ts`（关系、手动修改被感知、版本前提、相关工作查询、Home 作用域声明）、`tests/assistant-executor.test.ts`（两个入口、接续会话、交接与回到助理）。
 - 需求与验收：`specs/archive/system-assistant/spec.md` 第 10.4 节、AC46—AC51。

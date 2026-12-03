@@ -34,7 +34,7 @@
     "pages.comments.assistant": "助理",
     "pages.comments.blank-block": "空白块",
     "pages.comments.comments": "评论",
-    "pages.comments.detached": "原文已变更，保留引用",
+    "pages.comments.detached": "原文已不在，评论保留",
     "pages.comments.discuss": "讨论这段",
     "pages.comments.doc-changed": "正文已改变，请保存后重新发起评论",
     "pages.comments.draft-too-long": "评论和附带草稿太长，评论没有发出。请先保存文档，或减少内容后再试。",

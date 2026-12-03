@@ -68,8 +68,8 @@ export const todoOrganizeActions = {
     object({ status: choices([["open", "等你确认的"], ["all", "全部最近的"]], "列哪些") }, []), object({ batches: array(batch) }), READ),
   get: define<{ id: string }, { batch: TodoBatch }>("organize.get", 1, "读取整理结果", "读取一份整理结果：候选、依据、与已有待办的关系、未列入的参考信息", "query",
     object({ id }), object({ batch }), READ),
-  apply: define<{ id: string; expected_revision?: number; decisions: TodoCandidateDecision[] }, TodoApplyResult>("organize.apply", 1, "采用整理结果", "按用户的选择处理候选：加入待办、合并到已有、更新已有、标为完成、重新打开或忽略；全部成功或全部不改，可凭 change_batch_id 整批撤销", "local_write",
-    object({ id, expected_revision: { type: "integer", minimum: 1 }, decisions: { ...array(decision), minItems: 1, maxItems: 80 } }, ["id", "decisions"]),
+  apply: define<{ id: string; decisions: TodoCandidateDecision[] }, TodoApplyResult>("organize.apply", 1, "采用整理结果", "按用户的选择处理候选：加入待办、合并到已有、更新已有、标为完成、重新打开或忽略；全部成功或全部不改，可凭 change_batch_id 整批撤销", "local_write",
+    object({ id, decisions: { ...array(decision), minItems: 1, maxItems: 80 } }, ["id", "decisions"]),
     object({ batch, change_batch_id: id, results: array(object({ candidate_id: id, action: text, item_id: nullable(id) })) }), WRITE,
     { result_subject: { id: "batch.batch_id", revision: "batch.revision" }, undo: { capability_id: "todo.changes.revert", version: 1, input: { batch_id: "change_batch_id" } } }),
   close: define<{ id: string }, { batch: TodoBatch }>("organize.close", 1, "收起整理结果", "把这份整理结果收起来；没处理的候选原样留下，之后仍可打开查看", "local_write",
@@ -164,15 +164,14 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
     bind(todoOnboardingActions.get, (input, caller) => reading(value => ({ batches: input.ids.map(id => onboardingDraftBatch(value.get(id, ports.access(caller)))) }))),
     bind(todoOnboardingActions.keep, (input, caller) => writing(caller, value => {
       const access = ports.access(caller), batch = value.get(input.id, access);
-      if (batch.revision !== input.expected_revision) throw todoErrors.conflict("这份整理结果已在别处处理过，请重新打开");
       const decisions = keepDecisions(batch, input.keep);
-      return { batch: onboardingDraftBatch(decisions.length ? value.apply(input.id, decisions, input.expected_revision, access).batch : batch) };
+      return { batch: onboardingDraftBatch(decisions.length ? value.apply(input.id, decisions, access).batch : batch) };
     })),
     bind(todoOrganizeActions.list, (input, caller) => reading(value => ({ batches: value.list(ports.access(caller), input.status ?? "open") }))),
     bind(todoOrganizeActions.get, (input, caller) => reading(value => ({ batch: value.get(input.id, ports.access(caller)) }))),
     bind(todoOrganizeActions.apply, (input, caller) => writing(caller, value => {
       if (!input.decisions.every(entry => validEdits(entry.edits))) throw todoErrors.invalid("日期或时间写法不对");
-      return value.apply(input.id, input.decisions, input.expected_revision, ports.access(caller));
+      return value.apply(input.id, input.decisions, ports.access(caller));
     })),
     bind(todoOrganizeActions.close, (input, caller) => writing(caller, value => ({ batch: value.close(input.id, ports.access(caller)) }))),
     { ...todoOrganizeActions.subject, handle: (caller, input) => reading(value => {

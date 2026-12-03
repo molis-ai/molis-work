@@ -70,7 +70,7 @@ test("AC-09 AC-26 the answer is checked against the questions asked, each field 
 test("AC-26 B-F1 a form changed while the person answered still gets the questions, on its latest version; a made-up interaction is refused", async t => {
   const f = await fixture(t, [ASK, DONE]);
   const { interaction } = await f.call({});
-  const edited = f.forms.update(f.form.id, { title: "试用反馈（改）", expected_version: f.form.version });
+  const edited = f.forms.update(f.form.id, { title: "试用反馈（改）" });
   const done = await f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } });
   assert.equal(done.status, "done", "the asked questions and the person's answer are not thrown away");
   assert.deepEqual([done.form.title, done.form.questions.length, done.form.version], ["试用反馈（改）", 3, edited.version + 1], "the questions land on the edited form");

@@ -126,7 +126,7 @@ test("H1/APR-11: choose Pages permissions, narrow them in the manager, and revok
   await openWork(browser, workId);
   const action = { capability_id: pagesActions.update.capability_id, version: pagesActions.update.version, provider_id: PAGES_PLUGIN_ID };
   const send = async (text: string, fields: Record<string, unknown>) => {
-    model.change(action, { id: document.id, expected_version: current().version, ...fields });
+    model.change(action, { id: document.id, ...fields });
     await putInput(browser, text);
     await click("[data-assistant-composer] [data-composer-send]");
   };

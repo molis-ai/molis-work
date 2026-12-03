@@ -71,12 +71,13 @@ function otherProjectHome(url: URL, prefix: string): string | null {
   const target = id(url.pathname);
   return target && target !== id(prefix + "/") ? url.pathname : null;
 }
-const PROJECT_JUMP_KEY = "molis-work:page-project-jump", PROJECT_JUMP_COOLDOWN_MS = 5000;
-function openProjectHome(path: string): void {
-  // One jump per five seconds for the whole tab, kept across the load it causes: two pages cannot bounce the person between projects.
+const PROJECT_JUMP_KEY = "molis-work:page-project-jump", PROJECT_JUMP_COOLDOWN_MS = 500;
+function openProjectHome(path: string, held: () => void): void {
+  // One jump per half second for the whole tab, kept across the load it causes: two pages cannot bounce the person between projects,
+  // and a second jump right after the first is said, not dropped in silence.
   try {
     const last = Number(sessionStorage.getItem(PROJECT_JUMP_KEY) ?? 0);
-    if (Date.now() - last < PROJECT_JUMP_COOLDOWN_MS) return;
+    if (Date.now() - last < PROJECT_JUMP_COOLDOWN_MS) { held(); return; }
     sessionStorage.setItem(PROJECT_JUMP_KEY, String(Date.now()));
   } catch { /* Without storage the jump still happens; the shell's own load is the limit. */ }
   let shell: Window = window;
@@ -88,7 +89,7 @@ function openProjectHome(path: string): void {
  * A page navigates the owner document in one case only, the bare home of another project. Otherwise an object link opens in the
  * workbench and a settings address opens its settings (returns.ts); any other address changes nothing.
  */
-function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>, prefix: string, openSettings: (url: URL) => void): void {
+function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>, prefix: string, openSettings: (url: URL) => void, notice: (text: string) => void): void {
   let url: URL;
   try { url = new URL(message.url); } catch { return; }
   const objectLink = url.pathname === prefix + "/" && /^[a-z][a-z0-9-]{0,100}$/u.test(url.searchParams.get("openPlugin") ?? "")
@@ -105,7 +106,7 @@ function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>
     return;
   }
   const project = objectLink ? null : otherProjectHome(url, prefix);
-  if (project) { openProjectHome(project); return; }
+  if (project) { openProjectHome(project, () => notice(uiText.text("workbench.plugin-frame.project-jump-held"))); return; }
   if (!objectLink) { openSettings(url); return; }
   const link = document.createElement("a"); link.href = url.pathname + url.search; link.hidden = true; root.append(link); link.click(); link.remove();
 }
@@ -586,7 +587,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
         frameUi(host, pack, message, route(""), ownItemTab(root, pack)?.tabId, root, claimReload, port, scope);
       } else if (message.type === "link") {
         if (message.download) void downloadFrameFile(new URL(message.url), grant.page_id, scope).catch(error => host.showToast?.(String(error.message), true));
-        else navigate(root, message, route(""), returns.link);
+        else navigate(root, message, route(""), returns.link, text => host.showToast?.(text));
       }
       else if (message.type === "context") {
         if (typeof message.value === "string" && message.value.length < 32000) {

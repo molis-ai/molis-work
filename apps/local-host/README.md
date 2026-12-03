@@ -47,6 +47,7 @@ Web 和进程内嵌入式 MCP 通过 `ensureSystemAgentService` 装配 Agent/Git
 | [src/host-surfaces.ts](src/host-surfaces.ts) | 平台自己的框架界面装配（插件创作台，47-1 C）：宿主据此给它页面请求、界面文字、提示词主人与草稿同步，不进插件目录与项目插件成员 |
 | [src/system-agent-service.ts](src/system-agent-service.ts) | Host 拥有的 Agent/Git 装配与原模型、连接引用 |
 | [src/local-host.ts](src/local-host.ts) | Host Client 与调用生命周期 |
+| [src/permission-host.ts](src/permission-host.ts) | 宿主里唯一的统一权限服务（113-3 P3 第一刀）：授权存在 home.db 的 `permission_grants`（经 `withHomeDatabase` 借连接）；启用只读监督器内存里的启用集（项目的取自打开的运行环境，Home 级的取自 `HomePluginHost.surfacePlatform()`），查不到一律按未启用拒（C-09）；路径地板只认已解析的真实路径（C-03）；恢复 Home 释放连接后索引标过期。挂在 `MolisWorkLocalHost.permissions`，只供宿主内部，不交给插件 |
 | [src/project-call-caller.ts](src/project-call-caller.ts) | 宿主自己的项目客户端（`LocalHost.invoke`）调动作时的调用者：本项目、`local-host`、用户受众、无额外权限；调用经 `ActionService.invoke` 结算 |
 | [src/project-capabilities.ts](src/project-capabilities.ts) | 能力绑定 |
 | [src/web-server.ts](src/web-server.ts) | Web 请求与 Home 装配 |
@@ -403,7 +404,7 @@ WORK-07 的订阅、席位与平台变更专项联调：构建后以 `MOLIS_AUTH
 
 冲突解决由 workspace Git owner 核定已审正文、工作文件和暂存索引。准备和刷新临时索引时都禁用配置中的内容过滤器，受审文件的转换单独核对。发布前只刷新 stat，用户可以解决后直接放弃合并。刷新略过子模块检查与额外 hook，暂存内容由已审 blob 决定。原 HEAD、索引、文件身份和锁在发布时复核，部分写入仍给出待核对结果。`tests/git-operations.test.ts` 的 QEA-40/162 执行真实 resolve→merge-abort，核对其他暂存项、工作区修改和缺失项，以及过滤器和 hook 次数。
 
-助理保留的 `/api/assistant/memories` 读回正式 `version`，四种写操作经 `memory.change@1` 传原 `expected_version` 和HTTP取消，不绕过动作合同或补当前版本；缺版本拒绝。`memory-prefs`仍原子更新个人和项目默认，保留具体项目覆写。回归：`tests/security-invariants-assistant-memory-management.test.ts`（QEA-56/57）。
+助理保留的 `/api/assistant/memories` 读回正式 `version`，改写、停用、启用经 `memory.change@1`、删除经 `memory.remove@1`，都传原 `expected_version` 和HTTP取消，不绕过动作合同或补当前版本；缺版本拒绝。`memory-prefs`仍原子更新个人和项目默认，保留具体项目覆写。回归：`tests/security-invariants-assistant-memory-management.test.ts`（QEA-56/57）。
 
 场景执行与 required_scene 依赖按原场景引用查询，普通 usages 只投影实际绑定的判断；推荐来源为 subject-offers 时仍查询完整授权目录。Host 策略与 Kernel 当前授权各自负责原边界，不缓存跨等待的批准。Inbox 批量更新通过同一生产路径验证，见 quality-experience-audit QEA-90/91。
 

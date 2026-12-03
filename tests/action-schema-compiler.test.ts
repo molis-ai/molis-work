@@ -126,7 +126,7 @@ test("provider compilation isolates same-id input and output contracts and retai
   const output = recordSchema(dialects[0]!, 10);
   const definitions: ActionDefinition[] = ["schema.first", "schema.second"].map(capability_id => ({
     capability_id, version: 1, operation: "query", action: {
-      title: "Schema isolation", description: "Validate independent input and output contracts", kind: "query", scope: "project",
+      title: "Schema isolation", description: "Validate independent input and output contracts", kind: "query", effect: "read", scope: "project",
       audiences: ["user"], permissions: [], subject_kinds: [], input_schema: input, output_schema: output,
     },
   }));

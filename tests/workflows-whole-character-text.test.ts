@@ -29,7 +29,7 @@ async function setup(properties: Record<string, unknown> = {}) {
       list: { capability_id: `${station.plugin}.l`, version: 1 }, read: { capability_id: `${station.plugin}.r`, version: 1 }, receive: { capability_id: `${station.plugin}.v`, version: 1 } } } }),
   };
   const ticket = { capability_id: TICKET.capability_id, version: TICKET.version, provider: { provider_id: TICKET.provider_id, title: "工单" }, operation: "command", availability: { available: true },
-    action: { title: "新建工单", description: "建一张工单", kind: "operation", audiences: ["workflow"], input_schema: { type: "object", properties } } };
+    action: { title: "新建工单", description: "建一张工单", kind: "operation", effect: "local_write", audiences: ["workflow"], input_schema: { type: "object", properties } } };
   const ports: WorkflowsActionPorts = {
     ...ownWorkflowsStores(run => run(store)), content: () => content, textModel: () => ({ available: false, code: "actions.connection_required", reason: "还没有可用的文字模型" }),
     actions: () => ({ discover: async () => [ticket], check: async () => {}, invoke: async () => { throw new Error("no action runs here"); } }),

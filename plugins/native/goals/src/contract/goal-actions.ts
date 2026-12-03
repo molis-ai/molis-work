@@ -35,7 +35,7 @@ export const goalPluginActions = {
   contract: goalAction<GoalReadActionInput, GoalContractView>("goals.contract.read", 1, "读取目标约定与历史资料",
     "读取指定目标的原始约定、上级覆盖、关系、生效规则、项目长期说明和相关结构提案；包含归档及回收站目标。当前工作状态通过 goals.state.read 读取", "query", goalInput, goalContractSchema, true),
   state: goalAction<GoalReadActionInput, GoalEventStateView>("goals.state.read", 1, "读取目标状态", "读取当前约定、要求、报告摘要、决定及收尾状态；历史正文通过事件读取", "query", goalInput, goalStateSchema, true),
-  progress: withContinuityRole(goalAction<BusinessInput<RecordGoalProgressSummaryInput>, GoalEventProgressResult>("goals.progress.record", 1, "记录目标进展", "记录基于当前目标事件游标的进展与下一步；事务内核对预期 Goal 版本。可附成果引用，引用不代表成果内容已验证", "command",
+  progress: withContinuityRole(goalAction<BusinessInput<RecordGoalProgressSummaryInput>, GoalEventProgressResult>("goals.progress.record", 1, "记录目标进展", "记录基于当前目标事件游标的进展与下一步；事务内核对预期 Goal 版本。可附成果引用，引用不代表成果内容已验证", "local_write",
     object({ ...base, based_on_cursor: count, summary: identifier, next_step: text, next_actor: text,
       source: artifactSource, expected_goal_cursor: count }, [...required, "based_on_cursor", "summary"]),
     goalProgressResultSchema, true), "progress.record"),

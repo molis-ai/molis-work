@@ -1882,7 +1882,7 @@ export declare const eventType: Readonly<Record<string, unknown>>;
 
 export declare const goalAcceptanceCriterionSchema: Readonly<Record<string, unknown>>;
 
-export declare function goalAction<Input, Output>(id: string, version: number, title: string, description: string, operation: "query" | "command", input: ActionSchema, output: ActionSchema, plugins?: boolean, intake?: ActionIntake): ActionDefinition<Input, Output>;
+export declare function goalAction<Input, Output>(id: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema, plugins?: boolean, intake?: ActionIntake): ActionDefinition<Input, Output>;
 
 export declare const goalArchiveResultSchema: Readonly<Record<string, unknown>>;
 
@@ -1927,7 +1927,7 @@ export declare const goalEntryActions: {
             local_id?: string;
             kind: "query" | "judgment" | "operation" | "navigation";
             scope: "home" | "project";
-            effect?: "read" | "write" | "irreversible";
+            effect: import("@molis-ai/molis-work-contracts/platform/actions").EffectClass;
             external?: true;
             draft?: true;
             plugin?: false;
@@ -2013,7 +2013,7 @@ export declare const goalEntryActions: {
             local_id?: string;
             kind: "query" | "judgment" | "operation" | "navigation";
             scope: "home" | "project";
-            effect?: "read" | "write" | "irreversible";
+            effect: import("@molis-ai/molis-work-contracts/platform/actions").EffectClass;
             external?: true;
             draft?: true;
             plugin?: false;
@@ -2117,7 +2117,7 @@ export declare const goalEntryActions: {
             local_id?: string;
             kind: "query" | "judgment" | "operation" | "navigation";
             scope: "home" | "project";
-            effect?: "read" | "write" | "irreversible";
+            effect: import("@molis-ai/molis-work-contracts/platform/actions").EffectClass;
             external?: true;
             draft?: true;
             plugin?: false;
@@ -2203,7 +2203,7 @@ export declare const goalEntryActions: {
             local_id?: string;
             kind: "query" | "judgment" | "operation" | "navigation";
             scope: "home" | "project";
-            effect?: "read" | "write" | "irreversible";
+            effect: import("@molis-ai/molis-work-contracts/platform/actions").EffectClass;
             external?: true;
             draft?: true;
             plugin?: false;
@@ -2303,7 +2303,7 @@ export declare const goalEntryActions: {
             readonly local_id?: string;
             readonly kind: "query" | "judgment" | "operation" | "navigation";
             readonly scope: "home" | "project";
-            readonly effect?: "read" | "write" | "irreversible";
+            readonly effect: import("@molis-ai/molis-work-contracts/platform/actions").EffectClass;
             readonly external?: true;
             readonly draft?: true;
             readonly plugin?: false;
@@ -2396,7 +2396,7 @@ export declare const goalEntryActions: {
             readonly local_id?: string;
             readonly kind: "query" | "judgment" | "operation" | "navigation";
             readonly scope: "home" | "project";
-            readonly effect?: "read" | "write" | "irreversible";
+            readonly effect: import("@molis-ai/molis-work-contracts/platform/actions").EffectClass;
             readonly external?: true;
             readonly draft?: true;
             readonly plugin?: false;

@@ -16,11 +16,11 @@ import { managementGoals } from "./goal-management-caller.js";
 
 const origin: ActionDefinition = { capability_id: "fixture.typed.progress", version: 1, operation: "command", action: {
   title: "Record through the declared Host capability", description: "A real installed consumer of the existing Goal note action",
-  kind: "operation", scope: "project", scheduling: "concurrent", audiences: ["mcp"], permissions: ["goals:write"], subject_kinds: [],
+  kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["mcp"], permissions: ["goals:write"], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: goalsActions.note.action.output_schema,
 } };
 const peer: ActionDefinition = { ...origin, capability_id: "fixture.typed.peer", operation: "query", action: {
-  ...origin.action, title: "Independently granted peer", kind: "query", output_schema: { type: "boolean" },
+  ...origin.action, title: "Independently granted peer", kind: "query", effect: "read", output_schema: { type: "boolean" },
 } };
 
 test("W2-18-CODING-EFFECT-01 / W3-09-AUTH-03: a real MCP origin cannot borrow its peer's grant across the bound SDK action client to a formal Goal note action", { timeout: 30_000 }, async t => {
@@ -111,7 +111,7 @@ for (const change of ["origin", "cancel", "provider", "closing", "async-checker"
     const project = { project_id: randomUUID(), storage_key: "memory:typed-effect-tail" };
     const descriptor: ActionDefinition<Record<string, never>, number> = {
       capability_id: "fixture.typed.effect-tail", version: 1, operation: "command",
-      action: { title: "Tail", description: "Actual Host owner effect", kind: "operation",
+      action: { title: "Tail", description: "Actual Host owner effect", kind: "operation", effect: "local_write",
         scope: "project", audiences: ["plugin"], scheduling: "concurrent",
         permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "integer" } },
     };

@@ -177,7 +177,7 @@ test("system module can publish using the existing rule store", async () => {
 
 const catalogAction = (id: string, version = 1, provider = "example.notes"): ActionView => ({
   capability_id: id, version, operation: "query", provider: { provider_id: provider, kind: "system", title: "Notes" }, availability: { available: true },
-  action: { title: "Read note", description: "Read original note", kind: "query", scope: "home", audiences: ["agent", "user"],
+  action: { title: "Read note", description: "Read original note", kind: "query", effect: "read", scope: "home", audiences: ["agent", "user"],
     permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } },
 });
 
@@ -202,7 +202,7 @@ test("authoring names the owning plugin by its plugin id, never by the installat
   const consumer: ActionProvider = { provider_id: "plugin-install-def", plugin_id: "79358437-bd71-4e35-985d-61ec223aee98", kind: "plugin", title: "Consumer" };
   const host: ActionProvider = { provider_id: "home-host", kind: "system", title: "Home" };
   const read: ActionView = { ...catalogAction("notes.read"), provider: notes };
-  const finishAction = { ...read.action, kind: "operation" as const, audiences: ["user" as const], subject_kinds: ["note"] };
+  const finishAction = { ...read.action, kind: "operation" as const, effect: "local_write" as const, audiences: ["user" as const], subject_kinds: ["note"] };
   const finish: ActionView = { ...read, capability_id: "notes.finish", operation: "command", action: finishAction };
   const offerDefinition = defineSubjectOffersAction("notes.offers", 1, ["note"], "Offer next steps", [],
     [{ offer_id: "notes.finish", title: "Finish note", action: { capability_id: "notes.finish", version: 1 } }]);
@@ -228,7 +228,7 @@ test("authoring names the owning plugin by its plugin id, never by the installat
   assert.equal(offer.title, "Finish note");
   assert.equal(offer.plugin_id, "36c0caec-8f06-4e7a-b6a8-e3842d06334e", "a subject offer names the plugin that offers it, not the scene's provider or the installation");
   assert.equal(offer.provider_id, "home-host", "the scene's provider id still says who owns the consumer scene");
-  assert.equal(offer.effect, "write");
+  assert.equal(offer.effect, "local_write");
 
   const fixed = option(row => row.option_id === "example.one");
   assert.equal(fixed.plugin_id, "79358437-bd71-4e35-985d-61ec223aee98", "a scene's finite recommendation names the consuming plugin");

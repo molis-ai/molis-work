@@ -169,7 +169,7 @@ test("RAC-493a S-54 the Host's own connection changes announce themselves: disab
 function asker(name: string, permissions: string[]) {
   const id = testPluginUuid(`com.example.${name}`);
   const action: ActionDefinition<{ connection_id: string }, unknown> = { capability_id: `${name}.ask`, version: 1, operation: "command", action: {
-    title: "Ask", description: "连接可用性探针", kind: "operation", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["storage:private"],
+    title: "Ask", description: "连接可用性探针", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["storage:private"],
     subject_kinds: [], input_schema: { type: "object", properties: { connection_id: { type: "string" } }, required: ["connection_id"] } } };
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `ask-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],

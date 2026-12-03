@@ -1,5 +1,5 @@
 import { ActionError, isArtifactDocumentAction, isArtifactPreviewAction, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type ActionAudience, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
-import { objectSchema as object, createActionDefinition, bindOwnerPluginAction } from "@molis-ai/molis-work-plugin-sdk";
+import { objectSchema as object, createActionDefinition, bindOwnerPluginAction, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { type ShelfArtifactPreview, type ShelfItemRecord, type ShelfSnapshot } from "../contract.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -11,7 +11,7 @@ const text = { type: "string" };
 const reference = object({ artifact_id: { type: "string", minLength: 1, maxLength: 200 }, version: { type: "integer", minimum: 1 } });
 const preview = { type: "object", properties: { title: text, text, fingerprint: text, source: { type: "object" } }, required: ["title", "text", "fingerprint", "source"] };
 const SHARED: readonly ActionAudience[] = ["user", "agent", "workflow", "mcp"];
-function define<I, O>(name: string, version: number, title: string, description: string, operation: "query" | "command", input: ActionSchema, output: ActionSchema,
+function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema,
   permissions: readonly string[], audiences: readonly ActionAudience[] = SHARED, scope: "home" | "project" = "project"): ActionDefinition<I, O> {
   const keyBase = `shelf.action.${name.replaceAll(".", "-")}`;
   return createActionDefinition<I, O>(`shelf.${name}`, operation, { title, description,
@@ -28,7 +28,7 @@ export const shelfRuntimeActions = {
     "query", object({ reference }), preview, ["artifact:read"]),
   // The answer repaints the personal panel, clipboard history included, so only that panel receives.
   receive: define<{ reference: ArtifactReference; expected_fingerprint: string }, { item: ShelfItemRecord; snapshot: ShelfSnapshot }>("results.receive", 1, "把项目成果放进 Shelf",
-    "按已预览的指纹把固定版本成果复制进置物架；成果变化时拒绝", "command", object({ reference, expected_fingerprint: { type: "string", minLength: 1 } }),
+    "按已预览的指纹把固定版本成果复制进置物架；成果变化时拒绝", "local_write", object({ reference, expected_fingerprint: { type: "string", minLength: 1 } }),
     { type: "object", required: ["item", "snapshot"] }, ["artifact:read", "storage:private", "shelf:read", "shelf:write", "actions:invoke"], ["user"]),
 };
 export const SHELF_RUNTIME_ACTIONS: readonly ActionDefinition[] = Object.values(shelfRuntimeActions);

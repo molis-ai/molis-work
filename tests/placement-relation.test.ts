@@ -28,7 +28,7 @@ const view = (provider: string, title: string, capability: string, operation: "q
   ({ capability_id: capability, version: 1, provider_id: provider, operation, action, provider: { provider_id: provider, plugin_id: provider, title, kind: "plugin" }, availability });
 
 function reader(provider: string, kind: string, title = "笔记"): ActionView {
-  return view(provider, title, `${provider}.read.${kind}`, "query", { title: "读取", description: "读取", scope: "project", audiences: ["user"], permissions: [], kind: "query",
+  return view(provider, title, `${provider}.read.${kind}`, "query", { title: "读取", description: "读取", scope: "project", audiences: ["user"], permissions: [], kind: "query", effect: "read",
     subject_kinds: [kind], input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_CONTEXT_TYPE, input_schema: SUBJECT_CONTEXT_INPUT_SCHEMA, output_schema: SUBJECT_CONTEXT_OUTPUT_SCHEMA });
 }
 

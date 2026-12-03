@@ -9,7 +9,7 @@ const subjectReader = defineSubjectContextAction("todo.item.subject.read", 1, TO
 // `todo.item.subject.read` when the target takes it. Only reads, and only what the caller's search would find.
 const composerPick: ActionDefinition<ComposerPickInput, ComposerPickOutput> = {
   capability_id: "todo.composer.pick", version: 1, operation: "query",
-  action: { title: "选待办", description: "按标题找还没做完的待办，交给输入框作为资料", kind: "query", scope: "project", audiences: ["user"], permissions: ["todo:read"],
+  action: { title: "选待办", description: "按标题找还没做完的待办，交给输入框作为资料", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: ["todo:read"],
     subject_kinds: [TODO_SUBJECT_KIND], input_type: COMPOSER_PICK_INPUT_TYPE, output_type: COMPOSER_PICK_OUTPUT_TYPE,
     input_schema: COMPOSER_PICK_INPUT_SCHEMA, output_schema: COMPOSER_PICK_OUTPUT_SCHEMA, composer_source: { title: "待办", title_text: { key: "todo.directory.name" }, layers: ["ai", "plain"] } },
 };

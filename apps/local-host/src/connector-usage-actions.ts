@@ -4,7 +4,7 @@ import { CONNECTOR_USAGES_INPUT_TYPE, CONNECTOR_USAGES_OUTPUT_TYPE, CONNECTOR_US
 
 export const connectorUsagesAction: ActionDefinition<ConnectorUsagesInput, object> = { capability_id: "connectors.usages.read", version: 1, operation: "query", action: {
   title: "查看连接的业务用途", description: "从当前可读的业务模块汇总实际使用这条连接的模型、服务配置和项目对象，以及其已有动作和当前调用权限。只读，不创建绑定、不执行业务操作；看不到其他项目。",
-  kind: "query", scope: "home", scheduling: "concurrent", audiences: ["user", "agent", "mcp"], permissions: ["connectors:management:read"], subject_kinds: ["connector"],
+  kind: "query", effect: "read", scope: "home", scheduling: "concurrent", audiences: ["user", "agent", "mcp"], permissions: ["connectors:management:read"], subject_kinds: ["connector"],
   input_schema: CONNECTOR_USAGES_INPUT_SCHEMA, output_schema: { type: "object", properties: { usages: { type: "array" }, issues: { type: "array", items: { type: "string" } } }, required: ["usages", "issues"] },
 } };
 
@@ -41,7 +41,7 @@ export function connectorUsagesHandler(home: string, clientFor?: (caller: Action
     return { usages: valid.map(({ usage, ...report }) => ({ ...report, ...usage,
       actions: usage.actions.map(entry => {
         const view = current.find(view => view.capability_id === entry.action.capability_id && view.version === entry.action.version && view.provider.provider_id === entry.action.provider_id);
-        const authorized = view && actionReachesAudience(view.action, view.capability_id, caller.audience) && view.action.permissions.every(permission => caller.permissions.includes(permission))
+        const authorized = view && actionReachesAudience(view.action, caller.audience) && view.action.permissions.every(permission => caller.permissions.includes(permission))
           && (!caller.allowed_actions || caller.allowed_actions.some(ref => ref.capability_id === view.capability_id && ref.version === view.version && (!ref.provider_id || ref.provider_id === view.provider.provider_id)));
         const reason = !connectionActive ? "连接已停用或移除" : !usage.enabled ? "业务配置或所用连接不可用" : !view ? "当前作用域中没有这项能力" : !authorized ? "当前调用者未获准使用此能力" : !view.availability.available ? view.availability.reason : undefined;
         return { ...entry, available: !reason, ...(reason ? { reason } : {}), ...(view ? { title: view.action.title, input_schema: view.action.input_schema, permissions: view.action.permissions } : {}) };

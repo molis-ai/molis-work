@@ -124,7 +124,7 @@ export const AGENT_DELEGATIONS_PROVIDER_ID = "system.agent-delegations";
 
 function definition<I, O>(name: string, version: number, title: string, description: string, operation: "query" | "command", input_schema: ActionSchema, output_schema: ActionSchema): ActionDefinition<I, O> {
   return { capability_id: name, version, operation, provider_id: AGENT_DELEGATIONS_PROVIDER_ID, action: {
-    title, description, kind: operation === "query" ? "query" : "operation", scope: "home", effect: operation === "query" ? "read" : "write",
+    title, description, kind: operation === "query" ? "query" : "operation", scope: "home", effect: operation === "query" ? "read" : "local_write",
     scheduling: "concurrent", audiences: operation === "query" ? ["user", "agent"] : ["user"], permissions: [], subject_kinds: [], input_schema, output_schema,
   } };
 }

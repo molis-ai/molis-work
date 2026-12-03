@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  FRAGMENT_ANY_OBJECT, FRAGMENT_INTENTS, FRAGMENT_OFFERS_INPUT_TYPE, FRAGMENT_OFFERS_OUTPUT_TYPE, actionEffect,
-  type ActionView, type FragmentGranularity, type FragmentIntent, type FragmentOfferChoice, type FragmentRole,
+  FRAGMENT_ANY_OBJECT, FRAGMENT_INTENTS, FRAGMENT_OFFERS_INPUT_TYPE, FRAGMENT_OFFERS_OUTPUT_TYPE, isIrreversible, type EffectClass, type ActionView, type FragmentGranularity, type FragmentIntent, type FragmentOfferChoice, type FragmentRole,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   ASSISTANT_FORMS, type AssistantForm, type ContextualCandidate, type ContextualJudgment, type ContextualLayoutPlan, type SurfaceFocus,
@@ -75,12 +74,12 @@ export function fragmentCandidates(directory: readonly ActionView[], focus: Surf
       const target = targets.get(JSON.stringify([source.provider_id, action.capability_id, action.version]));
       // What the click does must match what the target action does: only a read-only action may show a result or a
       // preview directly; anything that writes goes through the confirmation of `record`; irreversible is never offered.
-      const effect = target ? actionEffect(target.action, target.capability_id) : "read";
+      const effect: EffectClass = target ? target.action.effect : "read";
       const apply = effect === "read" ? choice.apply : "record";
       const unavailable = !view.availability.available ? view.availability.reason
         : !target ? "原执行能力尚未注册或当前授权不可访问"
           : !target.availability.available ? target.availability.reason
-            : effect === "irreversible" ? "不可撤回的动作不在情境推荐里提供" : undefined;
+            : isIrreversible(effect) ? "不可撤回的动作不在情境推荐里提供" : undefined;
       return { key: fragmentCandidateKey(source, choice), offer_id: choice.offer_id, title: choice.title, intent: choice.intent, apply,
         hint: choice.hint, source, action, provider_title: view.provider.title, available: unavailable === undefined, ...(unavailable ? { reason: unavailable } : {}),
         ...(whole ? { scope: "object" as const } : {}) };
@@ -104,9 +103,9 @@ function subjectCandidates(directory: readonly ActionView[], kind: string, focus
   return subjectOfferChoices(directory, kind).filter(choice => !choice.places || choice.places.includes(focus.place ?? "main")).map(choice => {
     const action = { capability_id: choice.action.capability_id, version: choice.action.version, provider_id: choice.action.provider_id! };
     const target = views.get(JSON.stringify([action.provider_id, action.capability_id, action.version]));
-    const effect = target ? actionEffect(target.action, target.capability_id) : "write";
+    const effect: EffectClass = target ? target.action.effect : "local_write";
     const unavailable = !choice.availability.available ? choice.availability.reason
-      : effect === "irreversible" ? "不可撤回的动作不在情境推荐里提供" : undefined;
+      : isIrreversible(effect) ? "不可撤回的动作不在情境推荐里提供" : undefined;
     return { key: choice.key, offer_id: choice.offer_id, title: choice.title, intent: "advance" as const, apply: effect === "read" ? "result" as const : "record" as const,
       hint: target?.action.description || choice.title, source: { capability_id: choice.source.capability_id, version: choice.source.version, provider_id: choice.source.provider_id! },
       action, provider_title: choice.provider_title, available: unavailable === undefined, ...(unavailable ? { reason: unavailable } : {}), origin: "subject" as const };

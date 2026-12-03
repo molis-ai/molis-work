@@ -135,7 +135,7 @@ test("S-31 a project that does not exist, or does not have the plugin, refuses t
 test("S-31 a plugin cannot name the project itself: a project on a control the Host did not issue is not read", { timeout: 60_000 }, async t => {
   const id = "18c35c3e-c800-4a03-baa5-46219a36b183";
   const where: ActionDefinition<Record<string, never>, string | null> = { capability_id: "relay.where", version: 1, operation: "query",
-    action: { title: "在哪个项目", description: "说出这次调用所在的项目", scope: "home", permissions: ["relay:read"], kind: "query",
+    action: { title: "在哪个项目", description: "说出这次调用所在的项目", scope: "home", permissions: ["relay:read"], kind: "query", effect: "read",
       audiences: ["user"], subject_kinds: [], input_schema: { type: "object" } } };
   const relay: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "relay", kind: "app",
     publisher: { publisher_id: "example", signature: "home-relay" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],

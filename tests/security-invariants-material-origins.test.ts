@@ -38,7 +38,7 @@ const caller = (audience: "user" | "plugin"): ActionCallContext => ({ actor_id: 
 const view = (capability_id: string, provider: ActionView["provider"], options: { kinds?: string[]; available?: boolean; reader?: boolean } = {}): ActionView => ({
   capability_id, version: 1, operation: "query", provider,
   availability: options.available === false ? { available: false, code: "actions.plugin_permission", reason: "没有授权" } : { available: true },
-  action: { title: capability_id, description: "", kind: "query", audiences: ["user", "plugin"], permissions: [], subject_kinds: options.kinds ?? ["project"],
+  action: { title: capability_id, description: "", kind: "query", effect: "read", audiences: ["user", "plugin"], permissions: [], subject_kinds: options.kinds ?? ["project"],
     input_schema: {}, output_schema: {}, ...(options.reader ? { input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_CONTEXT_TYPE } : {}) },
 }) as ActionView;
 const goals = { provider_id: "goals", title: "目标", kind: "plugin", plugin_id: "goals" } as const;

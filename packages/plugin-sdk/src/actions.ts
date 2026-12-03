@@ -1,16 +1,23 @@
-import { bindActionHandler, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionMetadata, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionMetadata, type ActionSchema, type EffectClass, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inspectActionDeclarations } from "./action-declarations.js";
 
-/** Build the public descriptor. The author supplies audiences, permissions and subject kinds explicitly. */
+/**
+ * What calling an action does, as its author writes it (113 W1-d): `query` for a query, which only reads; for a command, its effect class —
+ * `local_write`, `exec`, `external_send`, `destructive`, or `read` for a command that changes nothing. Nothing is inferred from the id.
+ */
+export type ActionShape = "query" | EffectClass;
+
+/** Build the public descriptor. The author supplies what it does (`shape`), audiences, permissions and subject kinds explicitly. */
 export function createActionDefinition<Input = unknown, Output = unknown>(
   capability_id: string,
-  operation: ActionDefinition["operation"],
-  metadata: Omit<ActionMetadata, "kind" | "scope"> & Partial<Pick<ActionMetadata, "kind" | "scope">>,
+  shape: ActionShape,
+  metadata: Omit<ActionMetadata, "kind" | "scope" | "effect"> & Partial<Pick<ActionMetadata, "kind" | "scope">>,
   version: number,
 ): ActionDefinition<Input, Output> {
+  const operation = shape === "query" ? "query" : "command";
   return {
     capability_id, version, operation,
-    action: { ...metadata, scope: metadata.scope ?? "project", kind: metadata.kind ?? (operation === "query" ? "query" : "operation") },
+    action: { ...metadata, scope: metadata.scope ?? "project", kind: metadata.kind ?? (operation === "query" ? "query" : "operation"), effect: shape === "query" ? "read" : shape },
   };
 }
 

@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding,
-  type ActionProviderRegistration, type ActionSchema, type ActionUserAction, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+  type ActionProviderRegistration, type ActionSchema, type ActionUserAction, type EffectClass, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { entryUserAction, webEntryMessage } from "./entry-user-action.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
@@ -39,7 +39,8 @@ export interface WebEntryActionSpec<S extends ActionSchema> {
   readonly description: string;
   readonly scope: "home" | "project";
   readonly input_schema: S;
-  readonly effect?: "read" | "write" | "irreversible";
+  /** What calling it does (113 W1-d), written on every entry. */
+  readonly effect: EffectClass;
   /** Waits for a model or another service (the Host bills it as metered). */
   readonly metered?: boolean;
   /** Its input is the person's unsent draft (`ActionMetadata.draft`). */
@@ -82,7 +83,7 @@ export function webEntryDoor<Entry>(scope: string, refusal: () => string): WebEn
   function define<const S extends ActionSchema, Output>(spec: WebEntryActionSpec<S>,
     handle: (entry: Entry, input: InferActionInput<S>, caller: ActionExecutionContext) => Output | Promise<Output>) {
     const definition: ActionDefinition<InferActionInput<S>, Output> = { capability_id: spec.capability_id, version: spec.version, operation: "command",
-      action: { title: spec.title, description: spec.description, kind: "operation", scope: spec.scope, effect: spec.effect ?? "write", scheduling: "concurrent",
+      action: { title: spec.title, description: spec.description, kind: "operation", scope: spec.scope, effect: spec.effect, scheduling: "concurrent",
         audiences: ["user"], permissions: [], subject_kinds: [], input_schema: spec.input_schema, output_schema: { type: "object" },
         execution: { cost: spec.metered ? "metered" : "none" }, ...(spec.draft ? { draft: true as const } : {}) } };
     return defineAction<InferActionInput<S>, Output>(definition, (caller, input) => handle(entryOf(caller), input, caller));

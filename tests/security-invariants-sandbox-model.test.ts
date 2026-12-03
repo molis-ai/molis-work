@@ -32,7 +32,7 @@ const READ: SandboxEffects = { model: ["read"] }, INVOKE: SandboxEffects = { mod
 const IDENTITY = { projectId: "p", installationId: "install-sbx", pluginId: "f01fa9ec-2cea-4986-ba5f-544135b3c26d", namespace: "installed" } as const;
 const PLUGIN_ID = IDENTITY.pluginId;
 const operation = (kind: "query" | "command", effects: SandboxEffects): SandboxOperationContract =>
-  ({ id: "ask", kind, input: { type: "null" }, output: { type: "null" }, errors: [], effects, examples: [] });
+  ({ id: "ask", kind, ...(kind === "command" ? { effect: "local_write" as const } : {}), input: { type: "null" }, output: { type: "null" }, errors: [], effects, examples: [] });
 
 type Outcome = { ok: SandboxJson } | { error: string };
 type Behavior = (run: { model: PluginModelClient; caller: ActionExecutionContext }) => Promise<unknown>;
@@ -43,7 +43,7 @@ const foreign = defineInstructionPrompt({ owner_id: "d81a4999-98b8-4591-b491-d0a
 
 /** A sandboxed plugin that exists only for the test: three actions that run whatever `behavior` says, over the model its start was given. */
 function sandboxedProbe(instructions: readonly InstructionPrompt[]) {
-  const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], kind: "operation" as const,
+  const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], kind: "operation" as const, effect: "local_write" as const,
     input_schema: { type: "object" } as const, output_schema: { type: "string" } as const };
   const define = (id: string, concurrent: boolean, permissions: string[]): ActionDefinition<Record<string, never>, string> => ({ capability_id: `${PLUGIN_ID}.${id}`, version: 1,
     operation: "command", action: { ...shape, title: id, description: `探针动作 ${id}`, permissions, ...(concurrent ? { scheduling: "concurrent" as const } : {}) } });
@@ -306,7 +306,7 @@ async function partitionModelRpc(t: test.TestContext, reply: HostCompleteText) {
           let runner: Awaited<ReturnType<typeof createSandboxRunner>> | undefined;
           try { runner = await createSandboxRunner({ bundlePath, identity: { projectId: null, installationId: context.install_id, pluginId: probe.id, namespace: "installed" },
             contract: { version: 1, pluginId: probe.id, revision: "one", entities: [], pages: [], acceptance: [], operations: [
-              { id: "run", kind: "command", input: { type: "null" }, output: { type: "string" }, errors: [], effects, examples: [{ input: null, output: "done" }] },
+              { id: "run", kind: "command", effect: "local_write", input: { type: "null" }, output: { type: "string" }, errors: [], effects, examples: [{ input: null, output: "done" }] },
             ] }, grants: effects, services });
             return await runner.call("run", null, { signal, beforeEffect: () => caller.beforeEffect(), limits });
           } finally { await runner?.stop(); rmSync(directory, { recursive: true, force: true }); }

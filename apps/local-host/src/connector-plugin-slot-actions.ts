@@ -49,7 +49,7 @@ export const connectorPluginSlotActions = {
     output_schema: { type: "object", properties: { connection: { type: ["object", "null"] } }, required: ["connection"] } } } as ActionDefinition<SlotInput, { connection: ConnectorConnectionView | null }>,
   bind: { capability_id: "connectors.plugin_slot.bind", version: 1, operation: "command", action: { ...metadata,
     title: "为插件连接槽选择账号", description: "把本人的一条已连通的服务连接绑定到插件安装的连接槽，或传 connection_id: null 解除绑定。插件只能经平台向该服务的固定地址发请求，看不到凭据。",
-    kind: "operation", effect: "write", permissions: [CONNECTOR_MANAGEMENT_WRITE],
+    kind: "operation", effect: "local_write", permissions: [CONNECTOR_MANAGEMENT_WRITE],
     input_schema: { type: "object", properties: { ...slot, service_id: { type: "string", pattern: "^[a-z0-9-]{1,100}$" },
       connection_id: { anyOf: [{ type: "string", pattern: "^[a-z0-9-]{1,100}$" }, { type: "null" }] } },
     required: ["install_id", "plugin_id", "slot_id", "service_id", "connection_id"] },
@@ -61,7 +61,7 @@ export const connectorPluginSlotActions = {
     output_schema: result } } as ActionDefinition<RecordInput, { connection: ConnectorConnectionView | null }>,
   bindRecord: { capability_id: "connectors.plugin_slot.record.bind", version: 1, operation: "command", action: { ...metadata, scope: "project",
     title: "为插件的一条记录选择账号", description: "在本项目里，把本人的一条已连通的服务连接绑定到插件安装按记录绑定的连接槽上的一条记录，或传 connection_id: null 解除绑定。只认这个项目（或 Home）里安装、在 Manifest 里声明为 per_record 的槽。插件看不到凭据。",
-    kind: "operation", effect: "write", permissions: [CONNECTOR_MANAGEMENT_WRITE],
+    kind: "operation", effect: "local_write", permissions: [CONNECTOR_MANAGEMENT_WRITE],
     input_schema: { type: "object", properties: { ...record, ...binding, expected_connection_id: { type: "string", pattern: "^[a-z0-9-]{1,100}$" } }, required: ["install_id", "plugin_id", "slot_id", "record_key", "service_id", "connection_id"] },
     output_schema: result } } as ActionDefinition<RecordBindInput, { connection: ConnectorConnectionView | null }>,
 };

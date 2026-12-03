@@ -56,7 +56,7 @@ interface WorkItemActionOptions { kind: string; title: string; description: stri
 /** 「建成 xx」: the owner makes one object of `kind`; called as the person (or an Agent the person runs), never as a workflow. */
 export function defineItemCreateAction(capabilityId: string, version: number, options: WorkItemActionOptions): ActionDefinition<WorkItemCreateInput, WorkItemCreateResult> {
   return { capability_id: capabilityId, version, operation: "command", action: { title: options.title, description: options.description, kind: "operation", scope: "project",
-    scheduling: "concurrent", effect: "write", audiences: options.audiences ?? ["user", "agent", "mcp"], permissions: options.permissions, subject_kinds: [options.kind],
+    scheduling: "concurrent", effect: "local_write", audiences: options.audiences ?? ["user", "agent", "mcp"], permissions: options.permissions, subject_kinds: [options.kind],
     input_schema: inputSchemaFor<WorkItemCreateInput>()(WORK_ITEM_CREATE_INPUT_SCHEMA), output_schema: WORK_ITEM_CREATE_OUTPUT_SCHEMA } };
 }
 

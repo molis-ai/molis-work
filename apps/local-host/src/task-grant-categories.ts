@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { actionEffect, type ActionProvider, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionProvider, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginReadGroupDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { TaskGrantCategory, TaskGrantCategoryReference, TaskGrantCategoryState } from "@molis-ai/molis-work-contracts/services/agent-task-grants";
 import type { McpActionGrant, McpToolPreference } from "./mcp-settings-store.js";
@@ -44,7 +44,7 @@ const words = (value: string) => value.length > TEXT_LIMIT ? value.slice(0, TEXT
  */
 export function readableByTask(view: ActionView): boolean {
   return (view.provider.kind === "plugin" || view.provider.kind === "system" && view.provider.task_readable === true) && view.action.audiences.includes("agent")
-    && view.operation === "query" && actionEffect(view.action, view.capability_id) === "read";
+    && view.operation === "query" && view.action.effect === "read";
 }
 
 /** The group an action is in under its provider's declaration now: `""` for a provider without groups, undefined when it gives the action to no task. */

@@ -36,11 +36,11 @@ const READER = "7755b66f-2754-4b61-aba0-a1f865404d12";
 const RUNTIME = "prologue";
 const empty = { type: "object", properties: {} } as const;
 const query = (capability_id: string, scope: "project" | "home" = "project"): ActionDefinition => ({ capability_id, version: 1, operation: "query", action: {
-  title: capability_id, description: "What a task reads", kind: "query", scope, audiences: ["agent", "user"], permissions: [], subject_kinds: [],
+  title: capability_id, description: "What a task reads", kind: "query", effect: "read", scope, audiences: ["agent", "user"], permissions: [], subject_kinds: [],
   input_schema: empty, output_schema: { type: "object" } } });
 const notes = query("taskreader.notes.list"), loose = query("taskreader.loose.list");
 const brief: ActionDefinition = { capability_id: "taskreader.brief", version: 1, operation: "command", action: { title: "Brief", description: "Runs one of its roles",
-  kind: "operation", scope: "project", audiences: ["user"], permissions: ["agent:run"], subject_kinds: [], scheduling: "concurrent",
+  kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["agent:run"], subject_kinds: [], scheduling: "concurrent",
   input_schema: { type: "object" }, output_schema: { type: "object" } } };
 const role = (role_id: string, fields: object) => ({ role_id, version: 1, prompts: ["brief"], host_tools: [], ...fields });
 
@@ -77,8 +77,8 @@ const SHELF = "d8db73e4-8724-490f-84f5-326cc2564498", CHANGES = "96593f4f-9616-4
 /** The shelf declares no read groups, so it is one whole category: its read, beside a command and a query that writes. */
 const shelfRead = query("taskshelf.list"), shelfAdded = query("taskshelf.count");
 const shelfChange: ActionDefinition = { capability_id: "taskshelf.change", version: 1, operation: "command", action: { title: "Change", description: "Changes",
-  kind: "operation", scope: "project", audiences: ["agent", "user"], permissions: [], subject_kinds: [], input_schema: empty } };
-const shelfTouch: ActionDefinition = { ...query("taskshelf.touch"), action: { ...query("taskshelf.touch").action, effect: "write" } };
+  kind: "operation", effect: "local_write", scope: "project", audiences: ["agent", "user"], permissions: [], subject_kinds: [], input_schema: empty } };
+const shelfTouch: ActionDefinition = { ...query("taskshelf.touch"), action: { ...query("taskshelf.touch").action, effect: "local_write" } };
 /** A plugin whose only action is a command: it reads nothing. */
 const changesChange: ActionDefinition = { ...shelfChange, capability_id: "taskchanges.change" };
 

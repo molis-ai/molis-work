@@ -28,7 +28,7 @@ test("Inbox shows and runs an installed plugin judgment, then withdraws advice w
   const item = feed.ingestItem({ source, externalId: "inbox-current", title: "等待核对的研究", summary: "待核对", body: "研究原文需要人工确认", occurredAt: new Date().toISOString(), attention: false }).item;
   const entry = feed.ensureInboxEntryForFeedItem(projectId, item.item_id, "manual").entry;
   const definition: ActionDefinition = { capability_id: "fixture.inbox." + randomUUID(), version: 1, operation: "command", action: {
-    title: "插件判断：核对研究", description: "检查原材料", kind: "judgment", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: ["fixture:inbox"], subject_kinds: ["inbox_entry"],
+    title: "插件判断：核对研究", description: "检查原材料", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: ["fixture:inbox"], subject_kinds: ["inbox_entry"],
     input_schema: inboxNextScene.input_schema, output_schema: inboxNextScene.result_schema, output_type: inboxNextScene.result_type } };
   const inputs: string[] = [];
   const plugin = definePlugin({ manifest: { plugin_uuid: "ce6bdc7a-3de9-416c-add1-361807cb9166", version: "1.0.0", name: "Inbox 判断插件",

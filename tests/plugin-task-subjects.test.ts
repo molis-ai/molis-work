@@ -27,7 +27,7 @@ test("TGA-20: task_subjects is an object with kind alone", () => {
 test("TGA-20: the kind is one this Manifest's own search source lists", () => {
   assert.equal(problems({ kind: "schedule_task" }), "task_subjects 的 kind schedule_task 要是本插件某个搜索来源列出的对象种类");
   // Naming the kind only as an action's subject is not enough: the title comes from a search source.
-  const subjectOnly = { capability_id: "notes.task.get", version: 1, operation: "query", action: { title: "读任务", description: "读一个任务", kind: "query",
+  const subjectOnly = { capability_id: "notes.task.get", version: 1, operation: "query", action: { title: "读任务", description: "读一个任务", kind: "query", effect: "read",
     scope: "project", permissions: [], subject_kinds: ["notes_task"], audiences: ["user"], input_schema: { type: "object" } } };
   assert.equal(problems({ kind: "notes_task" }, [subjectOnly]), "task_subjects 的 kind notes_task 要是本插件某个搜索来源列出的对象种类");
   assert.equal(problems({ kind: "notes_task" }, []), "task_subjects 的 kind notes_task 要是本插件某个搜索来源列出的对象种类");

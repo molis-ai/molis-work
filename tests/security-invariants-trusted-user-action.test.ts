@@ -13,7 +13,7 @@ import { openTestHome } from "./fixtures/test-home.js";
  */
 
 const command = (capability_id: string): ActionDefinition => ({ capability_id, version: 1, operation: "command", action: {
-  title: capability_id, description: "R7 fixture", kind: "operation", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [], subject_kinds: [],
+  title: capability_id, description: "R7 fixture", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" } } });
 const OUTER = command("r7.outer"), TARGET = command("r7.target");
 const person: ActionCallContext = { actor_id: "person", audience: "user", project_id: "p", permissions: [] };
@@ -127,7 +127,7 @@ test("RAC-183 BL-374 a guard retained over the running action without its provid
 function routeProbe() {
   const id = "abca18b3-075c-47fa-a604-375734086b95", contexts: PluginStartContext[] = [], seen: (ActionUserAction | undefined)[] = [];
   const action: ActionDefinition<{ reference?: ActionReference }, unknown> = { capability_id: "r7route.run", version: 1, operation: "command", action: {
-    title: "Record the person's operation", description: "R7 route probe", kind: "operation", scope: "project", scheduling: "concurrent",
+    title: "Record the person's operation", description: "R7 route probe", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
     audiences: ["user"], permissions: ["storage:private"], subject_kinds: [],
     input_schema: { type: "object", properties: { reference: { type: "object" } } } } };
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "r7route", kind: "app",

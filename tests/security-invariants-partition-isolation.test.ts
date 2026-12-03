@@ -1196,7 +1196,7 @@ test("UPP-06 S-partition-isolation AP-01 mainOverviewLibrary, attentionOverviewL
   assert.deepEqual(resolved.map(library => library.partition_id), [b], "partitionOverviewLibraries skips symlinked main library in A");
 
   // Defense in depth: even if a library descriptor with A's symlinked path reaches readLibrary or readOverview directly, it is refused and returns null/empty.
-  const index = openOverviewIndex({ homeDirectory: home });
+  const index = openOverviewIndex({ homeDirectory: home, partitionRoot });
   try {
     assert.equal(index.readLibrary({ partition_id: a, install_id: "coding-install", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", path: dbAPath, kinds: ["background_task"], table: "main" }), null);
   } finally { index.close(); }
@@ -1333,7 +1333,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
     assert.deepEqual(verifyMain.prepare("SELECT row_id FROM plugin_overview_rows WHERE install_id = ?").all(codingInstallId), [],
       "disabling main-DB plugin coding clears plugin_overview_rows in molis-work.db");
   } finally { verifyMain.close(); }
-  const verifySearch = openOverviewIndex({ homeDirectory: f.home });
+  const verifySearch = openOverviewIndex({ homeDirectory: f.home, partitionRoot });
   try {
     assert.deepEqual(verifySearch.rows({ partitions: [a.project_id], kinds: ["background_task"], limit: 50 }).filter(row => row.install_id === codingInstallId), [],
       "and clears overview_rows in search.db");

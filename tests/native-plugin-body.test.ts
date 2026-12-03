@@ -30,6 +30,31 @@ test("W2-18-NATIVE-BODY-01 Runtime Schedule accepts Chinese within budget and re
   assert.equal(modelCalls, 0);
 });
 
+// A platform route reads a JSON object (`readLocalWebBody`); `null`, an array, a number or a string is the caller's input error, answered
+// 400 before the route's handler reads a field of it (it used to reach the handler and end in a 500). A plugin route's body is the
+// plugin's to check: whatever JSON value was sent reaches it, and the plugin answers.
+test("W2-18-NATIVE-BODY-02 a platform route refuses a body that is not a JSON object before its handler runs; a plugin route still gets the value as sent", async t => {
+  const edge = await serveHomeRuntime(t, { completeText: async () => { throw new Error('no model request expected'); } });
+  const project = await edge.project('Body shape test');
+  // Two routes that read their body without checking it first: before, `null` ended in a 500 at both, and the composer's sources took
+  // an array or a number as an empty request and answered 200. A string is not an object either.
+  for (const route of ['/api/mainline/event/surfaces', '/api/composer/sources']) {
+    for (const raw of ['null', '[]', '123', '"text"']) {
+      const refused = await edge.request(`/projects/${project.project_id}${route}`, { method: 'POST', raw });
+      assert.deepEqual([refused.status, (await refused.json()).code], [400, 'actions.input_invalid'], `${route} ${raw}`);
+    }
+  }
+  const settings = `/api/settings/projects/${project.project_id}/plugins`, revision = await projectPluginRevisionAt(edge.origin, project.project_id);
+  assert.equal((await edge.request(settings, { method: 'POST', body: { plugin_id: 'schedule', expected_revision: revision } })).status, 200);
+  const tasks = `/projects/${project.project_id}/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/tasks`;
+  for (const raw of ['null', '[]', '123']) {
+    const answered = await edge.request(tasks, { method: 'POST', raw });
+    const { code } = await answered.json();
+    assert.equal(answered.status, 400, raw);
+    assert.match(code, /^schedule\./u, `${raw}: Schedule itself answered, not the platform`);
+  }
+});
+
 test("W2-18-NATIVE-BODY-01 split Runtime input stops decoding and parsing after the first refusal", async t => {
   const request = new IncomingMessage(new Socket());
   t.after(() => request.destroy());

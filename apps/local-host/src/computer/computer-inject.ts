@@ -81,7 +81,6 @@ export async function injectDesktopAction(action: HostSurfaceAction, target: Tar
       const file = path.resolve(path.sep, ...action.from);
       ctx.mark(`把本机文件 ${path.basename(file)} 交给「${target.name}」`, null);
       await helper.call("file.give", { pid, path: file });
-      ctx.noteFile?.(path.basename(file));
       return;
     }
     case "download": {
@@ -103,8 +102,6 @@ export async function injectDesktopAction(action: HostSurfaceAction, target: Tar
       }
       ctx.noteCompleted?.();
       ctx.noteInjected();
-      ctx.noteFile?.(path.basename(document.path));
-      ctx.noteFile?.(path.basename(destination));
       return;
     }
     case "app":

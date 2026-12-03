@@ -1,14 +1,19 @@
 import { existsSync, lstatSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_KINDS, OVERVIEW_MAIN_TABLE, OVERVIEW_ROW_LIMIT, OVERVIEW_TABLE, type OverviewKind } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OverviewIndexLibrary, OverviewIndexPort, OverviewIndexStoredRow, OverviewTableRow } from "@molis-ai/molis-work-contracts/services/search";
 import { homeSqlitePath, openHomeSqliteDatabase, openHomeSqliteFile } from "../home-sqlite.js";
 import { isRebuildableSearchDbError, searchIndexIntegrityError, TEXT_SEARCH_STORE } from "./text-search-index.js";
 
+/**
+ * Where a partition's files live in a Home: the Home's layout has one owner (`modules/projects`' `partitionRoot`), which the Host passes in;
+ * storage does not spell it again.
+ */
+export type PartitionRootOf = (homeDirectory: string, partitionId: string) => string;
+
 /** Verifies `candidate` stays strictly inside `partitionId`'s root under `homeDirectory` with no symlink segment. */
-function isPartitionLibraryConfined(homeDirectory: string, partitionId: string, candidate: string): boolean {
+function isPartitionLibraryConfined(homeDirectory: string, partitionRoot: PartitionRootOf, partitionId: string, candidate: string): boolean {
   if (!partitionId || partitionId.includes("/") || partitionId.includes("\\") || partitionId === "." || partitionId === "..") return false;
   const rawHome = path.resolve(homeDirectory);
   let realHome: string;
@@ -17,9 +22,8 @@ function isPartitionLibraryConfined(homeDirectory: string, partitionId: string, 
   if (normalized.startsWith(rawHome + path.sep)) {
     normalized = path.join(realHome, path.relative(rawHome, normalized));
   }
-  const expectedRoot = partitionId === PERSONAL_SPACE_PROJECT_ID
-    ? path.join(realHome, "personal-space")
-    : path.join(realHome, "projects", partitionId);
+  let expectedRoot: string;
+  try { expectedRoot = partitionRoot(realHome, partitionId); } catch { return false; }
   if (normalized !== expectedRoot && !normalized.startsWith(expectedRoot + path.sep)) return false;
   const relative = path.relative(realHome, normalized);
   if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return false;
@@ -60,7 +64,7 @@ function isPartitionLibraryConfined(homeDirectory: string, partitionId: string, 
 const OVERVIEW_INDEX_VERSION = "1";
 type Row = Record<string, unknown>;
 
-export function openOverviewIndex(options: { readonly homeDirectory: string }): OverviewIndexPort {
+export function openOverviewIndex(options: { readonly homeDirectory: string; readonly partitionRoot: PartitionRootOf }): OverviewIndexPort {
   const dbPath = homeSqlitePath(options.homeDirectory, TEXT_SEARCH_STORE);
   const open = (): DatabaseSync => {
     const handle = openHomeSqliteDatabase(options.homeDirectory, TEXT_SEARCH_STORE, undefined, {
@@ -136,7 +140,7 @@ export function openOverviewIndex(options: { readonly homeDirectory: string }): 
     readLibrary(library) {
       // The attention projection is its owner module's read (OverviewService's `readAttention`), never a table this index names.
       if (library.table === "attention") return null;
-      if (!isPartitionLibraryConfined(options.homeDirectory, library.partition_id, library.path)) return null;
+      if (!isPartitionLibraryConfined(options.homeDirectory, options.partitionRoot, library.partition_id, library.path)) return null;
       const kinds = library.kinds.filter(kind => (OVERVIEW_KINDS as readonly string[]).includes(kind));
       let stat: ReturnType<typeof lstatSync>;
       try {

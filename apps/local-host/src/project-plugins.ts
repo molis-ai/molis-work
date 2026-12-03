@@ -184,8 +184,9 @@ export async function releaseProjectPlugins(store: LocalProjectDatabase, project
 
 async function stopProjectPlugins(platform: PluginPlatform, projectId: string): Promise<void> {
   const failures: unknown[] = [];
-  await platform.stopProjectJobs(projectId);
-  await platform.closeCoordination();
+  // Each step is isolated: a failure to stop the jobs or close the coordination still closes every plugin, and is reported with them.
+  try { await platform.stopProjectJobs(projectId); } catch (error) { failures.push(error); }
+  try { await platform.closeCoordination(); } catch (error) { failures.push(error); }
   // Closing the project is not switching the plugin off (see closePlugin): the next start runs it, and only a plugin list keeps a
   // project plugin off; stored disabled records are restarted, with grants still checked (BL-755, choice A).
   for (const pluginId of platform.supervisor.enabledPluginIds()) await closePlugin(platform, pluginId, supervisedInstall(platform, pluginId), failures);

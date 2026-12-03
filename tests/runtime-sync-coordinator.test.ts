@@ -5,6 +5,7 @@ import { PluginRuntime, PluginSupervisor, bindRuntimeSyncCollection, installIden
 import { runtimeSyncRegistration } from '@molis-ai/molis-work-app-local-host';
 import { PersonalSync } from '@molis-ai/molis-work-module-sync-replication';
 import { openOverviewIndex } from '@molis-ai/molis-work-storage';
+import { partitionRoot } from '@molis-ai/molis-work-module-projects';
 import type { PluginDefinition } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { personalSyncFixture } from './fixtures/personal-sync-coordinator.js';
@@ -70,7 +71,7 @@ test('AP-09 runtimeSyncRegistration read-only polls do not dirty overview_librar
  const installId = installIdentity(definition.manifest);
  const otherInstallId = 'other-install-id';
 
- const index = openOverviewIndex({ homeDirectory: f.homes[0] });
+ const index = openOverviewIndex({ homeDirectory: f.homes[0], partitionRoot });
  try {
   index.replace({ partition_id: 'proj-1', install_id: installId, plugin_id: definition.manifest.plugin_uuid, path: '/unused', kinds: ['task'] }, [], []);
   index.replace({ partition_id: 'proj-1', install_id: otherInstallId, plugin_id: 'ec816a07-64a6-4a90-a5d1-0df59fc85458', path: '/unused-other', kinds: ['task'] }, [], []);

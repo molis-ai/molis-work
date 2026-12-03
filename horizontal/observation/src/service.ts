@@ -108,9 +108,9 @@ export class ObservationLayer {
   /** Run the automatic retention sweep when a bounded retention period (`365`, `180`, `90`, `30`) is configured (OCL-12). */
   sweepRetention(): ObservationCleanupResult | null {
     this.writer.flush();
-    const opened = this.writer.database();
+    const opened = this.writer.withDatabase(db => sweepExpiredRecords(db, this.options.env.now()));
     if (!opened) return null;
-    const result = sweepExpiredRecords(opened.db, this.options.env.now());
+    const result = opened.value;
     if (result && result.deleted_records > 0) this.writer.clearFolds();
     return result;
   }

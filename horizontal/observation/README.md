@@ -35,7 +35,7 @@
 | [src/queries.ts](src/queries.ts) | 库底层读取辅助函数 |
 | [src/coverage-plan.ts](src/coverage-plan.ts) | 这一版接上了哪些入口与事实（`OBSERVATION_COVERAGE_PLAN`） |
 | [src/source-scope.ts](src/source-scope.ts) | 来源范围 `withObservationSource` |
-| [src/schema.ts](src/schema.ts) | 库 `<Home>/observation/observation.db` 的建表 |
+| [src/schema.ts](src/schema.ts) | 采集层的表（Home 块 `observation`，`<Home>/observation/observation.db`）的建表语句，可重复执行、无版本；登记在 `src/lifecycle.ts` 的 `OBSERVATION_HOME_TABLES`（含删项目时删的行 `forgetProject`） |
 
 设计与取舍见 [specs/observation-collection/contract-design.md](../../specs/observation-collection/contract-design.md)。
 
@@ -65,6 +65,7 @@ node scripts/run-tests.mjs tests/observation-layer.test.ts
   - 处理器开始前被拒的只留最小一行；处理器开始后任何失败都不存输入与结果（S-12、S-18）。
   - 证据先脱敏再存，摘要带密钥，正文加密；密钥只在 Home 的密钥库。
   - 缺失原因各管一件事：`expired` 与 `purged` 只由本包写。
+  - 不常开连接（113-4 ② 第 9 项）：写入器每批借用 Home 块 `observation` 一次，在一个 `homeTransaction` 里写完；读写动作经 `withDatabaseForAction` 同步借用，要等的授权、项目核对放在两次借用之间，借用里从不 `await`。`writer_state.open` 记的是这次运行，首次借用时置 1、`close()` 时置 0；打不开时按退避重试，那一批记成缺口。
   - 覆盖计划里说「完整」的每种事实都有代码在写，Host 接上的每个服务 sink 都在计划里（`tests/observation-coverage-plan.test.ts`）。
 - 改动后必跑：`node scripts/run-tests.mjs tests/observation-layer.test.ts tests/observation-management.test.ts tests/observation-evaluation-holds.test.ts tests/observation-coverage-plan.test.ts tests/security-invariants-observation-records.test.ts`；改了外壳上报或工作流程的交接加跑 `tests/observation-shell-stages.test.ts tests/observation-workflow-steps.test.ts`
 - 相关手册：[docs/horizontal/observation.md](../../docs/horizontal/observation.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。

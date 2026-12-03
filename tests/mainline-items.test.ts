@@ -14,6 +14,7 @@ import { projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
 import { createLazyFileSecretStore, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { backgroundPlugin, type BackgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
+import { observationBlock, observed } from "./fixtures/observation-block.js";
 
 /*
  * Work items on the mainline (specs/work-mainline/contract-design.md §9, MLC-01–MLC-14): one person's container of work in one
@@ -379,10 +380,10 @@ test("MLC-12 putting in, moving, switching and completing each leave one work re
   await me.invoke(mainlineItemActions.complete, { item_id: item.item_id, completed: true });
   assert.ok(moved);
   const layer = host.observation!.layer; layer.flush();
-  const keys = observationKeys(createLazyFileSecretStore(home), () => true), db = layer.writer.database()!.db;
+  const keys = observationKeys(createLazyFileSecretStore(home), () => true), db = observationBlock(t, home, () => layer)();
   const kept = (record: { evidence: Array<{ role: string; ref: { kind: string; digest?: string } }> }) => record.evidence
     .map(entry => entry.ref.kind === "snapshot" ? snapshotText(db, keys, entry.ref.digest!) ?? "" : "").join("\n");
-  const records = readRecords(layer.writer.database()!.db, { limit: 5000 }).filter(record => record.fact === "action.call" && String(record.detail.action).startsWith("mainline.")
+  const records = observed(layer, db => readRecords(db, { limit: 5000 }))!.value.filter(record => record.fact === "action.call" && String(record.detail.action).startsWith("mainline.")
     && record.project_id === projectId);
   for (const action of ["mainline.holds.bind@1", "mainline.items.move@1", "mainline.switch@1", "mainline.items.complete@1"]) {
     const mine = records.filter(record => record.detail.action === action);

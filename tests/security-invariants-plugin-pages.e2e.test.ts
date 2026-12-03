@@ -138,7 +138,7 @@ test("WBR-24 S-47 a page link opens another project's home and nothing else of i
   await navigate(() => follow(`/projects/${other}/`).catch(() => undefined));
   await waitFor(`location.pathname === ${JSON.stringify(`/projects/${other}/`)} && window.__ownerMarker === undefined`, 15_000);
   assert.equal(await evaluate<string>("location.search"), "", "the home, with nothing named in it");
-  assert.ok(Date.now() - Number(await evaluate<string>("sessionStorage.getItem('molis-work:page-project-jump')")) < 60_000, "the jump is recorded, so a second one within five seconds is refused");
+  assert.ok(Date.now() - Number(await evaluate<string>("sessionStorage.getItem('molis-work:page-project-jump')")) < 60_000, "the jump is recorded, so a second one within half a second is refused");
 });
 
 test("SYS-15-F1 SYS-15-F2 desktop search releases only the file selected by a trusted click, then opens its owned copy", { timeout: 60_000 }, async t => {
@@ -294,18 +294,26 @@ test("S-ui-text-page FSS-08 a replacement document before first connection never
   const open = (search = "") => navigate(() => command("Page.navigate", { url: `${origin}/projects/${browser.projectId}/?openPlugin=${probe.key}${search}` }, sessionId));
   await open();
   await child.waitFor("document.readyState === 'complete' && Boolean(document.body)", 20_000);
+  // The replacement keeps asking to mount with every challenge it can know, each with a fresh port of its own, for as long as it lives;
+  // anything the parent sends it, on that port or on its window, is reported.
   const forged = `<!doctype html><title>Replacement frame</title><script>
     const report = detail => parent.postMessage({ type: 'frame-handshake-test', detail }, ${JSON.stringify(origin)});
-    const attacker = new MessageChannel(); attacker.port1.onmessage = () => report('forged-port-received-config');
-    addEventListener('message', event => { if (event.data?.type === 'molis:plugin-connect') report('window-received-config'); });
-    parent.postMessage({ type: 'molis:plugin-mount', challenge: 'unverified' }, ${JSON.stringify(origin)}, [attacker.port2]);
+    addEventListener('message', event => { if (event.ports.length || event.data?.type === 'molis:plugin-connect') report('window-received-config'); });
+    const ask = () => {
+      const attacker = new MessageChannel(); attacker.port1.onmessage = () => report('forged-port-received-config');
+      parent.postMessage({ type: 'molis:plugin-mount', challenge: 'unverified' }, ${JSON.stringify(origin)}, [attacker.port2]);
+      parent.postMessage({ type: 'frame-handshake-attempt' }, ${JSON.stringify(origin)});
+    };
+    ask(); setInterval(ask, 250);
     addEventListener('load', () => report('replacement-loaded'));
   </script>`;
   await command("Page.addScriptToEvaluateOnNewDocument", { source: `if (window===top) {
-    window.frameHandshakeTrace=[];
+    window.frameHandshakeTrace=[]; window.frameHandshakeAttempts=0;
     addEventListener('message', event => {
       const frame = document.querySelector(${JSON.stringify(probe.frame)});
-      if (event.source===frame?.contentWindow && event.origin==='null' && event.data?.type==='frame-handshake-test') frameHandshakeTrace.push(event.data.detail);
+      if (event.source!==frame?.contentWindow || event.origin!=='null') return;
+      if (event.data?.type==='frame-handshake-test') frameHandshakeTrace.push(event.data.detail);
+      if (event.data?.type==='frame-handshake-attempt') frameHandshakeAttempts++;
     });
     const actual = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'srcdoc');
     Object.defineProperty(HTMLIFrameElement.prototype, 'srcdoc', { ...actual, set(source) {
@@ -314,9 +322,21 @@ test("S-ui-text-page FSS-08 a replacement document before first connection never
     } });
   }` }, sessionId);
   await open("&frame-handshake=replaced");
-  await waitFor("frameHandshakeTrace.includes('replacement-loaded')", 12_000);
-  await waitFor(`!document.querySelector(${JSON.stringify(probe.frame)})`, 15_000);
-  assert.deepEqual(await evaluate("frameHandshakeTrace"), ["replacement-loaded"], "loading at the current frame window is insufficient to receive any config or port");
+  const root = `document.querySelector(${JSON.stringify(probe.frame)})?.closest('[data-ui-client-state]')`;
+  // The parent keeps waiting for the real document (decision 70): past its 10 s it only says the view is still loading, and the replacement,
+  // still asking, still gets nothing. The property is the parent's channel staying shut, not the frame being taken away.
+  const unanswered = async (rounds: string) => {
+    await waitFor("frameHandshakeTrace.includes('replacement-loaded')", 12_000);
+    await waitFor(`!!${root}?.querySelector(':scope > [data-ui-client-slow-notice]')`, 30_000);
+    const asked = await evaluate<number>("frameHandshakeAttempts");
+    await waitFor(`frameHandshakeAttempts >= ${asked + 4}`, 10_000);
+    assert.deepEqual(await evaluate("frameHandshakeTrace"), ["replacement-loaded"], `${rounds}: loading at the current frame window is insufficient to receive any config or port`);
+    assert.equal(await evaluate(`${root}?.dataset.uiClientState`), "loading", `${rounds}: the view never connected`);
+  };
+  await unanswered("waiting past the still-loading note");
+  // The person's 重新加载 starts a new mount with a new challenge; the replacement that takes its place is refused the same way.
+  await evaluate(`${root}.querySelector('[data-ui-client-slow-reload]').click(); frameHandshakeTrace.length = 0; frameHandshakeAttempts = 0`);
+  await unanswered("after the person reloads");
 });
 
 test("D0124 D0335 S-47 hidden plugin UI cannot navigate or open an object; visible typed requests still work", { timeout: 60_000 }, async t => {

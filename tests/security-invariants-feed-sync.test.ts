@@ -24,7 +24,7 @@ function seed(f:ReturnType<typeof fixture>){
  const draft={project_id:'project',source_id:'source',provider_dedupe_id:'event',kind:'update',occurred_at:at,observed_at:at,payload:{title:'Version one'},content_refs:[ref],raw_event_id:'raw-event',adapter:{plugin_id:'fixture',version:'1.0.0'},provenance:{source:'fixture'}};
  f.signals.commands.submitDraft(draft);const signal=f.signals.commands.submitDraft({...draft,payload:{title:'Version two'}}).signal;
  const item=f.feed.commands.ingest({project_id:'project',source_id:'source',source_kind:'fixture',source_label:'Saved source',external_id:'event',signal:{signal_id:signal.signal_id,revision:signal.revision},title:'Saved item',summary:'Saved summary',occurred_at:at,attention:false,
- material:{material_id:'material',canonical_url:'https://example.test/item',title:'Original',source_name:'Fixture',published_at:at,preview:'Saved preview',content_hash:'fixed-provider-digest',content_ref:ref,content_available:true,content_type:'text/markdown',character_count:text.length,captured_at:at,provenance:{evidence:'fixed'},selected_for_context:true}}).item;
+ material:{material_id:'material',canonical_url:'https://example.test/item',title:'Original',source_name:'Fixture',published_at:at,preview:'Saved preview',content_hash:'fixed-provider-digest',content_ref:ref,content_available:true,content_type:'text/markdown',character_count:text.length,captured_at:at,provenance:{evidence:'fixed'}}}).item;
  return {text,ref,item,draft,mutation:f.replica.next()!};
 }
 test('S-133 PCSYNC-01/11/12/22 Feed restores exact evidence bytes, fixed Signal revisions and owner facts without listener or Inbox effects',async t=>{
@@ -35,7 +35,7 @@ test('S-133 PCSYNC-01/11/12/22 Feed restores exact evidence bytes, fixed Signal 
  assert.notEqual(createLazyFileSecretStore(a.home).get('system:evidence:content-key:v1'),createLazyFileSecretStore(b.home).get('system:evidence:content-key:v1'),'target encrypts with its own key; no key is transported');
  const next=b.signals.commands.submitDraft({...draft,payload:{title:'Version three'}});assert.equal(next.signal.revision,3,'fixed history resumes without renumbering');
 });
-test('S-133 PCSYNC-01/12/14/15 Feed refuses foreign identity, missing/corrupt evidence, stale edits and revoked late writes',async t=>{
+test('S-133 PCSYNC-01/12/14/15 Feed refuses foreign identity, missing/corrupt evidence and revoked late writes; concurrent edits meet at the conflict exit',async t=>{
  const a=fixture(),b=fixture(),late=fixture();t.after(()=>{a.close();b.close();late.close();});const {ref,item,mutation}=seed(a),encoded=a.codec.encode(mutation.key,mutation.value);
  await assert.rejects(()=>b.codec.decode(JSON.stringify(['other','project_feed','other']),encoded.value,async()=>{throw new Error('must not read');}));
  await assert.rejects(()=>b.codec.decode(mutation.key,encoded.value,async()=>Buffer.from('damaged')));assert.equal(b.content.has(ref),false);assert.deepEqual(b.feed.query.list('project', { limit: 200, offset: 0 }),[]);
@@ -43,10 +43,14 @@ test('S-133 PCSYNC-01/12/14/15 Feed refuses foreign identity, missing/corrupt ev
  const coerced=structuredClone(mutation.value) as {facts:{feed_content:{feed_materials:{content_available:unknown}[]}}};coerced.facts.feed_content.feed_materials[0]!.content_available='1';assert.throws(()=>a.codec.encode(mutation.key,coerced),{code:'feed.request_invalid'},'current flags must not be silently coerced from text');
  const read=async(r:{digest:string;size:number})=>encoded.blobs.find(b=>b.digest===r.digest&&b.size===r.size)!.bytes;
  await assert.rejects(()=>late.codec.decode(mutation.key,encoded.value,async r=>{const bytes=await read(r);late.deny();return bytes;}),/lease revoked/);assert.equal(late.content.has(ref),false);
- const decoded=await b.codec.decode(mutation.key,encoded.value,read);b.replica.receive({...mutation,value:decoded,revision:1});const shown=b.feed.query.get('project',item.item_id);
- a.feed.commands.setDisposition('project',item.item_id,'saved',item.revision);const second=a.replica.next()!; // Frozen first operation still exists until its exact ACK.
+ const decoded=await b.codec.decode(mutation.key,encoded.value,read);b.replica.receive({...mutation,value:decoded,revision:1});
+ a.feed.commands.setDisposition('project',item.item_id,'saved');const second=a.replica.next()!; // Frozen first operation still exists until its exact ACK.
  assert.equal(second.operationId,mutation.operationId);a.replica.acknowledge(mutation.key,mutation.operationId,1);const changed=a.replica.next()!;
- b.replica.receive({...changed,revision:2});assert.throws(()=>b.feed.commands.setDisposition('project',item.item_id,'archived',shown.revision),{code:'feed.revision_conflict'});assert.equal(b.feed.query.get('project',item.item_id).disposition,'saved');
+ // Two devices edit the same item before either hears from the other: the received edit does not overwrite the local one; both wait at the
+ // replica's conflict exit until the person chooses (spec slimming §5.8: on one machine the last save wins, across devices they meet here).
+ b.feed.commands.setDisposition('project',item.item_id,'archived');
+ b.replica.receive({...changed,revision:2});assert.equal(b.replica.conflicts().length,1);assert.equal(b.feed.query.get('project',item.item_id).disposition,'archived');
+ b.replica.resolve(changed.key,'remote');assert.deepEqual(b.replica.conflicts(),[]);assert.equal(b.feed.query.get('project',item.item_id).disposition,'saved');
  a.content.delete(ref);assert.throws(()=>a.codec.encode(changed.key,changed.value),{code:'host.replica_content_unavailable'});
 });
 

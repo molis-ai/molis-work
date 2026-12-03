@@ -32,8 +32,7 @@ export class FeedOutRules {
   }
 
   update(projectId: string, ruleId: string, patch: Partial<FeedOutRuleWrite>): FeedOutRuleRecord {
-    const current = this.store().get(projectId, ruleId);
-    return this.saveUpdate(this.prepareUpdate(projectId, ruleId, patch), current.revision);
+    return this.saveUpdate(this.prepareUpdate(projectId, ruleId, patch));
   }
 
   delete(projectId: string, ruleId: string): FeedOutRuleRecord {

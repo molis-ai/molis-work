@@ -24,7 +24,6 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
     return options.project;
   };
   return {
-    "shelf.terminal": async () => ({ status: 200, body: await call(shelfActions.terminal, {}) }),
     "shelf.material.preview": async ({ params }) => {
       const scoped = project();
       const preview = await scoped.actions.invoke(shelfProjectActions.previewMaterial, { item_id: params.item_id! });
@@ -36,13 +35,12 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
     "shelf.preference.read": async ({ request }) => ({ status: 200, body: await call<unknown, unknown>(shelfPreferences.read, request.body) }),
     "shelf.preference.write": async ({ request }) => ({ status: 200, body: await call<unknown, unknown>(shelfPreferences.write, request.body) }),
     "shelf.settings.read": async () => ({ status: 200, body: await call(shelfActions.settings, {}) }),
-    "shelf.settings.write": async ({ request }) => ({ status: 200, body: await call(shelfActions.saveSettings, request.body as Record<string, unknown>) }),
     "shelf.sample": async () => withShelf(await call(shelfActions.sample, {})),
     "shelf.admit": async ({ request }) => {
       const body = request.body;
       const text = stringValue(body.text);
-      // A pasted link is fetched as a page unless the panel asks for the link itself (发给终端 sends `capture_pages: false`).
-      if (text && isHttpUrl(text) && body.capture_pages !== false) return withShelf(await call(shelfActions.capture, { url: text }));
+      // A pasted or dropped link is fetched as a page.
+      if (text && isHttpUrl(text)) return withShelf(await call(shelfActions.capture, { url: text }));
       const input: ShelfAdmitActionInput = {};
       for (const key of ["text", "title", "filename", "bytes_base64", "mime"] as const) {
         const value = stringValue(body[key]);

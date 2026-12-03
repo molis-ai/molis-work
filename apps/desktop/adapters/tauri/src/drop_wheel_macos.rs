@@ -427,7 +427,7 @@ define_class!(
             if enabled & (1 << index) == 0 {
                 return Bool::from(false);
             }
-            let action = drop_wheel::slices(false, false)
+            let action = drop_wheel::slices(false)
                 .get(index)
                 .map(|slice| slice.action)
                 .unwrap_or(WheelAction::Shelf);
@@ -693,9 +693,7 @@ fn on_drag() {
         }
     }
     if starting {
-        let (has_agent, has_recipe) = shelf_http::wheel_gates();
-        session.has_agent = has_agent;
-        session.has_recipe = has_recipe;
+        session.has_recipe = shelf_http::wheel_gates();
     }
     let over_panel = over_shelf_panel(&host.app, mouse);
     let screen_max = screen_max_y(mouse);
@@ -799,7 +797,6 @@ fn spawn_admit(action: WheelAction, cargo: Cargo) {
     if !staged.is_empty() {
         thread::spawn(move || match action {
             WheelAction::Shelf => {}
-            WheelAction::Send => send_to_terminal(&staged),
             _ => {
                 let Some(recipe) = action.recipe_id() else {
                     return;
@@ -813,21 +810,13 @@ fn spawn_admit(action: WheelAction, cargo: Cargo) {
         return;
     }
     thread::spawn(move || {
-        // 发给终端 hands the link over as a link; every other petal captures pages.
-        let admitted = admit_cargo(&cargo, action != WheelAction::Send);
+        let admitted = admit_cargo(&cargo);
         if admitted.is_empty() {
             return;
         }
         refresh_shelf(&admitted);
         match action {
             WheelAction::Shelf => {}
-            WheelAction::Send => {
-                if cargo.files.is_empty() && cargo.image.is_none() {
-                    send_terminal_text(&admitted, cargo.url.as_deref().or(cargo.text.as_deref()));
-                } else {
-                    send_to_terminal(&admitted);
-                }
-            }
             _ => {
                 let Some(recipe) = action.recipe_id() else {
                     return;
@@ -855,31 +844,6 @@ fn refresh_shelf(ids: &[String]) {
     ));
 }
 
-/// Hand the copies to the terminal session without opening the panel.
-fn send_to_terminal(items: &[String]) {
-    send_terminal_text(items, None);
-}
-
-fn send_terminal_text(items: &[String], text: Option<&str>) {
-    let Some(host) = host() else { return };
-    let Some(window) = host.app.get_webview_window("main") else {
-        return;
-    };
-    let origin =
-        serde_json::to_string(&crate::host_port::origin()).unwrap_or_else(|_| "\"\"".into());
-    let encoded = serde_json::to_string(items).unwrap_or_else(|_| "[]".into());
-    let text = serde_json::to_string(&text).unwrap_or_else(|_| "null".into());
-    let script = format!(
-        r#"(() => {{
-          if (location.origin !== {origin}) return;
-          const detail = {{ item_ids: {encoded}, text: {text} }};
-          if (typeof globalThis.molisWorkShelfSendTui === "function") globalThis.molisWorkShelfSendTui(detail);
-          else window.dispatchEvent(new CustomEvent("molis:shelf-send-tui", {{ detail }}));
-        }})();"#
-    );
-    let _ = window.eval(&script);
-}
-
 /// A wheel notice never opens or closes the panel; it only leaves the reason.
 fn quiet_notice(message: &str) {
     let code = shelf_http::notice_code_for_error(message);
@@ -897,7 +861,7 @@ fn admission_notice(
 }
 
 /// Returns the shelf item ids the drop produced, in drop order.
-fn admit_cargo(cargo: &Cargo, capture_pages: bool) -> Vec<String> {
+fn admit_cargo(cargo: &Cargo) -> Vec<String> {
     let mut admitted = Vec::new();
     if !cargo.files.is_empty() {
         return shelf_http::notify_admissions(
@@ -924,7 +888,7 @@ fn admit_cargo(cargo: &Cargo, capture_pages: bool) -> Vec<String> {
         .map(str::trim)
         .filter(|value| !value.is_empty());
     if let Some(content) = content {
-        match shelf_http::admit_text_capturing(content, capture_pages) {
+        match shelf_http::admit_text(content) {
             Ok(id) => admitted.push(id),
             Err(error) => quiet_notice(&error),
         }
@@ -952,7 +916,7 @@ fn reveal(host: &Host, center: Point, hot: Option<usize>) {
         .session
         .lock()
         .map(|session| session.slices())
-        .unwrap_or_else(|_| drop_wheel::slices(false, false));
+        .unwrap_or_else(|_| drop_wheel::slices(false));
     host.view.apply(&slices, hot);
     let (origin, size) = window_frame(center);
     host.panel.setFrame_display(
@@ -1370,7 +1334,7 @@ fn drag_operation(
         Some(index) if enabled & (1 << index) != 0 => {
             let slices = host()
                 .and_then(|host| host.session.lock().ok().map(|session| session.slices()))
-                .unwrap_or_else(|| drop_wheel::slices(false, false));
+                .unwrap_or_else(|| drop_wheel::slices(false));
             view.apply(&slices, Some(index));
             NSDragOperation::Copy
         }
@@ -1408,8 +1372,8 @@ fn tone_hex(action: WheelAction, dark: bool) -> u32 {
     match (action, dark) {
         (WheelAction::Shelf, false) => 0xA7803E,
         (WheelAction::Shelf, true) => 0xC9A566,
-        (WheelAction::Send | WheelAction::ToMarkdown, false) => 0x9270B1,
-        (WheelAction::Send | WheelAction::ToMarkdown, true) => 0xBC9ADA,
+        (WheelAction::ToMarkdown, false) => 0x9270B1,
+        (WheelAction::ToMarkdown, true) => 0xBC9ADA,
         (WheelAction::Summarize, false) => 0x647DB5,
         (WheelAction::Summarize, true) => 0x91A8DC,
         (WheelAction::Extract | WheelAction::Translate, false) => 0x5684AA,
@@ -1420,7 +1384,6 @@ fn tone_hex(action: WheelAction, dark: bool) -> u32 {
 fn symbol_name(action: WheelAction) -> &'static str {
     match action {
         WheelAction::Shelf => "tray.and.arrow.down",
-        WheelAction::Send => "arrow.right",
         WheelAction::Summarize => "text.alignleft",
         WheelAction::Extract => "curlybraces",
         WheelAction::Translate => "globe",
@@ -1463,7 +1426,7 @@ fn draw_chrome(view: &DropWheelChromeView) {
     let hair = if dark { 0x2B2B2F } else { 0xE8E8E6 };
     let text = if dark { 0xE9E9ED } else { 0x292A2E };
     let muted = if dark { 0x96969F } else { 0x74757D };
-    let slices = drop_wheel::slices(true, true);
+    let slices = drop_wheel::slices(true);
     let action = slices[index].action;
     let local_center = NSPoint::new(view.ivars().local_x.get(), view.ivars().local_y.get());
     let bounds = view.bounds();

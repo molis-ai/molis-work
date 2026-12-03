@@ -48,7 +48,7 @@ const entriesOf = (feed: FeedApp, itemId: string) => feed.listInboxEntries(DEMO_
 async function itemWithTwoActiveEntries(feed: FeedApp, externalId = "x1") {
   const source = feed.snapshot(DEMO_PROJECT_ID).sources.find(row => row.source_id === "src-1") ?? workflowSource(feed, "src-1");
   const { item } = feed.ingestItem({ source, externalId, title: `Quarterly budget ${externalId}`, summary: "s", occurredAt: new Date().toISOString(), attention: false });
-  feed.addToInbox(DEMO_PROJECT_ID, item.item_id, item.revision);
+  feed.addToInbox(DEMO_PROJECT_ID, item.item_id);
   // The demo project already holds Feed's own sample rule, so this looks for the budget rule by name.
   if (!feed.outRules.list(DEMO_PROJECT_ID).some(rule => rule.name === "budget")) feed.outRules.create(DEMO_PROJECT_ID, { name: "budget", match: { contains: "budget" }, admission: "inbox" });
   await feed.evaluateItems(DEMO_PROJECT_ID, [item.item_id]);
@@ -113,10 +113,10 @@ test("archiving a Feed item settles every active Inbox entry of that item and re
   await withProject("molis-work-feed-two-entries-", async store => {
     const feed = createLocalFeedApplication(store.db);
     const item = await itemWithTwoActiveEntries(feed);
-    const archived = feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived", feed.getFeedItem(DEMO_PROJECT_ID, item.item_id).revision);
+    const archived = feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived");
     assert.equal(archived.disposition, "archived");
     assert.deepEqual(entriesOf(feed, item.item_id), ["manual:dismissed", "source_rule:dismissed"], "no pending entry is left for an ignored item");
-    feed.restoreToFeed(DEMO_PROJECT_ID, item.item_id, archived.revision);
+    feed.restoreToFeed(DEMO_PROJECT_ID, item.item_id);
     assert.deepEqual(entriesOf(feed, item.item_id), ["manual:dismissed", "source_rule:dismissed"]);
   });
 });
@@ -136,13 +136,13 @@ test("restoring an ignored Feed item closes an entry that is still pending for i
   await withProject("molis-work-feed-restore-pending-", async store => {
     const feed = createLocalFeedApplication(store.db);
     const item = await itemWithTwoActiveEntries(feed);
-    const archived = feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived", item.revision);
+    feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived");
     // An entry that predates this behaviour is not left pending by the restore. The person can no longer reopen an
     // ignored item's entry (see below), so the stale state is written the way an older version left it.
     store.db.prepare("UPDATE attention_entries SET status = 'open', completed_at = NULL, revision = revision + 1 WHERE project_id = ? AND subject_id = ?")
       .run(DEMO_PROJECT_ID, item.item_id);
     assert.deepEqual(entriesOf(feed, item.item_id), ["manual:open", "source_rule:open"]);
-    feed.restoreToFeed(DEMO_PROJECT_ID, item.item_id, archived.revision);
+    feed.restoreToFeed(DEMO_PROJECT_ID, item.item_id);
     assert.deepEqual(entriesOf(feed, item.item_id), ["manual:dismissed", "source_rule:dismissed"]);
   });
 });
@@ -151,7 +151,7 @@ test("saving a Feed item as material closes both of its Inbox entries", async ()
   await withProject("molis-work-feed-two-saved-", async store => {
     const feed = createLocalFeedApplication(store.db);
     const item = await itemWithTwoActiveEntries(feed);
-    feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "saved", feed.getFeedItem(DEMO_PROJECT_ID, item.item_id).revision);
+    feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "saved");
     assert.deepEqual(entriesOf(feed, item.item_id), ["manual:done", "source_rule:done"]);
   });
 });
@@ -161,9 +161,9 @@ test("an archived Feed item cannot be admitted to the Inbox by the person, a wor
     const feed = createLocalFeedApplication(store.db);
     const source = workflowSource(feed, "src-1");
     const { item } = feed.ingestItem({ source, externalId: "x1", title: "Quarterly budget", summary: "s", occurredAt: new Date().toISOString(), attention: false });
-    const archived = feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived", item.revision);
-    assert.throws(() => feed.addToInbox(DEMO_PROJECT_ID, item.item_id, archived.revision), /已忽略的 Feed Item/);
-    assert.throws(() => feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "inbox", archived.revision), /已忽略的 Feed Item/);
+    feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived");
+    assert.throws(() => feed.addToInbox(DEMO_PROJECT_ID, item.item_id), /已忽略的 Feed Item/);
+    assert.throws(() => feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "inbox"), /已忽略的 Feed Item/);
     assert.throws(() => feed.ensureInboxEntryForFeedItem(DEMO_PROJECT_ID, item.item_id, "manual"), /已忽略的 Feed Item/);
     // Running a capture rule over the item (or ingesting it again with a rule match) is not the person's decision to bring it back.
     feed.outRules.create(DEMO_PROJECT_ID, { name: "budget", match: { contains: "budget" }, admission: "inbox" });
@@ -182,7 +182,7 @@ test("an ignored Feed item that a source sees again with a failing capture-out g
     const source = workflowSource(feed, "src-1");
     const signal = (revision: number) => ({ signal_id: "sig-1", revision });
     const first = feed.ingestItem({ source, externalId: "x1", signal: signal(1), title: "Quarterly budget", summary: "s", occurredAt: new Date().toISOString(), attention: false });
-    feed.setDisposition(DEMO_PROJECT_ID, first.item.item_id, "archived", first.item.revision);
+    feed.setDisposition(DEMO_PROJECT_ID, first.item.item_id, "archived");
     feed.outRules.create(DEMO_PROJECT_ID, { name: "budget", match: { contains: "budget" }, admission: "suggest" });
     // A newer Signal revision updates the item and runs the capture rules over it; the capture-out fails.
     const again = feed.ingestItem({ source, externalId: "x1", signal: signal(2), title: "Quarterly budget v2", summary: "s", occurredAt: new Date().toISOString(), attention: false });
@@ -202,7 +202,7 @@ test("the person cannot reopen an Inbox entry of an ignored Feed item, but can a
   await withProject("molis-work-feed-archived-reopen-", async store => {
     const feed = createLocalFeedApplication(store.db);
     const item = await itemWithTwoActiveEntries(feed);
-    const archived = feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived", item.revision);
+    feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived");
     assert.deepEqual(entriesOf(feed, item.item_id), ["manual:dismissed", "source_rule:dismissed"]);
     for (const entry of feed.listInboxEntries(DEMO_PROJECT_ID).filter(row => row.subject_id === item.item_id)) {
       for (const status of ["open", "in_progress"] as const) {
@@ -211,7 +211,7 @@ test("the person cannot reopen an Inbox entry of an ignored Feed item, but can a
     }
     assert.deepEqual(entriesOf(feed, item.item_id), ["manual:dismissed", "source_rule:dismissed"], "nothing came back");
     // Restoring is the way back; the person then adds it to the Inbox again on purpose.
-    feed.restoreToFeed(DEMO_PROJECT_ID, item.item_id, archived.revision);
+    feed.restoreToFeed(DEMO_PROJECT_ID, item.item_id);
     feed.addToInbox(DEMO_PROJECT_ID, item.item_id);
     assert.deepEqual(entriesOf(feed, item.item_id), ["manual:open", "source_rule:dismissed"]);
   });
@@ -250,7 +250,7 @@ test("a research package republished with a new manifest updates its Feed item t
     const source = workflowSource(feed, "src-r", "research_library", { sync_kind: "public_source" } as Partial<SourceRecord>);
     const material = (sha: string, body: string) => ({ material_id: "research-m1", canonical_url: "https://x", title: "Pkg", source_name: "Research", published_at: now,
       preview: body, content_hash: sha, content_ref: "research:pkg", content_available: false, content_type: "text/markdown", character_count: body.length,
-      captured_at: now, provenance: { manifest_sha256: sha }, selected_for_context: false });
+      captured_at: now, provenance: { manifest_sha256: sha } });
     const first = feed.ingestItem({ source, externalId: "repo:src:pkg", title: "Report v1", summary: "v1", body: "old body", occurredAt: now, attention: false, material: material("a", "old body") });
     assert.equal(first.created, true);
     const second = feed.ingestItem({ source, externalId: "repo:src:pkg", title: "Report v2", summary: "v2", body: "new body", occurredAt: now, attention: false,

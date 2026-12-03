@@ -97,6 +97,10 @@ export interface LocaleSetProblem {
     readonly blocking: boolean;
 }
 
+export type ManifestTextResolver = (reference: Extract<OwnedTextRef, {
+    key: string;
+}>, original: string) => string;
+
 export interface MessageFormatOptions {
     readonly now?: number;
     readonly problem?: (code: string) => void;
@@ -1525,6 +1529,8 @@ export declare function renderToggle(options: {
 }): string;
 
 export declare function resolveFontScheme(spec: UiSpecFile, baseline: UiFontSchemeFile, scheme?: UiFontSchemeFile): UiFileResult<UiResolvedFont>;
+
+export declare function resolveManifestText(owner: TextOwner | null, original: string, ref: TextRef | undefined, resolve?: ManifestTextResolver): string;
 
 export declare function resolveSkin(spec: UiSpecFile, baseline: UiSkinFile, skin?: UiSkinFile): UiFileResult<UiResolvedSkin>;
 

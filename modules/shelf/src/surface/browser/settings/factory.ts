@@ -1,6 +1,6 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionRows, bindSample, bindShortcutForm, showPermissions } from "./bind-actions.js";
-import { bindEngine, bindModel, bindPanelKeys, bindRuntimes } from "./bind-basic.js";
+import { bindModel, bindPanelKeys } from "./bind-basic.js";
 import { bindDropWheel, bindHotkeys, installRecorder } from "./bind-hotkeys.js";
 import { reloadPage } from "./reload.js";
 import { markOccupied, refreshSettings } from "./save.js";
@@ -20,9 +20,7 @@ function bind(root?: ParentNode): void {
   if (!(scope instanceof Element && scope.matches("[data-shelf-settings]")) && !scope.querySelector("[data-shelf-settings]")) return;
   const reload = () => reloadPage(page, bind);
   bindPanelKeys(page, scope);
-  bindEngine(page, scope);
   bindModel(page, scope, reload);
-  bindRuntimes(page, scope, reload);
   bindShortcutForm(page, scope, reload);
   bindActionRows(page, scope, reload);
   bindSample(page, scope);

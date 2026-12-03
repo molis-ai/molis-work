@@ -1,9 +1,9 @@
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 import assert from "node:assert/strict";
-import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -16,26 +16,7 @@ import {
   shortcutOutputName,
   shortcutSlotId,
 } from "@molis-ai/molis-work-module-shelf";
-import { openTestShelfStore } from "./shelf-direct-actions.js";
-
-const HELP_WITH_PRINT = [
-  "Usage: claude [options] [prompt]",
-  "  --print                 Print response and exit",
-].join("\\n");
-
-async function fakeAgent(bin: string, name: string, help: string, body: string): Promise<string> {
-  await mkdir(bin, { recursive: true });
-  const file = join(bin, name);
-  await writeFile(file, `#!/bin/sh
-if [ "$1" = "--help" ]; then
-  printf '%b\\n' "${help}"
-  exit 0
-fi
-${body}
-`);
-  chmodSync(file, 0o755);
-  return file;
-}
+import { openTestShelfStore, saveShelfSettings } from "./shelf-direct-actions.js";
 
 async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
   const home = await mkdtemp(join(tmpdir(), "molis-work-shelf-settings-"));
@@ -49,7 +30,6 @@ async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
 test("a fresh device carries DropAgent's defaults: wheel on, panel keys, recipe bar", () => {
   const settings = defaultShelfDeviceSettings();
   assert.equal(settings.drop_wheel_enabled, true);
-  assert.equal(settings.engine, "auto");
   assert.deepEqual(settings.panel_keys.hide, { code: "Escape", meta: false, ctrl: false, alt: false, shift: false });
   assert.deepEqual(settings.panel_keys.paste, { code: "KeyV", meta: true, ctrl: false, alt: false, shift: false });
   assert.deepEqual(settings.action_order, [
@@ -58,11 +38,9 @@ test("a fresh device carries DropAgent's defaults: wheel on, panel keys, recipe 
   assert.deepEqual(settings.hidden_actions, []);
 });
 
-test("the settings route refuses a half-written action or runtime and takes a good one", () => {
+test("the settings route refuses a half-written action and takes a good one", () => {
   assert.deepEqual(parseSettingsWriteBody({ shortcuts: [{ name: "", prompt: "写点什么" }] }), { error: "给这个动作起个名字" });
   assert.deepEqual(parseSettingsWriteBody({ shortcuts: [{ name: "摘要", prompt: "" }] }), { error: "写一句话说明要做什么" });
-  assert.deepEqual(parseSettingsWriteBody({ custom_runtimes: [{ title: "内部 CLI", executable: "my-agent" }] }), { error: "填可执行文件的完整路径" });
-  assert.deepEqual(parseSettingsWriteBody({ engine: "not-an-engine" }), { error: "这个 Runtime 不在名单里" });
   assert.deepEqual(parseSettingsWriteBody({}), { error: "请提供要保存的设置" });
   const good = parseSettingsWriteBody({ shortcuts: [{ name: "抽联系人", prompt: "把联系人写成一张表。", kinds: ["pdf", "nope"] }] });
   assert.ok("ok" in good);
@@ -73,47 +51,18 @@ test("the settings route refuses a half-written action or runtime and takes a go
 
 test("panel keys save one slot at a time and keep the rest", async () => {
   await withHome(async (home) => {
-    const store = openTestShelfStore(home, { disabled: true });
-    const saved = await store.saveSettings({ panel_keys: { copy: { code: "KeyD", meta: true, ctrl: false, alt: false, shift: false } } });
+    const store = openTestShelfStore(home);
+    const saved = await saveShelfSettings(store, { panel_keys: { copy: { code: "KeyD", meta: true, ctrl: false, alt: false, shift: false } } });
     assert.deepEqual(saved.panel_keys.copy, { code: "KeyD", meta: true, ctrl: false, alt: false, shift: false });
     assert.deepEqual(saved.panel_keys.paste, defaultPanelKeys().paste);
     assert.equal(saved.drop_wheel_enabled, true);
   });
 });
 
-test("terminal choice preserves all engines while automatic jobs use the shared model", async () => {
-  await withHome(async (home) => {
-    const bin = join(home, "bin");
-    await fakeAgent(bin, "claude", HELP_WITH_PRINT, "exit 0");
-    await fakeAgent(bin, "gemini", "Usage: gemini\\n  --prompt <text>", "exit 0");
-    const store = openTestShelfStore(home, { pathEnvironment: bin }, {}, shelfTestAi());
-    assert.equal((await store.runtime()).runtime_key, "claude");
-    await store.saveSettings({ engine: "gemini" });
-    assert.equal((await store.runtime()).runtime_key, "gemini");
-
-    const custom = await fakeAgent(bin, "house-agent", "Usage: house-agent", `printf '%s\\n' "# 摘要" "" "这份材料的重点。" > summary.md`);
-    await store.saveSettings({ custom_runtimes: [{ id: "house", title: "House CLI", executable: custom, kind: "cli" }] });
-    await store.saveSettings({ engine: "custom:house" });
-    const runtime = await store.runtime();
-    assert.equal(runtime.runtime_key, "custom:house");
-    assert.equal(runtime.can_run_job, false);
-    assert.equal(runtime.capability_pending, true);
-    assert.equal(runtime.catalog.some((entry) => entry.runtime_key === "custom:house"), true);
-    assert.equal(runtime.catalog.find((entry) => entry.runtime_key === "codex")?.executable, "");
-
-    const item = await store.admit({ filename: "报价.md", bytes: Buffer.from("总价 12 万元。", "utf8"), mime: "text/markdown" });
-    const outcome = await store.runJob({ recipe: "summarize", item_id: item.item_id });
-    assert.equal(outcome.result?.name, "summary.md");
-    assert.equal(outcome.job.runtime, "prologue");
-  });
-});
-
 test("a saved shortcut action runs on the copy and writes 原名-动作.md", async () => {
   await withHome(async (home) => {
-    const bin = join(home, "bin");
-    await fakeAgent(bin, "claude", HELP_WITH_PRINT, `printf '%s\\n' "# 联系人" "" "张三 · 13800000000" > 报价-抽联系人.md`);
-    const store = openTestShelfStore(home, { pathEnvironment: bin }, {}, shelfTestAi());
-    const settings = await store.saveSettings({
+    const store = openTestShelfStore(home, {}, shelfTestAi());
+    const settings = await saveShelfSettings(store, {
       shortcuts: [{ id: "act1", name: "抽联系人", prompt: "把材料里的联系人写成一张表。", kinds: ["markdown", "pdf"] }],
     });
     assert.deepEqual(settings.action_order.at(-1), shortcutSlotId("act1"));
@@ -138,8 +87,8 @@ test("a saved shortcut action runs on the copy and writes 原名-动作.md", asy
 
 test("the action bar order keeps known slots, drops strangers, and adopts new actions", async () => {
   await withHome(async (home) => {
-    const store = openTestShelfStore(home, { disabled: true });
-    const saved = await store.saveSettings({
+    const store = openTestShelfStore(home);
+    const saved = await saveShelfSettings(store, {
       shortcuts: [{ id: "act1", name: "抽联系人", prompt: "写成一张表。", kinds: ["markdown"] }],
       action_order: ["combine", "made-up", "summarize"],
       hidden_actions: ["redact"],
@@ -157,7 +106,7 @@ test("the action bar order keeps known slots, drops strangers, and adopts new ac
 // defaults, specs/archive/repository-anti-corruption §4.1). Stored catalogs are brought to the current shape by maintenance instead.
 test("an old catalog without the new settings is refused and left unchanged", async () => {
   await withHome(async (home) => {
-    const store = openTestShelfStore(home, { disabled: true });
+    const store = openTestShelfStore(home);
     await store.admit({ filename: "旧.md", bytes: Buffer.from("旧材料", "utf8"), mime: "text/markdown" });
     const catalogPath = join(home, "shelf", "catalog.json");
     const catalog = JSON.parse(readFileSync(catalogPath, "utf8")) as Record<string, unknown>;
@@ -169,17 +118,15 @@ test("an old catalog without the new settings is refused and left unchanged", as
     }
     const bytes = JSON.stringify(catalog);
     writeFileSync(catalogPath, bytes);
-    const reopened = openTestShelfStore(home, { disabled: true });
-    await assert.rejects(() => reopened.snapshot(), error => isShelfFailure(error) && error.code === "shelf.invalid_file");
+    const reopened = openTestShelfStore(home);
+    assert.throws(() => reopened.snapshot(), error => isShelfFailure(error) && error.code === "shelf.invalid_file");
     assert.equal(readFileSync(catalogPath, "utf8"), bytes, "the refused catalog is not rewritten");
   });
 });
 
 test("a folder comes in whole: children stay in place and a recipe gets the tree", async () => {
   await withHome(async (home) => {
-    const bin = join(home, "bin");
-    await fakeAgent(bin, "claude", HELP_WITH_PRINT, `printf '%s\\n' "# 合稿" "" "读了整棵树。" > summary.md`);
-    const store = openTestShelfStore(home, { pathEnvironment: bin }, {}, shelfTestAi());
+    const store = openTestShelfStore(home, {}, shelfTestAi());
     const folder = await store.admitFolder({
       name: "报价材料",
       entries: [
@@ -209,7 +156,7 @@ test("a folder comes in whole: children stay in place and a recipe gets the tree
 
 test("a catalog whose jobs predate multi-material runs is refused and left unchanged", async () => {
   await withHome(async (home) => {
-    const store = openTestShelfStore(home, { disabled: true });
+    const store = openTestShelfStore(home);
     const item = await store.admit({ filename: "旧.md", bytes: Buffer.from("旧材料", "utf8"), mime: "text/markdown" });
     const catalogPath = join(home, "shelf", "catalog.json");
     const catalog = JSON.parse(readFileSync(catalogPath, "utf8")) as Record<string, unknown>;
@@ -226,7 +173,7 @@ test("a catalog whose jobs predate multi-material runs is refused and left uncha
     }];
     const bytes = JSON.stringify(catalog);
     writeFileSync(catalogPath, bytes);
-    const reopened = openTestShelfStore(home, { disabled: true });
+    const reopened = openTestShelfStore(home);
     await assert.rejects(() => reopened.hide(item.item_id), error => isShelfFailure(error) && error.code === "shelf.invalid_file");
     assert.equal(readFileSync(catalogPath, "utf8"), bytes, "the refused catalog is not rewritten");
   });
@@ -244,7 +191,7 @@ test("a link is shelved as a captured page, and a dead link still lands with its
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address() as AddressInfo;
-    const store = openTestShelfStore(home, { disabled: true }, { readWebsite: readMaterialWebsite });
+    const store = openTestShelfStore(home, { readWebsite: readMaterialWebsite });
     try {
       const page = await store.admitText(`http://127.0.0.1:${address.port}/page`);
       assert.equal(page.kind, "website");
@@ -263,49 +210,15 @@ test("a link is shelved as a captured page, and a dead link still lands with its
   });
 });
 
-test("passive snapshots and automatic jobs never launch terminal CLIs", async () => {
-  await withHome(async home => {
-    const bin = join(home, "bin");
-    await mkdir(bin, { recursive: true });
-    const chosen = join(bin, "claude");
-    const other = join(bin, "gemini");
-    const marker = join(home, "chosen-starts");
-    const otherMarker = join(home, "other-starts");
-    await writeFile(chosen, `#!/bin/sh
-printf 'start\\n' >> '${marker}'
-if [ "$1" = "--help" ]; then
-  printf '%s\\n' '--print'
-else
-  printf '# Summary\\n' > summary.md
-fi
-`, { mode: 0o700 });
-    await writeFile(other, `#!/bin/sh\nprintf start > '${otherMarker}'\n`, { mode: 0o700 });
-    const store = openTestShelfStore(home, { pathEnvironment: bin }, {}, shelfTestAi());
-    await store.saveSettings({ engine: "claude" });
-    const item = await store.admit({ filename: "note.md", bytes: Buffer.from("A local fixture"), mime: "text/markdown" });
-    for (let index = 0; index < 3; index++) {
-      const snapshot = await store.snapshot();
-      assert.equal(snapshot.runtime.can_run_job, false);
-      assert.equal(snapshot.runtime.capability_pending, true);
-      assert.equal(snapshot.recipes.find(entry => entry.recipe === "summarize")?.available, true);
-      assert.ok(snapshot.runtime.catalog.filter(entry => entry.executable).every(entry => entry.capability_pending));
-    }
-    assert.throws(() => readFileSync(marker), { code: "ENOENT" });
-    assert.throws(() => readFileSync(otherMarker), { code: "ENOENT" });
-    const outcome = await store.runJob({ recipe: "summarize", item_id: item.item_id });
-    assert.equal(outcome.result?.name, "summary.md");
-    assert.throws(() => readFileSync(marker), { code: "ENOENT" });
-    assert.throws(() => readFileSync(otherMarker), { code: "ENOENT" });
-  });
-});
-
-
 test("ONB-22/29 Shelf writes only the declared device group, restores inheritance, and keeps its saved receipt after a manual edit", async () => {
   const { bindSettingsHandlers } = await import("@molis-ai/molis-work-plugin-sdk");
   const { shelfManifest } = await import("@molis-ai/molis-work-module-shelf/surface");
   const { shelfErrors } = await import("@molis-ai/molis-work-module-shelf");
   await withHome(async home => {
-    const store = openTestShelfStore(home, { disabled: true }, {}, shelfTestAi());
+    // The model service as Shelf sees it, with one model that can be switched off.
+    const ai = shelfTestAi(); let offlineModel: string | null = null;
+    const status: typeof ai.status = selection => selection?.model_id === offlineModel ? { ...ai.status(selection), available: false, reason: "offline" } : ai.status(selection);
+    const store = openTestShelfStore(home, {}, { ...ai, status });
     const declaration = shelfManifest.settings_entries!;
     const ref = (id: string) => shelfManifest.actions!.find(action => action.capability_id === id)!;
     const { read, write } = bindSettingsHandlers({ read: ref(declaration.read.capability_id), write: ref(declaration.write.capability_id) } as import("@molis-ai/molis-work-plugin-sdk").SettingsActions,
@@ -317,9 +230,8 @@ test("ONB-22/29 Shelf writes only the declared device group, restores inheritanc
       "shelf.hotkeys": {...defaults.hotkeys, toggle:{...defaults.hotkeys.toggle,key_code:14}},
       "shelf.panel_keys": {...defaults.panel_keys, hide:{...defaults.panel_keys.hide,code:"KeyH"}},
       "shelf.action_bar": {shortcuts:[{id:"note",name:"Note",kinds:["text"],prompt:"Make a note"}],action_order:[...defaults.action_order,"shortcut:note"],hidden_actions:[defaults.action_order[0]]},
-      "shelf.drop_wheel":false,"shelf.engine":"custom:local","shelf.model":{provider_id:"test",model_id:"test-model"},
+      "shelf.drop_wheel":false,"shelf.model":{provider_id:"test",model_id:"test-model"},
     };
-    await store.saveSettings({custom_runtimes:[{id:"local",title:"Local",executable:"/local/fake-tool",kind:"tui"}]});
     const result = async (key: string) => ((await read.handle(caller,{keys:[key]})) as import("@molis-ai/molis-work-contracts/platform/settings").SettingsValues).values[0]!;
     for(const [key, value] of Object.entries(proposals)) {
       const initial=await result(key);
@@ -337,26 +249,27 @@ test("ONB-22/29 Shelf writes only the declared device group, restores inheritanc
       assert.deepEqual(await result(key),fallback);
     }
     const catalog=join(home,"shelf","catalog.json"), before=readFileSync(catalog,"utf8");
-    for(const [key,value] of [["shelf.engine","custom:missing"],["shelf.model",{provider_id:"missing",model_id:"no-model"}],["shelf.action_bar",{custom_runtimes:[]}]] as const) {
+    for(const [key,value] of [["shelf.model",{provider_id:"missing",model_id:"no-model"}],["shelf.action_bar",{hidden:[]}]] as const) {
       const current=await result(key);
       await assert.rejects(async () => write.handle(caller,{key,layer:"personal",expected_revision:current.revision,request_id:"invalid",change:{set:value}}),{code:"shelf.invalid"});
     }
     assert.equal(readFileSync(catalog,"utf8"),before);
-    assert.equal(store.settings().custom_runtimes[0]?.executable,"/local/fake-tool");
-    // SPC-04/07: recovering an old terminal selection does not reinstall or start the removed tool.
-    await store.saveSettings({engine:"custom:local"});
-    await store.saveSettings({custom_runtimes:[]});
-    const offline = await result("shelf.engine");
-    assert.ok(offline.state === "ok" && offline.value_unavailable);
-    const replace = {key:"shelf.engine",layer:"personal",expected_revision:offline.revision,request_id:"replace-tool",
-      change:{set:"auto"},recovery:{previous:{set:"custom:local"}}};
+    // SPC-04/07: a saved model that has gone offline stays the saved value (flagged unavailable); it can be replaced, and undoing the
+    // replacement brings the offline choice back as it was instead of refusing it.
+    const missing={provider_id:"test",model_id:"test-model"}, available={provider_id:"test",model_id:"other-model"};
+    await saveShelfSettings(store,{model_selection:missing});
+    offlineModel=missing.model_id;
+    const offline=await result("shelf.model");
+    assert.ok(offline.state==="ok" && offline.value_unavailable);assert.deepEqual(offline.value,missing);
+    const replace={key:"shelf.model",layer:"personal",expected_revision:offline.revision,request_id:"replace-model",
+      change:{set:available},recovery:{previous:{set:missing}}};
     await write.handle(caller,replace);
-    const selected = await result("shelf.engine");
-    await write.handle(caller,{...replace,request_id:"restore-tool",expected_revision:selected.revision,
-      change:{set:"custom:local"},recovery:{undo_of:"replace-tool"}});
-    const restored = await result("shelf.engine");
-    assert.ok(restored.state === "ok" && restored.value_unavailable);
-    assert.equal(restored.value,"custom:local");
-    assert.deepEqual(store.settings().custom_runtimes,[]);
+    const selected=await result("shelf.model");
+    assert.ok(selected.state==="ok" && !selected.value_unavailable);assert.deepEqual(selected.value,available);
+    await write.handle(caller,{...replace,request_id:"restore-model",expected_revision:selected.revision,
+      change:{set:missing},recovery:{undo_of:"replace-model"}});
+    const restored=await result("shelf.model");
+    assert.ok(restored.state==="ok" && restored.value_unavailable);assert.deepEqual(restored.value,missing);
+    assert.deepEqual(store.settings().model_selection,missing);
   });
 });

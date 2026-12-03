@@ -51,7 +51,7 @@ export { studioPublisherIdentity } from "./installed-plugin-publisher.js";
 export { createPluginPlatform } from "./plugin-platform.js";
 export { nativePluginReleaseArtifact, registerHostCode } from "./native-plugin-release-artifact.js";
 export { bindDeclaredDefaults } from "./plugin-default-bindings.js";
-export { homeStores } from "./home-stores.js";
+export { HOME_DATABASE_TABLES, homeStores } from "./home-stores.js";
 export { createHostPermissions, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins, type HostPermissions, type HostPluginSources } from "./permission-host.js";
 export { BROWSER_SITES_FILE, BrowserSiteDecisions } from "./browser/browser-surfaces.js";
 export { ensureHomeUpgraded, pendingUpgradeUnits, runHomeUpgrade, type HomeUpgradeReport } from "./home-upgrade.js";
@@ -119,7 +119,9 @@ export { bindPrologueInference } from "./prologue-inference-host.js";
 export { ManagedProjectFiles } from "./managed-project-files.js";
 export { ManagedProjectDeletion, type ProjectDeletionCleanupPorts } from "./managed-project-deletion.js";
 export { ProjectDeletionService, type ProjectDeletionPorts } from "./project-deletion-service.js";
-export { ProjectDeletedHooks, projectDeletedHooksFor, type ProjectDeletedOwner, type ProjectDeletedPort } from "./project-deleted-hooks.js";
+export { ProjectDeletedHooks, WORK_RECORDS_PRIORITY, projectDeletedHooksFor, type ProjectDeletedOwner, type ProjectDeletedPort } from "./project-deleted-hooks.js";
+export { homeProjectOwners } from "./project-deleted-owners.js";
+export { closeHomeEvaluation, evaluationForHome } from "./evaluation-host.js";
 export { ownerLabel } from "./web-project-deletion.js";
 export {
   BUILTIN_PLUGIN_IDS, BUILTIN_PLUGIN_REGISTRY, PLATFORM_PLUGIN_REGISTRATIONS,

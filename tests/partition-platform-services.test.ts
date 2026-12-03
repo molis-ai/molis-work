@@ -25,6 +25,7 @@ import {
   checkOverviewRow, overviewColumns, overviewEventWindowEnd, overviewRows, parsePluginManifest, partitionDeclarationProblems, type PartitionDeclarationFields,
 } from "@molis-ai/molis-work-plugin-sdk";
 import { directoryPackProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { observed } from "./fixtures/observation-block.js";
 
 const A = { install_id: "todo-install", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", partition_id: "personal" };
 const B = { ...A, partition_id: "project-b" };
@@ -383,7 +384,7 @@ test("B2R-07 rebuilding A and C leaves B visible under its current fields; disab
     finally { cached.close(); }
     assert.deepEqual(read(), { rows: partial.rows });
     observation.layer.flush();
-    const records = readRecords(observation.layer.writer.database()!.db, { fact: "home.overview_rebuild" });
+    const records = observed(observation.layer, db => readRecords(db, { fact: "home.overview_rebuild" }))!.value;
     assert.deepEqual(records.map(record => record.detail.refreshed).sort(), [1, 3]);
     assert.ok(records.every(record => record.detail.failed === 0 && record.outcome === "succeeded"));
   } finally { services.close(); observation.close(); }

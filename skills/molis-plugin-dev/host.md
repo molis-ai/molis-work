@@ -288,7 +288,7 @@ HTML 解析也通过既有 Host worker 生命周期执行，不能让主线程�
 **同分区已启用插件互调与委托调用默认以插件权限为准放行（`scope_default`，决定 70）**：插件（含工作流、定时任务、子代理等）经 `context.services.actions.directory`（`discover` / `invoke` / `check`）或 `services.actions.invoke` 调用同分区内其他已启用插件、工具、平台服务、技能或已连 MCP 时，统一由 `UnifiedPermissionService.check()` 一次裁决：
 
 - **默认放行同域常规读写与本地操作**：彻底取消 `actions:delegate` 微权限、`capabilities.consumes` 二次白名单、目标权限重复申报、`workflow` 受众降级、`allowed_actions` 逐跳窄化链与自闭墙（self-only walls）；子代理、工作流、定时与后台任务默认继承父级与当前分区已启用能力集（绝不静默清零）。
-- **只守 Bucket C 硬安全底线**：密钥隔离（`C-02`）、敏感路径与目录穿越（`C-03`）、SSRF（`C-04`）、可信调用主体 `CallPrincipal`（`C-05`）、真正不可逆外部写 `external_send`/`destructive` 确认（`C-08`）、用户手动撤权/停用/取消经 `onRevoked` 与 `beforeEffect()` 立即中止写入（`C-09`）、跨分区/跨账号物理隔离且子级绝不越权扩权（`C-11`）。嵌套调用沿用原调用号 `call_id` 便于审计追踪，详见 `docs/system/SECURITY-INVARIANTS.md` S-43。
+- **只守 Bucket C 硬安全底线**：密钥隔离（`C-02`）、敏感路径与目录穿越（`C-03`）、SSRF（`C-04`）、可信调用主体 `CallPrincipal`（`C-05`）、真正不可逆外部写 `external_send`/`destructive` 确认（`C-08`；在 `check()` 第 5 步接上工作流之前，所有 `workflow` 受众的调用——流程站点、`actions:delegate` 代调、平台通知投递与演示数据初始化——直接到不了这两类动作，可用性返回 `actions.unavailable` 与一句原因，流程编辑器也不列出它们，见 S-irreversible-callers）、用户手动撤权/停用/取消经 `onRevoked` 与 `beforeEffect()` 立即中止写入（`C-09`）、跨分区/跨账号物理隔离且子级绝不越权扩权（`C-11`）。嵌套调用沿用原调用号 `call_id` 便于审计追踪，详见 `docs/system/SECURITY-INVARIANTS.md` S-43。
 
 ### 跨分区读取与统一分区（`project_reach` 已退役）
 

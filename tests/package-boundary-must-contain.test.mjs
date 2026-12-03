@@ -61,6 +61,16 @@ test("QEA-67 every plugin package that ships a manifest.json passes the same ins
   refused({ files: ["dist"] }, /package\.json: files must include manifest\.json/u);
   refused({ index: 'export const manifest = { plugin_uuid: "5d0d8f3e-0f6b-4b7e-9a51-6c2b1f0e4d22" };' }, /src\/index\.ts: plugin_uuid differs from manifest\.json/u);
 });
+test("QEA-67 a folder whose packages are all one kind of plugin: each package ships a manifest.json of that kind", t => {
+  const kinds = { "plugins/any-group": "integration" };
+  const check = (root) => checkPluginPackageIntegrity(root, { kinds }).join("\n");
+  assert.equal(check(pluginPackage(t, { manifest: { kind: "integration" } })), "");
+  assert.match(check(pluginPackage(t, { manifest: { kind: "native" } })), /plugins\/any-group\/sample\/manifest\.json: kind must be "integration"/u);
+  assert.match(check(pluginPackage(t, { manifest: {} })), /plugins\/any-group\/sample\/manifest\.json: kind must be "integration"/u);
+  const missing = pluginPackage(t, { manifest: { kind: "integration" } });
+  fs.rmSync(path.join(missing, "plugins/any-group/sample/manifest.json"));
+  assert.match(check(missing), /plugins\/any-group\/sample: missing manifest\.json/u);
+});
 test("44C-2 PSD-08 the Host names no integration package outside the generated driver registry, and keeps no file of its own for one", () => {
   // A file the Host reads that names an integration package, in code or only in a comment, is refused; the generated registry is not.
   const file = "apps/local-host/src/connector-directory.ts";

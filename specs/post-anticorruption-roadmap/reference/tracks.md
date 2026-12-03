@@ -79,7 +79,7 @@ C1 管合同与快照，C2 管 AI 运行时与换包，C3 管独立平台服务�
 | C（同批细分不同或未细分） | [22](batches/22.md)、[24](batches/24.md)、[36](batches/36.md)、[39](batches/39.md)、[42](batches/42.md)、[61](batches/61.md)、[62](batches/62.md) | [24-1](batches/24.md#batch-24-item-1)、[24-3](batches/24.md#batch-24-item-3)、[61-3](batches/61.md#batch-61-item-3) |
 | D 外观与语言 | [07](batches/07.md)、[13](batches/13.md)、[14](batches/14.md)、[16](batches/16.md)、[40](batches/40.md)、[71](batches/71.md)、[126](batches/126.md) | — |
 | E 插件 | [17](batches/17.md)、[18](batches/18.md)、[19](batches/19.md)、[38](batches/38.md)、[55](batches/55.md)、[69](batches/69.md)、[70](batches/70.md)、[114](batches/114.md)、[123](batches/123.md)、[124](batches/124.md)、[125](batches/125.md) | [55-3](batches/55.md#batch-55-item-3)、[55-8](batches/55.md#batch-55-item-8) |
-| F 场景引导与发布 | [45](batches/45.md)、[75](batches/75.md)、[118](batches/118.md)、[REL-1](batches/rel-1.md)、[REL-2](batches/rel-2.md)、[REL-5](batches/rel-5.md) | [REL-1](batches/rel-1.md)（外部资格与凭据，只核查和办理） |
+| F 场景引导与发布 | [45](batches/45.md)、[75](batches/75.md)、[118](batches/118.md)、[REL-1](batches/rel-1.md)、[REL-2](batches/rel-2.md)、[REL-5](batches/rel-5.md) | [REL-1](batches/rel-1.md)（`REL-1-1`～`1-4` 外部资格与凭据，只核查和办理；`REL-1-5` 对外 SDK 净身拆分由 C1 协作，不阻塞 M1 发包） |
 
 **整批都不占用：**
 

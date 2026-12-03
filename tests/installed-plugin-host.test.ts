@@ -134,13 +134,13 @@ async function publishedFixture(home: string, name: string, lookup = false, secr
   const store = new LocalProjectDatabase(databasePath), storage = studioStorage(store.db, projectId);
   const buildId = randomUUID(), pluginId = fixedPluginId ?? buildId;
   const contract: SandboxPluginContract = { version: 1, pluginId, revision: 'one', entities: [], pages: [], acceptance: [], operations: [
-    { id: 'save', kind: 'command', input: { type: 'object', required: ['value'], properties: { value: { type: 'string' } } }, output: { type: 'string' }, effects: { storage: ['write'] }, errors: [], examples: [{ input: { value: 'value' }, output: 'value' }] },
+    { id: 'save', kind: 'command', effect: 'local_write', input: { type: 'object', required: ['value'], properties: { value: { type: 'string' } } }, output: { type: 'string' }, effects: { storage: ['write'] }, errors: [], examples: [{ input: { value: 'value' }, output: 'value' }] },
     { id: 'read', kind: 'query', input: { type: 'null' }, output: { type: 'string' }, effects: { storage: ['read'] }, errors: [], examples: [{ input: null, output: 'empty' }] },
-    { id: 'schedule', kind: 'command', input: { type: 'string' }, output: { type: 'string' }, effects: { capabilities: ['schedules.add'] }, errors: [], examples: [{ input: '2026-09-28T01:00:00Z', output: 'id' }] },
+    { id: 'schedule', kind: 'command', effect: 'local_write', input: { type: 'string' }, output: { type: 'string' }, effects: { capabilities: ['schedules.add'] }, errors: [], examples: [{ input: '2026-09-28T01:00:00Z', output: 'id' }] },
   ] };
-  if (secretRefs.length) contract.operations.push({ id: 'fetch', kind: 'command', input: { type: 'null' }, output: { type: 'string' },
+  if (secretRefs.length) contract.operations.push({ id: 'fetch', kind: 'command', effect: 'local_write', input: { type: 'null' }, output: { type: 'string' },
     effects: { networkDomains: ['api.example.test'], secretRefs }, errors: [], examples: [{ input: null, output: 'fetched' }] });
-  if (lookup) contract.operations.push({ id: 'lookup', kind: 'command', input: { type: 'null' }, output: { type: 'string' },
+  if (lookup) contract.operations.push({ id: 'lookup', kind: 'command', effect: 'local_write', input: { type: 'null' }, output: { type: 'string' },
     effects: { capabilities: ['fixture.lookup'], storage: ['write'] }, errors: [], examples: [{ input: null, output: 'looked up' }] });
   const bundlePath = join(home, name + '.mjs');
   // The code implements exactly the operations its contract names (the sandbox refuses any other set), so a version that adds `fetch` brings it.
@@ -200,7 +200,7 @@ test('Host discovery and invocation refresh generated cost without rewriting ins
   let dispose = () => {}, calls = 0;
   const register = (cost: ActionExecutionPolicy['cost'], version = 1) => {
     dispose();
-    const definition: ActionDefinition = { capability_id: 'fixture.lookup', version, operation: 'query', action: { title: 'Lookup', description: 'Fixture', kind: 'query', scope: 'project',
+    const definition: ActionDefinition = { capability_id: 'fixture.lookup', version, operation: 'query', action: { title: 'Lookup', description: 'Fixture', kind: 'query', effect: "read", scope: 'project',
       audiences: ['plugin'], permissions: [], subject_kinds: [], execution: { cost }, input_schema: { type: 'null' }, output_schema: { type: 'string' } } };
     dispose = host.actionRegistry(fixture.ref).registerProvider({ provider: { provider_id: 'fixture', title: 'Fixture', kind: 'system', project_id: DEMO_PROJECT_ID }, definitions: [definition],
       handlers: [{ ...definition, handle: () => { calls++; return 'looked up'; } }] });
@@ -499,7 +499,7 @@ test('a version of a disabled installation that uses more is approved as its pac
     const installed = await rig.control();
     await installed.lifecycle('disable', fixture.release);
     // What the person is asked is the install sheet's question (tests/plugin-package-install-preview.test.ts); what reaches here is the confirmed package.
-    const wider = fixture.next(2, value => { value.design.contract.operations.push({ id: 'fetch', kind: 'command', input: { type: 'null' }, output: { type: 'string' },
+    const wider = fixture.next(2, value => { value.design.contract.operations.push({ id: 'fetch', kind: 'command', effect: 'local_write', input: { type: 'null' }, output: { type: 'string' },
       effects: { networkDomains: ['api.example.test'] }, errors: [], examples: [{ input: null, output: 'fetched' }] }); });
     assert.deepEqual(installed.installations().map(({ state, version, effects }) => ({ state, version, domains: effects.networkDomains ?? [] })), [{ state: 'disabled', version: 1, domains: [] }]);
     await installed.lifecycle('upgrade', wider);

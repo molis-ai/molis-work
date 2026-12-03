@@ -199,7 +199,7 @@
     },
     "im": {
       "paths": [
-        "server/"
+        "modules/local-collab/"
       ],
       "reason": "The IM server package and its identity and continuity services (ImError): its im, identity, continuity and server prefixes become im.* (spec W3-02 R6; stored codes wait for the maintenance)."
     },

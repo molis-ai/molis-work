@@ -11,7 +11,7 @@ import { defineSettingsActions, resolveEffectiveSetting, validateSettingsDeclara
 
 const action = (capability_id: string) => ({ capability_id, version: 1, title: "Fixture settings", description: "Fixture settings", permissions: [] });
 const read = action("fixture.settings.read"), write = action("fixture.settings.write");
-const actions = defineSettingsActions({ scope: "project", read, write });
+const actions = defineSettingsActions({ scope: "project", read, write: { ...write, effect: "local_write" } });
 const entry: SettingEntryDeclaration = {
   key: "another-prefix.interval", title: { key: "fixture.settings.interval" }, summary: { key: "common.done" },
   layers: ["project", "personal"], schema: { type: "integer", minimum: 0 }, consequence: ["schedule"],
@@ -30,7 +30,7 @@ function assertProblem(override: Partial<Parameters<typeof validateSettingsDecla
 
 test("SPC-C01: public settings action definitions carry the fixed schemas, types, scopes and audiences", () => {
   assert.deepEqual([actions.read.operation, actions.read.action.kind, actions.read.action.effect, actions.read.action.scope], ["query", "query", "read", "project"]);
-  assert.deepEqual([actions.write.operation, actions.write.action.kind, actions.write.action.effect, actions.write.action.scope], ["command", "operation", "write", "project"]);
+  assert.deepEqual([actions.write.operation, actions.write.action.kind, actions.write.action.effect, actions.write.action.scope], ["command", "operation", "local_write", "project"]);
   assert.deepEqual(actions.read.action.audiences, ["user", "plugin", "agent"]);
   assert.deepEqual(actions.write.action.audiences, ["user"]);
   assert.equal(actions.read.action.input_type, SETTINGS_READ_INPUT_TYPE);
@@ -71,7 +71,7 @@ test("SPC-C01: a declaration must name the exact local action, schema and write 
   assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, input_schema: {} } }] }, "settings_entries.write", /固定的输入输出/u);
   assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, output_type: "another.type" } }] }, "settings_entries.write", /固定的输入输出/u);
   assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, audiences: ["user", "agent"] } }] }, "settings_entries.write", /受众/u);
-  assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, effect: "irreversible" } }] }, "settings_entries.write", /效果/u);
+  assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, effect: "external_send" } }] }, "settings_entries.write", /效果/u);
   assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, scope: "home" } }] }, "settings_entries.write", /同一个 scope/u);
 });
 

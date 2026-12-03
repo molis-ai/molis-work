@@ -119,7 +119,7 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
     assert.equal(history().length, preserved);
 
     const unknown: ActionDefinition = { capability_id: `fixture.${randomUUID()}.home`, version: 1, operation: "command", action: {
-      title: "自带的首页判断", description: "unknown provider", kind: "judgment", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: [],
+      title: "自带的首页判断", description: "unknown provider", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: [],
       subject_kinds: ["feed_item", "inbox_entry"], input_schema: homeDockScene.input_schema, output_type: homeDockScene.result_type,
       output_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: [done, dismiss] } } }, required: ["status", "suggested_behavior_ids"] },
     } };
@@ -207,7 +207,7 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     const reader = defineSubjectContextAction("unknown.notes.read", 1, subject.kind, "原笔记", ["notes:read"]);
     const events = defineWorkEventsAction("unknown.notes.events", 1, [subject.kind], "笔记事项", ["notes:read"]);
     const write: ActionDefinition = { capability_id: "unknown.notes.finish", version: 1, operation: "command", action: {
-      title: "完成笔记", description: "修改插件原记录", kind: "operation", scope: "project", audiences: ["user", "mcp"],
+      title: "完成笔记", description: "修改插件原记录", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "mcp"],
       permissions: ["notes:write"], subject_kinds: [subject.kind], input_schema: { type: "object", properties: { id: { type: "string" }, revision: { type: "integer" }, marker: { type: "string" } }, required: ["id", "revision", "marker"] },
       output_schema: { type: "object", properties: { changed: { type: "integer" } }, required: ["changed"] } } };
     const offerQuery = defineSubjectOffersAction("unknown.notes.offers", 1, [subject.kind], "笔记动作", ["notes:read"], [
@@ -257,7 +257,7 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     assert.deepEqual(authoredResult.judgments[0]!.suggested_behavior_ids, [selectedKey], "authored mappings survive storage, publish, registration and real Home consumption");
     let judgmentEffect: (() => void) | undefined, calls = 0;
     let judgment: ActionDefinition = { capability_id: "unknown.subject.judgment", version: 1, operation: "command", action: {
-      title: "笔记下一步", description: "按原始笔记判断", kind: "judgment", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: [],
+      title: "笔记下一步", description: "按原始笔记判断", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: [],
       subject_kinds: [subject.kind], input_schema: homeDockScene.input_schema, output_type: homeDockScene.result_type, output_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: [selectedKey] } } }, required: ["status", "suggested_behavior_ids"] },
     } };
     const registerJudgment = () => host.actionRegistry(reference).registerProvider({ provider: { provider_id: "unknown-judge", title: "独立判断", kind: "plugin", project_id: reference.project_id },

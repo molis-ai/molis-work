@@ -14,7 +14,7 @@ export const GIT_PLUGIN_ID = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
  * permission checks.
  */
 function consumed<Input, Output>(capability_id: string, version: number, operation: "query" | "operation", input_schema: ActionSchema): ActionDefinition<Input, Output> {
-  return createActionDefinition<Input, Output>(capability_id, operation === "query" ? "query" : "command", { title: capability_id, description: `Git action ${capability_id}, called by Coding`,
+  return createActionDefinition<Input, Output>(capability_id, operation === "query" ? "query" : "local_write", { title: capability_id, description: `Git action ${capability_id}, called by Coding`,
     kind: operation, audiences: ["plugin"], subject_kinds: ["workspace"], input_schema, permissions: ["workspace:read"] }, version);
 }
 

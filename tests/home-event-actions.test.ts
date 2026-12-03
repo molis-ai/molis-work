@@ -153,7 +153,7 @@ test("Home says nothing about plugins turned off in the project, but still repor
 test("a recommendation read that fails never hides the events and leaves its code, not its content, in the Host log (D4-a)", async () => {
   const service = new ActionService();
   const recommendations = { capability_id: "test.home.recommendations", version: 1, operation: "query", action: { title: "首页建议", description: "读取首页建议",
-    kind: "query", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["home:read"], subject_kinds: [],
+    kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["home:read"], subject_kinds: [],
     input_schema: { type: "object", properties: {} }, output_schema: { type: "object" } } } as ActionDefinition<Record<string, never>, unknown>;
   service.registerProvider({ provider: { provider_id: "system.home", title: "Home", kind: "system", project_id: caller.project_id! }, definitions: Object.values(homeEventActions),
     handlers: createHomeEventHandlers(service, recommendations) });

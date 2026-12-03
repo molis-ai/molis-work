@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { ActionDefinition } from '@molis-ai/molis-work-contracts/platform/actions';
 import { pluginErrors, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
-import type { SandboxOperationContract, SandboxPluginContract, SandboxSchema, SandboxEffects } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
+import type { SandboxCommandEffect, SandboxOperationContract, SandboxPluginContract, SandboxSchema, SandboxEffects } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import { TRUSTED_REVIEW_OWNER_INPUT_SCHEMA } from '@molis-ai/molis-work-contracts/services/project-approvals';
 import { canonicalJsonText, isRecord } from './json-value.js';
 import { sandboxOperationPermissions } from './sandbox-manifest.js';
@@ -41,6 +41,12 @@ function requiredPath(schema: SandboxSchema, path: unknown): SandboxSchema | und
     current = current.properties[part]!;
   }
   return current;
+}
+
+/** A command's declared effect (113 W1-d). A contract that reached here without one is refused, never guessed from its id. */
+function commandEffect(operation: SandboxOperationContract): SandboxCommandEffect {
+  if (operation.effect === 'local_write' || operation.effect === 'destructive') return operation.effect;
+  throw pluginErrors.declaration_invalid(`Command ${operation.id} declares no effect (local_write or destructive)`);
 }
 
 /** Shared by contract admission and static reconstruction; no provider names or runtime authority come from the package. */
@@ -177,12 +183,12 @@ export function sandboxOperationActions(input: { contract: SandboxPluginContract
       const definition = sandboxActionProtocolAction(operation, { capabilityId, stationId, version: input.version,
         title: input.title + ' · ' + (operation.description || operation.id), scope: actionScope,
         permissions: sandboxOperationPermissions(operation.effects, input.hasProjectDatabase) });
-      return { ...definition, action: { ...definition.action, ...localized, local_id: operation.id } };
+      return { ...definition, action: { ...definition.action, ...localized, local_id: operation.id, ...(operation.kind === 'command' ? { effect: commandEffect(operation) } : {}) } };
     }
     return {
       capability_id: sandboxActionId(input.buildId, operation.id), version: input.version, operation: operation.kind,
       action: { local_id: operation.id, title: input.title + ' · ' + (operation.description || operation.id),
-        description: '插件「' + input.title + '」的功能：' + (operation.description || operation.id), ...localized, kind: operation.kind === 'query' ? 'query' : 'operation',
+        description: '插件「' + input.title + '」的功能：' + (operation.description || operation.id), ...localized, kind: operation.kind === 'query' ? 'query' : 'operation', effect: operation.kind === 'query' ? 'read' : commandEffect(operation),
         scope: actionScope, scheduling: 'concurrent', audiences: ['user', 'agent', 'workflow', 'mcp', 'plugin'],
         permissions: sandboxOperationPermissions(sandboxOperationEffects(input.contract, operation), input.hasProjectDatabase), subject_kinds: operation.trusted_review?.subject_kinds ?? [],
         input_schema: { ...operation.input }, output_schema: { ...operation.output },

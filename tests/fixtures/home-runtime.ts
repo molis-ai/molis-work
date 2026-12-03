@@ -26,7 +26,7 @@ async function within(name: string, operation: Promise<unknown>) {
 }
 
 /** An isolated Host behind the actual desktop HTTP composition, with the Catalog's directory list. No store writes or grant shortcuts. */
-export async function serveHomeRuntime(t: TestContext, options: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]> = {}, webOptions: Pick<WebServerOptions, "chooseDirectory" | "webSessions"> = {}) {
+export async function serveHomeRuntime(t: TestContext, options: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]> = {}, webOptions: Pick<WebServerOptions, "chooseDirectory" | "webSessions" | "cloudImLease"> = {}) {
   const home = options.homeDirectory ?? await mkdtemp(join(tmpdir(), "home-runtime-"));
   let host: MolisWorkLocalHost | undefined, server: ReturnType<typeof createSingleHomeTestWebServer> | undefined;
   t.after(async () => {
@@ -108,7 +108,7 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
     used_by: ["Home 探针"], body: "用一句话概括材料。" });
   const action = <Input, Output>(suffix: string, declared: "home" | "project", required: string[], operation: "query" | "command", input: ActionSchema): ActionDefinition<Input, Output> =>
     ({ capability_id: `${name}.${suffix}`, version: 1, operation, action: { title: suffix, description: "Home 实例的真实动作", scope: scope === "project" ? "project" : declared, permissions: required,
-      kind: operation === "query" ? "query" : "operation", audiences: ["user", "mcp"], subject_kinds: [], input_schema: input } });
+      kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", audiences: ["user", "mcp"], subject_kinds: [], input_schema: input } });
   const empty = { type: "object" };
   const state = action<Record<string, never>, { value: string | null; project_id: string | null }>("state", "home", [read], "query", empty);
   const save = action<{ text: string }, string>("save", "home", [write], "command", { type: "object", required: ["text"], properties: { text: { type: "string" } } });

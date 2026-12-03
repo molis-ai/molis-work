@@ -144,7 +144,7 @@ export async function handleHomePagesHttp(
           description: (view && words.descriptions.get(view)) ?? view?.action.description ?? "",
           provider_title: (view && words.providers.get(view)) ?? view?.provider.title ?? ref.provider_id,
           operation: view?.operation ?? "unknown",
-          effect: view?.action.effect ?? (view?.operation === "query" ? "read" : "write"),
+          ...(view ? { effect: view.action.effect } : {}),
           external: Boolean(view?.action.external),
           metered: view?.action.execution?.cost === "metered",
           available: Boolean(pluginExplicit && view?.availability.available),

@@ -22,7 +22,7 @@ test("RAC-191 Todo activation carries its organizer role and prompt body into th
   const actions = pluginActions(store, PERSONAL_SPACE_PROJECT_ID);
   const probe: ActionDefinition<Record<string, never>, boolean> = {
     capability_id: "fixture.todo.declaration", version: 1, operation: "query",
-    action: { title: "Read Todo caller", description: "Captures the actual activation's caller declaration", kind: "query", scope: "project",
+    action: { title: "Read Todo caller", description: "Captures the actual activation's caller declaration", kind: "query", effect: "read", scope: "project",
       audiences: ["plugin"], permissions: ["todo:read"], subject_kinds: [], input_schema: { type: "object" } },
   };
   let captured: HostPluginCaller | undefined;

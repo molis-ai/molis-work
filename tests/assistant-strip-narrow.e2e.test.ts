@@ -252,7 +252,7 @@ test("with the side pane out of sight, the top line offers 去确认, then 继�
   // RING-07 RING-08: actual Host markup under the live Assistant's styles; model-driven question submission is covered separately.
   const html = agentQuestionHtml({ pending_id: "ring-question", kind: "clarify", prompt: "继续整理？", options: [], allows_free_text: true }, text => text)
     + assistantCardHtml({ card_id: "ring-action", revision: 1, run_id: "ring-run", title: "新建待办", summary: "保存结果", provider: "待办", capability_title: "新建待办", capability_id: "todo.items.create",
-      effect: "irreversible", fields: [], missing: [], status: "unknown", created_at: "", updated_at: "" }, text => text);
+      effect: "destructive", fields: [], missing: [], status: "unknown", created_at: "", updated_at: "" }, text => text);
   await evaluate(`(() => { const sample = document.createElement('section'); sample.id = 'ring-host-sample'; sample.innerHTML = ${JSON.stringify(html)};
     document.querySelector('[data-assistant-thread]').append(sample); })()`);
   for (const width of [800, 390]) {

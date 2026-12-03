@@ -66,7 +66,7 @@ function probe(options: ProbeOptions = {}) {
   const summarize = defineInstructionPrompt({ owner_id: pluginId, prompt_id: "summarize", version: 1, title: "摘要", purpose: "把材料压成一句话", used_by: ["探针"], body: "把下面的材料压成一句话。" });
   const tone = defineInstructionPrompt({ owner_id: pluginId, prompt_id: "tone", version: 1, title: "语气", purpose: "让回答保持平实", used_by: ["探针"], body: "回答要平实、简短。" });
   const instructions = options.instructions?.(pluginId) ?? [summarize, tone];
-  const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], kind: "operation" as const,
+  const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], kind: "operation" as const, effect: "local_write" as const,
     input_schema: { type: "object" } as const, output_schema: { type: "string" } as const };
   const define = (id: string, concurrent: boolean, permissions: string[]): ActionDefinition<Record<string, never>, string> => ({ capability_id: `${pluginId}.${id}`, version: 1,
     operation: "command", action: { ...shape, title: id, description: `探针动作 ${id}`, permissions: declares ? permissions : [], ...(concurrent ? { scheduling: "concurrent" as const } : {}) } });

@@ -297,7 +297,7 @@ test("the exemption also ends when the page's call returns without waiting or th
 
 /** A command of a made-up plugin, and the Host's own policy: the plugins named in `closed` are "not enabled" in this project. */
 const areaAction = (capability_id: string): ActionDefinition<Record<string, never>, string> => ({ capability_id, version: 1, operation: "command",
-  action: { title: capability_id, description: "fixture", kind: "operation", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
+  action: { title: capability_id, description: "fixture", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: {} }, output_schema: { type: "string" } } });
 
 test("a refusal the page looked for is exempt, but what the handler it started then calls is not: a nested refusal with the same code, in awaited work, work left running, and a Host action reached through the project client, is a row", { timeout: 60_000 }, () => logOf("nested", async (_home, log) => {

@@ -1,22 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { actionEffect, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionReachesAudience, type ActionCallContext, type ActionDefinition, type EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
 
 const input = { type: "object", properties: {} };
-const action = (capability_id: string, kind: "query" | "operation", extra: Partial<ActionDefinition["action"]> = {}, audiences: ActionDefinition["action"]["audiences"] = ["user", "agent", "mcp"]): ActionDefinition => ({
-  capability_id, version: 1, operation: kind === "query" ? "query" : "command",
-  action: { title: capability_id, description: capability_id, kind, scope: "project", audiences, permissions: [], subject_kinds: [], input_schema: input, ...extra },
+const action = (capability_id: string, effect: EffectClass, extra: Partial<ActionDefinition["action"]> = {}, audiences: ActionDefinition["action"]["audiences"] = ["user", "agent", "mcp"]): ActionDefinition => ({
+  capability_id, version: 1, operation: effect === "read" ? "query" : "command",
+  action: { title: capability_id, description: capability_id, kind: effect === "read" ? "query" : "operation", effect, scope: "project", audiences, permissions: [], subject_kinds: [], input_schema: input, ...extra },
 });
 const definitions = [
-  action("goals.list", "query"),
-  action("goals.note", "operation"),
-  action("goals.trash", "operation"),
-  action("projects.delete", "operation"),
-  action("goals.archive", "operation", { effect: "irreversible" }),
-  action("goals.secret", "query", { plugin: false }),
-  action("goals.user-only", "query", {}, ["user"]),
-  action("lingguang.capture", "operation", {}, ["plugin"]),
+  action("goals.list", "read"),
+  action("goals.note", "local_write"),
+  action("goals.trash", "destructive"),
+  action("projects.delete", "destructive"),
+  action("goals.archive", "external_send"),
+  action("goals.secret", "read", { plugin: false }),
+  action("goals.user-only", "read", {}, ["user"]),
+  action("lingguang.capture", "local_write", {}, ["plugin"]),
 ];
 const user: ActionCallContext = { actor_id: "alice", project_id: "p", audience: "user", permissions: [] };
 const plugin: ActionCallContext = { actor_id: "plugin:studio.x", project_id: "p", audience: "plugin", permissions: [] };
@@ -37,11 +37,10 @@ test("generated plugins reach what agents reach, except what cannot be undone or
   await assert.rejects(service.invoke(granted, { capability_id: "goals.note", version: 1 }, {}));
 });
 
-test("an action's effect is declared, or inferred from its kind and id", () => {
-  assert.equal(actionEffect({ kind: "query" }, "goals.list"), "read");
-  assert.equal(actionEffect({ kind: "operation" }, "goals.note"), "write");
-  assert.equal(actionEffect({ kind: "operation" }, "goals.trash"), "irreversible");
-  assert.equal(actionEffect({ kind: "operation" }, "shelf.items.remove"), "irreversible");
-  assert.equal(actionEffect({ kind: "operation" }, "planning.removals-report"), "write", "a word inside another word is not the verb");
-  assert.equal(actionEffect({ kind: "operation", effect: "write" }, "tags.remove"), "write", "a provider can say removing a tag is reversible");
+test("W1-d an action's effect is what its definition says: nothing is read from its id", () => {
+  const reaches = (capability_id: string, effect: EffectClass) => actionReachesAudience(action(capability_id, effect).action, "plugin");
+  assert.equal(reaches("tags.remove", "local_write"), true, "a removal declared as an ordinary write reaches plugins");
+  assert.equal(reaches("goals.note", "destructive"), false, "an ordinary name declared destructive does not");
+  assert.equal(reaches("goals.run", "exec"), true, "running a program on this computer is not, by itself, irreversible");
+  assert.equal(reaches("goals.send", "external_send"), false);
 });

@@ -11,7 +11,7 @@ import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
 
 const counter: ActionDefinition<{ amount: number }, number> = { capability_id: "host.counter.add", version: 1, operation: "command",
-  action: { title: "累计", description: "累计项目值", kind: "operation", scope: "project", audiences: ["user", "mcp"],
+  action: { title: "累计", description: "累计项目值", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "mcp"],
     permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { amount: { type: "integer" } }, required: ["amount"] },
     output_schema: { type: "integer" } } };
 const ref = (id: string) => ({ project_id: id, storage_key: `memory:${id}` });
@@ -20,7 +20,7 @@ const context = (id: string): ActionCallContext => ({ actor_id: "alice", project
 test("a Plugin action can await a nested Host action without waiting behind itself", { timeout: 2_000 }, async () => {
   const host = new LocalHost({ runtimeFactory: { open: () => ({ value: 0 }), close: () => {} } });
   const read: ActionDefinition<undefined, number> = { capability_id: "nested.read", version: 1, operation: "query",
-    action: { ...counter.action, title: "读取", kind: "query", input_schema: {} } };
+    action: { ...counter.action, title: "读取", kind: "query", effect: "read", input_schema: {} } };
   host.registerAction(read, runtime => runtime.value);
   host.registerAction(counter, async (runtime, input) => {
     runtime.value += input.amount;

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { SEARCH_ENTRY_SCHEMA, actionEffect, actionReachesAudience, isSearchEntriesSource, type ActionDefinition, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { SEARCH_ENTRY_SCHEMA, actionReachesAudience, isSearchEntriesSource, type ActionDefinition, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { EXTERNAL_TOOLS, externalTool, type ExternalToolEntry } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import {
   EXTERNAL_SESSION_DEFAULT_LOCATION,
@@ -79,7 +79,7 @@ test("SRB-12: reading is a concurrent read: it neither writes nor waits in the H
   for (const definition of [sessionsActions.list, sessionsActions.historyRead, sessionsActions.scopeRead, sessionsActions.searchEntries, sessionsActions.subject, sessionsActions.toolSearch,
     sessionsActions.connectorUsages]) {
     assert.equal(definition.operation, "query");
-    assert.equal(actionEffect(definition.action, definition.capability_id), "read", reference(definition));
+    assert.equal(definition.action.effect, "read", reference(definition));
     assert.equal(definition.action.scheduling, "concurrent");
   }
   assert.deepEqual([...sessionsActions.list.action.permissions], ["sessions:read"]);
@@ -90,11 +90,11 @@ test("SRB-06: only the person changes what may be read; the two reads are one re
   for (const definition of [sessionsActions.scopeRead, sessionsActions.scopeSet, sessionsActions.projectAiReadSet, sessionsActions.discoveryRun, sessionsActions.attributionSet, sessionsActions.attributionSuggest,
     sessionsActions.searchEntries, sessionsActions.subject, sessionsActions.toolSearch, sessionsActions.connectorUsages]) {
     assert.deepEqual([...definition.action.audiences], ["user"], reference(definition));
-    for (const audience of ["agent", "workflow", "mcp", "plugin"] as const) assert.equal(actionReachesAudience(definition.action, definition.capability_id, audience), false, `${reference(definition)} reached ${audience}`);
+    for (const audience of ["agent", "workflow", "mcp", "plugin"] as const) assert.equal(actionReachesAudience(definition.action, audience), false, `${reference(definition)} reached ${audience}`);
   }
   for (const definition of [sessionsActions.scopeSet, sessionsActions.projectAiReadSet, sessionsActions.discoveryRun, sessionsActions.attributionSet, sessionsActions.attributionSuggest]) {
     assert.equal(definition.operation, "command");
-    assert.equal(definition.action.effect, "write");
+    assert.equal(definition.action.effect, "local_write");
     assert.equal(definition.action.scheduling, definition === sessionsActions.attributionSuggest ? "concurrent" : undefined, reference(definition));
     assert.deepEqual([...definition.action.permissions], definition === sessionsActions.attributionSuggest
       ? ["sessions:manage", "model:invoke"] // it asks the configured model

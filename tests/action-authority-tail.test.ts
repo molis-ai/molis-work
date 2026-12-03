@@ -7,7 +7,7 @@ import { ActionError, bindActionClient, retainActionAuthority, type ActionCallCo
 const caller: ActionCallContext = { actor_id: "owner", project_id: "project", audience: "user", permissions: ["fixture:write", "fixture:consume", "fixture:configure"] };
 const empty = { type: "object" };
 const effect: ActionDefinition = { capability_id: "fixture.tail.effect", version: 1, operation: "command", action: {
-  title: "Commit", description: "A real dispatcher effect", kind: "operation", scope: "project", audiences: ["user"], permissions: ["fixture:write"],
+  title: "Commit", description: "A real dispatcher effect", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["fixture:write"],
   subject_kinds: [], input_schema: empty, output_schema: { type: "integer" },
 } };
 
@@ -239,7 +239,7 @@ const reviewDefinition: ActionDefinition = {
   action: {
     title: "Write",
     description: "Write the selected text",
-    kind: "operation",
+    kind: "operation", effect: "local_write",
     scope: "project",
     audiences: ["agent"],
     permissions: ["fixture:write"],

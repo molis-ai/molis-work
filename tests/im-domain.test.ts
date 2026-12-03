@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
-import { createImDomain, ImError, type ImSession, type ImEvents, type ImIdentity } from "../server/src/im/index.js";
+import { createImDomain, ImError, type ImSession, type ImEvents, type ImIdentity } from "../modules/local-collab/src/im/index.js";
 import type { ImMember, ImMessagePage, ImMessage, ImRoom, ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
 
 async function fixture() {

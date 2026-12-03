@@ -23,7 +23,7 @@ test("unknown plugin HTTP adapter executes through the shared Kernel and revokes
   const action: ActionDefinition<{ value: number }, { doubled: number }> = {
     capability_id: "unknown.double", version: 1, operation: "query", action: {
       // `plugin`: the activation also calls its own action outside every call (PG-028 gives that self-call the plugin audience).
-      title: "Double", description: "Pure arithmetic", kind: "query", scope: "project", audiences: ["user", "mcp", "workflow", "plugin"], permissions: [], subject_kinds: [],
+      title: "Double", description: "Pure arithmetic", kind: "query", effect: "read", scope: "project", audiences: ["user", "mcp", "workflow", "plugin"], permissions: [], subject_kinds: [],
       input_schema: { type: "object", properties: { value: { type: "number" } }, required: ["value"] },
       output_schema: { type: "object", properties: { doubled: { type: "number" } }, required: ["doubled"] },
     },
@@ -91,7 +91,7 @@ test("unknown plugin HTTP adapter executes through the shared Kernel and revokes
 // W3-02-C: the two binders are the plugin SDK's, and a route answers a failed action by its kind (one status for one kind, one body).
 const routeAction: ActionDefinition<{ value: number }, { doubled: number }> = {
   capability_id: "unknown.route-errors", version: 1, operation: "query", action: {
-    title: "Route errors", description: "Always fails with what the test gives it", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
+    title: "Route errors", description: "Always fails with what the test gives it", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { value: { type: "number" } }, required: ["value"] },
     output_schema: { type: "object", properties: { doubled: { type: "number" } }, required: ["doubled"] },
   },

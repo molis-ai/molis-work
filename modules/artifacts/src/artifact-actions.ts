@@ -11,7 +11,7 @@ import { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 
-import { arraySchema as array, createActionDefinition, nullableSchema as nullable, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, createActionDefinition, nullableSchema as nullable, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { text, id, version, reference, consumerTypes, record } from "./plugin-action-schemas.js";
 const selection = { selected: nullable(record), requested: nullable(reference), compatibility: nullable(object({ artifact: reference,
   consumable: { type: "boolean" }, reason: { enum: ["compatible_consumer", "consumer_missing", "artifact_unavailable", "artifact_archived"] } })) };
@@ -35,7 +35,7 @@ export interface ArtifactExternalImport { source: ExternalDocumentSource; url: s
 export interface ArtifactImportResult { artifact_id: string; version: number; title: string; reused: boolean; url: string; warnings: OwnedTextRef[];
   /** Whether the saved or reused version contains readable text. Saving an original alone does not imply successful extraction. */
   text_available: boolean }
-function define<I, O>(name: string, version: number, title: string, description: string, operation: "query" | "command", input: ActionSchema, output: ActionSchema, permissions = read, scheduling?: ActionDefinition['action']['scheduling']): ActionDefinition<I, O> {
+function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema, permissions = read, scheduling?: ActionDefinition['action']['scheduling']): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(`artifacts.${name}`, operation, {
     title, description, ...(scheduling ? { scheduling } : {}), audiences: ["user", "agent", "workflow", "mcp"],
     permissions, subject_kinds: ["artifact"], input_schema: input, output_schema: output,
@@ -85,12 +85,12 @@ export const artifactsActions = {
   read: define<{ reference: ArtifactReference; supported_types?: ArtifactConsumerType[] }, Omit<ArtifactBrowserView, "versions">>("read", 1, "读取固定成果版本", "按准确身份和版本读取成果及兼容性，不自动替换成最新版本", "query",
     object({ reference, supported_types: consumerTypes }, ["reference"]), object(selection)),
   export: define<{ reference: ArtifactReference }, { filename: string; mime: string; content: string }>("export", 1, "导出成果版本", "导出原成果记录为 JSON，不注册新版本或改变发布状态", "query", object({ reference }), object({ filename: text, mime: text, content: text })),
-  importFile: { ...ARTIFACT_FILE_IMPORT_ACTION, ...define<ArtifactFileImport, ArtifactImportResult>("import.file", 1, "导入本地文件", "把任何本地文件存为个人成果：Markdown、TXT、HTML 读出正文，其他文件保存原件（随请求附上最多 6 MB，交给宿主的原件不限大小）；同内容重复导入重用原版本", "command",
+  importFile: { ...ARTIFACT_FILE_IMPORT_ACTION, ...define<ArtifactFileImport, ArtifactImportResult>("import.file", 1, "导入本地文件", "把任何本地文件存为个人成果：Markdown、TXT、HTML 读出正文，其他文件保存原件（随请求附上最多 6 MB，交给宿主的原件不限大小）；同内容重复导入重用原版本", "local_write",
     object({ source: { const: "file" }, filename: { ...text, minLength: 1, maxLength: 255 }, content: { ...text, description: "文本文件的 UTF-8 正文，解码后最多 2 MB" }, title: { ...text, maxLength: 500 },
       source_id: { ...text, minLength: 1, maxLength: 512 }, original_file: object({ filename: { ...text, minLength: 1, maxLength: 255 }, mime: { ...text, maxLength: 128 },
         data_base64: { ...text, maxLength: 8_000_000, description: "原文件的 base64，最多 6 MB；不写时用宿主为这次导入收下的文件" } }, ["filename", "mime"]) },
       ["source", "filename"]), imported, write, "concurrent") },
-  importExternal: define<ArtifactExternalImport, ArtifactImportResult>("import.external", 1, "导入外部文档", "使用当前 Home 已连接的文档账号读取链接，保存个人快照；不写回来源，不自动同步", "command",
+  importExternal: define<ArtifactExternalImport, ArtifactImportResult>("import.external", 1, "导入外部文档", "使用当前 Home 已连接的文档账号读取链接，保存个人快照；不写回来源，不自动同步", "local_write",
     object({ source: sources, url: { ...text, minLength: 1, maxLength: 4096 }, connection_id: id }, ["source", "url"]), imported, [...write, "connectors:document:read"], "concurrent"),
   importSources: define<Record<string, never>, { sources: Record<string, boolean>; offered: ArtifactDocumentSourceOffer[]; connections: ConnectorConnectionView[] }>("import.sources", 1, "文档来源连接状态", "查看文档导入支持来源是否已连接，不返回凭据", "query", object({}), object({ sources: { type: "object", additionalProperties: { type: "boolean" } }, offered: array(object({ source: text, service_id: text, title: text })), connections: array({ type: "object", additionalProperties: true }) })),
   subjectEmbeds: define<{ subject_id: string; supported_types?: ArtifactConsumerType[] }, { embeds: SubjectArtifactEmbed[] }>("subject.embeds", 1, "读取对象的成果引用", "读取插件对象在 Ledger 里明确关联的输入和输出及固定版本，保留失效引用，不猜测关系", "query", object({ subject_id: id, supported_types: consumerTypes }, ["subject_id"]),
@@ -103,7 +103,7 @@ export const artifactsActions = {
     "列出已启用插件里能接收这一版类型的输入端口，以及它们现在读的是什么；不修改数据", "query", object({ reference }), pluginInputsOutput),
   // Changing what another plugin reads is the person's own choice (artifact-positioning, 2026-10-04).
   bindPluginInput: onlyPeople(define<{ reference: ArtifactReference; plugin_id: string; port: string; restore?: boolean }, { inputs: ArtifactPluginInput[] }>("plugin_inputs.bind", 1,
-    "把这一版交给插件的输入", "让一个插件的输入端口固定读这一版，直到改回原来的来源；restore 为真时改回原来的来源", "command",
+    "把这一版交给插件的输入", "让一个插件的输入端口固定读这一版，直到改回原来的来源；restore 为真时改回原来的来源", "local_write",
     object({ reference, plugin_id: id, port: id, restore: { type: "boolean" } }, ["reference", "plugin_id", "port"]), pluginInputsOutput, write)),
   projectReference: define<{ reference: string }, { filename: string; content_base64: string }>("references.open", 1, "打开项目结果引用", "通过受限读取器读取当前工作区里的 project:// 或相对路径引用；不接受调用者提供目录", "query",
     object({ reference: id }, ["reference"]), object({ filename: text, content_base64: text }), [...read, "workspace:read"]),

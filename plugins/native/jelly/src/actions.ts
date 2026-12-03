@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { bindActionHandler, type ActionDefinition, type ActionHandlerBinding, type ActionMetadata, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { arraySchema as array, canonicalJsonText, createActionDefinition, nullableSchema as nullable, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, canonicalJsonText, createActionDefinition, nullableSchema as nullable, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { JellyCategory, JellyItem, JellyNote, JellyOccurrence, JellyRestoreReceipt, JellyRestoreRows, JellySeries } from "./contract.js";
 import { assertJellyDateRange, changeJellySeries, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyDaysBetween, jellyOccurrences } from "./calendar.js";
 import { isJellyFailure, jellyAssert, jellyErrors } from "./error.js";
@@ -15,7 +15,7 @@ export const JELLY_WRITE = ["jelly:read", "jelly:write"];
 const JELLY_CATEGORY_SUBJECT_KIND = "jelly_category";
 type Extra = Partial<Pick<ActionMetadata, "result_subject" | "undo" | "effect">>;
 /** `define<Output>()("name", …)`: the input type comes from the schema. Curried because TypeScript cannot infer `S` while `Output` is written. */
-const define = <O>() => <const S extends ActionSchema>(name: string, version: number, title: string, description: string, operation: "query" | "command", subject: string, input: S, output: ActionSchema, extra: Extra = {}) =>
+const define = <O>() => <const S extends ActionSchema>(name: string, version: number, title: string, description: string, operation: ActionShape, subject: string, input: S, output: ActionSchema, extra: Extra = {}) =>
   createActionDefinition<InferActionInput<S>, O>(`jelly.${name}`, operation, { title, description, scope: "project", audiences: ["user", "workflow", "agent", "mcp"],
     permissions: operation === "query" ? JELLY_READ : JELLY_WRITE, subject_kinds: [subject], input_schema: input, output_schema: output, ...extra }, version);
 const restoreUndo = { capability_id: "jelly.restore", version: 1, input: { rows: "restore" } } as const;
@@ -41,35 +41,35 @@ export const jellyActions = {
   note: define<{ note: JellyNote }>()("note.get", 1, "读取一篇随手记", "按 id 读取一篇随手记的全文（纯文本或 Markdown）与 revision", "query", JELLY_NOTE_SUBJECT_KIND,
     object({ id: s.id }), object({ note: s.note })),
 
-  createItem: define<{ item: JellyItem }>()("item.create", 1, "新建日程", "新建一条单次日程或待办；不填时间是全天，时区默认本机", "command", JELLY_ITEM_SUBJECT_KIND,
+  createItem: define<{ item: JellyItem }>()("item.create", 1, "新建日程", "新建一条单次日程或待办；不填时间是全天，时区默认本机", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ item: s.itemInput }), object({ item: s.item }),
     { ...changed("item"), undo: { capability_id: "jelly.item.delete", version: 1, input: { id: "item.id", expected_revision: "item.revision" } } }),
-  updateItem: define<{ item: JellyItem }>()("item.update", 1, "修改日程", "按读到的 revision 修改一条单次日程，可标完成（completed）；只改开始日期时整段跟着移", "command", JELLY_ITEM_SUBJECT_KIND,
+  updateItem: define<{ item: JellyItem }>()("item.update", 1, "修改日程", "按读到的 revision 修改一条单次日程，可标完成（completed）；只改开始日期时整段跟着移", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ id: s.id, ...expected, patch: s.itemPatch }), object({ item: s.item }), changed("item")),
-  deleteItem: define<{ restore: JellyRestoreRows }>()("item.delete", 1, "删除日程", "按读到的 revision 删除一条单次日程；可用 jelly.restore 撤销", "command", JELLY_ITEM_SUBJECT_KIND,
-    object({ id: s.id, ...expected }), object({ restore: s.rows }), { effect: "write", undo: restoreUndo }),
-  createSeries: define<{ series: JellySeries }>()("series.create", 1, "新建每周重复日程", "新建一条按星期重复的日程（weekdays 1 是周一），可设结束日", "command", JELLY_ITEM_SUBJECT_KIND,
+  deleteItem: define<{ restore: JellyRestoreRows }>()("item.delete", 1, "删除日程", "按读到的 revision 删除一条单次日程；可用 jelly.restore 撤销", "local_write", JELLY_ITEM_SUBJECT_KIND,
+    object({ id: s.id, ...expected }), object({ restore: s.rows }), { effect: "local_write", undo: restoreUndo }),
+  createSeries: define<{ series: JellySeries }>()("series.create", 1, "新建每周重复日程", "新建一条按星期重复的日程（weekdays 1 是周一），可设结束日", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ series: s.seriesInput }), object({ series: s.series }), changed("series")),
   updateSeries: define<{ series: JellySeries; ended: JellySeries | null }>()("series.update", 1, "修改重复日程",
-    "按读到的 revision 修改重复日程的某一次（original_date）：只这一次、这次和以后（拆出新系列，结果是新系列，ended 是到前一天为止的原系列）或整个系列；只标完成时只能是这一次", "command", JELLY_ITEM_SUBJECT_KIND,
+    "按读到的 revision 修改重复日程的某一次（original_date）：只这一次、这次和以后（拆出新系列，结果是新系列，ended 是到前一天为止的原系列）或整个系列；只标完成时只能是这一次", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ id: s.id, ...expected, original_date: s.date, scope: s.scope, patch: s.seriesPatch }), object({ series: s.series, ended: nullable(s.series) }), changed("series")),
   deleteSeries: define<{ series: JellySeries | null; restore: JellyRestoreReceipt }>()("series.delete", 1, "删除重复日程",
-    "按读到的 revision 删除重复日程的某一次、这次和以后或整个系列；series 是删后剩下的系列（全删了是 null）；可用 jelly.restore 撤销", "command", JELLY_ITEM_SUBJECT_KIND,
-    object({ id: s.id, ...expected, original_date: s.date, scope: s.scope }), object({ series: nullable(s.series), restore: s.restoreInput }), { effect: "write", undo: restoreUndo }),
+    "按读到的 revision 删除重复日程的某一次、这次和以后或整个系列；series 是删后剩下的系列（全删了是 null）；可用 jelly.restore 撤销", "local_write", JELLY_ITEM_SUBJECT_KIND,
+    object({ id: s.id, ...expected, original_date: s.date, scope: s.scope }), object({ series: nullable(s.series), restore: s.restoreInput }), { effect: "local_write", undo: restoreUndo }),
   saveCategory: define<{ category: JellyCategory }>()("category.save", 1, "新建或修改分类",
-    "不带 id 或 id 不存在时新建（要名字，expected_revision 填 0）；改已有分类要带读到的 revision，可改名字、颜色（#RRGGBB）和排序。「未分类」只能改颜色", "command", JELLY_CATEGORY_SUBJECT_KIND,
+    "不带 id 或 id 不存在时新建（要名字，expected_revision 填 0）；改已有分类要带读到的 revision，可改名字、颜色（#RRGGBB）和排序。「未分类」只能改颜色", "local_write", JELLY_CATEGORY_SUBJECT_KIND,
     object({ id: s.id, name: { type: "string", minLength: 1, maxLength: 100, pattern: "\\S" }, color: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" }, sort_index: s.revision, ...expected }, []), object({ category: s.category })),
   deleteCategory: define<{ restore: JellyRestoreReceipt }>()("category.delete", 1, "删除分类",
-    "按读到的 revision 删除分类，它下面的日程归到「未分类」；可用 jelly.restore 撤销", "command", JELLY_CATEGORY_SUBJECT_KIND,
-    object({ id: s.id, ...expected }), object({ restore: s.restoreInput }), { effect: "write", undo: restoreUndo }),
+    "按读到的 revision 删除分类，它下面的日程归到「未分类」；可用 jelly.restore 撤销", "local_write", JELLY_CATEGORY_SUBJECT_KIND,
+    object({ id: s.id, ...expected }), object({ restore: s.restoreInput }), { effect: "local_write", undo: restoreUndo }),
   saveNote: define<{ note: JellyNote }>()("note.save", 1, "写随手记",
-    "不带 id 或 id 不存在时新写一篇（expected_revision 填 0）；改已有的要带读到的 revision。正文是纯文本或 Markdown，可挂到某一天（day）", "command", JELLY_NOTE_SUBJECT_KIND,
+    "不带 id 或 id 不存在时新写一篇（expected_revision 填 0）；改已有的要带读到的 revision。正文是纯文本或 Markdown，可挂到某一天（day）", "local_write", JELLY_NOTE_SUBJECT_KIND,
     object({ id: s.id, title: { type: "string", maxLength: 500 }, body: { type: "string", maxLength: 200_000 }, day: nullable(s.date), ...expected }, []), object({ note: s.note }), changed("note")),
-  deleteNote: define<{ restore: JellyRestoreRows }>()("note.delete", 1, "删除随手记", "按读到的 revision 删除一篇随手记；可用 jelly.restore 撤销", "command", JELLY_NOTE_SUBJECT_KIND,
-    object({ id: s.id, ...expected }), object({ restore: s.rows }), { effect: "write", undo: restoreUndo }),
+  deleteNote: define<{ restore: JellyRestoreRows }>()("note.delete", 1, "删除随手记", "按读到的 revision 删除一篇随手记；可用 jelly.restore 撤销", "local_write", JELLY_NOTE_SUBJECT_KIND,
+    object({ id: s.id, ...expected }), object({ restore: s.rows }), { effect: "local_write", undo: restoreUndo }),
   restore: define<{ rows: Required<JellyRestoreRows>; skipped: string[] }>()("restore", 1, "撤销删除",
-    "把删除命令返回的 restore 原样传入，放回删除或移动前的行；只放回已经不在、或仍是删除命令留下样子的行。之后又被改过的行不放回，id 列在 skipped 里；「未分类」不经这里改", "command", JELLY_ITEM_SUBJECT_KIND,
-    object({ rows: s.restoreInput }), object({ rows: s.rows, skipped: array(s.id) }), { effect: "write" }),
+    "把删除命令返回的 restore 原样传入，放回删除或移动前的行；只放回已经不在、或仍是删除命令留下样子的行。之后又被改过的行不放回，id 列在 skipped 里；「未分类」不经这里改", "local_write", JELLY_ITEM_SUBJECT_KIND,
+    object({ rows: s.restoreInput }), object({ rows: s.rows, skipped: array(s.id) }), { effect: "local_write" }),
 };
 export const JELLY_ACTIONS: readonly ActionDefinition[] = [...Object.values(jellyActions), ...Object.values(jellySearchActions), ...Object.values(jellyContentActions)];
 export const JELLY_ACTION_PERMISSIONS = [...new Set(JELLY_ACTIONS.flatMap(definition => definition.action.permissions))];

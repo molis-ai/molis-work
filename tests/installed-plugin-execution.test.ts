@@ -37,7 +37,7 @@ for (const mode of ['cancelled', 'revoked', 'withdrawn'] as const) test(`install
   t.signal.addEventListener('abort', () => { controller.abort(); releaseGate.resolve(); }, { once: true });
   let allowed = true, externalEffects = 0, serviceCalls = 0;
   const effect: ActionDefinition = { capability_id: 'fixture.wait', version: 1, operation: 'command', action: {
-    title: 'Wait', description: 'An external effect after an asynchronous response', kind: 'operation', scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [],
+    title: 'Wait', description: 'An external effect after an asynchronous response', kind: 'operation', effect: "local_write", scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [],
     input_schema: { type: 'string' }, output_schema: { type: 'string' },
   } };
   const withdrawDependency = service.registerProvider({ provider: { provider_id: 'fixture', title: 'Fixture', kind: 'system', project_id: 'p' }, definitions: [effect],
@@ -48,7 +48,7 @@ for (const mode of ['cancelled', 'revoked', 'withdrawn'] as const) test(`install
     } }] });
   const effects = { capabilities: ['fixture.wait'], storage: ['read', 'write'] as Array<'read' | 'write'> };
   const contract: SandboxPluginContract = { version: 1, pluginId: '90971ba5-9f20-4e30-a7a5-da981ea9e614', revision: 'one', entities: [], pages: [], acceptance: [], operations: [
-    { id: 'save', kind: 'command', input: { type: 'string' }, output: { type: 'string' }, effects, errors: [], examples: [{ input: 'text', output: 'text' }] },
+    { id: 'save', kind: 'command', effect: 'local_write', input: { type: 'string' }, output: { type: 'string' }, effects, errors: [], examples: [{ input: 'text', output: 'text' }] },
   ] };
   const bundlePath = join(home, 'plugin.mjs');
   await writeFile(bundlePath, `export const operations={save:async(input,sdk)=>{await sdk.capability.call('fixture.wait',input);await sdk.storage.set('saved',input);return input}};`);
@@ -125,7 +125,7 @@ test('W3-07-8-02 PG-006 a real sandbox reaches the Goal actions through the prod
     assert.deepEqual(goalEntries.map(entry => entry.id).sort(), [...ids].sort(), 'all four actual contracts are present');
     for (const entry of goalEntries) assert.equal(entry.offered, true, `${entry.id} is offered like any other plugin action: Goals keeps no builtin list`);
     // A provider on the same dispatch path that keeps what its handler was given: the forged identity must not be in it.
-    const probe: ActionDefinition = { capability_id: 'fixture.input-probe', version: 1, operation: 'command', action: { title: '记下输入', description: '记下处理器收到的输入与调用者', kind: 'operation',
+    const probe: ActionDefinition = { capability_id: 'fixture.input-probe', version: 1, operation: 'command', action: { title: '记下输入', description: '记下处理器收到的输入与调用者', kind: 'operation', effect: 'local_write',
       scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [], input_schema: { type: 'object', properties: { goal_id: { type: 'string' } }, required: ['goal_id'] } } };
     const probed: Array<{ actor_id: string; input: unknown }> = [];
     actions.registry.registerProvider({ provider: { provider_id: 'fixture-probe', title: 'Fixture', kind: 'system', project_id: DEMO_PROJECT_ID }, definitions: [probe],
@@ -147,7 +147,7 @@ test('W3-07-8-02 PG-006 a real sandbox reaches the Goal actions through the prod
       return {listed:listed.goals.some(goal=>goal.goal_id===input.goal_id),calls,forgedActor,actor:own.progress_summary.actor_id};}};`);
     const identity = { projectId: DEMO_PROJECT_ID, installationId: 'real-sandbox-install', pluginId: '6137c695-09d3-4efc-8ef2-ebd9ff7dbe92', namespace: 'installed' as const };
     const contract: SandboxPluginContract = { version: 1, pluginId: identity.pluginId, revision: 'one', entities: [], pages: [], acceptance: [],
-      operations: [{ id: 'run', kind: 'command', input: { type: 'object', properties: { goal_id: { type: 'string' }, cursor: { type: 'integer', minimum: 0 } }, required: ['goal_id', 'cursor'] },
+      operations: [{ id: 'run', kind: 'command', effect: 'local_write', input: { type: 'object', properties: { goal_id: { type: 'string' }, cursor: { type: 'integer', minimum: 0 } }, required: ['goal_id', 'cursor'] },
         output: { type: 'object', properties: { listed: { type: 'boolean' }, actor: { type: 'string' }, forgedActor: { type: 'string' },
           calls: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, code: { type: 'string' } }, required: ['id', 'code'] } } }, required: ['listed', 'calls', 'actor'] },
         effects, errors: [], examples: [{ input: { goal_id, cursor: initial.cursor }, output: { listed: true, actor: 'plugin:' + identity.pluginId, forgedActor: 'plugin:' + identity.pluginId, calls: ids.map(id => ({ id, code: 'allowed' })) } }] }] };
@@ -193,9 +193,9 @@ test('PG006-01 PG006-02 PG006-03 PG006-04 PG006-05 S-15 a sandbox reaches a Goal
       inspect: (caller: ActionCallContext) => host.inspectActions(caller, ref) };
     // A query offered to plugins that holds its call open, so the caller the Host issued for it can be presented elsewhere while
     // still issued; and an operation declared for agents only, which the board must not offer to plugins.
-    const peek: ActionDefinition = { capability_id: 'fixture.goal-callers.peek', version: 1, operation: 'query', action: { title: '读取调用者', description: '记下调用者', kind: 'query',
+    const peek: ActionDefinition = { capability_id: 'fixture.goal-callers.peek', version: 1, operation: 'query', action: { title: '读取调用者', description: '记下调用者', kind: 'query', effect: "read",
       scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [], input_schema: { type: 'object' } } };
-    const agentsOnly: ActionDefinition = { capability_id: 'fixture.goal-callers.agents-only', version: 1, operation: 'command', action: { title: '只给 Agent', description: '没有开放给插件', kind: 'operation',
+    const agentsOnly: ActionDefinition = { capability_id: 'fixture.goal-callers.agents-only', version: 1, operation: 'command', action: { title: '只给 Agent', description: '没有开放给插件', kind: 'operation', effect: "local_write",
       scope: 'project', audiences: ['agent'], plugin: false, permissions: [], subject_kinds: [], input_schema: { type: 'object' } } };
     const seen: HostPluginCaller[] = [], reached = gate(), release = gate();
     let agentsOnlyCalls = 0;
@@ -212,7 +212,7 @@ test('PG006-01 PG006-02 PG006-03 PG006-04 PG006-05 S-15 a sandbox reaches a Goal
     const bundlePath = join(directory, 'plugin.mjs');
     await writeFile(bundlePath, `const call=${call};export const operations={record:call,undeclared:call,hidden:call};`);
     const identity = { projectId: DEMO_PROJECT_ID, installationId: 'granted-install', pluginId: '341f9f8c-c2a6-422e-bf8a-236c7634b4b2', namespace: 'installed' as const };
-    const operation = (id: string, effects: SandboxEffects) => ({ id, kind: 'command' as const, effects, errors: [],
+    const operation = (id: string, effects: SandboxEffects) => ({ id, kind: 'command' as const, effect: 'local_write' as const, effects, errors: [],
       input: { type: 'object', properties: { goal_id: { type: 'string' }, cursor: { type: 'integer', minimum: 0 }, key: { type: 'string' }, id: { type: 'string' } }, required: ['goal_id', 'cursor', 'key'] },
       output: { type: 'object', properties: { actor: { type: 'string' }, refused: { type: 'string' }, message: { type: 'string' } }, required: [] },
       examples: [{ input: { goal_id, cursor: 0, key: 'example' }, output: { actor: 'plugin:' + identity.pluginId } }] });
@@ -283,14 +283,14 @@ for (const mode of ['cancelled', 'revoked'] as const) test(`PLIB-10 S-18 an inst
   t.signal.addEventListener('abort', () => { controller.abort(); releaseGate.resolve(); }, { once: true });
   let allowed = true;
   const wait: ActionDefinition = { capability_id: 'fixture.wait', version: 1, operation: 'command', action: {
-    title: 'Wait', description: 'Holds the call open', kind: 'operation', scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [],
+    title: 'Wait', description: 'Holds the call open', kind: 'operation', effect: "local_write", scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [],
     input_schema: { type: 'string' }, output_schema: { type: 'string' },
   } };
   const withdrawDependency = service.registerProvider({ provider: { provider_id: 'fixture', title: 'Fixture', kind: 'system', project_id: DEMO_PROJECT_ID }, definitions: [wait],
     handlers: [{ ...wait, handle: async (_context, input) => { entered.resolve(); await releaseGate.promise; return input; } }] });
   const effects = { capabilities: ['fixture.wait'], projectDatabase: ['read', 'write'] as Array<'read' | 'write'> };
   const contract: SandboxPluginContract = { version: 1, pluginId: '3c29d397-ca54-4e9b-8a22-c567cf1d96b9', revision: 'one', entities: [], pages: [], acceptance: [], operations: [
-    { id: 'save', kind: 'command', input: { type: 'string' }, output: { type: 'string' }, effects, errors: [], examples: [{ input: 'text', output: 'text' }] },
+    { id: 'save', kind: 'command', effect: 'local_write', input: { type: 'string' }, output: { type: 'string' }, effects, errors: [], examples: [{ input: 'text', output: 'text' }] },
   ] };
   const bundlePath = join(home, 'plugin.mjs');
   // A plugin that ignores a refused wait and writes anyway: the write is refused on its own.

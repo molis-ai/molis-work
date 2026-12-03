@@ -31,11 +31,13 @@ Contracts use a strict, bounded JSON Schema subset. Object schemas require `prop
 result still matches its schema. Arrays require `items`. Supported constraints
 are enum/const, numeric ranges, string/array lengths, and string date/date-time/URI formats.
 Unsupported schema keywords fail validation. Operations are explicitly `query` or `command`;
-queries cannot declare storage/artifact/project-database writes or events. Examples require exactly one of
+queries cannot declare storage/artifact/project-database writes or events. Every command declares `effect`
+(`local_write`, or `destructive` when it deletes what the product cannot bring back) and a query declares none (batch
+113 W1-d); the projected action takes that effect, nothing is read from the id. Examples require exactly one of
 `output`, `outputIncludes`, or a declared `error`. The later build-gate host runs examples.
 
 `assertProposalContract` reuses the same pure envelope/schema/example validation for saved
-read-only proposals; their example arrays may be empty. It grants no execution authority:
+read-only proposals; their example arrays may be empty and their commands may leave `effect` out. It grants no execution authority:
 `assertContract` and the actual runner still require behavioral examples. It does not read
 a bundle, start a process or accept grants. Portable authoring also checks its own closed
 field representation and the design system's actual component/binding validators.

@@ -85,7 +85,7 @@ test("Feed binds unknown judgments and rejects stale rule, item, provider and au
     const feed = createLocalFeedApplication(runtime.store.db);
     const source = createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "web_query", query: "capture" }).source;
     const definition: ActionDefinition = { capability_id: `fixture.capture.${f.project.project_id}`, version: 1, operation: "command", action: {
-      title: "陌生判断", description: "Plugin-owned decision", kind: "judgment", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: [], subject_kinds: ["feed_item"],
+      title: "陌生判断", description: "Plugin-owned decision", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: [], subject_kinds: ["feed_item"],
       input_schema: feedCaptureScene.input_schema, output_schema: feedCaptureScene.result_schema, output_type: feedCaptureScene.result_type } };
     let started!: () => void, release!: () => void;
     let delayed = false, calls = 0;
@@ -150,7 +150,7 @@ test("BRC-05 S-89 a Feed choice from a real GET cannot bind, preview, or run aft
     source, externalId: "n49-preview", title: "Launch note", summary: "Original text", occurredAt: new Date().toISOString(), attention: false,
   }).item);
   const definition: ActionDefinition = { capability_id: "fixture.n49.stale_judgment", version: 1, operation: "command", action: {
-    title: "Original judgment", description: "Judges a Feed item", kind: "judgment", scope: "project", audiences: ["user", "workflow"], permissions: [],
+    title: "Original judgment", description: "Judges a Feed item", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: [],
     subject_kinds: ["feed_item"], input_schema: feedCaptureScene.input_schema, output_schema: feedCaptureScene.result_schema, output_type: feedCaptureScene.result_type,
   } };
   let invoked = 0;

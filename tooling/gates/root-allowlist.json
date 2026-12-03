@@ -31,7 +31,7 @@
     "pnpm-workspace.yaml": "pnpm workspace definition and build allow-list",
     "scripts": "repository scripts and gates",
     "secrets.example": "non-secret template files documenting required per-environment secret keys (real secret values remain untracked)",
-    "server": "the embeddable server core: identity, devices, project access, handoff receipts, the IM chat (server/README.md; apps/server is its launcher)",
+    "server": "Rust cloud service library and D1 schema, composed by apps/sync-worker (server/README.md)",
     "skills": "Skills shipped with the product and used by agents working on it",
     "specs": "specs in progress, current norms and BACKLOG.md (specs/README.md)",
     "tests": "tests that cross packages",

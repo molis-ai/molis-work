@@ -1,4 +1,4 @@
-use crate::protocol::{ApiResult, Failure};
+use super::protocol::{ApiResult, Failure};
 use serde_json::Value;
 use worker::{D1Database, Env};
 

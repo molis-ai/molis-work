@@ -20,11 +20,11 @@ const switchAction = defineConnectorUsagesSwitchAction("example.connection.switc
 
 test("S-108 RAC-2940 only the person reaches a consumer's switch: Agent, MCP, workflow and plugin callers are refused", () => {
   const others: ActionAudience[] = ["agent", "mcp", "workflow", "plugin"];
-  assert.equal(actionReachesAudience(switchAction.action, switchAction.capability_id, "user"), true);
-  for (const audience of others) assert.equal(actionReachesAudience(switchAction.action, switchAction.capability_id, audience), false, audience);
+  assert.equal(actionReachesAudience(switchAction.action, "user"), true);
+  for (const audience of others) assert.equal(actionReachesAudience(switchAction.action, audience), false, audience);
   assert.deepEqual(switchAction.action.audiences, ["user"]);
   assert.equal(switchAction.operation, "command");
-  assert.equal(switchAction.action.effect, "write");
+  assert.equal(switchAction.action.effect, "local_write");
 });
 
 test("S-108 RAC-2941 a switch input names only the two connections and the usages, never who calls or where", () => {

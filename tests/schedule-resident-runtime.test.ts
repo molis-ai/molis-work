@@ -17,7 +17,7 @@ import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixt
 
 const automaticSchedule: ActionDefinition<{ text: string; at: string }, { reminderId: string }> = {
   capability_id: "fixture.periodic.register", version: 1, operation: "command", action: {
-    title: "Register reminder", description: "The plugin consumes the public Schedule action", kind: "operation", scope: "project", scheduling: "concurrent",
+    title: "Register reminder", description: "The plugin consumes the public Schedule action", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
     audiences: ["mcp"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { text: { type: "string" }, at: { type: "string" } }, required: ["text", "at"] },
     output_schema: { type: "object", properties: { reminderId: { type: "string" } }, required: ["reminderId"] },

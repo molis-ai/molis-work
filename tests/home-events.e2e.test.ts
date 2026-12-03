@@ -21,7 +21,7 @@ test("QEA-92/93 an unknown plugin keeps its event actions while retired Home Eve
   const context = defineSubjectContextAction("unknown.notes.context", 1, subject.kind, "笔记上下文", ["fixture:read"]);
   const offers = defineSubjectOffersAction("unknown.notes.offers", 1, [subject.kind], "笔记动作", ["fixture:read"]);
   const complete: ActionDefinition = { capability_id: "unknown.notes.complete", version: 1, operation: "command", action: {
-    title: "确认记录", description: "更新插件自己的原记录", kind: "operation", scope: "project", audiences: ["user"], permissions: ["fixture:write"], subject_kinds: [subject.kind],
+    title: "确认记录", description: "更新插件自己的原记录", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["fixture:write"], subject_kinds: [subject.kind],
     input_schema: { type: "object", properties: { revision: { type: "integer" }, request_id: { type: "string" } }, required: ["revision", "request_id"] },
     output_schema: { type: "object", properties: { done: { type: "boolean" } }, required: ["done"] } } };
   let fail = false, writes = 0, eventReads = 0;

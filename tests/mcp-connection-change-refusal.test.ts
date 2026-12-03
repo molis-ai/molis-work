@@ -9,7 +9,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 
 const action: ActionDefinition<Record<string, never>, { value: string }> = {
   capability_id: "fixture.alias.read", version: 1, operation: "query", action: {
-    title: "Alias read", description: "Observe dispatch after alias", kind: "query", scope: "project",
+    title: "Alias read", description: "Observe dispatch after alias", kind: "query", effect: "read", scope: "project",
     audiences: ["mcp"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" },
     output_schema: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },

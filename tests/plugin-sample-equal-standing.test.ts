@@ -326,10 +326,10 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
         write_operation: "settings.write",
       },
       operations: [
-        { id: "scene.choose", kind: "command", input: { type: "object", required: ["content"], properties: { content: { type: "string" } } },
+        { id: "scene.choose", kind: "command", effect: "local_write", input: { type: "object", required: ["content"], properties: { content: { type: "string" } } },
           output: { type: "object", properties: { status: { type: "string" }, suggested_behavior_ids: { type: "array", items: { type: "string" } } }, required: ["status", "suggested_behavior_ids"] },
           effects: { scenes: ["proofread"] }, errors: [], examples: [{ input: { content: "A draft" }, outputIncludes: { status: "ok" } }] },
-        { id: "artifact.save", kind: "command", ui_event: "card-saved", input: { type: "object", required: ["word"], properties: { word: { type: "string" } } },
+        { id: "artifact.save", kind: "command", effect: "local_write", ui_event: "card-saved", input: { type: "object", required: ["word"], properties: { word: { type: "string" } } },
           output: { type: "string" }, effects: { artifacts: ["write"] }, errors: [], examples: [{ input: { word: "example" }, output: "standing-card-example" }] },
         { id: "artifact.preview", kind: "query", read_protocol: { kind: "artifact_preview" }, input: previewArtifact.action.input_schema, output: previewArtifact.action.output_schema!,
           effects: { artifacts: ["read"] }, errors: [], examples: [{ input: { artifact: {} }, outputIncludes: {} }] },
@@ -340,7 +340,7 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
           examples: [{ input: { keys: ["greeting"] }, output: { values: [{ key: "greeting", revision: "1", state: "ok", value: "Welcome", source: "project" }] } }],
         },
         {
-          id: "settings.write", project_instance: true, kind: "command", action_protocol: { kind: "settings", role: "write" },
+          id: "settings.write", project_instance: true, kind: "command", effect: "local_write", action_protocol: { kind: "settings", role: "write" },
           input: SETTINGS_WRITE_INPUT_SCHEMA, output: SETTINGS_READ_OUTPUT_SCHEMA,
           errors: [{ code: "actions.conflict", description: "revision changed" }], effects: { storage: ["read", "write"] },
           examples: [{ input: { key: "greeting", layer: "project", change: { set: "Hi" }, expected_revision: "1", request_id: "r1" }, output: { values: [{ key: "greeting", revision: "2", state: "ok", value: "Hi", source: "project" }] } }],
@@ -351,7 +351,7 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
           examples: [{ input: { subject_id: "card-1" }, output: { subject: { kind: kind.kind, id: "card-1" }, revision: "1", title: "Card", content: "Card", truncated: false } }],
         },
         {
-          id: "cards.receive", kind: "command", action_protocol: { kind: "workflow_receive", title: "Card collection", subject_kind: kind.kind, icon: "bookmark" },
+          id: "cards.receive", kind: "command", effect: "local_write", action_protocol: { kind: "workflow_receive", title: "Card collection", subject_kind: kind.kind, icon: "bookmark" },
           input: receive.action.input_schema, output: receive.action.output_schema!, errors: [], effects: { storage: ["read", "write"] },
           examples: [{ input: { title: "A", body: "Body", request_id: "one" }, output: { subject: { kind: kind.kind, id: "received-1" }, title: "A" } }],
         },
@@ -379,13 +379,13 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
           examples: [{ input: { subject: { kind: "page", id: "p1" } }, output: { targets: [] } }],
         },
         {
-          id: "attach.bind", kind: "command", action_protocol: { kind: "placement_relation", relation: "card", role: "bind" },
+          id: "attach.bind", kind: "command", effect: "local_write", action_protocol: { kind: "placement_relation", relation: "card", role: "bind" },
           input: rel("bind").action.input_schema, output: rel("bind").action.output_schema!,
           errors: [{ code: "actions.missing", description: "card missing" }], effects: { storage: ["read", "write"] },
           examples: [{ input: { subject: { kind: "page", id: "p1" }, target: { kind: "sandbox_card", id: "card-1" } }, output: { targets: [{ kind: "sandbox_card", id: "card-1" }] } }],
         },
         {
-          id: "attach.release", kind: "command", action_protocol: { kind: "placement_relation", relation: "card", role: "release" },
+          id: "attach.release", kind: "command", effect: "local_write", action_protocol: { kind: "placement_relation", relation: "card", role: "release" },
           input: rel("release").action.input_schema, output: rel("release").action.output_schema!,
           errors: [{ code: "actions.missing", description: "card missing" }], effects: { storage: ["read", "write"] },
           examples: [{ input: { subject: { kind: "page", id: "p1" }, target: { kind: "sandbox_card", id: "card-1" } }, output: { targets: [] } }],
@@ -397,7 +397,7 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
           examples: [{ input: { subject: { kind: "page", id: "p1" } }, output: { targets: [] } }],
         },
         {
-          id: "attach.create", kind: "command", action_protocol: { kind: "placement_relation", relation: "card", role: "create" },
+          id: "attach.create", kind: "command", effect: "local_write", action_protocol: { kind: "placement_relation", relation: "card", role: "create" },
           input: rel("create").action.input_schema, output: rel("create").action.output_schema!,
           errors: [], effects: { storage: ["read", "write"] },
           examples: [{ input: { subject: { kind: "page", id: "p1" }, name: "New" }, output: { targets: [{ kind: "sandbox_card", id: "card-2" }] } }],
@@ -722,7 +722,7 @@ function partitionSettingsPackage() {
     complete.operations.push(
       { id: "settings.read", kind: "query", action_protocol: { kind: "settings", role: "read" }, input: SETTINGS_READ_INPUT_SCHEMA, output: SETTINGS_READ_OUTPUT_SCHEMA,
         effects: { storage: ["read"] }, errors: [], examples: [{ input: { keys: [key] }, output: example }] },
-      { id: "settings.write", kind: "command", action_protocol: { kind: "settings", role: "write" }, input: SETTINGS_WRITE_INPUT_SCHEMA, output: SETTINGS_READ_OUTPUT_SCHEMA,
+      { id: "settings.write", kind: "command", effect: "local_write", action_protocol: { kind: "settings", role: "write" }, input: SETTINGS_WRITE_INPUT_SCHEMA, output: SETTINGS_READ_OUTPUT_SCHEMA,
         effects: { storage: ["read", "write"] }, errors: [], examples: [{ input: { key, layer: "project", change: { set: "Hello" }, expected_revision: "1", request_id: "set" }, output: example }] });
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(complete);
     files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale: "en", messages: { "settings.title": title } });

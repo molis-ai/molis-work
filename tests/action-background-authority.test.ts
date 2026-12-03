@@ -5,7 +5,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { deferred } from "./fixtures/home-runtime.js";
 
 const action: ActionDefinition = { capability_id: "probe.accept", version: 1, operation: "command", action: {
-  title: "Accept", description: "Capture accepted authority", kind: "operation", scope: "home", audiences: ["user"], permissions: [], subject_kinds: [],
+  title: "Accept", description: "Capture accepted authority", kind: "operation", effect: "local_write", scope: "home", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "null" }, scheduling: "concurrent",
 } };
 const caller: ActionCallContext = { actor_id: "owner", audience: "user", project_id: null, permissions: [] };

@@ -10,7 +10,7 @@ import { ActionError, type ActionCallContext, type ActionDefinition } from "@mol
  */
 const provider = { provider_id: "authorship-fixture", title: "作者检查", kind: "system" as const };
 const shape = { type: "object", properties: { text: { type: "string" } }, required: ["text"] };
-const base: ActionDefinition["action"] = { title: "t", description: "d", kind: "operation", scope: "project",
+const base: ActionDefinition["action"] = { title: "t", description: "d", kind: "operation", effect: "local_write", scope: "project",
   audiences: ["user", "workflow", "mcp", "agent"], permissions: [], subject_kinds: ["text"], input_schema: shape };
 const recorded: ActionDefinition = { capability_id: "fixture.recorded.write", version: 1, operation: "command", action: { ...base, authorship: "session" } };
 const plain: ActionDefinition = { capability_id: "fixture.plain.write", version: 1, operation: "command", action: base };

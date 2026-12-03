@@ -1,6 +1,6 @@
 import { LOCALE_TAG, TEXT_REF_LIMITS, UI_FILE_LIMITS, UI_FORMAT_VERSIONS, type UiFileResult, type UiLocalePack, type UiMessage } from "@molis-ai/molis-work-contracts/platform/ui";
-import { keyOwnerProblem, PLATFORM_TEXT_OWNER, SHARED_OWNER, STABLE_KEY } from "./text-keys.js";
-import { assertTextOwner, type TextOwner } from "./text-owner.js";
+import { assertTextOwner, keyBelongsTo, keyOwnerProblem, PLATFORM_TEXT_OWNER, SHARED_OWNER, STABLE_KEY } from "./text-keys.js";
+import type { TextOwner } from "./text-owner.js";
 import { checkFormatVersion, childPath, finishFile, readObject, readStrictJson, type ProblemSink } from "./file-reader.js";
 import { isRecord } from "../json-value.js";
 import { localeChain } from "./text-lookup.js";
@@ -54,14 +54,14 @@ function messageProblems(sink: ProblemSink, path: string, message: unknown, cont
   for (const [form, text] of Object.entries(forms ?? {})) textProblems(sink, childPath(childPath(path, "forms"), form), text, contentPack);
 }
 
-function keyProblems(sink: ProblemSink, path: string, key: string, { owner, prefix: name }: TextOwner): void {
+function keyProblems(sink: ProblemSink, path: string, key: string, words: TextOwner): void {
+  const name = words.prefix;
   if (key.length > TEXT_REF_LIMITS.key || !STABLE_KEY.test(key)) {
     sink.add(path, "ui.locale_key", `键最长 ${TEXT_REF_LIMITS.key} 个字符，形状是 <主人>.<区域>.<名称>（小写，2～5 段）`, "按这个形状改");
     return;
   }
   const prefix = key.split(".")[0];
-  const allowed = prefix === name || (prefix === SHARED_OWNER && owner === PLATFORM_TEXT_OWNER);
-  if (!allowed) sink.add(path, "ui.locale_key_owner", `键要以主人的名字 ${name} 开头`, prefix === SHARED_OWNER ? `${SHARED_OWNER} 的词归 ${PLATFORM_TEXT_OWNER}，直接用，不要自己写` : `改成 ${name}.…`);
+  if (!keyBelongsTo(key, words)) sink.add(path, "ui.locale_key_owner", `键要以主人的名字 ${name} 开头`, prefix === SHARED_OWNER ? `${SHARED_OWNER} 的词归 ${PLATFORM_TEXT_OWNER}，直接用，不要自己写` : `改成 ${name}.…`);
 }
 
 function packFieldProblems(sink: ProblemSink, pack: Record<string, unknown>, owner: TextOwner): void {

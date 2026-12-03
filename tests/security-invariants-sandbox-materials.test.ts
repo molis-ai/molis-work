@@ -30,7 +30,7 @@ const manifest: PluginManifest = {
 };
 
 const operation = (kind: "query" | "command", effects: SandboxEffects): SandboxOperationContract =>
-  ({ id: "read", kind, input: { type: "null" }, output: { type: "null" }, errors: [], effects, examples: [] });
+  ({ id: "read", kind, ...(kind === "command" ? { effect: "local_write" as const } : {}), input: { type: "null" }, output: { type: "null" }, errors: [], effects, examples: [] });
 
 /** What a Host reader answers for a Markdown note: optional fields left `undefined`, the way the Host's own results are. */
 const extraction = (text: string): MaterialExtraction => ({ text, title: undefined, extractor: "probe", pages: [{ number: 1, text, method: "text", confidence: null }],
@@ -65,7 +65,7 @@ function rig(services: "materials" | "none" = "materials"): Rig {
     requireGrant: permission => { if (!state.granted) throw new ActionError("actions.forbidden", `没有 ${permission}`); } });
   const storage = { get: () => null, set: () => {}, delete: () => false, compareAndSet: () => true };
   const action = (concurrent: boolean, permissions: string[]): ActionDefinition => ({ capability_id: "example.sbx.read", version: 1, operation: "command", action: {
-    title: "read", description: "probe", scope: "project", kind: "operation", subject_kinds: [], audiences: ["user", "agent", "workflow", "mcp", "plugin"],
+    title: "read", description: "probe", scope: "project", kind: "operation", effect: "local_write", subject_kinds: [], audiences: ["user", "agent", "workflow", "mcp", "plugin"],
     permissions, ...(concurrent ? { scheduling: "concurrent" as const } : {}), input_schema: { type: "object" } } });
   const caller = { permissions: ["materials:read", "materials:fetch"], audience: "user", signal: state.abort.signal, beforeEffect: async () => {} } as ActionExecutionContext;
   const inAction = <T>(run: () => T, options: { concurrent?: boolean; permissions?: string[] } = {}): T =>

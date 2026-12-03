@@ -141,7 +141,7 @@ test("per-run Character Skill selection excludes unused native packages while pr
 });
 
 const actionView: ActionView = { capability_id: "unknown.read", version: 1, operation: "query", provider: { provider_id: "unknown", kind: "plugin", title: "Unknown" },
-  availability: { available: true }, action: { title: "Read", description: "Read the original record", kind: "query", scope: "project", audiences: ["agent"],
+  availability: { available: true }, action: { title: "Read", description: "Read the original record", kind: "query", effect: "read", scope: "project", audiences: ["agent"],
     permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
 const actionRef = { capability_id: actionView.capability_id, version: 1, provider_id: actionView.provider.provider_id };
 

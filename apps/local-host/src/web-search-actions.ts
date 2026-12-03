@@ -20,7 +20,7 @@ export const webSearchActions = {
   } } as ActionDefinition<Record<string, never>, WebSearchSettingsView>,
   set_default: { capability_id: "connectors.web_search.default.set", version: 1, operation: "command", action: {
     title: "设定默认网页搜索来源", description: "把一个能用的来源设为以后网页搜索的默认来源：AnySearch（builtin:anysearch）或一个已连上的搜索服务账号。只影响以后的搜索，进行中的照旧。",
-    kind: "operation", effect: "write", scope: "home", audiences: ["user"], permissions: [WEB_SEARCH_MANAGE], subject_kinds: ["connector"],
+    kind: "operation", effect: "local_write", scope: "home", audiences: ["user"], permissions: [WEB_SEARCH_MANAGE], subject_kinds: ["connector"],
     input_schema: { type: "object", properties: { source_id: { type: "string", minLength: 1, maxLength: 120 } }, required: ["source_id"] },
     output_schema: settings,
   } } as ActionDefinition<{ source_id: string }, WebSearchSettingsView>,

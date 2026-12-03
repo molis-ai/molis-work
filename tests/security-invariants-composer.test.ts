@@ -26,7 +26,7 @@ const reader = defineSubjectContextAction("notes.read", 1, "note", "笔记", [])
 /** A source that passes every rule; `over` replaces fields of its action, `top` of its definition. */
 const source = (over: Part = {}, top: Part = {}): ActionDefinition => ({
   capability_id: "notes.pick", version: 1, operation: "query",
-  action: { title: "选笔记", description: "按名字找本项目的笔记", kind: "query", scope: "project", audiences: ["user", "agent"], permissions: [],
+  action: { title: "选笔记", description: "按名字找本项目的笔记", kind: "query", effect: "read", scope: "project", audiences: ["user", "agent"], permissions: [],
     subject_kinds: ["note"], input_type: COMPOSER_PICK_INPUT_TYPE, output_type: COMPOSER_PICK_OUTPUT_TYPE,
     input_schema: COMPOSER_PICK_INPUT_SCHEMA, output_schema: COMPOSER_PICK_OUTPUT_SCHEMA,
     composer_source: { title: "笔记", layers: ["ai", "plain"] }, ...over },
@@ -85,7 +85,7 @@ test("S-composer-source-call UIC-02 item 1 a pick schema one character away from
 test("S-composer-source-call UIC-02 item 2 a source on an action that is not a read-only query open to the person is refused", () => {
   const refusals: Array<[string, ActionDefinition]> = [
     ["a command", source({ kind: "operation" }, { operation: "command" })],
-    ["a query that writes", source({ effect: "write" })],
+    ["a query that writes", source({ effect: "local_write" })],
     ["closed to the person", source({ audiences: ["agent", "mcp"] })],
     // The kinds are the action's own; a declaration that writes them again is a field it does not have.
     ["an action that picks no kind", source({ subject_kinds: [] })],

@@ -206,7 +206,7 @@ export interface OverviewReadResult {
 export const overviewReadAction = {
   capability_id: "overview.read", version: 1, operation: "query",
   action: {
-    kind: "query", scope: "home", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
+    kind: "query", effect: "read", scope: "home", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
     title: "读取跨项目总览",
     description: "读取各项目与个人空间的总览摘要：待办、日程、通知、简报、后台任务与定时运行。本人可读全部；个人助理只读本人授予的项目与字段。只给摘要，不给原文与附件。",
     input_schema: {

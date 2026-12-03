@@ -347,8 +347,13 @@ test("B103-02 a Home store holds separate RO and RW connections keyed by canonic
   const stopThrowing = onHeldHomeSqliteReleased(() => { throw new Error("a listener's own failure"); });
   const stopHearing = onHeldHomeSqliteReleased(covers => { heard.push(covers(home), covers(join(home, "..", "another-home"))); });
   t.after(() => { stopThrowing(); stopHearing(); });
+  const warned = t.mock.method(process, "emitWarning", () => undefined);
   releaseHeldHomeSqlite(alias);
+  warned.mock.restore();
   assert.deepEqual(heard, [true, false], "the release through the alias covers the real Home and no other");
+  // The failing listener is reported, never dropped.
+  assert.deepEqual(warned.mock.calls.map(call => [String(call.arguments[0]).includes("a listener's own failure"), (call.arguments[1] as { code?: string } | undefined)?.code]),
+    [[true, "MOLIS_HOME_RELEASE_LISTENER_FAILED"]]);
   assert.equal(replaced.isOpen, false, "RW released with the Home via symlink alias");
   assert.equal(replacedReader.isOpen, false, "RO released with the Home via symlink alias");
   assert.notEqual(heldHomeSqlite(home, "notes", baseline, prepare), replaced, "a later borrower opens again");

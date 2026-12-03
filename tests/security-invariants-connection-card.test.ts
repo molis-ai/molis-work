@@ -36,7 +36,7 @@ function imageProbe(name: string) {
   const permissions = ["storage:private", "model:invoke", declaration.read_permission, declaration.write_permission, declaration.generate_permission];
   const contexts: PluginStartContext[] = [];
   const rebind: ActionDefinition<{ base_url: string; connection_id: string }, { bound: true }> = { capability_id: `${name}.rebind`, version: 1, operation: "command", action: {
-    title: "rebind", description: "以给定地址绑定封面的图片连接", scope: "project", kind: "operation", subject_kinds: [], audiences: ["user"], permissions: [declaration.write_permission],
+    title: "rebind", description: "以给定地址绑定封面的图片连接", scope: "project", kind: "operation", effect: "local_write", subject_kinds: [], audiences: ["user"], permissions: [declaration.write_permission],
     input_schema: { type: "object", properties: { base_url: { type: "string" }, connection_id: { type: "string" } }, required: ["base_url", "connection_id"] } } };
   const definition: PluginDefinition = { manifest: {
     plugin_uuid: id, version: "1.0.0", name, kind: "app",

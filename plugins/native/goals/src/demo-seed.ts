@@ -35,7 +35,7 @@ export type GoalsDemoAct = <Result = unknown>(capability: string, version: numbe
 const demoInput = { type: "object", properties: {} } as const;
 
 /** Platform invokes this only for a trusted regenerable demo; already-seeded projects are left untouched. */
-export const goalsDemoSeedAction = createActionDefinition<InferActionInput<typeof demoInput>, GoalsDemoSeedResult>("goals.demo.seed", "command", {
+export const goalsDemoSeedAction = createActionDefinition<InferActionInput<typeof demoInput>, GoalsDemoSeedResult>("goals.demo.seed", "local_write", {
   title: "初始化演示目标",
   description: "为可重建演示项目写入 Goals 自己的示例目标、关系、工作记录与交付状态，已经初始化的项目保持原样",
   scheduling: "concurrent",

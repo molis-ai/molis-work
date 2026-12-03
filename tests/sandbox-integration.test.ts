@@ -85,7 +85,7 @@ test("RAC-893: a package that is not that shape is refused before anything is wr
   for (const field of ["input", "output", "effects", "kind"] as const) {
     const changed = contract();
     const poll = changed.operations[1]!;
-    if (field === "kind") poll.kind = "command";
+    if (field === "kind") { poll.kind = "command"; poll.effect = "local_write"; }
     else if (field === "effects") poll.effects = { connections: [SANDBOX_INTEGRATION_SOURCE_SLOT], networkDomains: ["api.example-feed.com"] };
     else poll[field] = { ...poll[field], properties: { ...poll[field].properties, extra: { type: "string" } } };
     assert.throws(() => readSandboxIntegrationPackage(payload({ contract: changed })), refusedWith(new RegExp(`integration\\.poll 的 ${field}`, "u")), field);

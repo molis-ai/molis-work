@@ -7,7 +7,7 @@ import { checkHeldImages, checkMaterials } from "./assistant-send-materials.js";
 import { isExternalSessionMaterial } from "./assistant-external-sessions.js";
 import type { AssistantStore } from "./assistant-store.js";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { attachConversationFile, forgetOwnedAttachments, holdsConversationAttachment, readConversationAttachment, type AttachmentOwner, type AttachmentRead, type AttachmentReadResult } from "../material-attachments.js";
+import { forgetOwnedAttachments, keepConversationFile, type KeptAttachment, holdsConversationAttachment, readConversationAttachment, type AttachmentOwner, type AttachmentRead, type AttachmentReadResult } from "../material-attachments.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 const { material_text_chars: MAX_ATTACHMENT_TEXT, round_text_chars: MAX_MATERIAL_TEXT } = CONVERSATION_ATTACHMENT_LIMITS;
@@ -21,8 +21,11 @@ const { material_text_chars: MAX_ATTACHMENT_TEXT, round_text_chars: MAX_MATERIAL
 export const ASSISTANT_ATTACHMENT_OWNER: AttachmentOwner = { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, project_id: null };
 
 export interface AssistantAttachmentPort {
-  /** `admit` sees a newly read document's text before it is kept, and refuses it by throwing: then nothing is kept. */
-  attach(upload: MaterialUpload, options?: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void>; admit?: (text: string) => void }): Promise<ConversationAttachment>;
+  /**
+   * `admit` sees a newly read document's text before it is kept, and refuses it by throwing: then nothing is kept. `created` says
+   * whether this call kept the bytes or found the same ones already kept (on the strip, or named by a work).
+   */
+  attach(upload: MaterialUpload, options?: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void>; admit?: (text: string) => void }): Promise<KeptAttachment>;
   read(ref: MaterialRef, request: AttachmentRead): Promise<AttachmentReadResult>;
   /** Whether the bytes are still kept: an attachment the person can see and send again. */
   holds(ref: MaterialRef): boolean;
@@ -32,7 +35,7 @@ export interface AssistantAttachmentPort {
 
 export function assistantAttachments(home: string): AssistantAttachmentPort {
   return {
-    attach: (upload, options) => attachConversationFile(home, ASSISTANT_ATTACHMENT_OWNER, upload, options ?? {}),
+    attach: (upload, options) => keepConversationFile(home, ASSISTANT_ATTACHMENT_OWNER, upload, options ?? {}),
     read: (ref, request) => readConversationAttachment(home, ASSISTANT_ATTACHMENT_OWNER, ref, request),
     holds: ref => holdsConversationAttachment(home, ASSISTANT_ATTACHMENT_OWNER, ref),
     forget: refs => forgetOwnedAttachments(home, ASSISTANT_ATTACHMENT_OWNER, refs),
@@ -78,13 +81,14 @@ export class AssistantMaterialAccess {
     const room = typeof input.room === "number" ? Math.max(0, input.room) : Infinity;
     const tooLong = () => assistantErrors.limit("材料正文合计过长，请只带需要的片段");
     let attached: ConversationAttachment;
+    let created: boolean;
     let refused = false;
     const admit = (text: string) => {
       if (cutHead(text, MAX_ATTACHMENT_TEXT).length <= room) return;
       refused = true;
       throw tooLong();
     };
-    try { attached = await attachments.attach({ file_name: name, data_base64: input.data }, { ...control, admit }); }
+    try { ({ attachment: attached, created } = await attachments.attach({ file_name: name, data_base64: input.data }, { ...control, admit })); }
     catch (error) {
       if (refused) throw tooLong();
       throw (error as { code?: string }).code === "material.attachment.unsupported" ? assistantErrors.unsupported(said(error)) : assistantErrors.invalid(said(error));
@@ -93,9 +97,10 @@ export class AssistantMaterialAccess {
       return { material_id: `image-${randomUUID()}`, kind: "image", title: name, explicit: true,
         image: { attachment: attached.ref, media_type: attached.media_type, byte_length: attached.byte_length } };
     }
-    // A file kept but then not used is let go again, unless a work already refers to it: one that cannot be read, or has no words.
+    // A file this call kept but then cannot use (it cannot be read, or has no words) is let go again, unless a work already refers to
+    // it. The same bytes found kept (still on the strip, or named by a work) are someone's: not this call's to let go.
     const letGo = async () => {
-      if (!(this.store.referencesAttachment?.(attached.ref.subject.id) ?? false)) await attachments.forget?.([attached.ref]).catch(() => undefined);
+      if (created && !(this.store.referencesAttachment?.(attached.ref.subject.id) ?? false)) await attachments.forget?.([attached.ref]).catch(() => undefined);
     };
     const read = await attachments.read(attached.ref, { as: "text", signal: control.signal }).catch(async error => {
       await letGo();

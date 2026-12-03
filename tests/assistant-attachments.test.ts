@@ -246,6 +246,13 @@ test("a picture the person brings is kept by the platform's attachments and show
     await assert.rejects(service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64"), room: 0 }),
       (error: unknown) => error instanceof ActionError && error.code === "assistant.limit");
     assert.equal(attachments.holds(fitting.file_attachment!), true, "refusing a second copy does not let go of the first");
+    // The same bytes brought again, and this read stopped (the person cancels): the copy already on the strip is not this call's to let go.
+    const stopped = t.mock.method(attachments, "read", async () => { throw new DOMException("stopped", "AbortError"); });
+    await assert.rejects(service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64"), room: 1_001 }),
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid");
+    stopped.mock.restore();
+    assert.equal(attachments.holds(fitting.file_attachment!), true, "a stopped second read does not let go of the first copy");
+    assert.equal((await attachments.read(fitting.file_attachment!, { as: "text" })).text, "多".repeat(1_001), "the first copy still reads");
     // Two offers of the same new bytes at once, one past its room: the refused one kept nothing, so it lets go of nothing the other kept.
     const both = Buffer.from("并".repeat(1_001), "utf8");
     const [over, kept] = await Promise.allSettled([

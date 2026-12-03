@@ -180,14 +180,17 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   };
   // Only the title changed elsewhere: the answers still fit the questions, so the submission lands on the form as it is now and records
   // those questions (decision 70: no single-machine version check, specs/slimming-and-unified-permissions §5.9 item 52).
-  await click('[data-form-tab=preview]');await idle();await input(answer('text'),'标题改过照常提交');
+  // The merged question the person retitled above is a second required text question: it is answered too.
+  const both=`[data-answer-id="${read().forms[0]!.questions[1]!.id}"]`;
+  await click('[data-form-tab=preview]');await idle();await input(answer('text'),'标题改过照常提交');await input(both,'两处合在一起的回答');
   const other=openFormStore(homeDirectory,projectId!);try{other.update(id,{title:'其他客户端修改'});}finally{other.close();}
   await click('[data-form-submit]');await idle();assert.equal(read().submissions.length,2);
   const textId=originalQuestions.find(q=>q.type==='text')!.id;
-  assert.deepEqual(read().submissions.find(s=>s.answers[textId]==='标题改过照常提交')!.questions,read().forms[0]!.questions);
+  const asked=(questions:readonly {id:string;type:string;title:string;required:boolean}[])=>questions.map(q=>[q.id,q.type,q.title,q.required]);
+  assert.deepEqual(asked(read().submissions.find(s=>s.answers[textId]==='标题改过照常提交')!.questions),asked(read().forms[0]!.questions));
   // An answer is never recorded under different questions: once a question it answers is gone, the answers are checked against the
   // questions as they are now (not a version), the submit is refused in plain words and what was filled in stays on the page.
-  await click('[data-form-tab=preview]');await idle();await input(answer('text'),'尚未提交的答案');
+  await click('[data-form-tab=preview]');await idle();await input(answer('text'),'尚未提交的答案');await input(both,'两处合在一起的回答');
   const kept=read().forms[0]!.questions.filter(q=>q.type!=='rating');
   const removing=openFormStore(homeDirectory,projectId!);try{removing.update(id,{questions:kept});}finally{removing.close();}
   await click('[data-form-submit]');await idle();assert.equal(read().submissions.length,2);

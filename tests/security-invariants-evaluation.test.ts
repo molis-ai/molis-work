@@ -229,7 +229,7 @@ test("S-evaluation-isolation 3: isolated replay blocks external side-effect acti
       description: "测试用外部发送动作",
       kind: "operation",
       scope: "home",
-      effect: "write",
+      effect: "local_write",
       audiences: ["user"],
       permissions: ["connector.write"],
       subject_kinds: [],
@@ -246,7 +246,7 @@ test("S-evaluation-isolation 3: isolated replay blocks external side-effect acti
       description: "测试用本地写动作",
       kind: "operation",
       scope: "home",
-      effect: "write",
+      effect: "local_write",
       audiences: ["user"],
       permissions: [],
       subject_kinds: [],
@@ -255,6 +255,17 @@ test("S-evaluation-isolation 3: isolated replay blocks external side-effect acti
     },
   };
 
+  // Named and permissioned like a local write; only its declared effect says it sends out (113 W1-d).
+  const declaredSendDef: ActionDefinition<{ readonly to: string }, { readonly ok: boolean }> = {
+    ...externalSendDef,
+    capability_id: "outbox.deliver",
+    action: { ...externalSendDef.action, title: "投递", description: "测试用：只靠效果声明外发", effect: "external_send", permissions: [] },
+  };
+
+  const boundDeclared = defineAction(declaredSendDef, async () => {
+    externalSentCount += 1;
+    return { ok: true };
+  });
   const boundExternal = defineAction(externalSendDef, async () => {
     externalSentCount += 1;
     return { ok: true };
@@ -268,8 +279,8 @@ test("S-evaluation-isolation 3: isolated replay blocks external side-effect acti
   });
   service.registerProvider({
     provider: { provider_id: "946f7b93-ebcd-4a64-8a78-9e133f649f84", title: "回放目标", kind: "system" },
-    definitions: [boundExternal.definition, boundLocal.definition],
-    handlers: [boundExternal.handler, boundLocal.handler],
+    definitions: [boundExternal.definition, boundLocal.definition, boundDeclared.definition],
+    handlers: [boundExternal.handler, boundLocal.handler, boundDeclared.handler],
   });
 
   await service.invoke(
@@ -308,6 +319,10 @@ test("S-evaluation-isolation 3: isolated replay blocks external side-effect acti
       client.invoke(caller, externalSendDef, { to: "outside@example.com" }),
       refused("evaluation.replay_external_effect_blocked"),
     );
+    await assert.rejects(
+      client.invoke(caller, declaredSendDef, { to: "outside@example.com" }),
+      refused("evaluation.replay_external_effect_blocked"),
+    );
     await client.invoke(caller, localSaveDef, { text: "仅在隔离回放中写入" });
   });
 
@@ -320,8 +335,7 @@ test("S-evaluation-isolation 3: isolated replay blocks external side-effect acti
   assert.equal(localSavedCount, 1);
   assert.equal(run.effective_verdict, "passed");
   assert.equal(run.replay?.source_class, "replay");
-  assert.equal(run.replay?.blocked_external_effects.length, 1);
-  assert.equal(run.replay?.blocked_external_effects[0]?.capability_id, "connectors.gmail.send");
+  assert.deepEqual(run.replay?.blocked_external_effects.map(blocked => blocked.capability_id), ["connectors.gmail.send", "outbox.deliver"]);
   assert.ok((run.replay?.replay_record_ids.length ?? 0) >= 1);
 
   observation.layer.flush();

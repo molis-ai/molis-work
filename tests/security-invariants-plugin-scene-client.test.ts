@@ -19,7 +19,7 @@ const SCENES = "scenes:use";
 const textInput = { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"] };
 const decisionOutput = { type: "object", properties: { follow_up: { type: "boolean" } }, required: ["follow_up"] };
 const judgment: ActionDefinition = { capability_id: "judgments.scene-client", version: 1, operation: "command",
-  action: { title: "判断", description: "判断一段文字", kind: "judgment", scope: "project", audiences: ["user", "workflow", "mcp", "agent"], permissions: [],
+  action: { title: "判断", description: "判断一段文字", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp", "agent"], permissions: [],
     subject_kinds: ["feedback"], input_schema: textInput, output_schema: decisionOutput } };
 const judgmentRef = { capability_id: judgment.capability_id, version: judgment.version, provider_id: "system-judgments" };
 
@@ -39,7 +39,7 @@ function probe(short: string, options: ProbeOptions = {}) {
     bindings: new Map<string, ActionSceneBinding>(), readViews: [] as ActionCallContext[], beforeBindings: undefined as (() => Promise<void>) | undefined,
     duringAvailability: undefined as (() => void) | undefined, afterAttempt: undefined as (() => void) | undefined };
   const define = (name: string, operation: "command" | "query", scheduling?: "concurrent"): ActionDefinition<StepInput, boolean> => ({ capability_id: `${id}.${name}`, version: 1, operation,
-    action: { scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], title: name, description: name, kind: operation === "query" ? "query" : "operation",
+    action: { scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], title: name, description: name, kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write",
       ...(scheduling ? { scheduling } : {}),
       input_schema: { type: "object", required: ["step"], properties: { step: { type: "string" }, scene: { type: "string" }, version: { type: "integer" }, binding: { type: "string" }, project: { type: "string" } } },
       output_schema: { type: "boolean" } } });
@@ -541,7 +541,7 @@ test("T405-FULL17-C S-89 a target grant revoked during validate_authority is che
 test("T405-FULL17-B/D metadata refs do not execute commands, metered or undeclared queries and a different dispatch drops the envelope", async t => {
   const env = await platform(t), who = await stageCaller(env), seen: ActionCallContext[] = [];
   const query: ActionDefinition = { capability_id: "metadata.secret.read", version: 1, operation: "query", action: { title: "Secret query", description: "Metadata is not execution authority",
-    kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "boolean" } } };
+    kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "boolean" } } };
   const paid: ActionDefinition = { ...query, capability_id: "metadata.paid.read", action: { ...query.action, execution: { cost: "metered" } } };
   env.registry.registerProvider({ provider: { provider_id: "metadata-targets", kind: "system", title: "Metadata targets" }, definitions: [query, paid],
     handlers: [query, paid].map(definition => ({ ...definition, handle: (caller: ActionCallContext) => { seen.push(caller); return true; } })) });
@@ -556,7 +556,7 @@ test("T405-FULL17-B/D metadata refs do not execute commands, metered or undeclar
 
 test("T405-FULL17-B metadata dependencies use accepted refs while their callbacks keep the original execution refs", async t => {
   const env = await platform(t), dependency: ActionDefinition = { capability_id: "metadata.required.read", version: 1, operation: "query", action: {
-    title: "Required query", description: "Metadata dependency", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
+    title: "Required query", description: "Metadata dependency", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
   const views: ActionCallContext[] = [];
   env.registry.registerProvider({ provider: { provider_id: "metadata-dependency", title: "Dependency", kind: "system" }, definitions: [dependency],
     handlers: [{ ...dependency, handle: () => assert.fail("metadata must never execute a dependency"), availability: caller => { views.push(caller); return { available: true }; } }] });

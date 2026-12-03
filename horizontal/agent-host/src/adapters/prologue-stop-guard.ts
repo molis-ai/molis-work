@@ -1,5 +1,5 @@
 import { isTerminalEventType, type Runtime } from "@prologue/sdk";
-import { actionEffect, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ANNOUNCE_HELD, BUTTON_CLAIM_HELD, SAVED_CLAIM_HELD, WRITTEN_CALL_HELD, actedThisRound, emptyRoundFacts, internalIdsHeld, memoryFormationOff, memoryHeld, mentionsInternalIds, noteRoundEvent,
   writesToolCallAsText, type EndingClaim } from "./announce-guard.js";
@@ -44,7 +44,7 @@ async function changedThisRound(done: { client: AgentActionClient; invoked: Exac
     for (const reference of unique) {
       let view: ActionView | undefined;
       try { view = await exactBoundActionView(done.client, reference); } catch { return true; }
-      if (!view || actionEffect(view.action, view.capability_id) !== "read") return true;
+      if (!view || view.action.effect !== "read") return true;
     }
     return false;
   }
@@ -52,7 +52,7 @@ async function changedThisRound(done: { client: AgentActionClient; invoked: Exac
   if (!views) return true;
   return done.invoked.some(reference => {
     const view = views.find(row => row.capability_id === reference.capability_id && row.version === reference.version && row.provider.provider_id === reference.provider_id);
-    return !view || actionEffect(view.action, view.capability_id) !== "read";
+    return !view || view.action.effect !== "read";
   });
 }
 

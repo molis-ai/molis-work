@@ -5,6 +5,7 @@ import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
 export interface WebServerOptions {
+  cloudImLease?: import("./personal-auth.js").PersonalAccountLease;
   /** Installation-owned transport sessions, shared with the selected business core. */
   webSessions?: import("./web-sessions.js").WebSessions;
   /** Trusted Host-only account configuration/credential ports. Never populated from an HTTP request. */

@@ -1,4 +1,4 @@
-use crate::protocol::{ApiResult, Failure, body, event, fields, integer, require, string};
+use super::protocol::{ApiResult, Failure, body, event, fields, integer, require, string};
 use serde_json::{Value, json};
 use wasm_bindgen::JsValue;
 use worker::{D1Database, Method, Request, Response};
@@ -130,9 +130,9 @@ async fn archive(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<V
     let key = string(&value["mutation"], "key", 500)?.to_owned();
     let base = integer(&value["mutation"], "base")?;
     require(base > 0, 400, "INVALID_NUMBER")?;
-    let fingerprint = crate::changes::fingerprint_for(&value, "archive", None).await?;
+    let fingerprint = super::changes::fingerprint_for(&value, "archive", None).await?;
     if let Some(revision) =
-        crate::changes::replay(db, space, &namespace, &value["mutation"], &fingerprint).await?
+        super::changes::replay(db, space, &namespace, &value["mutation"], &fingerprint).await?
     {
         return Ok(json!({"accepted":true,"revision":revision}));
     }
@@ -144,7 +144,7 @@ async fn archive(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<V
     )
     .await?;
     head(db, space, &namespace, &key).await?;
-    crate::changes::upload_value(value, db, space, "archive", None).await
+    super::changes::upload_value(value, db, space, "archive", None).await
 }
 
 async fn pin(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<Value> {
@@ -219,7 +219,7 @@ async fn restore(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<V
     )?;
     require(source != base, 409, "SYNC_HISTORY_CURRENT")?;
     let row = version(db, space, namespace, key, source).await?;
-    crate::changes::upload_value(json!({"namespace":namespace,"policyRevision":integer(&value,"policyRevision")?,"mutation":{"operationId":operation,"key":key,"base":base,"value":serde_json::from_str::<Value>(string(&row,"value",524288)?)?},"attachments":serde_json::from_str::<Value>(string(&row,"attachments",524288)?)?}),db,space,"restore",Some(source)).await
+    super::changes::upload_value(json!({"namespace":namespace,"policyRevision":integer(&value,"policyRevision")?,"mutation":{"operationId":operation,"key":key,"base":base,"value":serde_json::from_str::<Value>(string(&row,"value",524288)?)?},"attachments":serde_json::from_str::<Value>(string(&row,"attachments",524288)?)?}),db,space,"restore",Some(source)).await
 }
 
 async fn purge(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<Value> {

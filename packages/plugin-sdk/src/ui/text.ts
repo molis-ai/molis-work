@@ -1,5 +1,5 @@
 import type { OwnedTextRef, TextArgs, TextDateOptions, TextDateStyle, TextNumberStyle, UiFormatTool, UiLocalePack, UiProjectedLocalePack, UiSayOptions, UiSayTool, UiTextProvider, UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
-import { PLATFORM_TEXT_OWNER, SHARED_OWNER } from "./text-keys.js";
+import { keyBelongsTo, PLATFORM_TEXT_OWNER, SHARED_OWNER } from "./text-keys.js";
 import { escapeHtml } from "./html.js";
 import { formatDate, formatMessage, formatNumber } from "./message-format.js";
 import { uiTextErrors } from "./text-errors.js";
@@ -170,10 +170,7 @@ export interface TextForTest {
  * name would never be found, and `t` would show the unavailable text: say instead that the owner is missing, and what to pass.
  */
 function refuseUnnamedPack(pack: UiLocalePack, owner: TextOwner): void {
-  const stray = Object.keys(pack.messages).find((key) => {
-    const first = key.split(".")[0];
-    return first !== owner.prefix && !(first === SHARED_OWNER && owner.owner === PLATFORM_TEXT_OWNER);
-  });
+  const stray = Object.keys(pack.messages).find((key) => !keyBelongsTo(key, owner));
   if (stray !== undefined) {
     throw new TypeError(`installTextForTest needs owners for the words of ${pack.owner.slice(0, 80)}: its key ${stray.slice(0, 80)} does not start with ${owner.prefix.slice(0, 80)}; pass owners: [pluginTextOwner(manifest)] for a plugin's own Manifest`);
   }

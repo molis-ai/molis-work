@@ -25,7 +25,7 @@ export function localToolsProbe(name = "toolsprobe", declaration: PluginLocalToo
   const id = testPluginUuid(`com.example.${name}`), permissions = ["storage:private", PLUGIN_LOCAL_TOOLS_PERMISSION], contexts: PluginStartContext[] = [];
   const action = (suffix: string, operation: "query" | "command"): ActionDefinition<{ path?: string }, unknown> => ({
     capability_id: `${name}.${suffix}`, version: 1, operation,
-    action: { title: suffix, description: "Ask the Host's local tools service", kind: operation === "query" ? "query" : "operation", scope: "home", audiences: ["user"],
+    action: { title: suffix, description: "Ask the Host's local tools service", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "home", audiences: ["user"],
       permissions: [PLUGIN_LOCAL_TOOLS_PERMISSION], subject_kinds: [], scheduling: "concurrent",
       input_schema: { type: "object", properties: { path: { type: "string" } } } },
   });

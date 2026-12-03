@@ -26,7 +26,7 @@ const SHIPPED = "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb";
 const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], input_schema: { type: "object" } };
 function hello(id: string): ActionDefinition<Record<string, never>, string> {
   return { capability_id: `${id}.hello`, version: 1, operation: "query",
-    action: { ...shape, title: "问候", description: "夹具插件的一个只读动作", kind: "query", permissions: [], output_schema: { type: "string" } } };
+    action: { ...shape, title: "问候", description: "夹具插件的一个只读动作", kind: "query", effect: "read", permissions: [], output_schema: { type: "string" } } };
 }
 
 /** A plugin that exists only for the test: one read-only action, no permissions, no services. */

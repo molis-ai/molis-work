@@ -1,5 +1,5 @@
 import type { ActionAudience, ActionDefinition, ActionMetadata, ActionProviderRegistration, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createActionDefinition, defineAction } from "@molis-ai/molis-work-plugin-sdk";
+import { createActionDefinition, defineAction, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { StudioBuildResult } from "./build.js";
 import { StudioDrafts, type StudioDraft } from "./drafts.js";
 
@@ -22,37 +22,37 @@ const message = {
 const buildUuid = { type: "object", properties: { build_uuid: { type: "string", minLength: 1 } }, required: ["build_uuid"] } as const;
 
 const EVERY_CALLER: readonly ActionAudience[] = ["user", "agent", "workflow", "mcp"];
-/** Deleting a draft removes the person's work for good, and nothing yet tells an Agent's, workflow's or MCP's call to it apart from a
- * reversible one (the effect declarations of batch 113-3 W1-d); until they do, only the person deletes. */
+/** Deleting a draft removes the person's work for good, so only the person deletes it. Whether an Agent, workflow or MCP call may too,
+ * now that a destructive call asks the person first (113-3 W1-d), is the user's decision; until then this stays as it was. */
 const PERSON_ONLY: readonly ActionAudience[] = ["user"];
 
 /**
- * A Home-wide action whose input type is read from its schema; only the output is written by hand. Each states its effect (113-3 W1-d):
- * reading the drafts reads; creating a draft and building it write this Home's own files (the build only replaces the draft's own build
- * folder, nothing leaves the Home); deleting a draft removes the person's work with no way to get it back.
+ * A Home-wide action whose input type is read from its schema; only the output is written by hand. Its shape says what calling it does
+ * (113-3 W1-d): reading the drafts is a query; creating a draft and building it write this Home's own files (the build only replaces the
+ * draft's own build folder, nothing leaves the Home); deleting a draft removes the person's work with no way to get it back.
  */
-const define = <Output>(effect: NonNullable<ActionMetadata["effect"]>, audiences = EVERY_CALLER, scheduling?: ActionMetadata["scheduling"]) => <const Input extends Record<string, unknown>>(id: string, operation: ActionDefinition["operation"], title: string,
+const define = <Output>(audiences = EVERY_CALLER, scheduling?: ActionMetadata["scheduling"]) => <const Input extends Record<string, unknown>>(id: string, shape: ActionShape, title: string,
   description: string, input: Input, output: Record<string, unknown>): ActionDefinition<InferActionInput<Input>, Output> =>
-  createActionDefinition<InferActionInput<Input>, Output>(id, operation, {
-    title, description, scope: "home", effect, audiences, permissions: [], subject_kinds: [],
+  createActionDefinition<InferActionInput<Input>, Output>(id, shape, {
+    title, description, scope: "home", audiences, permissions: [], subject_kinds: [],
     input_schema: input, output_schema: output, ...(scheduling ? { scheduling } : {}),
   }, 1);
 
 export const pluginStudioActions = {
-  create: define<{ draft: StudioDraft }>("write")("plugin_builder.drafts.create", "command", "新建插件草稿",
+  create: define<{ draft: StudioDraft }>()("plugin_builder.drafts.create", "local_write", "新建插件草稿",
     "为本人新建一份插件草稿，草稿属于个人、不属于项目；插件的唯一 ID 在新建时确定。",
     { type: "object", properties: { title: { type: "string", minLength: 1, pattern: "\\S" } }, required: ["title"] },
     { type: "object", properties: { draft }, required: ["draft"] }),
-  list: define<{ drafts: StudioDraft[] }>("read")("plugin_builder.drafts.list", "query", "列出插件草稿",
+  list: define<{ drafts: StudioDraft[] }>()("plugin_builder.drafts.list", "query", "列出插件草稿",
     "列出本人的插件草稿，最近改动的在前。",
     { type: "object", properties: {} }, { type: "object", properties: { drafts: { type: "array", items: draft } }, required: ["drafts"] }),
-  get: define<{ draft: StudioDraft }>("read")("plugin_builder.drafts.get", "query", "读取插件草稿",
+  get: define<{ draft: StudioDraft }>()("plugin_builder.drafts.get", "query", "读取插件草稿",
     "按草稿 ID 读取一份插件草稿。", buildUuid, { type: "object", properties: { draft }, required: ["draft"] }),
-  delete: define<{ removed: boolean }>("irreversible", PERSON_ONLY)("plugin_builder.drafts.delete", "command", "删除插件草稿",
+  delete: define<{ removed: boolean }>(PERSON_ONLY)("plugin_builder.drafts.delete", "destructive", "删除插件草稿",
     "删除本人的一份插件草稿；已经不在的草稿返回 removed: false。",
     buildUuid, { type: "object", properties: { removed: { type: "boolean" } }, required: ["removed"] }),
   // Building waits on esbuild; it runs beside other calls and commits its output only after `beforeEffect` (cancel, revoke: nothing is swapped in).
-  build: define<StudioBuildResult>("write", EVERY_CALLER, "concurrent")("plugin_builder.build", "command", "构建插件草稿",
+  build: define<StudioBuildResult>(EVERY_CALLER, "concurrent")("plugin_builder.build", "local_write", "构建插件草稿",
     "用 esbuild 把草稿打包到草稿旁边的构建目录，返回产物与错误、提示；草稿里声明的脚本从不执行。",
     buildUuid, { type: "object", properties: {
       ok: { type: "boolean" }, outputs: { type: "array", items: { type: "string" } },

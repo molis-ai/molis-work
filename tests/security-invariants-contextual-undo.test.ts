@@ -22,7 +22,7 @@ const focus: SurfaceFocus = { context_id: "c1", plugin_id: "94020ba8-1177-4976-a
 const provider = { provider_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", title: "Notes", kind: "plugin", plugin_install_id: "install-1" } as ActionView["provider"];
 const view = (capability_id: string, action: Partial<ActionView["action"]> = {}, operation: ActionView["operation"] = "command", install = provider): ActionView => ({
   capability_id, version: 1, provider_id: provider.provider_id, operation, provider: install, availability: { available: true },
-  action: { title: capability_id, description: capability_id, kind: operation === "query" ? "query" : "operation", scope: "project", audiences: ["user"], permissions: [],
+  action: { title: capability_id, description: capability_id, kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: ["user"], permissions: [],
     subject_kinds: ["note"], input_schema: { type: "object", required: ["title"], properties: { title: { type: "string" }, request_id: { type: "string" } } }, ...action },
 } as ActionView);
 const intake = { intake_id: "note", item_kind: "note", title: "笔记", verb: "记成笔记", describe: "一条笔记", examples: ["一句话"], prepare: { capability_id: "notes.offers", version: 1 } };

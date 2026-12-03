@@ -2,7 +2,7 @@ import { AssistantSettingRecords } from "./assistant-setting-records.js";
 import { AssistantActionPolicies } from "./assistant-action-policies.js";
 import { AssistantPermissionTransitions } from "./assistant-permission-transitions.js";
 import { AssistantRequests } from "./assistant-requests.js";
-import type { ActionResultPresentation } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionResultPresentation, EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantThreadRound } from "./assistant-thread-types.js";
 import { randomUUID } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
@@ -158,7 +158,7 @@ export interface StoredCard {
   summary: string;
   provider: string;
   capability_title: string;
-  effect: "read" | "write" | "irreversible";
+  effect: EffectClass;
   reference: { capability_id: string; version: number; provider_id: string };
   input: unknown;
   input_schema: Record<string, unknown>;

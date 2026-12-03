@@ -10,7 +10,7 @@ import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-c
  * waits its turn like any other, instead of overtaking the operation that does hold the line.
  */
 const definition = (id: string, scope: "project" | "home", concurrent = false): ActionDefinition => ({ capability_id: id, version: 1, operation: "command",
-  action: { title: id, description: id, kind: "operation", scope, ...(concurrent ? { scheduling: "concurrent" as const } : {}),
+  action: { title: id, description: id, kind: "operation", effect: "local_write", scope, ...(concurrent ? { scheduling: "concurrent" as const } : {}),
     audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } });
 const settle = (milliseconds = 40) => new Promise(resolve => setTimeout(resolve, milliseconds));
 
@@ -51,9 +51,9 @@ test("a serial action a concurrent action calls waits behind the operation that 
 test("B103-04 a pure read does not wait behind a command that holds the project line; a query that writes, and every command, still do", async () => {
   const host = new LocalHost<{}>({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const reference = { project_id: "p1", storage_key: "memory:p1" };
-  const query = (id: string, effect?: "write"): ActionDefinition => ({ capability_id: id, version: 1, operation: "query",
-    action: { title: id, description: id, kind: "query", scope: "project", ...(effect ? { effect } : {}), audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } });
-  const edit = definition("fixture.edit", "project"), read = query("fixture.read"), marks = query("fixture.marks", "write"), touch = definition("fixture.touch", "project");
+  const query = (id: string, effect?: "local_write"): ActionDefinition => ({ capability_id: id, version: 1, operation: "query",
+    action: { title: id, description: id, kind: "query", effect: "read", scope: "project", ...(effect ? { effect } : {}), audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } });
+  const edit = definition("fixture.edit", "project"), read = query("fixture.read"), marks = query("fixture.marks", "local_write"), touch = definition("fixture.touch", "project");
   const gate = Promise.withResolvers<void>(), editEntered = Promise.withResolvers<void>();
   const log: string[] = [];
   let value = 0;
@@ -132,9 +132,9 @@ test("the Home line is held the same way: a concurrent Home action cannot overta
 test("HomeLine and project-catalog pure reads run beside a held Home command; write queries, commands, and forged references still wait", async () => {
   const host = new LocalHost<{}>({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const reference = { project_id: "p1", storage_key: "memory:p1" };
-  const query = (id: string, scope: "home" | "project", effect?: "write"): ActionDefinition => ({ capability_id: id, version: 1, operation: "query",
-    action: { title: id, description: id, kind: "query", scope, ...(effect ? { effect } : {}), audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } });
-  const edit = definition("fixture.home.edit", "home"), read = query("fixture.home.read", "home"), marks = query("fixture.home.marks", "home", "write"), touch = definition("fixture.home.touch", "home");
+  const query = (id: string, scope: "home" | "project", effect?: "local_write"): ActionDefinition => ({ capability_id: id, version: 1, operation: "query",
+    action: { title: id, description: id, kind: "query", effect: "read", scope, ...(effect ? { effect } : {}), audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } });
+  const edit = definition("fixture.home.edit", "home"), read = query("fixture.home.read", "home"), marks = query("fixture.home.marks", "home", "local_write"), touch = definition("fixture.home.touch", "home");
   const slowRead = query("fixture.home.slow_read", "home");
   const catalogRead = query("fixture.catalog.read", "project"), catalogWrite = definition("fixture.catalog.write", "project");
   const gate = Promise.withResolvers<void>(), editEntered = Promise.withResolvers<void>();

@@ -27,7 +27,7 @@ export function composerSourcePlugin(prefix = "composernotes", words?: { name_te
   const id = testPluginUuid(`com.example.${prefix}`);
   const reader = defineSubjectContextAction(`${prefix}.read`, 1, NOTE_KIND, "测试笔记", []);
   const pick: ActionDefinition<ComposerPickInput, ComposerPickOutput> = { capability_id: `${prefix}.pick`, version: 1, operation: "query",
-    action: { title: "选测试笔记", description: "按标题找这个项目的测试笔记", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [NOTE_KIND],
+    action: { title: "选测试笔记", description: "按标题找这个项目的测试笔记", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [NOTE_KIND],
       input_type: COMPOSER_PICK_INPUT_TYPE, output_type: COMPOSER_PICK_OUTPUT_TYPE, input_schema: COMPOSER_PICK_INPUT_SCHEMA, output_schema: COMPOSER_PICK_OUTPUT_SCHEMA,
       composer_source: { title: "测试笔记", ...(words ? { title_text: words.title_text } : {}), layers: ["ai", "plain"] } } };
   const notes = [{ id: "n1", title: "访谈记录" }, { id: "n2", title: "访谈提纲" }, { id: "n3", title: "周报" }];
@@ -68,7 +68,7 @@ export function composerMountPlugin(reader: ActionDefinition) {
   const sent: MountSubmission[] = [];
   const submit: ActionDefinition<MountSubmission, { state: "sent" } | { state: "failed"; message: string; unreadable: { index: number; reason: string }[] }> = {
     capability_id: "composermount.submit", version: 1, operation: "command",
-    action: { title: "发出评论", description: "发出输入框里的评论与选中的资料", kind: "operation", effect: "write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
+    action: { title: "发出评论", description: "发出输入框里的评论与选中的资料", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
       required_actions: [{ capability_id: reader.capability_id, version: reader.version }],
       input_schema: { type: "object", additionalProperties: true, required: ["text", "materials", "controls", "request_id"], properties: {
         text: { type: "string" }, materials: { type: "array" }, controls: { type: "object" }, request_id: { type: "string" }, delivery: { type: "string" } } } },

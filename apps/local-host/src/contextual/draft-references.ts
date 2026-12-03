@@ -6,7 +6,7 @@ export const DRAFT_REFERENCE_PERMISSION = "ui:drafts";
 const errors = defineErrorCodes("contextual", { draft_missing: "not_found", draft_owner: "forbidden", draft_capacity: "conflict", draft_closed: "unavailable" });
 const purpose = { type: "string", minLength: 1, maxLength: 120 } as const;
 const define = <O>() => <const S extends ActionSchema>(name: string, version: number, input: S, output: ActionSchema) =>
-  createActionDefinition<InferActionInput<S>, O>(name, "command", { title: "交接一次性页面草稿", description: "只为当前用户和项目暂存文字；引用按用途校验、限时且只消费一次，不保存业务事实", kind: "operation", scope: "project", audiences: ["user"], permissions: [DRAFT_REFERENCE_PERMISSION], subject_kinds: [], input_schema: input, output_schema: output }, version);
+  createActionDefinition<InferActionInput<S>, O>(name, "local_write", { title: "交接一次性页面草稿", description: "只为当前用户和项目暂存文字；引用按用途校验、限时且只消费一次，不保存业务事实", kind: "operation", scope: "project", audiences: ["user"], permissions: [DRAFT_REFERENCE_PERMISSION], subject_kinds: [], input_schema: input, output_schema: output }, version);
 export const draftReferenceActions = {
   issue: define<{ reference: string; expires_at: string }>()("contextual.draft_reference.issue", 1,
     objectSchema({ purpose, text: { type: "string", minLength: 1, maxLength: 4000 } } as const), objectSchema({ reference: { type: "string" }, expires_at: { type: "string" } })),

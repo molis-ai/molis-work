@@ -6,7 +6,7 @@ import { ActionService, CapabilityRegistry } from "@molis-ai/molis-work-kernel";
 import { actionHttpStatus, bindOwnerPluginAction } from "@molis-ai/molis-work-plugin-sdk";
 
 const action: ActionDefinition<Record<string, never>, null> = { capability_id: "example.availability.save", version: 1, operation: "command", action: {
-  title: "Save", description: "A write guarded by its owner", kind: "operation", scope: "home", audiences: ["user"], permissions: [], subject_kinds: [],
+  title: "Save", description: "A write guarded by its owner", kind: "operation", effect: "local_write", scope: "home", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "null" },
 } };
 const caller: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", permissions: [] };

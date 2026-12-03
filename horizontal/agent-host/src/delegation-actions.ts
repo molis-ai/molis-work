@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { actionEffect, requireSynchronous, type ActionView, type ActionDelegationExtraction } from "@molis-ai/molis-work-contracts/platform/actions";
+import { requireSynchronous, type ActionView, type ActionDelegationExtraction } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionReviewAuthority, AgentDelegationSubject, AgentDelegationTargetOwner, ReviewDecisionSource } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { canonicalJsonText, extractActionDelegation } from "@molis-ai/molis-work-plugin-sdk";
 import { actionDigest } from "./action-digest.js";
@@ -67,7 +67,7 @@ export function prepareActionDelegation(proposal: WorkActionProposal, control: R
     };
     current();
     let decision: ActionDecision;
-    const isRead = view.operation === "query" && actionEffect(view.action, view.capability_id) === "read";
+    const isRead = view.operation === "query" && view.action.effect === "read";
     if (!isRead && permission.mode === "read-only") throw agentErrors.review_not_permitted("当前工作只允许读取，不能批准或执行改动");
     else if (required) decision = { state: "confirm", reason: "required" };
     else if (isRead) decision = { state: "read" };

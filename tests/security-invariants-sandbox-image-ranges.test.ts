@@ -18,7 +18,7 @@ const OTHER = { ...IDENTITY, installationId: "install-other" } as const;
 const code = (expected: string) => (error: unknown) => (error as { code?: string } | undefined)?.code === expected;
 const HOST = "images.example.com", ADDRESS = `https://${HOST}/v1`;
 const EFFECTS: SandboxEffects = { imageGeneration: ["read", "bind", "generate"], networkDomains: [HOST] };
-const operation = (kind: "query" | "command" = "command", effects: SandboxEffects = EFFECTS): SandboxOperationContract => ({ id: "go", kind, input: { type: "null" }, output: { type: "null" }, errors: [], effects, examples: [] });
+const operation = (kind: "query" | "command" = "command", effects: SandboxEffects = EFFECTS): SandboxOperationContract => ({ id: "go", kind, ...(kind === "command" ? { effect: "local_write" as const } : {}), input: { type: "null" }, output: { type: "null" }, errors: [], effects, examples: [] });
 const storage = { get: () => null, set: () => {}, delete: () => false, compareAndSet: () => true };
 const request = { slot_id: "main", base_url: ADDRESS, expected_revision: "r1", protocol: "openai-images", model: "img-1", prompt: "一只猫" };
 /** Distinct bytes per picture, so a part from the wrong picture or offset cannot pass for the right one. */
@@ -188,7 +188,7 @@ test("BL-918 B27-IMG-04 the result lives exactly as long as its call: ended, can
 
 const mac = { skip: process.platform !== "darwin" };
 const RUNNER_CONTRACT = (effects: SandboxEffects): SandboxPluginContract => ({ version: 1, pluginId: IDENTITY.pluginId, revision: "one", entities: [], pages: [], acceptance: [],
-  operations: [{ id: "run", kind: "command", input: { type: "string" }, output: { type: "string" }, effects, errors: [], examples: [{ input: "", output: "" }] }] });
+  operations: [{ id: "run", kind: "command", effect: "local_write", input: { type: "string" }, output: { type: "string" }, effects, errors: [], examples: [{ input: "", output: "" }] }] });
 const BUNDLE = `export const operations = { run: async (input, sdk) => {
   const result = await sdk.imageGeneration.generate({ slot_id: 'main', base_url: '${ADDRESS}', expected_revision: 'r1', protocol: 'openai-images', model: 'img-1', prompt: input });
   let sum = 0; const sizes = result.images.map(image => { const bytes = Buffer.from(image.base64, 'base64'); for (const byte of bytes) sum = (sum * 31 + byte) >>> 0; return bytes.length; });

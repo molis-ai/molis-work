@@ -1,4 +1,4 @@
-import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { EffectClass, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   HomePageDiffResult,
   HomePageOverview,
@@ -22,12 +22,22 @@ import {
   t as uiText,
 } from "./mainline-ui.js";
 
+/** What each effect class tells the person approving a page (113 W1-d: all five). */
+const EFFECT_TEXT: Readonly<Record<EffectClass, string>> = {
+  read: "workbench.home-pages.effect-read",
+  local_write: "workbench.home-pages.effect-write",
+  exec: "workbench.home-pages.effect-exec",
+  external_send: "workbench.home-pages.effect-external-send",
+  destructive: "workbench.home-pages.effect-irreversible",
+};
+
 export interface InspectedAction extends ExactActionReference {
   readonly title: string;
   readonly description: string;
   readonly provider_title: string;
   readonly operation: string;
-  readonly effect: "read" | "write" | "irreversible";
+  /** Absent when the action is not in the directory any more (`unavailable_code: "missing"`): nothing is guessed. */
+  readonly effect?: EffectClass;
   readonly external: boolean;
   readonly metered: boolean;
   readonly available: boolean;
@@ -407,12 +417,7 @@ export function renderApprovalDialogHtml(options: {
     ? inspect.actions
         .map((action, index) => {
           const carried = priorApprovedKeys.has(homeActionIdKey(action));
-          const consequence =
-            action.effect === "irreversible"
-              ? uiText.text("workbench.home-pages.effect-irreversible")
-              : action.effect === "write"
-                ? uiText.text("workbench.home-pages.effect-write")
-                : uiText.text("workbench.home-pages.effect-read");
+          const consequence = action.effect ? uiText.text(EFFECT_TEXT[action.effect]) : "";
           const extra = [
             consequence,
             action.external ? uiText.text("workbench.home-pages.effect-external") : "",

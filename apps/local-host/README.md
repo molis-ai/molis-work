@@ -403,7 +403,7 @@ WORK-07 的订阅、席位与平台变更专项联调：构建后以 `MOLIS_AUTH
 
 冲突解决由 workspace Git owner 核定已审正文、工作文件和暂存索引。准备和刷新临时索引时都禁用配置中的内容过滤器，受审文件的转换单独核对。发布前只刷新 stat，用户可以解决后直接放弃合并。刷新略过子模块检查与额外 hook，暂存内容由已审 blob 决定。原 HEAD、索引、文件身份和锁在发布时复核，部分写入仍给出待核对结果。`tests/git-operations.test.ts` 的 QEA-40/162 执行真实 resolve→merge-abort，核对其他暂存项、工作区修改和缺失项，以及过滤器和 hook 次数。
 
-助理保留的 `/api/assistant/memories` 读回正式 `version`，四种写操作经 `memory.change@1` 传原 `expected_version` 和HTTP取消，不绕过动作合同或补当前版本；缺版本拒绝。`memory-prefs`仍原子更新个人和项目默认，保留具体项目覆写。回归：`tests/security-invariants-assistant-memory-management.test.ts`（QEA-56/57）。
+助理保留的 `/api/assistant/memories` 读回正式 `version`，改写、停用、启用经 `memory.change@1`、删除经 `memory.remove@1`，都传原 `expected_version` 和HTTP取消，不绕过动作合同或补当前版本；缺版本拒绝。`memory-prefs`仍原子更新个人和项目默认，保留具体项目覆写。回归：`tests/security-invariants-assistant-memory-management.test.ts`（QEA-56/57）。
 
 场景执行与 required_scene 依赖按原场景引用查询，普通 usages 只投影实际绑定的判断；推荐来源为 subject-offers 时仍查询完整授权目录。Host 策略与 Kernel 当前授权各自负责原边界，不缓存跨等待的批准。Inbox 批量更新通过同一生产路径验证，见 quality-experience-audit QEA-90/91。
 
@@ -412,3 +412,7 @@ Skill草稿采用由Host组合签名安装与Agent definitions结算：Home/Proj
 签名插件数据库升级由 SQLite worker 一次写入库结构、安装版本及批准。提交成功后，Host 在原安装范围发布新版本，再检查本人确认调用是否仍能接收回执。迟到的取消或撤权保留已经提交的版本及可用目录，后续本人可重新读取。QEA-137 覆盖 Home 和项目的真实提交回执与同版重试。
 
 第 102-2 批运行与维护硬化：① 常驻宿主在控制令牌与幂等门之后暴露 `POST /api/internal/home-maintenance`（`src/home-maintenance-gateway.ts`，`S-07`），拒绝浏览器页面会话头（`x-molis-work-page-session`/`sec-fetch-site`），通过 `createOnlineHomeSnapshot` 在 Host 内在线复制整个 Home；CLI 客户端 `requestResidentHomeSnapshot` 发送令牌前先经随机 challenge HMAC `/health?challenge=` 验权，任何拒绝、启动/升级/空间切换中、冒充者或结果未知均不回退离线直开库（回归：`tests/security-invariants-home-backup.test.ts`）。② Web/LaunchAgent/CLI/Desktop 统一经 `selectAvailableHostPort`（`src/host-endpoint.ts`）优先绑定 `4173`、冲突（含 macOS 通配监听）回退 `4174–4199` 并写 `run/endpoint.json`（回归：`tests/host-endpoint.test.ts`）。③ `/health` 新增 O(1) `active_work` 计数（聚合活跃 PTY、Agent Run 与插件后台作业），供桌面端 `⌘Q` 退出前 ≤400 ms 查询。④ `src/project-statement-worker.ts` 改为仅在语句/事务活跃期按需开启 50 ms RSS 采样（零空闲唤醒），并在派发前与每句返回前立即复查 `rssMb`（`S-59`，回归：`tests/security-invariants-sandbox-project-database-limits.test.ts`）。
+
+### Team discussions
+
+The discussion sidebar uses the active personal space’s account lease and cloud endpoint. The owner publishes a project to a team; members select that shared project in their own sidebar. The Host keeps the account token, cached history and pending sends in their respective account scopes. Opening the sidebar starts incremental reads. Hiding it stops the polling loop. A rejected room loses its cached history and retains the author’s unsent text. For the two-Home browser check, see `examples/personal-sync-tools/desktop-im.test.mjs`.

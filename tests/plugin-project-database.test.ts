@@ -57,10 +57,10 @@ function probe(options: ProbeOptions = {}) {
   const { name = "dataprobe", permissions = [STORAGE, READ, WRITE], execution, version = "1.0.0", onStop } = options;
   const shape = { scope: "project" as const, audiences: ["user" as const], permissions: [], subject_kinds: [] };
   const note: ActionDefinition<{ text: string }, string> = { capability_id: `${idOf(name)}.note`, version: 1, operation: "command",
-    action: { ...shape, title: "记一行", description: "把一行字写进插件自己的库", kind: "operation",
+    action: { ...shape, title: "记一行", description: "把一行字写进插件自己的库", kind: "operation", effect: "local_write",
       input_schema: { type: "object", required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } };
   const count: ActionDefinition<Record<string, never>, number> = { capability_id: `${idOf(name)}.count`, version: 1, operation: "query",
-    action: { ...shape, title: "数一数", description: "读自己的库里有几行", kind: "query",
+    action: { ...shape, title: "数一数", description: "读自己的库里有几行", kind: "query", effect: "read",
       input_schema: { type: "object" }, output_schema: { type: "number" } } };
   const started: Array<PluginHostServices | undefined> = [];
   const preflight: Array<PluginUpgradeContext["services"]> = [];

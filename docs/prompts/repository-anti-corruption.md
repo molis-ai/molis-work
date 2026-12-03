@@ -111,7 +111,7 @@
 - **工作台按包名引入所有插件**：能由声明得到的，不再硬编码。
 - **两套能力机制并存**：旧的宿主能力注册表（`HostCapabilityDefinition`、`registerCapability`）与统一动作服务同时在用。给出收敛方案：对外能力只经动作服务注册、发现与调用；旧注册表退役，或只留宿主内部装配用途并写明边界。
 - **宿主瘦身与 AI 层**：插件专属的业务逻辑移回插件包；每个插件各写一份的 AI 适配，收敛到宿主统一的推理端口；Agent Host 的合同保持精简；哪些能力下沉 Prologue、哪些留在业务层，按整理要求第 8 节判断。
-- **留在工作台的 Goals 界面**，以及**实验线**（`server/`、`apps/server`、`packages/im-ui`）：给出归位或移出主线的判断。
+- **留在工作台的 Goals 界面**，以及**讨论侧栏**（`packages/im-ui`）：核对本机协作模块和 Rust 团队讨论的事实归属，检查浏览器的令牌隔离。
 - **测试大量直接引用包内部源码**：重构时测试先坏。改为经公共入口或测试端口，测试保护行为而不是内部结构。
 - 依赖方向、循环依赖与深层引用用门禁守住；`pnpm boundary:check` 缺的规则补上。
 
@@ -350,7 +350,7 @@ Manifest `methods`、撤销声明、到期提醒、后台任务回报、放置�
 | R-14 | `.impeccable/` 有约 1,000 个入库的评审截图与 mock | `git ls-files .impeccable` |
 | 皮肤 | 四代皮肤叠加下发：16 个样式模块 11,338 行经 `visual-foundation.ts` 全部进入每张页面，靠覆盖生效 | `packages/design-system/src/visual-foundation.ts` |
 | Goals UI | Goals 的界面组合仍有十几个 `goals-*.ts` 留在工作台，没有完全进插件包 | `apps/workbench/src/goals-*.ts` |
-| Server | `server/`、`apps/server`、`packages/im-ui` 是实验性的跨设备接续与群聊，没有产品入口 | 第一轨清理已在 SSOT 标注 |
+| Server | Rust Worker 承载个人同步与团队讨论；工作台讨论侧栏通过宿主接入，本机协作位于 `modules/local-collab` | 第一轨清理已在 SSOT 标注 |
 | N-01 | 两个铃铛并存；插件通知铃铛那条线留下两条无人使用的占位文案 | 第一步定唯一入口；本步删除遗留代码与「通知，暂不可用」「通知功能即将开放」 |
 | N-02 | `vendor/prologue-sdk/` 有 4 份 tgz，超出 `AGENTS.md` 规定 | `assistant-memory`、`compaction-growth`、`resource-intake`、`side-panel-memory` |
 | N-03 | 横向服务承载业务规则：平台记忆落在 `horizontal/memory`，负责写入门与自动写入决策；放置落在 `horizontal/placement`，记录业务关系 | `docs/system/ARCHITECTURE.md` 对 Module 与横向服务的定义 |

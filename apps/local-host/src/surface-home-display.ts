@@ -24,7 +24,7 @@ export type SurfaceReceiver = { action: ActionView; reader: ActionView; station:
 export const isPlacementReceiver = (view: Omit<ActionView, "availability">) => view.operation === "command" && view.action.scope === "project"
   && view.provider.project_id !== undefined && view.action.workflow_content?.role === "receive";
 export const isSafeSurfaceReader = (view: ActionView) => view.operation === "query" && !view.action.external && view.action.execution?.cost !== "metered"
-  && !view.action.permissions.includes("model:invoke") && (view.action.effect === undefined || view.action.effect === "read");
+  && !view.action.permissions.includes("model:invoke") && view.action.effect === "read";
 
 export function availableSurfaceReceivers(sample: HomeReadSample): SurfaceReceiver[] {
   const installed = sample.catalog.entries.filter(entry => entry.record.state === "running" && entry.installation.scope === "project");

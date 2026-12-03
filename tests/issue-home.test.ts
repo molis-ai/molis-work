@@ -14,11 +14,11 @@ const caller: ActionExecutionContext = { actor_id: "external-client", project_id
 const picture = { name: "截图.png", data_url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7x8AAAAASUVORK5CYII=" };
 const original = { title: "记录窗口切换问题", type: "experience" as const, description: "  原话\n第二行\n", images: [picture] };
 
-test("ISSUE-03 actions explicitly declare read, write and irreversible effects", () => {
+test("ISSUE-03 actions explicitly declare their read, local_write and destructive effects", () => {
   for (const action of [issuesActions.list, issuesActions.read]) assert.equal(action.action.effect, "read");
-  for (const action of [issuesActions.create, issuesActions.update]) assert.equal(action.action.effect, "write");
-  assert.equal(issuesActions.delete.action.effect, "irreversible");
-  assert.equal(actionReachesAudience(issuesActions.delete.action, "issues.delete", "plugin"), false);
+  for (const action of [issuesActions.create, issuesActions.update]) assert.equal(action.action.effect, "local_write");
+  assert.equal(issuesActions.delete.action.effect, "destructive");
+  assert.equal(actionReachesAudience(issuesActions.delete.action, "plugin"), false);
 });
 
 test("ISSUE-09 images persist with the issue, unrelated edits preserve them, and lists omit image bodies", async t => {

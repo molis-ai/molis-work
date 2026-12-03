@@ -27,7 +27,7 @@ const STARTUP_MAX_ATTEMPTS = 25;
  * needs everything a tick does, so it declares the same permissions; the platform lets a call use a service only if the action says so.
  */
 export function feedWakeAction(tick: ActionDefinition): ActionDefinition<ScheduleWakeupInput, ScheduleWakeupReply> {
-  return createActionDefinition<ScheduleWakeupInput, ScheduleWakeupReply>("feed.sources.wake", "command", {
+  return createActionDefinition<ScheduleWakeupInput, ScheduleWakeupReply>("feed.sources.wake", "local_write", {
     title: "拉取到期来源", description: "平台的定时器叫醒 Feed：拉取已到期的来源，并更新各来源的下次拉取时间",
     audiences: ["plugin"], scheduling: "concurrent", permissions: tick.action.permissions, subject_kinds: [],
     execution: { timeout_ms: 660_000 },

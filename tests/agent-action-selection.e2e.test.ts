@@ -16,9 +16,9 @@ import { CODING_COMPOSER, CODING_OPEN, codingAdd, codingType } from "./fixtures/
 
 test("Character and Coding discover authorized unknown actions, preserve exact selections and explain withdrawn providers", { timeout: 180_000 }, async t => {
   const read: ActionDefinition = { capability_id: "unknown.character-notes.read", version: 2, operation: "query", action: {
-    title: "读取校验笔记", description: "读取此插件的原始笔记", kind: "query", scope: "project", audiences: ["agent"], permissions: ["notes:read"], subject_kinds: [],
+    title: "读取校验笔记", description: "读取此插件的原始笔记", kind: "query", effect: "read", scope: "project", audiences: ["agent"], permissions: ["notes:read"], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "string" } } };
-  const write: ActionDefinition = { ...read, capability_id: "unknown.character-notes.write", operation: "command", action: { ...read.action, title: "修改校验笔记", kind: "operation", permissions: ["notes:write"] } };
+  const write: ActionDefinition = { ...read, capability_id: "unknown.character-notes.write", operation: "command", action: { ...read.action, title: "修改校验笔记", kind: "operation", effect: "local_write", permissions: ["notes:write"] } };
   const plugin = definePlugin({ manifest: { plugin_uuid: "0e200ea6-9e96-4597-8dfe-06c27e6e9648", version: "1.0.0", name: "校验笔记插件", kind: "app",
     publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "访问原笔记" })),

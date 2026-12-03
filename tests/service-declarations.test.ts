@@ -26,7 +26,7 @@ const manifest = (extra: Record<string, unknown>, permissions = ["storage:privat
 });
 const settings = defineSettingsActions({ scope: "home",
   read: { capability_id: "probe.preferences.read", version: 1, title: "读取", description: "读取偏好", permissions: ["storage:private"] },
-  write: { capability_id: "probe.preferences.write", version: 1, title: "保存", description: "保存偏好", permissions: ["storage:private"] },
+  write: { capability_id: "probe.preferences.write", version: 1, effect: "local_write", title: "保存", description: "保存偏好", permissions: ["storage:private"] },
 });
 /** A Home personal setting of its own, declared the ordinary way; `beside` adds members next to `entries`, `read` and `write`. */
 const preferences = (beside: Record<string, unknown> = {}) => ({ actions: [settings.read, settings.write], settings_entries: {

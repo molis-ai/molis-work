@@ -155,7 +155,7 @@ export const projectGuidanceActions = {
   add: {
     capability_id: "projects.guidance.add", version: 1, operation: "command",
     action: { title: "新增项目长期说明", description: "先向用户展示精确分类和原文，获得明确同意后保存说明，可附上保存原因。同类同文的已有说明直接返回；重试保留相同 idempotency_key",
-      kind: "operation", scope: "project", effect: "write", audiences: ["user", "agent", "mcp", "workflow"], authorship: "session", permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
+      kind: "operation", scope: "project", effect: "local_write", audiences: ["user", "agent", "mcp", "workflow"], authorship: "session", permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],
       input_schema: object({ ...write, kind, content: identifier, source_refs: strings }, [...writeRequired, "kind", "content"]),
       output_schema: object({ entry: PROJECT_GUIDANCE_ENTRY_SCHEMA, created: boolean, observed_event_cursor: count, replayed: boolean }),
@@ -164,7 +164,7 @@ export const projectGuidanceActions = {
   update: {
     capability_id: "projects.guidance.update", version: 1, operation: "command",
     action: { title: "修改项目长期说明", description: "用户明确同意精确变更后编辑、停用或恢复说明，保留修订历史。edit 必须提供 kind 和 content；重试保留原幂等键",
-      kind: "operation", scope: "project", effect: "write", audiences: ["user", "agent", "mcp", "workflow"], authorship: "session", permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
+      kind: "operation", scope: "project", effect: "local_write", audiences: ["user", "agent", "mcp", "workflow"], authorship: "session", permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],
       input_schema: object({ ...write, guidance_id: identifier, action: { enum: ["edit", "deactivate", "restore"] }, kind, content: text, source_refs: strings },
         [...writeRequired, "guidance_id", "action"]),

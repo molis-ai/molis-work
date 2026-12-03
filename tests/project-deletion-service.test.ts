@@ -203,6 +203,36 @@ test('PCSYNC-20 recycle refuses active work and fences Runtime and PTY starts un
 
 });
 
+test('PCSYNC-20 permanent deletion holds the same lifecycle reservation: an open of the project while its runtime is let go is refused, and nothing reopens its library', {timeout:60_000}, async t => {
+  const {home}=await scratchHome(t);
+  const resident=await residentHost(t,home);
+  t.after(()=>resident.stop());
+  const {withCatalog}=resident.localHost.ensureWebCatalog(home,openMolisWorkProjectCatalog);
+  const catalog=await withCatalog({homeDirectory:home},catalog=>catalog);
+  const project=await catalog.createProject({display_name:'删除期间不重开',actor_id:'test-user'});
+  const reference=molisWorkHostProjectReference({databasePath:project.database_path,projectId:project.project_id});
+  await resident.localHost.withProject(reference,()=>undefined,{activatePlugins:false});
+  let finishRelease!:()=>void,releaseStarted!:()=>void;
+  const releasing=new Promise<void>(resolve=>{releaseStarted=resolve;});
+  const releaseWait=new Promise<void>(resolve=>{finishRelease=resolve;});
+  const service=new ProjectDeletionService(withCatalog,{
+    isPanelAlive:()=>false,
+    isProjectBusy:path=>resident.localHost.synchronization.isProjectBusy(path),
+    async releaseProject(path){await resident.localHost.closeProject(path);releaseStarted();await releaseWait;},
+  });
+  const deleting=service.deleteProject(home,deletion(project.project_id));
+  try {
+    await releasing;
+    await assert.rejects(resident.localHost.withProject(reference,()=>undefined,{activatePlugins:false}),{code:'host.sync_execution_busy'});
+    assert.equal(existsSync(project.database_path),true,'the reservation alone moves nothing');
+    assert.ok(catalog.listProjects().some(p=>p.project_id===project.project_id));
+  } finally {finishRelease();}
+  const receipt=await deleting;
+  assert.equal(receipt.deletion.project_id,project.project_id);assert.equal(receipt.replayed,false);
+  assert.equal(catalog.listProjects().some(p=>p.project_id===project.project_id),false);
+  assert.equal(existsSync(project.database_path),false,'the library the runtime was closed on is gone, not reopened under the move');
+});
+
 /** A running Web server (the resident Host) with one live terminal on the project: a Goal's, started by Goals in a folder linked to the project. RAC-2568: the
  * Host refuses to delete the project while it runs, whichever door asks, and the record goes with the project once it is closed. */
 async function residentHostWithTerminal(t: TestContext, home: string, project: { project_id: string; database_path: string }, directory: string) {

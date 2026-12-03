@@ -30,7 +30,7 @@ function notePlugin() {
   const ports = (projectId: string | null | undefined) => libraries.get(projectId ?? "") ?? assert.fail("project instance was never started");
   const read = { capability_id: "approval-notes.review", version: 1 };
   const apply = defineAction({ capability_id: "approval-notes.save", version: 1, operation: "command",
-    action: { title: "Save note", description: "Save the reviewed version of one note.", kind: "operation", scope: "project", scheduling: "concurrent",
+    action: { title: "Save note", description: "Save the reviewed version of one note.", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
       audiences: ["user", "agent"], permissions: [permission], subject_kinds: ["note"], requires_trusted_decision: true, trusted_decision_request: read,
       input_schema: { type: "object", properties: { id: { type: "string" }, version: { type: "number" }, text: { type: "string" } },
         required: ["id", "version", "text"] } } }, async (caller, input: { id: string; version: number; text: string }) => {
@@ -43,7 +43,7 @@ function notePlugin() {
     });
   });
   const reader = defineAction({ ...read, operation: "query", action: { title: "Read review", description: "Read the original pending note.",
-    kind: "query", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [permission], subject_kinds: ["note"],
+    kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [permission], subject_kinds: ["note"],
     input_schema: TRUSTED_REVIEW_OWNER_INPUT_SCHEMA } }, async (caller, { request_id }: { request_id: string }) => {
     const pending = holdNextRead;
     holdNextRead = undefined;
@@ -290,7 +290,7 @@ function signedNotesReview() {
           expires_at: { type: "null" } }), commands: object({ accept: command }) }),
       errors: [], effects: { projectDatabase: ["read"] }, examples: [{ input: { request_id: "a" }, output: offer }],
     }, {
-      id: "notes.accept", kind: "command", trusted_review: { reader: "notes.review", subject_kinds: ["note"],
+      id: "notes.accept", kind: "command", effect: "local_write", trusted_review: { reader: "notes.review", subject_kinds: ["note"],
         row: { table: "fixture_review_notes", id_column: "id", version_column: "revision" } },
       input: command, output: flag, errors: [], effects: { projectDatabase: ["write"] }, examples: [{ input: offer.commands.accept, output: true }],
     });

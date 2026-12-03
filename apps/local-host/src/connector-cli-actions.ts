@@ -3,7 +3,7 @@ import { prepareConnectorAuthorization, requireConnectorInitiator } from "./conn
 import { cliSetupPlan, installPreparedCli, connectPreparedCli, type CliSetupInput } from "./connector-cli-setup.js";
 
 const text = { type: "string", minLength: 1, maxLength: 4096 };
-const metadata = { scope: "home", audiences: ["user", "agent", "mcp"], subject_kinds: ["connector"], kind: "operation", effect: "write", permissions: ["connectors:management:write"] } as const;
+const metadata = { scope: "home", audiences: ["user", "agent", "mcp"], subject_kinds: ["connector"], kind: "operation", effect: "local_write", permissions: ["connectors:management:write"] } as const;
 const request = { type: "object", properties: { authorization_id: { type: "string", format: "uuid" } }, required: ["authorization_id"] };
 export const connectorCliActions = {
   prepare: { capability_id: "connectors.cli.prepare", version: 1, operation: "command", action: { ...metadata,
@@ -11,11 +11,11 @@ export const connectorCliActions = {
     input_schema: { type: "object", properties: { service_id: text, display_name: { ...text, maxLength: 100 }, version: text, runtime_version: text, registry: text }, required: ["service_id", "display_name", "version"] },
     output_schema: { type: "object" }, result_view: { summary: "客户端安装方案已准备", title_pointer: "/setup/display_name", link: { label: "继续接入", href_template: "/capabilities/connections?setup={/authorization_id}" } },
   } } as ActionDefinition,
-  install: { capability_id: "connectors.cli.install", version: 1, operation: "command", action: { ...metadata,
+  install: { capability_id: "connectors.cli.install", version: 1, operation: "command", action: { ...metadata, effect: "exec",
     title: "安装已准备的官方 CLI", description: "只按已明确获准的请求 id 安装固定客户端与所需运行时。保留安装并返回本人登录入口，安装成功不代表账号授权完成。重复执行不重新安装已完成的包。",
     scheduling: "concurrent", execution: { cost: "unknown" }, input_schema: request, output_schema: { type: "object" },
   } } as ActionDefinition,
-  connect: { capability_id: "connectors.cli.connect", version: 1, operation: "command", action: { ...metadata,
+  connect: { capability_id: "connectors.cli.connect", version: 1, operation: "command", action: { ...metadata, effect: "exec",
     title: "验证 CLI 账号并完成接入", description: "本人在官方 CLI 登录后，按原请求检查真实账号并保存连接；不会在工具参数接收凭据。失败保留已完成安装，可从同一请求重试。",
     scheduling: "concurrent", execution: { cost: "unknown" }, input_schema: request, output_schema: { type: "object" },
   } } as ActionDefinition,

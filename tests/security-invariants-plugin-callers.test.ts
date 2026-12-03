@@ -28,7 +28,7 @@ const consumer = (name: string, scope: CallerScope, write: "required" | "optiona
 function relaying(name: string) {
   const base = consumer(name, "project", "required"), { note } = probeActions("project"), nested: Promise<unknown>[] = [];
   const relay: ActionDefinition<{ text: string }, string> = { capability_id: `${base.id}.relay`, version: 1, operation: "command",
-    action: { title: "转记", description: "经探针记下一段内容", kind: "operation", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [READ], subject_kinds: [],
+    action: { title: "转记", description: "经探针记下一段内容", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [READ], subject_kinds: [],
       input_schema: { type: "object", required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } };
   const definition: PluginDefinition = { manifest: { ...base.definition.manifest, actions: [relay] }, async start(context) {
     await base.definition.start(context);
@@ -50,7 +50,7 @@ function selfRelaying(name: string) {
   const base = consumer(name, "project", "required"), nested: Promise<unknown>[] = [];
   const state = { stored: null as string | null, refusals: [] as unknown[], hold: undefined as { reached(): void; release: Promise<void> } | undefined };
   const own = (verb: string, title: string, permission: string): ActionDefinition<{ text: string }, string> => ({ capability_id: `${base.id}.${verb}`, version: 1, operation: "command",
-    action: { title, description: title + "一段内容", kind: "operation", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [permission], subject_kinds: [],
+    action: { title, description: title + "一段内容", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [permission], subject_kinds: [],
       input_schema: { type: "object", required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } });
   const relay = own("relay", "转存", READ), keep = own("keep", "存下", WRITE);
   const definition: PluginDefinition = { manifest: { ...base.definition.manifest, actions: [relay, keep] }, async start(context) {
@@ -381,13 +381,13 @@ test("PG110-16 S-15 S-18 a plugin's call to an action of its own answers to the 
 test("PG110-17 S-15 plugin callbacks cannot acquire an upstream Host-issued caller, and their own SDK still works", async t => {
   const receiver = consumer("callerreceiver", "project", "required"), { peek } = probeActions("project"), seen = new Set<string>();
   const accept: ActionDefinition<Record<string, never>, string | null> = { ...peek, capability_id: `${receiver.id}.accept`, operation: "command",
-    action: { ...peek.action, title: "接受调用", kind: "operation", scheduling: "concurrent" } };
+    action: { ...peek.action, title: "接受调用", kind: "operation", effect: "local_write", scheduling: "concurrent" } };
   const sender = callerPlugin("callersender", "project", { [WRITE]: true }, [accept.capability_id]);
   const scene: ActionSceneDefinition = { scene_id: `${receiver.id}.scene`, version: 1, title: "身份场景", description: "检查各回调的身份视图", trigger: "manual",
     scope: "project", subject_kinds: [], input_schema: { type: "object" }, result_schema: { type: "boolean" }, event_schema: { type: "object" },
     permissions: [READ], configuration_permissions: [READ] };
   const judge: ActionDefinition = { capability_id: "callers.identity.judge", version: 1, operation: "command", action: { ...peek.action,
-    title: "身份判断", kind: "judgment", input_schema: scene.input_schema, output_schema: scene.result_schema } };
+    title: "身份判断", kind: "judgment", effect: "local_write", input_schema: scene.input_schema, output_schema: scene.result_schema } };
   const binding: ActionSceneBinding = { binding_id: "identity", scene_id: scene.scene_id, scene_version: 1, project_id: null,
     function: { capability_id: judge.capability_id, version: 1, provider_id: "identity-judgment" }, enabled: true, title: "Identity", revision: "1" };
   const runtimeMemory: NonNullable<ActionCallContext["runtime_memory"]> = { plugin_id: sender.id, current_scene: "common",
@@ -478,7 +478,7 @@ test("PG110-17 S-15 plugin callbacks cannot acquire an upstream Host-issued call
 test("PG110-18 S-15 a plugin's handler is told which plugin called it by the Host, never by the call: a person's call carrying one is not told", async t => {
   const receiver = consumer("whoreceiver", "project", "required"), sender = callerPlugin("whosender", "project", {}, [`${receiver.id}.who`]);
   const who: ActionDefinition<Record<string, never>, string | null> = { capability_id: `${receiver.id}.who`, version: 1, operation: "query",
-    action: { title: "谁在调用", description: "回答调用它的插件", kind: "query", scope: "project", audiences: ["plugin", "user"], permissions: [READ], subject_kinds: [],
+    action: { title: "谁在调用", description: "回答调用它的插件", kind: "query", effect: "read", scope: "project", audiences: ["plugin", "user"], permissions: [READ], subject_kinds: [],
       input_schema: { type: "object" } } };
   const base = receiver.definition;
   receiver.definition = { ...base, manifest: { ...base.manifest, actions: [who] }, async start(context) {

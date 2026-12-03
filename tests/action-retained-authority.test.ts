@@ -5,7 +5,7 @@ import { ActionError, type RetainedActionAuthority, type ActionAudience, type Ac
 import { ActionService } from "@molis-ai/molis-work-kernel";
 
 const action: ActionDefinition = { capability_id: "fixture.deferred", version: 1, operation: "command", action: {
-  title: "Deferred", description: "Retained registration", kind: "operation", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
+  title: "Deferred", description: "Retained registration", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "null" }, execution: { cost: "none", timeout_ms: 1000 },
 } };
 const caller = { actor_id: "owner", audience: "user" as const, project_id: "a", permissions: [] };

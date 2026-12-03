@@ -529,7 +529,7 @@ const memoryId = { type: "string", minLength: 1, maxLength: 200 };
 
 const base = { scope: "home" as const, subject_kinds: [] as string[] };
 const reads = { ...base, kind: "query" as const, effect: "read" as const };
-const writes = { ...base, kind: "operation" as const, effect: "write" as const };
+const writes = { ...base, kind: "operation" as const, effect: "local_write" as const };
 const person = ["user"] as ("user")[];
 /** Plugins do not reach memory yet: without it `actionReachesAudience` would carry any action open to agents over to plugins. */
 const notForPlugins = { plugin: false as const };
@@ -574,10 +574,15 @@ export const memoryActions = {
       memory: { anyOf: [{ type: "null" }, itemSchema] }, candidate: { anyOf: [{ type: "null" }, candidateSchema] }, change_id: nullableText },
       required: ["outcome", "reason", "applies_text", "memory", "candidate", "change_id"] } } } as ActionDefinition<MemoryWriteRequest, MemoryWriteResult>,
   change: { capability_id: "memory.change", version: 1, operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
-    title: "修改、停用或删除一条记忆", description: "改正文、类别或适用情境；停用（保留但不再使用）或重新启用；回到某个历史版本；在个人与项目之间移动；或删除（从存储里清除，任何路径都不再带出）。",
-    input_schema: { type: "object", properties: { memory_id: memoryId, action: { enum: ["renew", "reclassify", "update", "disable", "enable", "remove", "restore", "move"] }, text: memoryText, kind: formalKindSchema, classification: classificationSchema,
+    title: "修改或停用一条记忆", description: "改正文、类别或适用情境；停用（保留但不再使用）或重新启用；回到某个历史版本；在个人与项目之间移动。删除是单独的 memory.remove。",
+    input_schema: { type: "object", properties: { memory_id: memoryId, action: { enum: ["renew", "reclassify", "update", "disable", "enable", "restore", "move"] }, text: memoryText, kind: formalKindSchema, classification: classificationSchema,
       applies: appliesSchema, expires_at: nullableText, version: { type: "integer", minimum: 1 }, expected_version: { type: "integer", minimum: 1 }, to: scopeSchema }, required: ["memory_id", "action", "expected_version"] },
     output_schema: { type: "object", properties: { memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<MemoryChangeRequest & { expected_version: number }, MemoryChangeResult>,
+  /** Deleting is its own action (113 W1-d): it clears the memory from storage, which nothing brings back, so it is `destructive`. */
+  remove: { capability_id: "memory.remove", version: 1, operation: "command", action: { ...writes, effect: "destructive", audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
+    title: "删除一条记忆", description: "从存储里清除一条记忆，任何路径都不再带出，不能撤回。只想不再使用、以后还要的，用 memory.change 停用。",
+    input_schema: { type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 } }, required: ["memory_id", "expected_version"] },
+    output_schema: { type: "object", properties: { memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<{ memory_id: string; expected_version: number }, MemoryChangeResult>,
   history: { capability_id: "memory.history", version: 1, operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_READ_PERMISSION],
     title: "记忆的历史版本", description: "一条记忆每次修改前后的版本。",
     input_schema: { type: "object", properties: { memory_id: memoryId }, required: ["memory_id"] },
@@ -644,7 +649,7 @@ export const memoryActions = {
       items: { type: "array", minItems: 1, maxItems: 100, items: { type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 } }, required: ["memory_id", "expected_version"] } } },
       required: ["scope", "action", "items"] },
     output_schema: { type: "object", properties: { preview_id: text, action: { enum: ["disable", "remove"] }, count: { type: "integer", minimum: 1 } }, required: ["preview_id", "action", "count"] } } } as ActionDefinition<MemoryBatchRequest, MemoryBatchPreview>,
-  batchApply: { capability_id: "memory.batch.apply", version: 1, operation: "command", action: { ...base, kind: "operation" as const, effect: "irreversible" as const, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
+  batchApply: { capability_id: "memory.batch.apply", version: 1, operation: "command", action: { ...base, kind: "operation" as const, effect: "destructive" as const, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
     title: "执行原记忆批量操作", description: "逐项执行原预览，失败或重试不改变原版本和原操作。",
     input_schema: { type: "object", properties: { preview_id: text }, required: ["preview_id"] },
     output_schema: { type: "object", properties: { complete: { type: "boolean" }, items: { type: "array", items: { type: "object", properties: {
@@ -663,7 +668,7 @@ export const memoryActions = {
     title: "清空前预览", description: "清空个人或当前项目的记忆之前，先看有几条；确认时带回指纹。",
     input_schema: { type: "object", properties: { scope: scopeSchema }, required: ["scope"] },
     output_schema: { type: "object", properties: { scope: scopeSchema, project_id: nullableText, count: { type: "integer" }, fingerprint: text }, required: ["scope", "project_id", "count", "fingerprint"] } } } as ActionDefinition<{ scope: MemoryScope }, MemoryScopePreview>,
-  clear: { capability_id: "memory.scope.clear", version: 1, operation: "command", action: { ...base, kind: "operation" as const, effect: "irreversible" as const, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
+  clear: { capability_id: "memory.scope.clear", version: 1, operation: "command", action: { ...base, kind: "operation" as const, effect: "destructive" as const, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
     title: "清空记忆", description: "按固定预览清空个人或当前项目的记忆；逐条报告完成、冲突或未知，重试不会换成新版本。",
     input_schema: { type: "object", properties: { scope: scopeSchema, fingerprint: { type: "string", minLength: 1, maxLength: 200 } }, required: ["scope", "fingerprint"] },
     output_schema: { type: "object", properties: { removed: { type: "integer" }, complete: { type: "boolean" }, items: { type: "array", items: { type: "object",

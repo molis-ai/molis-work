@@ -24,7 +24,7 @@ type Part = Record<string, unknown>;
 function defined(id: string, operation: "command" | "query", over: Part = {}, top: Part = {}): Part {
   return {
     capability_id: id, version: 1, operation,
-    action: { title: id, description: id, kind: operation === "query" ? "query" : "operation", scope: "project", permissions: [], subject_kinds: [],
+    action: { title: id, description: id, kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", permissions: [], subject_kinds: [],
       audiences: ["user"], input_schema: { type: "object" }, ...over },
     ...top,
   };

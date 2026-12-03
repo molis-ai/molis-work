@@ -25,6 +25,6 @@ syncBuiltinESMExports();
 try {
   await bindActionClient(host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user",
     permissions: [...MEMORY_PERMISSIONS], memory_operation_id: operation_id }))
-    .invoke(memoryActions.change, { action: "remove", memory_id, expected_version: Number(version) });
+    .invoke(memoryActions.remove, { memory_id, expected_version: Number(version) });
   throw new Error("the durable decision boundary was not reached");
 } finally { await host.close(); }

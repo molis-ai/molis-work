@@ -5,7 +5,7 @@
  */
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { dateTimeLocale } from "../web-locale.js";
-import { actionEffect, isSubjectReader, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isSubjectReader, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantContribution } from "@molis-ai/molis-work-contracts/services/assistant";
 import { boundReferenceKinds, type ReferenceKindProblem } from "@molis-ai/molis-work-service-agent-host";
 import { projectReferenceKinds } from "../agent-question-surfaces.js";
@@ -38,7 +38,7 @@ export function assistantContributions(views: readonly ActionView[]): AssistantC
     const readers = rows.filter(view => isSubjectReader(view.action));
     const kinds = [...new Set(rows.flatMap(view => view.action.subject_kinds))];
     const readable = [...new Set(readers.flatMap(view => view.action.subject_kinds))];
-    const commands = rows.filter(view => view.operation === "command" && actionEffect(view.action, view.capability_id) !== "read");
+    const commands = rows.filter(view => view.operation === "command" && view.action.effect !== "read");
     // Linked: the change names one kind of object as its result (result_subject is read with it), and that kind can be
     // read back. A result whose kind nobody reads would sit in the work as a bare identifier.
     const named = commands.filter(view => view.action.subject_kinds.length === 1);
@@ -56,7 +56,7 @@ export function assistantContributions(views: readonly ActionView[]): AssistantC
     if (undescribed.length) gaps.push({ area: "capabilities", text: uiText.text("workbench.assistant-contributions.no-purpose", { count: undescribed.length, examples: examples(undescribed) }) });
     if (untitled.length) gaps.push({ area: "capabilities", text: uiText.text("workbench.assistant-contributions.unlabeled-input", { count: untitled.length, examples: examples(untitled) }) });
     return { provider_id: provider.provider_id, title: provider.title, ...(provider.plugin_id ? { plugin_id: provider.plugin_id } : {}),
-      actions: rows.length, reads: rows.filter(view => actionEffect(view.action, view.capability_id) === "read").length, changes: commands.length,
+      actions: rows.length, reads: rows.filter(view => view.action.effect === "read").length, changes: commands.length,
       readable_kinds: readable, linked_changes: linked.length, searchable, gaps };
   }).sort((a, b) => b.gaps.length - a.gaps.length || a.title.localeCompare(b.title, dateTimeLocale()));
 }

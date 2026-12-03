@@ -97,7 +97,7 @@ const view = { type: "object", properties: {
 }, required: ["selection", "selection_revision", "effective_selection", "builtins", "problems"] } as const;
 
 const person = { scope: "home", audiences: ["user"], subject_kinds: [] } as const;
-const writes = { ...person, kind: "operation", effect: "write", permissions: [APPEARANCE_WRITE_PERMISSION] } as const;
+const writes = { ...person, kind: "operation", effect: "local_write", permissions: [APPEARANCE_WRITE_PERMISSION] } as const;
 const undo: ActionDefinition<UiAppearanceUndoInput, UiAppearanceReceipt> = {
   capability_id: "appearance.selection.undo", version: 1, operation: "command",
   action: { ...writes, title: "撤销外观变更", description: "还原本次应用前的外观。之后已有其他变更时请重新选择。",

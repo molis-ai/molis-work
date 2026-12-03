@@ -21,7 +21,7 @@ const body = { type: "object", additionalProperties: true } as const;
 const scope = "home", door = contextOnboardingDoor;
 
 export const contextOnboardingActions = {
-  create: door.define({ capability_id: "onboarding.context.create", version: 1, scope,
+  create: door.define({ capability_id: "onboarding.context.create", version: 1, scope, effect: "local_write",
     title: "开始一轮整理", description: "首次引导：建一轮整理旅程，之后选来源；带上已有项目时，这一轮给那个项目补材料（如外部会话）。",
     input_schema: { type: "object", properties: { id: { type: "string", maxLength: 200 }, project_id: { type: "string", minLength: 1, maxLength: 200 } } } },
   async (entry, input) => {
@@ -29,36 +29,36 @@ export const contextOnboardingActions = {
     if (input.project_id) await entry.ports.withCatalog({ homeDirectory: entry.home }, catalog => catalog.getProject(input.project_id!));
     return withContextJourneys(entry.home, store => store.create(input.id ?? "", input.project_id));
   }),
-  stageFile: door.define({ capability_id: "onboarding.context.stage_file", version: 1, scope,
+  stageFile: door.define({ capability_id: "onboarding.context.stage_file", version: 1, scope, effect: "local_write",
     title: "暂存一份原文件", description: "首次引导：把本人选的一份文件按内容摘要存进这一轮的暂存，供选择引用。",
     input_schema: { type: "object", properties: { journey, path: { type: ["string", "null"], maxLength: 4096 } }, required: ["journey", "path"] } },
   async (entry, input) => {
     if (!entry.body) throw new Error("请求里没有文件");
     return stageContextFile(entry.home, input.journey, input.path, entry.body);
   }),
-  select: door.define({ capability_id: "onboarding.context.select", version: 1, scope,
+  select: door.define({ capability_id: "onboarding.context.select", version: 1, scope, effect: "local_write",
     title: "保存整理来源", description: "首次引导：保存这一轮的来源范围与预览。",
     input_schema: { type: "object", properties: { journey, body }, required: ["journey", "body"] } },
   (entry, input) => selectContextSources(entry.home, input.journey, { ...input.body })),
-  start: door.define({ capability_id: "onboarding.context.start", version: 1, scope, metered: true,
+  start: door.define({ capability_id: "onboarding.context.start", version: 1, scope, effect: "local_write", metered: true,
     title: "开始整理", description: "首次引导：进入读取阶段并在后台整理这一轮的来源。",
     input_schema: { type: "object", properties: { journey }, required: ["journey"] } },
   // The round the start wrote, as it was then: the background job goes on with the same object (and may fail it at once), while the
   // answer is read only after the action returns.
   (entry, input) => structuredClone(startContextJourney(entry.home, input.journey, entry.ports))),
-  reopen: door.define({ capability_id: "onboarding.context.reopen", version: 1, scope,
+  reopen: door.define({ capability_id: "onboarding.context.reopen", version: 1, scope, effect: "local_write",
     title: "回到选择来源", description: "首次引导：这一轮回到选择阶段。",
     input_schema: { type: "object", properties: { journey }, required: ["journey"] } },
   (entry, input) => reopenContextJourney(entry.home, input.journey)),
-  draft: door.define({ capability_id: "onboarding.context.draft", version: 1, scope,
+  draft: door.define({ capability_id: "onboarding.context.draft", version: 1, scope, effect: "local_write",
     title: "保存整理草稿", description: "首次引导：保存本人改过的摘要标题与正文。", draft: true,
     input_schema: { type: "object", properties: { journey, body }, required: ["journey", "body"] } },
   (entry, input) => updateContextDraft(entry.home, input.journey, { ...input.body })),
-  adopt: door.define({ capability_id: "onboarding.context.adopt", version: 1, scope,
+  adopt: door.define({ capability_id: "onboarding.context.adopt", version: 1, scope, effect: "local_write",
     title: "采用整理结果", description: "首次引导：固定确认的内容，建项目，把材料和摘要交给保存文档的插件、选中的草稿交给起草它们的插件，并存进成果库。",
     input_schema: { type: "object", properties: { journey, body }, required: ["journey", "body"] } },
   (entry, input) => adoptContextJourney(entry.home, input.journey, { ...input.body }, entry.ports)),
-  secret: door.define({ capability_id: "onboarding.context.secret", version: 1, scope,
+  secret: door.define({ capability_id: "onboarding.context.secret", version: 1, scope, effect: "local_write",
     title: "决定疑似密钥材料的发送方式", description: "首次引导：对默认拦截的疑似密钥材料选择只发变量名、原样发送或不发。",
     input_schema: { type: "object", properties: {
       journey,

@@ -171,7 +171,7 @@ surface_corrections        项目库
 3. 动作目录 `discover()` 给的 `availability` 不可用的不放；声明了必须让人知道原因的（对象被锁、等别人），放一个不可点的说明，写原因与去处；
 4. 至多一个 `primary`；声明里多个都写了 primary，取第一个；
 5. 按位置补通用操作：名字片和行补「速览」「打开」，卡片补「打开」「放进」「交给」；
-6. `consequence` 从动作目录的现行语义填，不信呈现声明；不可逆复用平台的 `actionEffect(action, capability_id)`，包括省略 effect 时的现有判断和显式 effect 的覆盖，不在组合服务另写一套名称规则；
+6. `consequence` 从动作目录的现行语义填，不信呈现声明；不可逆复用平台的 `isIrreversible(action.effect)`（效果在定义上必填，113 W1-d），不在组合服务另写一套名称规则；
 7. `prepared_input` 保留 `input_from` 的「输入键 → 字段键」映射，不填字段值；点击时在当时的授权下读取值并准备输入（05② 已合入合同）。
 
 点下去时走动作网关，用点击时的授权，不用组合时的（IUI-07）。

@@ -32,7 +32,7 @@ export const promptOverrideActions = {
           row_id: id, owner_id: id, prompt_id: id, title: { type: "string", maxLength: 200 }, base_version: { type: "integer" }, default_version: { type: ["integer", "null"] },
           status: { enum: ["applicable", "base_mismatch", "prompt_missing", "same"] }, diff: { type: "object" } } } } } } } } as ActionDefinition<{ file: PromptOverridesFile }, { preview_id: string; rows: PreviewRow[] }>,
   confirm: { capability_id: "agent-definitions.prompt-overrides.import.confirm", version: 1, operation: "command",
-    action: { ...meta, kind: "operation", effect: "write", title: "确认导回提示词改写", description: "把一次预览里选中的、能套用的行存成本人的改写，与在「提示词」编辑页保存同一条路；其余行不套用。只接受本人在界面上的操作。",
+    action: { ...meta, kind: "operation", effect: "local_write", title: "确认导回提示词改写", description: "把一次预览里选中的、能套用的行存成本人的改写，与在「提示词」编辑页保存同一条路；其余行不套用。只接受本人在界面上的操作。",
       input_schema: { type: "object", required: ["preview_id", "row_ids"], properties: { preview_id: id, row_ids: { type: "array", minItems: 1, maxItems: PROMPT_OVERRIDES_FILE_MAX_ROWS, items: id } } },
       output_schema: { type: "object", required: ["applied", "skipped"], properties: {
         applied: { type: "array", items: { type: "object", required: ["key", "revision"], properties: { key: { type: "string" }, revision: { type: "integer" } } } },

@@ -1,3 +1,4 @@
+import { isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantCard } from "@molis-ai/molis-work-contracts/services/assistant";
 import { automationAdoptionActions } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { renderInteractionOperation, type InteractionField } from "@molis-ai/molis-work-design-system";
@@ -14,7 +15,9 @@ import { CARD_RESULT_OPEN } from "../agent-next-steps.js";
  */
 export const cardView = (card: StoredCard): AssistantCard => actionCardView(card);
 
-const EFFECT = { read: "workbench.assistant-card-view.reads-only-changes-nothing", write: "workbench.assistant-card-view.changes-data-can-be-taken-back", irreversible: "workbench.assistant-card-view.changes-data-cannot-be-undone" } as const;
+const EFFECT = { read: "workbench.assistant-card-view.reads-only-changes-nothing", local_write: "workbench.assistant-card-view.changes-data-can-be-taken-back",
+  exec: "workbench.assistant-card-view.runs-a-program", external_send: "workbench.assistant-card-view.sends-out-cannot-be-undone",
+  destructive: "workbench.assistant-card-view.changes-data-cannot-be-undone" } as const;
 const CARD_RING = { ready: "ready", running: "running", done: "done", failed: "failed", unknown: "verify", stale: "stale", dismissed: "cancelled", "needs-input": "answer" } as const;
 const STATUS: Partial<Record<AssistantCard["status"], string>> = {
   running: "workbench.assistant-card-view.status-running", done: "workbench.assistant-card-view.status-done", failed: "workbench.assistant-card-view.status-failed",
@@ -76,7 +79,9 @@ export function assistantCardHtml(card: AssistantCard, say: (text: string, value
   const confirmation = open && adoption ? adoptionConfirmation(card, say) : "";
   return renderInteractionOperation({
     id: card.card_id, kicker: open ? say("workbench.assistant-card-view.ready-run") : say("workbench.assistant-card-view.action"), state: CARD_RING[card.status], title: card.title,
-    badge: { label: say(EFFECT[card.effect]), tone: card.effect === "irreversible" ? "failed" : "quiet", state: null },
+    // The badge names one of the five effects. A value outside them (a card stored before 113 W1-d held `write` or `irreversible`; the
+    // development Home is rebuilt, not migrated) draws no badge rather than a blank word; running the card reads the action's own effect anyway.
+    ...(Object.hasOwn(EFFECT, card.effect) ? { badge: { label: say(EFFECT[card.effect]), tone: isIrreversible(card.effect) ? "failed" as const : "quiet" as const, state: null } } : {}),
     target: { prefix: card.provider, label: card.capability_title }, ...(origin ? { about: origin } : {}), impact: card.summary,
     ...(editable.length ? { fields: editable.map(field => cardField(field, asked(field.key), say, zone)) } : {}),
     // The buttons come after everything that would run: under the exact values when there are any, else under the fields.

@@ -8,7 +8,7 @@ import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 
 const pluginId = "080f81e9-82e1-416f-854a-6129b37fd6da";
 const action: ActionDefinition = { capability_id: "callbackcontext.read", version: 1, operation: "query", action: {
-  title: "Read", description: "Read through the installed action", kind: "query", scope: "project", audiences: ["user"], permissions: [],
+  title: "Read", description: "Read through the installed action", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [],
   subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "boolean" },
 } };
 const scene: ActionSceneDefinition = { scene_id: "callbackcontext.scene", version: 1, title: "Scene", description: "Read and consume in the installed scene",

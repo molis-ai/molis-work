@@ -1,19 +1,19 @@
 # Server sync module
 
-Status: `partial`. Server business source module, built as the Rust library `molis-work-server-sync` by `server/Cargo.toml`; not a separate pnpm workspace package.
+Status: `partial`. Server business source module, built as the Rust library `molis-work-server` by `server/Cargo.toml`; not a separate pnpm workspace package.
 
-This is one server module, not the entire Molis Work server. It owns the personal sync HTTP protocol, Auth-derived account isolation, D1 event log/CAS/receipts, quota, private R2 attachments, retained history and bounded maintenance. The existing Node identity/IM/continuity module remains in `server/src`; it is not deployed by this Worker.
+This is one server module, not the entire Molis Work server. It owns the personal sync HTTP protocol, Auth-derived account isolation, D1 event log/CAS/receipts, quota, private R2 attachments, retained history and bounded maintenance. The Node identity/IM/continuity module lives in `modules/local-collab`; it is not deployed by this Worker.
 
 ## Source and entrypoints
 
-- `lib.rs`: public `fetch(Request, Env)` and `scheduled(Env)` functions. Internal modules and storage helpers stay private.
+- `mod.rs`: public `fetch(Request, Env)` and `scheduled(Env)` functions. Internal modules and storage helpers stay private.
 - `identity.rs`, `rate_limit.rs`, `write_mode.rs`: identity, admission and operator write controls.
 - `changes.rs`, `round.rs`, `protocol.rs`, `quota.rs`: replication, validation, round summaries and accounting.
 - `blobs.rs`, `blob_store.rs`: authenticated private attachment transfer. Every upload and read runs under an active collection selection, checked before the work and again inside the SQL that publishes it.
 - `history.rs`, `retention.rs`, `maintenance.rs`: history, trash and bounded cleanup.
-- [`server/migrations/sync/0001_sync.sql`](../../migrations/sync/0001_sync.sql): the fresh D1 baseline (v1, including the `sync_heads_revision` covering index for `/v1/round`). Pre-development schema changes modify this single v1 baseline directly; incompatible dev databases are recreated cleanly.
+- [`server/migrations/0001_sync.sql`](../../migrations/0001_sync.sql): the fresh D1 baseline (v1, including the `sync_heads_revision` covering index for `/v1/round`). Pre-development schema changes modify this single v1 baseline directly; incompatible dev databases are recreated cleanly.
 
-The Server root owns [Cargo.toml](../../Cargo.toml) and [Cargo.lock](../../Cargo.lock), alongside the Node build manifests. `apps/sync-worker` owns Cloudflare event registration, the release build, Wrangler configuration and runtime integration tests. It calls only this library's two public functions. See its [operator and verification guide](../../../apps/sync-worker/README.md).
+The Server root owns [Cargo.toml](../../Cargo.toml) and [Cargo.lock](../../Cargo.lock), at the cloud library root. `apps/sync-worker` owns Cloudflare event registration, the release build, Wrangler configuration and runtime integration tests. It calls only this library's two public functions. See its [operator and verification guide](../../../apps/sync-worker/README.md).
 
 ## 开发要求
 

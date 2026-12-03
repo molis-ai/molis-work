@@ -21,7 +21,7 @@ const attach = (over: Part = {}): Part => ({
 });
 const writing = (over: Part = {}, top: Part = {}): Part => ({
   capability_id: "example.create", version: 1, operation: "command",
-  action: { title: "Create", description: "Creates one thing", kind: "operation", scope: "project", permissions: [], subject_kinds: ["example_item"],
+  action: { title: "Create", description: "Creates one thing", kind: "operation", effect: "local_write", scope: "project", permissions: [], subject_kinds: ["example_item"],
     audiences: ["user"], input_schema: { type: "object", properties: { text: { type: "string" }, expected_version: { type: "integer" } } }, ...over },
   ...top,
 });
@@ -54,9 +54,9 @@ test("W1-04: a creation entry is a stable id, a kind, words with limits and one 
 
 test("W1-04: an entry is declared on a command that can be taken back or confirmed; its material goes to a field the input has", () => {
   const needsWrite = `能力 ${KEY} 的创建入口必须声明在写入动作（command）上，且不能是不可撤回的`;
-  assert.deepEqual(problems(writing({ intake: intake(), effect: "irreversible" })), [needsWrite]);
+  assert.deepEqual(problems(writing({ intake: intake(), effect: "destructive" })), [needsWrite]);
   assert.deepEqual(problems(writing({ intake: intake(), kind: "query" }, { operation: "query" })), [needsWrite], "a query reads; it cannot create");
-  assert.deepEqual(problems({ ...writing({ intake: intake() }), capability_id: "example.delete", operation: "command" }), [`能力 example.delete@1 的创建入口必须声明在写入动作（command）上，且不能是不可撤回的`], "a deleting-looking id is irreversible unless it says otherwise");
+  assert.deepEqual(problems({ ...writing({ intake: intake() }), capability_id: "example.delete", operation: "command" }), [], "W1-d a deleting-looking id is what its effect says; nothing is read from the name");
   assert.deepEqual(problems(writing({ intake: intake({ material_field: "body" }) })), [`能力 ${KEY} 的创建入口的 material_field 必须是输入里的顶层字段`]);
 });
 
@@ -69,14 +69,14 @@ test("W1-04: an append names its positions, needs a version for the ones that si
   assert.deepEqual(problems(writing({ attach: attach(), input_schema: noVersion })), [`能力 ${KEY} 的追加到光标或选区必须在输入里带 expected_version，文档变了就拒绝写入`]);
   assert.deepEqual(problems(writing({ attach: attach({ positions: ["end"] }), input_schema: noVersion })), [], "the end of a document needs no cursor");
   assert.deepEqual(problems(writing({ attach: attach({ positions: undefined }), input_schema: noVersion })), []);
-  assert.deepEqual(problems(writing({ attach: attach(), effect: "irreversible" })), [`能力 ${KEY} 的追加必须声明在写入动作（command）上，且不能是不可撤回的`]);
+  assert.deepEqual(problems(writing({ attach: attach(), effect: "destructive" })), [`能力 ${KEY} 的追加必须声明在写入动作（command）上，且不能是不可撤回的`]);
   assert.deepEqual(problems(writing({ attach: attach({ material_field: "body" }) })), [`能力 ${KEY} 的追加的 material_field 必须是输入里的顶层字段`]);
 });
 
 test("W1-04: the places an offer applies in are the places that exist, without repeats", () => {
   const wrong = `能力 example.offers@1 的选项范围 places 无效：只能是左边、右栏、助理面板，不重复`;
   const offers = (choice: Part, field: string) => ({ capability_id: "example.offers", version: 1, operation: "query", action: {
-    title: "Offers", description: "Offers", kind: "query", scope: "project", permissions: [], subject_kinds: ["example_item"], audiences: ["user"], input_schema: { type: "object" }, [field]: [choice] } });
+    title: "Offers", description: "Offers", kind: "query", effect: "read", scope: "project", permissions: [], subject_kinds: ["example_item"], audiences: ["user"], input_schema: { type: "object" }, [field]: [choice] } });
   const subject = { offer_id: "a", title: "A", action: { capability_id: "example.act", version: 1 } };
   const fragment = { ...subject, intent: "question", apply: "result", hint: "h" };
   const placed = (places: unknown) => inspectActionDeclarations([offers({ ...subject, places }, "subject_offer_choices")], []).filter(message => message.includes("places"));

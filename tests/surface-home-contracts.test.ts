@@ -19,7 +19,7 @@ const overview = definePresentationOverviewAction("notes.overview", 1, "Overview
 const open = { view_id: "stage", panel: "create-dialog" };
 // The start form is the start action's own (contract-design §2.4): its intake's `start.open`, and the overview names only the action.
 const formWith = (route: Record<string, unknown>) => ({ capability_id: "notes.create", version: 1, operation: "command", action: {
-  scope: "project", kind: "operation", audiences: ["user"], permissions: [], subject_kinds: [], title: "Create", description: "Create a note",
+  scope: "project", kind: "operation", effect: "local_write", audiences: ["user"], permissions: [], subject_kinds: [], title: "Create", description: "Create a note",
   input_schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
   intake: { intake_id: "notes.create", item_kind: "note", title: "Note", verb: "Create", describe: "Create a blank note", accepts: [], examples: [],
     start: { title: "Write a note", hint: "Write it down first.", open: route } },

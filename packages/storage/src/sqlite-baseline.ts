@@ -707,11 +707,13 @@ export function withHeldHomeSqlite<T>(home: string, storeName: string, baseline:
 /** Which Homes a release covers: the same comparison the release uses for its own connections (a symlinked Home included). */
 export type ReleasedHomes = (homeDirectory: string) => boolean;
 const releaseListeners = new Set<(covers: ReleasedHomes) => void>();
+/** The process warning code a release listener's failure is reported with. */
+const RELEASE_LISTENER_FAILED = "MOLIS_HOME_RELEASE_LISTENER_FAILED";
 
 /**
  * Hears every `releaseHeldHomeSqlite` (a Home restore, recovery or shutdown may replace the files under it): an owner that keeps an
  * in-memory copy of a store reads it again on its next use instead of checking the file on every read. A listener that throws does not
- * stop the release or the other listeners.
+ * stop the release or the other listeners; it is reported as a process warning with code `MOLIS_HOME_RELEASE_LISTENER_FAILED`.
  */
 export function onHeldHomeSqliteReleased(listener: (covers: ReleasedHomes) => void): () => void {
   releaseListeners.add(listener);
@@ -733,6 +735,9 @@ export function releaseHeldHomeSqlite(home: string): void {
   }
   const covers: ReleasedHomes = directory => inside(resolve(directory)) || inside(canonicalPath(directory));
   for (const listener of [...releaseListeners]) {
-    try { listener(covers); } catch { /* the connections are already released; a listener's failure is its own and must not undo that */ }
+    // The connections are already released and a listener's failure must not undo that or stop the others; it is reported, never dropped.
+    try { listener(covers); } catch (error) {
+      process.emitWarning(`a listener of releaseHeldHomeSqlite failed: ${error instanceof Error ? error.message : String(error)}`, { code: RELEASE_LISTENER_FAILED, detail: error instanceof Error ? error.stack : undefined });
+    }
   }
 }

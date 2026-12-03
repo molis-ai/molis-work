@@ -23,7 +23,7 @@ export function probePlugin(name = "probe", writes = false) {
   const id = testPluginUuid(`com.example.${name}`), read = `${name}:read`, changed = `${id}.changed`, view = `${id}.stage`;
   const action = (suffix: string, audiences: Array<"user" | "mcp" | "workflow">, write = false): ProbeAction => ({ capability_id: `${name}.${suffix}`,
     version: 1, operation: write ? "command" : "query", action: { title: `探针的 ${suffix}`, description: "分区探针", scope: "project", permissions: [read],
-      kind: write ? "operation" : "query", audiences, subject_kinds: [], input_schema: { type: "object", properties: { call: { type: "string" } } } } });
+      kind: write ? "operation" : "query", effect: write ? "local_write" : "read", audiences, subject_kinds: [], input_schema: { type: "object", properties: { call: { type: "string" } } } } });
   const actions = { project: action("project", ["user", "mcp", "workflow"], writes), reach: action("reach", ["user"]) };
   const own = Object.values(actions);
   const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name, kind: "app",

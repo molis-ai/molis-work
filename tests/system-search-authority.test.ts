@@ -66,7 +66,7 @@ async function fixture(t: TestContext, defaultOpen = false) {
   const reader = defineSubjectContextAction("fixture.search.reader", 1, "authority_note", "Read note", permissions);
   const unrelatedReader = defineSubjectContextAction("fixture.search.other-reader", 1, "unrelated_note", "Read another kind", permissions);
   const peer: ActionDefinition = { capability_id: "fixture.search.peer", version: 1, operation: "command", action: {
-    title: "Independent grant", description: "Shares permissions without authority over this note", kind: "operation", scope: "project",
+    title: "Independent grant", description: "Shares permissions without authority over this note", kind: "operation", effect: "local_write", scope: "project",
     audiences: ["user", "mcp"], permissions: ["form:read"], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "boolean" },
   } };

@@ -44,7 +44,7 @@ const installation = (plugin: HomePlugin): SurfaceInstallationRef => {
 const refOf = (target: { capability_id: string; version: number }) => target.capability_id + "@" + target.version;
 const matchesReference = (target: ExactActionReference, view: ActionView) =>
   target.capability_id === view.capability_id && target.version === view.version && target.provider_id === view.provider.provider_id;
-const usable = (view: ActionView) => view.availability.available && actionReachesAudience(view.action, view.capability_id, "user");
+const usable = (view: ActionView) => view.availability.available && actionReachesAudience(view.action, "user");
 
 function scopedViews(views: readonly ActionView[], plugin: HomePlugin, ref: string): ActionView[] {
   return views.filter(view => viewRef(view) === ref && view.action.scope === plugin.scope && ownsView(plugin, view));
@@ -74,7 +74,7 @@ async function readOverviews(read: ComposeRead, home: SurfaceHomePorts, groups: 
       if (plugin.state !== "running" || plugin.home.unavailable || !declaration) continue;
       for (const view of scopedViews(read.views, plugin, refOf(declaration))) {
         considered.add(view);
-        if (view.availability.available && actionReachesAudience(view.action, view.capability_id, read.ports.caller.audience) && isPresentationOverviewReader(view)) matches.push({ plugin, declaration, view });
+        if (view.availability.available && actionReachesAudience(view.action, read.ports.caller.audience) && isPresentationOverviewReader(view)) matches.push({ plugin, declaration, view });
       }
     }
     return matches.length === 1 ? matches : [];

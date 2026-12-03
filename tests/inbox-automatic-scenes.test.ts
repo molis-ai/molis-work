@@ -96,7 +96,7 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     assert.equal(inputs.length, beforeLong, "invalid prepared input becomes a review state without calling the model");
 
     const unknown: ActionDefinition = { capability_id: `fixture.${project.project_id}.local-judgment`, version: 1, operation: "command", action: {
-      title: "Local judgment", description: "no remote provider", kind: "judgment", scope: "project", audiences: ["user", "workflow"], permissions: [], subject_kinds: ["inbox_entry"],
+      title: "Local judgment", description: "no remote provider", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: [], subject_kinds: ["inbox_entry"],
       input_schema: inboxNextScene.input_schema, output_type: inboxNextScene.result_type, output_schema: inboxNextScene.result_schema,
     } };
     let localCalls = 0, localFailure = false;

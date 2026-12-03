@@ -96,8 +96,8 @@
 
 ### 3.9 上下文三层粒度、KV-Cache 护栏与 `116` 记忆反填表校准
 - **上下文三层组装与缓存守卫**：
-  - **Static `system`（跨轮永不变，锁静态缓存）**：角色与策略片段、`AGENTS.md`、项目指导（`62-4B` 单点注入）。
-  - **Dynamic `system`（仅开轮/压缩点确定一次，Run 内不变，保多轮对话缓存）**：回复语言行、开场焦距版 TaskBoard 快照（当前格与上下游展开，历史已完格折叠为单行+引用）、`116` Zone 1 记忆目录。
+  - **Static `system`（跨轮/压缩点冻结，锁 Anthropic 缓存断点 #1）**：角色与策略片段、`AGENTS.md`、项目指导（`62-4B` 单点注入）、`116` Zone 1 记忆目录（会话开始/压缩点冻结，走断点 #1）。
+  - **Dynamic `system`（仅开轮/压缩点确定一次，Run 内不变，不挂断点）**：开场焦距版 TaskBoard 快照（当前格与上下游展开，历史已完格折叠为单行+引用）、按轮条件挂载的宿主高信任规则，以及置于尾部的回复语言行（`reply_language`，切换界面语言只改末尾不击穿 Static 前缀缓存）。
   - **对话尾部增量消息（Run 中途动态产生，绝不改 `Dynamic system`）**：中途板变更合流、4 条非阻断软提醒、子任务合流回报与用户 Steer，100% 保护前序 1～N 轮对话前缀缓存。
   - **L1 可发现指针 & L2 过格清台**：大输出、长历史账本、附件虚拟知识件与全量工具全部降为指针，靠 `read-resource`/`grep-resource`/`find-tools`/`memory.expand` 按需拉取；跨格经阶梯微压缩收起旧观察，跨大阶段经 `Clean Handoff` 带着干净 TaskBoard 换新会话。
 - **与 `116` 记忆专项反填表校准（`D79-3`）**：
@@ -112,7 +112,7 @@
 
 | 层级（改动成本） | 唯一归属与寄生点 | 精准挂接批次 | 核心交付内容 |
 | --- | --- | --- | --- |
-| **L4 · 策略表达层**<br>（分钟级，零换包） | `horizontal/prompts`（`compose(base, sections)` + `internal` / `editable`）与 `plugins/content` 技能 | [`127-2`](../post-anticorruption-roadmap/reference/batches/127.md#batch-127-item-2)、[`127-3`](../post-anticorruption-roadmap/reference/batches/127.md#batch-127-item-3)、[`116-3`](../post-anticorruption-roadmap/reference/batches/116.md#batch-116-item-3)、[`117-2`](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-2) | 拆出 6 个正交英文策略片段（说人话与决策杠杆、非强制对齐、宽深防走歪与TaskBoard衔接、宏观抬头 4 问、活账本擦黑板、父子默认 `board-wait(all)` 攒批）；校准 `116` 记忆提炼与整理提示词的自然语言反填表口径；Coding 与个人助理共用同一套片段 |
+| **L4 · 策略表达层**<br>（分钟级，零换包） | `horizontal/prompts`（`compose(base, sections)` + `internal` / `editable`）与 `plugins/content` 技能 | [`127-2`](../post-anticorruption-roadmap/reference/batches/127.md#batch-127-item-2)、[`127-3`](../post-anticorruption-roadmap/reference/batches/127.md#batch-127-item-3)、[`116-3`](../post-anticorruption-roadmap/reference/batches/116.md#batch-116-item-3)、[`117-2`](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-2) | 拆出 5 个正交可组合 `editable` 英文策略片段（说人话与决策杠杆、非强制对齐、宽深防走歪与TaskBoard衔接、宏观抬头 4 问、活账本擦黑板），供 Coding 与个人助理共用；父子默认 `board-wait(all)` 攒批与三类早醒规则直接并入 `113` 唯一 `internal` TaskBoard 提示词（不散落或重复写入 `editable` 角色提示词）；`127-3` 补 Coding 系统技能自检；校准 `116` 记忆提炼与整理提示词的自然语言反填表口径 |
 | **L3 · 宿主事实投影、软提醒与双镜头层**<br>（小时级，零换包） | `horizontal/agent-host`（`62-4B` 中性会话底座）+ `apps/workbench`（复用现有板/回执/统一卡） | [`62-4B`](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-4b)、[`115-2A`](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-2a)、[`115-7`](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-7)、[`115-8`](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-8)、[`117-2`](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-2) | ① 在 `62-4B` 中性会话底座中提供声明式有序拼装管线（开场 L0 焦距板/骨架与 L1 指针组装）及 **4 条可开关尾部增量非阻断软提醒**（范围越界、复接 SDK 无进展抬头、宏观 5 信号、活文档膨胀，`D79-4`）；<br>② 在 `115-2A` 确认 `113` 新统一对话板保留活跃轮 `1500ms` 合并防抖，并在现有 TaskBoard 格与回执中展示宿主自动挂接的客观事实（5 秒纠偏，零新增主路径控件、`styles.ts` 零增长）；<br>③ 在 `115-7`/`115-8` 落实用 `Cache-Safe Fork` 驱动的微观反例猎手 + 按宏观信号触发的独立宏观防腐评审 |
 | **L2 · 工具与插件极简契约层**<br>（开发期前移） | `packages/contracts`、`skills/molis-plugin-dev`、`horizontal/plugin-studio` | [`127-5`](../post-anticorruption-roadmap/reference/batches/127.md#batch-127-item-5)、[`62-4A`](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-4a) | 开发 Skill、手册与 Plugin Studio Advanced Settings 明确「工具入参极简、零填表元数据、提供英文 `model_description`」软指引，零运行期拦截 |
 | **L1 · Prologue 稳定原语层**<br>（低频，严守封闭 29 模块） | `molis-prologue/packages/sdk/src/`（`orchestration/`、`context/`、`session/`、`resource/`） | [`62-0`](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-0)（上游窗口 B `B2`/`B3`） | 消费既定窗口 B（`read-resource`/`grep-resource`、`compaction-checkpoint`、`SessionObjective`、`Clean Handoff`）+ **新增 2 处极薄消费方中立增量（`D79-5`）**：① 空闲会话多续跑/子回复可配置短窗合流（`config.orchestration.continuationCoalesceMs`，默认可配、设 `0` 立即派出）；② `NodeAttempt` 暴露只读客观回执引用摘要（文件/命令回执指针，不存正文） |
@@ -151,7 +151,7 @@
 
 | 编号 | 可观察结果 | 证明方式 | 落点批次 |
 | --- | --- | --- | --- |
-| `AEG-01` | 六类核心执行策略作为独立正交英文片段登记在 `horizontal/prompts`，Coding 与个人助理共用组合，回复语言动态注入且零重复写死 | 提示词登记门禁与组合单测 | `127-2` / `127-3` |
+| `AEG-01` | 六类核心执行策略全部登记在 `horizontal/prompts`（其中父子默认 `board-wait(all)` 攒批与早醒规则并入唯一 `internal` TaskBoard 提示词，其余 5 类作为独立正交 `editable` 英文片段供 Coding 与个人助理共用组合），回复语言置于 `Dynamic system` 尾部动态注入且零重复写死 | 提示词登记门禁与组合单测 | `127-2` / `127-3` |
 | `AEG-02` | 高返工歧义任务触发轻量化白话对齐（含真实例子、具体代价与反转杠杆），清晰小任务零确认直接执行，不出现强制多栏填表 | `horizontal/evaluation` 离线回放与真实对话样本 | `127-2` / `115-13` |
 | `AEG-03` | Prologue 窗口 B 支持空闲会话多续跑/子回报可配置短窗合流（合并为单次唤醒，设 `0` 立即派出）且 `113` 新对话板保留活跃主轮 `1500ms` 合并防抖 | Prologue SDK 编排单测 + Molis 隔离多子任务实测 | `62-0` / `115-2A` |
 | `AEG-04` | 同批并行子任务默认经 `board-wait(all, settled)` 零模型攒批；`asks` 阻塞与前提失败早醒；子任务完成实时刷新 UI 不唤醒父模型播报 | 隔离 Home 并行子任务回归 | `115-2A` / `117-2` |

@@ -205,7 +205,7 @@ flowchart LR
   CUI --> B104
   B100 --> B105["105 防链式 RCE 审批与热路径缓存"]
   AUTH --> B105
-  W2 -.并行波原子审批.-> B105
+  B105 -.62-1A 接通并行波原子审批.-> W2
   B105 -.4 层防注入护栏.-> HB
   B44B0["44B-0 保留官方前缀与插件命名放开"] --> B44B["44B 特殊逻辑平民化"]
   B44B --> UPP1["106～109 统一工作分区<br/>(底座→三波迁移+Git 迁入+双实例清零)"]
@@ -343,7 +343,7 @@ flowchart LR
 - #1730 的逐项证据与返工复核随明确交办在 32 交付，57 验真实完整路径，不等完整采集、主动发现或 Coding 质量产品；准备／通知判断在 64（现 `117-8`，原「观察试用」已按[决定 76](decisions.md#decision-76)删除），消费获准来源、采集、有效 Skill 与预算／停止控制。评测扩展 63 与主动实现 64 互不以整项结束为前置，在 76 汇合；89 的历史 Skill 效果对比保持独立。
 - 服务覆盖从 [61 的矩阵与现有接入](batches/61.md#batch-61-item-1)交给 [62-1 补 SDK 和逐服务验收](batches/62.md#batch-62-item-1)。[65-1](batches/65.md#batch-65-item-1)消费 61 提供的默认搜索动作和 [62-2](batches/62.md#batch-62-item-2) 的联网边界。Feed 网页查询和炼金术消费 SEL 的缺口属于 [62-1 G-01](../../assistant-service-connections/service-matrix.md#g-01)。基础 Computer Use／Git 路径可先做，完整质量评估接 66。
 - 子代理的直接对话、Coding 的目标芯片、语音、情境的「放进输入框」都长在输入框上：输入框先定一个主人和一份组件，再往上加。第 58 批已按用户 2026-11-16 的定样决定复用同一输入组件，在右侧浮窗本地挂载独立子输入，底部主输入保持主助理接收者（[决定 49](decisions.md#decision-49)）。58 交公共视图与可工作的读写/控制端口；59 由 [#2115](https://github.com/molis-ai/molis-work/pull/2115) 接真实历史、原输入回执、准确执行引用和跨重启恢复；用户于 2026-11-16 将原属 43-1 的最小业务 SDK 派发接线移入 59，并授权可信子输入、原请求查询/接续去重、父子归属及回报的最小上游窗口与官方包采用；完整助理团产品仍归 43-1。Coding 的已有重试与预算沿 33 复用；59 的 SDK 重启接续复用原 Session 的已接受答案，Prologue #134/#135 提供同目录新 grant 和接受前检查（原需求 §12.10）。完整助理团的交付、其余批次的顺序与阶段退出条件沿原决策。
-- Coding 质量保证需要子代理入口和已对齐的授权／人审合同；只有明确要求人审的范围才等待对应票数。已有许可直接执行，AI 低风险代批不计作真人批准；代码现代化在质量保证之后。
+- Coding 质量保证需要子代理入口和已对齐的授权／人审合同；只有明确要求人审的范围才等待对应票数。已有许可直接执行（[决定 76](decisions.md#decision-76) 已彻底删除 AI 低风险代批，AI 永不冒充真人批准）；代码现代化在质量保证之后。
 - 字体皮肤语言 A 段（14）先于智能呈现第一片（15），新格式的声明、读取与消费者成套验证；合入边界见 [执行目录](../spec.md#execution-batches)：现有入口在 16 一次切换之后，新格式消费者才合入，不引入新旧文字双轨。字体皮肤语言 C 段要求 PG-070、PG-071 已落地；创作台诊断、交互切片和必要合同前移，正式生成插件交付在 C 段之后，采用新的样式与文字。新能力插件完整交付不等待阶段 3 的完整质量保证产品，可复用现有评审与验证；场景组装合同在 3·C 细化、阶段 4 完成 Alchemist。它复用生成页面公共能力，不依赖 Onboarding 产品验收。
 - 05② 的目录实现片（id 与路径脱钩）要早于首次外部安装：之前两台设备关联同一路径会得到相同的目录 id，同步一打开，Agent 就可能读到本机同名文件且没有提示（用户 2026-11-07 接受这个缺口，条件是这个先后，见 [05② 第 3 节](../../shared-sources-and-surfaces/spec.md)）。
 - BL-023 目录模型已定。C/D 先交公共资料身份、目录授权／读写与选择器，B 接 Coding/Git，F 接材料引导；统一标签、分屏和定位在 D 落。Files 必须等消费者、历史引用、快照／选区和过程项的主人接好并回读通过后退役，不以目录 UI 完成代替。
@@ -353,7 +353,7 @@ flowchart LR
 - 合同改动多的地基排在 M1 之前（[排期原则](dependencies.md#section-2)「兼容起点」）；同步与团队的合同在服务端批里按正式兼容流程加，不为赶 M1 提前冻结。
 - 创作台生成的插件要与别的插件同等待遇：新能力插件正式交付之前，先把创作台与生成插件迁到 Plugin Runtime（privileges 的 PG-083，本轮绕过的那一行），并让沙箱包拿得到 PG-017 给的服务（BL-916 一类）。图里是 PBR → PB。
 - 换包窗口一只在阶段 1 核出主对话、后台任务或项目助理团缺 SDK 能力时才挡这两项（图中虚线）；核出不缺就不等窗口。
-- 升级 U0 → U1 → U3／U4／U6；U2 先留统一起点的金样，U1 合入后开回放门禁。U5 与库升级链分别准备，在 M1 前会合；每次换包与发布前跑全部金样。U7 整份导出／导入排在阶段 3，不等同于在线备份（服务端批 SRV-8）。
+- 升级 U0 → U1 → U3／U4／U6（2026-11-26/28 已由[决定 69](decisions.md#decision-69)/[70](decisions.md#decision-70)退役开发期升级引擎与金样，现按 Clean v1 `version: 1` 基线＋[REL-4](batches/rel-4.md) 轻量 `U5`/`U6` 推进）。U7 整份导出／导入排在阶段 3，不等同于在线备份（服务端批 SRV-8）。
 - 智能呈现先在 05 交声明／公共校验合同，14 交文字合同，15 建组合服务并在其中完成确定组合，再做动态形态与跨插件挂载；前两片不等模型，证据链另等采集历史。助理组合等 Skill、MCP、Tool 能力；生成插件的呈现等 Plugin Runtime 迁移，保存视图复用生成页面运行时。
 - 主线先与工作台共同设计，阶段 2 按合同 → 独立主线服务 → 事项切换及来源接入推进，复用智能呈现、placement 和原工作台状态；先项目内，跨项目个人视图与助理建议放阶段 3，跨设备由服务端批的个人同步承接。文案与帮助随各入口实施，不等字体皮肤整体完成。
 
@@ -395,8 +395,8 @@ flowchart LR
 | 75-1、75-2 | 不等 26；BL-812 日志端口原写「75 与 REL-3 谁先用到谁定」，11-18 起 75 不再依赖它，归 REL-3（见下文 75 一行） | [75](batches/75.md) |
 | 44 | 截止仍是 47 开工前；最晚改为 M1（REL-5）之前 | [44](batches/44.md) |
 | 56-3 | 不变：仍按决定 29 在 57 开工前全部合入，不因拆出 M1 放松 | [56](batches/56.md)、[决定 29](decisions.md#decision-29) |
-| REL-1～REL-5 | REL-1 随时可做只读核查；REL-2 等 26-9、45-2／52-3 做出的包（真实签名等 REL-1，之前用开发档走通）；REL-3 等 26-9；REL-4 等 26 的 U4 与 26-7、39-2、44-1；REL-5 等 57、44 与 REL-1～REL-4 | [发行批总则](release-batch.md) |
-| SRV-1、SRV-8 | 等 M1 改为等 REL-5；SRV-8-1 的副本演练等 REL-4 | [SRV-1](batches/srv-1.md)、[SRV-8](batches/srv-8.md) |
+| REL-1～REL-5 | REL-1 随时可做只读核查；REL-2 等 `26-9`、`111`、`112-1`、`113`、`119-6`（原 `75-B`）（真实签名与公证等 `REL-1-1`，之前用 `arm64` 开发档走通；决定 70 已取消官方包发布者签名）；REL-3 等 `26-9`、`70-1`、`111`、`113`；REL-4 拆 `REL-4-A`（等 `90` Clean v1 封板，含 `111`/`112`/`113`）∥ `REL-4-B`（等 `111`/`112-2`/`113`；决定 70 已退役 `U4` 与休眠升级引擎）；REL-5 等 `90`（Clean v1 封板）与 `REL-1`～`REL-4`（无 `golden-homes/1.0.0`） | [发行批总则](release-batch.md) |
+| SRV-1、SRV-8 | 等 M1 改为等 REL-5；SRV-8-1 的副本演练等 REL-4-B | [SRV-1](batches/srv-1.md)、[SRV-8](batches/srv-8.md) |
 
 <a id="deps-2026-11-18"></a>
 
@@ -478,9 +478,9 @@ flowchart LR
 
 | 批次／项 | 调整后的关键范围与前置 | 文件 |
 | --- | --- | --- |
-| 91（91A） | 91-2 获准随本批（或 91A 前单开小窗口）一次完成 M5 `vendor/prologue-sdk/` 换包（消费 `#142`/`#143` + 审计后 P1 修复合入 `molis-prologue` `main` 的提交，含 KV-Cache 失效指纹、Anthropic 多断点、`edit` 防 `$` 损坏与唯一性、流式落盘解耦、OpenAI `include_usage`、熔断与钩子/凭据技能修复），并同步落 Molis 侧剩余 P0 热路径与缓存止血（去 `molis-child` 随机 UUID 且保留 Batch 59 `BUSINESS_SUBAGENT_HOST_TOOLS` 改幂等 `ensurePublishedChildRole`、`prologue-skill-reads.ts` 结构化 `SkillPick` 回执、`taskText` + `modelOrigin: "label"`、OpenAI `maxOutputTokens` 留 `undefined` 仅 Anthropic 按族夹逼、`prompt_cache` DB 留 `"off"` 仅已验证模板默认 `"best-effort"` 并放宽 `PA-24`、`runtime:clock` 保持 `developer` 层、`stop-guard` 预筛与用已有 `ActionService.discoverOne()` 禁盲整轮缓存、`ending-review` 保现状；**以下项 `[已随 #2301 落地]`**：助理技能去 `.slice(0,20)` 与父会话 `s1..sN` 短句柄、`situation` 分钟级降精度/冷到热排序/30 条上限锚定、`ending-review.ts` `promptCache` 透传、`mcpTools`/`actionTools`/`askUserReferenceKinds` 确定性排序、助理/Coding 压缩与复盘提示词及 `design-accessibility` 中英对齐） | [91](batches/91.md) |
-| 62 | 承接 SDK 窗口二 Harness 升级：`openai-responses` 内置协议与 DeepSeek `reasoning_content` 回放；全面静态化工具面（过 MiniMax G1–G4 再停 `parameterBranches`、Anthropic 按需 `defer_loading`、Coding 可读命名空间短名保留 `act__` 守 `S-28`）；`apply_patch` + `read-resource`/`grep-resource` + 先修 `invokeAll` 漏传回调/信号且初期仅 `safe-read` 并行 + `code-mode` 结构化传递；`SKILL.md` Frontmatter + `FrozenCharacter.model` 子代理路由 + Cache-Safe Fork + 4 个未触发钩子；先落持久化跨轮压缩检查点再退 `history-digest.ts` + Amp 风格 Clean Handoff + Assistant Host 事实续接与附件卸载为虚拟知识件（保留 `attachments.forget()` 守 `S-conversation-attachments`）；`AuthenticatedEnvelopes` LRU + Host Scope 区间列行供 `63A` 消费 | [62](batches/62.md) |
-| 63 | 增设 Piece 0 硬前置修齐观测埋点断链（补接 7 类丢弃事件、TTFT/缓存口径与前缀哈希、`agent.tool`↔`action.call` 关联与守 `S-18` 的失败分类码、Assistant `agent.skill` 与观测/证据层超预算材料裁切归因［注：`assistant-round-materials.ts` 实际为 30 条上限，锚定 `situation` 与优先保留动态安全材料已随 `#2301` 落地］、统一生产与评测漏斗词表）；随后落 Trace Bundle（收口 `BL-evaluation-read-cost`）、录制轨迹工具 Mock 回放、校准型混合裁判、三层 RRSI 门禁与 `evaluation.db` 的 `improvement_experiments`（SIM 账本，沿用 `use: "evaluation"`） | [63](batches/63.md) |
+| 91（91A） | 91-2 不再重复换包（按[决定 70](decisions.md#decision-70) `D-62`，Prologue Window A 已由 [`113-7`](batches/113.md#batch-113-item-7) 一次完成且已删 `A4` 熔断；`91-4` 只调整本地压缩触发阈值，持久化 `compaction-checkpoint` 接线归 [`62-1A`](batches/62.md#batch-62-item-1) 消费 `62-0`），聚焦流式总线、60 FPS SSE、首轮提示词瘦身（4–8K）与 Molis 侧剩余 P0 热路径及缓存止血（去 `molis-child` 随机 UUID 且保留 Batch 59 `BUSINESS_SUBAGENT_HOST_TOOLS` 改幂等 `ensurePublishedChildRole`、`prologue-skill-reads.ts` 结构化 `SkillPick` 回执、`taskText` + `modelOrigin: "label"`、OpenAI `maxOutputTokens` 留 `undefined` 仅 Anthropic 按族夹逼、`prompt_cache` DB 留 `"off"` 仅已验证模板默认 `"best-effort"` 并放宽 `PA-24`、`runtime:clock` 保持 `developer` 层、`stop-guard` 预筛与用已有 `ActionService.discoverOne()` 禁盲整轮缓存、`ending-review` 暂保至 `62-4A` 退役；**以下项 `[已随 #2301 落地]`**：助理技能去 `.slice(0,20)` 与父会话 `s1..sN` 短句柄、`situation` 分钟级降精度/冷到热排序/30 条上限锚定、`ending-review.ts` `promptCache` 透传、`mcpTools`/`actionTools`/`askUserReferenceKinds` 确定性排序、助理/Coding 压缩与复盘提示词及 `design-accessibility` 中英对齐） | [91](batches/91.md) |
+| 62 | 承接上游 `molis-prologue` 窗口 B（`B1`–`B6`，以 `molis-prologue/docs/slices/harness-optimization-plan.md` 与[决定 78](decisions.md#decision-78)/[决定 79](decisions.md#decision-79)为准；`invokeAll`/`runtimeProbeModel` 已随 `113-7` 落地、`code-mode` AST 扩展已延至未排期 `Later (L1)`、`AuthenticatedEnvelopes` 已随 `113-7` C4 删除）：`openai-responses` 内置协议与 DeepSeek `reasoning_content` 回放；全面静态化工具面（过 MiniMax G1–G4 再停 `parameterBranches`、`B1` Anthropic `tools` 尾断点与按需 `defer_loading`、Coding 可读命名空间短名保留 `act__` 守 `S-28`）；`apply_patch` + `read-resource`/`grep-resource` + `pinnedToolNames` + 80% 资源 GC；`SKILL.md` Frontmatter + `FrozenCharacter.model` 子代理路由 + Cache-Safe Fork + 同步 `after-write-check` `resolveCheck(ctx)`；`B3` 持久化跨轮 `compaction-checkpoint`（`62-1A` 接线并退 `coding/history-digest.ts`）+ 轻量会话树 + Goal×TaskBoard 三路正交原语（`SessionObjective` `verifier`/`handoffSession`/`continuationCoalesceMs`/`NodeAttempt` 回执索引）+ Assistant Host 事实续接与附件卸载为虚拟知识件（保留 `attachments.forget()` 守 `S-conversation-attachments`）；`B6` `MAX_UNTRUSTED_CHARS`/`surfaces.limits`；Host 按 scope 区间列举记忆由 Work 侧 `62-1A`/`116` 在 `home.db` 落地（非上游窗口 B）；`62-1A` 硬前置 `105-1`（顺手接通并行波审批）与 `127-2`（单份英文 `reply_language` 动态尾部，不再维护 `reply-language/<lang>.md` 3 文件） | [62](batches/62.md) |
+| 63 | 增设 Piece 0 硬前置修齐观测埋点断链（补接 7 类丢弃事件、TTFT/缓存口径与前缀哈希、`agent.tool`↔`action.call` 关联与守 `S-18` 的失败分类码［`agent-validation.ts` 已于 `113-5` 删除、`S-74` 已于 `109-3` 退役，不再引用］、Assistant `agent.skill` 与观测/证据层超预算材料裁切归因［注：`assistant-round-materials.ts` 实际为 30 条上限，锚定 `situation` 与优先保留动态安全材料已随 `#2301` 落地］、统一生产与评测漏斗词表）；随后落 Trace Bundle（收口 `BL-evaluation-read-cost`）、录制轨迹工具 Mock 回放、校准型混合裁判、三层 RRSI 门禁、`TB-06` 离线回放与 `evaluation.db` 的 `improvement_experiments`（SIM 账本，沿用 `use: "evaluation"`） | [63](batches/63.md) |
 | 63A | 叠加修 `sameText()` 符号误合并、去 `MEMORY_TIDY` 的 `0.3` 字面二次过滤、消费 62 窗口 B 的 LRU 与按 scope 区间列行并复测 `BL-1072`、真实半衰期衰减、情景记忆结构、常驻热层入静态前缀、Dreaming 改动记入 63 批 SIM 账本 | [63A](batches/63a.md) |
 | 64 | `horizontal/automation-recommender` 接入 `observation.db`（`use: "assistant"`）行为摩擦与返工检测，复用既有 `placeForPerson` + `automation.adoption.{adopt,undo}@1` 作为端侧本地 RSI 提案入口；主动发现与安静准备按 63 批统一漏斗词表落盘（原观察试用已按[决定 76](decisions.md#decision-76)删除） | [64](batches/64.md) |
 | 65 | macOS Seatbelt（`sandbox-exec`）+ Linux Bubblewrap（`bwrap`）／`seccomp` + Host 本地出站域控代理同步作为本批交付（便于 Linux CI 同步跑真实沙箱拒绝测试，替换双 Host `sandbox: "absent"`），Windows Job Object 紧随补齐；Hooks 消费 62 批完整触发链 | [65](batches/65.md) |
@@ -506,14 +506,14 @@ flowchart LR
   B100_2 --> B102_1["102-1 去分屏双 iframe 与插件基础 CSS"]
   S36A["36A 壳层第十三版"] --> B102_1
   B101 --> B103["103 SQLite/Host/MCP/Sessions 提速"]
-  B101 --> B91["91/91A 流式底座与 Prologue P0"]
+  B101 --> B91["91/91A 流式底座与首轮瘦身（Window A 已由 113-7 换包）"]
   B101 --> B91B["91B 余下表面收口与确定性门禁"]
   B91 --> B91B
   B91 --> B104["104 非 Agent AI 纳管与统一报错翻译"]
   B101 --> B104
   B100_2 --> B105["105 防链式 RCE 审批与热路径缓存"]
   B39["39 授权与审批（已合）"] --> B105
-  B62["62 SDK 窗口二（invokeAll）"] -.并行波原子审批.-> B105
+  B105 --> B62["62 SDK 窗口二（62-1A 接通并行波审批）"]
   B105 --> B65["65 受限命令/AI 审批/OS 沙箱"]
   B100_1 --> B90["90 整条路线最终交付对账"]
   B102_1 --> B90
@@ -530,8 +530,8 @@ flowchart LR
 | 102（新） | 等 `100-2`；`102-1` 另等 `36A` 壳层（`screen-polish-unified`），`102-2` 不等 `36A`（`#2155` 已删 `capsule`）；两者文件正交可并行，且与 `103` 并行（**不等 38～89**） | [102](batches/102.md) |
 | 103（新） | 已合入（[#2205](https://github.com/molis-ai/molis-work/pull/2205)，`1faf24dbf0`；[#2211](https://github.com/molis-ai/molis-work/pull/2211)，`7acf6bea7a`；2026-11-21）。没新建 `catalog.db` 唤醒索引表、没改库结构（只有 `external-sessions.db` 1→2），不改变别的批次的前置；[90](batches/90.md) 对账照旧 | [103](batches/103.md) |
 | 104（新） | 等 `91`（多厂商修复与 `PROVIDER_SAYS_RETRY`）、`101-1`（动作键雏形）；与 `103`、`105` 并行（**不等 38～89**；`62` 已列 `104` 为前置，二者不并行） | [104](batches/104.md) |
-| 105（新） | 等 `39`（已合）、`100-2`；仅 `105-1` 中「并行工具波原子审批」等 `62`（`invokeAll`），其余防链式 RCE 审批/分类跨重启/子代理缓存/Mainline/约定编辑均不等 `62`（**不等 38～89**） | [105](batches/105.md) |
-| 91 / 91B / 62 / 63 / 63A / 65 / 66 / 68 / 75 / 83 | 固化 6 处精确 DAG：`61 → 62`、`Prologue 窗口 A → 窗口 B → 62`（窗口 B 含 `ModelRequestObserved` 与 `AuthenticatedEnvelopes` LRU/Scope 供 `63`/`63A` 消费）、`56-3 → 57 → 75`、`64 → 68-4`、`LSP`/`environment-prep` 归位 `66`、`76 & 82 → 83`；`91` 另等 `101`；`91B` 标明 5 个真 P0 已由 `101` 前置收口且 `91B-4` 撤脆性正则与 20 分钟 `sleep` | [91](batches/91.md)、[91B](batches/91b.md)、[62](batches/62.md)、[63](batches/63.md)、[63A](batches/63a.md)、[65](batches/65.md)、[66](batches/66.md)、[68](batches/68.md)、[75](batches/75.md)、[83](batches/83.md) |
+| 105（新） | 等 `39`（已合）、`100-2`、`111`、`91`（**不等 `62`**，并行波原子审批由 `62-1A` 显式等 `105-1` 后顺手接通，零双向环；**不等 38～89**） | [105](batches/105.md) |
+| 91 / 91B / 62 / 63 / 63A / 65 / 66 / 68 / 75 / 83 | 固化 6 处精确 DAG：`61 → 62`、`Prologue 窗口 A（已随 113-7 换包）→ 窗口 B（B1–B6，已删 AuthenticatedEnvelopes）→ 62-0 → 75-A`（`75-A` 等 `62-0`/`63-1`/`104-1`/`111`，不等 `57`；原 `75-B` 已归 `119-6`）、`56-3 → 57`、`64 → 68-4`（现 `114`/`117`）、`LSP`/`environment-prep` 归位 `66`（现 `115-7`）、`76 & 114 → 121-4`（原 `83-B`）；`91` 另等 `101`；`91B` 标明 5 个真 P0 已由 `101` 前置收口且 `91B-4` 撤脆性正则与 20 分钟 `sleep` | [91](batches/91.md)、[91B](batches/91b.md)、[62](batches/62.md)、[63](batches/63.md)、[63A](batches/63a.md)、[65](batches/65.md)、[66](batches/66.md)、[68](batches/68.md)、[75](batches/75.md)、[83](batches/83.md) |
 | 90 | 最终交付对账覆盖全部非服务端批次 `01`～`105`（含 `36A`、`63A`、`91B`） | [90](batches/90.md) |
 
 <a id="deps-2026-11-21-design"></a>
@@ -651,7 +651,7 @@ flowchart LR
    - `84` → `85`：`84` 拆为 `84-A`（CLI 合同＋`D1/D7`＋`C1～C4`）∥ `84-B`（`E7` 交互计划页），**`85` 仅等 `84-B` 与 `66`，无需等待 `84-A`**；
    - `86`：`86-A`（Coding 效率＋Prompt 剪枝，仅等 `63-2` 与 `67-2`）∥ `86-B`（创作台阶段简化，等 `83-A` 创作基线）；
    - `89`：`89-A`（情境 W7）∥ `89-B`（回执阶段 6，剔除已删 `Jelly` AI）∥ `89-C`（全目录 Skill 评测结果与弱效分级治理，录题并入 `67-2`）。
-3. **封板与对外发布／服务端总序**：阶段 1～4 全部非服务端批次收官于 [`90`](batches/90.md)（`01`～`114` Clean v1 `version: 1` 总核封板）→ [`REL-5`](batches/rel-5.md)（M1 `1.0.0` Apple Silicon `arm64` 首发，前置 `REL-1～4` 含 `REL-3-A→3-B` 与 `REL-4-A∥4-B`）→ [`SRV-1`～`SRV-8`](server-batch.md#server-batch)（基于 `1.0.0` 金样与 `U5`／`U1` 连续升级链推进）。
+3. **封板与对外发布／服务端总序**：阶段 1～4 全部非服务端批次收官于 [`90`](batches/90.md)（`01`～`127` Clean v1 `version: 1` 总核封板）→ [`REL-5`](batches/rel-5.md)（M1 `1.0.0` Apple Silicon `arm64` 首发，前置 `REL-1～4` 含 `REL-3-A→3-B` 与 `REL-4-A∥4-B`）→ [`SRV-1`～`SRV-8`](server-batch.md#server-batch)（基于 Clean v1 `1.0.0` 起点与 `REL-4-A` `U5` 轻量跨版本兼容推进；已按[决定 69](decisions.md#decision-69)/[决定 70](decisions.md#decision-70)拆除历史 `golden-homes/1.0.0` 与重型 `U1` 升级链）。
 
 <a id="deps-2026-11-28-slimming"></a>
 
@@ -715,43 +715,41 @@ flowchart LR
   B113["113 全部（K 线 Agent＋Advanced Settings＋沙箱）"] --> S114
   B111["111"] --> S114
   B91["91（91-0c、91A）"] --> S114
-  B91B["91B-1～3"] --> S114
+  B91B["91B-0～3"] --> S114
+  B127["127 全部"] --> S114
   B104["104-1"] --> S114
-  B62["62（62-0、62-1A、62-1B、62-2/3）"] --> S114
+  B62["62（62-0、62-1A、62-2/3、62-4A/B）"] --> S114
   B632["63-2 设置 › 评测"] --> S114
-  B642["64-2 助理组合操作面"] --> S114
-  B707["70-7 可追溯出处"] --> S114
+  B642["121-3（原 64-2）助理组合操作面"] --> S114
+  B707["123-5（原 70-7）可追溯出处"] --> S114
+  B1242["124-2（原 62-1B）外部连接"] --> S114
   subgraph S114["114 创作台专项"]
     direction LR
     I1["① 底座"] --> I2["② 新界面与写新插件"] --> I3["③ 安装预演与评测集"] --> I4["④ 改已装插件"] --> I5["⑤ 14 个样例与分享"] --> I6["⑥ 场景组装"] --> I7A["⑦A Alchemist"]
     I6 --> I7B["⑦B CGS"]
     I7A --> I8["⑧ 整项验收"]
     I7B --> I8
+    I8 --> I9["⑨ 精简对照实验（原 86-B）"]
   end
-  I2 --> B672["67-2"]
-  I4 --> B712["71-2"]
+  I4 --> B712["126-3（原 71-2）"]
   I4 --> B73B["73-B"]
-  I4 --> B89["89"]
-  I7A --> B89
-  I7B --> B89
-  I4 --> B86B["86-B"]
-  I8 --> B86B
-  I8 --> B83B["83-B 全站智能呈现与三语文案"]
+  I8 --> B89C["89-C 弱效 Skill 分级治理"]
+  I8 --> B83B["121-4（原 83-B）全站智能呈现与三语文案"]
   B73B --> B83B
-  I8 --> B90["90 最终对账"]
+  I9 --> B90["90 最终对账"]
 ```
 
 | 批次／子项 | 前置改成什么 | 文件 |
 | --- | --- | --- |
-| `114` | 等 `113` 全部、`111`、`91`（`91-0c`、`91A`）、`91B-1`～`3`、`104-1`、`62`（`62-0`、`62-1A`、`62-1B`、`62-2/3`）、`63-2`、`64-2`、`70-7`；原各批已列、多数已合入的 08、09、20、26-5、32、37、38、40、42、44-5、44-6、44-7、46、47、`112-2` 照旧。内部 ①→⑧ 串行，⑦A ∥ ⑦B | [114](batches/114.md) |
+| `114` | 等 `113` 全部、`111`、`127` 全部、`91`（`91-0c`、`91A`）、`91B-0`～`3`、`104-1`、`62`（`62-0`、`62-1A`、`62-2/3`、`62-4A`/`62-4B`）、`63-2`、`121-3`（原 `64-2`）、`123-5`（原 `70-7`）、`124-2`（原 `62-1B`）；另 `114-6` 等 `122-3`、`118-4`/`119-2` 按专项注记衔接；原各批已列、多数已合入的 08、09、20、26-5、32、37、38、40、42、44-5、44-6、44-7、46、47、`112-2` 照旧。内部 ①→⑨ 串行，⑦A ∥ ⑦B | [114](batches/114.md) |
 | `48`、`68`、`77`、`78`、`82` | 整批并入 114，只留编号写去处 | [48](batches/48.md)、[68](batches/68.md)、[77](batches/77.md)、[78](batches/78.md)、[82](batches/82.md) |
-| `73-A` → `114-5`；`73-B` | `73-B` 原等 `73-A`、`68-B`，改等 `114-4` | [73](batches/73.md) |
+| `73-A` → `114-5`；`73-B` | `73-B` 原等 `73-A`、`68-B`，改等 `114-4` 与 `126-2`（原 `71-1`） | [73](batches/73.md) |
 | `83-A` → `114-8`；`83-B` | `83-B` 只剩全站智能呈现声明、三语文案补缺与旧项清账（现为 [`121-4`](batches/121.md#batch-121-item-4)），改等 `114-1`～`114-8` 与 `73-B` | [83](batches/83.md) |
-| `91B-1` | 创作台表面（原 ②）移到 `114-2`；`91B-1` 只剩 4 个纯平台表面；`91B-4` 不变 | [91B](batches/91b.md) |
-| `67-2` | 原等 `48`，改等 `114-2` | [67](batches/67.md) |
-| `71-2` | 原接 `68`、`68-B`，改接 `114-4` | [71](batches/71.md) |
-| `86-B` | 原等 `68-A`、`83-A`，改等 `114-4`、`114-8` | [86](batches/86.md) |
-| `89` | 原等 `68-A`、`82-A`、`82-B`，改等 `114-4`、`114-7` | [89](batches/89.md) |
+| `91B-1` | 创作台表面（原 ②）移到 `114-2`；`91B-1` 只剩 4 个纯平台表面（前置新增 `91B-0`）；`91B-4` 不变 | [91B](batches/91b.md) |
+| `67-2`（现 `115-13`） | 按[决定 76](decisions.md#decision-76) 解耦他批技能题，不再等 `114-2`（CGS 与创作台技能题随 `114-8` 按 `63-2` 统一格式录入，由 `89-C` 汇总） | [67](batches/67.md)、[115](batches/115.md) |
+| `71-2`（现 `126-3`） | 原接 `68`、`68-B`，改接 `114-4` | [71](batches/71.md)、[126](batches/126.md) |
+| `86-B`（现 `114-9`） | 已于[决定 73](decisions.md#decision-73) ④ 并入 `114` 作第 9 步 `114-9`（排在 `114-8` 之后，不再独立于 `114` 外） | [86](batches/86.md)、[114](batches/114.md#batch-114-item-9) |
+| `89`（`89-A/B/C`） | `89-A`→`119-7`、`89-B`→`120-5`；留在本批的 `89-C` 等 `114-8`、`70-10`、`117-9` 等各专项末步技能题合入（不再绑定 `115-13`） | [89](batches/89.md) |
 | `113` K 线 | 不改前置；用户 2026-11-29 已请 113 会话把 Agent 循环留成能挂子代理、Advanced Settings 能按角色分、沙箱可并发、草稿放个人层、删旧 DSL 时保留 `as-*` 动效清单 | [113](batches/113.md) |
 
 <a id="deps-2026-11-30-module-lines"></a>
@@ -810,14 +808,24 @@ flowchart LR
   L122 -->|"122-2→115-7"| L115
   L122 -->|"122-2→117-5"| L117
   L122 -->|"122-2→119-4"| L119
+  L122 -->|"122-2→121-2、122-3→121-3"| L121
+  L122 -->|"122-3→114-6"| S114
   L122 -->|"122-4→126-3"| L126
   L123 -->|"123-2→118-6"| L118
   L123 -->|"123-2→121-2"| L121
+  L123 -->|"123-5→124-6"| L124
   L123 -->|"123-6→126-3"| L126
   L124 -->|"124-2→115-9"| L115
   L124 -->|"124-2→119-5"| L119
+  L124 -->|"124-3→123-4"| L123
   L124 -->|"124-7→126-3"| L126
+  L125 -->|"125-3→117-4、125-4→117-7"| L117
+  L125 -->|"125-4→118-5"| L118
+  L125 -->|"125-4→120-5"| L120
+  L125 -->|"125-3→122-2"| L122
   L125 -->|"125-5→126-3"| L126
+  L118 -->|"118-4（46-2）"| S114
+  L119 -->|"119-2（46-1）"| S114
   L121 -->|"121-3（64-2）"| S114
   L123 -->|"123-5（70-7）"| S114
   L124 -->|"124-2（62-1B）"| S114
@@ -878,7 +886,7 @@ flowchart LR
 
 ### 11-30 提示词与文案资产治理：新增第 127 批（[决定 74](decisions.md#decision-74)）
 
-[127](batches/127.md) 等 `113` 全部合入后开工，与 `110`、`111` 并行；`104-1` 用它的双通道与回复语言（`115`～`122`、`124`、`125` 经 `104` 间接等 `127-1`），`123` 不等 `104`、直接等 `127-1`，`126` 不等 `104`／`127-1`、其 `126-3` 全站三语总验收等 `127-4`，`114` 的成员登记在它的新包里、等 `127` 全部（用户 2026-11-30 定）。
+[127](batches/127.md) 等 `113` 全部合入后开工，`127-1`～`127-4` 与 `110`、`111` 并行，`127-5` 排在 `111-3` 之后（避免两线同时重写 `AGENTS.md`/`skills/molis-plugin-dev/*` 等核心文档）；`104-1`、`123`、`126-2` 等 `127-1`（`115`～`122`、`124`、`125` 经 `104` 间接等 `127-1`），`62-1A`/`62-4B`/`115-2`/`116-3`/`117-2`/`118-2`/`119-2`/`124-3`/`70-10` 等 `127-2`，`115-2`/`119-5` 等 `127-3`（`127-3` 独占 `recipes.ts → Skill`），`126-3` 全站三语总验收等 `127-4`，`114` 的成员登记在它的新包里、等 `127` 全部（2026-11-30 定，2026-12-03 交叉审计补齐子项硬前置）。
 
 ```mermaid
 flowchart LR
@@ -886,13 +894,18 @@ flowchart LR
   B113 --> I4
   subgraph S127["127 提示词与文案资产治理"]
     direction LR
-    I1["① 合同与新包"] --> I2["② 英文化、补登记与去重"] --> I3["③ 角色、技能与场景能力收口"] --> I5["⑤ 开发文档英文化与对账"]
+    I1["① 合同与新包"] --> I2["② 英文化、补登记与去重"] --> I3["③ 角色、技能与场景能力收口（含 recipes.ts→Skill）"] --> I5["⑤ 开发文档英文化与对账"]
     I4["④ 界面文案侧"] --> I5
   end
-  B113 --> B110["110"] --> B111["111"]
+  B113 --> B110["110"] --> B111["111（111-3）"]
+  B111 --> I5
   I1 --> B1041["104-1"]
-  B1041 --> M["115～122、124、125 专项"]
   I1 --> L123["123 专项"]
+  I1 --> B1262["126-2"]
+  B1041 --> M["115～122、124、125 专项"]
+  I2 --> B62C["62-1A / 62-4B"]
+  I2 --> M2["115-2 / 116-3 / 117-2 / 118-2 / 119-2 / 124-3 / 70-10"]
+  I3 --> M3["115-2 / 119-5"]
   I5 --> S114["114"]
   B1041 --> S114
   B111 --> S114
@@ -901,12 +914,12 @@ flowchart LR
 
 | 批次／子项 | 前置改成什么 | 文件 |
 | --- | --- | --- |
-| `127` | `127-1`、`127-4` 等 `113` 全部（`113-8`）；`127-2` 等 `127-1`；`127-3` 等 `127-2`；`127-5` 等前四项；与 `110`、`111` 并行 | [127](batches/127.md) |
+| `127` | `127-1`、`127-4` 等 `113` 全部（`113-8`）；`127-2` 等 `127-1`；`127-3` 等 `127-2`（独占 `modules/shelf/src/recipes.ts → Skill`，`A1`）；`127-5` 等前四项与 `111-3`（只收口已落地 `113`/`111` 英文手册与反填表软指引，6 份 Opt-In 合同文档随各自 PR 追加）；`127-1`～`127-4` 与 `110`、`111` 并行 | [127](batches/127.md) |
 | `104-1` | 加等 `127-1`；`reply_language_policy` 改用 `127-1` 的 `reply_language` | [104](batches/104.md) |
 | `114` | 加等 `127` 全部 | [114](batches/114.md) |
 | `123` | 共同前置加等 `127-1`（不等 `104`） | [123](batches/123.md) |
-| `126-3` | 加等 `127-4`（`126` 整体不等 `104`／`127-1`） | [126](batches/126.md) |
-| `115`～`122`、`124`、`125` | 不改前置（经 `104` 间接等 `127-1`）；连同 `123`、`126` 的「给模型的文字按决定 67 登记」均补一句 `127` 合入后按决定 74 | [115](batches/115.md)～[126](batches/126.md) |
+| `126-2` / `126-3` | `126-2` 加等 `127-1`（登记 `horizontal/prompts` 并覆写 `71.md:26` 为英文单份 Skill）；`126-3` 加等 `127-4`（`126` 整体仍不等 `104`） | [126](batches/126.md) |
+| `62-1A`、`62-4B`、`115`～`119`、`124`、`70-10` | 补齐消费硬前置：`127-2 → {62-1A, 62-4B, 115-2, 116-3, 117-2, 118-2, 119-2, 124-3, 70-10}`、`127-3 → {115-2, 119-5}`；其余项经 `104` 间接等 `127-1`，全员按决定 74 登记模型文本 | [62](batches/62.md)、[70](batches/70.md)、[115](batches/115.md)～[125](batches/125.md) |
 
 <a id="deps-2026-12-01-module-walkthrough"></a>
 
@@ -920,7 +933,7 @@ flowchart LR
 | `62-4A` ∥ `62-4B`（原 `62-4` 拆分；[决定 78](decisions.md#decision-78) 收窄去重） | 113 已交付按对话分板与项目常驻板核心接入，原 `62-4` 拆为两个并行 PR（均在 `62-1A` 后、与 `62-2/3` 并行）：`62-4A` 交付 **Goal × TaskBoard 通用底座（`scopeNodeId`/`objectiveTag` 归属核对）+ 即时反馈 + 3+1 运行中插话 + 共享 `/plan→cells` + 中性 `step_pause_mode` + Opt-In 对话板/清理接入 + 唯一共享 `/` `prompt-commands` + 退役 `ending-review`**；`62-4B` 交付 **中性 Agent 会话底座 + `AgentReviewRow`（仅由 `121-2` 消费）+ `agent-host` 二级函数口（同服 `judgment-rules` 与默认模型划选 Context Bus）+ 类型化 `reason_code` + 单点 `project-guidance` 注入**。在 `118`/`119`/`121`/`124`/`125` 仅作为消费步（`118-2`、`119-2/5`、`121-2`、`124-3`、`125-4`）的项级前置，**绝不阻塞各专项第 1 步定样** | [62](batches/62.md#batch-62-item-4) |
 | `115` 重排与解耦 | 高频日用提前：`84-A` 前移作 `115-5`（提前解锁 `119-7`），`60-1` 作 `115-6`，`66-1`+Goal 长跑作 `115-7`，`66-2` 作 `115-8`，`67-1A` 作 `115-9`，`84-B` 规划页作 `115-10`，`85` 现代化作 `115-11`；`115-13` 改公开基准（Terminal-Bench／SWE-bench Verified 子集）+ 5～6 条黄金 E2E，**解耦他批技能题**（不再等 `114-2`、`117-5`、`70-10`，`89-C` 也不再等 `115-13`） | [115](batches/115.md)、[76](batches/76.md)、[89](batches/89.md)、[90](batches/90.md)、[119](batches/119.md) |
 | `120` ↔ `121` 划界 | 113 交付对话任务板，Goal/3+1/共享 `/plan→cells`/`/` 命令归 `62-4A`；单/多选器、推荐下一步按钮、声明式 `ActionCardDeclaration`、5→1 审批卡与 3→1 恢复卡归 `121-2` 独占（消费 `62-4B` `AgentReviewRow`）；`120` 聚焦语音输入、与对话板单轨合体的对象关联回执、材料触发推进与增量插件平等收口 | [120](batches/120.md)、[121](batches/121.md) |
-| `125` 通用通知与日历收口 | `Schedule` 收口纯后台定时触发器、人用日程归 `Jelly`；通知体系升为通用 Opt-In Manifest 能力（`notifications.channels`），`127-5` 开发手册同步写入 | [125](batches/125.md)、[127](batches/127.md) |
+| `125` 通用通知与日历收口 | `Schedule` 收口纯后台定时触发器、人用日程归 `Jelly`；通知体系升为通用 Opt-In Manifest 能力（`notifications.channels`），开发文档与 Skill 按[决定 78](decisions.md#decision-78) ④ 由 `125-3` 同 PR 追加（`127-5` 不提前写未落地合同） | [125](batches/125.md)、[127](batches/127.md) |
 
 <a id="deps-2026-12-01-decision-77-78"></a>
 
@@ -938,3 +951,17 @@ flowchart LR
 | `119-2` / `119-5` / `124-6` | `119-2`（前置 `62-4B`，消费 `91B-0` 统一侧栏槽，不重复迁）将保留的划选自动推荐 Context Bus（Jev）路由至 `62-4B` 默认模型二级函数口；`119-5`（前置 `62-4A`/`62-4B`）交付 Opt-In `services.materials.extract(blobHandle)` 合同与 SDK；`124-6` 交付 `S05` `promote_target` Manifest 与 `services.materials.watchChanges` / `material_change` 合同与 SDK | [119](batches/119.md)、[124](batches/124.md) |
 | `121-2` / `121-3` + `122-2/3` | `121-2`（前置 `62-4B`）**独占** 5→1 `AgentReviewCard`、3→1 `ReconcileRecoveryPanel`、声明式 `ActionCardDeclaration`（退役裸 HTML `services.interaction`）及从 `127` 迁入的 `modules/acceptance` `weigh()`/`state.ts` 清理；`121-3` + `122-2/3` 承接 113 缓建的**项目常驻板（`molis-project:<id>`）界面**，融入项目首页实时区块与主线工作线并喂给跨对话冲突检测（不建第三张列表） | [121](batches/121.md#batch-121-item-2)、[122](batches/122.md#batch-122-item-2) |
 | `127` | 严守 `G-2` 纯洁聚焦提示词/技能/文案/文档（零 `acceptance`/`CharacterMembers` 越界）；113 唯一任务板提示词登记为 `internal`（取消 `board-wait` 拆 Skill 与已删 `goals.work_prompt` 改 Skill）；集中 11+ 插件分散中文 `prompts.ts`、`projectGuidancePromptPrefix` 与 `packages/kernel/src/contextual.ts` 划选自动推荐词入 `horizontal/prompts`；保留独立 `project-guidance` 与划选自动推荐体验 | [127](batches/127.md)、[提示词治理](../../prompt-governance/spec.md) |
+
+<a id="deps-2026-12-03-decision-79-audit"></a>
+
+### 12-03 决定 79（Agent 执行质量总纲）与全路线交叉审计补边校准（[决定 79](decisions.md#decision-79) & `A1`–`A5`）
+
+2026-12-03 落盘[Agent 执行质量总纲](../../agent-execution-governance/spec.md)（`AEG-01`～`AEG-14`，不新增独立批次）并完成 113 后全路线交叉审计补边与 5 项用户拍板（`A1`–`A5`），所有新增边经验证严格无环：
+
+| 批次／子项 | 调整内容与补齐的无环边 | 文件 |
+| --- | --- | --- |
+| 决定 79 增量落点（`AEG-01`～`AEG-14`） | 上游窗口 B3 / `62-0` 增补 `continuationCoalesceMs` 短窗合流＋`NodeAttempt` 只读回执索引；`62-4A` 增补 L2 反填表软指引（工具入参极简、零填表元数据、提供英文 `model_description`）；`62-4B` 增补 L0/L1 与 4 条 L3 对话尾部非阻断轻提醒（`116 Zone 1` 冻进 `Static system`，`reply_language` 固定 `Dynamic system` 尾部）；`127-2` 补 6 类英文执行策略且 `board-wait(all)` 并入唯一 `internal` TaskBoard 提示词（不再给 `INSTRUCTION_SHAPES` 加日文正则、不再迁即将退役的 `schedule/src/reply.ts`）；`127-3` 补 L4 Coding 自检片段并独占 `recipes.ts → Skill`（`A1`）；`115-7`/`115-8`/`115-9` 保留原编号（`A3`：`115-7` 验回执＋评审插槽、`115-8` 本机 1 路微观反例＋宏观防腐双镜头替代 0–100 打分、`115-9` 挂远端 PR 评论），`115-14` 只测 `62-0` 实装工具（结构化 `code-mode` 随 `Later (L1)` 另测）；`116` 记忆正文改自然语言禁填表、会话临时上下文留 Prologue Session 且不设 7–30 天自动硬删（`A5`）；`115-15`/`116-5`/`117-9` 与 `90` 纳入 `AEG` 回归 | [62](batches/62.md)、[127](batches/127.md)、[115](batches/115.md)、[116](batches/116.md)、[117](batches/117.md)、[90](batches/90.md) |
+| `127-2`/`127-3`/`127-5` 与 `126-2` | `127-1 → 126-2`（登记 `horizontal/prompts`＋英文单份 Skill）；`127-2 → {62-1A, 62-4B, 115-2, 116-3, 117-2, 118-2, 119-2, 124-3, 70-10}`；`127-3 → {115-2, 119-5}`（`A1`：`127-3` 独占 `recipes.ts → Skill`）；`111-3 → 127-5`（`127-5` 只收口已落地手册，6 份 Opt-In 合同文档归 `91B-0`/`62-4A`/`119-5`/`121-2`/`124-6`/`125-3` 同 PR 追加） | [127](batches/127.md)、[126](batches/126.md)、[119](batches/119.md)、[70](batches/70.md) |
+| `workflows` 与资产引用链 | `127-2 → 124-3 → 123-4 → 123-5 → 124-6`（先由 `124-3` 删除旧 `step-runner.ts` 重写 `workflows`，`123-4` 再叠加查询步骤；`124-6` 明确等 `123-5` 资产引用图；`124` 共同前置补齐 `91B-2`/`91B-3`） | [123](batches/123.md)、[124](batches/124.md) |
+| `AttentionStore` 与通知／Schedule 链（`A2`） | `125-3 → 122-2 → 121-2`（`A2` 显式串行）；`125-3 → 117-4 → 125-4 → {117-7, 118-5, 120-5}`（`125-3` 先注册已存在渠道，后续批次落地再挂；`120-5` 移除已无独立聊天库的 `Schedule`；`125-4` 先把 `assistant-followups` 收口至 `horizontal/scheduler`，`117-7` 直接消费）；新项目默认预设统一为 `Pages + Todo + Jelly`（`A4`） | [125](batches/125.md)、[122](batches/122.md)、[121](batches/121.md)、[117](batches/117.md)、[118](batches/118.md)、[120](batches/120.md) |
+| 跨专项同文件防撞与系统技能链 | `122-3 → {114-6, 121-3}`（`blueprints/adopt.ts` 与 `horizontal/surfaces` 串行）；`115-6` 与 `117-7`/`117-10` 协调 `horizontal/sessions`（统一用 `home.db`）；`113-5` + `127-2` → `70-10`（写 `plugins/content` 英文 `SKILL.md`）→ `89-C`；`91` + `91B` 纳入 `116` 共同前置 | [122](batches/122.md)、[114](batches/114.md)、[121](batches/121.md)、[70](batches/70.md)、[89](batches/89.md)、[116](batches/116.md) |

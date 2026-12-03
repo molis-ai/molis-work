@@ -1,7 +1,7 @@
 // specs/action-input-contracts AIC-10: compiled by tests/action-input-types.test.ts, never run. Tests are not type-checked otherwise, so a
 // bare `@ts-expect-error` here would prove nothing unless something compiles it, and would accept any error at all. Each rejection instead
 // ends with a "rejects" comment naming its words: the test asserts that exact line is refused with those words, and that no other line has an error.
-import { bindActionHandler, inputSchemaFor, withActionEffect, type ActionDefinition, type ActionSchema, type FlatUnion, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, inputSchemaFor, type ActionDefinition, type ActionSchema, type FlatUnion, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { arraySchema, createActionDefinition, defineAction, nullableSchema, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
@@ -200,8 +200,6 @@ bindActionHandler(definition, (input: { readonly other: number }) => ({ ok: inpu
 bindActionHandler(definition, () => ({ ok: "yes" })); // rejects: not assignable
 bindActionHandler(definition, () => ({ ok: true }), { execution: "async" }); // rejects: not assignable
 bindActionHandler(definition, () => ({ ok: true }), { capability_id: "fixture.other" }); // rejects: Object literal may only specify known properties
-// A definition `withActionEffect` wrapped keeps its types.
-bindActionHandler(withActionEffect(definition, "read"), input => ({ ok: input.id.length > 0 }));
 
 /* ---------- The writing a package migrates to (§4.5), held here so the pilot starts from something that compiles ---------- */
 
@@ -245,7 +243,7 @@ bindActionHandler(widened, input => { const id: string | undefined = input.id; r
 
 /* ---------- defineAction ---------- */
 
-const metadata = { title: "t", description: "d", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [] } as const;
+const metadata = { title: "t", description: "d", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [] } as const;
 // No `Input` written: it comes from the schema.
 const inferred = defineAction({ capability_id: "fixture.read", version: 1, operation: "query", action: { ...metadata, input_schema: { type: "object", properties: { id: { type: "string" }, limit: { type: "integer" } }, required: ["id"] } } }, (_context, input) => {
   same<Equal<typeof input, { readonly id: string; readonly limit?: number }>>();

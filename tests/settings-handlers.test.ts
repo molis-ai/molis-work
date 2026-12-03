@@ -109,7 +109,7 @@ function sqliteOwner(db: DatabaseSync, owner_id: string): SettingsOwner {
 }
 
 function settings(owner: SettingsOwner, effects?: ConstructorParameters<typeof ActionService>[1], scope: "home" | "project" = "project") {
-  const actions = defineSettingsActions({ scope, read, write });
+  const actions = defineSettingsActions({ scope, read, write: { ...write, effect: "local_write" } });
   const handlers = bindSettingsHandlers(actions, declaration, owner);
   const service = new ActionService(undefined, effects);
   service.registerProvider({ provider: { provider_id: owner.owner_id, title: "Settings owner", kind: "system" },

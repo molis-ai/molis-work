@@ -70,7 +70,7 @@ const skillRef = (id: string): SkillRef => ({ source: { kind: "plugin", plugin_i
   install_id: "notes-install", installation_generation: "g1", skill_id: id, version: 1 });
 const view = (_ref: SkillRef): ActionView => ({ capability_id: "skills.body.read", version: 1, operation: "query",
   provider: { provider_id: "system.skills", title: "技能", kind: "system" }, availability: { available: true },
-  action: { title: "读取技能正文", description: "按精确引用读技能正文", kind: "query", scope: "project", audiences: ["agent"], permissions: [SKILLS_READ_PERMISSION], subject_kinds: [], input_schema: { type: "object" } } });
+  action: { title: "读取技能正文", description: "按精确引用读技能正文", kind: "query", effect: "read", scope: "project", audiences: ["agent"], permissions: [SKILLS_READ_PERMISSION], subject_kinds: [], input_schema: { type: "object" } } });
 const entry = (ref: SkillRef): SkillCatalogEntry => ({ ref, name: ref.skill_id, description: "d", applies_to: "coding", user_invocable: true, tools: [], resources: [],
   connector_categories: [], runs_scripts: false, excerpt: "", state: "auto", settings_revision: 1,
   pack: { plugin_id: ref.source.plugin_id, title: "Notes", version: "1.0.0", publisher_label: "Example", trust: "pinned", scope: "project" }, availability: { available: true } });

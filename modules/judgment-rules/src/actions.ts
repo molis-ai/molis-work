@@ -22,7 +22,7 @@ const resultSchema = { type: "object", properties: {
 }, required: ["suggested_behavior_ids", "status", "function_key", "version", "model", "config_hash", "primitive", "data", "probabilities", "confidence"] };
 
 function define<Input, Output>(id: string, version: number, title: string, description: string, input: Record<string, unknown>, output: Record<string, unknown>, judgment = false): ActionDefinition<Input, Output> {
-  return createActionDefinition<Input, Output>(id, judgment ? "command" : "query", {
+  return createActionDefinition<Input, Output>(id, judgment ? "local_write" : "query", {
     title, description, kind: judgment ? "judgment" : "query", scope: "home", audiences: ["user", "agent", "workflow", "mcp"],
     permissions: judgment ? ["functions:invoke"] : [], subject_kinds: [], input_schema: input, output_schema: output,
     ...(judgment ? { scheduling: "concurrent" as const, execution: { cost: "metered" as const } } : {}),

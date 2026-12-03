@@ -185,7 +185,7 @@ test("FSS-71 a message from a page keeps the page's language even when the recor
 test("FSS-71 a card prepared again follows the page that asked, not the record another browser left", { timeout: 90_000, ...NEEDS_READ_ONLY_FOLDER }, async t => {
   const served = await servedHome(t);
   const definition = { capability_id: "fixture.reply-language.note", version: 1, operation: "command" as const, action: {
-    title: "Save note", description: "Save a note", kind: "operation" as const, scope: "home" as const, audiences: ["agent" as const], permissions: [], subject_kinds: [],
+    title: "Save note", description: "Save a note", kind: "operation" as const, effect: "local_write" as const, scope: "home" as const, audiences: ["agent" as const], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: {} }, output_schema: { type: "object", properties: {} } } };
   served.host().actionRegistry().registerProvider({ provider: { provider_id: "d344892e-ddd3-4008-b68d-963a42f06d94", kind: "plugin", title: "Fixture" }, definitions: [definition], handlers: [{ ...definition, async handle() { return {}; } }] });
   const workId = await served.send("en", "first question");

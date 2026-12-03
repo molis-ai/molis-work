@@ -97,10 +97,9 @@ test("pages.ai declares the candidate text, the command and the style, and no pl
 });
 
 test("a new document can be taken back only while unchanged: create names its undo, discard refuses once it was edited", async () => {
-  const { actionEffect } = await import("@molis-ai/molis-work-contracts/platform/actions");
   assert.deepEqual(actions.create.action.undo, { capability_id: "pages.discard", version: 1, input: { id: "document.id", expected_version: "created_version" } });
   assert.deepEqual(inspectActionDeclarations([actions.create, actions.discard], undefined), []);
-  assert.equal(actionEffect(actions.discard.action, actions.discard.capability_id), "irreversible", "an agent calling discard itself is asked each time");
+  assert.equal(actions.discard.action.effect, "local_write", "W1-d taking back an unchanged new document is an ordinary write (user ruling)");
   await fixture(async ({ bound }) => {
     const { document: kept } = await bound.invoke(actions.create, { title: "Draft", body: body("First draft") });
     await bound.invoke(actions.discard, { id: kept.id, expected_version: kept.version });

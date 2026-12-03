@@ -22,7 +22,7 @@ function proofFor(home: string, clientId: string, body: unknown): string {
 }
 
 const save: ActionDefinition<{ text: string }, { saved: number }> = { capability_id: "unknown.gateway.save", version: 1, operation: "command", action: {
-  title: "Save note", description: "Persistent fixture note", kind: "operation", scope: "project", audiences: ["mcp"], permissions: ["notes:write"], subject_kinds: [],
+  title: "Save note", description: "Persistent fixture note", kind: "operation", effect: "local_write", scope: "project", audiences: ["mcp"], permissions: ["notes:write"], subject_kinds: [],
   input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
   output_schema: { type: "object", properties: { saved: { type: "integer" } }, required: ["saved"] } } };
 
@@ -363,7 +363,7 @@ async function residentCallIdFixture() {
   const reference = project.reference;
   const caller: ActionCallContext = { actor_id: "runtime:call-id", project_id: project.project_id, audience: "mcp", permissions: [] };
   const look: ActionDefinition<Record<string, never>, { seen: number }> = { capability_id: "unknown.gateway.look", version: 1, operation: "query", action: {
-    title: "Look at notes", description: "Persistent fixture read", kind: "query", scope: "project", audiences: ["mcp"], permissions: ["notes:read"], subject_kinds: [],
+    title: "Look at notes", description: "Persistent fixture read", kind: "query", effect: "read", scope: "project", audiences: ["mcp"], permissions: ["notes:read"], subject_kinds: [],
     input_schema: { type: "object", properties: {} },
     output_schema: { type: "object", properties: { seen: { type: "integer" } }, required: ["seen"] } } };
   let ran = 0;

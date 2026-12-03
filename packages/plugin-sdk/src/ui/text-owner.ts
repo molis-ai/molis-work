@@ -1,5 +1,5 @@
-import { TEXT_REF_LIMITS, type UiLocalePack, type UiProjectedLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
-import { PLATFORM_TEXT_OWNER, textPrefixProblem } from "./text-keys.js";
+import type { UiLocalePack, UiProjectedLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isOwnerName, PLATFORM_TEXT_OWNER, textPrefixProblem } from "./text-keys.js";
 import { uiTextErrors } from "./text-errors.js";
 
 // Whose words a key names (batch 113 W1-c2). One value, `TextOwner`, carries an owner with the first segment its keys take, and every binding,
@@ -20,18 +20,6 @@ export interface TextOwner {
 
 const made = (owner: string, prefix: string): TextOwner => Object.freeze({ owner, prefix }) as TextOwner;
 
-const isOwnerName = (owner: unknown): owner is string => typeof owner === "string" && owner !== "" && owner.length <= TEXT_REF_LIMITS.owner;
-
-/**
- * Refuses, with what to pass, a value that is not a `TextOwner` where one is needed (`parseLocalePack`, `ownedTextRef`, `tryOwnedTextRef`): an author
- * without type checks who passes a plugin id, or nothing, learns it here rather than from a property of undefined.
- */
-export function assertTextOwner(value: unknown, where: string): asserts value is TextOwner {
-  const fields = typeof value === "object" && value !== null ? value as { owner?: unknown; prefix?: unknown } : null;
-  if (fields === null || !isOwnerName(fields.owner) || typeof fields.prefix !== "string" || fields.prefix === "") {
-    throw new TypeError(`${where} needs a TextOwner, whose words these are: pass pluginTextOwner(manifest) for a plugin's own Manifest, or platformTextOwner(name)`);
-  }
-}
 
 /** What `pluginTextOwner` reads of a Manifest: an installed one, a package's, or one still being read (its `ui` not checked yet). */
 export interface TextOwnerManifest {

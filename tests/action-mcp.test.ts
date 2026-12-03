@@ -6,7 +6,7 @@ import { ActionError, type ActionCallContext, type ActionClient, type ActionDefi
 
 const context: ActionCallContext = { actor_id: "alice", project_id: "p", audience: "user", permissions: ["read"] };
 const definition: ActionDefinition = { capability_id: "test:words", version: 2, operation: "query",
-  action: { title: "分词", description: "返回文本中的单词", kind: "query", scope: "project", audiences: ["mcp"],
+  action: { title: "分词", description: "返回文本中的单词", kind: "query", effect: "read", scope: "project", audiences: ["mcp"],
     permissions: ["read"], subject_kinds: [], input_schema: { type: "string", minLength: 1 },
     output_schema: { type: "array", items: { type: "string" } } } };
 

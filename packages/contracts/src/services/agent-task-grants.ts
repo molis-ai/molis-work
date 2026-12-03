@@ -145,7 +145,7 @@ const subject = { type: "object", required: ["plugin_install_id", "key", "revisi
 export const agentTaskGrantActions = {
   set: {
     capability_id: "agent.task_grants.set", version: 1, operation: "command",
-    action: { title: "设置任务能读的数据", description: "把一个后台任务能读的类别换成这些：已有的类照原记录保留，新加的类与本人重新允许的类按此刻目录里的只读动作记下；空列表就是全部撤回。只有本人能设。", kind: "operation", scope: "project", effect: "write",
+    action: { title: "设置任务能读的数据", description: "把一个后台任务能读的类别换成这些：已有的类照原记录保留，新加的类与本人重新允许的类按此刻目录里的只读动作记下；空列表就是全部撤回。只有本人能设。", kind: "operation", scope: "project", effect: "local_write",
       audiences: ["user"], permissions: ["projects:settings"], subject_kinds: ["project"],
       input_schema: { type: "object", required: ["plugin_install_id", "key", "categories", "expected_revision"], properties: {
         plugin_install_id: id, key, categories: { type: "array", maxItems: 200, items: setCategory }, expected_revision: { type: "string", maxLength: 256 } } },
@@ -153,14 +153,14 @@ export const agentTaskGrantActions = {
   } as ActionDefinition<TaskGrantSetRequest, TaskGrantSubject>,
   clear: {
     capability_id: "agent.task_grants.clear", version: 1, operation: "command",
-    action: { title: "清除任务的读取授权", description: "撤回一个后台任务能读的全部类别。插件只能清自己安装下的任务。", kind: "operation", scope: "project", effect: "write",
+    action: { title: "清除任务的读取授权", description: "撤回一个后台任务能读的全部类别。插件只能清自己安装下的任务。", kind: "operation", scope: "project", effect: "local_write",
       audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
       input_schema: { type: "object", required: ["key"], properties: { plugin_install_id: id, key } },
       output_schema: { type: "object", required: ["cleared"], properties: { cleared: { type: "boolean" } } } },
   } as ActionDefinition<TaskGrantClearRequest, TaskGrantClearResult>,
   list: {
     capability_id: "agent.task_grants.list", version: 1, operation: "query",
-    action: { title: "列出任务的读取授权", description: "一次列出本项目里各后台任务能读的类别和状态（已授权、需要重新确认、暂时读不到、已不再提供）。插件只看到自己安装下的任务。", kind: "query", scope: "project",
+    action: { title: "列出任务的读取授权", description: "一次列出本项目里各后台任务能读的类别和状态（已授权、需要重新确认、暂时读不到、已不再提供）。插件只看到自己安装下的任务。", kind: "query", effect: "read", scope: "project",
       audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
       input_schema: { type: "object", properties: { plugin_install_id: id } },
       output_schema: { type: "object", required: ["categories", "subjects"], properties: {

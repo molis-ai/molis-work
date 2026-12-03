@@ -31,17 +31,19 @@ export const connectorManagementActions = {
   list: { capability_id: "connectors.connections.read", version: 1, operation: "query", action: { ...metadata,
     title: "查看服务连接", description: "列出本人已有服务连接和账号标签。记录中的 connected 表示保存的授权状态；是否此刻连通须调用检查连接，不能把保存配置当成调用成功。插件和模型的实际使用位置由 connectors.usages.read 读取。",
     kind: "query", effect: "read", permissions: [CONNECTOR_MANAGEMENT_READ], input_schema: serviceFilter, output_schema: output } } as ActionDefinition<{ service_id?: string }, { connections: ManagedConnectorView[] }>,
-  check: { capability_id: "connectors.connection.check", version: 1, operation: "query", action: { ...metadata,
+  // A command that runs a program (113 W1-d, P line): checking a CLI or local MCP connection starts it as a child process, the same act as
+  // connectors.cli.connect, and writes the check record. A remote check is counted the same way rather than split by input.
+  check: { capability_id: "connectors.connection.check", version: 1, operation: "command", action: { ...metadata,
     title: "检查服务连接", description: "检查所选连接的真实账号或 MCP 握手与能力；刷新能力库。只作连接与身份检查，不执行服务业务工具或业务写入。失败保留原任务和连接，不换账号。",
-    kind: "query", effect: "read", scheduling: "concurrent", permissions: [CONNECTOR_MANAGEMENT_READ],
+    kind: "operation", effect: "exec", scheduling: "concurrent", permissions: [CONNECTOR_MANAGEMENT_READ],
     input_schema: { type: "object", properties: { connection_id: { type: "string", pattern: "^[a-z0-9-]{1,100}$" } }, required: ["connection_id"] }, output_schema: output } } as ActionDefinition,
   control: { capability_id: "connectors.connection.control", version: 1, operation: "command", action: { ...metadata,
     title: "启用或停用连接", description: "按明确的连接启用或停用。停用保留凭据和配置，之后可以再启用；启用后检查连接再使用。移除是另一个动作 connectors.connection.remove。",
-    kind: "operation", effect: "write", scheduling: "concurrent", permissions: [CONNECTOR_MANAGEMENT_WRITE],
+    kind: "operation", effect: "local_write", scheduling: "concurrent", permissions: [CONNECTOR_MANAGEMENT_WRITE],
     input_schema: { type: "object", properties: { connection_id: { type: "string", pattern: "^[a-z0-9-]{1,100}$" }, action: { type: "string", enum: ["enable", "disable"] } }, required: ["connection_id", "action"] }, output_schema: output } } as ActionDefinition,
   remove: { capability_id: "connectors.connection.remove", version: 1, operation: "command", action: { ...metadata,
     title: "移除连接", description: "按明确的连接移除，不能撤回：删除本产品持有的凭据、协议配置和受管理安装目录，要再用须重新接入。保留业务成果；不表示已撤销服务端授权。只想暂时不用时用 connectors.connection.control 停用。",
-    kind: "operation", effect: "irreversible", scheduling: "concurrent", permissions: [CONNECTOR_MANAGEMENT_WRITE],
+    kind: "operation", effect: "destructive", scheduling: "concurrent", permissions: [CONNECTOR_MANAGEMENT_WRITE],
     input_schema: { type: "object", properties: { connection_id: { type: "string", pattern: "^[a-z0-9-]{1,100}$" } }, required: ["connection_id"] }, output_schema: output } } as ActionDefinition,
   availability: { capability_id: "connectors.connection.availability", version: 1, operation: "query", action: { ...metadata, audiences: ["plugin"],
     title: "读取连接此刻是否可用", description: "只回答一条连接现在能不能被使用：已保存、已启用且授权没有断开。不联网检查，不返回账号、名称、服务或凭据；不存在的连接也只答不可用。给订阅了连接变化事件的插件用。",
@@ -53,7 +55,7 @@ export const connectorManagementActions = {
     kind: "query", effect: "read", permissions: [CONNECTOR_MANAGEMENT_READ], input_schema: authorizationInput, output_schema: output } } as ActionDefinition,
   cancel: { capability_id: "connectors.authorization.cancel", version: 1, operation: "command", action: { ...metadata,
     title: "取消这次接入授权", description: "仅取消指定的待提交授权请求。已提交则如实返回 connected，不删除已有连接，不撤销服务端已独立授予的权限，也不停止其他任务。",
-    kind: "operation", effect: "write", permissions: [CONNECTOR_MANAGEMENT_WRITE],
+    kind: "operation", effect: "local_write", permissions: [CONNECTOR_MANAGEMENT_WRITE],
     input_schema: { ...authorizationInput, properties: { ...authorizationInput.properties, expected_status: { const: "prepared" } } }, output_schema: output } } as ActionDefinition,
 };
 

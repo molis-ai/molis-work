@@ -31,10 +31,10 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
   store.db.exec("CREATE TABLE fixture_review_notes (id TEXT PRIMARY KEY, content TEXT NOT NULL, state TEXT NOT NULL); CREATE TABLE fixture_review_bindings (id TEXT PRIMARY KEY, value TEXT NOT NULL, revision TEXT NOT NULL)");
   store.db.prepare("INSERT INTO fixture_review_notes VALUES ('note-1', '真实插件待审笔记', 'new')").run();
   const read: ActionDefinition = { capability_id: "unknown.review.notes", version: 1, operation: "query", action: { title: "查看笔记",
-    description: "读取原笔记", kind: "query", scope: "project", audiences: ["user", "mcp"], permissions: ["notes:read"], subject_kinds: ["review_note"],
+    description: "读取原笔记", kind: "query", effect: "read", scope: "project", audiences: ["user", "mcp"], permissions: ["notes:read"], subject_kinds: ["review_note"],
     input_schema: { type: "object", properties: {} }, output_schema: { type: "object", properties: { content: { type: "string" }, state: { type: "string" } }, required: ["content", "state"] } } };
   const write: ActionDefinition = { ...read, capability_id: "unknown.review.write", operation: "command", action: { ...read.action,
-    title: "保存审核状态", kind: "operation", permissions: ["notes:write"],
+    title: "保存审核状态", kind: "operation", effect: "local_write", permissions: ["notes:write"],
     input_schema: { type: "object", properties: { state: { enum: ["ack", "later"] } }, required: ["state"] } } };
   const scene: ActionSceneDefinition = { scene_id: sceneId, version: 1, title: "笔记审核", description: "根据原笔记更新本插件的审核状态", trigger: "笔记提交审核",
     scope: "project", subject_kinds: ["review_note"], permissions: ["notes:read", "notes:write"], configuration_permissions: ["notes:write"],

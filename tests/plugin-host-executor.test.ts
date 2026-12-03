@@ -40,7 +40,7 @@ test("W3-07-6-02: an unknown Runtime plugin cannot revive the removed developer 
   const store = new LocalProjectDatabase(file);
   const host = new MolisWorkLocalHost();
   const protectedEntry = { capability_id: "io.molis.work.local-host.plugin.development", version: 1, operation: "command" as const,
-    action: { title: "Development", description: "Removed", kind: "operation" as const, scope: "project" as const, audiences: ["plugin" as const], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
+    action: { title: "Development", description: "Removed", kind: "operation" as const, effect: "local_write" as const, scope: "project" as const, audiences: ["plugin" as const], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
   const port = host.client({ project_id: DEMO_PROJECT_ID, storage_key: file });
   const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions: pluginActions(store, port.project.project_id),
     project_id: DEMO_PROJECT_ID, actor_id: "user", dependencyCheck: reference => port.availability(reference, { consumer: "plugin" }),
@@ -260,7 +260,7 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
   seedDemoBoard(file); const store = new LocalProjectDatabase(file), actions = pluginActions(store, DEMO_PROJECT_ID);
   const base = createGithubIntegrationPlugin({ providerFor: () => ({ type: "fixture", async health() { return { ok: true, status: "connected", message: "ready" }; }, async sync() { return { ok: true, mode: "fixture", items: [], cursor: null }; } }) });
   const ownerAction = { capability_id: "memory.learning.owner-fixture", version: 1, operation: "command" as const,
-    action: { title: "Owner", description: "Current owner", kind: "operation" as const, scope: "project" as const, audiences: ["plugin" as const], permissions: [], subject_kinds: [], scheduling: "concurrent" as const,
+    action: { title: "Owner", description: "Current owner", kind: "operation" as const, effect: "local_write" as const, scope: "project" as const, audiences: ["plugin" as const], permissions: [], subject_kinds: [], scheduling: "concurrent" as const,
       input_schema: { type: "object" }, output_schema: { type: "integer" } } };
   const child = { ...ownerAction, capability_id: "memory.learning.child-fixture" };
   let writes = 0, sourceCurrent = true, entered = Promise.withResolvers<void>(), release: Promise<void> | undefined;

@@ -64,7 +64,7 @@ export const AGENT_AUTHORIZATIONS_PROVIDER_ID = "system.agent-authorizations";
 function action<I, O>(name: string, version: number, title: string, operation: "command" | "query", input_schema: ActionSchema): ActionDefinition<I, O> {
   return { capability_id: name, provider_id: AGENT_AUTHORIZATIONS_PROVIDER_ID, version, operation, action: { title, description: title, scope: "home",
     audiences: ["user"], permissions: [], subject_kinds: [], scheduling: "concurrent", kind: operation === "query" ? "query" : "operation",
-    effect: operation === "query" ? "read" : "write", input_schema, output_schema: { type: "object" } } };
+    effect: operation === "query" ? "read" : "local_write", input_schema, output_schema: { type: "object" } } };
 }
 export const agentAuthorizationActions = {
   list: action<AuthorizationFilter, AuthorizationList>("agent.authorizations.list", 1, "查看授权", "query",

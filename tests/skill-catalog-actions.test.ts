@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { actionEffect, ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAX_SKILL_BODY_CHARS, SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { KNOWLEDGE_TEXT_MAX_CHARS } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -50,13 +50,13 @@ const setInput = { scope: "project", install_id: "inst-1", skill_id: "meeting-no
 
 test("the six declarations are complete, version 1, none waits for a model, and they are the ones the design names", () => {
   assert.deepEqual(inspectActionDeclarations(declared, undefined), []);
-  assert.deepEqual(declared.map(definition => `${definition.capability_id}@${definition.version}:${definition.operation}:${actionEffect(definition.action, definition.capability_id)}`), [
+  assert.deepEqual(declared.map(definition => `${definition.capability_id}@${definition.version}:${definition.operation}:${definition.action.effect}`), [
     "skills.catalog.list@1:query:read",
     "skills.body.read@1:query:read",
     "skills.resource.read@1:query:read",
-    "skills.settings.set@1:command:write",
-    "skills.import.preview@1:command:write",
-    "skills.import.confirm@1:command:write",
+    "skills.settings.set@1:command:local_write",
+    "skills.import.preview@1:command:local_write",
+    "skills.import.confirm@1:command:local_write",
   ]);
   for (const definition of declared) assert.equal(definition.action.scheduling, undefined, definition.capability_id);
   assert.equal(SKILLS_PROVIDER_ID, "system.skills");

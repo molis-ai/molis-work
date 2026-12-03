@@ -109,6 +109,8 @@ export function checkSandboxContract(contract: unknown, proposal = false, snapsh
   for (const op of c.operations) {
     if (!id(op.id)) throw new SandboxError('sandbox.invalid_contract', 'Invalid operation id');
     if (op.kind !== 'query' && op.kind !== 'command') throw new SandboxError('sandbox.invalid_contract', 'Operation kind must be query or command');
+    // What a command does is written on it (113 W1-d); a query reads and declares nothing. A proposal, which never runs, may leave it for the detailed design.
+    if (op.kind === 'command' ? op.effect !== 'local_write' && op.effect !== 'destructive' && !(proposal && op.effect === undefined) : op.effect !== undefined) throw new SandboxError('sandbox.invalid_contract', 'A command declares effect local_write or destructive; a query declares none');
     if (op.external !== undefined && op.external !== true) throw new SandboxError('sandbox.invalid_contract', 'Operation external must be true when declared');
     if (op.project_instance !== undefined && op.project_instance !== true) throw new SandboxError('sandbox.invalid_contract', 'Operation project_instance must be true when declared');
     if (op.ui_event !== undefined && (op.kind !== 'command' || typeof op.ui_event !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(op.ui_event))) throw new SandboxError('sandbox.invalid_contract', 'A component command may announce one local event name');

@@ -4,7 +4,7 @@ import { declaredStageContributionId, stageContributionId, stageDataAction, stag
 import { PLATFORM_PLUGIN_REGISTRATIONS, builtinPluginByProjectKey } from "./plugin-registry.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginWorkbenchRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { ActionError, actionEffect, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { isFrozenRegisteredManifest, type PluginRuntime, type PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { lookingForArea, optionalPluginQuery, type MolisWorkWebView } from "./web-view.js";
@@ -277,7 +277,7 @@ export async function pinOwnerRead(owner: RuntimeStageOwner, action: ActionDefin
   Promise<{ client: BoundActionClient; pinned: ActionDefinition }> {
   owner.assertCurrent();
   if (owner.entry.manifest.actions?.filter(item => item.capability_id === action.capability_id).length !== 1 || action.operation !== "query"
-    || actionEffect(action.action, action.capability_id) !== "read" || !action.action.audiences.includes("user")) throw new ActionError("actions.input_invalid", "页面读取必须是本 Manifest 唯一的本人只读查询");
+    || action.action.effect !== "read" || !action.action.audiences.includes("user")) throw new ActionError("actions.input_invalid", "页面读取必须是本 Manifest 唯一的本人只读查询");
   const client = bind(action, owner), matches = (await client.discover()).filter(view => view.capability_id === action.capability_id && view.version === action.version
     && view.provider.plugin_install_id === owner.install_id && (owner.scope === "home" ? !view.provider.project_id : Boolean(view.provider.project_id)));
   owner.assertCurrent();

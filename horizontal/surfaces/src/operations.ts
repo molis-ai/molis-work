@@ -1,4 +1,4 @@
-import { actionEffect, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isIrreversible, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormKind, PresentationObject, PresentationObjectAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { PLACEMENT_PROVIDER_ID, placementActions } from "@molis-ai/molis-work-contracts/services/placement";
 import type { SurfaceCardAction, SurfaceConsequence, SurfaceItem, SurfaceItemAction, SurfaceItemNotice, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -21,7 +21,7 @@ export function directoryAction(view: ActionView, primary: boolean): SurfaceCard
   const consequence: SurfaceConsequence[] = [];
   if (view.action.external) consequence.push("external");
   if (view.action.execution?.cost === "metered") consequence.push("cost");
-  if (actionEffect(view.action, view.capability_id) === "irreversible") consequence.push("irreversible");
+  if (isIrreversible(view.action.effect)) consequence.push("irreversible");
   return { ref: viewRef(view), provider_id: view.provider.provider_id, primary, ...(consequence.length ? { consequence } : {}) };
 }
 
@@ -39,7 +39,7 @@ function noticeApplies(declaration: PresentationObjectAction, status: string | u
 function safeNext(declaration: PresentationObjectAction, view: ActionView): boolean {
   const metadata = view.action;
   const read = view.operation === "query" && (metadata.kind === "query" || metadata.kind === "navigation")
-    && (metadata.effect === undefined || metadata.effect === "read") && metadata.external !== true && metadata.execution?.cost !== "metered"
+    && metadata.effect === "read" && metadata.external !== true && metadata.execution?.cost !== "metered"
     && !metadata.permissions.includes("model:invoke");
   const required = metadata.input_schema.required;
   return read && (!Array.isArray(required) || required.every(key => typeof key === "string" && Object.hasOwn(declaration.input_from ?? {}, key)));

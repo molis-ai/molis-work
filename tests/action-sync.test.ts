@@ -10,7 +10,7 @@ import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "
 
 const caller: ActionCallContext = { actor_id: "owner", project_id: "project", audience: "plugin", permissions: ["data:write"] };
 const definition: ActionDefinition = { capability_id: "fixture.sync", version: 1, operation: "command",
-  action: { title: "事务内写入", description: "同步保存数据", kind: "operation", scope: "project", audiences: ["plugin"],
+  action: { title: "事务内写入", description: "同步保存数据", kind: "operation", effect: "local_write", scope: "project", audiences: ["plugin"],
     permissions: ["data:write"], subject_kinds: [], input_schema: { type: "integer", minimum: 1 }, output_schema: { type: "integer", minimum: 1 } } };
 const provider = { provider_id: "data", kind: "system" as const, title: "Data", project_id: "project" };
 const errorCode = (code: string) => (error: unknown) => error instanceof ActionError && error.code === code;

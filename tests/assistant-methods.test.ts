@@ -249,7 +249,7 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   const offered: ActionView[] = [{
     capability_id: "skills.body.read", version: 1, operation: "query",
     provider: { provider_id: SKILLS_PROVIDER_ID, title: "技能", kind: "system" }, availability: { available: true },
-    action: { title: "读取技能正文", description: "按精确引用读技能正文", kind: "query", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" } },
+    action: { title: "读取技能正文", description: "按精确引用读技能正文", kind: "query", effect: "read", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" } },
   }];
   const roundMaterials = async (
     materials: AssistantMaterial[],
@@ -363,7 +363,7 @@ test("M3 S-skill-delegation: assistant-dispatch isolates per-round skill handles
   const offered: ActionView[] = [{
     capability_id: skillCatalogActions.readBodies.capability_id, version: skillCatalogActions.readBodies.version, operation: "query",
     provider: { provider_id: SKILLS_PROVIDER_ID, title: "技能", kind: "system" }, availability: { available: true },
-    action: { title: "读取技能正文", description: "按精确引用读技能正文", kind: "query", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" } },
+    action: { title: "读取技能正文", description: "按精确引用读技能正文", kind: "query", effect: "read", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" } },
   }];
   t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(text), async () => reply("好的。")));
   const queue = new AgentReviewQueue(), agentHost = new AgentHost({ reviews: queue });

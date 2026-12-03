@@ -33,14 +33,14 @@ async function openProbe() {
   const seen: Step[] = [], rows: string[] = [];
   const service = new ActionService();
   const ask = defineAction<Record<string, never>, string>({ capability_id: `${PLUGIN}.ask`, version: 1, operation: "command",
-    action: { title: "ask", description: "调模型后写一行", kind: "operation", scope: "project", audiences: ["user"], permissions: [MODEL],
+    action: { title: "ask", description: "调模型后写一行", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [MODEL],
       scheduling: "concurrent", subject_kinds: [], input_schema: empty, output_schema: { type: "string" } } }, async () => "unused");
   const status = defineAction<{ id: string }, { state: string }>({ capability_id: `${PLUGIN}.status`, version: 1, operation: "query",
-    action: { title: "status", description: "后台执行的状态", kind: "query", scope: "project", audiences: ["user"], permissions: [MODEL], subject_kinds: [],
+    action: { title: "status", description: "后台执行的状态", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [MODEL], subject_kinds: [],
       input_schema: idInput, output_schema: { type: "object", required: ["state"], properties: { state: { type: "string" } } } } },
     async () => ({ state: "running" }));
   const start = defineAction<{ id: string }, { id: string; state: string }>({ capability_id: `${PLUGIN}.start`, version: 1, operation: "command",
-    action: { title: "start", description: "后台调模型后写一行", kind: "operation", scope: "project", audiences: ["user"], permissions: [MODEL],
+    action: { title: "start", description: "后台调模型后写一行", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [MODEL],
       scheduling: "concurrent", subject_kinds: [], input_schema: idInput,
       output_schema: { type: "object", required: ["id", "state"], properties: { id: { type: "string" }, state: { type: "string" } } },
       background_job: { status: { capability_id: status.definition.capability_id, version: 1 }, id: "id", input: "id", state: "state", done: ["succeeded"], failed: ["failed"] } } },

@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PERSONAL_SPACE_PROJECT_ID, actionEffect, actionFieldOptions, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PERSONAL_SPACE_PROJECT_ID, actionFieldOptions, isIrreversible, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -44,7 +44,7 @@ test("manifest parses, every action runs in its partition and delete is the only
   assert.equal(manifest.databases?.home, undefined);
   assert.deepEqual(manifest.overview_projection, { kinds: ["task"] });
   for (const definition of todoManifest.actions!) assert.equal(definition.action.scope, "project", definition.capability_id);
-  const irreversible = todoManifest.actions!.filter(definition => actionEffect(definition.action, definition.capability_id) === "irreversible").map(definition => definition.capability_id);
+  const irreversible = todoManifest.actions!.filter(definition => isIrreversible(definition.action.effect)).map(definition => definition.capability_id);
   assert.deepEqual(irreversible, ["todo.items.delete"]);
   assert.deepEqual(actions.create.action.result_subject, { id: "item.id", revision: "item.revision" });
 });
@@ -403,7 +403,7 @@ test("every change the Assistant may make without asking says how it is undone, 
     }
   }
   assert.equal(byId.get("todo.items.delete")!.action.undo, undefined);
-  assert.equal(actionEffect(byId.get("todo.items.delete")!.action, "todo.items.delete"), "irreversible");
+  assert.equal(byId.get("todo.items.delete")!.action.effect, "destructive");
 });
 
 test("UPP-31 a todo's reminder is its overview row: the platform reads it into the due registry and a fallen-due entry names the todo while it still stands", async t => {

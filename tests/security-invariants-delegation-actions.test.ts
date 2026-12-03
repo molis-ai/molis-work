@@ -117,7 +117,7 @@ test("APR-11/13: read-only writes cannot be approved; explicit confirmation and 
   await assert.rejects(f.decide({ ...write, confirmation_required: true }), { code: "agent.review_not_permitted" });
   f.flags.confirm = false;
   const read = f.proposal("get", { id: f.doc.id });
-  const notRead: ActionView[] = [{ ...read.view, action: { ...read.view.action, effect: "write" } },
+  const notRead: ActionView[] = [{ ...read.view, action: { ...read.view.action, effect: "local_write" } },
     { ...read.view, operation: "command", action: { ...read.view.action, effect: "read" } }];
   for (const view of notRead) await assert.rejects(f.store.actionDecision(subject, { ...read, view }, userControl), { code: "agent.review_not_permitted" });
   await f.grant([f.scopes()], "confirm"); assert.deepEqual((await f.decide(write)).decision, { state: "confirm", reason: "mode" });

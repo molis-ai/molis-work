@@ -14,7 +14,7 @@ const caller: ActionCallContext = { actor_id: "runtime:client-a", project_id: "a
 function view(scope: "home" | "project" = "project", version = 1, provider = "unknown-plugin"): ActionView {
   return { capability_id: `unknown.${scope}.write`, version, operation: "command", provider: { provider_id: provider, title: "Unknown", kind: "plugin" },
     availability: { available: false, code: "actions.forbidden", reason: "Not authorized" },
-    action: { title: "Write", description: "Write a value", kind: "operation", scope, audiences: ["mcp"], permissions: ["unknown:write"], subject_kinds: [],
+    action: { title: "Write", description: "Write a value", kind: "operation", effect: "local_write", scope, audiences: ["mcp"], permissions: ["unknown:write"], subject_kinds: [],
       input_schema: { type: "object" }, output_schema: { type: "integer" } } };
 }
 
@@ -159,7 +159,7 @@ test("Host inspection exposes metadata without execution rights; exact scope and
   t.after(() => release.resolve());
   // A Host action of the same project holds its queue, so the MCP call below waits behind it.
   const blocking: ActionDefinition<Record<string, never>, null> = { capability_id: "fixture.block", version: 1, operation: "command",
-    action: { title: "Block", description: "Hold the project's queue", kind: "operation", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
+    action: { title: "Block", description: "Hold the project's queue", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
       input_schema: { type: "object" }, output_schema: { type: "null" } } };
   host.registerAction(blocking, async () => { entered.resolve(); await release.promise; return null; });
   const first = host.client(reference).invoke(blocking, {}); await entered.promise;
@@ -209,7 +209,7 @@ test("permission-free system defaults can be revoked per client and restored, wi
 test("PMAT-24 the built-in Agent holds project knowledge without a grant record, only in its project, and a revoked record wins", () => {
   const agent: ActionCallContext = { actor_id: "agent:prologue", project_id: "a", audience: "agent", permissions: [] };
   const knowledge: ActionView = { ...view("project"), capability_id: "knowledge.read", operation: "query", provider: { provider_id: "system.knowledge", title: "项目资料", kind: "system" },
-    action: { ...view("project").action, kind: "query", audiences: ["agent", "mcp"], permissions: ["knowledge:read"] } };
+    action: { ...view("project").action, kind: "query", effect: "read", audiences: ["agent", "mcp"], permissions: ["knowledge:read"] } };
   const reader = (project: string | undefined, kind: "query" | "operation" = "query"): ActionView => ({ ...view("project"), capability_id: "pages.subject.read", operation: kind === "query" ? "query" : "command",
     provider: { provider_id: "pages", title: "Pages", kind: "plugin", ...(project ? { project_id: project } : {}) },
     action: { ...view("project").action, kind, audiences: ["agent", "mcp"], permissions: ["pages:read"], input_type: "molis.subject-reference.v1", output_type: "molis.subject-context.v1" } });
@@ -217,7 +217,7 @@ test("PMAT-24 the built-in Agent holds project knowledge without a grant record,
   const empty = { version: 1 as const, action_grants: [] };
   assert.deepEqual([openByDefault(knowledge, agent), openByDefault(reader("a"), agent)], [true, true]);
   assert.equal(openByDefault(writer, agent), false, "a write still needs its own grant");
-  const manage: ActionView = { ...knowledge, capability_id: "knowledge.card.edit", operation: "command", action: { ...knowledge.action, kind: "operation", effect: "write", permissions: ["knowledge:manage"] } };
+  const manage: ActionView = { ...knowledge, capability_id: "knowledge.card.edit", operation: "command", action: { ...knowledge.action, kind: "operation", effect: "local_write", permissions: ["knowledge:manage"] } };
   assert.equal(openByDefault(manage, agent), false, "only knowledge reads are open; managing cards is not");
   assert.equal(openByDefault(reader("b"), agent), false, "another project's reader is not open");
   assert.equal(openByDefault(reader(undefined), agent), false, "a Home-wide reader is not project knowledge");

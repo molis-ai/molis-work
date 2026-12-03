@@ -188,7 +188,8 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
       finally { offers.disabled = false; }
     });
   }
-  const EFFECT = { read: "workbench.settings-assistant.read", write: "workbench.settings-assistant.change", irreversible: "workbench.settings-assistant.irreversible" };
+  const EFFECT = { read: "workbench.settings-assistant.read", local_write: "workbench.settings-assistant.change", exec: "workbench.settings-assistant.exec",
+    external_send: "workbench.settings-assistant.external-send", destructive: "workbench.settings-assistant.irreversible" };
   function paint() {
     const query = String(search.value || "").trim().toLowerCase();
     const shown = rows.filter((row) => !query || [row.title, row.provider, row.description, row.capability_id].some((text) => String(text || "").toLowerCase().includes(query)));

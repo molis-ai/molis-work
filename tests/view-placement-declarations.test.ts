@@ -107,7 +107,7 @@ for (const { rule, manifest, expected } of RAIL_RULES) {
 // W5-02 PR-D (PG-072, RAC-696): a settings view alone names the read action its page gets its data with, and the SDK refuses one
 // the Host could not call as the person (a command, a write, an action for others, an action the Manifest does not have).
 const readAction = (over: Part = {}, id = "notes.snapshot", version = 1) => ({ capability_id: id, version, operation: "query", action: {
-  title: "读取", description: "读取设置页的数据", kind: "query", scope: "home", audiences: ["user"], permissions: [], subject_kinds: [],
+  title: "读取", description: "读取设置页的数据", kind: "query", effect: "read", scope: "home", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "object" }, ...over } });
 const settingsView = (over: Part = {}, actions: unknown[] = [readAction()]) =>
   placed({ slot: "settings", settings_data: { action: "notes.snapshot" }, ...over }, [...CREATES, ...actions]);
@@ -122,7 +122,7 @@ const DATA_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown
   { rule: "an action the Manifest does not have", manifest: settingsView({ settings_data: { action: "notes.other" } }),
     expected: "视图 main 的 settings_data 指向 notes.other，本 Manifest 没有这个只读、面向用户（audience user）、只有一个版本的查询动作" },
   { rule: "a command", manifest: settingsView({}, [{ ...readAction(), operation: "command", action: { ...readAction().action, kind: "operation" } }]), expected: NO_ACTION },
-  { rule: "a query that writes", manifest: settingsView({}, [readAction({ effect: "write" })]), expected: NO_ACTION },
+  { rule: "a query that writes", manifest: settingsView({}, [readAction({ effect: "local_write" })]), expected: NO_ACTION },
   { rule: "an action that is not for the person", manifest: settingsView({}, [readAction({ audiences: ["workflow", "agent"] })]), expected: NO_ACTION },
   { rule: "an action declared in two versions", manifest: settingsView({}, [readAction(), readAction({}, "notes.snapshot", 2)]), expected: NO_ACTION },
 ];

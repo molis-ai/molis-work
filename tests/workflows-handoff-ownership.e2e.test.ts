@@ -287,7 +287,7 @@ test("QEA-63 · a judgment's actual refusal stays on the stopped step without cl
   const b = await handoffs(t);
   let allow = false, judged = 0;
   const judge = defineAction({ capability_id: "functions.published.handoff-ownership", version: 1, operation: "command", action: {
-    title: "交接判断", description: "实际判断入口的结果夹具", kind: "judgment", scope: "project", audiences: ["user", "workflow"], permissions: [], subject_kinds: [],
+    title: "交接判断", description: "实际判断入口的结果夹具", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { content: { type: "string" } }, required: ["content"] },
     output_schema: { type: "object", properties: { data: { type: "object", properties: { choice: { type: "string", enum: ["pass", "hold"] } } } } },
   } }, () => { judged++; return { status: "ok", function_key: "fixture", version: 1, data: { choice: allow ? "pass" : "hold" }, confidence: 0.9 }; });

@@ -31,7 +31,7 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID) {
     const id = testPluginUuid(name);
     let services: PluginHostServices, work: (caller: ActionExecutionContext) => Promise<void> = async () => {};
     const command: ActionDefinition = { capability_id: name + ".deliver", version: 1, operation: "command", action: {
-      title: "Deliver", description: "Deliver a notification with a business record", kind: "operation", scope: "project", audiences: ["user"],
+      title: "Deliver", description: "Deliver a notification with a business record", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"],
       permissions: declare ? ["notifications:write"] : [], scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } } };
     const query: ActionDefinition = { ...command, capability_id: name + ".read", operation: "query", action: { ...command.action, kind: "query" } };
     const serial: ActionDefinition = { ...command, capability_id: name + ".serial", action: { ...command.action, scheduling: undefined } };

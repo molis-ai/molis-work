@@ -1,4 +1,4 @@
-import { objectSchema as object, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type WorkflowContentBinding, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -72,7 +72,7 @@ const workflow = { type: "object", required: ["workflow_id", "title", "stations"
 const instance = { type: "object", required: ["instance_id", "workflow_id", "status", "current", "chain", "steps"] };
 const payload = { type: "object", required: ["title", "body"] };
 const read = ["workflows:read"], write = ["workflows:write"];
-function define<I, O>(name: string, version: number, title: string, description: string, operation: "query" | "command", input: ActionSchema, output: ActionSchema,
+function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema,
   permissions: readonly string[], execution?: ActionDefinition["action"]["execution"]): ActionDefinition<I, O> {
   // Handoffs wait on other plugins and on a model; the store's revisions and delivery keys keep concurrent calls safe.
   return createActionDefinition<I, O>(`workflows.${name}`, operation, { title, description, ...(execution ? { execution } : {}),
@@ -86,16 +86,16 @@ export const workflowsActions = {
   get: define<{ id: string }, { workflow: Workflow; instances: WorkflowInstance[]; ai_available: boolean }>("get", 1, "读取工作流程", "读取一条流程及它的每一次运行",
     "query", object({ id }), object({ workflow, instances: { type: "array", items: instance }, ai_available: { type: "boolean" } }), read),
   create: define<{ title?: string; chain?: unknown }, { workflow: Workflow }>("create", 1, "新建工作流程", "按站点与交接方式新建流程；站点固定到当时授权的能力版本",
-    "command", object({ title: { type: "string", maxLength: 200 }, chain }, []), object({ workflow }), write),
+    "local_write", object({ title: { type: "string", maxLength: 200 }, chain }, []), object({ workflow }), write),
   update: define<{ id: string; revision: number; title?: string; chain?: unknown }, { workflow: Workflow }>("update", 1, "修改工作流程",
-    "按读取时的版本保存标题或站点；过期修改被拒绝", "command", object({ id, revision: { type: "integer", minimum: 1 }, title: { type: "string", maxLength: 200 }, chain }, ["id", "revision"]),
+    "按读取时的版本保存标题或站点；过期修改被拒绝", "local_write", object({ id, revision: { type: "integer", minimum: 1 }, title: { type: "string", maxLength: 200 }, chain }, ["id", "revision"]),
     object({ workflow }), write),
-  delete: define<{ id: string }, { ok: true }>("delete", 1, "删除工作流程", "从列表移除流程；已有运行的历史保留", "command", object({ id }), object({ ok: { const: true } }), write),
+  delete: define<{ id: string }, { ok: true }>("delete", 1, "删除工作流程", "从列表移除流程；已有运行的历史保留", "destructive", object({ id }), object({ ok: { const: true } }), write),
   stationItems: define<{ plugin: string }, { items: readonly WorkflowStartItem[]; can_start_blank: boolean }>("stations.items", 1, "起点可选内容",
     "列出第一站可以用来开始一次运行的已有内容", "query", object({ plugin: { type: "string", pattern: "^[a-z][a-z0-9-]{1,40}$" } }),
     object({ items: { type: "array" }, can_start_blank: { type: "boolean" } }), read),
   start: define<{ id: string; item_id?: string; title?: string }, { instance: WorkflowInstance }>("instances.start", 1, "开始一次运行",
-    "从第一站的已有内容或空白内容开始一次运行", "command", object({ id, item_id: { type: "string", maxLength: 200 }, title: { type: "string", maxLength: 200 } }, ["id"]),
+    "从第一站的已有内容或空白内容开始一次运行", "local_write", object({ id, item_id: { type: "string", maxLength: 200 }, title: { type: "string", maxLength: 200 } }, ["id"]),
     object({ instance }), write),
   instance: define<{ id: string }, { instance: WorkflowInstance; workflow_title: string; ai_available: boolean }>("instances.get", 1, "读取一次运行",
     "读取运行进度、每一步的交接记录和站点可用性", "query", object({ id }), object({ instance, workflow_title: text, ai_available: { type: "boolean" } }), read),
@@ -104,7 +104,7 @@ export const workflowsActions = {
     object({ id, from: { type: "integer", minimum: 0 } }, ["id"]),
     object({ from: { type: "integer" }, link: { type: "object" }, readiness: { type: "object" }, input: payload, output: { anyOf: [payload, { type: "null" }] } }), read),
   continue: define<{ id: string; from?: number; updated_at?: string; title?: string; body?: string; retry_action?: boolean }, { instance: WorkflowInstance }>("instances.continue", 1, "交给下一站",
-    "按这一段的交接方式（判断规则、模板转换、AI 整理或人工交接）把内容交给下一站；下一站是动作时按字段映射执行。同一步重试只交付一次；动作结果未确认时需明确 retry_action 才会重新执行", "command",
+    "按这一段的交接方式（判断规则、模板转换、AI 整理或人工交接）把内容交给下一站；下一站是动作时按字段映射执行。同一步重试只交付一次；动作结果未确认时需明确 retry_action 才会重新执行", "local_write",
     object({ id, from: { type: "integer", minimum: 0 }, updated_at: text, title: { type: "string", maxLength: 400 }, body: { type: "string", maxLength: 100_000 }, retry_action: { type: "boolean" } }, ["id"]),
     object({ instance }), [...write, "model:invoke"], { cost: "metered" }),
   actionSteps: define<Record<string, never>, { actions: WorkflowActionChoice[]; fields: readonly string[] }>("steps.actions", 1, "可放进流程的动作",
@@ -114,7 +114,7 @@ export const workflowsActions = {
     "列出可以放在一段交接上的已发布 Choice 判断规则及其可选结果", "query", object({}), object({ judgments: { type: "array" } }), read),
   /** Saved references to a capability: action steps, judgment links and pinned content stations. */
   usages: defineActionUsagesAction("workflows.usages", 1, "流程里的使用位置", read),
-  stop: define<{ id: string }, { instance: WorkflowInstance }>("instances.stop", 1, "结束一次运行", "取消当前尚未提交的步骤；已发生的外部结果保留，未知结果不自动重派", "command",
+  stop: define<{ id: string }, { instance: WorkflowInstance }>("instances.stop", 1, "结束一次运行", "取消当前尚未提交的步骤；已发生的外部结果保留，未知结果不自动重派", "local_write",
     object({ id }), object({ instance }), write),
   searchEntries: workflowsSearchActions.entries,
   subject: workflowsSearchActions.subject,

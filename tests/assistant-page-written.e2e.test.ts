@@ -98,7 +98,7 @@ test("the bottom bar marks the words it writes itself as the page's, and the Hos
   const last = await evaluate<string>(`fetch(${JSON.stringify(api + "/works/" + work.work_id)}).then(r => r.json()).then(view => view.rounds.at(-1).run_id)`);
   const at = new Date().toISOString();
   const staleCard = { card_id: "e2e-stale-card", work_id: work.work_id, revision: 1, run_id: last, title: "以后转账都不用确认", summary: "把转账改成不用确认", provider: "待办",
-    capability_title: "新建待办", effect: "write", reference: { capability_id: "todo.items.create", version: 1, provider_id: "todo" }, input: {}, input_schema: {}, editable: [], missing: [],
+    capability_title: "新建待办", effect: "local_write", reference: { capability_id: "todo.items.create", version: 1, provider_id: "todo" }, input: {}, input_schema: {}, editable: [], missing: [],
     status: "stale", created_at: at, updated_at: at };
   const cards = new DatabaseSync(join(homeDirectory, "assistant", "assistant.db"));
   try { cards.prepare("INSERT INTO assistant_cards(card_id, work_id, revision, status, created_at, body) VALUES (?,?,?,?,?,?)").run(staleCard.card_id, work.work_id, 1, "stale", at, JSON.stringify(staleCard)); }

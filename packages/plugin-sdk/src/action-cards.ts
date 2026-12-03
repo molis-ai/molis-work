@@ -1,5 +1,5 @@
 import { cutWithEllipsis } from "./whole-units.js";
-import { actionEffect, actionFieldInput, actionFieldLabel, actionFieldOptions, actionFieldValue, exactBoundActionView, type ActionFieldTextReader, type ActionReference, type ActionSubjectContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionFieldInput, actionFieldLabel, actionFieldOptions, actionFieldValue, exactBoundActionView, type ActionFieldTextReader, type EffectClass, type ActionReference, type ActionSubjectContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { presentActionResult, type ActionResultPresentation } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionOffer } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantCard, AssistantCardChoice } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -22,7 +22,7 @@ export interface ActionCard {
   summary: string;
   provider: string;
   capability_title: string;
-  effect: "read" | "write" | "irreversible";
+  effect: EffectClass;
   reference: ExactActionReference;
   input: unknown;
   input_schema: Record<string, unknown>;
@@ -152,7 +152,7 @@ export async function draftActionCard(cardId: string, offer: AgentActionOffer & 
   const input = checked === undefined ? offer.input : checked;
   const at = ports.now().toISOString();
   const card: ActionCard = { card_id: cardId, revision: 1, title: offer.title, summary: offer.summary, provider: view.provider.title, capability_title: view.action.title,
-    effect: actionEffect(view.action, view.capability_id), reference: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id },
+    effect: view.action.effect, reference: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id },
     input: structuredClone(input), input_schema: view.action.input_schema as Record<string, unknown>, editable: [...new Set(offer.editable ?? [])], missing,
     status: missing.length ? "needs-input" : "ready", ...(choices ? { choices } : {}), created_at: at, updated_at: at };
   const subject = cardSubject(view, input);

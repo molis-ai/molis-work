@@ -22,7 +22,7 @@ const JR = "judgments:read", JW = "judgments:write", OTHER_PROJECT = "another-pr
 const textInput = { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"] };
 const decisionOutput = { type: "object", properties: { follow_up: { type: "boolean" } }, required: ["follow_up"] };
 const judge = (capability_id: string): ActionDefinition => ({ capability_id, version: 1, operation: "command",
-  action: { title: "判断", description: "判断一段文字", kind: "judgment", scope: "project", audiences: ["user", "workflow", "mcp", "agent"], permissions: [],
+  action: { title: "判断", description: "判断一段文字", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp", "agent"], permissions: [],
     subject_kinds: ["feedback", "feed_item"], input_schema: textInput, output_schema: decisionOutput } });
 const judgment = judge("judgments.ledger"), failing = judge("judgments.ledger-failing");
 const judgmentRef: ActionReference = { capability_id: judgment.capability_id, version: 1 };
@@ -41,7 +41,7 @@ function probe(short: string, options: ProbeOptions = {}) {
     sceneOutcome: undefined as unknown, late: undefined as unknown, bindings: new Map<string, ActionSceneBinding>() };
   const define = (name: string, operation: "command" | "query", permissions: readonly string[], scheduling?: "concurrent"): ActionDefinition<StepInput, boolean> => ({
     capability_id: `${id}.${name}`, version: 1, operation,
-    action: { scope: "project", audiences: ["user"], permissions: [...permissions], subject_kinds: [], title: name, description: name, kind: operation === "query" ? "query" : "operation",
+    action: { scope: "project", audiences: ["user"], permissions: [...permissions], subject_kinds: [], title: name, description: name, kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write",
       ...(scheduling ? { scheduling } : {}),
       input_schema: { type: "object", required: ["step"], properties: { step: { type: "string" }, scene: { type: "string" }, kind: { type: "string" }, project: { type: "string" }, subject: { type: "string" }, forged: { type: "string" } } },
       output_schema: { type: "boolean" } } });

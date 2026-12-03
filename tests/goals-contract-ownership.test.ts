@@ -150,7 +150,7 @@ function referencesIn(file: string, name: string): Record<string, [string, numbe
   return found;
 }
 interface RegisteredAction { capability_id: string; version: number; operation: string;
-  action: { kind: string; scope: string; permissions: readonly string[]; description: string; input_schema: { properties: Record<string, unknown>; required?: string[] } } }
+  action: { kind: string; effect?: string; scope: string; permissions: readonly string[]; description: string; input_schema: { properties: Record<string, unknown>; required?: string[] } } }
 const registered = (table: "goalEntryActions" | "goalPluginActions", key: string): RegisteredAction => (contract[table] as Record<string, RegisteredAction>)[key]!;
 
 test("RAC-1773 PEQ-15: the MCP, Feed and Coding tables hold the ids, versions and kinds of the actions Goals registers, the CLI and the management tools name none", () => {
@@ -169,10 +169,11 @@ test("RAC-1773 PEQ-15: the MCP, Feed and Coding tables hold the ids, versions an
   // Coding: the five plugin actions, with the kind, scope and the one permission its Manifest declares for them.
   const coding = referencesIn("plugins/native/coding/src/goals-actions.ts", "GOALS_ACTIONS");
   assert.deepEqual(Object.keys(coding).sort(), Object.keys(PLUGIN_ACTIONS).sort());
-  for (const [name, [id, version, operation]] of Object.entries(coding)) {
+  // The handle names a query, or a command by its effect (W1-d): the same shape Goals registers.
+  for (const [name, [id, version, shape]] of Object.entries(coding)) {
     const real = registered("goalPluginActions", name);
-    assert.deepEqual([id, version, operation], [real.capability_id, real.version, real.operation], `Coding ${name}`);
-    assert.deepEqual([real.action.kind, real.action.scope, [...real.action.permissions]], [operation === "query" ? "query" : "operation", "project", [operation === "query" ? "goals:read" : "goals:write"]], `Coding ${name}: the handle's kind and permission`);
+    assert.deepEqual([id, version, shape], [real.capability_id, real.version, real.operation === "query" ? "query" : real.action.effect], `Coding ${name}`);
+    assert.deepEqual([real.action.kind, real.action.scope, [...real.action.permissions]], [shape === "query" ? "query" : "operation", "project", [shape === "query" ? "goals:read" : "goals:write"]], `Coding ${name}: the handle's kind and permission`);
   }
   // The management tools: the names and order of the platform tools and the business fields of the review operations.
   assert.deepEqual(MCP_TOOLS.map(tool => tool.name), ["molis_work_v1_review_request", "molis_work_v1_review_decide", "molis_work_v1_context_resolve",

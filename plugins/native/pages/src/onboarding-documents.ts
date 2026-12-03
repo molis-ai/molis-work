@@ -16,7 +16,7 @@ import type { PagesBody } from "./contract.js";
  * units a part, a part whose body is too large halved until it fits. Part k of n is imported as `<request_id>:k` (one part keeps the id
  * itself) with the hash as given, so a retry finds the same documents and a document imported before this move is found again.
  */
-export const pagesOnboardingDocuments = createActionDefinition<InferActionInput<typeof ONBOARDING_DOCUMENTS_INPUT_SCHEMA>, OnboardingDocumentsResult>("pages.onboarding.documents", "command", {
+export const pagesOnboardingDocuments = createActionDefinition<InferActionInput<typeof ONBOARDING_DOCUMENTS_INPUT_SCHEMA>, OnboardingDocumentsResult>("pages.onboarding.documents", "local_write", {
   title: "保存文档", description: "把平台交来的一份文字（上手时的材料与工作摘要、项目自动化建议的报告）存成文档；太长时分成几篇，重试返回同样的文档",
   audiences: ["user"], permissions: ["pages:write"], subject_kinds: [PAGES_SUBJECT_KIND],
   input_schema: ONBOARDING_DOCUMENTS_INPUT_SCHEMA, output_schema: ONBOARDING_DOCUMENTS_RESULT_SCHEMA,

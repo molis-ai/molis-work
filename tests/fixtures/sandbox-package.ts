@@ -14,7 +14,7 @@ export function packageContract(pluginId = PACKAGE_PLUGIN_ID): SandboxPluginCont
     operations: [
       { id: "notes.list", kind: "query", input: { type: "object", properties: {}, required: [] }, output: { type: "array", items: { type: "object", properties: { id: { type: "string" }, text: { type: "string" } }, required: ["id", "text"] } },
         errors: [], effects: { storage: ["read"] }, examples: [{ input: {}, output: [] }] },
-      { id: "notes.add", kind: "command", input: { type: "object", properties: { text: { type: "string", maxLength: 200 } }, required: ["text"] }, output: { type: "boolean" },
+      { id: "notes.add", kind: "command", effect: "local_write", input: { type: "object", properties: { text: { type: "string", maxLength: 200 } }, required: ["text"] }, output: { type: "boolean" },
         errors: [], effects: { storage: ["write"] }, examples: [{ input: { text: "a" }, output: true }] },
     ],
     pages: [{ id: "home", title: "笔记", regions: [{ id: "main", title: "笔记", operationIds: ["notes.list", "notes.add"] }] }] };

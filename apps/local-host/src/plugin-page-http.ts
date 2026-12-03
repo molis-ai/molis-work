@@ -4,7 +4,6 @@ import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import { actionErrorResponse, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
-import { registeredPageRoutes } from "./plugin-page-routes.js";
 import { changePageWorkspace } from "./plugin-page-workspaces.js";
 import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
 import type { WebRequestContext } from "./web-route-table.js";
@@ -16,7 +15,6 @@ import { pageConnectionNeed } from "./plugin-connection-need-http.js";
 import { PAGE_INSTALL_MAX_BYTES, pagePackageInstall } from "./plugin-page-install-http.js";
 import { pagePerson, pageTaskGrants } from "./plugin-page-task-grants-http.js";
 import { stageObjectAction } from "@molis-ai/molis-work-app-workbench";
-import { registeredBuiltinText } from "./ui-text-provider.js";
 import { handlePageLocales } from "./web-ui-locales.js";
 
 /** Resolve the same running stage half as rendering; the request names a surface, never an installation. */
@@ -140,25 +138,19 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
     if (!body || Object.keys(body).some(key => !["plugin_id", "mount", "producer"].includes(key)) || typeof body.plugin_id !== "string"
       || body.producer !== undefined && (typeof body.producer !== "string" || body.mount === undefined))
       throw new ActionError("actions.input_invalid", "请选择插件");
-    // A platform surface (the studio) is in every project: its page has its declared requests and words but no shown-list key.
+    // A platform surface is in every project, so its page has no shown-list key.
     const surface = hostSurfaceByManifestId(body.plugin_id);
-    const entry = builtinPluginByManifestId(body.plugin_id) ?? surface;
     const selected = await stagePageSelection(context, project, body);
     await localHost.homePlugins?.ready();
     const homeKey = surface ? undefined : localHost.homePlugins?.registered().find(item => item.manifest.plugin_uuid === body.plugin_id)?.key;
-    const key = selected?.project_key ?? (surface ? undefined : entry?.project_plugin_id ?? homeKey);
+    const key = selected?.project_key ?? (surface ? undefined : builtinPluginByManifestId(body.plugin_id)?.project_plugin_id ?? homeKey);
     const assertScope = async (readShown = shown) => {
       if (readShown && key && !(await readShown()).includes(key)) throw new ActionError("actions.plugin_disabled", "此项目未启用该插件");
     };
     await assertScope();
     if (project) await localHost.inspectActions({actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, permissions: [], audience: "user"}, project);
-    const registered = entry?.workbench.pageRequests && project ? {
-      manifest: entry.manifest, install_id: null, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID,
-      requestAllowed: registeredPageRoutes(entry.workbench.pageRequests), registeredText: registeredBuiltinText(entry.manifest) ?? undefined,
-      assertCurrent() { if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "宿主已关闭"); },
-    } : undefined;
     await assertScope();
-    sendLocalWebJson(response, 200, pages.open(body.plugin_id, project?.project_id ?? null, LOCAL_PERSON_ACTOR_ID, assertScope, registered, selected));
+    sendLocalWebJson(response, 200, pages.open(body.plugin_id, project?.project_id ?? null, LOCAL_PERSON_ACTOR_ID, assertScope, selected));
   } catch (error) {
     const failed = actionErrorResponse(error); sendLocalWebJson(response, failed.status, failed.body);
   }

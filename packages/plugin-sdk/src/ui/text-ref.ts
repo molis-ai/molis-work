@@ -1,8 +1,8 @@
 import { TEXT_DATE_STYLES, TEXT_NUMBER_STYLES, TEXT_REF_LIMITS, type OwnedTextRef, type TextArg, type TextArgs, type TextArgValue, type TextDateOptions, type TextDateStyle, type TextNumberStyle, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "../json-value.js";
-import { keyOwnerProblem, PLATFORM_TEXT_OWNER, SHARED_OWNER, STABLE_KEY } from "./text-keys.js";
+import { assertTextOwner, keyOwnerProblem, PLATFORM_TEXT_OWNER, SHARED_OWNER, STABLE_KEY } from "./text-keys.js";
 import { uiTextErrors } from "./text-errors.js";
-import { assertTextOwner, type TextOwner } from "./text-owner.js";
+import type { TextOwner } from "./text-owner.js";
 import { isTextTimeZone } from "./message-format.js";
 
 // A piece of text as data (specs/font-and-skin-system/a-section-contract.md §2). `TEXT_REF_SCHEMA` cannot say which fields go together, so

@@ -449,7 +449,7 @@ const receipt = { type: "object", properties: { project_id: text, at: text, subj
   actor_id: text, agent: nullableText, audience: text, call_id: nullableText, runtime_session_id: nullableText },
   required: ["project_id", "at", "subject", "revision", "via", "chars", "actor_id", "agent", "audience", "call_id", "runtime_session_id"] };
 const editable = { type: "array", minItems: 1, maxItems: 3, uniqueItems: true, items: { enum: ["title", "brief", "keywords"] } };
-const manage = { kind: "operation" as const, scope: "project" as const, effect: "write" as const, subject_kinds: [] as string[], audiences: ["user"] as ("user")[],
+const manage = { kind: "operation" as const, scope: "project" as const, effect: "local_write" as const, subject_kinds: [] as string[], audiences: ["user"] as ("user")[],
   permissions: [KNOWLEDGE_MANAGE_PERMISSION] };
 
 /** The person's management of cards (spec §8.3): user only; agents find and read through `knowledgeActions`. Registered with them as `system.knowledge`. */

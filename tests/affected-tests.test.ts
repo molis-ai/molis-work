@@ -1455,7 +1455,7 @@ test("in this repository, every file that declares a SqliteBaseline is read whol
   const files = listFiles(realRoot).filter((file) => /^(?:apps|horizontal|modules|packages|plugins|server|tooling)\/.*\.(?:ts|mts)$/.test(file) && !/\/tests?\//.test(file));
   const declared = files.filter((file) => /\bSqliteBaseline\s*=\s*\{/.test(readFileSync(path.join(realRoot, file), "utf8")));
   // Runtime-owned stores no longer need a SqliteBaseline wrapper; pin real declarations, not their historical count.
-  for (const file of ["server/src/database.ts", "apps/local-host/src/project-database-schema.ts"]) {
+  for (const file of ["modules/local-collab/src/database.ts", "apps/local-host/src/project-database-schema.ts"]) {
     assert.ok(declared.includes(file), `${file}: the repository scan must find the declared baseline`);
   }
   for (const file of declared) {

@@ -158,7 +158,7 @@ test("Feed discovers an installed plugin judgment, previews without admission, s
   const source = createLocalFeedSourceService(store.db, projectId).register({ kind: "web_query", query: "capture-browser-" + randomUUID() }).source;
   const item = feed.ingestItem({ source, externalId: "browser-item", title: "需要核对的插件消息", summary: "原材料", body: "判断读取这段原文", occurredAt: new Date().toISOString(), attention: false }).item;
   const definition: ActionDefinition = { capability_id: "fixture.feed.capture." + randomUUID(), version: 1, operation: "command", action: {
-    title: "插件判断：需要跟进", description: "判断原材料是否需要跟进", kind: "judgment", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: [], subject_kinds: ["feed_item"],
+    title: "插件判断：需要跟进", description: "判断原材料是否需要跟进", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: [], subject_kinds: ["feed_item"],
     input_schema: feedCaptureScene.input_schema, output_schema: feedCaptureScene.result_schema, output_type: feedCaptureScene.result_type } };
   const inputs: string[] = [];
   const plugin = definePlugin({ manifest: { plugin_uuid: "77c605dd-4e09-4af9-8bcf-ffe9ae383a22", version: "1.0.0", name: "捕捉判断示例",

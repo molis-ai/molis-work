@@ -6,7 +6,7 @@ import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 const view: ActionResultView = { summary: "已保存材料", title_pointer: "/item/name", text_pointer: "/item/body",
   link: { label: "打开材料", href_template: "/projects/{project_id}/?openItem={/item/id}&openTitle={/item/name}" } };
 const definition = (resultView: unknown): ActionDefinition => ({ capability_id: "sample.create", version: 1, operation: "command",
-  action: { title: "新建", description: "新建一份材料", kind: "operation", scope: "project", audiences: ["workflow"], permissions: [], subject_kinds: [],
+  action: { title: "新建", description: "新建一份材料", kind: "operation", effect: "local_write", scope: "project", audiences: ["workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, result_view: resultView as ActionResultView } });
 
 test("provider result presentation selects original values, safely encodes the original object link and bounds visible text", () => {

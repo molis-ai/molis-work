@@ -13,7 +13,7 @@ import { currentCallId, newCallId, withCallId } from '@molis-ai/molis-work-kerne
 
 const identity: SandboxIdentity = { projectId: 'project-a', installationId: 'installation-a', pluginId: 'test', namespace: 'preview' };
 function contract(effects: SandboxEffects = {}): SandboxPluginContract {
-  return { version: 1, pluginId: 'test', revision: 'one', entities: [], pages: [], acceptance: [], operations: [{ id: 'run', kind: 'command', input: { type: 'string' }, output: { type: 'string' }, effects, errors: [], examples: [{ input: '', output: '' }] }] };
+  return { version: 1, pluginId: 'test', revision: 'one', entities: [], pages: [], acceptance: [], operations: [{ id: 'run', kind: 'command', effect: 'local_write', input: { type: 'string' }, output: { type: 'string' }, effects, errors: [], examples: [{ input: '', output: '' }] }] };
 }
 async function fixture(body: string, options: { effects?: SandboxEffects; grants?: SandboxEffects; services?: SandboxServices; limits?: Partial<SandboxLimits> } = {}): Promise<{ runner: SandboxRunner; close(): Promise<void>; directory: string }> {
   const directory = await mkdtemp(join(tmpdir(), 'sandbox-test-'));
@@ -62,6 +62,15 @@ test('read-only proposal validation shares strict schema rules but cannot author
   assert.throws(()=>assertProposalContract(invalidBinding),code('sandbox.invalid_contract'));
   const invalidExample=structuredClone(proposal);invalidExample.operations[0]!.examples=[{input:42,output:'text'}];
   assert.throws(()=>assertProposalContract(invalidExample),code('sandbox.schema_mismatch'));
+  // 113 W1-d: a command writes its effect and a query writes none. Only a proposal, which never runs, may leave a command's effect for later.
+  const queryWithEffect=structuredClone(proposal);queryWithEffect.operations[0]!.kind='query';
+  assert.throws(()=>assertProposalContract(queryWithEffect),code('sandbox.invalid_contract'));
+  const unmarked=contract();Reflect.deleteProperty(unmarked.operations[0]!,'effect');
+  assert.throws(()=>assertContract(unmarked),code('sandbox.invalid_contract'));
+  const unmarkedProposal=structuredClone(unmarked);unmarkedProposal.operations[0]!.examples=[];
+  assert.doesNotThrow(()=>assertProposalContract(unmarkedProposal));
+  const unknownEffect=contract();Reflect.set(unknownEffect.operations[0]!,'effect','exec');
+  assert.throws(()=>assertContract(unknownEffect),code('sandbox.invalid_contract'));
 });
 
 test('the actual sandbox runner refuses an unproven proposal before reading a bundle', mac, async () => {

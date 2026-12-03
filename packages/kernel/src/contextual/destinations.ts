@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { actionEffect, isSubjectReader, takesSelectedText, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isIrreversible, isSubjectReader, takesSelectedText, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContextualCandidate, SurfaceFocus, SurfaceLanding, SurfacePlace } from "@molis-ai/molis-work-contracts/services/contextual";
 
 /**
@@ -25,7 +25,7 @@ function candidateOf(kind: "intake" | "attach", view: ActionView, declared: { ti
   const reference = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
   // Irreversible commands cannot be declared (the plugin SDK refuses them), but a directory is only a snapshot: never offer one.
   const unavailable = !view.availability.available ? view.availability.reason
-    : actionEffect(view.action, view.capability_id) === "irreversible" ? "不可撤回的动作不在情境推荐里提供" : undefined;
+    : isIrreversible(view.action.effect) ? "不可撤回的动作不在情境推荐里提供" : undefined;
   return { key: destinationKey(kind, view, id), offer_id: id, title: declared.verb, intent: "capture", apply: "record", hint: declared.describe,
     source: reference, action: reference, provider_title: view.provider.title, available: unavailable === undefined, ...(unavailable ? { reason: unavailable } : {}),
     origin: kind, ...(position ? { position } : {}), ...(declared.effect === "proposes" || declared.multiple ? { always_card: true as const } : {}), ...(own ? { own: true as const } : {}) };

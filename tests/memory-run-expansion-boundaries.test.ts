@@ -448,7 +448,7 @@ for (const business of ["coding", "assistant"] as const) test(`MEM-35 ${business
   assert.ok(beforeForget.sources?.some(source => source.event_id === oldSource && source.version === "1"),
     "the same actual source and caller are usable before forgetting, not rejected by an unrelated permission gate");
   const operation = randomUUID();
-  await f.manager(operation).invoke(memoryActions.change, { action: "remove", memory_id: old.memory.memory_id, expected_version: old.memory.version });
+  await f.manager(operation).invoke(memoryActions.remove, { memory_id: old.memory.memory_id, expected_version: old.memory.version });
   const facts = inspectMemoryForgetting(f.home), decision = facts.decisions.find(one => one.operation_id === operation); assert.ok(decision);
   assert.equal(decision.selection_mode, "related"); assert.ok(decision.source_event_ids.includes(oldSource), "the actual deletion owns the old personal source barrier");
   assert.ok(decision.candidates.some(candidate => candidate.candidate_id === beforeForget.candidate_id), "the original related decision includes the positive-control candidate");

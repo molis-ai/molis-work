@@ -70,7 +70,7 @@ export interface AssistantCard {
     provider: string;
     capability_title: string;
     capability_id: string;
-    effect: "read" | "write" | "irreversible";
+    effect: EffectClass;
     fields: Array<{
         key: string;
         label: string;

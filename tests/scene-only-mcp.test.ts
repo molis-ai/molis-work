@@ -28,7 +28,7 @@ test("scene-only plugin receives exact MCP configuration grants through existing
     scope: "project" as const, permissions: ["only:run"], configuration_permissions: ["only:configure"], subject_kinds: [],
     input_schema: { type: "object", properties: {} }, result_schema: resultSchema };
   const judgment: ActionDefinition = { capability_id: "fixture.scene.judgment", version: 1, operation: "command", action: {
-    title: "接受判断", description: "判断原始内容", kind: "judgment", scope: "project", audiences: ["user", "mcp"], permissions: ["judgment:run"], subject_kinds: [],
+    title: "接受判断", description: "判断原始内容", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "mcp"], permissions: ["judgment:run"], subject_kinds: [],
     input_schema: scene.input_schema, output_schema: resultSchema,
   } };
   const judgmentRef = { capability_id: judgment.capability_id, version: judgment.version, provider_id: "0803111e-18ea-497f-a431-55f2222aa5ff" };

@@ -390,8 +390,8 @@ test('business SQL rollback rolls back the outbox too',async t=>{
 test('D1 schema: atomic CAS, owner isolation, idempotency constraint, disabled policy, and covering sync_heads index',()=>{
   const db=new DatabaseSync(':memory:');
   try{
-    for(const file of readdirSync('server/migrations/sync').filter(name=>name.endsWith('.sql')).sort()){
-      db.exec(readFileSync(join('server/migrations/sync',file),'utf8'));
+    for(const file of readdirSync('server/migrations').filter(name=>name.endsWith('.sql')).sort()){
+      db.exec(readFileSync(join('server/migrations',file),'utf8'));
     }
     const ns=syncNamespace(selection);
     db.prepare('INSERT INTO sync_policy VALUES (?,1,?,?)').run('alice','{}',JSON.stringify([ns]));

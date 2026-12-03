@@ -13,7 +13,7 @@ import { serveTestHost } from "./fixtures/test-home.js";
 /** The resident Host judges a Runtime client by what the gateway request says about its Session; a client that names none is marked on its context. */
 const CLIENT = "runtime:gateway-author";
 const recorded: ActionDefinition<{ text: string }, { author: string }> = { capability_id: "fixture.gateway.recorded", version: 1, operation: "command", action: {
-  title: "记在会话名下", description: "作者取自可信调用上下文", kind: "operation", scope: "project", audiences: ["mcp"], permissions: ["notes:write"], subject_kinds: [],
+  title: "记在会话名下", description: "作者取自可信调用上下文", kind: "operation", effect: "local_write", scope: "project", audiences: ["mcp"], permissions: ["notes:write"], subject_kinds: [],
   authorship: "session",
   input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
   output_schema: { type: "object", properties: { author: { type: "string" } }, required: ["author"] } } };

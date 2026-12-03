@@ -24,7 +24,7 @@ export function authoredObjectSlot(pluginId: string, kind: string, reader?: Read
       { id: "references.list", kind: "query", input: empty, output: { type: "object", properties: { references: {
         type: "array", items: { ...reference, required: [...reference.required] },
       } }, required: ["references"] }, errors: [], effects: { storage: ["read"] }, examples: [{ input: {}, output: { references: [] } }] },
-      { id: "references.save", kind: "command", input, output: { type: "boolean" }, errors: [], effects: { storage: ["write"] },
+      { id: "references.save", kind: "command", effect: "local_write", input, output: { type: "boolean" }, errors: [], effects: { storage: ["write"] },
         examples: [{ input: { id: "example-reference" }, output: true }] },
     ], acceptance: [] };
   const parts: PluginComponentPlan[] = [

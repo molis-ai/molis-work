@@ -17,8 +17,8 @@ const message = object({ message_id: id, author: { enum: ["user", "assistant", "
 const thread = object({ thread_id: id, page_id: id, revision: { type: "integer", minimum: 0 },
   anchor: object({ kind: { enum: ["document", "text"] }, mark_id: id, excerpt: text }, ["kind", "excerpt"]),
   detached: { type: "boolean" }, messages: { type: "array", items: message } });
-const define = <I, O>(suffix: string, version: number, title: string, input: ActionSchema, output: ActionSchema, write = false, role?: "context" | "reply"): ActionDefinition<I, O> => ({ ...createActionDefinition<I, O>(`pages.comments.${suffix}`, write ? "command" : "query", { title, description: title, kind: write ? "operation" : "query", scope: "project", audiences: ["user"],
-    effect: write ? "write" : "read", permissions: write ? ["pages:read", "pages:write"] : ["pages:read"], subject_kinds: ["pages_document"],
+const define = <I, O>(suffix: string, version: number, title: string, input: ActionSchema, output: ActionSchema, write = false, role?: "context" | "reply"): ActionDefinition<I, O> => ({ ...createActionDefinition<I, O>(`pages.comments.${suffix}`, write ? "local_write" : "query", { title, description: title, kind: write ? "operation" : "query", scope: "project", audiences: ["user"],
+    permissions: write ? ["pages:read", "pages:write"] : ["pages:read"], subject_kinds: ["pages_document"],
     input_schema: input, output_schema: output, ...(role ? { thread_source: { role, subject_kind: "pages_document" } } : {}) }, version), provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" });
 const target = { subject_id: id, thread_id: id };
 export const pagesCommentActions = {

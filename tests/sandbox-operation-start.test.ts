@@ -51,3 +51,11 @@ test("PEQ-06 a start on a query, under an intake id the Manifest refuses, or wit
   // The words themselves are the intake's: a title longer than an intake's name passes the shape here and is refused with the Manifest.
   assert.throws(() => manifestOf(withStart("notes.add", { ...START, title: "N".repeat(41) })), /的创建入口声明无效/u);
 });
+
+test("113 W1-d a command without its effect is refused when it becomes an action, never read as a write or a read", () => {
+  const contract = packageContract();
+  const command = contract.operations.find(operation => operation.kind === "command")!;
+  Reflect.deleteProperty(command, "effect");
+  assert.throws(() => project(contract), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid"
+    && new RegExp(`Command ${command.id} declares no effect`, "u").test((error as Error).message));
+});

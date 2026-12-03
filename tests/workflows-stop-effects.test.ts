@@ -95,7 +95,7 @@ test("W2-18-WF-STOP-02: an externally accepted result remains traceable and stop
   await new Promise<void>(resolve => external.listen(0, "127.0.0.1", resolve)); const address = external.address(); assert.ok(address && typeof address === "object");
   t.after(async () => { finish.resolve(); external.closeAllConnections(); await new Promise<void>(resolve => external.close(() => resolve())); });
   const definition: ActionDefinition<{ body: string }, { external_id: string }> = { capability_id: "fixture.external.accept", version: 1, operation: "command",
-    action: { title: "External acceptance", description: "Controlled external delivery", kind: "operation", scope: "project", scheduling: "concurrent", audiences: ["user", "workflow"], permissions: ["external:write"], subject_kinds: [],
+    action: { title: "External acceptance", description: "Controlled external delivery", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user", "workflow"], permissions: ["external:write"], subject_kinds: [],
       input_schema: { type: "object", properties: { body: { type: "string" } }, required: ["body"] },
       output_schema: { type: "object", properties: { external_id: { type: "string" } }, required: ["external_id"] } } };
   const unregister = f.host.actionRegistry(f.reference).registerProvider({ provider: { provider_id: "fixture-external", title: "External fixture", kind: "plugin", project_id: f.reference.project_id },

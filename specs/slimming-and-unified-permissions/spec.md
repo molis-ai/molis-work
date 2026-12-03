@@ -526,10 +526,10 @@ export interface UnifiedPermissionService {
 | **`BLIND-08`** | P1 | `113-8` | Desktop Rust 遗留 `runtime.rs`/`host_port.rs` `schema_version != 1` 拒读、`native_language.rs` `deny_unknown_fields`、已退役 **Home 数据升级**等待态（`Started::Upgrading`/`UPGRADE_WAIT`），以及 `personal_session.rs`/`shelf_http.rs`/`web_service.rs` 3 套手写 `TcpStream` HTTP/1.1 栈。 | 同步 `SLIM-14` 移除 `schema_version != 1` 锁与 `deny_unknown_fields`，删除已退役的 Home 数据升级等待态（**严格保留 `D-40` B 桌面端二进制全屏更新确认页本体**），3 套 loopback HTTP 栈收口为 1 个共享模块。 |
 | **`BLIND-09`** | 已撤回 | — | 原条目把登录前置当成盲区，提出「免登录离线一等空间」。**2026-11-29 用户裁决：登录仍为必需，本条撤回、不实施。** | 不做。登录页、`resident-account-connection.ts` 与 CLI/MCP 的登录前置保持现状；已登录后断网或登录过期不锁本机数据由 `BLIND-10` 负责。 |
 | **`BLIND-10`** | **P0** | `113-6` | `horizontal/account/src/session-manager.ts` + `personal-account.ts:169,204` 离线令牌过期触发 `leaveOldPage()` 把整页 DOM `inert` 锁死踢回登录墙，且每次窗口 `focus` 轰炸 `/api/personal/status`（未配云端时持续 `503`）。 | 区分本机数据所有权与云端同步凭证：令牌过期或离线仅暂停同步并温和提示，**绝不锁死用户本机 SQLite 已打开空间**；`focus` 刷新加 ≥60s 冷却节流，离线/未配云端时零轮询、不返 `503`。 |
-| **`BLIND-11`** | **P0** | `113-5` + `SRV` | Rust `server/src/sync/protocol.rs` 封闭 5 键强制 `publisher_id`/`publisher_signature`/`schema_version` 将被 `113-5` 打挂；`quota.rs`/`lib.rs` 每次写请求查 `sqlite_master` 逐字符校验触发器原文（`validate_schema`）；`changes.rs`/`quota.rs`/`blobs.rs` 3 处遗漏 `100000000` 硬编码。 | 同步命名空间迁为 `{ plugin_uuid, collection_id }` 并按 Postel 原则忽略未知字段；删除写热路径 `validate_schema` 触发器文本比对；3 处 `100000000` 与 `524_288` 改为服务端环境/套餐可配（大对象走 blob）。 |
-| **`BLIND-12`** | **P0** | `113-5` / `113-6` | `server/src/im/subjects.ts:13` 封闭 2 键 `ActionSubject` 校验（`length !== 2`）将拒收 `113-5` 的 `plugin_uuid`；`server/src/http.ts` 64 KiB 硬限过小且硬编码中文报错。 | `113-5` 仅校验必需 `kind`/`id` 并放行可选 `plugin_uuid` 及未知扩展字段；`113-6` 将 JSON 体限放宽至 2 MiB，统一返回稳定错误码由客户端三语转译。 |
+| **`BLIND-11`** | **P0** | `113-5` + `SRV` | Rust `server/src/sync/protocol.rs` 封闭 5 键强制 `publisher_id`/`publisher_signature`/`schema_version` 将被 `113-5` 打挂；`mod.rs:47-52` 每次写请求查 `sqlite_master` 逐字符校验触发器原文（`validate_schema`）；`changes.rs`/`quota.rs`/`blobs.rs` 3 处遗漏 `100000000` 硬编码。**2026-12-03 核对补两处**：`maintenance.rs:6,55-56,70-71` 把「项目目录」的命名空间写死成 `io.molis.work.module.projects.%` + `$[3]='projects'`（同一条件三遍），命名空间一换，删项目后的云端级联清理匹配 0 行且不报错；客户端 `modules/sync-replication/src/quota.ts:5` 要求 `limitBytes === 100000000` 才认，服务端配额一旦可配就把合法回应判成无效。 | 同步命名空间迁为 `{ plugin_uuid, collection_id }` 并按 Postel 原则忽略未知字段；删除写热路径 `validate_schema` 触发器文本比对（写请求与读请求同走 `check_schema` 缓存）；3 处 `100000000` 与 `524_288` 改为服务端环境/套餐可配（大对象走 blob），客户端只核配额是非负安全整数。**级联清理不认包名**：「哪个命名空间删行时连子数据一起清」由宿主登记同步集合时声明（插件 Manifest 不能自己申报，有拒绝用例），服务端按 `sync_policy` 里的声明连表；并有一条用真实客户端命名空间建行、删项目后子行被清的用例。命名空间这一刀与 `113-5`「插件只认 UUID」窗口同一个 PR 落地。 |
+| **`BLIND-12`** | **P0** | `113-5` / `113-6` | `server/src/im/subjects.ts:13` 封闭 2 键 `ActionSubject` 校验（`length !== 2`）将拒收 `113-5` 的 `plugin_uuid`；`server/src/http.ts` 64 KiB 硬限过小且硬编码中文报错。 | `113-5` 仅校验必需 `kind`/`id` 并放行可选 `plugin_uuid` 及未知扩展字段；`113-6` 将 JSON 体限放宽至 2 MiB，统一返回稳定错误码由客户端三语转译。**2026-12-03 核对**：IM 服务端已改写成 Rust，`server/src/im/subjects.ts` 与 `server/src/http.ts` 已不存在；`server/src/im/threads.rs:40-41` 只要求 `subjects` 是数组，两键锁这一半已随改写结清。出口验收按现状核剩下一半（请求体上限、稳定错误码）。 |
 | **`BLIND-13`** | **P0** | `113-5` | `tooling/plugin-cli`（`cli.ts`/`create.ts`）仍强制 5 参签名创建、4 个分裂 `pack-*` 命令、`--allow-unsigned-development` 与 `install --confirm` 干跑礼仪。 | 收拢为 4 条零仪式命令：`create <dir> [--name]`（自动 UUID、允许空目录）、`dev <dir>`（默认临时状态目录、免签名与手写权限表）、`pack <dir> [out]`、`install <dir-or-bundle> [project]`（支持源码目录和压缩包一步直装）。 |
-| **`BLIND-14`** | **P0** | `113-4` / `113-6` | 外部 MCP（Claude Code/Cursor/Codex）接入繁琐：`private-work-context/src/project-setup.ts` 禁存 `workspace_default`、`mcp-authority.ts` 强迫重跑 `context_resolve`、`mcp-action-client.ts` 默认零动作权限。 | 恢复目录级默认项目映射（`workspace_default` 按 `cwd` 自动命中）；去手工 `context_resolve` 仪式改首调自动隐式解析；已启用本机 MCP 客户端按 `113-4` `scope_default` 默认继承同域读与安全写动作（仅 Bucket C 设门）。 |
+| **`BLIND-14`** | **P0** | `113-4` / `113-6` | 外部 MCP（Claude Code/Cursor/Codex）接入繁琐：`private-work-context/src/project-setup.ts` 禁存 `workspace_default`、`mcp-authority.ts` 强迫重跑 `context_resolve`、`mcp-action-client.ts` 默认零动作权限。 | 恢复目录级默认项目映射（`workspace_default` 按 `cwd` 自动命中）；去手工 `context_resolve` 仪式改首调自动隐式解析；已启用本机 MCP 客户端按 `113-4` `scope_default` 默认继承同域读与安全写动作（仅 Bucket C 设门）。**以用户 2026-12-01 决定为准**（`SUP-03`）：外部工具关联进来的目录 AI 默认只读，本人开一次才能写；这里的「安全写动作」不含往目录里写文件。 |
 | **`BLIND-15`** | P1 | `113-6` / `113-8` | `cli-install-service.ts` 要求 `service start/stop/restart --confirm`；CLI 残留已退役 `demo` / `home rollback` 与强制裸 `--db PATH` 的 `v1` 命令。 | `113-6` 去掉 `service start/stop/restart` `--confirm`；`113-8` 清理 `demo`/`home rollback` 死命令，`v1` 支持 `--project <id\|name>` 自动解析项目库。 |
 | **`BLIND-16`** | **P0** | `113-6`（兼防 `113-5` 崩） | **严格保留 `D-40` B 多步引导向导本体下**，内部暗藏 3 处阻塞：`onboarding-model-slide.ts` 硬编码 `check_connection: true`、`thinking`/`prompt_cache: 'off'` 与必填 API Key；`web-context-onboarding.ts:91-97` `draftWords` 依赖 `grantText`/`installation_generation` 将在 `113-4`/`113-5` 崩溃；`context-onboarding.ts` 资料步不支持拖拽。 | 保留 `D-40` B 引导框架与视觉节奏，仅修内部：模型页改 `check_connection: false`（保存秒成＋显式测试钮）、继承默认 `thinking`/`prompt_cache`、支持无 Key 本地模型与「跳过」；`draftWords` 脱离 `grantText`/`installation_generation`；资料步骤补拖拽导入。 |
 | **`BLIND-17`** | **P0** | `113-7` + `113-6` | `horizontal/agent-host/src/adapters/prologue-node.ts:150-160` 未向 `createNodeHost` 传 `network: { proxy, extraCaFile }`，且 Prologue `node-outbound.ts:196-228` `createOutboundTransport` 忽略 `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY` 与 `NODE_EXTRA_CA_CERTS`（与 `BLIND-02` 形成三层断链）。 | Prologue `createOutboundTransport` 自动读取 `HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY`/`NO_PROXY` 与 `NODE_EXTRA_CA_CERTS`/`SSL_CERT_FILE`（严守 `C-04` SSRF）；Molis Work `prologue-node.ts` 显式透传并与 `BLIND-02` 打通。 |
@@ -540,7 +540,7 @@ export interface UnifiedPermissionService {
 | **`BLIND-22`** | P1 | `113-5` / `113-6` | `plugin-frame/{clipboard,native-files,file-picker,parent}.ts` 依赖父窗 `navigator.userActivation.isActive` 在 macOS WKWebView 跨 `srcdoc` 偶发失灵；`PROJECT_JUMP_COOLDOWN_MS = 5000` 静默吞回跳。 | 宿主注入子帧运行时在真实 `event.isTrusted` 交互中签发短暂（~5s）单次交互凭证随 `MessagePort` 递交；切项目防抖 5000ms→500ms 并在抑制时轻提示。 |
 | **`BLIND-23`** | P1 | `113-6` | `plugin-frame/parent.ts:292-307` 每可见 `srcdoc` 帧每 1.5s 无限 HTTP 轮询 `/view-revision`；`plugin-frame/navigation.ts` 漏转发 `⌥[`、`⌥L`、`⌘W`、`⌘1..9`、`⌘,`。 | 将 `/view-revision` 轮询改为复用外壳 SSE 广播（衔接 `B-09`）；补齐快捷键转发白名单（保留终端/输入框豁免）。 |
 | **`BLIND-24`** | **P0** | `113-5` | `apps/local-host/src/signed-role-installations.ts` 强查 `HomeConsentLedger`/`publisher_signature`/`pinned`/`installation_generation`、`assistant-composer.ts` 硬带版本/签名字段，未纳入去签名清单将导致角色模板静默消失。 | 整删 `signed-role-installations.ts` 签名固定层，直接按当前运行插件 `plugin_uuid` + `role_id` 发现角色模板；清理 `assistant-composer.ts` 冗余版本/签名字段。 |
-| **`BLIND-25`** | **P0** | `113-8` | 与 Goals 硬耦合的遗留 LAN 连续性服务端（`server/src/continuity/` 硬调 Goals `"states.read"` 违插件平权、`apps/server/`、`continuity-{admin,gateway}.ts`）及独立第二套 IM 前端包 `packages/im-ui/`（33 文件 2,924L）。 | 下线/移除 Goals 耦合的 `server/src/continuity/`、`apps/server/` 及 `continuity-{admin,gateway}.ts`；将项目讨论前端收拢进 `D6-04` 统一聊天底座，裁撤独立 `packages/im-ui/` 包。 |
+| **`BLIND-25`** | **P0** | `113-8` | 与 Goals 硬耦合的遗留 LAN 连续性服务端（`server/src/continuity/` 硬调 Goals `"states.read"` 违插件平权、`apps/server/`、`continuity-{admin,gateway}.ts`）及独立第二套 IM 前端包 `packages/im-ui/`（33 文件 2,924L）。 | 下线/移除 Goals 耦合的 continuity 服务（**2026-12-03 核对**：代码现在在 `modules/local-collab/src/continuity/`，`service.ts:91` 仍调 `states.read` 并按 `goal_id` 取数；`server/src/continuity/` 已不存在）、`apps/server/` 及 `apps/local-host/src/continuity-{admin,gateway}.ts`；将项目讨论前端收拢进 `D6-04` 统一聊天底座，裁撤独立 `packages/im-ui/` 包。 |
 | **`BLIND-26`** | **P0** | `113-6` / `113-8` | 开发/CI 评测引擎 `horizontal/evaluation/`（2,841L）常驻注入每位普通用户的生产 `local-host` 与 Home SQLite 启动热路径。 | 从默认生产 `local-host` 启动热路径解耦，改为仅在评测脚本、`MOLIS_WORK_ENABLE_EVALUATION=1` 或打开「设置 › 评测」时按需懒挂载；普通生产 Home 零常驻内存、零默认建评测库。 |
 | **`BLIND-27`** | P1 | `113-6` / `113-8` | `packages/design-system` 生产包内混装 5,488L（36 文件）开发态 `/__ui/catalog` 展板代码与 1,969L 层叠式 `craft-finish-*.ts` 覆盖样式。 | **完整保留开发期 `/__ui/catalog` 展板体验**，将其拆到 dev-only 子包/按需子入口从生产桌面端构建剥离；逐步将 `craft-finish-*.ts` 合并回组件基础样式。 |
 | **`BLIND-28`** | P1 | `113-6` / `113-8` | `apps/local-host/src/automation-recommendations.ts:89-90` 项目启用 ≥2 个文档插件时硬拒保存报告；5 个 200–700L 单消费者微包（`automation-recommender`/`kit`/`person-settings`/`context-ledger`/`attention-resumption`）抬高构建与认知成本。 | `113-6` 修复多文档插件硬拒（优先默认文档插件或给选择器）；`113-8` 将这批单消费者微包按领域内聚合并进宿主核心或对应平台服务。 |
@@ -798,7 +798,43 @@ export interface InvalidateTarget {
 
 39. **换包带上上游任务板重构的最后一刀（T6），具名提交是它合入后的上游 `main`**（2026-12-02 用户回「带」）。场景：上游还有一刀让任务起跑更快、并补上「崩溃后子任务不会被当成顶层」的改动，统筹问换包等不等它。用户定带上。具名提交 `bc1ab8622b58e10e71d4f4eaa244d43d569e3602`（`molis-prologue` #229 合入后，CI 全绿）；动 `vendor/prologue-sdk/` 之前统筹已把提交号报给用户。换包仍只做一次。
 
-**第 24、25、27、29、30、32 条要上游出的几刀已全部合入上游（任务板重构 T1 ～ T6 与两处补刀），由第 39 条的具名提交 `bc1ab8622b` 覆盖；上游到此不再为本批开 PR。** 这几条里归 Work 的一半——任务板的 Work 侧、`boardAccess` 适配、所有起跑点显式传 `identity`、去掉助理「主对话」特例的收尾——随换包分支落，分工见 [113 批次页](../post-anticorruption-roadmap/reference/batches/113.md)的「2026-12-02 的裁定与口径」。
+40. **插件的 AI 开场带哪些记忆，由插件在 Manifest 里声明**（2026-12-02 弹窗，用户原话「是不是得更综合设计一下，根据插件特性，有些只读内部的，有些要选择其他插件的，这个由插件在 manifest 里声明」）。场景：插件里的 AI 一开口，要不要带上别的插件记下的东西。细则同日再定：不声明时默认读「自己记的 + 共用的」；点名别的插件的记忆，在安装确认页写明、装上即同意、设置里随时能关；插件在 Manifest 里说明自己会记什么，平台给插件开发者一份只读清单（原话「开发过程中需要告诉插件开发者有哪些插件会记记忆，以及大概什么内容」）。个人空间与项目对「AI 可读哪几类记忆」设得不一样时各按各的（选项原文「保持各按各的，在底座补」）。方案文档由统筹出、用户已过目。
+
+41. **换包后恢复备份少一道「助理对话记录是否被改过」的核验，接受**（2026-12-02 弹窗，原话「接受少这一道」）。场景：上游删掉了整批核验运行记录的函数，恢复备份时不再逐条验。`S-12` 与 `HOME-DATA` 的文字随换包改写；Work 不另做一套清单盖章。
+
+42. **AI 对中途补充的表态要保留，并进任务板呈现**（2026-12-02 弹窗，原话「要保留，不过我觉得是不是结合 TaskBoard 呈现？」）。场景：上游删了 AI 对补充要求的单独自述，Work 有三处界面随之消失。同日定细：由系统自动记录「这次改板是因为哪条补充」，不让 AI 自己标；「加进计划」按钮去掉。
+
+43. **记忆「暂停」并入「停用」后的界面文案：「已停用 · 依据不在」**（2026-12-02 弹窗）。行为不变：依据回来自动恢复，本人停用的不恢复。
+
+44. **读不出记录的助理对话：弹窗问，接着做或新开**（2026-12-02 弹窗，原话「弹窗询问，让用户 Fork 或者新开，把能读出来的上下文带过去」）。「接着这段做」带上能读出的内容，「新开一段」不带。
+
+45. **选了「删数据」卸载却因当时读不了而留下的模型选择与图片绑定，重装前清掉**（2026-12-02 弹窗）。卸载结果里如实说留下了什么（同日另一弹窗）。
+
+46. **本批同意改上游、改完再换、仍只换一次**（2026-12-02 多轮弹窗）。范围：记忆配方按插件过滤；任务板修改盖章（第 42 条的前提）；读限制加空间这一维（第 40 条）；外部工具服务的只读 / 有破坏性标注原样透传（选项原文「要，随这次换包带上」）；对话之间发信的可达判定由产品给——同项目、同人、非子任务才送得到（用户先问「为什么跟底座有关」，讲清后回「按这个改」），AI 不再自己把步骤转交别的对话。**最终具名提交 `c6a51f748dd3f0471829779ab68aee242546ba71`**（上游 #231 ～ #234 合入后的 `main`，取代第 39 条的 `bc1ab8622b`），提交号已报给用户；此后上游不再动，除非用户再批。
+
+47. **外部工具服务（MCP）的工具按服务自己的标注办**（2026-12-02 弹窗，选项原文「按服务自己的标注」）。标了只读的 AI 直接用；标了有破坏性的或没标的，用之前先问；不按名字猜。
+
+48. **沙箱里的插件可以对外发送，第一次问、可一次授权**（2026-12-02 弹窗，原话「加上，但不用每次，而是一次性授权」）。之后不再问，可随时撤。
+
+49. **丢弃刚新建、还没人改过的页面或事项，不问**（2026-12-02 弹窗）。
+
+50. **插件数据各存各的以后，附带的提醒与闹钟允许晚几秒补上；关权限期间积下的不补发**（2026-12-02 弹窗）。场景：崩溃或断电那一瞬间，插件自己的数据已保存，附带的提醒、闹钟要等重新打开后几秒才补上，刚删的闹钟可能空响一次——「可以」。关掉插件某项权限期间积下的提醒，重新打开时「不补发」。
+
+51. **存储收成四块的两个例外**（2026-12-02 弹窗）：项目目录库（`projects/catalog.db`）与团队讨论库（`server/server.sqlite`）不并进去。
+
+52. **AI 或外部工具改已有内容时不再强制带「读到的版本」**（2026-12-02 弹窗，原话「按原计划去掉」）。场景：另一份审计称用户定过保留，与 `D-29`「整删」相反，统筹弹窗核实。照 `D-29` 整删。
+
+53. **连接在刷新凭据的途中调用方被撤权：保持现状**（2026-12-02 弹窗）。新凭据不写回，连接要重新授权（`S-95`，10-28 已定）。
+
+54. **侧栏浏览器里焦点不在输入框时的按键一起放开**（2026-12-02 弹窗，选项原文「一起放开」）。回车、空格之外，字母与符号键（网页快捷键）也放开；密码框、内嵌页面与封闭组件里仍拒，往输入框打字仍要求焦点在输入框。
+
+55. **页面登录改成「在用就续上」**（2026-12-02 弹窗，选项原文「改成自动续期」；2026-12-03 再定两条）。空闲 8 小时才到期；标签页开着并连着（哪怕放在后台，终端或 AI 任务还在跑）算在用；不设总时长上限。退出、切换账号、收回授权照旧立即失效。`S-web-sessions` 随之改写。
+
+56. **外部工具服务（MCP）的两套接法并成一套**（2026-12-03 弹窗，选项原文「并成一套（推荐）」）。只留「连接」那一套，删掉助理对话里直接挂的那套；每段对话里单独勾选外部工具的开关去掉，不想让 AI 用就在连接里停用；确认卡与插件动作同一张。
+
+57. **本批经用户逐项同意的门禁与 CI 改动**（2026-12-02 ～ 03 弹窗；每项只限所写的这一处，不含计数、基线、阈值）：只在 Mac 上跑的 16 个测试文件进 CI（「加」）；按用例只在 Mac 上跑的约 165 例进 Mac 作业、`scripts/gates/security-invariants.mjs` 相应改一处、Mac 作业拆成两片；`tests/goals-host-no-direct-reads.test.ts` 改按 import 判断；`scripts/gates/platform-plugin-imports.mjs` 补两种漏拦写法（测试文件不纳入）；13 个秒级的安全拒绝用例加进 `tests/ci-product-subset.txt`（「13 个都加」）；`tooling/gates/error-owners.json` 删掉两条指向已删文件的登记。另：结果已经确定用不上的 CI 测试轮，统筹可以直接停、事后告知。
+
+**第 24、25、27、29、30、32 条要上游出的几刀已全部合入上游（任务板重构 T1 ～ T6 与两处补刀），连同第 46 条追加的四刀，由第 46 条的最终具名提交 `c6a51f748d` 覆盖；上游到此不再为本批开 PR。** 这几条里归 Work 的一半——任务板的 Work 侧、`boardAccess` 适配、所有起跑点显式传 `identity`、去掉助理「主对话」特例的收尾——随换包分支落，分工见 [113 批次页](../post-anticorruption-roadmap/reference/batches/113.md)的「2026-12-02 的裁定与口径」。
 
 **统筹按原则定的上游与换包口径（非用户原话，2026-11-29 ～ 30；已告知用户，用户可改）**
 

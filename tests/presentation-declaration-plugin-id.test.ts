@@ -12,7 +12,7 @@ const values = definePresentationValuesAction("notes.presentation.values", 1, ["
 const overview = definePresentationOverviewAction("notes.presentation.overview", 1, "笔记概况", []);
 // The start is a blank note with a starting point on its intake (contract-design §2.4).
 const create = { capability_id: "notes.create", version: 1, operation: "command", action: { title: "新建笔记", description: "新建一篇空白笔记", kind: "operation", scope: "project",
-  effect: "write", permissions: [], subject_kinds: [], audiences: ["user"], input_schema: { type: "object" },
+  effect: "local_write", permissions: [], subject_kinds: [], audiences: ["user"], input_schema: { type: "object" },
   intake: { intake_id: "notes.create", item_kind: "note", title: "笔记", verb: "新建", describe: "新建一篇空白笔记", accepts: [], examples: [], start: { title: "写一条笔记", hint: "先写下来。" } } } };
 const actions = [search, values, overview, create];
 const presentation = {

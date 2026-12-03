@@ -70,7 +70,7 @@ export const RESUME_SUMMARY_SCHEMAS = {
 export function defineResumeSummaryAction(capabilityId: string, version: number, kinds: string[], title: string, permissions: string[]): ActionDefinition<ResumeSummaryInput, ResumeSummary> {
   return { capability_id: capabilityId, version, operation: "query", action: { title,
     description: "读取本插件里的工作停在哪里、接着先看哪一项，给外部 Agent 接续会话用；只读，不推断新的状态。",
-    kind: "query", scope: "project", audiences: ["user", "agent", "mcp"], permissions, subject_kinds: kinds,
+    kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp"], permissions, subject_kinds: kinds,
     input_type: RESUME_SUMMARY_INPUT_TYPE, output_type: RESUME_SUMMARY_OUTPUT_TYPE, input_schema: RESUME_SUMMARY_SCHEMAS.input, output_schema: RESUME_SUMMARY_SCHEMAS.output } };
 }
 

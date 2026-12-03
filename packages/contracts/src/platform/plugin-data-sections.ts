@@ -123,7 +123,7 @@ export const pluginDataActions = {
   sections: {
     capability_id: "plugins.data.sections", version: 1, operation: "query",
     action: {
-      kind: "query", scope: "home", audiences: ["user"], permissions: [PLUGIN_DATA_EXPORT_PERMISSION], subject_kinds: [],
+      kind: "query", effect: "read", scope: "home", audiences: ["user"], permissions: [PLUGIN_DATA_EXPORT_PERMISSION], subject_kinds: [],
       title: "列出插件数据分段声明",
       description: "按插件 Manifest 的单一分段声明列出某个插件或全部已装配／已安装插件的数据分段清单。",
       input_schema: {
@@ -139,7 +139,7 @@ export const pluginDataActions = {
   export: {
     capability_id: "plugins.data.export", version: 1, operation: "query",
     action: {
-      kind: "query", scope: "home", audiences: ["user"], permissions: [PLUGIN_DATA_EXPORT_PERMISSION], subject_kinds: [],
+      kind: "query", effect: "read", scope: "home", audiences: ["user"], permissions: [PLUGIN_DATA_EXPORT_PERMISSION], subject_kinds: [],
       title: "导出插件业务数据",
       description: "按插件声明的数据分段以只读方式导出其业务表内容，内置插件与已安装插件走同一条路。",
       input_schema: {

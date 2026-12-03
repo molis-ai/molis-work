@@ -187,7 +187,7 @@ test("QEA-82 SCS-16 an unreadable unsigned installation only refuses its actual 
   assert.deepEqual(platform.runtime.get(retained.install_id), retained, "validation does not rewrite the retained installation");
 
   const pendingAction: ActionDefinition = { capability_id: reference.slice(0, -2), version: 1, operation: "query", action: {
-    title: "Read restored notes", description: "The next pending edition", kind: "query", scope: "project", audiences: ["user"], permissions: [],
+    title: "Read restored notes", description: "The next pending edition", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [],
     subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "array" },
   } };
   pending.push({ manifest: { ...unsigned, version: "1.1.0", actions: [pendingAction] },

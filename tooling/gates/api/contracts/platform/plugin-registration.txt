@@ -179,10 +179,6 @@ export interface PluginSearchRow {
 
 export interface PluginWorkbenchRegistration {
     readonly personalTaskCaptureRoute?: string;
-    readonly pageRequests?: readonly {
-        readonly method: string;
-        readonly path: string;
-    }[];
     readonly order: number;
     readonly contributions: readonly UiContribution[];
     readonly stylesheet?: string;

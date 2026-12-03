@@ -14,7 +14,7 @@ const itemResult: ActionSchema = { type: "object", properties: { item }, require
 /** What an item action declares beyond the common shape: that it may run beside the queue, the actions it depends on, and that its records are a Session's. */
 interface ItemActionExtras { scheduling?: "concurrent"; required_actions?: ActionReference[]; required_roles?: readonly { readonly input_type: string; readonly output_type: string }[]; authorship?: "session" }
 function define<Input, Output>(suffix: string, version: number, title: string, description: string, input: ActionSchema, output: ActionSchema, permissions: string[], extras: ItemActionExtras = {}): ActionDefinition<Input, Output> {
-  return createActionDefinition<Input, Output>(`feed.items.${suffix}`, "command", { title, description, ...extras,
+  return createActionDefinition<Input, Output>(`feed.items.${suffix}`, "local_write", { title, description, ...extras,
     audiences: ["user", "agent", "workflow", "mcp"], permissions,
     subject_kinds: ["feed_item"], input_schema: input, output_schema: output }, version);
 }

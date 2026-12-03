@@ -1,4 +1,4 @@
-use crate::protocol::{ApiResult, Failure, string};
+use super::protocol::{ApiResult, Failure, string};
 use serde_json::{Value, json};
 use wasm_bindgen::JsValue;
 use worker::{Bucket, D1Database, Env};
@@ -24,7 +24,7 @@ pub(crate) async fn claim(
         db.prepare("DELETE FROM sync_events WHERE space=?1 AND namespace=?2 AND key=?3 AND revision<>?4 AND EXISTS(SELECT 1 FROM sync_heads h WHERE h.space=?1 AND h.namespace=?2 AND h.key=?3 AND h.revision=?4 AND h.purged_at IS NOT NULL)").bind(&args)?,
     ]).await?;
     let purged=db.prepare("SELECT 1 FROM sync_heads WHERE space=?1 AND namespace=?2 AND key=?3 AND revision=?4 AND purged_at IS NOT NULL").bind(&args)?.first::<Value>(None).await?;
-    crate::protocol::require(purged.is_some(), 409, "SYNC_RETENTION_CONFLICT")?;
+    super::protocol::require(purged.is_some(), 409, "SYNC_RETENTION_CONFLICT")?;
     cascade_expired_projects(db, Some(space)).await?;
     Ok(())
 }
@@ -190,9 +190,9 @@ async fn collect_generation(
     Ok(())
 }
 pub(crate) async fn sweep(env: &Env, scope: Option<&str>) -> ApiResult<Value> {
-    crate::write_mode::require_write(env)?;
+    super::write_mode::require_write(env)?;
     let db = env.d1("DB")?;
-    crate::quota::validate_schema(&db).await?;
+    super::quota::validate_schema(&db).await?;
     db.prepare("DELETE FROM sync_rate_windows WHERE window<unixepoch()/60-1440")
         .run()
         .await?;

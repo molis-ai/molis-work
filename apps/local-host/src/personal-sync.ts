@@ -1,8 +1,8 @@
-import { configuredAccountEnvironment, configuredSyncOrigin, localEnvironmentName } from './active-release-profile.js';
+import { cloudServiceEndpoint } from "./cloud-service-endpoint.js";
 import { personalRuntimeSyncAuthority } from './personal-runtime-sync-authority.js';
 import type {ProjectDeletionService} from './project-deletion-service.js';
 import {assertProjectSyncChildren} from './project-sync-children.js';
-import { PersonalSync, resolveSyncEndpoint, syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
+import { PersonalSync, syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
 import { builtinPluginByProjectKey, shippedPartByManifestId } from './plugin-registry.js';
 import { readHomePluginInstallations } from './home-plugin-store.js';
 import { personSettingsInstallations } from './partition-platform-services.js';
@@ -20,12 +20,7 @@ import { personalConfigRegistrations } from './personal-config-sync.js';
 
 /** Built-in bindings only; the sync service and Rust transport never import plugin owners. */
 export async function createPersonalSync(home:string,space:StorageSpace,lease:PersonalAccountLease,withCatalog:LocalWebCatalogRunner,assertActive:()=>void,discover?: (authorize:()=>void)=>Promise<readonly SyncRegistration[]>,lifecycleService?:ProjectDeletionService,readCatalog?:import('./personal-runtime-sync-authority.js').SyncCatalogReader) {
-  const managed = configuredAccountEnvironment({});
-  const origin = configuredSyncOrigin();
-  const local = localEnvironmentName() === 'dev' && Boolean(origin);
-  const endpoint = resolveSyncEndpoint(managed
-    ? { origin: local ? undefined : origin, local }
-    : { origin: process.env.MOLIS_WORK_SYNC_ORIGIN, local: process.env.MOLIS_WORK_SYNC_LOCAL === '1' });
+  const endpoint = cloudServiceEndpoint();
   if(!endpoint)return null;
   const check=()=>{lease.assertCurrent();assertActive();};
   let children:readonly SyncRegistration[]=[],discovered:readonly SyncRegistration[]=[];

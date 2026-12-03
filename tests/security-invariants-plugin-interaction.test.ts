@@ -27,7 +27,7 @@ const refused = (code: string) => (error: unknown) => Boolean(error && typeof er
 
 const card = (change: Partial<AssistantCard> = {}): AssistantCard => ({
   card_id: "rename-1", revision: 1, run_id: null, title: "Rename", summary: "Renames the note", provider: "Probe", capability_title: "Rename note",
-  capability_id: "probe.rename", effect: "write", fields: [{ key: "name", label: "Name", value: "Plan", editable: false }], missing: [], status: "ready",
+  capability_id: "probe.rename", effect: "local_write", fields: [{ key: "name", label: "Name", value: "Plan", editable: false }], missing: [], status: "ready",
   created_at: "2026-10-23T00:00:00.000Z", updated_at: "2026-10-23T00:00:00.000Z", ...change });
 const question = (change: Partial<AgentPendingQuestion> = {}): AgentPendingQuestion => ({
   pending_id: "ask-1", kind: "clarification", prompt: "Which plan?", options: [{ value: "a", label: "Plan A" }], allows_free_text: true, ...change });
@@ -40,7 +40,7 @@ const hostileSteps: PluginInteractionNextSteps = { questions: [hostileQuestion],
 const MARKUP = [`<script>alert`, `<script>x`, `<img src=x`, `<svg onload`, `<iframe src`, `<h1>t`, `<b>bold`, `<i>label`, `<u>done`, `onclick="steal`, `onfocus="steal`, "javascript:"];
 
 const draw: ActionDefinition<Record<string, never>, { card: string; question: string; next: string }> = { capability_id: "interaction-probe.draw", version: 1, operation: "query",
-  action: { title: "画交互件", description: "用平台的交互渲染画一张操作卡、一个问题和下一步行", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
+  action: { title: "画交互件", description: "用平台的交互渲染画一张操作卡、一个问题和下一步行", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" } } };
 
 /** A plugin that declares no permission at all: what its activation is given, and an action drawing in the language of its call. */
@@ -142,7 +142,7 @@ test("S-56 drawn in the language of the plugin's call", async () => {
 
 const identity: SandboxIdentity = { projectId: "project-a", installationId: "installation-a", pluginId: "test", namespace: "preview" };
 const contract: SandboxPluginContract = { version: 1, pluginId: "test", revision: "one", entities: [], pages: [], acceptance: [],
-  operations: [{ id: "run", kind: "command", input: { type: "string" }, output: { type: "string" }, effects: {}, errors: [], examples: [{ input: "", output: "" }] }] };
+  operations: [{ id: "run", kind: "command", effect: "local_write", input: { type: "string" }, output: { type: "string" }, effects: {}, errors: [], examples: [{ input: "", output: "" }] }] };
 async function sandboxed(body: string, services: SandboxServices) {
   const directory = await mkdtemp(join(tmpdir(), "sandbox-interaction-")), bundlePath = join(directory, "plugin.mjs");
   await writeFile(bundlePath, body);

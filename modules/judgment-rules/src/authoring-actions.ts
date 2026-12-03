@@ -1,5 +1,5 @@
-import { createActionDefinition, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
-import { ACTION_REFERENCE_SCHEMA, ACTION_SCENE_TARGETS_SCHEMA, withActionEffect } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createActionDefinition, objectSchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { ACTION_REFERENCE_SCHEMA, ACTION_SCENE_TARGETS_SCHEMA } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionExecutionContext, ActionDefinition, ActionHandlerBinding, ActionSchema, ActionSceneTarget, ActionSceneUsage } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord, JudgmentRuleDraftPatch, JudgmentRuleRecord, JudgmentRulePrimitive, JudgmentRuleAuthoringCatalog } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { FunctionsActionPorts } from "./actions.js";
@@ -34,8 +34,8 @@ const revisionRequired = ["id", "expected_updated_at"] as const;
 type Revision = { id: string; expected_updated_at: string };
 type RecordResult = { function: JudgmentRuleRecord };
 
-function define<I, O>(suffix: string, version: number, title: string, description: string, input_schema: ActionSchema, output_schema: ActionSchema, write = false, preview = false, plugin = false): ActionDefinition<I, O> {
-  return createActionDefinition<I, O>(`functions.authoring.${suffix}`, write ? "command" : "query", {
+function define<I, O>(suffix: string, version: number, title: string, description: string, input_schema: ActionSchema, output_schema: ActionSchema, shape: ActionShape = "query", preview = false, plugin = false): ActionDefinition<I, O> {
+  return createActionDefinition<I, O>(`functions.authoring.${suffix}`, shape, {
     title, description, scope: "home", audiences: ["user", "agent", "workflow", "mcp", ...(plugin ? ["plugin" as const] : [])],
     permissions: preview ? ["functions:manage", "functions:invoke"] : ["functions:manage"], subject_kinds: [], input_schema, output_schema,
     ...(preview ? { scheduling: "concurrent" as const, execution: { cost: "metered" as const } } : {}),
@@ -43,16 +43,16 @@ function define<I, O>(suffix: string, version: number, title: string, descriptio
 }
 
 export const functionAuthoringActions = {
-  list: define<Record<string, never>, { functions: JudgmentRuleRecord[] }>("list", 1, "管理判断规则", "读取草稿与已发布规则；需要规则管理权限。", objectSchema({}, []), { type: "object", properties: { functions: { type: "array", items: recordSchema } }, required: ["functions"] }, false, false, true),
-  get: define<{ id: string }, RecordResult>("get", 1, "读取判断定义", "按稳定记录 ID 读取判断定义、样本和最后试跑。", objectSchema({ id }, ["id"]), recordResult, false, false, true),
-  create: define<{ primitive?: JudgmentRulePrimitive; name?: string; function_key?: string }, RecordResult>("create", 1, "新建判断草稿", "创建可编辑草稿；不会自动发布或绑定。", objectSchema({ primitive, name: text, function_key: text }, []), recordResult, true, false, true),
-  update: define<Revision & { patch: JudgmentRuleDraftPatch }, RecordResult>("update", 1, "保存判断草稿", "修改草稿；expected_updated_at 是读取时的版本，别处改过定义时被拒绝；已发布规则不可修改。", objectSchema({ ...revision, patch: patchSchema }, [...revisionRequired, "patch"]), recordResult, true, false, true),
-  preview: define<Revision & { input: string }, RecordResult>("preview", 1, "试跑判断", "使用判断服务执行输入并保存试跑结果，不执行建议的业务操作。", objectSchema({ ...revision, input: { type: "string", minLength: 1, maxLength: 8000 } }, [...revisionRequired, "input"]), recordResult, true, true, true),
-  publish: define<Revision, RecordResult>("publish", 1, "发布判断规则", "通过已有试跑及配置校验后发布不可变版本，进入可调用目录。", objectSchema(revision, revisionRequired), recordResult, true, false, true),
-  delete: define<Revision, { ok: true }>("delete", 1, "删除判断草稿", "仅删除草稿；已发布规则和历史不可删除。", objectSchema(revision, revisionRequired), { type: "object", properties: { ok: { const: true } }, required: ["ok"] }, true),
-  addSample: define<Revision & { input: string; label?: string }, RecordResult>("sample.add", 1, "添加试跑样本", "将输入保存到规则的样本列表。", objectSchema({ ...revision, input: text, label: text }, [...revisionRequired, "input"]), recordResult, true),
+  list: define<Record<string, never>, { functions: JudgmentRuleRecord[] }>("list", 1, "管理判断规则", "读取草稿与已发布规则；需要规则管理权限。", objectSchema({}, []), { type: "object", properties: { functions: { type: "array", items: recordSchema } }, required: ["functions"] }, "query", false, true),
+  get: define<{ id: string }, RecordResult>("get", 1, "读取判断定义", "按稳定记录 ID 读取判断定义、样本和最后试跑。", objectSchema({ id }, ["id"]), recordResult, "query", false, true),
+  create: define<{ primitive?: JudgmentRulePrimitive; name?: string; function_key?: string }, RecordResult>("create", 1, "新建判断草稿", "创建可编辑草稿；不会自动发布或绑定。", objectSchema({ primitive, name: text, function_key: text }, []), recordResult, "local_write", false, true),
+  update: define<Revision & { patch: JudgmentRuleDraftPatch }, RecordResult>("update", 1, "保存判断草稿", "修改草稿；expected_updated_at 是读取时的版本，别处改过定义时被拒绝；已发布规则不可修改。", objectSchema({ ...revision, patch: patchSchema }, [...revisionRequired, "patch"]), recordResult, "local_write", false, true),
+  preview: define<Revision & { input: string }, RecordResult>("preview", 1, "试跑判断", "使用判断服务执行输入并保存试跑结果，不执行建议的业务操作。", objectSchema({ ...revision, input: { type: "string", minLength: 1, maxLength: 8000 } }, [...revisionRequired, "input"]), recordResult, "local_write", true, true),
+  publish: define<Revision, RecordResult>("publish", 1, "发布判断规则", "通过已有试跑及配置校验后发布不可变版本，进入可调用目录。", objectSchema(revision, revisionRequired), recordResult, "local_write", false, true),
+  delete: define<Revision, { ok: true }>("delete", 1, "删除判断草稿", "仅删除草稿；已发布规则和历史不可删除。", objectSchema(revision, revisionRequired), { type: "object", properties: { ok: { const: true } }, required: ["ok"] }, "destructive"),
+  addSample: define<Revision & { input: string; label?: string }, RecordResult>("sample.add", 1, "添加试跑样本", "将输入保存到规则的样本列表。", objectSchema({ ...revision, input: text, label: text }, [...revisionRequired, "input"]), recordResult, "local_write"),
   // Removes one trial sample from the draft rule; another can be added again.
-  removeSample: withActionEffect(define<Revision & { sample_id: string }, RecordResult>("sample.remove", 1, "移除试跑样本", "从判断规则草稿的试跑样本里移除指定的一条；需带读取时的版本，之后可以再添加。已发布的规则版本不受影响。", objectSchema({ ...revision, sample_id: id }, [...revisionRequired, "sample_id"]), recordResult, true), "write", false),
+  removeSample: define<Revision & { sample_id: string }, RecordResult>("sample.remove", 1, "移除试跑样本", "从判断规则草稿的试跑样本里移除指定的一条；需带读取时的版本，之后可以再添加。已发布的规则版本不受影响。", objectSchema({ ...revision, sample_id: id }, [...revisionRequired, "sample_id"]), recordResult, "destructive"),
 } as const;
 
 /** Contextual reads are composed by the Host from the same authorized action and scene clients. */
@@ -61,7 +61,7 @@ export const functionContextActions = {
   targets: define<{ id: string }, { targets: readonly ActionSceneTarget[] }>("targets", 1, "判断规则可配置位置", "读取消费方提供的真实配置位置、原绑定及修订号；不会创建规则或授予权限。", objectSchema({ id }, ["id"]), ACTION_SCENE_TARGETS_SCHEMA),
   configure: define<{ id: string; scene_id: string; scene_version: number; provider_id: string; binding_id: string; expected_revision: string | null; enabled: boolean }, { ok: true }>("configure", 1, "配置判断使用位置", "在消费方提供的位置启用、替换或停用当前规则；按原修订号写入，过期页面不能覆盖新配置。", objectSchema({
     id, scene_id: id, scene_version: { type: "integer", minimum: 1 }, provider_id: id, binding_id: id, expected_revision: nullableText, enabled: { type: "boolean" },
-  }, ["id", "scene_id", "scene_version", "provider_id", "binding_id", "expected_revision", "enabled"]), { type: "object", properties: { ok: { const: true } }, required: ["ok"] }, true),
+  }, ["id", "scene_id", "scene_version", "provider_id", "binding_id", "expected_revision", "enabled"]), { type: "object", properties: { ok: { const: true } }, required: ["ok"] }, "local_write"),
   catalog: define<Record<string, never>, { catalog: JudgmentRuleAuthoringCatalog }>("catalog", 1, "判断规则可用场景", "读取当前调用者范围内的用途、对象与结果选项；不可用项带原因，目录不授予执行权限。", objectSchema({}, []), {
     type: "object", properties: { catalog: { type: "object", properties: {
       subjects: { type: "array", items: { type: "object" } }, destinations: { type: "array", items: { type: "object" } }, options: { type: "array", items: { type: "object" } },

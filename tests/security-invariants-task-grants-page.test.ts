@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { readMcpToolPreference } from "@molis-ai/molis-work-app-local-host";
 import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { actionEffect, defineSearchEntriesAction, LOCAL_PERSON_ACTOR_ID, searchEntriesPage, type ActionDefinition, type SearchEntriesInput, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineSearchEntriesAction, LOCAL_PERSON_ACTOR_ID, searchEntriesPage, type ActionDefinition, type SearchEntriesInput, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -21,7 +21,7 @@ const entry = (kind: string, id: string, title: string): SearchEntry => ({ subje
 function plugin(plugin_id: string, name: string, titled: boolean) {
   const contexts: PluginStartContext[] = [], listed: SearchEntriesInput[] = [];
   const notes: ActionDefinition = { capability_id: `${name}.notes.list`, version: 1, operation: "query", action: { title: "Notes", description: "What a task reads",
-    kind: "query", scope: "project", audiences: ["agent", "user"], permissions: [], subject_kinds: [], input_schema: empty, output_schema: { type: "object" } } };
+    kind: "query", effect: "read", scope: "project", audiences: ["agent", "user"], permissions: [], subject_kinds: [], input_schema: empty, output_schema: { type: "object" } } };
   const search = defineSearchEntriesAction(`${name}.search.entries`, 1, [{ kind: "grants_task", title: "任务", surface: name }, { kind: "grants_note", title: "笔记", surface: name }], "任务", []);
   const entries = [entry("grants_note", "daily", "不是任务"), entry("grants_task", "daily", "每天早上的简报"), entry("grants_task", "weekly", "每周回顾"),
     ...Array.from({ length: 499 }, (_, index) => entry("grants_task", `t${index}`, `任务 ${index}`)), entry("grants_task", "zlate", "排在第二页的任务")];
@@ -122,7 +122,7 @@ test("S-task-grants-page TGA-24 TGA-26 the route lists every task once and names
   const knowledge = (await englishList.json() as typeof listed).categories.find(category => category.provider_id === "system.knowledge");
   assert.equal(knowledge?.title, "项目资料");
   const titles = Object.values(knowledgeActions).filter(row => row.operation === "query" && row.action.audiences.includes("agent")
-    && actionEffect(row.action, row.capability_id) === "read").map(row => row.action.title);
+    && row.action.effect === "read").map(row => row.action.title);
   assert.deepEqual(knowledge?.description.split("、").sort(), [...new Set(titles)].sort(), "the list names the actual readable actions");
   assert.deepEqual(knowledge, listed.categories.find(category => category.provider_id === "system.knowledge"));
   assert.deepEqual(listed.subjects.map(subject => [subject.plugin_install_id, subject.key, subject.categories.map(category => category.status)]).sort(),
@@ -159,7 +159,7 @@ test("S-task-grants-page TGA-24 TGA-26 the route lists every task once and names
 test("R-06 F-hc2-43 task-grants titles skips an empty filtered first page instead of returning empty entries with next_cursor, and rejects prototype mode names", { timeout: 60_000 }, async t => {
   const contexts: PluginStartContext[] = [];
   const notes: ActionDefinition = { capability_id: "skipfilter.notes.list", version: 1, operation: "query", action: { title: "Notes", description: "Reads notes",
-    kind: "query", scope: "project", audiences: ["agent", "user"], permissions: [], subject_kinds: [], input_schema: empty, output_schema: { type: "object" } } };
+    kind: "query", effect: "read", scope: "project", audiences: ["agent", "user"], permissions: [], subject_kinds: [], input_schema: empty, output_schema: { type: "object" } } };
   const search = defineSearchEntriesAction("skipfilter.search.entries", 1, [{ kind: "grants_task", title: "任务", surface: "skipfilter" }, { kind: "grants_note", title: "笔记", surface: "skipfilter" }], "任务", []);
   const entries = [
     ...Array.from({ length: 500 }, (_, index) => entry("grants_note", `n${index}`, `不是任务 ${index}`)),

@@ -592,7 +592,7 @@ export interface ActionMetadata {
     readonly local_id?: string;
     readonly kind: "query" | "judgment" | "operation" | "navigation";
     readonly scope: "home" | "project";
-    readonly effect?: "read" | "write" | "irreversible";
+    readonly effect: EffectClass;
     readonly external?: true;
     readonly draft?: true;
     readonly plugin?: false;
@@ -2496,6 +2496,10 @@ export interface DueReminderWindow {
     from: string;
     to: string;
 }
+
+export declare const EFFECT_CLASSES: readonly ["read", "local_write", "exec", "external_send", "destructive"];
+
+export type EffectClass = typeof EFFECT_CLASSES[number];
 
 export type ErrorCodeRaisers<Reasons extends Readonly<Record<string, ActionErrorKind>>> = {
     readonly [Reason in keyof Reasons & string]: (message: string, details?: Readonly<Record<string, unknown>>, text?: ActionErrorText) => ActionError;
@@ -8847,8 +8851,6 @@ export type WorkflowStationCreate = boolean | {
     readonly title_text?: TextRef;
 };
 
-export declare function actionEffect(action: Pick<ActionMetadata, "kind" | "effect">, capabilityId: string): "read" | "write" | "irreversible";
-
 export declare function actionFieldInput(declared?: unknown): "date" | "datetime" | null;
 
 export declare function actionFieldLabel(key: string, declared?: {
@@ -8883,7 +8885,7 @@ export declare function actionPermissionDeclarations(definitions: readonly Actio
     reason_text?: TextRef;
 }[];
 
-export declare function actionReachesAudience(action: Pick<ActionMetadata, "kind" | "effect" | "plugin" | "audiences">, capabilityId: string, audience: ActionAudience): boolean;
+export declare function actionReachesAudience(action: Pick<ActionMetadata, "effect" | "plugin" | "audiences">, audience: ActionAudience): boolean;
 
 export declare function actionResultSubject(action: Pick<ActionDefinition["action"], "kind" | "subject_kinds" | "result_subject">, input: unknown, output: unknown): {
     subject: ActionSubject;
@@ -9108,6 +9110,8 @@ export declare function isFileEntriesSource(action: {
     input_type?: string;
     output_type?: string;
 }): boolean;
+
+export declare const isIrreversible: (effect: EffectClass) => boolean;
 
 export declare function isItemPartAction(action: {
     readonly operation?: unknown;
@@ -9406,8 +9410,6 @@ export declare function takesSelectedText(intake: ActionIntake): intake is Perso
 export declare function validActionExecutionPolicy(value: unknown): value is ActionExecutionPolicy;
 
 export declare function validActionResultView(value: unknown): value is ActionResultView;
-
-export declare function withActionEffect<D extends ActionDefinition<any, any>>(definition: D, effect: NonNullable<ActionMetadata["effect"]>, plugin?: false): D;
 
 export declare function withControlChecks(caller: ActionCallContext, control: Pick<ActionExecutionContext, "beforeEffect" | "assert_authority_current">): Pick<ActionCallContext, "validate_authority" | "assert_authority_current">;
 

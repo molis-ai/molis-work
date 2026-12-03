@@ -13,7 +13,7 @@ import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { surfaceCompositionActions } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import type { ImMessage, ImRoom } from "@molis-ai/molis-work-contracts/services/im";
-import { openServerDatabase } from "@molis-ai/molis-work-server";
+import { openServerDatabase } from "@molis-ai/molis-work-module-local-collab";
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -194,7 +194,7 @@ function watchReceiver(t: Parameters<typeof serveHomeRuntime>[0], receive = "pag
     remove();
     pages = { registry, original, remove: register.call(registry, { ...original,
       definitions: original.definitions.map(definition => change === "consequence" && definition.capability_id === receive
-        ? { ...definition, action: { ...definition.action, effect: "irreversible" } } : definition),
+        ? { ...definition, action: { ...definition.action, effect: "destructive" as const } } : definition),
       handlers: original.handlers.map(handler => !late || handler.capability_id !== receive ? handler : { ...handler, async handle(caller, input) {
         const result = await handler.handle(caller, input);
         late(input);

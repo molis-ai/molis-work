@@ -77,7 +77,7 @@
 | [plugins/official-integrations/github](../../plugins/official-integrations/github/package.json) | `packages/contracts`、`packages/plugin-sdk` |
 | [plugins/official-integrations/gmail](../../plugins/official-integrations/gmail/package.json) | `packages/contracts`、`packages/plugin-sdk` |
 | [plugins/official-integrations/rss](../../plugins/official-integrations/rss/package.json) | `packages/contracts`、`packages/plugin-sdk` |
-| [server](../../server/package.json) | `packages/contracts`、`packages/plugin-sdk`、`packages/storage` |
+| [server](../../modules/local-collab/package.json) | `packages/contracts`、`packages/plugin-sdk`、`packages/storage` |
 | [tooling/plugin-cli](../../tooling/plugin-cli/package.json) | `packages/contracts`、`packages/plugin-runtime`、`packages/plugin-sdk` |
 
 ## 包声明与真实引用

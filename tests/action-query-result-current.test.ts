@@ -4,7 +4,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 
 const query: ActionDefinition = { capability_id: "query.result", version: 1, operation: "query", action: {
-  title: "Read", description: "Read bounded content", kind: "query", scope: "project", audiences: ["user"], permissions: ["fixture:read"], subject_kinds: [],
+  title: "Read", description: "Read bounded content", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: ["fixture:read"], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "string" },
 } };
 const caller: ActionCallContext = { actor_id: "person", project_id: "project", audience: "user", permissions: ["fixture:read"] };

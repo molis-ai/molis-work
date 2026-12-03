@@ -521,3 +521,12 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **旧目录被拒：** 置物架的 `catalog.json` 只认现行键集合。以前建的目录都带 `engine` 与 `custom_runtimes`（默认值里就有），打开置物架会报 `shelf.invalid_file`（「Shelf 目录格式不符……请恢复当前格式的目录」），文件不改写。开发前阶段不迁移：现有 Home（含各开发 Home）要清空 `shelf/` 目录重建。目录版本号仍是 1（决定 69 后不登记库版本）。
   - **对调用方：** 仓内调用方与测试同批改完；外部插件不受影响（这些都是置物架自己的合同）。
   - **快照：** `contracts/platform/dom-events.txt`、`modules/shelf/contract.txt` 重生成。
+- **第 113 批 C：同步收件宽容读取，SDK 新增 `readFields` / `readRow`，冲突副本只存读得懂的字段**（总规范 `D-03`、`SLIM-08`；[合同与身份设计](../../specs/slimming-and-unified-permissions/contract-identity-design.md)第 4 节）：只放宽，不升版本，不留兼容。
+  - **规则：** 收到别的设备的同步副本时，按本版本认识的字段读。点名的字段缺失或为 `undefined` 就拒绝（`null` 算有），不认识的字段忽略，返回只含点名字段的新对象；比较、保存和冲突副本都只用这份。宽容只朝一个方向：新版本收到缺字段的旧副本照样拒绝，不补默认值。要补默认值属于兼容规则，须另登记并经用户同意。
+  - **SDK 新增（根出口）：** `readFields(value, fields, invalid)`、`readRow(value, columns, invalid, badCell?)`。`invalid` / `badCell` 由主人给，错误码仍归主人，工具自己不定义错误码。
+  - **主人钩子 `readReceived(key, value)`：** `createSqliteReplica` 的 owner 选项与 SDK `SyncDocumentOwner` 新增可选钩子，返回本版本读得懂的副本，只在挂起冲突时用：冲突表（以及 `resolve`、`retryWaiting` 之后的恢复记录）存它，不存原始事件。钩子抛错时按原样留着（从没被应用过），并重新核对一次授权。`personalConfigReplica` 的 owner 必须实现它（提示词覆盖、场景包、外观、随人设置、判断规则、界面布局已实现）；聚合资产、项目分区内容（`createProjectReplicaContent`）与插件分区同步（`plugin-sync-sections.ts`）也已实现。应用路径不变，主人照旧清洗自己的输入。
+  - **删除：** `personalConfigRecord`、`validateAggregatePortableRow` 及其 `exact` / `object` / `pick`，换成上面两个工具，不留包装。错误码 `storage.replica_row_invalid` 删除（非对象的行改答 `storage.replica_columns_invalid`，已没有地方抛旧码）。
+  - **错误码顺序变化：** `validateProjectReplicaRows` 收到顶层不是对象的值，由 `replica_rows_invalid` 改为 `replica_tables_invalid`（缺表与非对象合为一类）。聚合资产复制（`aggregate-copy.ts`）先读行再核对归属，所以一行坏格的副本由 `storage.sync_scope` 改答 `storage.sync_invalid`；归属不符仍答 `sync_scope`。
+  - **仍然逐键严格的读法（本条之外，各归主人的后续 PR）：** 权限 `horizontal/permissions/src/replication.ts`、界面布局内层 `horizontal/surfaces/src/replication.ts`、项目指导 `modules/projects/src/project-guidance-replica.ts`、验收、角色、数据集与风险的复制、工作流复制、SDK `sync-content.ts` 与 `sync-schema.ts`、`modules/sync-replication/src/round.ts`、成果库 `modules/artifacts`、`apps/local-host/src/personal-artifact-sync.ts`、`project-replication-content.ts`、判断规则的 `isDeepStrictEqual` 比对。它们还按「键数相等」或逐字比对判断格式，新版本加字段时会被当成坏副本挂起，所以要各自换成 `readFields` / `readRow`；这些读法同样不实现 `readReceived`，冲突表照旧存原始事件。
+  - **已知代价：** 旧版本在本机改了某项资产再上传时，上传的是它读得懂的那一份，新版本加的字段随之丢掉。要经旧版本往返保留，得等协议给资产带上原样保留的未知字段，目前不做。
+  - **快照：** `pnpm api:update` 重生成 `plugin-sdk/index`。

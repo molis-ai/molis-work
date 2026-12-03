@@ -3,7 +3,8 @@ import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plu
 import type { PluginSyncBinding, SyncSectionsDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import type { ProjectReplicaDefinition, ProjectReplicaRows, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { relationEdgesReplicationDefinition, relationEdgesTriggerCondition, CONTEXT_LEDGER_SCHEMA } from '@molis-ai/molis-work-module-context-ledger';
-import { LOCAL_JOURNAL_SCHEMA_SQL, PROJECT_SECTIONS_INLINE_ENCODING, createProjectReplicaSection, createProjectReplicaJournal, mapReplicaSequences, createSqliteReplica, replicaMarkSql } from '@molis-ai/molis-work-storage';
+import { LOCAL_JOURNAL_SCHEMA_SQL, PROJECT_SECTIONS_INLINE_ENCODING, createProjectReplicaSection, createProjectReplicaJournal, mapReplicaSequences, createSqliteReplica, replicaMarkSql, validateProjectReplicaRows } from '@molis-ai/molis-work-storage';
+import { readFields } from '@molis-ai/molis-work-plugin-sdk';
 import { SINGLE_PROJECT_ROOT_SQL } from '@molis-ai/molis-work-module-projects';
 import { createProjectChunkedContent } from './project-chunked-content.js';
 import { pluginSyncAuthority } from './plugin-sync-authority.js';
@@ -30,10 +31,7 @@ function definitions(manifest: PluginManifest, value: SyncSectionsDefinition): P
   for(const platform of value.platform){if(platform==='relation-edges')result.push(relationEdgesReplicationDefinition(value.kind,manifest.plugin_uuid));}
   return result;
 }
-function exact(input:unknown,keys:readonly string[]):Record<string,unknown>{
-  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==keys.length||keys.some(k=>!Object.hasOwn(input,k)))throw replicaError('replica_invalid');
-  return input as Record<string,unknown>;
-}
+function refuse():never{throw replicaError('replica_invalid');}
 function owner(db:ReplicaDatabase,context:Context,projectId:string,definition:SyncSectionsDefinition,parts:readonly ProjectReplicaDefinition[],
   validateLinked: (facts: Readonly<Record<string, ProjectReplicaRows>>, previous?: () => Readonly<Record<string, ProjectReplicaRows>>) => void) {
   const sections=parts.map(d=>createProjectReplicaSection(db,d,projectId));
@@ -42,6 +40,16 @@ function owner(db:ReplicaDatabase,context:Context,projectId:string,definition:Sy
   const fields=[...new Set(parts.flatMap(d=>d.sequenceFields))];
   const key=JSON.stringify([projectId,definition.kind,projectId]);
   const check=(input:string)=>{context.authorize();if(input!==key)throw replicaError('replica_key_invalid');context.project(projectId);};
+  /** Another device's copy as this version reads it: the named fields only, still in its wire form (sequence anchors encoded). */
+  const received=(value:unknown)=>{
+    const wire=readFields(value,['format','spaceId','project','facts',...(journal?['journal']:[])],refuse),project=readFields(wire.project,['id','title'],refuse);
+    if(wire.format!==PROJECT_SECTIONS_INLINE_ENCODING.format||wire.spaceId!==context.spaceId||project.id!==projectId||typeof project.title!=='string'||!project.title.trim()||project.title.length>120)throw replicaError('replica_scope_mismatch');
+    const given=readFields(wire.facts,parts.map(d=>d.id),refuse);
+    if(Buffer.byteLength(JSON.stringify(value))>100000000)throw replicaError('replica_limit');
+    const facts=Object.fromEntries(parts.map(d=>[d.id,validateProjectReplicaRows(given[d.id],d,projectId)])) as Record<string,ProjectReplicaRows>;
+    const copy={format:wire.format,spaceId:wire.spaceId,project:{id:project.id,title:project.title},facts,...(journal?{journal:journal.validate(wire.journal)}:{})};
+    return {copy,facts};
+  };
   return {authorize:context.authorize,conflictState:context.conflictState,authorizeKey:check,canUpload:()=>context.canUploadProject(projectId),
     read(input:string){
       check(input);const facts=readFacts();definition.validate?.(facts);validateLinked(facts);
@@ -49,23 +57,21 @@ function owner(db:ReplicaDatabase,context:Context,projectId:string,definition:Sy
       const history=journal?.read();return {...PROJECT_SECTIONS_INLINE_ENCODING,spaceId:context.spaceId,project:{id:projectId,title:context.project(projectId).title},
         facts:history?mapReplicaSequences(facts,fields,history.encode):facts,...(history?{journal:history.value}:{})};
     },
+    readReceived(input:string,value:unknown){check(input);return value===null?null:received(value).copy;},
     apply(input:string,value:unknown){
       check(input);db.exec('PRAGMA defer_foreign_keys=ON');
       if(value===null){if(journal)throw replicaError('replica_invalid');[...sections].reverse().forEach(s=>s.clear(true));return;}
-      const wire=exact(value,['format','spaceId','project','facts',...(journal?['journal']:[])]),project=exact(wire.project,['id','title']);
-      if(wire.format!==PROJECT_SECTIONS_INLINE_ENCODING.format||wire.spaceId!==context.spaceId||project.id!==projectId||typeof project.title!=='string'||!project.title.trim()||project.title.length>120)throw replicaError('replica_scope_mismatch');
-      const facts=exact(wire.facts,parts.map(d=>d.id));
-      if(Buffer.byteLength(JSON.stringify(wire))>100000000)throw replicaError('replica_limit');
+      const {copy,facts}=received(value);
       // Stable event anchors are decoded before owner validation, then verified again against the committed journal sequence.
-      let restored=facts as Record<string,ProjectReplicaRows>;
-      if(journal){const history=journal.validate(wire.journal);const ids=new Map(history.events.map((e,i)=>[String(e.event_id),i+1]));
+      let restored=facts;
+      if(journal){const ids=new Map(copy.journal!.events.map((e,i)=>[String(e.event_id),i+1]));
         const decode=(v:unknown)=>{if(v==='@start')return 0;if(typeof v!=='string'||!v.startsWith('@event:')||!ids.has(v.slice(7)))throw replicaError('replica_references_invalid');return ids.get(v.slice(7))!;};
         restored=mapReplicaSequences(facts,fields,decode) as Record<string,ProjectReplicaRows>;
       }
-      parts.forEach((d,i)=>sections[i]!.validate(restored[d.id]));definition.validate?.(restored);
+      restored=Object.fromEntries(parts.map((d,i)=>[d.id,sections[i]!.validate(restored[d.id])]));definition.validate?.(restored);
       validateLinked(restored, readFacts);
       [...sections].reverse().forEach(s=>s.clear());
-      if(journal){const decode=journal.apply(wire.journal);restored=mapReplicaSequences(facts,fields,decode) as Record<string,ProjectReplicaRows>;
+      if(journal){const decode=journal.apply(copy.journal);restored=mapReplicaSequences(facts,fields,decode) as Record<string,ProjectReplicaRows>;
         for(const rows of Object.values(restored).flatMap(part=>Object.values(part)))for(const row of rows)if('journal_seq' in row&&'event_id' in row&&row.journal_seq!==decode('@event:'+row.event_id))throw replicaError('replica_references_invalid');}
       definition.validate?.(restored);parts.forEach((d,i)=>sections[i]!.write(sections[i]!.validate(restored[d.id])));
       if(db.prepare('PRAGMA foreign_key_check').get())throw replicaError('replica_references_invalid');context.authorize();

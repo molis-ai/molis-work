@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createTestSourcePull, completedSourcePull } from "./fixtures/source-pull.js";
-import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createFeedSourceHandlers, feedSourceActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { DEMO_PROJECT_ID, seedDemoBoard, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { LocalHost } from "@molis-ai/molis-work-app-local-host";
@@ -19,7 +19,7 @@ for (const change of ["paused", "edited", "revoked", "cancelled"] as const) test
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let allowed = true, wait = true, requests = 0;
   const controller = new AbortController();
-  const caller = { actor_id: "owner", project_id: reference.project_id, audience: "user" as const, permissions: ["feed:read", "feed:write"],
+  const caller = { actor_id: "owner", project_id: reference.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["feed:read", "feed:write"],
     signal: controller.signal, validate_authority: () => { if (!allowed) throw Object.assign(new Error("Revoked"), { code: "fixture.revoked" }); } };
   try {
     const runtime = await host.withRuntime(reference, value => value);
@@ -77,7 +77,7 @@ test("concurrent manual Feed evaluations consume only the Inbox events they crea
     const source = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "web_query", query: "ownership" }).source;
     const items = ["a", "b"].map(id => feed.ingestItem({ source, externalId: id, title: id, summary: id, occurredAt: new Date().toISOString(), attention: false }).item);
     feed.outRules.create(DEMO_PROJECT_ID, { name: "Own events", match: { source_id: source.source_id }, admission: "inbox" });
-    const context = (actor_id: string) => ({ actor_id, project_id: DEMO_PROJECT_ID, audience: "user" as const, permissions: [] });
+    const context = (actor_id: string) => ({ actor_id, project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] });
     const first = feed.evaluateItems(DEMO_PROJECT_ID, [items[0]!.item_id], context("a"));
     await entered.promise;
     await feed.evaluateItems(DEMO_PROJECT_ID, [items[1]!.item_id], context("b"));
@@ -92,7 +92,7 @@ test("concurrent manual Feed evaluations consume only the Inbox events they crea
 /** Fake judgment ports: each call is one model call; a caller named "gone" has gone away, so its calls are refused as cancelled. */
 async function cancellableFeed(run: (fixture: {
   feed: import("@molis-ai/molis-work-plugin-feed").FeedApplication; calls: string[]; ingest(id: string): string;
-  context(actor_id: string): { actor_id: string; project_id: string; audience: "user"; permissions: string[] };
+  context(actor_id: string): Pick<ActionCallContext, "actor_id" | "project_id" | "audience" | "principal" | "permissions">;
 }) => Promise<void>): Promise<void> {
   const home = mkdtempSync(join(tmpdir(), "feed-judgment-cancel-")), path = join(home, "project.sqlite");
   seedDemoBoard(path); const store = new LocalProjectDatabase(path);
@@ -105,7 +105,7 @@ async function cancellableFeed(run: (fixture: {
     const feed = createLocalFeedApplication(store.db, { captureJudgment: judge("capture"), homeJudgment: judge("home"), inboxJudgment: judge("inbox") });
     const source = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "web_query", query: "cancel" }).source;
     feed.outRules.create(DEMO_PROJECT_ID, { name: "Every item", match: { source_id: source.source_id }, admission: "inbox" });
-    await run({ feed, calls, context: actor_id => ({ actor_id, project_id: DEMO_PROJECT_ID, audience: "user" as const, permissions: [] }),
+    await run({ feed, calls, context: actor_id => ({ actor_id, project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] }),
       ingest: id => feed.ingestItem({ source, externalId: id, title: id, summary: id, occurredAt: new Date().toISOString(), attention: false }).item.item_id });
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 }

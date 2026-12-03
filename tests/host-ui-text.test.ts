@@ -228,7 +228,7 @@ test("FSS-60 FSS-69 the same copied installation identifiers cannot mix readers;
   await second.runtime.start(installId);
   assert.notEqual(first.activation(installId), second.activation(installId));
   assert.equal(first.activation(installId).installation_generation, second.activation(installId).installation_generation);
-  const caller = { actor_id: "user", audience: "user" as const, project_id: DEMO_PROJECT_ID, permissions: [], locale: "en" as const };
+  const caller = { actor_id: "user", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: DEMO_PROJECT_ID, permissions: [], locale: "en" as const };
   assert.deepEqual(await Promise.all([first.actions.client.invoke(caller, a.read, {}), second.actions.client.invoke(caller, b.read, {})]), ["First title", "Second title"]);
   const one = first.runtime.contribution(installId), two = second.runtime.contribution(installId);
   assert.ok(one?.kind === "app" && two?.kind === "app");
@@ -280,7 +280,7 @@ test("FSS-69 nested SDK actions inherit the verified language and a settled chil
   const { runtime, actions } = projectRig(t, given => definitionOrigin(given) === definition ? probe.words : null);
   const installId = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: [] }).install.install_id;
   await runtime.start(installId);
-  const caller = { actor_id: "user", audience: "user" as const, project_id: DEMO_PROJECT_ID, permissions: [], locale: "zh" as const };
+  const caller = { actor_id: "user", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: DEMO_PROJECT_ID, permissions: [], locale: "zh" as const };
   const call = () => actions.client.invoke(caller, outer, {});
   assert.deepEqual(await call(), ["本轮语言", "本轮语言", "Default title", "Default title"], "the action alone carries the trusted language");
   assert.deepEqual(await runWithLocale("zh", call), ["本轮语言", "本轮语言", "Default title", "Default title"], "a settled nested invocation is outside the still-active page's language");

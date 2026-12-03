@@ -116,7 +116,7 @@ function appearanceClient(home: string, actor: string) {
     readFailed: noop, writeFailed: noop, writeSucceeded: noop }, listenerFailed: noop });
   const dispatcher = new ActionService();
   const close = dispatcher.registerProvider(owner.provider());
-  const client = bindActionClient(dispatcher, () => ({ actor_id: actor, audience: 'user' as const, project_id: null,
+  const client = bindActionClient(dispatcher, () => ({ actor_id: actor, audience: 'user' as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: null,
     permissions: [APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION] }));
   return { client, close() { close(); owner.close(); } };
 }
@@ -233,7 +233,7 @@ test('AC-M1-04 each platform configuration has independent consent, restores thr
   } finally { await reopened.close(); }
 });
 
-test('AC-M1-05 all six adapters reject unknown fields, oversize, physical paths and suspected credentials before owner writes', { timeout: 120_000 }, async t => {
+test('AC-M1-05 SLIM-08 all six adapters reject oversize, physical paths and suspected credentials before owner writes and ignore a harmless unknown field', { timeout: 120_000 }, async t => {
   const { source, target, owner, space, read } = await platformConfigPair(t);
   const make = (side: typeof source) => {
     const selections = side.sync.status().collections.filter(row => row.group === 'platform' && configIds.includes(row.selection.collection_id)).map(row => row.selection);
@@ -258,11 +258,10 @@ test('AC-M1-05 all six adapters reject unknown fields, oversize, physical paths 
     const mutation = origin.withReplica(replica => replica.next());
     assert.ok(mutation?.value, origin.title);
     for (const [index, mark] of [
-      'unrecognized', 'x'.repeat(1024 * 1024), '/private/tmp/only-on-source', ['token', 'dummy-payload-value'].join('='), 'synthetic-only',
+      'x'.repeat(1024 * 1024), '/private/tmp/only-on-source', ['token', 'dummy-payload-value'].join('='), 'synthetic-only',
     ].entries()) {
       const value = structuredClone(mutation.value) as Record<string, unknown>;
-      if (index === 0) value.foreign = mark;
-      else if (index === 4) value.clientSecret = mark;
+      if (index === 3) value.clientSecret = mark;
       else if (origin.selection.collection_id === 'attention') {
         const facts = value.facts as { attention_content: { attention_entries: { subject_id: string }[] } };
         facts.attention_content.attention_entries[0]!.subject_id = mark;
@@ -281,6 +280,23 @@ test('AC-M1-05 all six adapters reject unknown fields, oversize, physical paths 
       assert.deepEqual(await read(target), original, origin.title);
     }
   }
+  // SLIM-08: a harmless field this version does not know is ignored, not refused, and never reaches the owner's library.
+  for (const id of ['appearance', 'prompt_overrides', 'surfaces', 'attention']) {
+    const origin = origins.find(row => row.selection.collection_id === id)!, destination = targetById.get(syncNamespace(origin.selection))!;
+    const mutation = origin.withReplica(replica => replica.next())!;
+    const value = structuredClone(mutation.value) as Record<string, unknown>;
+    value.added_later = { note: 'NEWER_VERSION_FIELD' };
+    if (id === 'prompt_overrides') (value.data as Record<string, unknown>).added_later = 'NEWER_VERSION_FIELD';
+    if (id === 'attention') (value.facts as { attention_content: { attention_entries: Record<string, unknown>[] } }).attention_content.attention_entries[0]!.added_later = 'NEWER_VERSION_FIELD';
+    destination.withReplica(replica => {
+      replica.receive({ ...mutation, value, revision: 10, operationId: 'newer-' + id });
+      for (const held of replica.conflicts()) replica.resolve(held.key, 'remote');
+    });
+    assert.equal(destination.withReplica(replica => replica.counts().conflicts), 0, id);
+  }
+  const after = JSON.stringify(await read(target));
+  assert.notEqual(after, JSON.stringify(original), 'the copies were taken');
+  assert.doesNotMatch(after, /NEWER_VERSION_FIELD|added_later/u);
 });
 
 test('AC-M1-06 local space, another account, and a revoked account cannot read or write any platform configuration replica', { timeout: 120_000 }, async t => {

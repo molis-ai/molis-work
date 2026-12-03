@@ -38,7 +38,7 @@ test("S-99 Goals takes the person only from the source owner's delegation: anoth
     const reference = molisWorkHostProjectReference({ databasePath, projectId: PROJECT });
     const client = host.actionClient(reference);
     const permissions = [...new Set([...feedManifest.permissions.map(entry => entry.permission), "goals:read", "goals:write", "context-ledger:write"])];
-    const person: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", permissions };
+    const person: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions };
     // What the Host sets on the nested caller of a plugin's action directory for the person's own direct call to that plugin (S-43), and,
     // since BL-803, the handler's own action from the Runtime's scope. Feed's real promotion entered by the person is the only proof Goals takes.
     const PROMOTE = { capability_id: "feed.items.promote", version: 1, provider_id: FEED_PLUGIN_ID, direct_person_entry: true as const };
@@ -119,7 +119,7 @@ async function workflowsHome(t: TestContext) {
     assert.equal(started.status, 200, JSON.stringify(started.body));
     return (started.body.instance as WorkflowInstance).instance_id;
   };
-  const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: ["goals:read"] };
+  const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["goals:read"] };
   const goals = async () => ((await served.host.actionClient(project.reference).invoke(person, goalsActions.list, { limit: 100 })) as { goals: Array<{ goal_id: string; title: string }> }).goals;
   const log = (capabilityId: string) => served.host.callLog!.list(project.project_id).filter(row => row.capability_id === capabilityId);
   return { served, project, call, runTo, goals, log, person };

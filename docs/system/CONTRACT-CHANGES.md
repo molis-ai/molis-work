@@ -500,6 +500,16 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **其他公开形状：** `JudgmentRuleAuthoringOption.effect` 改为可选的 `EffectClass`，读不到目标动作时不给。工作台项目首页的动作描述在读不到动作时也不带 `effect`。`SandboxOperationFields` 加 `effect?: SandboxCommandEffect`，`SettingsActionsOptions.write` 必须写 `effect`。
   - **对调用方：** 插件作者给每个动作写上 `effect`：沙箱命令写 `local_write` 或 `destructive`，设置写动作同样只能是这两种之一。读效果的代码按五个值处理，判断要不要先问用 `isIrreversible`。回放语料 `generated-list` 的 v1/v2 补了命令效果，换了临时测试发布者重新签名。
   - **快照：** `pnpm api:update` 重生成 `contracts/platform/actions`、`plugin`、`permissions`、`plugin-sandbox`，`contracts/services/assistant`、`memory`，`contracts/modules/functions`，`plugin-sdk/index`、`ui`，以及 Goals 的 `contract`。
+- **第 113 批 W1-e：每次调用都带宿主签发的调用主体 `principal`，删掉宿主的捷径调用**（[合同与身份设计](../../specs/slimming-and-unified-permissions/contract-identity-design.md) §4.1）：开发前阶段，原地改、不留兼容。
+  - **`platform/actions`：** `ActionCallContext` 加必填 `principal: CallPrincipal`（七种：本人 `human{entry}`、`assistant`、`scheduled_task`、`workflow`、`plugin{plugin_uuid}`、`mcp_client{client_id}`、`system`）。宿主在每个构造点写明，不从输入读，也不按 `audience` 推。委托与场景里的嵌套调用原样带原调用者的主体，另由 `delegated_by` / `scene_binding` 说明；判断本人直接操作只用 `isDirectHuman`。
+  - **`platform/permissions`：** `PermissionCaller` 改为 `Pick<ActionCallContext, "principal" | "project_id" | "delegated_by" | "scene_binding" | "user_action" | "call_id">`，不再另外声明 `principal`。
+  - **`platform/app-host`：** 删除 `LocalHostProjectClient.invoke`（连同宿主内部的 `LocalHost.invoke` 与 `project-call-caller.ts`）。产品代码里已没有调用方；它以一个没有主体的「本人」身份调用，留着就是一条绕过构造点的路。宿主自己要调用时经 `actionClient(reference)` 并写明 `system`（现在只有 `workspace-settings-events.ts` 一处）。
+  - **宿主的拒绝：**
+    - 分发入口（内核 `bindCall`）收到没有 `principal` 的上下文抛 `TypeError`。这是宿主自己的编程错误（JavaScript 路径或强转绕过了类型），不是对用户的拦截，不进错误码表。
+    - 带宿主发出的插件身份（`host_plugin`）的调用，主体必须是该插件 `plugin{plugin_uuid}`，否则 `host.plugin_caller_mismatch`（C-05、S-15）。
+  - **插件看得见的上下文：** `principal` 留在插件读到的调用上下文里，只读；宿主从不读回插件手上的那份，插件改了它再委托，目标收到的仍是原主体（有拒绝用例）。
+  - **对调用方：** 外部插件不构造调用上下文，不受影响。仓内所有构造点同 PR 改完，逐个写明的主体见 PR 正文的表。测试改用 `actionClient` 加显式调用上下文；按受众参数化的用例用 `tests/fixtures/principals.ts` 的 `simulatedPrincipal`，宿主自己的调用用 `hostOwnCall` / `hostOwnClient`（主体 `system`）。
+  - **快照：** `pnpm api:update` 重生成 `contracts/platform/actions`、`app-host`、`permissions`；`plugin`、`plugin-onboarding` 与 Goals 的 `contract` 只是联合类型的成员顺序变了。
 - **第 113 批 B 线：操作卡认领后被取消或撤权不再永远转圈，键与 `RELATIVE_DAYS` 收紧**（`packages/plugin-sdk/src/action-cards.ts`；总规范 A-36）。
   - **新增导出：** `actionCardStatus(card)`：存着 `running`、本进程已不在执行、又没有转交后台工作的卡读作 `unknown`，读不改存储。`actionCardRunInFlight(key)` 与 `trackActionCardRun(key, run)`：本进程在飞执行的唯一记录，Work Brief 的下一步也用它，删掉了自己那份。
   - **`ActionCard` 新增可选字段：** `started_work?: true`，在 `ports.started` 返回真时与 `running` 一起写下。`actionCardView` 的 `status` 改为 `actionCardStatus` 的结果。
@@ -523,3 +533,26 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **旧目录被拒：** 置物架的 `catalog.json` 只认现行键集合。以前建的目录都带 `engine` 与 `custom_runtimes`（默认值里就有），打开置物架会报 `shelf.invalid_file`（「Shelf 目录格式不符……请恢复当前格式的目录」），文件不改写。开发前阶段不迁移：现有 Home（含各开发 Home）要清空 `shelf/` 目录重建。目录版本号仍是 1（决定 69 后不登记库版本）。
   - **对调用方：** 仓内调用方与测试同批改完；外部插件不受影响（这些都是置物架自己的合同）。
   - **快照：** `contracts/platform/dom-events.txt`、`modules/shelf/contract.txt` 重生成。
+- **第 113 批 C：同步收件宽容读取，SDK 新增 `readFields` / `readRow`，冲突副本只存读得懂的字段**（总规范 `D-03`、`SLIM-08`；[合同与身份设计](../../specs/slimming-and-unified-permissions/contract-identity-design.md)第 4 节）：只放宽，不升版本，不留兼容。
+  - **规则：** 收到别的设备的同步副本时，按本版本认识的字段读。点名的字段缺失或为 `undefined` 就拒绝（`null` 算有），不认识的字段忽略，返回只含点名字段的新对象；比较、保存和冲突副本都只用这份。宽容只朝一个方向：新版本收到缺字段的旧副本照样拒绝，不补默认值。要补默认值属于兼容规则，须另登记并经用户同意。
+  - **SDK 新增（根出口）：** `readFields(value, fields, invalid)`、`readRow(value, columns, invalid, badCell?)`。`invalid` / `badCell` 由主人给，错误码仍归主人，工具自己不定义错误码。
+  - **主人钩子 `readReceived(key, value)`：** `createSqliteReplica` 的 owner 选项与 SDK `SyncDocumentOwner` 新增可选钩子，返回本版本读得懂的副本，只在挂起冲突时用：冲突表（以及 `resolve`、`retryWaiting` 之后的恢复记录）存它，不存原始事件。钩子抛错时按原样留着（从没被应用过），并重新核对一次授权。`personalConfigReplica` 的 owner 必须实现它（提示词覆盖、场景包、外观、随人设置、判断规则、界面布局已实现）；聚合资产、项目分区内容（`createProjectReplicaContent`）与插件分区同步（`plugin-sync-sections.ts`）也已实现。应用路径不变，主人照旧清洗自己的输入。
+  - **删除：** `personalConfigRecord`、`validateAggregatePortableRow` 及其 `exact` / `object` / `pick`，换成上面两个工具，不留包装。错误码 `storage.replica_row_invalid` 删除（非对象的行改答 `storage.replica_columns_invalid`，已没有地方抛旧码）。
+  - **错误码顺序变化：** `validateProjectReplicaRows` 收到顶层不是对象的值，由 `replica_rows_invalid` 改为 `replica_tables_invalid`（缺表与非对象合为一类）。聚合资产复制（`aggregate-copy.ts`）先读行再核对归属，所以一行坏格的副本由 `storage.sync_scope` 改答 `storage.sync_invalid`；归属不符仍答 `sync_scope`。
+  - **仍然逐键严格的读法（本条之外，各归主人的后续 PR）：** 权限 `horizontal/permissions/src/replication.ts`、界面布局内层 `horizontal/surfaces/src/replication.ts`、项目指导 `modules/projects/src/project-guidance-replica.ts`、验收、角色、数据集与风险的复制、工作流复制、SDK `sync-content.ts` 与 `sync-schema.ts`、`modules/sync-replication/src/round.ts`、成果库 `modules/artifacts`、`apps/local-host/src/personal-artifact-sync.ts`、`project-replication-content.ts`、判断规则的 `isDeepStrictEqual` 比对。它们还按「键数相等」或逐字比对判断格式，新版本加字段时会被当成坏副本挂起，所以要各自换成 `readFields` / `readRow`；这些读法同样不实现 `readReceived`，冲突表照旧存原始事件。
+  - **已知代价：** 旧版本在本机改了某项资产再上传时，上传的是它读得懂的那一份，新版本加的字段随之丢掉。要经旧版本往返保留，得等协议给资产带上原样保留的未知字段，目前不做。
+  - **快照：** `pnpm api:update` 重生成 `plugin-sdk/index`。
+- **第 113 批 N 线 SLIM-09：内置 AnySearch 成为标准 `WebSearchDriver`，`search` 收调用的 `signal`、`token` 改可选**（[瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) SLIM-09、D5-05）：
+  - **`platform/integration-drivers`：** `WebSearchDriver.search` 的输入 `token` 从必有改为可选（不要账号的搜索服务不给），新增可选 `signal`（调用自己的，调用停下时请求随之结束）。形状只放宽，版本不变。
+  - **宿主：** 平台默认网页搜索的所有来源都经 `WebSearchDriver` 搜，失败按同一套说法转述；内置 AnySearch 是宿主自带的驱动，仍只经唯一的 AnySearch 传输（S-10）出站，不用给它的 `fetch`。删去内置来源的单独路径与搜索词截到 2,000 字的静默截断，搜索词整句发出。AnySearch 除「查得太快」以外的失败，说法从「AnySearch 这次没有返回结果」改为与其他来源相同的「没能完成这次搜索」。
+  - **对调用方：** 目录插件的搜索在没有密钥时不发请求、按需要连接拒；把 `signal` 交给自己的请求。外部插件作者：实现 `WebSearchDriver` 的可以读 `signal`；读 `token` 的要处理它不在的情况。
+  - **快照：** `tooling/gates/api/contracts/platform/integration-drivers.txt` 已刷新。
+- **第 113 批 kernel 补修：平台不再强制带读取版本（D-29，用户 2026-12-02「按原计划去掉」）**：开发前阶段，原地改、不留兼容。
+  - **`platform/actions`：** 删除错误码 `actions.version_required`。内核整删 `version-precondition.ts`，`@molis-ai/molis-work-kernel` 不再导出 `assertActionCommandInput`；助理 preflight 改用 `assertActionInput`，与派发同一份 Schema 校验。
+  - **对调用方：** AI、MCP、工作流、页面都只按动作自己的 Schema 校验。Schema 里写成可选的读取版本（`expected_version`、`expected_revision`、`expected_revisions`、`expected_updated_at`）不带也能改；带了而对不上，由事实主人按自己的规则拒绝（如 `todo.conflict`、判断规则的 `functions.draft_stale`）；Schema 写成必填的，缺了对谁都是 `actions.input_invalid`。原来按 `actions.version_required` 让模型「先读再改」的提示照旧有效，换成看主人的冲突码。
+  - **快照：** `contracts/platform/actions`、`contracts/platform/plugin` 重生成。
+- **第 113 批 U 线：每页一个读屏播报口 `window.molisAnnounce`**（#2524；`packages/plugin-sdk/src/page-globals.ts`，S-47）。
+  - **新增类型与参数：** `AnnounceOptions = { urgent?: boolean }`；`molisAnnounce(text, options?)` 多一个可选参数，`urgent` 时立即读（assertive），否则礼貌地读一次。
+  - **行为：** 页面的两块朗读区由共用反馈脚本建好，复制按钮、`molisToast` 等都经它读；提示条自身的字不再单独朗读。插件画面里的 `molisAnnounce` 转给宿主页读，只认已连接且可见的当前帧，空的不读。
+  - **对调用方：** 原来只传一句话的写法不变；插件不必再自建隐藏的朗读区。
+  - **快照：** `tooling/gates/api/plugin-sdk/page-globals.txt` 重生成。

@@ -162,7 +162,7 @@ test("RAC-116: rule action registration refusal logs once, keeps the cached serv
   const fresh = assistantServiceFor(f.ports);
   assert.notEqual(fresh, entry);
   assert.deepEqual(await fresh.service.list(), []);
-  const views = await f.local.homeActionClient().discover({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", permissions: ["assistant:read"] });
+  const views = await f.local.homeActionClient().discover({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["assistant:read"] });
   assert.ok(views.some(view => view.capability_id === "assistant.rules.list"), "the next fresh service registers its real rule actions");
   assert.equal(f.entries.filter(item => item.event === "rule_actions_registration_failed").length, 1);
   assert.deepEqual(f.warnings, []);

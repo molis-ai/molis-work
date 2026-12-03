@@ -11,7 +11,7 @@ import { goalsDeliverableActions, goalsArtifactInputActions } from "@molis-ai/mo
 import { openTestHome } from "./fixtures/test-home.js";
 
 const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
-const caller: ActionCallContext = { actor_id: "owner", audience: "user", project_id: "a", permissions: PAGES_ACTION_PERMISSIONS };
+const caller: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "a", permissions: PAGES_ACTION_PERMISSIONS };
 function fixture() {
   const db = new DatabaseSync(":memory:"); db.exec(PAGES_DATABASE.schema);
   const reads: string[] = [];

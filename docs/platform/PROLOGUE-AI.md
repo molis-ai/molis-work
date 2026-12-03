@@ -329,7 +329,7 @@ UI 复查只使用隔离验收数据，不截整个工作台；只使用当前�
 Work 助理的 Agent 图文材料路径当前最多 6 张图，与 Issue 图文草稿上限一致，入口和适配器均独立检查；直接 inference 的原图上限是 50 张。图片不静默截断，不支持视觉的模型拒绝这轮请求。
 
 
-AI通过共同动作服务修改已有对象时，必须带schema声明的读取版本；版本表需覆盖全部ids。Kernel与助理preflight共用检查，缺前提为`actions.version_required`，错类型等schema错误仍为`actions.input_invalid`。本人页面、非AI工作流与可信插件自调保留现行合同，活跃handler的真实嵌套调用只豁免额外版本规则，仍受原权限、安装、signal与beforeEffect约束；取消或超时后旧promise不能延长豁免。独立创建无版本字段时不新增前提。
+AI通过共同动作服务修改已有对象时，schema声明了读取版本就带上读到的值；平台不再强制（D-29），schema写成可选的不带也能改，带了而对不上由事实主人按自己的规则拒绝。Kernel与助理preflight共用同一次schema校验（`assertActionInput`），错类型等schema错误为`actions.input_invalid`。
 
 ---
 
@@ -508,7 +508,7 @@ Molis 里叫 Skill（方法）的东西有几种，先分清写的是哪一种�
 | 边界 | 谁执行 | prompt 里可以怎样说 |
 | --- | --- | --- |
 | 权限与执行等级 | 角色的 `execution`、动作授权、审查队列（第 6 节） | 「每一处写入都要经用户批准才会真的落盘」（`coding-writer`） |
-| 版本一致 | 动作 schema 的读取版本，`actions.version_required`（第 11 节末） | 「能力接受读取时的版本就带上读到的值」（助理） |
+| 版本一致 | 动作 schema 的读取版本，带了对不上由事实主人拒绝（第 11 节末） | 「能力接受读取时的版本就带上读到的值」（助理） |
 | 幂等 | `request_id`、输入键 `AGENT_INPUT_KEY_PATTERN`、委派的幂等键 | 不必写 |
 | 取消、撤权、停用 | `caller.signal`、`beforeEffect`、F2（第 8 节） | 不必写 |
 | 预算 | `AgentRunBudget`、委派与追加的上限 | 「追加次数有限」 |

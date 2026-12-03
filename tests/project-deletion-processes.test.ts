@@ -169,7 +169,7 @@ test("a Host whose runtime has already started clears the memory step itself, wh
   const seedHost = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   withCatalog = seedHost.configurePersonalPlanning(home, seedHost.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   const client = async (host: MolisWorkLocalHost) => bindActionClient(host.actionClient(molisWorkHostProjectReference({ projectId: gone, databasePath: (await withCatalog({ homeDirectory: home }, catalog => catalog.getProject(gone))).database_path })), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID,
-    project_id: gone, audience: "user" as const, permissions: [...MEMORY_PERMISSIONS] }));
+    project_id: gone, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   try {
     await ensureSystemAgentService(seedHost, home, withCatalog).ready;
     const actions = await client(seedHost);

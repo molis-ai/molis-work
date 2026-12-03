@@ -284,7 +284,13 @@ test("BL-182 (R2-M1): subagent retry preserves parent's frozen resolved model ev
     if (Date.now() > deadline) throw new Error(`child did not settle: ${row?.state}`);
     await new Promise(resolve => setTimeout(resolve, 15));
   }
-  const retryModels = providerRequests.slice(reqBefore).map(raw => (JSON.parse(raw) as { model?: string }).model);
+  // The child's retry is told apart by its task, as the provider above does, and by the child's role in its system prompt. The
+  // Home's own background text calls (a knowledge card for a run's work record, on its kick timer) run on the Home's default
+  // model by design and may land in this window on a loaded runner; their system prompt is empty, and a card may quote the
+  // child's task, so the task alone would not tell them apart.
+  const retryModels = providerRequests.slice(reqBefore).map(raw => JSON.parse(raw) as { model?: string; system?: unknown; messages?: unknown })
+    .filter(req => JSON.stringify(req.messages ?? "").includes("CHILD_FROZEN_MODEL") && JSON.stringify(req.system ?? "").includes("coding-reader"))
+    .map(req => req.model);
   assert.ok(retryModels.length >= 1 && retryModels.every(m => m === "fixture-model"), `expected frozen_model fixture-model when model_selection omitted, got ${JSON.stringify(retryModels)}`);
 });
 

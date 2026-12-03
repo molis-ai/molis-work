@@ -57,12 +57,15 @@ type Translate = ReturnType<typeof pageText>;
 function receipts(locale = "zh") {
   const body = new Node("body");
   let keys = 0;
+  // The page's one announcer (U-S): what was said last, as the page's polite region would hold it.
+  let last: string | undefined;
+  const window = { molisAnnounce: (text: string) => { last = text; } };
   const program = vm.runInNewContext(`(${INPUT_RECEIPTS_CLIENT_SCRIPT})`, {
-    document: { createElement: (tag: string) => new Node(tag), body, get activeElement() { return focus.on; } }, queueMicrotask, crypto: { randomUUID: () => `key-${++keys}` },
+    document: { createElement: (tag: string) => new Node(tag), body, get activeElement() { return focus.on; } }, window, queueMicrotask, crypto: { randomUUID: () => `key-${++keys}` },
   }) as (read: Translate) => { line(owner: object, turn: Turn, round?: object, act?: Actions): Node | null; tray(owner: object, queued: object[] | undefined, round?: object, act?: Pick<Actions, "withdraw">): Node | null;
     link(owner: object, inputId: string, first?: () => void, kind?: "about" | "origin"): Node | null; step(state: string): string };
   const ui = program(pageText(locale));
-  const said = () => new Promise<string[]>(resolve => setTimeout(() => resolve(body.children.map(node => node.textContent)), 0));
+  const said = () => new Promise<string[]>(resolve => setTimeout(() => resolve(last === undefined ? [] : [last]), 0));
   return { ui, body, said };
 }
 const supplement = (steer: Record<string, unknown>): Turn => ({ turn_id: "t1", kind: "user", text: "顺便把注册接口也覆盖一下", steer: { id: "steer-1", ...steer } });

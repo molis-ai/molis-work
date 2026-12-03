@@ -11,8 +11,9 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { actionErrorKind, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { createFunctionsService, functionAuthoringActions as authoring, functionsActionProvider, type FunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 const criteria = { true_description: "Yes", false_description: "No" };
-const caller = (audience: ActionCallContext["audience"]): ActionCallContext => ({ actor_id: "owner", project_id: null, audience, permissions: ["functions:manage", "functions:invoke"] });
+const caller = (audience: ActionCallContext["audience"]): ActionCallContext => ({ actor_id: "owner", project_id: null, audience, principal: simulatedPrincipal(audience, "owner"), permissions: ["functions:manage", "functions:invoke"] });
 const AI = ["agent", "mcp"] as const;
 
 async function fixture(t: TestContext, name: string, evaluate?: (record: JudgmentRuleRecord) => Promise<void>) {
@@ -39,12 +40,13 @@ const sixActions = (record: JudgmentRuleRecord, sampleId = "absent") => [
   [authoring.removeSample, { id: record.id, sample_id: sampleId }],
 ] as const;
 
-test("AIC-01: without expected_updated_at an AI caller is told to send the version it read, a page that its input is wrong, and nothing changes", async t => {
+// D-29: the platform adds no version rule of its own. Judgment rules make `expected_updated_at` required in their own schema, so a call
+// without it is an input mistake for every caller alike, AI or page.
+test("AIC-01 D-29: without expected_updated_at every caller is told its input is wrong, by the rules' own schema, and nothing changes", async t => {
   const { rules, invoke, draft, trials } = await fixture(t, "missing");
   const record = draft(), before = rules.get(record.id);
   for (const [action, input] of sixActions(record)) {
-    for (const audience of AI) await assert.rejects(invoke(action, input, audience), { code: "actions.version_required" }, `${action.capability_id} ${audience}`);
-    for (const audience of ["user", "workflow"] as const) await assert.rejects(invoke(action, input, audience), { code: "actions.input_invalid" }, `${action.capability_id} ${audience}`);
+    for (const audience of [...AI, "user", "workflow"] as const) await assert.rejects(invoke(action, input, audience), { code: "actions.input_invalid" }, `${action.capability_id} ${audience}`);
     assert.deepEqual(rules.get(record.id), before, action.capability_id);
   }
   // A plugin page's audience, where the action is offered to plugins.
@@ -60,8 +62,7 @@ test("AIC-02: null and an empty string are refused for every caller; the old fie
     for (const bad of [{ expected_updated_at: null }, { expected_updated_at: "" }])
       await assert.rejects(invoke(action, { ...input, ...bad }, audience), { code: "actions.input_invalid" }, `${action.capability_id} ${audience} ${JSON.stringify(bad)}`);
     // W1-b: the old name is not in the contract, so it is dropped and the call is one that sent no version (AIC-01).
-    await assert.rejects(invoke(action, { ...input, updated_at: record.updated_at }, audience),
-      { code: audience === "user" ? "actions.input_invalid" : "actions.version_required" }, `${action.capability_id} ${audience} old field`);
+    await assert.rejects(invoke(action, { ...input, updated_at: record.updated_at }, audience), { code: "actions.input_invalid" }, `${action.capability_id} ${audience} old field`);
     assert.deepEqual(rules.get(record.id), before, action.capability_id);
   }
   assert.equal(trials(), 0);

@@ -106,7 +106,7 @@ export function webEntryDoor<Entry>(scope: string, refusal: () => string): WebEn
         if (target && (target.capability_id !== definition.capability_id || target.version !== definition.version)) throw new ActionError("actions.forbidden", refusal());
       };
       assertAuthority();
-      const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: call.reference?.project_id ?? null, audience: "user",
+      const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: call.reference?.project_id ?? null, audience: "user", principal: { kind: "human", entry: "workbench" },
         permissions: [], user_action, allowed_actions: [{ capability_id: definition.capability_id, version: definition.version }],
         ...(locale ? { locale } : {}), ...(call.signal ? { signal: call.signal } : {}), ...(call.original_file ? { original_file: call.original_file } : {}),
         validate_authority: async target => { assertAuthority(target); }, assert_authority_current: target => { assertAuthority(target); } };

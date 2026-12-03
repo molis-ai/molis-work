@@ -34,20 +34,26 @@ function upstreamFailure(status: number, body: Record<string, unknown>): Error {
   return raiser("Account service rejected the operation", details);
 }
 
-export async function sendOperation(fetcher: typeof fetch, url: URL, operation: AccountOperation, request: RequestInit): Promise<AccountEnvelope> {
+/** One wait for every account call, reading the answer included: an Auth service that hangs reads as unreachable (offline), not as forever. */
+export const ACCOUNT_REQUEST_TIMEOUT_MS = 15_000;
+
+export async function sendOperation(fetcher: typeof fetch, url: URL, operation: AccountOperation, request: RequestInit, timeoutMs = ACCOUNT_REQUEST_TIMEOUT_MS): Promise<AccountEnvelope> {
   const encoded = request.body;
   if (typeof encoded === "string" && new TextEncoder().encode(encoded).length > MAX_BYTES) throw accountErrors.invalid_request("Account request exceeds its limit");
+  const timeout = AbortSignal.timeout(timeoutMs), caller = request.signal ?? undefined;
+  const signal = caller ? AbortSignal.any([caller, timeout]) : timeout;
+  const failed = (unavailable: string) => timeout.aborted && !caller?.aborted ? accountErrors.timeout("Account service timed out") : accountErrors.unavailable(unavailable);
   let response: Response;
   const headers = new Headers(request.headers);
   headers.set("Cache-Control", "no-store");
-  try { response = await fetcher(url, { ...request, headers, redirect: "manual", credentials: "omit" }); }
-  catch { throw accountErrors.unavailable("Account service is unavailable"); }
+  try { response = await fetcher(url, { ...request, headers, signal, redirect: "manual", credentials: "omit" }); }
+  catch { throw failed("Account service is unavailable"); }
   if (response.redirected || (response.url && response.url !== url.href) || (response.status >= 300 && response.status < 400)) throw accountErrors.upstream_invalid("Account service redirect rejected");
   let body: unknown;
   try { body = await readBody(response); }
   catch (error) {
     if (isRecord(error) && error.code === "account.upstream_invalid") throw error;
-    throw accountErrors.unavailable("Account service response could not be read");
+    throw failed("Account service response could not be read");
   }
   if (!validateOperationResponse(operation, response.status, body) || !isRecord(body)) throw accountErrors.upstream_invalid("Account response does not match the contract");
   if (response.status !== 200) throw upstreamFailure(response.status, body);

@@ -25,7 +25,7 @@ async function fixture(catalog = true) {
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   if (catalog) host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   const client = (project: typeof a) => host.actionClient(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }));
-  const person = (project: typeof a): ActionCallContext => ({ actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: ["projects:settings"] });
+  const person = (project: typeof a): ActionCallContext => ({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["projects:settings"] });
   const read = (project: typeof a) => client(project).invoke(person(project), projectDirectoryActions.get, {}) as Promise<ProjectDirectories>;
   const close = async () => { await host.close(); await rm(home, { recursive: true, force: true }); };
   return { home, host, a, b, client, person, read, close };

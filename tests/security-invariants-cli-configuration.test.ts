@@ -9,7 +9,7 @@ import { connectorCliActions, connectorManagementActions, connectorRecordActions
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openTestHome } from "./fixtures/test-home.js";
 
-const caller: ActionCallContext = { actor_id: "cli-configurator", audience: "agent", project_id: null, permissions: ["connectors:management:read", "connectors:management:write", CONNECTOR_RECORDS_READ] };
+const caller: ActionCallContext = { actor_id: "cli-configurator", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: ["connectors:management:read", "connectors:management:write", CONNECTOR_RECORDS_READ] };
 const execute = promisify(execFile);
 async function fixture(t: test.TestContext, service: string, repository: string, file: string, binary: string, script: string) {
   const home = await openTestHome(t), source = join(home.home, "native-source"); mkdirSync(source);

@@ -131,7 +131,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
   ] });
   const ref = (definition: ActionDefinition): ExactActionReference => ({ capability_id: definition.capability_id, version: 1, provider_id: provider.provider_id });
   // The round holds model:invoke, so only the checker's own rule keeps the model-backed query out.
-  const caller = { actor_id: "agent:prologue", actor_kind: "runtime" as const, audience: "agent" as const, project_id: project.project_id, permissions: ["model:invoke"] };
+  const caller = { actor_id: "agent:prologue", actor_kind: "runtime" as const, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: ["model:invoke"] };
   // The round works in the output; its writer works in one of the Host's worktrees of it (plan A).
   const authority: AgentStartAuthority = { manifest: codingAgentManifest, prompts: [...codingPrompts], authorizedDirectories: [root],
     worktrees: async () => [{ worktree_id: "writer-0", canonical_path: writer }],

@@ -185,7 +185,7 @@ test('ASR-02/03 real Web routing isolates A/B, retains root data behind login, r
     assert.equal((await request('/projects/'+aProject.project_id)).status,200);
     changeMcpClientCredential(home, "runtime:space-test", "connect");
     const gateway=new LocalActionGatewayClient({url:origin,homeDirectory:aHome,credentialHomeDirectory:home,clientId:'runtime:space-test',projectId:aProject.project_id});
-    const caller={actor_id:'runtime:space-test',project_id:aProject.project_id,audience:'mcp' as const,permissions:[]};
+    const caller={actor_id:'runtime:space-test',project_id:aProject.project_id,audience:'mcp' as const, principal: { kind: "mcp_client" as const, client_id: 'runtime:space-test' },permissions:[]};
     assert.ok(Array.isArray(await gateway.discover(caller)),'active personal MCP routes to the same scoped Host');
     assert.doesNotMatch(await(await request('/')).text(),/Local retained project/);
     assert.equal((await request('/api/personal/not-an-api')).status,404);

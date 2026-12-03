@@ -6,6 +6,6 @@ const [homeDirectory, url, projectId, clientId] = process.argv.slice(2);
 if (!homeDirectory || !url || !projectId || !clientId) throw new Error("Missing fixture identity");
 const ports = createActionMcpPorts({ service: new LocalActionGatewayClient({ homeDirectory, url, projectId, clientId }),
   serverInfo: { name: "lingguang-actions", version: "1" },
-  context: () => ({ actor_id: clientId, project_id: projectId, audience: "mcp", permissions: [] }),
+  context: () => ({ actor_id: clientId, project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, permissions: [] }),
 });
 await serveMcpStdio({ handleMessage: message => handleMcpMessage(message, ports) });

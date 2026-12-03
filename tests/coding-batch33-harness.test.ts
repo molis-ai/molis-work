@@ -795,7 +795,7 @@ test("C12, C13, C14: Coding round materials structured failure recovery, mid-rou
   // C13: knowledge.read enforces expected_revision so mid-round continuation cannot silently read a mutated revision.
   const projectRef = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const knowledgeClient = bindActionClient(host.actionClient(projectRef), () => ({
-    actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: ["knowledge:read", "artifacts:read"],
+    actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["knowledge:read", "artifacts:read"],
   }));
   const firstRead = await knowledgeClient.invoke(knowledgeActions.read, { subject: { kind: "artifact", id: artifactSubjectId(healthy) } });
   const okPinned = await knowledgeClient.invoke(knowledgeActions.read, {

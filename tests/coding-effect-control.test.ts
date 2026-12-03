@@ -78,7 +78,7 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
       if (stop === "cancel") controller.abort(); else if (stop === "revoke") valid = false;
       else {
         assert.ok(production); assert.ok(unregisterProduction);
-        const definition = (await client.discover({ actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user", permissions: ["artifact:read", "artifact:write", "storage:private"] })).find(row => row.capability_id === target);
+        const definition = (await client.discover({ actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] })).find(row => row.capability_id === target);
         assert.ok(definition); unregisterProduction();
         registry.registerProvider({ provider: { provider_id: platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!, plugin_install_id: platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!, title: "Replacement", kind: "plugin", project_id: DEMO_PROJECT_ID },
           definitions: [definition], handlers: [{ ...production, handle: () => ({}) }] });

@@ -1,6 +1,7 @@
 import type {ProjectCopyAsset,ProjectCopyOwner} from '@molis-ai/molis-work-contracts/services/placement';
 import {aggregateNamesProject} from './aggregate-tracking.js';
-import {createAggregatePortableOwner,validateAggregatePortableRow,type AggregateDefinition,type AggregateRecords,type AggregateReplicaContext,type PortableRow} from './aggregate-replica.js';
+import {readFields,readRow} from '@molis-ai/molis-work-plugin-sdk';
+import {createAggregatePortableOwner,type AggregateDefinition,type AggregateRecords,type AggregateReplicaContext,type PortableRow} from './aggregate-replica.js';
 import {readDatabaseSpace} from './space.js';
 import {hasReplicaHistory,replicaTransaction,type ReplicaDatabase} from './replica.js';
 import {syncError} from './project-replica-sync-errors.js';
@@ -20,10 +21,11 @@ export function createAggregateCopy(db:ReplicaDatabase,definitions:readonly Aggr
   context.authorize();const key:unknown=JSON.parse(asset.key);
   if(!Array.isArray(key)||key.length!==3||key.some(part=>typeof part!=='string'||!part||part.length>80))throw syncError('invalid','复制资产标识无效');
   const definition=definitions.find(d=>d.kind===key[1]);if(!definition?.copy)throw syncError('unsupported','此内容尚未提供复制接口');
-  const value=asset.value as {format?:unknown;spaceId?:unknown;project?:{id?:unknown;title?:unknown};record?:PortableRow;children?:Record<string,PortableRow[]>};
-  if(!value||Object.keys(value).sort().join(',')!=='children,format,project,record,spaceId'||value.format!==1||value.spaceId!==context.spaceId||value.project?.id!==key[0]||typeof value.project?.title!=='string'||!value.record||value.record.id!==key[2]||aggregateNamesProject(definition)&&value.record.project_id!==key[0]||!value.children||Object.keys(value.children).sort().join(',')!==definition.children.map(c=>c.table).sort().join(','))throw syncError('scope','复制资产与原空间、项目不匹配');
-  const record=validateAggregatePortableRow(value.record,definition.columns),children:Record<string,PortableRow[]>={};
-  for(const child of definition.children){const rows=value.children[child.table];if(!Array.isArray(rows)||rows.length>10000)throw syncError('invalid','复制子记录清单无效');const seen=new Set<string>();children[child.table]=rows.map(input=>{const row=validateAggregatePortableRow(input,child.columns),ids=(child.identityColumns??['id']).map(column=>row[column]);if(row[child.parent]!==key[2]||child.columns.includes('project_id')&&row.project_id!==key[0]||ids.some(id=>typeof id!=='string'||!id||id.length>200)||seen.has(JSON.stringify(ids)))throw syncError('invalid','复制子记录归属或标识无效');seen.add(JSON.stringify(ids));return row;});}
+  const mismatch=():never=>{throw syncError('scope','复制资产与原空间、项目不匹配');},invalid=():never=>{throw syncError('invalid','同步资产格式不合法');};
+  const value=readFields(asset.value,['format','spaceId','project','record','children'], mismatch),project=readFields(value.project,['id','title'], mismatch),given=readFields(value.children,definition.children.map(c=>c.table), mismatch);
+  const record=readRow(value.record,definition.columns,invalid),children:Record<string,PortableRow[]>={};
+  if(value.format!==1||value.spaceId!==context.spaceId||project.id!==key[0]||typeof project.title!=='string'||record.id!==key[2]||aggregateNamesProject(definition)&&record.project_id!==key[0])mismatch();
+  for(const child of definition.children){const rows=given[child.table];if(!Array.isArray(rows)||rows.length>10000)throw syncError('invalid','复制子记录清单无效');const seen=new Set<string>();children[child.table]=rows.map(input=>{const row=readRow(input,child.columns,invalid),ids=(child.identityColumns??['id']).map(column=>row[column]);if(row[child.parent]!==key[2]||child.columns.includes('project_id')&&row.project_id!==key[0]||ids.some(id=>typeof id!=='string'||!id||id.length>200)||seen.has(JSON.stringify(ids)))throw syncError('invalid','复制子记录归属或标识无效');seen.add(JSON.stringify(ids));return row;});}
   const records={record,children};definition.validate(records);return {definition,records,projectId:String(key[0]),id:String(key[2])};
  };
  const comparable=(records:AggregateRecords,definition:AggregateDefinition)=>JSON.stringify({record:definition.columns.filter(column=>column!==definition.timestampVersionColumn).map(column=>[column,records.record[column]]),children:definition.children.map(child=>{const rows=records.children[child.table]!.map(row=>JSON.stringify(child.columns.map(column=>[column,row[column]])));return [child.table,child.orderBy==='rowid'?rows:rows.sort()];})});

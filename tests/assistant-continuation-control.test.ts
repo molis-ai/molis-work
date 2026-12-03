@@ -359,7 +359,7 @@ test("101-2: concurrent startFor reuses settled same-key run and re-evaluates af
 
 for (const removal of ["project", "title"] as const) test(`B2R-02 the next model request after withdrawing A's ${removal} can read B again on the same work`, { timeout: 65_000 }, async t => {
   const home = await openTestHome(t), a = await home.createProject("A", ["todo"]), b = await home.createProject("B", ["todo"]);
-  const self = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, project_id: null, permissions: [] };
+  const self = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: null, permissions: [] };
   const aTitle = "orchid-19273", bTitle = "plum-62011";
   for (const [project, title] of [[a, aTitle], [b, bTitle]] as const) {
     await home.host.actionClient(project.reference).invoke({ ...self, permissions: todoActions.create.action.permissions, project_id: project.project_id }, todoActions.create, { title });

@@ -77,7 +77,7 @@ async function fixture(t: TestContext, plugins: readonly PluginDefinition[] = []
     const agents = ensureSystemAgentService(host, home, catalog);
     const { service, store } = assistantServiceFor({ localHost: host, homeDirectory: home, agentHost: agents.agentHost, agentReady: () => agents.ready,
       pages: async () => ["pages"], projectTitle: async () => "Permission project", projectReference: async () => reference });
-    const caller: ActionCallContext = { actor_id: person, actor_kind: "user", project_id: projectId, audience: "user", permissions: [...PAGES_ACTION_PERMISSIONS, ...TODO_ACTION_PERMISSIONS] };
+    const caller: ActionCallContext = { actor_id: person, actor_kind: "user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PAGES_ACTION_PERMISSIONS, ...TODO_ACTION_PERMISSIONS] };
     const actions = host.actionClient(reference);
     return { host, agents, service, store, actions, caller, person: bindActionClient(actions, () => caller),
       reviews: () => agents.agentHost.reviews.list(projectId).map(row => agents.agentHost.reviews.receipt(row.review_id)!) };

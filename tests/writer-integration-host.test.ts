@@ -14,6 +14,7 @@ import { reviewPlugins } from "./fixtures/review-plugins.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 function response(name?:string,input?:unknown){const frames=[{type:"message_start",message:{id:"f",type:"message",role:"assistant",model:"fixture",content:[],usage:{input_tokens:10,output_tokens:0}}},
  ...(name?[{type:"content_block_start",index:0,content_block:{type:"tool_use",id:"f-"+name,name,input}}]:[{type:"content_block_start",index:0,content_block:{type:"text",text:""}},{type:"content_block_delta",index:0,delta:{type:"text_delta",text:"finished"}}]),
  {type:"content_block_stop",index:0},{type:"message_delta",delta:{stop_reason:name?"tool_use":"end_turn"},usage:{output_tokens:10}},{type:"message_stop"}];return new Response(frames.map(f=>`event: ${f.type}\ndata: ${JSON.stringify(f)}\n\n`).join(""),{headers:{"content-type":"text/event-stream"}});}
@@ -111,7 +112,7 @@ for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrat
   await assert.rejects(other_plugin.invoke(gitActions.integrationRead,source),refuse);
   await assert.rejects(other_plugin.invoke(gitActions.integrationPrepare,{...source,files,operation_id:randomUUID()}),refuse);
   // A plugin-audience call into the project that no plugin made carries no caller the Host issued.
-  const unissued={actor_id:LOCAL_PERSON_ACTOR_ID,project_id:f.projectId,audience:"plugin" as const,permissions:[READ]},gateway=f.host.actionClient(f.reference);
+  const unissued={actor_id:LOCAL_PERSON_ACTOR_ID,project_id:f.projectId,audience:"plugin" as const, principal: { kind: "plugin" as const, plugin_uuid: UNNAMED_TEST_PLUGIN },permissions:[READ]},gateway=f.host.actionClient(f.reference);
   await assert.rejects(gateway.invoke(unissued,gitActions.integrationRead,source),{code:"host.plugin_caller_invalid"});
   await assert.rejects(gateway.invoke(unissued,gitActions.integrationPrepare,{...source,files,operation_id:randomUUID()}),{code:"host.plugin_caller_invalid"});
   assert.equal(composition.agentHost.reviews.list(f.projectId).length,asked,"none of those refusals left a review");

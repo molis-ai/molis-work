@@ -10,7 +10,8 @@ import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { createMcpActionGrant, resolveMcpActionContext, assertMcpActionAuthority, openByDefault } from "../apps/local-host/dist/mcp-action-grants.js";
 import { parseMcpToolPreference, readMcpToolPreference, writeMcpActionGrant, writeMcpActionGrants, mcpToolPreferencePath } from "../apps/local-host/dist/mcp-settings-store.js";
 
-const caller: ActionCallContext = { actor_id: "runtime:client-a", project_id: "a", audience: "mcp", permissions: [] };
+import { hostOwnCall } from "./fixtures/principals.js";
+const caller: ActionCallContext = { actor_id: "runtime:client-a", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:client-a" }, permissions: [] };
 function view(scope: "home" | "project" = "project", version = 1, provider = "unknown-plugin"): ActionView {
   return { capability_id: `unknown.${scope}.write`, version, operation: "command", provider: { provider_id: provider, title: "Unknown", kind: "plugin" },
     availability: { available: false, code: "actions.forbidden", reason: "Not authorized" },
@@ -162,7 +163,7 @@ test("Host inspection exposes metadata without execution rights; exact scope and
     action: { title: "Block", description: "Hold the project's queue", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
       input_schema: { type: "object" }, output_schema: { type: "null" } } };
   host.registerAction(blocking, async () => { entered.resolve(); await release.promise; return null; });
-  const first = host.client(reference).invoke(blocking, {}); await entered.promise;
+  const first = host.actionClient(reference).invoke(hostOwnCall(reference), blocking, {}); await entered.promise;
   const mutable = { ...authorized, allowed_actions: [...authorized.allowed_actions!] };
   const queued = client.invoke({ ...mutable, validate_authority: async ref => assertMcpActionAuthority(caller, [action], await readMcpToolPreference(home), ref) }, action, {});
   const rejected = assert.rejects(queued, { code: "mcp.action_revoked" });
@@ -207,7 +208,7 @@ test("permission-free system defaults can be revoked per client and restored, wi
 });
 
 test("PMAT-24 the built-in Agent holds project knowledge without a grant record, only in its project, and a revoked record wins", () => {
-  const agent: ActionCallContext = { actor_id: "agent:prologue", project_id: "a", audience: "agent", permissions: [] };
+  const agent: ActionCallContext = { actor_id: "agent:prologue", project_id: "a", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
   const knowledge: ActionView = { ...view("project"), capability_id: "knowledge.read", operation: "query", provider: { provider_id: "system.knowledge", title: "项目资料", kind: "system" },
     action: { ...view("project").action, kind: "query", effect: "read", audiences: ["agent", "mcp"], permissions: ["knowledge:read"] } };
   const reader = (project: string | undefined, kind: "query" | "operation" = "query"): ActionView => ({ ...view("project"), capability_id: "pages.subject.read", operation: kind === "query" ? "query" : "command",
@@ -232,7 +233,7 @@ test("PMAT-24 the built-in Agent holds project knowledge without a grant record,
 });
 
 test("SKP-10 a round's own system.skills reads are open to its tool calls only while the Host writes skill_round", () => {
-  const agent: ActionCallContext = { actor_id: "agent:prologue", project_id: "a", audience: "agent", permissions: [] };
+  const agent: ActionCallContext = { actor_id: "agent:prologue", project_id: "a", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
   const round = { ...agent, skill_round: { consumer: "coding" as const, named: [] } };
   const skillView = (capabilityId: string, operation: "query" | "command", state: "query" | "operation"): ActionView => ({ ...view("project"), capability_id: capabilityId,
     operation, provider: { provider_id: "system.skills", title: "技能", kind: "system" },

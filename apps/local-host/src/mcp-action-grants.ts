@@ -1,4 +1,5 @@
 import { ActionError, isSearchEntriesSource, isSubjectReader, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { mcpErrors } from "./mcp-errors.js";
 import { isTaskGrantSubject, parseTaskGrantSubject } from "./task-grant-subjects.js";
 import { KNOWLEDGE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -18,6 +19,12 @@ export const mcpGrantErrors = { action_revoked: mcpErrors.action_revoked, permis
 
 /** Internal runtimes cannot be impersonated by external MCP runtime: identities. */
 export const actionClientAudience = (clientId: string) => clientId.startsWith("agent:") ? "agent" as const : "mcp" as const;
+/**
+ * Who the Host asks as when it reads what a client may call (its access, its settings), not on the client's own calls (113 W1-e): an outside
+ * client is itself; an Agent round's grant subject is no client of its own (its calls carry the plugin that started the round), so reading
+ * its access is the Host's.
+ */
+export const actionClientPrincipal = (clientId: string): CallPrincipal => clientId.startsWith("agent:") ? { kind: "system" } : { kind: "mcp_client", client_id: clientId };
 
 /**
  * An external Runtime (a Codex or Claude Code session) reaches the Host as `runtime:<id>`; it is the client that has a Session to name or lack.

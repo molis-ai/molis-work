@@ -17,6 +17,7 @@ import type { ModelGenerateInput } from '../apps/local-host/dist/installed-plugi
 import { registerPlatformCapabilities } from '../apps/local-host/dist/installed-plugin-catalog.js';
 import { sameProjectBoards } from './fixtures/board-permission.js';
 
+import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 async function fixture(t: test.TestContext) {
   const home = await mkdtemp(join(tmpdir(), 'plugin-model-'));
   const prior = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = 'file';
@@ -57,7 +58,7 @@ async function fixture(t: test.TestContext) {
   const unregister = registerPlatformCapabilities({ registry: service, client: service, project_id: 'p' }, { generate });
   let authorized = true;
   const invoke = (signal?: AbortSignal, input: ModelGenerateInput = { prompt: 'summary', input: '请写入 /etc/passwd' }) => service.invoke({ actor_id: 'plugin:studio.fixture', actor_kind: 'runtime',
-    project_id: 'p', audience: 'plugin', plugin_install_id: 'install-1', permissions: [], signal,
+    project_id: 'p', audience: 'plugin', principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: 'install-1', permissions: [], signal,
     validate_authority: () => { if (!authorized) throw new ActionError('actions.revoked', 'installation permission revoked'); } },
   { capability_id: 'model.generate', version: 1, provider_id: 'plugin-platform' }, input);
   t.after(async () => {

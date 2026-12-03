@@ -122,7 +122,7 @@ test("the person's rules are the Assistant's own actions: found by agents, addin
     const actions = new ActionService();
     const service = new AssistantService(new AssistantStore(new DatabaseSync(":memory:")), { pages: async () => ["home", "pages"], host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
     registerAssistantRuleActions(actions, () => service, home);
-    const caller = { actor_id: "web-user", actor_kind: "runtime" as const, project_id: null, audience: "agent" as const, permissions: [] };
+    const caller = { actor_id: "web-user", actor_kind: "runtime" as const, project_id: null, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: [] };
     const found = actions.discover(caller).filter(view => view.provider.provider_id === "system.assistant.rules" && view.capability_id.startsWith("assistant.rules."));
     assert.deepEqual(found.map(view => [view.capability_id, view.operation]).sort(), [["assistant.rules.add", "command"], ["assistant.rules.list", "query"], ["assistant.rules.remove", "command"]]);
     const added = await actions.invoke(caller, ASSISTANT_RULE_ACTIONS.add, { kind: "quiet", surfaces: ["pages"], except: ["failed"], label: "写文档时不要提醒，失败除外" }) as { rules: AssistantRule[] };
@@ -146,7 +146,7 @@ test("RAC-1602 RAC-1603: adding a timed round outside a work and removing anothe
     const store = new AssistantStore(new DatabaseSync(":memory:"));
     const service = new AssistantService(store, { pages: async () => ["home", "pages"], host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
     registerAssistantRuleActions(actions, () => service, home);
-    const person = { actor_id: "web-user", actor_kind: "runtime" as const, project_id: null, audience: "agent" as const, permissions: [] };
+    const person = { actor_id: "web-user", actor_kind: "runtime" as const, project_id: null, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: [] };
     // RAC-1602: a person, or an MCP client, calls "add a timed round" outside a work; the handler refuses before touching the service.
     const addError = await actions.invoke(person, ASSISTANT_FOLLOW_UP_ACTIONS.add, { text: "提醒我看一眼", at: new Date(Date.now() + 3_600_000).toISOString(), label: "一小时后" })
       .then(() => null, (error: unknown) => error);

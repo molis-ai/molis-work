@@ -54,7 +54,7 @@ export function renderInputReceiptsExample(say: CatalogSay = resolveCatalogSay()
     paint();
     const steps=[{state:'read'}];
     document.querySelector('[data-rc-step]')?.addEventListener('click',()=>{const next=steps.shift();if(!next)return;Object.assign(turns[1].steer,next);paint();
-      queueMicrotask(()=>queueMicrotask(()=>{const said=[...document.querySelectorAll('body > p.mw-sr-only[role=status]')].map(node=>node.textContent).filter(Boolean).pop();const out=document.querySelector('[data-rc-said]');if(out&&said)out.textContent=said;}));});
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{const said=document.querySelector('[data-mw-announce=polite]')?.textContent;const out=document.querySelector('[data-rc-said]');if(out&&said)out.textContent=said;}));});
   })();`;
   return `<style>${INPUT_RECEIPTS_STYLES}${STATIC_STYLES}</style>
   <div class="mw-rc-specimens">

@@ -3,7 +3,7 @@ import { HOST_WORKSPACE_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/pla
 import { hostLog } from "./host-log.js";
 import type { PluginPlatform } from "./plugin-platform.js";
 import type { LocalProjectDatabase } from "./project-database.js";
-import { projectCallCaller } from "./project-call-caller.js";
+import { bindCall } from "@molis-ai/molis-work-kernel";
 import { runningProjectPluginPlatforms, type ProjectPluginPorts } from "./project-plugins.js";
 
 /**
@@ -40,7 +40,10 @@ export function announceProjectOpened(platform: PluginPlatform, ports: Pick<Proj
   const earlier = opened.get(platform);
   if (earlier) return earlier;
   const announcing: Promise<void> = Promise.resolve().then(async () => {
-    const directories = await ports.actions.client.invoke(projectCallCaller(ports.projectId, () => ({})), projectDirectoryActions.get, {}) as ProjectDirectories;
+    // The Host itself reads the folders to announce the project it just opened: no person, plugin or client asked, so the principal is
+    // `system` (113 W1-e). It only reads; the announcement carries no one's authority.
+    const caller = bindCall({ actor_id: "local-host", project_id: ports.projectId, audience: "user", permissions: [], principal: { kind: "system" } });
+    const directories = await ports.actions.client.invoke(caller, projectDirectoryActions.get, {}) as ProjectDirectories;
     const output = directories.directories.find(item => item.roles.includes("output"));
     platform.hostEvents.broadcast({ event_type_id: HOST_WORKSPACE_CHANGED_EVENT, type_version: 1, payload: { workspace_id: output?.workspace_id ?? "", cause: "project-opened" } });
     await platform.hostEvents.drain();

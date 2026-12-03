@@ -161,7 +161,7 @@ test("ASC-25 ASC-34: setup context is scoped to the actor, session and project a
   }, "context round completes");
   const first = await settled(1), session = first.work.session_id!;
   const prepare = (actor_id: string, runtime_session_id: string, project_id: string | null, title: string) => (project_id ? home.host.actionClient(project.reference) : home.host.homeActionClient()).invoke({
-    actor_id, runtime_session_id, project_id, audience: "agent", permissions: ["connectors:management:write"],
+    actor_id, runtime_session_id, project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["connectors:management:write"],
   }, connectorSetupAction, { service_id: "model-api", method: "token", display_name: title }) as Promise<{ authorization_id: string }>;
   const own = await prepare("web-user", session, project.project_id, "Own request");
   await prepare("another-person", session, project.project_id, "Other actor");

@@ -211,6 +211,9 @@ test("SYS-15 S-47 page actions use the real definition, declared dependencies an
     f.request("/api/host/plugin-page-actions", { method: "POST", headers: { "x-molis-plugin-page": page_id }, body: { reference, input } });
   const own = await invoke(source.save, { text: "own-page" }); assert.equal(own.status, 200, await own.clone().text());
   assert.equal((await (await invoke(source.state)).json()).value, "own-page");
+  // 113 W1-e C-05: the page is the plugin's own script, so its own calls speak as the plugin for the person, never as the person acting directly.
+  assert.deepEqual(source.seen.at(-1)?.principal, { kind: "plugin", plugin_uuid: source.id });
+  assert.equal(source.seen.at(-1)?.audience, "user");
   const consumed = await invoke(target.state); assert.equal(consumed.status, 200, await consumed.clone().text());
   assert.equal((await consumed.json()).value, "target-owned");
   assert.notEqual((await invoke(target.save, { text: "forbidden" })).status, 200, "consumes alone does not grant the target's write or audience");

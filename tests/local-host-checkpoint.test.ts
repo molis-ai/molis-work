@@ -4,6 +4,7 @@ import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityInvocation } from "@molis-ai/molis-work-contracts/platform/app-host";
 
+import { hostOwnClient } from "./fixtures/principals.js";
 test("trusted capability checkpoints remain outside business input and cannot outlive caller or registration", async () => {
   const capability: ActionDefinition<{ value: number }, number> = { capability_id: "fixture.effect", version: 1, operation: "command",
     action: { title: "Effect", description: "Add a value", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
@@ -23,12 +24,12 @@ test("trusted capability checkpoints remain outside business input and cannot ou
   try {
     let allowed = true;
     const before_effect = async () => { if (!allowed) throw new Error("authority revoked"); };
-    assert.equal(await host.client(reference).invoke(capability, { value: 1 }, { before_effect }), 1);
+    assert.equal(await hostOwnClient(host, reference).invoke(capability, { value: 1 }, { before_effect }), 1);
     await assert.rejects(checkpoint!.beforeEffect(), { code: "actions.expired" });
     for (const mode of ["revoked", "replaced"] as const) {
       const entered = new Promise<void>(resolve => { enter = resolve; });
       wait = new Promise<void>(resolve => { release = resolve; });
-      const pending = host.client(reference).invoke(capability, { value: 10 }, { before_effect });
+      const pending = hostOwnClient(host, reference).invoke(capability, { value: 10 }, { before_effect });
       const rejected = assert.rejects(pending, mode === "revoked" ? /authority revoked/ : { code: "actions.provider_changed" });
       await entered;
       if (mode === "revoked") allowed = false;
@@ -38,6 +39,6 @@ test("trusted capability checkpoints remain outside business input and cannot ou
       allowed = true;
     }
     wait = Promise.resolve();
-    assert.equal(await host.client(reference).invoke(capability, { value: 2 }, { before_effect }), 3);
+    assert.equal(await hostOwnClient(host, reference).invoke(capability, { value: 2 }, { before_effect }), 3);
   } finally { release?.(); remove(); await host.close(); }
 });

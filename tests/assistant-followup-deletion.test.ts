@@ -140,7 +140,7 @@ for (const stage of ["session.read", "run.start"] as const) {
     const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, projectTitle: async () => "Project", timeZone: "UTC",
       // The person's client bound as the Host binds it: the follow-up's control joins its checks at each call (bindActionClient).
       authority: async work => assistantAuthority(local, work, () => new Set()), personActions: async () => bindActionClient(client,
-        () => ({ actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: [] })) }, "web-user");
+        () => ({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] })) }, "web-user");
     t.after(async () => { release.resolve(); service.continuations.close(); await adapter.close(); await local.close(); db.close(); executor.close(); await rm(directory, { recursive: true, force: true }); });
     await service.notices.attachSchedule();
     const sent = await service.send({ text: "Start as Assistant", request_id: "executor-followup-0001" }, { project_ref: project });

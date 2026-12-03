@@ -17,6 +17,7 @@ const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node")
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { installHostUiText, LocalHost, AssistantStore, AssistantService, assistantAuthority, hostQuestionTypes } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { roundParts } from "./fixtures/round-parts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -38,6 +39,10 @@ function reply(tool?: { name: string; input: unknown }, text = "好的。"): Res
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
 
+// The text a part is handed keeps the rule for every brought text: past one material's text it brings its beginning and its title says so.
+const { material_text_chars: ONE_TEXT, round_materials: MOST_TEXTS, round_text_chars: ALL_TEXT } = CONVERSATION_ATTACHMENT_LIMITS;
+const INTERVIEW = "用户说每周要手工对账两小时。" + "补".repeat(ONE_TEXT);
+
 // PWA-127: explicitly handed-off work runs in the background as a work of its own, with nothing proactive switched on in this fixture.
 test("a work hands an independent part to a work of its own, waits for it, reads back what it did; one level deep and bounded", { timeout: 90_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-delegation-"));
@@ -46,7 +51,7 @@ test("a work hands an independent part to a work of its own, waits for it, reads
   const parentTools: string[][] = [], childTools: string[][] = [];
   let parentStep = 0;
   const parentScript = [
-    () => reply({ name: "delegate-work", input: { title: "整理访谈要点", brief: "把给你的访谈记录整理成三条要点。", acceptance: "恰好三条、每条一句话", materials: [{ title: "访谈记录", text: "用户说每周要手工对账两小时。" }] } }),
+    () => reply({ name: "delegate-work", input: { title: "整理访谈要点", brief: "把给你的访谈记录整理成三条要点。", acceptance: "恰好三条、每条一句话", materials: [{ title: "访谈记录", text: INTERVIEW }] } }),
     () => reply({ name: "check-delegated-work", input: { wait_seconds: 20 } }),
     (body: any) => { assert.match(JSON.stringify(body.messages), /对账/, "the parent reads back the child's reply"); return reply(undefined, "子任务已整理出三条要点。"); },
   ];
@@ -78,7 +83,10 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     // event of the line is done for that event unless the round placed it elsewhere (a personal work has no line).
     assert.deepEqual([done.delegated![0]!.created_at, done.delegated![0]!.serves, done.delegated![0]!.line_event], [child.work.created_at, sent.work.scope.kind === "project" ? [{ kind: "assistant_work", id: sent.work.work_id }] : undefined, undefined]);
     assert.equal(child.work.state, "completed");
-    assert.deepEqual(child.rounds[0]!.materials.map(material => material.title), ["访谈记录"], "the child gets only the material handed to it");
+    assert.equal(child.rounds[0]!.materials.length, 1, "the child gets only the material handed to it");
+    const handed = store.rounds(child.work.work_id)[0]!.materials[0]! as { title: string; text?: string };
+    assert.ok(handed.title !== "访谈记录" && handed.title.includes("访谈记录"), "its title says only the beginning came along");
+    assert.equal(handed.text, INTERVIEW.slice(0, ONE_TEXT), "a long text brings its beginning, not dropped");
     assert.ok(parentTools[0]!.includes("delegate-work"), "the parent may delegate");
     assert.ok(!childTools[0]!.includes("delegate-work") && !childTools[0]!.includes("check-delegated-work"), "a delegated work does not delegate further");
     assert.deepEqual(done.rounds[0]!.activity.map(item => item.verb), ["delegate", "delegate-check"]);
@@ -104,6 +112,14 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     // W2-18-A4-LIMITS-01: the limits are the Assistant's own table, in the words the model has always been told.
     await assert.rejects(delegation.follow_up(child.work.work_id, "再改一次"), (error: unknown) => error instanceof ActionError && error.code === "assistant.limit" && error.kind === "invalid"
       && error.message === "已经追加过 2 次；仍达不到验收时停止它，并把实际情况告诉用户", "follow-ups are bounded");
+    // More texts than one Send carries: the part does not start, and the round is told so (nothing is dropped in silence).
+    const many = Array.from({ length: MOST_TEXTS + 1 }, (_, index) => ({ title: `段 ${index + 1}`, text: "x" }));
+    await assert.rejects(delegation.start({ title: "太多", brief: "b", acceptance: "a", materials: many }),
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.limit" && error.message.includes(String(MOST_TEXTS)), "too many texts are refused, not cut");
+    // As much text in all as one Send carries, counting each text as far as it is brought: more is refused, not cut.
+    const heavy = Array.from({ length: Math.ceil(ALL_TEXT / ONE_TEXT) + 1 }, (_, index) => ({ title: `段 ${index + 1}`, text: "x".repeat(ONE_TEXT) }));
+    await assert.rejects(delegation.start({ title: "太长", brief: "b", acceptance: "a", materials: heavy }),
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.limit" && error.message.includes(String(ALL_TEXT)), "too much text in all is refused, not cut");
     // Each follow-up is a step of its own beside the part, named after it: an ended step takes nothing under it.
     const part = childStored.delegated_by!.node_id;
     assert.deepEqual((await graph()).filter(node => node.node_id !== "work").map(node => [node.node_id, node.parent, node.state]),

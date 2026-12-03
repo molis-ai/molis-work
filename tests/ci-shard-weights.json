@@ -50,7 +50,6 @@
  "tests/action-sessions-contract.test.ts": 1,
  "tests/action-sync.test.ts": 9,
  "tests/action-usages.test.ts": 16,
- "tests/action-version-precondition.test.ts": 1,
  "tests/affected-tests.test.ts": 14,
  "tests/agent-action-selection.e2e.test.ts": 21,
  "tests/agent-action-tools-prologue.test.ts": 7,

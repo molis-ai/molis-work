@@ -242,7 +242,7 @@ test("MEM-V0-A4-L real opposite Assistant requests do not let the earlier archiv
   await untilSetup(async () => { const read = await f.call<AssistantWorkView>(f.project.project_id, `/api/assistant/works/${id}`); return read.body.work.state === "completed" ? read : undefined; }, "opposite-request work completed");
   const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue"), lifecycle = adapter.sessionLifecycle!;
   const project = f.project.project_id;
-  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, project_id: project, audience: "user" as const, permissions: [] };
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, project_id: project, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
   const reference = molisWorkHostProjectReference({ projectId: project, databasePath: f.project.database_path });
   const personActions = bindActionClient(f.host.actionClient(reference), () => caller);
   const scope = { work_id: id, lifetime: "work" as const, choices: [] };
@@ -300,7 +300,7 @@ test("MEM-V0-A4-L nonempty task memory stays current after start returns and the
   });
   const row = f.project, reference = molisWorkHostProjectReference({ databasePath: row.database_path, projectId: row.project_id });
   const manager = bindActionClient(f.host.actionClient(reference), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: row.project_id,
-    audience: "user" as const, permissions: [...MEMORY_PERMISSIONS] }));
+    audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   await manager.invoke(memoryActions.savePrefs, { scope: "project", preset: "reviewed" });
   const saved = await manager.invoke(memoryActions.write, { scope: "project", kind: "convention", text: "Release checklist A4_L_NONEMPTY_ORIGINAL: keep rollback instructions." });
   assert.ok(saved.memory);

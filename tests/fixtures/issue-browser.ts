@@ -57,7 +57,7 @@ export async function issueView(t: TestContext, b: IssueBrowser, evidence = "iss
     composerFocused: async () => {
       try { await until("d.hasFocus() && d.activeElement === $('[data-issue-composer] [name=description]')"); }
       catch (error) { throw new Error(JSON.stringify({ child: await ask("({focus:d.hasFocus(),active:d.activeElement?.outerHTML.slice(0,180),hidden:d.body.hidden})").catch(String),
-        owner: await b.evaluate(`(()=>{const outer=document.querySelector(${JSON.stringify(ISSUE_FRAME)}),d=outer?.contentDocument;return{focus:d?.hasFocus(),active:d?.activeElement?.outerHTML.slice(0,180),top:document.activeElement?.outerHTML.slice(0,180),hidden:outer?.hidden};})()`) }), {cause:error}); }
+        owner: await b.evaluate(`(()=>{const outer=document.querySelector(${JSON.stringify(ISSUE_FRAME)}),d=outer?.contentDocument;return{focus:d?.hasFocus(),active:d?.activeElement?.outerHTML.slice(0,180),top:document.activeElement?.outerHTML.slice(0,180),hidden:outer?.hidden,topFocus:document.hasFocus(),visibility:document.visibilityState,activation:{active:navigator.userActivation?.isActive,ever:navigator.userActivation?.hasBeenActive},frames:[...document.querySelectorAll('[data-side-frame]')].map(f=>({src:f.getAttribute('src'),loaded:'loaded' in f.dataset,hidden:!!f.closest('[hidden]'),focus:f.contentDocument?.hasFocus()}))};})()`) }), {cause:error}); }
     },
     press: child.click,
     point: child.point,

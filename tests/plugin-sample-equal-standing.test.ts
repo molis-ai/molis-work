@@ -75,7 +75,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   const definition = (await import(new URL("index.mjs", SAMPLE).href)).default as PluginDefinition;
   const home = await openTestHome(t, { host: { pluginFixtures: { project: [definition] } } });
   const project = await home.createProject("Sample standing");
-  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, permissions: ["storage:private"] };
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["storage:private"] };
   const views = await home.host.inspectActions(person, project.reference);
   const own = views.filter(view => view.provider.plugin_id === PLUGIN && view.availability.available);
   const view = (name: string) => own.find(item => item.capability_id === id(name))!;

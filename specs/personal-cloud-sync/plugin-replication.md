@@ -20,7 +20,7 @@ Portable business assets from every installed plugin can follow a personal accou
 - A business write and its change journal commit together, including child records and tombstones. First installation seeds existing data once.
 - Remote reconciliation is transactional; stable object/child IDs and ordering survive. Editor CAS versions are local and must advance on remote writes.
 - Pending publication/execution is never transported or erased. Referenced fixed Artifact versions must exist before applying the dependent record.
-- Cross-project ID collisions, unknown fields, malformed domain data and oversized content fail without partial restoration. Current D1 metadata is capped at 512 KiB; connected owners slice larger portable content through private R2, within domain limits and the 100 MB account budget.
+- Cross-project ID collisions, missing fields, malformed domain data and oversized content fail without partial restoration. Fields the receiver does not know are ignored and never stored (D-03; SDK `readFields`/`readRow`). Current D1 metadata is capped at 512 KiB; connected owners slice larger portable content through private R2, within domain limits and the 100 MB account budget.
 - Concurrent edits preserve both sides for explicit resolution. Restore never calls a model, external API, scheduler or plugin installer.
 - New plugin collections remain opt-in. Host exposes actual registered adapters, not manifest-only promises.
 - Explicit Host opt-in remains required. The approved cloud-sync phase adds trusted HTTPS or fixed localhost transport; no production deployment or real-account upload is part of implementation tests.

@@ -20,6 +20,7 @@ import { inboxContentActions } from "@molis-ai/molis-work-plugin-inbox";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { initializeBoard } from "./fixtures/goals-board.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 // The Host grants the content hand-offs these permissions (Feed, Pages, 灵光 and Inbox content actions).
 const contentPermissions = [...feedManifest.actions!, ...Object.values(pagesContentActions), ...Object.values(lingguangContentActions), ...Object.values(inboxContentActions)]
   .flatMap(definition => definition.action.permissions);
@@ -29,7 +30,7 @@ async function fixture(t: test.TestContext) {
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
   await initializeBoard(host, ref, { actor_id: "owner", idempotency_key: "init" });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", permissions };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions };
   const client = host.actionClient(ref);
   const as = (audience: ActionAudience) => bindActionClient(client, () => ({ ...caller, audience }));
   return { home, host, ref, caller, client, bound: as("user"), as };
@@ -97,7 +98,7 @@ function completeModel(state: { revoked: boolean; dispatched: number; sawBeforeD
   const model = hostModel(state, reply);
   return async (prompt: unknown, options?: { beforeDispatch?: () => Promise<void> }) => ({ text: await model(prompt, options), validateResult: () => {} });
 }
-const revocable = (state: { revoked: boolean }, audience: ActionAudience = "agent"): ActionExecutionContext => ({ actor_id: "agent-1", project_id: "p", audience, permissions: [],
+const revocable = (state: { revoked: boolean }, audience: ActionAudience = "agent"): ActionExecutionContext => ({ actor_id: "agent-1", project_id: "p", audience, principal: simulatedPrincipal(audience, "agent-1"), permissions: [],
   beforeEffect: async () => { if (state.revoked) throw Object.assign(new Error("grant revoked"), { code: "actions.forbidden" }); } });
 const handle = (handlers: ActionHandlerBinding[], capabilityId: string) => handlers.find(handler => handler.capability_id === capabilityId)!;
 
@@ -167,7 +168,7 @@ test("QA-019 W5-01-PPT-05: a model grant withdrawn after the answer stops ppt.ou
     const context: PluginStartContext = { install_id: "ppt-test", installation_generation: "1", provider_id: "ppt-test", plugin_id: PPT_PLUGIN_ID, version: "0.0.0", deployment: "local", grants: [...grants],
       project_id: "p", services: { database, artifacts, model, ui: { register: () => {}, unregister: () => {} } }, requireGrant: () => {} };
     const handlers = (await createPptPlugin().start(context)).actions!;
-    const caller: ActionExecutionContext = { actor_id: "owner", project_id: "p", audience: "user", permissions: PPT_ACTION_PERMISSIONS,
+    const caller: ActionExecutionContext = { actor_id: "owner", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS,
       beforeEffect: async () => { events.push("beforeEffect"); }, assert_authority_current: () => {} };
     const run = async <I, O>(definition: ActionDefinition<I, O>, input: I) => await handlers.find(handler => handler.capability_id === definition.capability_id)!.handle(caller, input) as O;
     const { presentation: deck } = await run(pptActions.create, { title: "P" });

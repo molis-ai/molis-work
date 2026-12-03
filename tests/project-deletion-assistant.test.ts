@@ -64,11 +64,12 @@ test("deleting a project removes the Assistant's works that belong to it, archiv
 test("S-conversation-attachments: deleting a project drops the pictures only its Assistant works sent, with the same rule for documents (B35-R5)", async t => {
   const { home, store, gone, kept } = await assistantHome(t);
   const attachments = assistantAttachments(home);
+  const attach = async (upload: Parameters<typeof attachments.attach>[0]) => (await attachments.attach(upload)).attachment;
   const picture = (tag: string) => Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.from(tag)]).toString("base64");
-  const only = await attachments.attach({ file_name: "only.png", data_base64: picture("only-in-the-deleted-project") });
-  const shared = await attachments.attach({ file_name: "shared.png", data_base64: picture("in-both-projects") });
+  const only = await attach({ file_name: "only.png", data_base64: picture("only-in-the-deleted-project") });
+  const shared = await attach({ file_name: "shared.png", data_base64: picture("in-both-projects") });
   const sharedText = "Shared original";
-  const doc = (title: string, contents: string) => attachments.attach({ file_name: title, data_base64: Buffer.from(contents).toString("base64") });
+  const doc = (title: string, contents: string) => attach({ file_name: title, data_base64: Buffer.from(contents).toString("base64") });
   const onlyDoc = await doc("only.txt", "Deleted project's original"), sharedDoc = await doc("shared.txt", sharedText);
   const material = (attached: typeof only) => ({ material_id: `image-${attached.title}`, kind: "image" as const, title: attached.title, explicit: true,
     image: { attachment: attached.ref, media_type: attached.media_type, byte_length: attached.byte_length } });

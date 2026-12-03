@@ -18,7 +18,7 @@ import { CarrySettling, PlacementService, PLACEMENT_LEDGER_ACCESS, type Placemen
 
 const reader = defineSubjectContextAction("notes.subject.read", 1, "note", "笔记", ["notes:read"]);
 const mover = defineObjectMoveAction("notes.placement.move", 1, ["note"], "笔记", ["notes:write"]);
-const owner = (project_id: string | null): ActionCallContext => ({ actor_id: "web-user", project_id, audience: "user", permissions: ["notes:read", "notes:write"] });
+const owner = (project_id: string | null): ActionCallContext => ({ actor_id: "web-user", project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write"] });
 const old = { kind: "note", id: "n1", project_id: "personal" };
 
 function ledgerDatabase(db: DatabaseSync): ContextLedgerDatabase {

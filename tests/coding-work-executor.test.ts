@@ -60,7 +60,7 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
   catalog.close();
   await mkdir(join(home, "fixture"));
   const { host, withCatalog } = catalogHost(home);
-  const owner: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: ["artifact:read", "artifact:write", "storage:private"] };
+  const owner: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] };
   const client = host.actionClient(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }));
   // The project's one folder is its output, a folder of its own named `fixture`.
   const folders = await setOutput(client, { ...owner, permissions: ["projects:settings"] }, join(home, "fixture"));
@@ -139,7 +139,7 @@ test("CHO-37 SSC-05 SSC-17 batch 12 item 1: a folder the person can browse does 
   catalog.close();
   await mkdir(join(home, "output"));
   const { host, withCatalog } = catalogHost(home);
-  const owner: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: ["artifact:read", "artifact:write", "storage:private", "projects:settings"] };
+  const owner: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private", "projects:settings"] };
   const client = host.actionClient(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }));
   const invoke = <Output>(role: WorkExecutorRole, input: unknown) => client.invoke(owner, roles[role], input) as Promise<Output>;
   try {
@@ -171,7 +171,7 @@ test("W5-01-CODING-77..81 a round the Assistant starts is the page's round: same
   const f = await codingProductHost(t, async () => { await held; return cogniaModelResponse("好的。"); });
   t.after(() => release());
   const project = f.project.project_id;
-  const owner: ActionCallContext = { actor_id: "web-user", project_id: project, audience: "user", permissions: ["artifact:read", "artifact:write", "storage:private"] };
+  const owner: ActionCallContext = { actor_id: "web-user", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] };
   const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: project }));
   const invoke = <Output>(role: WorkExecutorRole, input: unknown) => client.invoke(owner, roles[role], input) as Promise<Output>;
   const page = (sessionId: string) => f.call<{ session: { runtime_session_id: string | null }; configuration: unknown; runs: Array<{ ref: { run_id: string } }> }>(project, `/api/plugins/${CODING}/sessions/${sessionId}`);

@@ -27,7 +27,7 @@ async function fixture(run: (f: { home: string; host: MolisWorkLocalHost; caller
   const home = await mkdtemp(join(tmpdir(), "lingguang-actions-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", permissions: LINGGUANG_ACTION_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: LINGGUANG_ACTION_PERMISSIONS };
   const client = host.actionClient(ref);
   try { await run({ home, host, caller, client, ref, bound: bindActionClient(client, () => caller) }); }
   finally { await host.close(); await rm(home, { recursive: true, force: true }); }
@@ -174,7 +174,7 @@ test("RAC-31 real Runtime HTTP shares Host actions, rejects project tampering an
     const path = `/projects/${project.project_id}/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks`;
     const { spark } = await http(path, { title: "Canonical", body: "Same data" });
     const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-    const bound = bindActionClient(host.actionClient(ref), () => ({ actor_id: "owner", project_id: project.project_id, audience: "user", permissions: LINGGUANG_ACTION_PERMISSIONS }));
+    const bound = bindActionClient(host.actionClient(ref), () => ({ actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: LINGGUANG_ACTION_PERMISSIONS }));
     assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.body, "Same data");
     await http(`${path}?project_id=other`, { title: "Denied" }, 403);
     await http(path, { project_id: "other", title: "Denied" }, 403);
@@ -271,7 +271,7 @@ test("a streamed reply shows the model's text as it comes; closing the request s
     const { spark } = await (await post(path, { title: "Stream", body: "A thought" })).json() as { spark: { id: string } };
     const { conversation } = await (await post(`${path}/conversations`, { spark_ids: [spark.id] })).json() as { conversation: { id: string } };
     const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-    const bound = bindActionClient(host.actionClient(ref), () => ({ actor_id: "owner", project_id: project.project_id, audience: "user", permissions: LINGGUANG_ACTION_PERMISSIONS }));
+    const bound = bindActionClient(host.actionClient(ref), () => ({ actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: LINGGUANG_ACTION_PERMISSIONS }));
     // Stopped: the page reads the first words, then closes the request.
     const controller = new AbortController();
     const first = await post(`${path}/conversations/${conversation.id}/messages`, { body: "继续" }, controller.signal);

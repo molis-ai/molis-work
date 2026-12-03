@@ -25,7 +25,7 @@ async function setBeforeReinstall(db: LocalProjectDatabase["db"], sdk: BoundActi
 }
 async function fixture(t: Parameters<typeof scheduleRuntimeFixture>[0]) {
   const f = await scheduleRuntimeFixture(t), store = await f.store();
-  const caller = { actor_id: "web-user", project_id: f.project.project_id, audience: "user" as const, permissions: SCHEDULE_ACTION_PERMISSIONS };
+  const caller = { actor_id: "web-user", project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: SCHEDULE_ACTION_PERMISSIONS };
   const person = bindActionClient(f.client, () => caller);
   const view = async (id: string) => { const found = (await person.invoke(scheduleActions.list, {})).jobs.find(row => row.job_id === id); assert.ok(found); return found; };
   return { ...f, person, caller, view, db: store.db, clock: scheduleServiceFor(store.db) };
@@ -130,11 +130,11 @@ test("Schedule reminder recovery can be cancelled and re-reviewed after reinstal
   const { store, origin, projectId, command, sessionId, navigate } = b;
   const { click, evaluate, waitFor } = await pluginFrameBrowser(t, b, "schedule");
   const ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: projectId! });
-  await b.localHost!.inspectActions({ actor_id: "web-user", project_id: projectId!, audience: "user", permissions: [] }, ref);
+  await b.localHost!.inspectActions({ actor_id: "web-user", project_id: projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, ref);
   // The installation as the Host's project sees and changes it (batch 109): the Home's row, its lifecycle kept by the instance running it.
   const repository = await b.localHost!.withProject(ref, runtime => pluginInstallRecords(runtime.store.db));
   const original = repository.list().find(row => row.plugin_id === ownerPlugin.id)!;
-  const person = bindActionClient(b.localHost!.actionClient(ref), () => ({ actor_id: "web-user", project_id: projectId!, audience: "user", permissions: SCHEDULE_ACTION_PERMISSIONS }));
+  const person = bindActionClient(b.localHost!.actionClient(ref), () => ({ actor_id: "web-user", project_id: projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS }));
   const schedule = scheduleServiceFor(store.db);
   const { id: reminderId, job } = await setBeforeReinstall(store.db, ownerPlugin.actions(projectId!), person, new Date(Date.now() + 86_400_000).toISOString());
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);

@@ -38,7 +38,7 @@ test("the gateway refuses a Runtime client that names no Session for an action t
   const ref = { capability_id: recorded.capability_id, version: recorded.version, provider_id: "fixture-gateway" };
   try {
     await grantGoalsMcp(served, project, CLIENT, [recorded]);
-    const bare: ActionCallContext = { actor_id: CLIENT, project_id: project.project_id, audience: "mcp", permissions: [] };
+    const bare: ActionCallContext = { actor_id: CLIENT, project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: CLIENT }, permissions: [] };
     const withoutSession = new LocalActionGatewayClient({ url: origin, homeDirectory: home, clientId: CLIENT, projectId: project.project_id });
     await withoutSession.discover(bare);
     await assert.rejects(withoutSession.invoke(bare, ref, { text: "no session" }), { code: "kernel.runtime_identity_missing", kind: "invalid" });

@@ -29,7 +29,7 @@ test("official MCP connection summaries obey live action grants, preserve bindin
     return { available: true };
   } });
   const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "user", actor_kind: "user", project_id: project.project_id,
-    audience: "user", permissions: ["goals:read", "goals:write", "projects:guidance-read", "projects:guidance"] }));
+    audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["goals:read", "goals:write", "projects:guidance-read", "projects:guidance"] }));
   // The Host's own web server: the access settings the grants go through, and the action service the MCP launcher reaches.
   const served = await serveTestHost(t, { home, host });
   const withHostCatalog = host.configurePersonalPlanning(home, withCatalog);
@@ -64,7 +64,7 @@ test("official MCP connection summaries obey live action grants, preserve bindin
     assert.equal(result.project_guidance, null); assert.equal(result.runtime_prompt_prefix, null); assert.deepEqual(result.resume, none);
     assert.ok(result.project_guidance_error.code); assert.equal(result.resume_error, undefined);
     assert.doesNotMatch(JSON.stringify(result), /Authorized goal content|Authorized project instruction/);
-    const caller = { actor_id: "runtime:context-actions", audience: "mcp" as const, project_id: project.project_id, permissions: [] };
+    const caller = { actor_id: "runtime:context-actions", audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: "runtime:context-actions" }, project_id: project.project_id, permissions: [] };
     const views = await host.inspectActions(caller, ref);
     const grant = async (capabilityId: string, enabled: boolean) => {
       const view = views.find(row => row.capability_id === capabilityId)!;

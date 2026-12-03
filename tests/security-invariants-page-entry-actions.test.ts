@@ -13,7 +13,7 @@ installHostUiText();
 // write, no other door's credential and no credential after its request is that call.
 
 const refused = (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden";
-const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: null, permissions: [], ...extra });
+const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [], ...extra });
 const pages = () => {
   const service = new ActionService();
   const providers = [contextOnboardingProvider(), agentReviewProvider(), assistantPanelProvider()];
@@ -41,7 +41,7 @@ test("S-page-entry-actions 2: without the page's own credential every write is r
     ["the credential's text written by hand", { user_action: text }],
     ["the same text, frozen", { user_action: Object.freeze({ ...text }) }],
     ["a call made on the person's behalf", { delegated_by: "7dbf91a7-59c1-407d-97e9-67ad0b76db20", user_action: text }],
-    ["an Agent's call", { audience: "agent", user_action: text }],
+    ["an Agent's call", { audience: "agent", principal: { kind: "assistant" }, user_action: text }],
   ];
   for (const definition of definitions) {
     for (const [label, extra] of cases) {

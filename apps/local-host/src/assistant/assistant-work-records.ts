@@ -16,7 +16,7 @@ export function recordAssistantWorkStep(home: string, projectId: string | null, 
   if (!work_id || !live) return;
   try {
     const call_id = currentCallId(), item = typeof asked.item === "string" ? asked.item : undefined;
-    live.sink("assistant").bind({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", permissions: [], ...(call_id ? { call_id } : {}) })
+    live.sink("assistant").bind({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], ...(call_id ? { call_id } : {}) })
       .record({ fact: "assistant.work", outcome: "succeeded", stage: step, work: { work_ref: work_id },
         subjects: [{ kind: "assistant_work", id: work_id }, ...(item ? [{ kind: "assistant_item", id: item }] : [])] });
   } catch (error) { hostLog.warn("observation", "assistant_record_failed", error); }

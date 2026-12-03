@@ -108,7 +108,7 @@ export declare const ONBOARDING_DOCUMENTS_RESULT_SCHEMA: {
                                 readonly maxLength: 1000;
                             };
                         };
-                        readonly required: readonly ("id" | "surface" | "title")[];
+                        readonly required: readonly ("title" | "id" | "surface")[];
                     };
                 };
                 readonly required: readonly ("subject" | "open")[];
@@ -193,7 +193,7 @@ export declare const ONBOARDING_DRAFT_GET_RESULT_SCHEMA: {
                                             readonly enum: ("partial" | "idle" | "connected" | "running" | "done" | "waiting" | "answer" | "paused" | "blocked" | "syncing" | "retrying" | "failed" | "interrupted" | "verify" | "stale" | "disconnected" | "unsaved" | "unread" | "read" | "archived" | "trashed")[];
                                         };
                                     };
-                                    readonly required: readonly ("state" | "text")[];
+                                    readonly required: readonly ("text" | "state")[];
                                 };
                                 readonly meta: {
                                     readonly type: "array";
@@ -228,7 +228,7 @@ export declare const ONBOARDING_DRAFT_GET_RESULT_SCHEMA: {
                         };
                     };
                 };
-                readonly required: readonly ("revision" | "notes" | "candidates" | "reference_only" | "batch_id")[];
+                readonly required: readonly ("candidates" | "revision" | "notes" | "reference_only" | "batch_id")[];
             };
         };
     };
@@ -274,7 +274,7 @@ export declare const ONBOARDING_DRAFT_INPUT_SCHEMA: {
             };
         };
     };
-    readonly required: readonly ("title" | "request_id" | "origin" | "materials")[];
+    readonly required: readonly ("title" | "origin" | "request_id" | "materials")[];
 };
 
 export declare const ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA: {
@@ -355,7 +355,7 @@ export declare const ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA: {
                                         readonly enum: ("partial" | "idle" | "connected" | "running" | "done" | "waiting" | "answer" | "paused" | "blocked" | "syncing" | "retrying" | "failed" | "interrupted" | "verify" | "stale" | "disconnected" | "unsaved" | "unread" | "read" | "archived" | "trashed")[];
                                     };
                                 };
-                                readonly required: readonly ("state" | "text")[];
+                                readonly required: readonly ("text" | "state")[];
                             };
                             readonly meta: {
                                 readonly type: "array";
@@ -390,7 +390,7 @@ export declare const ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA: {
                     };
                 };
             };
-            readonly required: readonly ("revision" | "notes" | "candidates" | "reference_only" | "batch_id")[];
+            readonly required: readonly ("candidates" | "revision" | "notes" | "reference_only" | "batch_id")[];
         };
     };
     readonly required: readonly "batch"[];
@@ -451,7 +451,7 @@ export declare const ONBOARDING_DRAFT_RESULT_SCHEMA: {
                                         readonly enum: ("partial" | "idle" | "connected" | "running" | "done" | "waiting" | "answer" | "paused" | "blocked" | "syncing" | "retrying" | "failed" | "interrupted" | "verify" | "stale" | "disconnected" | "unsaved" | "unread" | "read" | "archived" | "trashed")[];
                                     };
                                 };
-                                readonly required: readonly ("state" | "text")[];
+                                readonly required: readonly ("text" | "state")[];
                             };
                             readonly meta: {
                                 readonly type: "array";
@@ -486,7 +486,7 @@ export declare const ONBOARDING_DRAFT_RESULT_SCHEMA: {
                     };
                 };
             };
-            readonly required: readonly ("revision" | "notes" | "candidates" | "reference_only" | "batch_id")[];
+            readonly required: readonly ("candidates" | "revision" | "notes" | "reference_only" | "batch_id")[];
         };
     };
     readonly required: readonly "batch"[];

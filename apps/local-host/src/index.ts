@@ -155,6 +155,8 @@ export { createIntelligenceCollectAdapter, type IntelligenceCollectRequest, type
 
 export { withConnectorConnections } from "./connector-connection-store.js";
 export { connectLocalMcp } from "./connector-local-mcp-setup.js";
+export { callMcpConnectionTool, mcpSessionOwner } from "./connector-mcp.js";
+export type { McpSessionOwner } from "./connector-mcp-pool.js";
 export { installManagedConnectorTool, removeManagedConnectorTool } from "./connector-tool-install.js";
 export { retainConnectorSetupsForSession } from "./connector-setup-retain.js";
 export { connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE } from "./connector-management-actions.js";

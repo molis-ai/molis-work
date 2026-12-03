@@ -12,7 +12,7 @@ const FINGERPRINT = `ed25519:sha256:${"a".repeat(64)}`;
 const OTHER_KEY = `ed25519:sha256:${"b".repeat(64)}`;
 const PINNED = { level: "pinned", publisher_key_id: FINGERPRINT } as const;
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
-const caller = { actor_id: "identity-test", audience: "user" as const, project_id: "p", permissions: [] };
+const caller = { actor_id: "identity-test", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: "p", permissions: [] };
 
 function manifest(pluginId: string, signature: string): PluginManifest {
   return { plugin_uuid: pluginId, version: "1.0.0", name: "Identity fixture", kind: "app",

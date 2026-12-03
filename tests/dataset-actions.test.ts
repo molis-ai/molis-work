@@ -13,7 +13,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null) {
   const { home, host, createProject } = await openTestHome(t, { host: { completeText }, catalogPolicy: true });
   const { reference: ref } = await createProject("Dataset actions", ["dataset"]);
-  const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", permissions: DATASET_ACTION_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
   return { home, host, ref, caller, client, bound };
 }

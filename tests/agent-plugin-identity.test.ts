@@ -18,6 +18,7 @@ import { PENDING, within } from "./fixtures/stopped-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
+import { hostOwnCall } from "./fixtures/principals.js";
 const rejected = { code: "agent.session_unknown" };
 async function terminal(adapter: any, ref: any): Promise<AgentRunView> {
   return new Promise((resolve, reject) => {
@@ -80,7 +81,7 @@ test("real Plugin executor binds unknown Agent declarations and rejects forged o
     const unforged = await api.invoke(agent.createSession, ["prologue", { ...place, title: "Forged options" }], forgedControl);
     assert.deepEqual((await api.invoke(agent.readSession, [unforged])).owner, { project_id: project.project_id, plugin_id: a.plugin_id, install_id: a.install_id, actor_id: "web-user" });
     // The Host's own project client is no plugin's: it calls as the person, and the plugin-only Agent action refuses it before the Agent Host is asked.
-    await assert.rejects(local.client(project).invoke(agent.createSession, ["prologue", { ...place, title: "Unbound client" }]), { code: "actions.forbidden" });
+    await assert.rejects(local.actionClient(project).invoke(hostOwnCall(project), agent.createSession, ["prologue", { ...place, title: "Unbound client" }]), { code: "actions.forbidden" });
     assert.equal(modelCalls, 0);
     const session = await api.invoke(agent.createSession, ["prologue", { ...place, title: "Owned" }]);
     const view = await api.invoke(agent.readSession, [session]);
@@ -107,7 +108,7 @@ test("real Plugin executor binds unknown Agent declarations and rejects forged o
     const blocker = { capability_id: "fixture.hold", version: 1, operation: "command" as const, action: { title: "Hold", description: "Hold the project's line",
       kind: "operation" as const, effect: "local_write" as const, scope: "project" as const, audiences: ["user" as const], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
     local.registerAction(blocker, async () => { queueEntered(); await queueWait; });
-    const holding = local.client(project).invoke(blocker, {}); await queueReady;
+    const holding = local.actionClient(project).invoke(hostOwnCall(project), blocker, {}); await queueReady;
     const queued = api.invoke(agent.createSession, ["prologue", { ...place, title: "Queued before stop" }]);
     // A stopping installation's calls are refused: by the SDK once it is stopped, or, now that these are actions, by the action
     // service, which no longer holds a caller the Host issued it.

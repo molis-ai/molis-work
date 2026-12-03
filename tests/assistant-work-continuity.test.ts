@@ -90,7 +90,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const person: ActionCallContext = { actor_id: "web-user", project_id: "project", audience: "user", permissions: ["notes:read", "notes:write"] };
+  const person: ActionCallContext = { actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write"] };
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
     authority: async work => assistantAuthority(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views), (view, input, output) => service.outcomes.recordResult(work, view, input, output)),
     scopeActions: async () => ({ discover: () => local.actionClient(project).discover(person), invoke: (action, input) => local.actionClient(project).invoke(person, action, input) }),
@@ -106,9 +106,9 @@ test("a work keeps what it used and produced; an edit by hand shows as changed a
   const f = await fixture(t, [
     () => reply({ name: "change-capability", input: { ...ref("fixture.notes.create"), input: { text: "Q4 draft" } } }),
     () => reply(undefined, "已新建笔记。"),
-    // Second round: asked to continue. First without the version it read — refused before any review — then with it.
-    body => { assert.match(JSON.stringify(body), /这项工作的对象/); assert.match(JSON.stringify(body), /已被修改/); return reply({ name: "change-capability", input: { ...ref("fixture.notes.update"), input: { id: "n1", text: "Q4 draft + hand edit, shorter" } } }); },
-    body => { assert.match(JSON.stringify(body), /expected_version/); return reply({ name: "change-capability", input: { ...ref("fixture.notes.update"), input: { id: "n1", text: "Q4 draft + hand edit, shorter", expected_version: 2 } } }); },
+    // Second round: asked to continue, told the object was changed by hand, it writes from the version it now reads (D-29: the version is
+    // the owner's optional field, no longer required by the platform).
+    body => { assert.match(JSON.stringify(body), /这项工作的对象/); assert.match(JSON.stringify(body), /已被修改/); return reply({ name: "change-capability", input: { ...ref("fixture.notes.update"), input: { id: "n1", text: "Q4 draft + hand edit, shorter", expected_version: 2 } } }); },
     () => reply(undefined, "已在你的修改上继续。"),
   ]);
   try {
@@ -141,7 +141,6 @@ test("a work keeps what it used and produced; an edit by hand shows as changed a
     const again = await f.service.send({ work_id: sent.work.work_id, text: "再短一点", request_id: "req-00000102" }, { project_ref: f.project });
     assert.equal(again.outcome, "started");
     const second = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "second review");
-    // The first attempt without a version never reached the person.
     assert.equal(second.reviews.length, 1);
     assert.ok(second.reviews[0]!.fields.some(field => field.value === "2"), "the approved change carries the version it was read at");
     await f.service.outcomes.decide(sent.work.work_id, { review_id: second.reviews[0]!.review_id, version: second.reviews[0]!.version, decision: "approve" });

@@ -44,9 +44,7 @@ export interface PermissionActionGrantInput {
     readonly coverage?: Readonly<Record<string, unknown>>;
 }
 
-export type PermissionCaller = {
-    readonly principal: CallPrincipal;
-} & Pick<ActionCallContext, "project_id" | "delegated_by" | "scene_binding" | "user_action" | "call_id">;
+export type PermissionCaller = Pick<ActionCallContext, "principal" | "project_id" | "delegated_by" | "scene_binding" | "user_action" | "call_id">;
 
 export interface PermissionCheckRequest {
     readonly scope: PermissionScope;
@@ -199,7 +197,7 @@ export declare const capability: {
     readonly localNetwork: "local:network";
     readonly spaceCross: "space:cross";
     readonly spaceUse: (partitionId: string | "all") => `space:use:${string}`;
-    readonly assetEdit: (kind: EditableAssetKind, assetId: string) => `asset:edit:character:${string}` | `asset:edit:skill:${string}` | `asset:edit:judgment-rule:${string}`;
+    readonly assetEdit: (kind: EditableAssetKind, assetId: string) => `asset:edit:skill:${string}` | `asset:edit:character:${string}` | `asset:edit:judgment-rule:${string}`;
 };
 
 export declare function isDirectHuman(caller: PermissionCaller): boolean;

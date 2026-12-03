@@ -87,7 +87,8 @@ export function dependencyCaller(projectId: string, definition: { readonly capab
   const action = consumer === "plugin" && definition.action && actionReachesAudience(definition.action, "plugin") ? definition.action : undefined;
   // A project's plugins act for its person (batch 109: every plugin runs in a partition, as `LOCAL_PERSON_ACTOR_ID`), so a plugin's action
   // that serves only its own person (`bindOwnerPluginAction`, the writer actions among them) is asked as that person, not as the Host.
-  return { actor_id: action ? LOCAL_PERSON_ACTOR_ID : "local-host", project_id: projectId, audience: action ? "plugin" : "user", permissions: action ? [...action.permissions] : [] };
+  // Asking whether an action is ready is the Host's own question, whoever it is asked for (113 W1-e): no call runs on it.
+  return { actor_id: action ? LOCAL_PERSON_ACTOR_ID : "local-host", project_id: projectId, audience: action ? "plugin" : "user", principal: { kind: "system" }, permissions: action ? [...action.permissions] : [] };
 }
 
 /**
@@ -129,6 +130,11 @@ function issuedTo(caller: ActionCallContext): ReadonlySet<string> {
   plugin.assertActive();
   if (plugin.actor_id !== caller.actor_id || plugin.project_id !== caller.project_id || plugin.install_id !== caller.plugin_install_id) {
     throw hostErrors.plugin_caller_mismatch("插件调用的用户、项目或安装与宿主发出的身份不一致");
+  }
+  // The principal of a call that carries a plugin's issued caller is that plugin (113 W1-e, C-05): an issued caller riding on a call that
+  // names another principal (the person, the assistant, another plugin) would let that call speak as the plugin, or the plugin as it.
+  if (caller.principal?.kind !== "plugin" || caller.principal.plugin_uuid !== plugin.plugin_id) {
+    throw hostErrors.plugin_caller_mismatch("插件调用的主体与宿主发出的插件身份不一致");
   }
   // A plugin's issued caller speaks only for a plugin-audience call: carried by a person's, an Agent's or a workflow's call,
   // it would let that call answer as the plugin, or the plugin's identity ride on an audience it was never checked for.

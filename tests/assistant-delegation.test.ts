@@ -418,7 +418,7 @@ test("W2-18-A4-LIMITS-01 five sub-tasks still going leave no room for another on
     // Five parts whose step has not ended (the finished one is not going).
     for (let index = 0; index < 5; index++) {
       const node_id = `p-going-${index}`;
-      await works.add({ board_id: parent.board_id!, node_id, under: "work", session_id: parent.session_id!, title: `子任务 ${index}` });
+      await works.add({ board_id: parent.board_id!, node_id, session_id: parent.session_id!, title: `子任务 ${index}` });
       f.store.create({ actor_id: "web-user", title: `子任务 ${index}`, scope: { kind: "project", project_id: "board" }, origin: null, project_ref: f.project,
         delegated_by: { board_id: parent.board_id!, node_id, title: parent.title, acceptance: "完成" } });
     }

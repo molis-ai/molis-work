@@ -128,7 +128,8 @@ test("from a blank page the Assistant looks, then opens a site and clicks only a
 
     const opening = await f.pending();
     assert.equal(opening.document.kind, "tool-operation");
-    assert.match(opening.document.summary, /在 空白页 打开网址/u);
+    // A navigation is reviewed under the site it opens (the SDK's destination scope), so the card names that site.
+    assert.match(opening.document.summary, /在 https:\/\/example\.com 打开网址/u);
     assert.ok(opening.document.fields?.some(field => field.value === "打开 https://example.com/"), JSON.stringify(opening.document));
     assert.equal(f.page.looks(), 1, "looking did not wait for anyone");
     assert.deepEqual(f.page.done, [], "nothing happens on the page before approval");
@@ -250,7 +251,8 @@ test("a site the person allowed is acted on without asking; a blocked one is not
   try {
     const first = await f.send("打开 example.com 点 Learn more");
     const opening = await f.pending();
-    assert.match(opening.document.summary, /空白页/u, "leaving the blank page still asks");
+    // example.com is allowed, yet leaving the blank page still asks: the page it leaves keeps its own tightening.
+    assert.match(opening.document.summary, /在 https:\/\/example\.com 打开网址/u, "leaving the blank page still asks");
     await f.queue.respond({ review_id: opening.review_id, version: opening.reference.version, decision: "approve", actor_id: "web-user" });
     await until(async () => (await f.service.read(first.work.work_id)).work.state === "completed", "the first round");
     assert.equal(f.queue.list("board", "pending").length, 0);

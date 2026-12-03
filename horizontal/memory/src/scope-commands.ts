@@ -2,7 +2,7 @@ import { callerClassAllowed } from "./class-restrictions.js";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentMemoryScopePreview } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryClearResult, MemoryExportPackage, MemoryLedgerPort, MemoryMetaRecord, MemoryItem, MemoryPrefs, MemoryScope, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
-import type { MemoryBackendEntry, MemoryBackendPort } from "./backend.js";
+import { refusedAsNothing, type MemoryBackendEntry, type MemoryBackendPort } from "./backend.js";
 import type { MemoryCaller } from "./service.js";
 import type { MemoryOperations } from "./operations.js";
 import type { MemoryForgetting } from "./forgetting.js";
@@ -124,7 +124,9 @@ export class MemoryScopeCommands {
 
   async find(caller: MemoryCaller, memoryId: string, allowNonSession = false): Promise<Located> {
     for (const where of this.scopesFor(caller, undefined, true)) {
-      const found = (await this.located(caller, where.scope, where.owner, allowNonSession)).find(located => located.entry.memory_id === memoryId);
+      // A space the App refuses this caller as a whole holds nothing it may change; a person's own lookup keeps the refusal.
+      const reading = this.located(caller, where.scope, where.owner, allowNonSession);
+      const found = (await (caller.person ? reading : refusedAsNothing(reading))).find(located => located.entry.memory_id === memoryId);
       if (found && visibleTo(caller, found.meta)) return found;
     }
     throw memoryErrors.not_found("这条记忆不在这里（可能已删除，或属于别的项目）");

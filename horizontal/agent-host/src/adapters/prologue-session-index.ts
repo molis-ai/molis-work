@@ -5,6 +5,7 @@ import type { PrologueModelConfiguration, PrologueRestoredSession, PrologueRunTi
 import type { PrologueRewindIntent } from "./prologue-checkpoints.js";
 import type { PrologueSubagentRoot } from "./prologue-subagents.js";
 import type { NodeHost } from "./prologue-node-kit.js";
+import { agentErrors } from "../errors.js";
 
 /** The one number the index is written and read at: every writer takes it from here. */
 export const SESSION_INDEX_SCHEMA = 1;
@@ -83,6 +84,11 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
       const record = await host.storage.commit({ kind: indexKind, id: value.ref.id,
         expectedVersion: indexes.get(value.ref.id)?.version ?? 0, metadata: { schema: SESSION_INDEX_SCHEMA }, secureBody: bytes });
       indexes.set(value.ref.id, { value: structuredClone(value), version: record.version });
+    } catch (error) {
+      // The Runtime closed its storage under this write (the adapter is closing): nothing was written, and the caller hears
+      // the Host's own word for it rather than the SDK's.
+      if ((error as { code?: string }).code === "STORAGE_UNAVAILABLE") throw agentErrors.capability_unavailable("执行服务已关闭，会话记录没有写入");
+      throw error;
     } finally { bytes.fill(0); }
   };
   const read = async (id: string): Promise<SessionIndex | undefined> => {
@@ -127,7 +133,14 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
   };
   const peek = (id: string) => {
     const held = indexes.get(id)?.value;
-    return held ? structuredClone({ ref: held.ref, owner: held.owner, title: held.title, ...(held.parent_run ? { parent_run: held.parent_run } : {}) }) : undefined;
+    if (held) return structuredClone({ ref: held.ref, owner: held.owner, title: held.title, ...(held.parent_run ? { parent_run: held.parent_run } : {}) });
+    // A sub-task with nothing for the Host to review has no index of its own: it is its parent's, as the parent's
+    // attempt recorded when the SDK opened it, and it stays a child (no letters, its parent's owner).
+    for (const { value: parent } of indexes.values()) for (const attempt of parent.attempts) {
+      const opening = attempt.child_openings?.find(fact => fact.session.id === id);
+      if (opening) return structuredClone({ ref: opening.session, owner: parent.owner, title: parent.title, parent_run: { session_id: parent.ref.id, run_id: opening.parent_run } });
+    }
+    return undefined;
   };
   return { save, read, update, peek };
 }

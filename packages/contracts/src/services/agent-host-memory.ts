@@ -257,9 +257,10 @@ export interface AgentMemoryPage {
   exhausted: boolean;
   stopped: "end" | "limit" | "scan-limit" | "unknown";
   total: { kind: "exact"; value: number } | { kind: "unknown" };
-  scanned: number | "unknown";
+  /** Records looked at; always counted. Only the storage's physical directory costs may be hidden. */
+  scanned: number;
   cost: { directory_entries: number | "unknown"; directory_enumerations: number | "unknown";
-    directory_traversal: "full" | "bounded" | "unknown"; metadata_reads: number | "unknown"; body_reads: number | "unknown" };
+    directory_traversal: "full" | "bounded" | "unknown"; metadata_reads: number | "unknown"; body_reads: number };
 }
 
 /** One SDK owner, with an immutable caller binding and current Host authority before effects. */

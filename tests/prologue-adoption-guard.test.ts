@@ -18,7 +18,7 @@ function reply(tool?: { name: string; input: object }, text = "done"): string {
   const events: string[] = [];
   const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
   emit("message_start", { message: { id: "fixture", type: "message", role: "assistant", model: "fixture", content: [], usage: { input_tokens: 20, output_tokens: 0 } } });
-  emit("content_block_start", { index: 0, content_block: tool ? { type: "tool_use", id: "dispatch-call", name: tool.name, input: {} } : { type: "text", text: "" } });
+  emit("content_block_start", { index: 0, content_block: tool ? { type: "tool_use", id: `${tool.name}-call`, name: tool.name, input: {} } : { type: "text", text: "" } });
   emit("content_block_delta", { index: 0, delta: tool ? { type: "input_json_delta", partial_json: JSON.stringify(tool.input) } : { type: "text_delta", text } });
   emit("content_block_stop", { index: 0 });
   emit("message_delta", { delta: { stop_reason: tool ? "tool_use" : "end_turn" }, usage: { output_tokens: 10 } });
@@ -41,8 +41,11 @@ const until = async (what: string, check: () => boolean | Promise<boolean>, ms =
   for (const deadline = Date.now() + ms; !(await check());) { if (Date.now() > deadline) throw new Error(`timed out: ${what}`); await new Promise(resolve => setTimeout(resolve, 20)); }
 };
 
-/** A loopback model: the parent's first call dispatches one read-only child (yielding when asked), the child answers, any later parent call answers. */
-async function fixture(yieldIt: boolean, onFirst?: () => void) {
+/**
+ * A loopback model: the parent's first call dispatches one read-only child (yielding when asked), the child answers, any later
+ * parent call answers. A yield belongs to a step the run holds (rc.4): a round that holds none (`opens`) first takes one up.
+ */
+async function fixture(yieldIt: boolean, onFirst?: () => void, opens = false) {
   const root = await mkdtemp(join(tmpdir(), "molis-p3a-yield-"));
   const requests: Array<{ who: "parent" | "child"; body: string }> = [];
   const errors: unknown[] = [];
@@ -57,7 +60,9 @@ async function fixture(yieldIt: boolean, onFirst?: () => void) {
     const who = body.tools?.some(tool => tool.name === "dispatch-subagent") ? "parent" : "child";
     requests.push({ who, body: raw });
     if (who === "child") { response.end(reply(undefined, "读过了：README 一共三节。")); return; }
-    if (requests.filter(one => one.who === "parent").length === 1) {
+    const parentCalls = requests.filter(one => one.who === "parent").length;
+    if (opens && parentCalls === 1) { response.end(reply({ name: "board-open", input: { id: "read-readme", title: "读 README", onFailure: "block-for-human" } })); return; }
+    if (parentCalls === (opens ? 2 : 1)) {
       const character = JSON.stringify(body.system).match(/molis-child-[a-z0-9-]+@\d+/u)?.[0];
       assert.ok(character, "the production coordinator exposes its frozen child role");
       onFirst?.();
@@ -81,7 +86,9 @@ async function fixture(yieldIt: boolean, onFirst?: () => void) {
 }
 
 for (const graph of ["project", "work"] as const) test(`PA-23: after a yield on a ${graph} graph, the Host takes up a continuation once; revoked starts leave it eligible and reopening asks no model`, { timeout: 40_000 }, async () => {
-  const world = await fixture(true);
+  // A conversation's round stands on its board holding no step; a work's round holds the work's root step.
+  const opened = graph === "project" ? ["parent"] as const : [] as const;
+  const world = await fixture(true, undefined, opened.length > 0);
   let adapter = await world.make();
   try {
     const host = new AgentHost({ reviews: world.queue }); host.register(adapter);
@@ -102,13 +109,13 @@ for (const graph of ["project", "work"] as const) test(`PA-23: after a yield on 
     // continuation may go on all the same.
     assert.deepEqual([ready.wait?.state, ready.wait?.until, ready.wait?.on_failure, ready.wait?.conditions[0]?.last.note, ready.continuation?.auto],
       ["failed", "settled", "continue", "back with you unfinished", true]);
-    assert.deepEqual(world.requests.map(one => one.who), ["parent", "child"], "the Runtime starts no parent run of its own");
+    assert.deepEqual(world.requests.map(one => one.who), [...opened, "parent", "child"], "the Runtime starts no parent run of its own");
     await new Promise(resolve => setTimeout(resolve, 300));
-    assert.equal(world.requests.length, 2, "an eligible continuation waits for the Host");
+    assert.equal(world.requests.length, opened.length + 2, "an eligible continuation waits for the Host");
     // The person's authority is gone when the next round would start: refused before the Runtime starts it; nothing is asked of a model.
     await assert.rejects(host.start("prologue", { ...owner, directory, session, role_id: "coordinator", task: "Go on." },
       { ...authority, beforeStart: () => { throw Object.assign(new Error("授权已撤回"), { code: "actions.revoked" }); } }));
-    assert.equal(world.requests.length, 2);
+    assert.equal(world.requests.length, opened.length + 2);
     assert.equal((await adapter.collaboration!.read("project", session.session_id))[0]?.continuation?.state, "eligible", "the continuation stays where it was");
     // The Host's next round takes the continuation up: one run, under its request key, given the child's report.
     const second = await host.start("prologue", { ...owner, directory, session, role_id: "coordinator", task: "Go on with what the child found." }, authority);
@@ -116,15 +123,15 @@ for (const graph of ["project", "work"] as const) test(`PA-23: after a yield on 
     // Taken up, it is no longer one to go on (the view keeps only open waits and continuations not yet taken up).
     assert.deepEqual(await adapter.collaboration!.read("project", session.session_id), [{ session_id: session.session_id }]);
     assert.deepEqual(await readyWithin(adapter.collaboration!, "project", 0), []);
-    assert.deepEqual(world.requests.map(one => one.who), ["parent", "child", "parent"]);
-    assert.match(world.requests[2]!.body, /README 一共三节/, "the child's report reaches the round that goes on");
+    assert.deepEqual(world.requests.map(one => one.who), [...opened, "parent", "child", "parent"]);
+    assert.match(world.requests[opened.length + 2]!.body, /README 一共三节/, "the child's report reaches the round that goes on");
     assert.deepEqual((await adapter.readSession(session)).runs, [first.ref, second.ref]);
     await adapter.close(); adapter = await world.make();
     const reopened = await adapter.readSession(session);
     assert.deepEqual(reopened.runs, [first.ref, second.ref], "recovery creates no parent run");
     assert.deepEqual(await readyWithin(adapter.collaboration!, "project", 0), [], "reopening makes nothing eligible again");
     await new Promise(resolve => setTimeout(resolve, 300));
-    assert.equal(world.requests.length, 3, "reopening asks no model");
+    assert.equal(world.requests.length, opened.length + 3, "reopening asks no model");
   } finally { await adapter.close(); await world.close(); }
 });
 

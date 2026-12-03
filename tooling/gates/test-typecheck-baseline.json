@@ -1,6 +1,6 @@
 {
   "note": "Recorded per-file TypeScript diagnostics for tooling/types/tsconfig.tests.json (Batch 100-2). May only shrink; update with `node scripts/gates/test-typecheck.mjs --update --base origin/main`.",
-  "total": 3675,
+  "total": 3666,
   "files": {
     "apps/workbench/src/browser/characters/action-client.ts": 8,
     "scripts/memory-evaluation/baseline.mts": 2,
@@ -569,9 +569,8 @@
     "tests/prologue-memory-run-context.test.ts": 4,
     "tests/prologue-memory-start-abandon.test.ts": 2,
     "tests/prologue-node-live.test.ts": 1,
-    "tests/prologue-project-board.test.ts": 5,
-    "tests/prologue-recovery.test.ts": 13,
-    "tests/prologue-session-opening.test.ts": 3,
+    "tests/prologue-recovery.test.ts": 12,
+    "tests/prologue-session-opening.test.ts": 1,
     "tests/prologue-start-refusal.test.ts": 2,
     "tests/prologue-status-projection.test.ts": 4,
     "tests/prologue-stop-review.test.ts": 2,
@@ -626,7 +625,7 @@
     "tests/security-invariants-automation-adoption.test.ts": 1,
     "tests/security-invariants-automation-recommender.test.ts": 6,
     "tests/security-invariants-coding-inputs.test.ts": 1,
-    "tests/security-invariants-coding-sync.test.ts": 5,
+    "tests/security-invariants-coding-sync.test.ts": 4,
     "tests/security-invariants-connection-activation.test.ts": 5,
     "tests/security-invariants-connection-changed.test.ts": 1,
     "tests/security-invariants-connection-refresh.test.ts": 2,

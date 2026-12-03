@@ -70,7 +70,7 @@ async function sourceHome(t: test.TestContext, response: (turn: number) => Respo
   let service: MemoryService, adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, alive = true, contextTokens: number | undefined;
   let installed: MemorySourceOwner["sessionAllowed"] = async () => true;
   let afterSourceRead: (() => Promise<void>) | undefined;
-  let afterSourceCheck: (() => void) | undefined;
+  let afterSourceCheck: (() => void | Promise<void>) | undefined;
   const policy: MemorySourceOwner["policy"] = { alive: () => alive,
     prefsFor: (scope, id) => service.prefsFor(actor, scope, id), owners: id => ledger.owners(id), candidateOwners: id => ledger.candidateOwners(id),
     forgettingPhase: () => service.forgettingPhase(),
@@ -82,7 +82,7 @@ async function sourceHome(t: test.TestContext, response: (turn: number) => Respo
   assert.ok(generate);
   const open = async () => {
     adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
-      memory: { ...memoryRuntimePolicy(() => policy, memoryExtractor(home, () => generate)), sources: { ...sources, check: async (caller, request) => { const result = await sources.check(caller, request); afterSourceCheck?.(); return result; }, resolve: async (caller, request) => { const result = await sources.resolve(caller, request); await afterSourceRead?.(); return result; } }, promotion: { policy: "memory.write-gate", version: 1,
+      memory: { ...memoryRuntimePolicy(() => policy, memoryExtractor(home, () => generate)), sources: { ...sources, check: async (caller, request) => { const result = await sources.check(caller, request); await afterSourceCheck?.(); return result; }, resolve: async (caller, request) => { const result = await sources.resolve(caller, request); await afterSourceRead?.(); return result; } }, promotion: { policy: "memory.write-gate", version: 1,
         decide: (caller, request) => service.promotion.decide(caller, request)  } },
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: model.base + "/v1/messages", model: "fixture", credential_ref: "fixture",
         ...(contextTokens === undefined ? {} : { context_tokens: contextTokens }) }),
@@ -478,13 +478,11 @@ test("MEM-V0-A4-L canonical archive during final authority wait refuses the actu
   const run = await f.start(text, { original_input: { input_id: id, text, written_by: "person", occurred_at: new Date().toISOString() } });
   await f.completed(run.ref);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); t.after(() => release.resolve());
-  let checked = 0, held = false;
-  f.afterSourceCheck(() => { checked++; });
-  const capability = f.adapter.memory!.withCaller(f.caller).withExecution!({
-    assert_current() {},
-    async beforeEffect() { if (checked < 2 || held) return; held = true; entered.resolve(); await release.promise; },
-  });
-  const pending = capability.candidates.propose({ scope: "user", owner: actor, text, origin: "final source wait", meta,
+  let checked = 0;
+  // The SDK asks the Host's authority once, before the sources resolve; the last wait before the actual commit is that
+  // commit's own source check (the second), which is held open here, already answered, while the original is archived.
+  f.afterSourceCheck(async () => { if (++checked !== 2) return; entered.resolve(); await release.promise; });
+  const pending = f.adapter.memory!.withCaller(f.caller).candidates.propose({ scope: "user", owner: actor, text, origin: "final source wait", meta,
     sources: [sourceRef(f.session.session_id, id)], expected_version: 0, operation_id: randomUUID() });
   await entered.promise;
   assert.equal((await f.adapter.sessionLifecycle!.archive(f.session)).state, "archived");

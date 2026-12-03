@@ -119,7 +119,7 @@ export class MemoryPromotion {
     const change: MemoryChangeRecord = { change_id, operation_id: input.operation_id, applied_version: entry.version, actor_id: caller.actor_id,
       scope: input.scope, owner: input.owner, project_id: input.scope === "personal" ? null : note.project_id, memory_id: entry.memory_id,
       kind: before !== undefined ? "auto_replaced" : "auto_kept", text: entry.text, by: "policy", rule: MEMORY_GATE_RULE,
-      policy: input.policy, ...(trigger_evidence.length ? { trigger_evidence } : {}),
+      policy: { policy: input.policy.policy, version: input.policy.version }, ...(trigger_evidence.length ? { trigger_evidence } : {}),
       reason: "两份独立的本人原始表态，经当前规则复核", work: note.work ?? null, at: input.at, undoable: true, state: "active",
       undo: before !== undefined ? { action: "restore", version: before } : { action: "remove" } };
     this.ports.ledger.saveChange(change);

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
@@ -127,9 +128,12 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
   let markStarted!: () => void;
   const started = new Promise<void>(resolve => { markStarted = resolve; });
   let disposed = false, disposal: Promise<void> | undefined;
+  // The runtime is the Host's, not the first caller's: it starts in the context the Host was composed in, so the timers and
+  // listeners it keeps for its whole life hold no call's async context (and no plugin's caller after that plugin stops, BL-359).
+  const inHostContext = AsyncLocalStorage.snapshot();
   const initialize = (): Promise<void> => {
     if (disposed) return Promise.reject(new Error("Agent 服务已关闭"));
-    return ready ??= (async () => {
+    return ready ??= inHostContext(async () => {
       if (options.prologue === undefined) return;
       const codeServers = codeIntelligenceConfig(options.homeDirectory);
       // A rejected start may still own resources. Finish that instance before creating another one.
@@ -147,7 +151,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
       const adapter = await initialization;
       if (disposed) return;
       prologue = adapter; agentHost.register(adapter); agentContinuationStarts(agentHost); markStarted();
-    })()
+    })
       .catch(error => { ready = undefined; throw error; });
   };
   // Connected external MCP tools join the project directory; they follow every list, save and connection change.

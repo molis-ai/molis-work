@@ -159,7 +159,8 @@ test("C1 nonempty readable parent does not grant its undeclared child canonical 
       assert.equal(JSON.stringify(request).includes(text), false);
       assert.ok(!request.tools?.some(tool => tool.name === actionName), "child effective tools exclude the parent's custom Action");
       if (childCalls === 1) return cogniaScriptedResponse({ name: actionName, input: { scope: "project" } });
-      assert.match(JSON.stringify(toolResults(request)), /TOOL_UNAVAILABLE|not allowed|not available|unknown tool/i);
+      // The SDK refuses a tool the child was not offered, and says nothing ran.
+      assert.match(JSON.stringify(toolResults(request)), /AGENT_TOOL_NOT_ALLOWED.*nothing ran/);
       return cogniaScriptedResponse(undefined, "子任务没有读取父记忆。");
     }
     parentCalls++; seenParent.push(request);

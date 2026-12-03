@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MolisWorkLocalHost, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
@@ -33,21 +34,27 @@ test("BL221-REFUSAL-03 a malformed persisted checker is refused without rewritin
     const expected = { lists: workspaces.map(workspace => ({ workspace_id: workspace.workspace_id, version: 1, checkers: [checker] })) };
     assert.deepEqual(await active.client.invoke(person, agentWriteCheckerActions.list, {}), expected, "both valid records use the production list");
     await close();
-    const records = join(storageRoot, "records");
-    // The real SDK scopes kind directories by its app identity; use the record it actually saved.
-    const kind = (await readdir(records)).find(name => name.endsWith("~molis-write-checkers"));
-    assert.ok(kind, "the production save persisted the SDK checker kind");
-    const directory = join(records, kind);
-    const files = await Promise.all((await readdir(directory)).filter(name => name.endsWith(".json")).map(async name => {
-      const path = join(directory, name), text = await readFile(path, "utf8");
-      return { path, text, record: JSON.parse(text) as { metadata: { workspace_id: string; checkers: Array<Record<string, unknown>> } } };
-    }));
-    const broken = files.find(file => file.record.metadata.workspace_id === "broken")!;
-    const healthy = files.find(file => file.record.metadata.workspace_id === "healthy")!;
+    // The runtime keeps every record as one row of its own SQLite store; its kinds are scoped by the app identity.
+    type Row = { kind: string; id: string; text: string; record: { metadata: { workspace_id: string; checkers: Array<Record<string, unknown>> } } };
+    const store = () => new DatabaseSync(join(storageRoot, "records.sqlite"));
+    const rows = (): Row[] => {
+      const db = store();
+      try {
+        return (db.prepare("SELECT kind,id,envelope FROM records WHERE kind LIKE '%~molis-write-checkers'").all() as Array<{ kind: string; id: string; envelope: Uint8Array }>)
+          .map(row => { const text = Buffer.from(row.envelope).toString("utf8"); return { kind: row.kind, id: row.id, text, record: JSON.parse(text) }; });
+      } finally { db.close(); }
+    };
+    const put = (row: Row, text: string) => {
+      const db = store();
+      try { db.prepare("UPDATE records SET envelope=? WHERE kind=? AND id=?").run(Buffer.from(text), row.kind, row.id); } finally { db.close(); }
+    };
+    const saved = rows();
+    const broken = saved.find(row => row.record.metadata.workspace_id === "broken")!;
+    const healthy = saved.find(row => row.record.metadata.workspace_id === "healthy")!;
     assert.ok(broken && healthy, "the save produced records for both workspaces, without reproducing the private record id");
     broken.record.metadata.checkers[0]!.args = [17];
     const malformed = JSON.stringify(broken.record);
-    await writeFile(broken.path, malformed);
+    put(broken, malformed);
     active = open();
     await assert.rejects(active.client.invoke(person, agentWriteCheckerActions.list, {}), (error: unknown) => {
       assert.ok(error instanceof ActionError);
@@ -55,10 +62,11 @@ test("BL221-REFUSAL-03 a malformed persisted checker is refused without rewritin
       assert.equal(error.kind, "internal");
       return true;
     });
-    assert.equal(await readFile(broken.path, "utf8"), malformed, "rejecting an unreadable record does not repair or replace it");
-    assert.equal(await readFile(healthy.path, "utf8"), healthy.text, "the healthy workspace is unchanged");
     await close();
-    await writeFile(broken.path, broken.text);
+    const after = rows();
+    assert.equal(after.find(row => row.id === broken.id)?.text, malformed, "rejecting an unreadable record does not repair or replace it");
+    assert.equal(after.find(row => row.id === healthy.id)?.text, healthy.text, "the healthy workspace is unchanged");
+    put(broken, broken.text);
     active = open();
     assert.deepEqual(await active.client.invoke(person, agentWriteCheckerActions.list, {}) as { lists: AgentWriteCheckerList[] }, expected,
       "after restoring valid persisted data, the same public list returns both original versions and checkers");

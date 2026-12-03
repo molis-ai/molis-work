@@ -103,7 +103,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
   close(): void;
   authority: MemoryAuthority; binding: PrologueMemoryBinding; sources?: MemorySourcePort; promotion?: MemoryPromotionPolicy; extractor?: MemoryExtractor;
 } {
-  const calls = new AsyncLocalStorage<{ caller: AgentMemoryCaller; sources: SourceObservations } & PrologueMemoryCallFrame>();
+  const calls = new AsyncLocalStorage<{ caller: AgentMemoryCaller; sources: SourceObservations; answered?: boolean } & PrologueMemoryCallFrame>();
   type RunFrame = { ref: SessionIndex["ref"]; owner: SessionIndex["owner"]; attempt: SessionIndex["attempts"][number]; caller?: AgentMemoryCaller; sources: SourceObservations };
   const runs = new AsyncLocalStorage<RunFrame>();
   const activeRuns = new Set<() => void>();
@@ -223,13 +223,18 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
         }
         if (request.operation !== "read" && request.operation !== "manage-read") { await effects.beforeEffect(); effects.assertCurrent(); }
         const target = request.operation === "read" || request.operation === "manage-read" ? undefined : calls.getStore()?.target;
-        const decision = await options.authorize(caller, request, session, target);
+        // The Run's own reads name the memories its model asked to expand. Its one read that names nothing is the automatic
+        // recall, which reads as a task would: what is open only to explicit reads stays closed to it.
+        const { run_explicit: _explicit, ...asTask } = caller;
+        const automatic = caller.run_explicit === true && request.operation === "read" && !request.refs?.length && !boundCaller(request.context);
+        const decision = await options.authorize(automatic ? asTask : caller, request, session, target);
         if (!decision.allowed) return denied;
         // A formation asks for its proposals after the model answered. The memory service rechecks what it planned the formation
         // under (each class's forming switch, forgotten context) once the Host's decision is held, and that decision keeps those
-        // switches from here to the commit, so a class closed at any point after planning leaves no suggestion.
-        const validate = calls.getStore()?.validateContext;
-        if (request.operation === "propose" && validate) { try { await validate(); } catch { return denied; } }
+        // switches from here to the commit, so a class closed at any point after planning leaves no suggestion. The SDK's own
+        // checks before the model call are left to the extractor's dispatch boundary, which rechecks the same thing.
+        const frame = calls.getStore(), validate = frame?.validateContext;
+        if (request.operation === "propose" && validate && frame.answered) { try { await validate(); } catch { return denied; } }
         const requested = request.context;
         const stillCurrent = () => {
           sourceEffects.assertCurrent();

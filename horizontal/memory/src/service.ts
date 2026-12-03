@@ -156,6 +156,9 @@ const REDACTED_CREDENTIAL = "[redacted]";
 const AUTOMATIC_SOURCES: readonly MemorySource[] = ["auto", "plugin"];
 /** Two memories at least this alike (character pairs) may be about the same thing: upkeep's bar for putting the pair to the person. */
 const RELATED_TEXT = 0.3;
+/** Automatic memories unused this long are switched off with reason `unused`; the settings page says the same number in
+ * `workbench.settings-memory.disabled-reason.unused` (zh/en/ja), so change both together. */
+const UNUSED_AFTER_DAYS = 90;
 const KIND_WEIGHT: Record<MemoryFormalKind, number> = { preference: 1, convention: 1, habit: 1, "project-decision": 1, experience: 0.85, fact: 0.75 };
 const SOURCE_WEIGHT: Record<MemorySource, number> = { said: 1, manual: 1, accepted: 0.95, imported: 0.9, auto: 0.85, plugin: 0.8 };
 /** How much a memory counts even when no keyword of the request is in it: ways of working apply to most work. */
@@ -1113,11 +1116,11 @@ export class MemoryService {
           this.ports.ledger.setMarker(caller.actor_id, tidyKey, { fingerprint: located.filter(one => !mergedAway.has(one.entry.memory_id)).map(one => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`).sort().join("|") }, at);
         }
       }
-      // Automatic ones not used for 90 days are switched off (after merging, so a merged one counts its provenances once).
+      // Automatic ones not used for UNUSED_AFTER_DAYS are switched off (after merging, so a merged one counts its provenances once).
       for (const one of located.filter(item => !mergedAway.has(item.entry.memory_id) && item.meta.state === "active" && item.meta.source === "auto")) {
         const used = this.ports.ledger.lastUse(one.entry.memory_id)?.at ?? one.meta.created_at;
-        if (used !== null && now.getTime() - Date.parse(used) > 90 * day
-          && await this.maintenance.state(holder, one, "unused", "disable", "90 天没有用到", "auto_disabled", { action: "enable" }, used)) report.unused += 1;
+        if (used !== null && now.getTime() - Date.parse(used) > UNUSED_AFTER_DAYS * day
+          && await this.maintenance.state(holder, one, "unused", "disable", `${UNUSED_AFTER_DAYS} 天没有用到`, "auto_disabled", { action: "enable" }, used)) report.unused += 1;
       }
     }
     this.ports.ledger.setMarker(caller.actor_id, "upkeep", report, at);

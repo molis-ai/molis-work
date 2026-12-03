@@ -13,8 +13,8 @@ import { codingProductHost } from "./fixtures/coding-product-host.js";
 const CODING_PREFIX = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 const placeIn = (system: string) => ({
-  board: system.match(/本轮确认计划在项目任务图 (\S+) 上/)![1]!,
-  prefix: system.match(/编号以 (\S+?)\. 开头/)![1]!,
+  board: system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)![1]!,
+  prefix: system.match(/格 (plan-\d+)\./)![1]!,
 });
 
 const versionIn = (messages: string) =>
@@ -45,7 +45,7 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
       if (full.includes("PROBE_STANDING") || full.includes("继续未完计划")) probeText += `\n${full}`;
       return cogniaModelResponse("已收到当前任务图现状。", 6);
     }
-    if (!full.includes("本轮确认计划在项目任务图")) return cogniaModelResponse("[]", 5);
+    if (!full.includes("本轮确认计划在本对话的任务板")) return cogniaModelResponse("[]", 5);
     execTurn += 1;
     if (execTurn === 1) {
       ({ board: boardId, prefix: planPrefix } = placeIn(full));
@@ -53,8 +53,9 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
     }
     if (execTurn === 2) {
       return cogniaScriptedResponse({
-        name: "board-report",
-        input: { board: boardId, node: `${planPrefix}.step-1`, state: "running", note: "开始后台构建", version: versionIn(msgs) },
+        name: "board-open",
+        // Taken up, not reported: progress is reported on a step the round holds (SDK).
+        input: { node: `${planPrefix}.step-1` },
       });
     }
     if (execTurn === 3) {
@@ -262,8 +263,10 @@ test("BL-182 (R2-M1): subagent retry preserves parent's frozen resolved model ev
   const credentialRef = withConnectorConnections(home, store => store.list()[0]!.credential_ref!);
   const db = new LocalSqliteStorage(join(home, "projects", "catalog.db"));
   try {
-    new ModelProviderStore({ db: db.db, secrets: runWithMolisWorkHome(home, () => createFileSecretStore()) }).upsert({
-      provider_id: "fixture", display_name: "Controlled SSE", base_url: "https://1.1.1.1/v1/messages", api_format: "anthropic-messages",
+    const providers = new ModelProviderStore({ db: db.db, secrets: runWithMolisWorkHome(home, () => createFileSecretStore()) });
+    // Same endpoint as the fixture: the key is bound to the loopback model it was saved for.
+    providers.upsert({
+      provider_id: "fixture", display_name: "Controlled SSE", base_url: providers.get("fixture")!.base_url, api_format: "anthropic-messages",
       credential_ref: credentialRef,
       models: [{ model_id: "drifted-default-model", enabled: true }, { model_id: "fixture-model", enabled: true }],
     });
@@ -304,7 +307,7 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
     const sys = JSON.stringify((req as { system?: unknown }).system ?? "");
     const msgs = JSON.stringify(req.messages);
     const full = `${sys}\n${msgs}`;
-    if (!full.includes("本轮确认计划在项目任务图")) return cogniaModelResponse("[]", 5);
+    if (!full.includes("本轮确认计划在本对话的任务板")) return cogniaModelResponse("[]", 5);
     turn += 1;
     if (phase === "exec1") {
       if (turn === 1) {
@@ -313,8 +316,9 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
       }
       if (turn === 2) {
         return cogniaScriptedResponse({
-          name: "board-report",
-          input: { board: boardId, node: `${planPrefix}.step-1`, state: "running", note: "开始执行回归", version: versionIn(msgs) },
+          name: "board-open",
+          // Taken up, not reported: progress is reported on a step the round holds (SDK).
+          input: { node: `${planPrefix}.step-1` },
         });
       }
       if (turn === 3) {
@@ -331,8 +335,9 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
     }
     if (turn === 2) {
       return cogniaScriptedResponse({
-        name: "board-report",
-        input: { board: boardId, node: `${planPrefix}.step-1`, state: "running", note: "重新执行回归脚本", version: versionIn(msgs) },
+        name: "board-open",
+        // Taken up, not reported: progress is reported on a step the round holds (SDK).
+        input: { node: `${planPrefix}.step-1` },
       });
     }
     if (turn === 3) {

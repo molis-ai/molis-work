@@ -116,7 +116,6 @@ test("a cap the person puts on one work holds its rounds: what is left bounds th
     assert.doesNotMatch(stopText("RUN_INTERRUPTED"), /RUN_INTERRUPTED/);
     assert.doesNotMatch(stopText("CONTEXT_COMPACTION_FAILED"), /CONTEXT_COMPACTION/);
     assert.doesNotMatch(stopText("被护栏 safety 拦下：policy"), /safety|policy/);
-    assert.doesNotMatch(stopText("连续 3 次调用都没有成功，这一轮先停在这里"), /circuit/i);
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 

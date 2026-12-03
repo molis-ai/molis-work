@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MemoryService, purgeProjectMemories, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
-import type { MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
+import { isMemoryDisabledReason, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryServiceHome, observeMemoryBackend, scriptedMemoryExtraction, originalMemorySources } from "./fixtures/memory-service-home.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readerOutcome } from "../apps/local-host/dist/memory/memory-upkeep.js";
@@ -190,13 +190,16 @@ test("upkeep switches off expired and long-unused automatic memories, merges aut
   assert.equal(report.merged, 1);
   const personal = (await memory.list(person())).items;
   assert.equal(personal.find(item => item.memory_id === expiring.memory_id)!.state, "disabled");
-  assert.match(personal.find(item => item.memory_id === expiring.memory_id)!.state_reason!, /到期/);
-  assert.equal(personal.find(item => item.memory_id === oldAuto.memory_id)!.state_reason, "90 天没有用到");
+  // The reason is one of the closed keys the settings page translates (an unknown one would show no reason at all).
+  assert.equal(personal.find(item => item.memory_id === expiring.memory_id)!.state_reason, "expired");
+  assert.equal(personal.find(item => item.memory_id === oldAuto.memory_id)!.state_reason, "unused");
+  for (const item of (await memory.list(person(), { scope: "all" })).items.filter(item => item.state === "disabled")) assert.ok(isMemoryDisabledReason(item.state_reason), JSON.stringify(item.state_reason));
   assert.ok(!personal.some(item => item.memory_id === auto3.memory_id), "the newer automatic duplicate was merged into the older one");
   assert.ok(personal.some(item => item.memory_id === auto1.memory_id));
   const survivor = personal.find(item => item.memory_id === auto1.memory_id)!;
   assert.equal(survivor.state, "disabled");
-  assert.equal(survivor.version, 3, "one merge update followed by one conditional disable");
+  // A promotion settles the candidate record itself into the memory (one table), so the survivor starts above version 1.
+  assert.equal(survivor.version, auto1.version + 2, "one merge update followed by one conditional disable");
   assert.deepEqual(survivor.evidence, [...auto1.evidence, ...auto3.evidence], "disabling retains all merged provenance");
   const beforeRetry = (await memory.changes(person(), { limit: 50 }));
   await env.close();
@@ -249,7 +252,7 @@ test("upkeep retains short child operations for a long parent when a merge is re
   memory = controlled();
   await assert.rejects(memory.upkeep(maintenance, options), /isolated removal unavailable/);
   const afterMerge = (await memory.list(person())).items.find(item => item.memory_id === keep.memory_id)!;
-  assert.equal(afterMerge.version, 2, "the real SDK committed the merge before removal failed");
+  assert.equal(afterMerge.version, keep.version + 1, "the real SDK committed the merge before removal failed");
   assert.deepEqual(afterMerge.evidence, [...keep.evidence, ...drop.evidence]);
   assert.ok((await memory.list(person())).items.some(item => item.memory_id === drop.memory_id));
   const linked = env.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-source-links:${keep.memory_id}`)!.body;
@@ -261,7 +264,7 @@ test("upkeep retains short child operations for a long parent when a merge is re
   const report = await memory.upkeep(maintenance, options);
   assert.deepEqual([report.merged, report.unused], [1, 1]);
   const survivor = (await memory.list(person())).items.find(item => item.memory_id === keep.memory_id)!;
-  assert.deepEqual([survivor.state, survivor.version], ["disabled", 3]);
+  assert.deepEqual([survivor.state, survivor.version], ["disabled", keep.version + 2]);
   assert.deepEqual(survivor.evidence, afterMerge.evidence, "replaying a committed merge does not append its provenance twice");
   assert.deepEqual(env.ledger().forgetting.read().decisions, [], "a maintenance merge is not a person's irreversible forgetting decision");
   assert.equal(memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, "project", "project-a",
@@ -269,7 +272,7 @@ test("upkeep retains short child operations for a long parent when a merge is re
     "the merged survivor retains both originals without a source suppression barrier");
   assert.ok(!(await memory.list(person())).items.some(item => item.memory_id === drop.memory_id));
   assert.deepEqual(calls.filter(call => call.kind === "update").map(call => [call.operation_id, call.expected_version]),
-    Array.from({ length: 3 }, () => [calls[0]!.operation_id, 1]), "retry and the post-removal confirmation both retain the original CAS, not a new write");
+    Array.from({ length: 3 }, () => [calls[0]!.operation_id, keep.version]), "retry and the post-removal confirmation both retain the original CAS, not a new write");
   assert.ok(calls.every(call => call.operation_id.length <= 200), "the parent and full target identity remain in the ledger, not the SDK operation ID");
   assert.notEqual(calls.find(call => call.kind === "disable")!.operation_id, calls[0]!.operation_id);
   const changes = (await memory.changes(person(), { limit: 50 }));
@@ -286,7 +289,7 @@ test("upkeep retains short child operations for a long parent when a merge is re
   assert.deepEqual(env.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-source-links:${keep.memory_id}`)!.body, linked);
 });
 
-for (const deletion of ["remove", "clear"] as const) test(`upkeep merge keeps original sources and candidates until the person chooses ${deletion}`, { timeout: 60_000 }, async t => {
+for (const deletion of ["remove", "clear"] as const) test(`upkeep merge keeps original sources until the person chooses ${deletion}`, { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
   const env = await memoryHome(t, clock);
   let memory = await env.open();
@@ -294,13 +297,13 @@ for (const deletion of ["remove", "clear"] as const) test(`upkeep merge keeps or
   const drop = await env.automatic(memory, "source-drop", "project", "发布之前先跑全量回归", "convention");
   const refs = ["source-keep:input-1", "source-keep:input-2", "source-drop:input-1", "source-drop:input-2"].map(event_id => ({ event_id, version: "1" }));
   const candidates = await env.raw().candidates.list("project", "project-a");
-  assert.equal(candidates.length, 2, "both real source-bound promotions retain their canonical candidate");
+  assert.equal(candidates.length, 0, "a source-bound promotion settles the candidate record itself into the memory (one table); no separate copy is left to erase");
   assert.ok(memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, "project", "project-a", refs));
   const report = await memory.upkeep({ ...person(), operation_id: `merge-before-${deletion}` }, { projects: ["project-a"],
     tidy: async () => ({ duplicates: [[keep.memory_id, drop.memory_id]], conflicts: [] }) });
   assert.equal(report.merged, 1);
   assert.equal(memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, "project", "project-a", refs), true, "maintenance did not forget any contributing original");
-  assert.deepEqual(await env.raw().candidates.list("project", "project-a"), candidates, "maintenance does not erase the existing candidates");
+  assert.deepEqual(await env.raw().candidates.list("project", "project-a"), candidates, "maintenance adds no candidate");
   assert.deepEqual(env.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-source-links:${keep.memory_id}`)!.body, { sources: refs });
   const merged = (await memory.changes(person())).find(change => change.kind === "merged")!;
   assert.equal(merged.undoable, true, "the existing merge undo remains available");

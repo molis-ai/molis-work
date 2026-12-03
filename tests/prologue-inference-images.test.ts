@@ -41,9 +41,10 @@ async function fixture(run: (f: {
   const input = (extra: Partial<PrologueTextInput> = {}): PrologueTextInput => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat/completions`,
     model: "selected-vision", prompt: "Describe the original images in order.", images: [{ root_path: root, relative_path: "one.png" }],
     credential_ref: "fixture", resolveCredential: () => "fixture-private", max_output_tokens: 100, timeout_ms: 15_000, ...extra });
-  const staged = async () => (await Promise.all(["staged", "published"].map(kind => readdir(join(storage, "intake", kind)).catch(error => {
-    if (error.code === "ENOENT") return []; throw error;
-  })))).flat();
+  // The runtime keeps each process's intake in its own folder under `intake/`.
+  const absent = (error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return [] as string[]; throw error; };
+  const staged = async () => (await Promise.all((await readdir(join(storage, "intake")).catch(absent)).flatMap(instance =>
+    ["staged", "published"].map(kind => readdir(join(storage, "intake", instance, kind)).catch(absent))))).flat();
   try { await run({ home, root, storage, adapter, requests, input, staged }); }
   finally { await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(home, { recursive: true, force: true }); }
 }

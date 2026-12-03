@@ -270,7 +270,6 @@ async function queuedLearning(t: test.TestContext) {
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
   initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   let roundGate: Promise<void> | null = null, modelCalls = 0, alive = true, completeEvidence = false;
-  let duringEffect: () => Promise<void> = async () => {};
   const asked = Promise.withResolvers<void>();
   const modelEndpoint = await loopbackModel(t, async () => { asked.resolve(); await roundGate; return cogniaModelResponse("完成。"); });
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME), originals = new AssistantStore(db), ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
@@ -299,7 +298,6 @@ async function queuedLearning(t: test.TestContext) {
       beforeEffect: async () => {
         await control.beforeEffect();
         if (extracted) { const after = afterCandidateCheck; afterCandidateCheck = undefined; after?.(); }
-        await duringEffect();
       },
       assert_current: () => control.assert_current(),
     })) } : {}),
@@ -372,8 +370,7 @@ async function queuedLearning(t: test.TestContext) {
   t.after(async () => { alive = false; memoryAlive = false; await adapter.close(); ledger.close(); storageOwner.release(); db.close(); await rm(home, { recursive: true, force: true }); });
   return { home, originals, service, start, ended, enqueue, settled, empty, attach, outcomes, asked, failures, failed,
     notes: () => ledger.candidates(LOCAL_PERSON_ACTOR_ID),
-    marker: (key: string) => ledger.marker(LOCAL_PERSON_ACTOR_ID, key),
-    allEvidence() { completeEvidence = true; }, duringEffect(fn: typeof duringEffect) { duringEffect = fn; },
+    allEvidence() { completeEvidence = true; },
     get adapter() { return adapter; }, get modelCalls() { return modelCalls; },
     holdRound: (gate: Promise<void>) => { roundGate = gate; }, duringModel: (fn: () => Promise<void>) => { inModel = fn; },
     afterLearning: (fn: () => void) => { afterLearning = fn; },
@@ -657,13 +654,14 @@ test("MEM-V0-A4-L canonical archive while an actual promotion waits after the Ap
   const first = await f.start(); await f.ended(first.ref); f.attach(); await f.enqueue(first.task);
   assert.equal((await f.settled(first.task.key)).state, "done");
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); t.after(() => release.resolve());
-  let decided = false, blocked = false, sourceCount = 0;
+  let blocked = false, sourceCount = 0;
   const promotion = f.service.promotion, decide = promotion.decide.bind(promotion);
-  t.mock.method(promotion, "decide", (caller: Parameters<typeof decide>[0], request: Parameters<typeof decide>[1]) => {
-    const answer = decide(caller, request); if (answer === "promote") { decided = true; sourceCount = request.sources.length; } return answer; });
-  f.duringEffect(async () => {
-    // The SDK commits a promotion in one step once the App decides; block at the next effect check, before that commit.
-    if (decided && !blocked) { blocked = true; entered.resolve(); await release.promise; }
+  // The SDK commits a promotion in one step once the App's decision returns: the decision is held open, already answered
+  // `promote`, while the original is archived; the commit's own source check then meets the archive.
+  t.mock.method(promotion, "decide", async (caller: Parameters<typeof decide>[0], request: Parameters<typeof decide>[1]) => {
+    const answer = await decide(caller, request);
+    if (answer === "promote" && !blocked) { blocked = true; sourceCount = request.sources.length; entered.resolve(); await release.promise; }
+    return answer;
   });
   const second = await f.start(); await f.ended(second.ref); await f.enqueue(second.task); await entered.promise;
   assert.equal(sourceCount, 2, "the original first Session really participates in the automatic promotion");

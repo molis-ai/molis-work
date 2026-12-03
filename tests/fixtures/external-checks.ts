@@ -194,5 +194,10 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
     writerWorkspaces: [{ worktree_id: "writer-0", directory: { canonical_path: writer, realpath_verified: true } }] };
 }
 
+/**
+ * A wait belongs to a step the run holds (rc.4: `board-wait` from a run holding none is TASKBOARD_NOT_BOUND). A fresh round
+ * holds none, so it first takes one up with `board-open`, as the taskboard prompt tells it.
+ */
+export const openStep = (id = "wait") => ({ tool: "board-open", input: { id, title: "等外面的结果", onFailure: "block-for-human" } });
 /** The model's call that registers the wait, as `board-wait` takes it. */
 export const boardWait = (checker: string, params: unknown) => ({ tool: "board-wait", input: { on: [{ kind: "external", checker, params }], reason: "等外面的结果" } });

@@ -237,9 +237,9 @@ test("W2-18-HANDBACK-STEP-END-01: a part's step end that could not be written sh
   const run = StatementSync.prototype.run, failures = async () => (await service.reads.diagnostics()).runtime?.ledger_failures ?? [];
   let failing = true;
   // The SDK keeps every record as a row of its own SQLite store (kind, id, envelope): from the part's answer on, no graph row lands.
-  StatementSync.prototype.run = function (this: StatementSync, ...args: Parameters<StatementSync["run"]>) {
+  StatementSync.prototype.run = function (this: StatementSync, ...args: unknown[]) {
     if (failing && typeof args[0] === "string" && args[0].endsWith("~taskboards")) throw Object.assign(new Error("EIO: i/o error, write"), { code: "EIO" });
-    return run.apply(this, args);
+    return Reflect.apply(run, this, args) as ReturnType<StatementSync["run"]>;
   };
   t.after(() => { StatementSync.prototype.run = run; });
   release("开头");

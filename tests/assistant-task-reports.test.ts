@@ -354,7 +354,7 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
     adapter: () => ({
       readSession: async () => ({ latest_run: null }),
       collaboration: {
-        works: {
+        boards: {
           read: async (graphId: string) => {
             if (failGraphRead) throw new Error("graph read failed");
             if (graphId === "graph-oldest") {

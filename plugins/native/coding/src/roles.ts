@@ -89,9 +89,10 @@ export const codingAgentManifest: AgentManifest = {
       prompts: ["coding-base", "coding-coordinator"],
       // session-send: it may ask another session of the project, or answer one (they are neighbours on the project's board), without a review each time (the person's decision).
       // Background commands: started and stopped under review like any command; reading and waiting on them are reads.
-      // board-read / board-report: held so its children can report the steps handed to them (a child never holds a tool its parent lacks).
+      // board-read / board-open / board-report: it takes up its own plan cells, and holds them so its children can report the steps handed to them (a child never holds a tool its parent lacks).
+      // board-plan: work for another conversation of the project goes onto that conversation's board as a cell for it (a letter does not move steps between boards).
       // find-symbol: the official coding pack's symbol lookup, for inspecting the main workspace before dispatching.
-      host_tools: ["suggest-action", "context-remaining", "find-tools", "ask-user", "read-file", "list", "search", "find-symbol", "run-command", "start-command", "command-output", "command-stop", "await-commands", "dispatch-subagent", "await-subagents", "steer-subagent", "board-read", "board-report", "session-send"],
+      host_tools: ["suggest-action", "context-remaining", "find-tools", "ask-user", "read-file", "list", "search", "find-symbol", "run-command", "start-command", "command-output", "command-stop", "await-commands", "dispatch-subagent", "await-subagents", "steer-subagent", "board-read", "board-open", "board-plan", "board-report", "session-send"],
     },
     {
       role_id: CODING_WRITERS_ROLE,
@@ -104,7 +105,7 @@ export const codingAgentManifest: AgentManifest = {
       execution: "read-only",
       subagent_workspaces: "required",
       prompts: ["coding-base", "coding-writers"],
-      host_tools: ["context-remaining", "ask-user", "read-file", "list", "search", "find-symbol", "dispatch-subagent", "await-subagents", "steer-subagent", "board-read", "board-report", "session-send", "write", "edit-file", "run-command"],
+      host_tools: ["context-remaining", "ask-user", "read-file", "list", "search", "find-symbol", "dispatch-subagent", "await-subagents", "steer-subagent", "board-read", "board-open", "board-plan", "board-report", "session-send", "write", "edit-file", "run-command"],
     },
     {
       role_id: CODING_BUILDER_ROLE,
@@ -115,7 +116,8 @@ export const codingAgentManifest: AgentManifest = {
       execution: "workspace-write",
       prompts: ["coding-base", "coding-builder", "coding-background"],
       // board-wait: the step waits on something outside (a result file, a read-only query's state) with the round over; a wait is a read.
-      host_tools: ["suggest-action", "context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol", "write", "edit-file", "run-command", "start-command", "command-output", "command-stop", "await-commands", "board-read", "board-report", "board-wait", "session-send"],
+      // board-plan: work for another conversation of the project goes onto that conversation's board as a cell for it (a letter does not move steps between boards).
+      host_tools: ["suggest-action", "context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol", "write", "edit-file", "run-command", "start-command", "command-output", "command-stop", "await-commands", "board-read", "board-open", "board-plan", "board-report", "board-wait", "session-send"],
     },
     {
       role_id: CODING_WRITER_ROLE,

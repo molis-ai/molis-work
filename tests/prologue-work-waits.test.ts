@@ -208,7 +208,7 @@ test("WLN-RETURN-01: the work may go on as soon as one part ends while another i
 
 test("RT-2 restart reconciles the last settled round of a part for every terminal event and preserves the open work root", async () => {
   for (const [type, state] of [["completed", "succeeded"], ["failed", "failed"], ["cancelled", "cancelled"],
-    ["tripped", "cancelled"], ["circuit-tripped", "cancelled"], ["text-delta", "running"]] as const) {
+    ["tripped", "cancelled"], ["text-delta", "running"]] as const) {
     const session = { kind: "session", id: "s" }, board = { id: "board" }, run = { id: "run" };
     const root = { id: "work", state: "running", assignee: session, attempts: [] };
     const part = { id: "part", parent: "work", state: "running", generation: 2, assignee: session, attempts: [{ state: "settled", run, session }] };
@@ -227,7 +227,7 @@ test("RT-2 restart reconciles the last settled round of a part for every termina
 });
 
 test("RT-2 a terminal round keeps checker authority for a waiting call and releases it when that wait ends", async () => {
-  for (const type of ["completed", "failed", "cancelled", "tripped", "circuit-tripped"]) {
+  for (const type of ["completed", "failed", "cancelled", "tripped"]) {
     let prune = () => {}, emit = (_event: { type: string }) => {};
     const scope = { board: "b", node: "n", generation: 1 };
     const wait = { state: "waiting", run: { id: "r" }, session: { id: "s" }, scope };

@@ -68,7 +68,8 @@ export const AGENT_TOOLS: readonly AgentToolEntry[] = [
   runtime("find-symbol", false, "Find a symbol's definition and references, or list a file's top-level definitions.", { runtime_name: "coding.find-symbol" }),
   ...Object.entries(BUSINESS).map(([name, { writes, description, ...more }]) => runtime(name, writes, description, { origin: "business", ...more })),
   ...Object.entries(SUBAGENT).map(([name, { writes, description, ...more }]) => runtime(name, writes, description, { origin: "subagent", ...more })),
-  ...STEP_TOOLS.map(name => runtime(name, name !== "board-read", name === "board-read" ? "Read the conversation's task board, or another board the round may read." : "Report progress on the cells the round holds.",
+  // board-open is already in the business set (any round may take up a cell); a plan round needs it too, so it is listed once.
+  ...STEP_TOOLS.filter(name => !(name in BUSINESS)).map(name => runtime(name, name !== "board-read", name === "board-read" ? "Read the conversation's task board, or another board the round may read." : "Report progress on the cells the round holds.",
     { origin: "plan-step", board: true, ...(name === "board-read" ? {} : { unasked: true as const }) })),
   host(GATEWAY_TOOLS.find, "gateway", false, "Search the business capabilities in this work's scope."),
   host(GATEWAY_TOOLS.read, "gateway", false, "Run a capability that only reads."),
@@ -95,7 +96,7 @@ export const RUNTIME_TOOLS_NOT_OFFERED: ReadonlyArray<{ runtime_name: string; wh
     why: "The side panel's browser: given by the surface the person opened, judged per site (prologue-surfaces.ts), not by a role." })),
   ...["read-image", "fetch-page", "web-search", "generate-image", "speak", "transcribe"].map(runtime_name => ({ runtime_name,
     why: "Not offered yet: no role needs it, and its reach outside the round has no Host policy." })),
-  ...["bounded-script", "run-script", "invoke-skill"].map(runtime_name => ({ runtime_name,
+  ...["run-script", "invoke-skill"].map(runtime_name => ({ runtime_name,
     why: "Skill scripts do not run yet: the Node Host has no command sandbox (SKP-09, BL-skill-scripts-sandbox)." })),
   ...["find-skills", "read-skill"].map(runtime_name => ({ runtime_name,
     why: "A round finds and reads Skills through the shared catalog (skills.catalog.list, skills.body.read), which keeps the person's settings, the round's limit and what it used (SKL-02); a second way in would pass them by." })),

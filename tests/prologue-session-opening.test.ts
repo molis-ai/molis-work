@@ -19,6 +19,8 @@ const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node")
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
 const app = { appId: "666408e6-e0a7-4d35-9d68-d2e50d85b6d1", appVersion: "1.0.0" };
 const owner = { project_id: "p", plugin_id: "coding", install_id: "i", actor_id: "person" };
+/** A session of its own, outside any workspace. */
+const openSession = (adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, title: string) => adapter.createSession({ ...owner, workspace: "none", title });
 const role = { role_id: "reader", version: 1, workspace: "none" as const, execution: "read-only" as const, host_tools: [], prompts: [] };
 const text = (body: string) => JSON.stringify(JSON.parse(body).messages);
 async function ended(adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, handle: AgentRunHandle): Promise<AgentRunView> {
@@ -67,7 +69,7 @@ async function legacy(home: string, frozen: AgentRunView["frozen"], words: strin
 test("old extra opening stays readable but is absent from next and restarted model payload; omission is a notice", { timeout: 40_000 }, async () => {
   const f = await fixture(); let adapter = await f.open();
   try {
-    const source = await adapter.createSession({ ...owner, workspace: "none", title: "Template" });
+    const source = await openSession(adapter, "Template");
     const first = await ended(adapter, await f.start(adapter, source, "new caller")); assert.equal(first.phase, "completed");
     await adapter.close();
     const old = await legacy(f.home, first.frozen, ["EXACT_CALLER", "UNKNOWN_OLD_MEMORY"]);
@@ -116,12 +118,12 @@ test("old extra opening stays readable but is absent from next and restarted mod
   } finally { await adapter.close(); await f.close(); }
 });
 
-for (const mode of ["missing", "duplicate", "child", "ambiguous"] as const) test(`unattributable ${mode} opening refuses continuation without hiding raw history or sending`, { timeout: 30_000 }, async () => {
+for (const mode of ["missing", "duplicate", "child"] as const) test(`unattributable ${mode} opening refuses continuation without hiding raw history or sending`, { timeout: 30_000 }, async () => {
   const f = await fixture(); let adapter = await f.open();
   try {
-    const source = await adapter.createSession({ ...owner, workspace: "none", title: "Template" });
+    const source = await openSession(adapter, "Template");
     const first = await ended(adapter, await f.start(adapter, source, "new")); await adapter.close();
-    const old = await legacy(f.home, first.frozen, mode === "ambiguous" ? ["EXACT_CALLER", "UNKNOWN", "EXACT_CALLER"] : ["EXACT_CALLER", "UNKNOWN"], mode === "ambiguous" ? "valid" : mode);
+    const old = await legacy(f.home, first.frozen, ["EXACT_CALLER", "UNKNOWN"], mode);
     adapter = await f.open();
     assert.ok((await adapter.read({ session_id: old.ref.id, run_id: old.run.id })).turns.some(turn => turn.text === "UNKNOWN"));
     const count = f.requests.length;
@@ -131,11 +133,30 @@ for (const mode of ["missing", "duplicate", "child", "ambiguous"] as const) test
   } finally { await adapter.close(); await f.close(); }
 });
 
+// rc.4: a repeated caller line is not ambiguous. The recorded task claims the earliest matching opening; every other
+// unsourced opening (the unknown line and the later repeat) is left out of the model payload and shown as a notice.
+test("repeated opening claims the earliest match and omits the rest without sending it", { timeout: 30_000 }, async () => {
+  const f = await fixture(); let adapter = await f.open();
+  try {
+    const source = await openSession(adapter, "Template");
+    const first = await ended(adapter, await f.start(adapter, source, "new")); await adapter.close();
+    const old = await legacy(f.home, first.frozen, ["EXACT_CALLER", "UNKNOWN", "EXACT_CALLER"]);
+    adapter = await f.open();
+    assert.ok((await adapter.read({ session_id: old.ref.id, run_id: old.run.id })).turns.some(turn => turn.text === "UNKNOWN"));
+    const next = await ended(adapter, await f.start(adapter, old.session, "followup")); assert.equal(next.phase, "completed", next.stop_reason);
+    const sent = text(f.requests.at(-1)!);
+    assert.equal(sent.split("EXACT_CALLER").length - 1, 1, "only the attributed opening reaches the model");
+    assert.doesNotMatch(sent, /UNKNOWN/); assert.match(sent, /LEGIT_PEER/); assert.match(sent, /ORDINARY_REPLY/);
+    assert.ok(next.turns.some(turn => turn.kind === "notice" && /旧|背景/.test(turn.text)), "the omission is visible");
+    assert.ok((await adapter.read({ session_id: old.ref.id, run_id: old.run.id })).turns.some(turn => turn.text === "UNKNOWN"), "raw history stays readable");
+  } finally { await adapter.close(); await f.close(); }
+});
+
 
 test("new caller task stays distinct from raw original through continued_from and ordinary intentional repetition", { timeout: 30_000 }, async () => {
   const f = await fixture(); let adapter = await f.open();
   try {
-    const session = await adapter.createSession({ ...owner, workspace: "none", title: "New exact task" });
+    const session = await openSession(adapter, "New exact task");
     const first = await ended(adapter, await adapter.start({ ...owner, session, workspace: "none", role_id: "reader", role, task: "ASSEMBLED_CALLER_TASK",
       original_input: { input_id: "original-one", text: "RAW_PERSON_WORDS", written_by: "host", occurred_at: "2026-11-04T00:00:00.000Z" } }));
     const second = await ended(adapter, await adapter.start({ ...owner, session, workspace: "none", role_id: "reader", role, task: "CONTINUATION_CALLER_TASK", continued_from: first.ref }));

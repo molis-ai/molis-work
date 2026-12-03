@@ -169,11 +169,13 @@ test('canonical saved SDK conversations round-trip through the Coding owner with
  const target=f.stores[1]!.get(p,'conversation');assert.equal(target.runtime_session_id,null);assert.equal(target.state,'idle');
  const saved=f.stores[1]!.savedHistory(p,'conversation');assert.equal(saved.length,1);const view=savedAgentHistoryView(saved[0]!);assert.equal(view.runs.length,2);assert.match(JSON.stringify(view),/完整中文结尾/);
  const received=f.replicas[1]!.next();assert.equal(received,null,'archive adoption does not echo or start a new SDK session');
- assert.throws(()=>readSavedAgentHistory(saved[0]!.replace('Actual SDK reply 2','tampered reply')),{code:'agent.history_invalid'});
+ // The SDK export carries no digest (#161/#181): its reader refuses a broken shape, so a run cut before its one terminal event is the damage.
+ const cutTerminal=(json:string)=>{const value=JSON.parse(json) as {runs:Array<{events:unknown[]}>};value.runs.at(-1)!.events.pop();return JSON.stringify(value);};
+ assert.throws(()=>readSavedAgentHistory(cutTerminal(saved[0]!)),{code:'agent.history_invalid'});
  await assert.rejects(()=>adapter.savedHistory.read(runtime.session_id,{...owner,project_id:'foreign'},authorize),{code:'agent.history_scope'});
  await assert.rejects(()=>adapter.savedHistory.read(runtime.session_id,owner,()=>{throw new Error('REVOKED');}),/REVOKED/);
  const before=f.databases[1]!.db.prepare('SELECT archive_json FROM coding_saved_history').get();
- const bad=structuredClone(event),facts=(bad.value as {facts:Record<string,Record<string,import('@molis-ai/molis-work-contracts/platform/sync-transport').ProjectReplicaRow[]>>}).facts.coding_content!.coding_saved_history!;facts[0].archive_json=facts[0].archive_json.replace('Actual SDK reply 2','damaged reply');
+ const bad=structuredClone(event),facts=(bad.value as {facts:Record<string,Record<string,import('@molis-ai/molis-work-contracts/platform/sync-transport').ProjectReplicaRow[]>>}).facts.coding_content!.coding_saved_history!;facts[0].archive_json=cutTerminal(facts[0].archive_json);
  f.replicas[1]!.receive({...bad,operationId:'damaged-history',base:event.revision,revision:event.revision+1});assert.deepEqual(f.databases[1]!.db.prepare('SELECT archive_json FROM coding_saved_history').get(),before);assert.ok(f.replicas[1]!.conflicts().length);
  assert.equal(calls,2,'validation and target reads remain passive');
 });

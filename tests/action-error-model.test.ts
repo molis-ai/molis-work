@@ -475,7 +475,6 @@ test("classifyPrologueStopReason is the single canonical stop-category classifie
     ["CONTEXT_COMPACTION_FAILED", "compaction-failed"],
     ["护栏 safety 自身出错，已按绊停处理", "guardrail-error"],
     ["被护栏 safety 拦下：policy", "guardrail"],
-    ["连续 3 次调用都没有成功，这一轮先停在这里", "circuit-breaker"],
     ["已取消", "cancelled"],
     ["stopped", "stopped"],
     ["RUNTIME_INTERNAL_CRASH", "model-error"],

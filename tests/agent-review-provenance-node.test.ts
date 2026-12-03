@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, mkdir, readFile, readdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { AgentReviewQueue, createPrologueNodeAdapter, reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
 import { createHomeSnapshot, restoreHomeSnapshot, MolisWorkLocalHost, type HomeSnapshotManifest } from "@molis-ai/molis-work-app-local-host";
 import { gatedWriter, testWorktreePort } from "./fixtures/test-vcs.js";
@@ -15,6 +16,15 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 // Git words its refusals and uncertain outcomes by key (batch 109-2); these assertions read them as a Chinese reader does.
 installGitWordsZh();
+
+// The runtime keeps every record as one row of its own SQLite library (`<storage>/records.sqlite`): a record is (kind, id, envelope).
+function recordRows(storageRoot: string, kindPrefix: string): Array<{ kind: string; id: string; envelope: Buffer }> {
+  const db = new DatabaseSync(join(storageRoot, "records.sqlite"), { readOnly: true });
+  try {
+    return (db.prepare("SELECT kind, id, envelope FROM records WHERE substr(kind, 1, ?) = ? ORDER BY kind, id").all(kindPrefix.length, kindPrefix) as Array<{ kind: string; id: string; envelope: Uint8Array }>)
+      .map(row => ({ kind: row.kind, id: row.id, envelope: Buffer.from(row.envelope) }));
+  } finally { db.close(); }
+}
 
 test("APR-07/12: Home backup and restore retain the exact encrypted decision source with the original SDK key", async t => {
   const area = await mkdtemp(join(tmpdir(), "review-source-backup-")), home = join(area, "home"), storageRoot = join(home, "agent-runtime"), snapshot = join(area, "snapshot");
@@ -30,11 +40,14 @@ test("APR-07/12: Home backup and restore retain the exact encrypted decision sou
   const originalKey = await readFile(join(storageRoot, "storage.key"));
   assert.equal((await createHomeSnapshot({ homeDirectory: home, destination: snapshot })).status, "created");
   const manifest = JSON.parse(await readFile(join(snapshot, "manifest.json"), "utf8")) as HomeSnapshotManifest;
-  const record = manifest.entries.find(entry => entry.path.startsWith("agent-runtime/records/molis-review-decision-") && entry.path.endsWith(".json"));
-  assert.ok(record, "the normal SDK record inventory includes the new source kind");
-  assert.deepEqual(await readFile(join(home, record.path)), await readFile(join(snapshot, "data", record.path)));
+  assert.ok(manifest.entries.some(entry => entry.path === "agent-runtime/records.sqlite"), "the snapshot carries the runtime's record library");
+  const [decision, otherDecision] = recordRows(storageRoot, "molis-review-decision-");
+  assert.ok(decision, "the normal SDK record inventory includes the new source kind"); assert.equal(otherDecision, undefined);
+  assert.deepEqual(recordRows(join(snapshot, "data", "agent-runtime"), "molis-review-decision-"), [decision], "the snapshot holds the same encrypted decision");
   assert.equal(manifest.entries.some(entry => entry.path === "agent-runtime/storage.key"), false, "the snapshot keeps ciphertext only, never a copy of the key");
-  await rm(join(home, record.path));
+  const live = new DatabaseSync(join(storageRoot, "records.sqlite"));
+  try { live.prepare("DELETE FROM records WHERE kind = ? AND id = ?").run(decision.kind, decision.id); } finally { live.close(); }
+  assert.deepEqual(recordRows(storageRoot, "molis-review-decision-"), []);
   assert.equal((await restoreHomeSnapshot({ homeDirectory: home, source: snapshot })).status, "restored");
   assert.deepEqual(await readFile(join(storageRoot, "storage.key")), originalKey);
   queue = new AgentReviewQueue(); adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot, reviewQueue: queue });
@@ -134,12 +147,9 @@ test("APR-08/13: Git recovery revocation at the evidence commit leaves the origi
   } });
   const approved = await queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "person" });
   assert.ok(approved.effect_uncertain);
-  const records = join(storageRoot, "records");
-  const [kind, otherKind] = (await readdir(records)).filter(name => name.startsWith("molis-plugin-operation-"));
-  assert.ok(kind); assert.equal(otherKind, undefined);
-  const [entry, otherEntry] = (await readdir(join(records, kind))).filter(name => name.endsWith(".json"));
-  assert.ok(entry); assert.equal(otherEntry, undefined);
-  const evidenceRecord = join(records, kind, entry), initialRecord = await readFile(evidenceRecord);
+  const [evidence, otherEvidence] = recordRows(storageRoot, "molis-plugin-operation-");
+  assert.ok(evidence); assert.equal(otherEvidence, undefined);
+  const evidenceRecord = () => recordRows(storageRoot, evidence.kind).find(row => row.id === evidence.id)!.envelope, initialRecord = evidence.envelope;
 
   const observe = async () => ({ revision: "original-index", observed_at: new Date().toISOString(), files: [], matches_before: true, matches_after: false });
   const input = { review_id: request.review_id, action: "not-happened" as const, actor_id: "person", revision: "original-index", reason: "Checked the original index." };
@@ -148,7 +158,7 @@ test("APR-08/13: Git recovery revocation at the evidence commit leaves the origi
     async beforeEffect() { await Promise.resolve(); controller.abort(new Error("the recovery request ended before commit")); },
     assertCurrent: () => controller.signal.throwIfAborted(),
   }), /ended before commit/);
-  assert.ok((await readFile(evidenceRecord)).equals(initialRecord), "the original durable recovery record was not replaced");
+  assert.ok(evidenceRecord().equals(initialRecord), "the original durable recovery record was not replaced");
   assert.ok(queue.receipt(request.review_id)?.effect_uncertain);
   assert.equal(queue.receipt(request.review_id)?.reconciliation, undefined);
 
@@ -158,7 +168,7 @@ test("APR-08/13: Git recovery revocation at the evidence commit leaves the origi
   assert.ok(queue.receipt(request.review_id)?.effect_uncertain);
   assert.equal(queue.receipt(request.review_id)?.reconciliation, undefined);
   const recovered = await queue.recover(input, observe, { beforeEffect() {}, assertCurrent() {} });
-  assert.ok(!(await readFile(evidenceRecord)).equals(initialRecord), "a current caller saves the original evidence");
+  assert.ok(!evidenceRecord().equals(initialRecord), "a current caller saves the original evidence");
   assert.equal(recovered.receipt.reconciliation?.reason, input.reason);
   assert.equal(recovered.receipt.effect_uncertain, undefined);
   assert.equal(executions, 1);

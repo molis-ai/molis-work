@@ -1,9 +1,12 @@
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { isDeepStrictEqual } from "node:util";
 import { agentErrors } from "../errors.js";
 import type { Session, StorageGuard, StorageWriteContext } from "@prologue/sdk";
 import type { NodeHost } from "./prologue-node-kit.js";
 import type { AgentSessionWriteObservation, AgentMemoryCapability, AgentMemoryExecutionControl, AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
+
+type StorageCommitInput = Parameters<NodeHost["storage"]["commit"]>[0];
 
 export interface PrologueEffects {
   readonly host: NodeHost;
@@ -39,13 +42,57 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
       if (closed || observation.closed || observation.invalid) throw agentErrors.memory_read_changed("实际来源会话在本次准备后已改变，旧来源不能继续提交");
     }, dispose() { observation.closed = true; observers.delete(observation); } };
   };
-  // `start` marks a run start's frame; `refused` is set once that start's own authority said no. From then on only the
-  // SDK's board bookkeeping of the refusal (the refused attempt, the continuation it claimed given back) still lands —
-  // it is no business write, and leaving the claim held would let a recovery run the work by itself (C-09).
+  // `start` marks a run start's frame; `refused` is set once that start's own authority said no. From then on one write
+  // still lands without asking again: the SDK's own bookkeeping of that refusal on the step's board (`refusalOnly`) —
+  // leaving the claim held would let a recovery run the work by itself (C-09). Everything else meets the refusal again.
   const calls = new AsyncLocalStorage<{ control: AgentMemoryExecutionControl; active: boolean; accepted: boolean; memory?: true; start?: true; refused?: true }>();
   const BOARDS = "taskboards";
   const boardsOnly = (kinds: readonly string[]) => kinds.length > 0 && kinds.every(kind => kind.slice(kind.lastIndexOf("~") + 1) === BOARDS);
-  const refusedBookkeeping = (kinds: readonly string[]) => calls.getStore()?.refused === true && boardsOnly(kinds);
+  const refusedBoards = (kinds: readonly string[]) => calls.getStore()?.refused === true && boardsOnly(kinds);
+  type Row = Record<string, unknown>;
+  const json = (bytes: Uint8Array): unknown => JSON.parse(new TextDecoder().decode(bytes));
+  const without = (value: Row, ...keys: string[]) => Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
+  /**
+   * The refused start's bookkeeping, and nothing more (SECURITY-INVARIANTS C-09): one board batch — its head and the one
+   * step's cell — over exactly the stored rows (same versions, same metadata), where the head only counts one version on
+   * and the step changes only by the SDK's refusal moves: its open attempt settled `refused` with a code, the step left
+   * `waiting` instead of `running`, the continuation it claimed given back `eligible` (at least one of them). No text, no new step, no other row.
+   */
+  const refusalOnly = async (inputs: readonly StorageCommitInput[]): Promise<boolean> => {
+    if (inputs.length !== 2 || !boardsOnly(inputs.map(input => input.kind))) return false;
+    const rows: Array<{ was: Row; now: Row }> = [];
+    for (const input of inputs) {
+      const record = await host.storage.get(input);
+      if (!record || record.tombstoned || !record.hasSecureBody || input.secureBody === undefined || record.version !== input.expectedVersion
+        || !isDeepStrictEqual(record.metadata, input.metadata)) return false;
+      const was = json(await host.storage.readSecure(input)), now = json(input.secureBody);
+      if (!was || typeof was !== "object" || !now || typeof now !== "object") return false;
+      rows.push({ was: was as Row, now: now as Row });
+    }
+    const [head, cell] = rows as [{ was: Row; now: Row }, { was: Row; now: Row }];
+    if (head.was.kind !== "board" || typeof head.was.version !== "number" || head.now.version !== head.was.version + 1
+      || !isDeepStrictEqual(without(head.now, "version"), without(head.was, "version"))) return false;
+    if (cell.was.kind !== "cell" || cell.was.board !== head.was.id || !isDeepStrictEqual(without(cell.now, "node"), without(cell.was, "node"))) return false;
+    const was = cell.was.node as Row | undefined, now = cell.now.node as Row | undefined;
+    if (!was || !now || now.changedAt !== head.now.version) return false;
+    const moved = (key: string, allowed: (before: unknown, after: unknown) => boolean) => isDeepStrictEqual(was[key], now[key]) || allowed(was[key], now[key]);
+    const settled = (before: unknown, after: unknown) => {
+      if (!Array.isArray(before) || !Array.isArray(after) || before.length !== after.length) return false;
+      const changed = before.flatMap((one: Row, at) => isDeepStrictEqual(one, after[at]) ? [] : [[one, after[at] as Row] as const]);
+      return changed.length === 1 && changed.every(([one, next]) => (one.state === "dispatching" || one.state === "running") && next.state === "refused"
+        && typeof next.settledAtMs === "number" && isDeepStrictEqual(without(next, "state", "settledAtMs", "reason"), without(one, "state", "settledAtMs", "reason"))
+        && (next.reason === undefined || isDeepStrictEqual(Object.keys(next.reason as Row), ["code"]) && typeof (next.reason as Row).code === "string"));
+    };
+    const givenBack = (before: unknown, after: unknown) => {
+      const one = before as Row | undefined;
+      return one?.state === "claimed" && typeof one.revision === "number"
+        && isDeepStrictEqual(after, { ...without(one, "claim", "reason"), revision: one.revision + 1, state: "eligible" });
+    };
+    // At least one refusal move really happens: a batch that only moves the version on is not bookkeeping, and is refused.
+    if (["attempts", "state", "continuation"].every(key => isDeepStrictEqual(was[key], now[key]))) return false;
+    return moved("attempts", settled) && moved("state", (before, after) => before === "running" && after === "waiting") && moved("continuation", givenBack)
+      && isDeepStrictEqual(without(now, "attempts", "state", "continuation", "changedAt"), without(was, "attempts", "state", "continuation", "changedAt"));
+  };
   let memoryWrites = 0, writingMemory = 0;
   const isMemoryKind = (kind: string) => kind === "memories" || kind === "memory-candidates";
   const observeMemoryWrites = () => {
@@ -100,7 +147,8 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
       const frame = calls.getStore();
       const trackMemory = memoryTrackers.get(context);
       if (!frame?.active) return trackMemory ? () => { trackMemory(); } : undefined;
-      if (refusedBookkeeping(context.entries.map(entry => entry.kind))) return undefined;
+      // A refused start's board write is judged whole where its rows are visible (`commitApp`, `refusalOnly`).
+      if (refusedBoards(context.entries.map(entry => entry.kind))) return undefined;
       // Only Memory's put/remove follows its canonical authorization without reopening an asynchronous window.
       if (frame.memory && (context.operation === "commit" || context.operation === "remove")) {
         assertCurrent();
@@ -109,21 +157,25 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
       return beforeEffect().then(() => () => { assertCurrent(); trackMemory?.(); });
     },
   };
-  const commitApp = <T>(kinds: readonly string[], write: () => Promise<T>): Promise<T> => {
-    if (!calls.getStore()?.active || refusedBookkeeping(kinds)) return write();
-    return (async () => { await beforeEffect(); assertCurrent(); return write(); })();
+  const commitApp = <T>(write: () => Promise<T>, inputs?: readonly StorageCommitInput[]): Promise<T> => {
+    const frame = calls.getStore();
+    if (!frame?.active) return write();
+    return (async () => {
+      if (!(frame.refused && inputs !== undefined && await refusalOnly(inputs))) { await beforeEffect(); assertCurrent(); }
+      return write();
+    })();
   };
   const storage: NodeHost["storage"] = {
     ...(host.storage.observations === undefined ? {} : { observations: host.storage.observations.bind(host.storage) }),
     get: input => host.storage.get(input), list: input => host.storage.list(input), readSecure: input => host.storage.readSecure(input),
-    commit: input => commitApp([input.kind], () => host.storage.commit(input)),
-    commitBatch: inputs => commitApp(inputs.map(input => input.kind), () => host.storage.commitBatch(inputs)),
+    commit: input => commitApp(() => host.storage.commit(input)),
+    commitBatch: inputs => commitApp(() => host.storage.commitBatch(inputs), inputs),
     ...(host.storage.commitGuarded === undefined ? {} : {
-      commitGuarded: (inputs, check) => commitApp(inputs.map(input => input.kind), () => host.storage.commitGuarded!(inputs, check)),
+      commitGuarded: (inputs, check) => commitApp(() => host.storage.commitGuarded!(inputs, check)),
     }),
-    remove: input => commitApp([input.kind], () => host.storage.remove(input)),
-    purge: input => commitApp([input.kind], () => host.storage.purge(input)),
-    discard: input => commitApp([input.kind], () => host.storage.discard(input)),
+    remove: input => commitApp(() => host.storage.remove(input)),
+    purge: input => commitApp(() => host.storage.purge(input)),
+    discard: input => commitApp(() => host.storage.discard(input)),
   };
   const wrap = <T extends object>(target: T, control: AgentMemoryExecutionControl): T => new Proxy(target, {
     get(object, key) {

@@ -38,9 +38,9 @@ test("plan steps name the earlier steps they wait for; left out, a step waits fo
   assert.throws(() => parseCodingPlan({ title: "t", steps: [{ title: "一", acceptance: "甲", after: [1] }] }), /第 1 步/);
 });
 
-test("steps that wait on nothing run side by side on the SDK graph, and a joining step waits for all of them", { timeout: 45_000 }, async t => {
+test("steps that wait on nothing are ready side by side on the SDK graph, and a joining step waits for all of them", { timeout: 45_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-step-deps-"));
-  let turn = 0, calls = 0, ref: AgentRunRef | undefined, sideBySide: string[] = [];
+  let turn = 0, calls = 0, ref: AgentRunRef | undefined, sideBySide: string[] = [], early = "", stillWaiting = "";
   const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "21bbdb88-dd58-4d0b-8ced-257716df13cd", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue(),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const adapter = await make();
@@ -48,21 +48,22 @@ test("steps that wait on nothing run side by side on the SDK graph, and a joinin
     calls++; turn++;
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
-    const board = system.match(/本轮确认计划在项目任务图 (\S+) 上/)?.[1], prefix = system.match(/编号以 (\S+?)\. 开头/)?.[1];
+    const board = system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)?.[1], prefix = system.match(/格 (plan-\d+)\./)?.[1];
     assert.ok(board && prefix, system);
     const version = Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] || 1);
     const report = (node: string, state: string, note: string) => response("", { name: "board-report", input: { board, node: `${prefix}.${node}`, state, note, version } });
+    const open = (node: string) => response("", { name: "board-open", input: { node: `${prefix}.${node}` } });
+    const last = () => JSON.stringify([...body.messages].reverse().find((message: { content: unknown }) => Array.isArray(message.content)) ?? "");
+    // The round is bound to its conversation board and holds one step at a time: it takes each up (board-open) before it reports on it.
     if (turn === 1) { assert.match(system, /写明了步骤之间的依赖/); return response("", { name: "board-read", input: { board } }); }
-    if (turn === 2) return report("step-3", "running", "想先做合并那一步");
-    if (turn === 3) return response("", { name: "board-read", input: { board } });
-    if (turn === 4) return report("step-1", "running", "开始改 a");
-    if (turn === 5) return report("step-2", "running", "同时开始改 b");
-    if (turn === 6) { sideBySide = (await adapter.read(ref!)).step_board!.nodes.map(node => node.state); return report("step-2", "succeeded", "b 的测试通过"); }
-    if (turn === 7) return report("step-3", "running", "a 还没完成");
-    if (turn === 8) return response("", { name: "board-read", input: { board } });
-    if (turn === 9) return report("step-1", "succeeded", "a 的测试通过");
-    if (turn === 10) return report("step-3", "running", "两步都完成，开始合并");
-    if (turn === 11) return report("step-3", "succeeded", "全部测试通过");
+    if (turn === 2) return open("step-3");
+    if (turn === 3) { early = last(); sideBySide = (await adapter.read(ref!)).step_board!.nodes.map(node => node.state); return open("step-2"); }
+    if (turn === 4) return report("step-2", "succeeded", "b 的测试通过");
+    if (turn === 5) return open("step-3");
+    if (turn === 6) { stillWaiting = last(); return open("step-1"); }
+    if (turn === 7) return report("step-1", "succeeded", "a 的测试通过");
+    if (turn === 8) return open("step-3");
+    if (turn === 9) return report("step-3", "succeeded", "全部测试通过");
     return response("三步都已报告，等待用户验收。");
   });
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
@@ -86,11 +87,14 @@ test("steps that wait on nothing run side by side on the SDK graph, and a joinin
     let done;
     for (;;) { done = await adapter.read(started.ref); if (["completed", "failed", "stopped", "cancelled"].includes(done.phase)) break; if (Date.now() > deadline) throw new Error("Timeout " + JSON.stringify(done)); await new Promise(resolve => setTimeout(resolve, 10)); }
     assert.equal(done.phase, "completed", JSON.stringify(done));
-    assert.deepEqual(sideBySide, ["running", "running", "not-started"], "the two independent steps were running at the same time");
+    // The two independent steps were ready at the same time; the joining step was not, and could not be taken up until both succeeded.
+    assert.deepEqual(sideBySide, ["ready", "ready", "not-started"], "the two independent steps were ready at the same time");
+    assert.match(early, /TASKBOARD_/, early);
+    assert.match(stillWaiting, /TASKBOARD_/, stillWaiting);
     const nodes = done.step_board!.nodes;
     assert.deepEqual(nodes.map(node => [node.id, node.state, node.depends_on]), [["step-1", "succeeded", []], ["step-2", "succeeded", []], ["step-3", "succeeded", ["step-1", "step-2"]]]);
-    // Both early reports on the joining step were refused whole, so neither note is on the graph.
-    assert.deepEqual(nodes[2]!.reports.map(entry => entry.note), ["两步都完成，开始合并", "全部测试通过"]);
+    // Both early attempts on the joining step were refused whole, so nothing of them is on the graph.
+    assert.deepEqual(nodes[2]!.reports.map(entry => entry.note), ["全部测试通过"]);
     assert.deepEqual(done.frozen.execution_plan, plan);
     // A directory reads the same standing without copying the round.
     const standing = await adapter.readSessionStatus!(session);

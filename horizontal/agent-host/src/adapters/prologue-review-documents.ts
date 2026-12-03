@@ -47,20 +47,6 @@ const jsonObject = (input: string, message: string) => {
   return args;
 };
 
-/** Stopping a background command has no review resource of its own: the card names the command it stops. */
-function commandStopCard(deps: ReviewDeps, subject: { name: string; input?: unknown }): Card {
-  if (typeof subject.input !== "string") throw new Error("停止命令的参数不可读，不能批准");
-  const args = JSON.parse(subject.input);
-  const handle = args && typeof args === "object" && typeof args.handle === "string" ? args.handle : "";
-  const task = handle ? deps.runtime.background.get(handle) : undefined;
-  return presentToolReview({ kind: "tool-operation", tool: subject.name, summary: task ? "停止一条后台命令" : "停止一条命令" }, [
-    reviewField("命令", task?.summary ?? handle, "command", { format: "sh" }),
-    ...(task ? [reviewField("现在", task.state === "running" ? "还在运行" : task.state, "current-state",
-      task.state === "running" ? { value: [reviewText("value.still-running")] } : {})] : []),
-    reviewField("本次完整参数", JSON.stringify(args, null, 2), "exact-arguments"),
-  ], [reviewText(task ? "stop-background" : "stop-command")]);
-}
-
 /** A change through the business gateway, a catalog action, or an MCP call: the card from the round's frozen tools. */
 async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, subject: { name: string; input?: unknown }): Promise<Card | undefined> {
   if (isGatewayChange(subject.name)) {
@@ -277,7 +263,6 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
         const review = await createSurfaceReview(runtime, state, deps.surfaces(), pending, effect, subject);
         surfaceReviews.set(pending, review); return review.document;
       }
-      if (subject.what === "tool" && subject.name === "command-stop") return commandStopCard(deps, subject);
       const action = subject.what === "tool" ? await actionCard(deps, pending, effect, subject) : undefined;
       if (action) return action;
       if (!ref) throw new Error("原始审查资源不可用，不能批准");

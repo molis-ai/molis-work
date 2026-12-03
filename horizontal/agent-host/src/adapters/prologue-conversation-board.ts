@@ -16,12 +16,16 @@ const CONVERSATION = "molis-conversation:", PROJECT = "molis-project:";
 const CONVERSATION_KEEP_FINISHED = 64;
 export const ENDED_CELL: readonly Node["state"][] = ["succeeded", "failed", "cancelled"];
 const NOT_OURS: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_STALE_GENERATION"];
+/** A wait that ended meanwhile, or whose step moved on: it is left as it is. */
+const GONE_ON: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_CONTINUATION_CONFLICT", "TASKBOARD_STALE_GENERATION"];
 export const boardRef = (id: string) => ({ kind: "task-board", id, revision: 1 }) as ExactRef<"task-board">;
 const codeOf = (error: unknown) => (error as { code?: unknown } | undefined)?.code;
 
 /** What a conversation's latest main round covers: the directory it runs in, the files it named or wrote. */
 export interface ConversationScope {
   run_id?: string;
+  /** The name the latest round gave the conversation (a conversation made under a placeholder is shown by it). */
+  title?: string;
   task: string;
   directory: string;
   paths: string[];
@@ -118,6 +122,18 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
   const unfinished = (board: Board) => board.nodes.some(node => !ENDED_CELL.includes(node.state));
 
   /**
+   * A queued round waits, by the App, on another conversation's cell on the project board. That board keeps no finished
+   * cell, so the cell is gone in the same write that ends it and the wait would only ever see "the step is gone" (the SDK
+   * keeps a finished step that an unfinished one depends on, not one a wait looks at). The App ended the cell as done, so
+   * the waits on it alone go on, as the wait would have on seeing it succeed.
+   */
+  const goOnAfter = async (board: string, nodeId: string, note: string) => {
+    for (const wait of runtime.waits.list({ states: ["waiting"] })) {
+      if (wait.by !== "app" || !wait.on.length || !wait.on.every(condition => condition.kind === "node" && condition.board === board && condition.node === nodeId)) continue;
+      await runtime.waits.continueEarly(wait.ref.id, Date.now(), note).catch(error => { if (!GONE_ON.includes(codeOf(error))) throw error; });
+    }
+  };
+  /**
    * End a cell the App keeps (a conversation's cell on the project board), retrying the board's own version races. One that
    * another end took down meanwhile (the project board keeps no finished cell) is ended already.
    */
@@ -129,6 +145,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         if (to === "succeeded" && node.state !== "running")
           await runtime.boards.transition({ ref, nodeId, to: "running", scope: { node: nodeId, generation: node.generation } });
         await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId, by: undefined, app: true, note, atMs: Date.now(), to });
+        if (to === "succeeded") await goOnAfter(ref.id, nodeId, note);
         return;
       } catch (error) {
         if (codeOf(error) === "TASKBOARD_NOT_FOUND" && !runtime.boards.get(ref).nodes.some(one => one.id === nodeId)) return;
@@ -139,18 +156,20 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
 
   const project = {
     /**
-     * The project board's cell for this conversation: there while the conversation's board has unfinished cells, gone when
-     * it has none. Its id is the conversation board's id, so an AI that reads the project board can name that board.
+     * The project board's cell for this conversation: there while the conversation has something in hand — a main round
+     * running, or unfinished cells on its board — and gone when it has neither. Its id is the conversation board's id, so an
+     * AI that reads the project board can name that board, and another conversation can queue behind it.
      */
     async sync(projectId: string, session: string): Promise<void> {
       const saved = await indexOf(session), mine = await conversation(session), board = runtime.boards.get(mine);
       const ref = await projectBoard(projectId), cell = runtime.boards.get(ref).nodes.find(node => node.id === mine.id);
-      if (unfinished(board)) {
+      const title = (await scopesOf(projectId))[session]?.title ?? saved.title;
+      if (live(session) || unfinished(board)) {
         if (cell && !ENDED_CELL.includes(cell.state)) return;
         for (let tries = 0; ; tries++) {
           try {
             await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [{ id: mine.id,
-              title: saved.title.slice(0, 120) || "对话", dependsOn: [], onFailure: "block-for-human", assignee: saved.ref }] });
+              title: title.slice(0, 120) || "对话", dependsOn: [], onFailure: "block-for-human", assignee: saved.ref }] });
             return;
           } catch (error) { if (codeOf(error) !== "TASKBOARD_CONFLICT" || tries >= 2) throw error; }
         }
@@ -169,7 +188,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         const mine = await conversation(session), cell = cells.find(node => node.id === mine.id);
         const queued = scope.queue && runtime.boards.get(mine).nodes.find(node => node.id === scope.queue!.cell && !ENDED_CELL.includes(node.state));
         const state = live(session) ? "running" : queued ? "waiting-conversation" : cell && !ENDED_CELL.includes(cell.state) ? "waiting-person" : "idle";
-        items.push({ session_id: session, title: saved.title, doing: scope.task, state, directory: scope.directory,
+        items.push({ session_id: session, title: scope.title ?? saved.title, doing: scope.task, state, directory: scope.directory,
           paths: [...new Set([...scope.paths, ...scope.touched])], updated_at_ms: cell?.reports.at(-1)?.atMs ?? 0,
           ...(queued ? { waits_for: [scope.queue!.after], ...(scope.queue!.wait_id ? { wait_id: scope.queue!.wait_id } : {}) } : {}) });
       }
@@ -181,15 +200,21 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       }) : [];
       return { items, overlaps };
     },
-    /** A main round begins: what it covers becomes its conversation's scope. */
-    async begin(session: string, round: { run_id: string; task: string; directory: string; paths: string[] }): Promise<void> {
+    /** A main round begins: what it covers becomes its conversation's scope, and the conversation has something in hand. */
+    async begin(session: string, round: { run_id: string; title?: string; task: string; directory: string; paths: string[] }): Promise<void> {
       const projectId = (await indexOf(session)).owner.project_id;
       await serial(projectId, async () => {
         const held = await scopesOf(projectId), before = held[session];
-        held[session] = { run_id: round.run_id, task: round.task.slice(0, 200), directory: round.directory, paths: round.paths.slice(0, MAX_PATHS),
+        const title = round.title ?? before?.title;
+        held[session] = { run_id: round.run_id, ...(title ? { title } : {}), task: round.task.slice(0, 200), directory: round.directory, paths: round.paths.slice(0, MAX_PATHS),
           touched: before?.directory === round.directory ? before.touched : [] };
         await store.save(projectId, held);
       });
+      await project.sync(projectId, session);
+    },
+    /** A main round ended: its project cell stays only while the conversation's board still has unfinished cells. */
+    async ended(session: string): Promise<void> {
+      await project.sync((await indexOf(session)).owner.project_id, session);
     },
     /** A file a conversation's round is about to write joins its scope. */
     async touch(session: string, path: string): Promise<void> {

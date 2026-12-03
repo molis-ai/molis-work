@@ -515,7 +515,7 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
   if (at.projectDirectory) {
     state.liveSessions.set(session.ref.id, started.run.ref.id);
     const named = `${input.task}\n${(at.plan?.steps ?? []).map(step => `${step.title}\n${step.acceptance}`).join("\n")}`;
-    await deps.conversationBoards.project.begin(session.ref.id, { run_id: started.run.ref.id, task: input.task, directory: at.projectDirectory, paths: workPaths(named) })
+    await deps.conversationBoards.project.begin(session.ref.id, { run_id: started.run.ref.id, ...(input.session_title ? { title: input.session_title } : {}), task: input.task, directory: at.projectDirectory, paths: workPaths(named) })
       .catch(() => { /* the scope is a courtesy to the other conversations; a failed save leaves the round running */ });
   }
 }
@@ -532,7 +532,11 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   state.childAdmissions.delete(started.run.ref.id);
   if (stepBoard) deps.stepBoards.unfollow(started.run.ref.id);
   deps.workGraphs.ended(started.run.ref, type);
-  if (state.liveSessions.get(session.ref.id) === started.run.ref.id) state.liveSessions.delete(session.ref.id);
+  if (state.liveSessions.get(session.ref.id) === started.run.ref.id) {
+    state.liveSessions.delete(session.ref.id);
+    // Whoever queued behind this conversation waits on its project cell, which goes once nothing else is in hand.
+    if (at.projectDirectory) void deps.conversationBoards.project.ended(session.ref.id).catch(() => undefined);
+  }
   // The side panel stops saying the Assistant is using the page the moment its round is over, and this run's app approvals are dropped.
   void surface.release(end).catch(() => undefined);
   surfaceHost?.releaseRun(started.run.ref); state.runRefs.delete(started.run.ref.id); state.runRoots.delete(started.run.ref.id);
@@ -776,9 +780,11 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const onBoard = Boolean(plan) || childRoles.size > 0 || worksOnBoard([...input.character.tools, ...(actionTools?.names ?? [])]);
     const materials = await roundMaterials(deps, input, index, session, mode.none, onBoard, plan, textResources);
     surface = await roundSurface(deps, input, index, session, mode.business, surfaceControl);
-    // A round the person queued and starts now anyway: its queue's wait goes, so nothing starts it a second time.
+    // A round the person queued and starts now anyway: its queue cell is settled by the person and its wait goes with it,
+    // so nothing starts it a second time and the cell does not keep the conversation waiting on them.
     const queuedCell = input.queued_wait_id && !index.parent_run ? await deps.conversationBoards.project.queuedCell(session.ref.id, input.queued_wait_id) : undefined;
-    if (queuedCell) await deps.waitsPort.queueTakenOver(session.ref.id, { board: (await deps.conversationBoards.open(session.ref.id)).id, node: queuedCell }).catch(() => undefined);
+    if (queuedCell) await deps.conversationBoards.project.release(index.owner.project_id, { session: session.ref.id, cell: queuedCell }, index.owner.actor_id ?? "user",
+      "你没有等，直接开始了这一轮").catch(() => undefined);
     const binding = await roundBinding(deps, index, session, onBoard);
     const { character, runTools, pinnedMemory } = await roundCharacter(deps, input, index, { mode, methods, childInstructions, childRoles, surface, stepBoard: materials.stepBoard, onBoard, actionTools,
       toolOverrides, excludedHostTools });

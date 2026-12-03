@@ -13,12 +13,12 @@ import type { PrologueStartInput } from "./prologue.js";
 import { TASKBOARD_PROMPT } from "../taskboard-prompt.js";
 type ChildRole = NonNullable<PrologueStartInput["subagents"]>[number];
 
-/** What a parent that hands its children their own directories may hold: reading, dispatching, asking the person, the board,
+/** What a parent that hands its children their own directories may hold: reading, dispatching, asking the person, the board (its plan included),
  * the project's sessions, and the tools its children write with. A child is never handed a tool its parent does not hold (the
  * runtime's narrowing-only cap), so the parent holds them; its own directory is read-only in the runtime (`prologue-run.ts`),
  * which refuses any write, edit or command of the parent there.
  * The names are read from the Agent Host's one tool set (`AGENT_TOOLS`), so this can never name a tool the set no longer has. */
-const WORKSPACE_PARENT_TOOL_NAMES: readonly string[] = ["read-file", "list", "search", "find-symbol", "context-remaining", "dispatch-subagent", "await-subagents", "steer-subagent", "ask-user", "board-read", "board-report", "session-send", "write", "edit-file", "run-command"];
+const WORKSPACE_PARENT_TOOL_NAMES: readonly string[] = ["read-file", "list", "search", "find-symbol", "context-remaining", "dispatch-subagent", "await-subagents", "steer-subagent", "ask-user", "board-read", "board-open", "board-plan", "board-report", "session-send", "write", "edit-file", "run-command"];
 const WORKSPACE_PARENT_TOOLS: readonly string[] = WORKSPACE_PARENT_TOOL_NAMES.map(name => {
   const entry = AGENT_TOOLS.find(tool => tool.name === name);
   if (!entry) throw new Error(`workspace parent tool ${name} is not in AGENT_TOOLS`);
@@ -29,8 +29,10 @@ async function registerChildRole(runtime: Runtime, id: string, role: ChildRole, 
   // Every sub-task holds a step on the board, so it is told once how the board is used.
   const instructionsRef = await stageInstructions(runtime, [...role.prompts.map(prompt => prompt.body), TASKBOARD_PROMPT.body].join("\n\n"));
   // The role's own version is part of the id, so a restored child can be checked against the exact role it was given.
+  // A child reads no memory: the Host chose the parent round's memories for that round alone. Said explicitly, since an
+  // undeclared policy now follows the parent's.
   return runtime.characters.create({ id: `${id}@${role.version}`, name: role.name, role: role.role_id,
-    ...(instructionsRef ? { instructionsRef } : {}), tools });
+    ...(instructionsRef ? { instructionsRef } : {}), tools, memoryPolicy: { recall: false, write: false } });
 }
 
 /** The Host can re-register only the frozen role it originally registered for this exact child. */

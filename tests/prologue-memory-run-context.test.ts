@@ -108,8 +108,10 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
       const cost = retrieval.cost; assert.ok(cost, "the SDK's body-free retrieval accounting is retained");
       assert.equal(cost.recaller_calls, 0, "the existing built-in keyword recipe makes no custom recaller call");
       assert.equal(cost.recaller_usage, undefined, "no reported token use is not manufactured as zero");
-      assert.deepEqual([cost.directory_entries, cost.directory_enumerations, cost.directory_traversal, cost.metadata_reads, cost.body_reads, cost.records_scanned],
-        ["unknown", "unknown", "unknown", "unknown", "unknown", "unknown"], "the production App policy redacts physical storage costs");
+      // The runtime reports storage costs as counts only (it no longer has a grant that hides them); paths and bodies stay out (below).
+      assert.ok([cost.directory_entries, cost.directory_enumerations, cost.metadata_reads, cost.body_reads, cost.records_scanned].every(Number.isInteger),
+        "physical storage costs are plain counts");
+      assert.equal(cost.directory_traversal, "bounded");
       assert.ok(cost.candidates_exposed >= 1); assert.ok(Number.isFinite(cost.elapsed_ms) && cost.elapsed_ms >= 0);
       assert.equal(typeof cost.complete, "boolean");
       assert.ok(!JSON.stringify(retrievals).includes(home) && !JSON.stringify(retrievals).includes(expected.text), "retrieval facts contain neither paths nor memory bodies");
@@ -311,7 +313,8 @@ test("MEM-25 two scenes share one reference without copies, and Molis's authorit
     } finally { await molis.close(); }
     const other = await runRig({ home, appId: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" });
     try {
-      assert.deepEqual(await other.backend.withCaller(person).list("project", project), [], "Molis's authority shows another App nothing");
+      // The runtime asks the App once for the listed scopes and refuses the whole read on a no (it used to answer empty).
+      await assert.rejects(other.backend.withCaller(person).list("project", project), { code: "MEMORY_SCOPE_DENIED" }, "Molis's authority shows another App nothing");
       await assert.rejects(other.save("Release checklist: OTHER_APP", { classification: { scenes: ["coding"], lifecycle: "long-term" } }), { code: "MEMORY_SCOPE_DENIED" });
     } finally { await other.close(); }
     const again = await runRig({ home });

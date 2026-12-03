@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -385,10 +386,13 @@ test("APR-11/ASC-51: real encrypted Node storage restores the current choice and
   assert.equal(restored.automatic?.state.epoch, original.epoch);
   const rows = await adapter.delegations.list();
   assert.equal(rows.length, 1);
-  const kind = (await readdir(join(storageRoot, "records"))).find(name => name.startsWith("molis-work-delegation-"));
-  assert.ok(kind);
-  for (const name of await readdir(join(storageRoot, "records", kind))) {
-    const bytes: Buffer = await readFile(join(storageRoot, "records", kind, name));
+  // The runtime keeps each record as a row of its own SQLite store.
+  const store = new DatabaseSync(join(storageRoot, "records.sqlite"), { readOnly: true });
+  const stored = store.prepare("SELECT envelope FROM records WHERE kind LIKE 'molis-work-delegation-%'").all() as Array<{ envelope: Uint8Array }>;
+  store.close();
+  assert.ok(stored.length > 0);
+  for (const { envelope } of stored) {
+    const bytes = Buffer.from(envelope);
     assert.equal(bytes.includes(Buffer.from("work-secret-command")), false);
     assert.equal(bytes.includes(Buffer.from("test-person")), false);
   }

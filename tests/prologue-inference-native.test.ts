@@ -75,7 +75,8 @@ test("native final dispatch rechecks source after an awaited credential check", 
     await scope.getStore()?.();
   } });
   const runtime = await createRuntime({ app: { appId: "io.molis.native.guard-test", appVersion: "1.0.0" }, host,
-    preset: "local-agent", network: { model: true } });
+    // The fixture provider listens on loopback, which a runtime reaches only when it says so (C-04).
+    preset: "local-agent", network: { model: true, loopback: true } });
   const resolveCredential = async () => {
     if (finalDispatch && !held) { held = true; entered.resolve(); await release.promise; }
     return "fixture-only";

@@ -20,9 +20,9 @@ const send = (message: object) => process.send!(message);
 let dying = false;
 const run = StatementSync.prototype.run;
 // The SDK keeps every record as a row of its own SQLite store (kind, id, envelope): the graph's next row is the one lost.
-StatementSync.prototype.run = function (this: StatementSync, ...args: Parameters<StatementSync["run"]>) {
+StatementSync.prototype.run = function (this: StatementSync, ...args: unknown[]) {
   if (dying && typeof args[0] === "string" && args[0].endsWith("~taskboards")) process.kill(process.pid, "SIGKILL");
-  return run.apply(this, args);
+  return Reflect.apply(run, this, args) as ReturnType<StatementSync["run"]>;
 };
 
 const parentDone = Promise.withResolvers<void>();

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
@@ -9,9 +9,10 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 /**
  * S-38 (docs/system/SECURITY-INVARIANTS.md): an Agent's command names a bare executable, and the Host finds it only through
- * PATH entries that are absolute and outside every authorized root. The model can write in the root, so a `.`, a relative
- * entry, the root itself or a link into it would run a file the model rewrote, not the one the person approved. The rule is
- * held in the SDK's two Hosts (Prologue #44); this asserts it against the vendored package, through the agent-host adapter.
+ * absolute PATH entries. `.`, an empty entry and a relative entry are relative to the command's directory, which is the
+ * authorized root the model can write in, so they are dropped; absolute entries stay, a toolchain under the root included
+ * (Prologue #179, HP-23/D-20). The rule is held in the SDK's Hosts; this asserts it against the vendored package, through the
+ * agent-host adapter.
  */
 
 const until = async <T>(read: () => T | Promise<T>): Promise<NonNullable<T>> => {
@@ -31,14 +32,13 @@ async function fakecheck(dir: string, says: string): Promise<void> {
 }
 
 /** The person approves `fakecheck` with the Host's PATH set to `path`; what the command's result told the model. */
-async function approvedFakecheck(t: TestContext, path: (dirs: { project: string; outside: string }) => string): Promise<string> {
+async function approvedFakecheck(t: TestContext, path: (dirs: { outside: string }) => string): Promise<string> {
   const root = await realpath(await mkdtemp(join(tmpdir(), "molis-command-path-")));
   const project = join(root, "project"), outside = join(root, "outside");
-  // Where the model can write: the root itself and a directory in it. Outside every root: one directory, and a link into the root.
+  // Where the model can write: the root (the command's directory) and a directory in it. Outside every root: one directory.
   await fakecheck(project, "IN-ROOT");
   await fakecheck(join(project, "bin"), "IN-ROOT-BIN");
   await fakecheck(outside, "OUTSIDE");
-  await symlink(join(project, "bin"), join(outside, "linked-bin"));
   const requests: string[] = [];
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
@@ -77,7 +77,7 @@ async function approvedFakecheck(t: TestContext, path: (dirs: { project: string;
     assert.equal(asked.document.kind, "command");
     assert.match(JSON.stringify(asked.document), /fakecheck/, "the person approves the bare name fakecheck");
     // The Host reads its PATH when it starts the command.
-    process.env.PATH = path({ project, outside });
+    process.env.PATH = path({ outside });
     await queue.respond({ review_id: asked.review_id, version: asked.reference.version, decision: "approve", actor_id: "web-user" });
     await until(async () => (await adapter.read(handle.ref)).phase === "completed");
     assert.equal(requests.length, 2, "the command's result went back to the model once");
@@ -89,16 +89,16 @@ async function approvedFakecheck(t: TestContext, path: (dirs: { project: string;
   }
 }
 
-test("S-38 a command finds its bare name in an absolute directory outside the root, past `.`, a relative entry, the root, a directory in it and a link into it", { timeout: 30_000 }, async t => {
-  // Every entry before `outside` would find a fakecheck the model can rewrite; the first one the Host kept would win.
-  const sent = await approvedFakecheck(t, ({ project, outside }) => [".", "bin", project, join(project, "bin"), join(outside, "linked-bin"), outside, "/usr/bin", "/bin"].join(":"));
-  assert.match(sent, /OUTSIDE/, "the command ran the fakecheck outside the root");
-  assert.doesNotMatch(sent, /IN-ROOT/, "no fakecheck in the root ran");
+test("S-38 a command finds its bare name in an absolute directory, past `.`, an empty entry and relative entries that lead into the root", { timeout: 30_000 }, async t => {
+  // `.`, the empty entry and `bin` all lead into the root, where the model wrote a fakecheck; none of them is used.
+  const sent = await approvedFakecheck(t, ({ outside }) => [".", "", "bin", outside, "/usr/bin", "/bin"].join(":"));
+  assert.match(sent, /OUTSIDE/, "the command ran the fakecheck in the absolute directory");
+  assert.doesNotMatch(sent, /IN-ROOT/, "no fakecheck reached through a relative entry ran");
 });
 
-test("S-38 when every PATH entry leads into the root, the command gets no PATH and nothing in the root runs", { timeout: 30_000 }, async t => {
+test("S-38 when PATH has only `.`, empty and relative entries, the command gets no PATH and nothing in the root runs", { timeout: 30_000 }, async t => {
   // No entry is left, so the Host gives no PATH; an empty one would be an empty entry, and an empty entry is the root.
-  const sent = await approvedFakecheck(t, ({ project, outside }) => [".", "", "bin", project, join(project, "bin"), join(outside, "linked-bin")].join(":"));
+  const sent = await approvedFakecheck(t, () => [".", "", "bin", "./bin"].join(":"));
   assert.doesNotMatch(sent, /IN-ROOT/, "no fakecheck in the root ran");
   assert.doesNotMatch(sent, /exit 0/, "the command did not run at all");
 });

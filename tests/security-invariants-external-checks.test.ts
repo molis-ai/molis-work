@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { boardWait, externalChecks, pause, toolTitled, until } from "./fixtures/external-checks.js";
+import { boardWait, externalChecks, openStep, pause, toolTitled, until } from "./fixtures/external-checks.js";
 
 /**
  * S-27 (docs/system/SECURITY-INVARIANTS.md): a step's wait on something outside only looks. A query is one the round may
@@ -16,25 +16,28 @@ const statusParams = (tool: string) => ({ tool, input: { job: "j-1" }, status: {
 
 test("S-27 PA-16 a wait may not rest on a write, a judgment, an action the round was not given, an unknown checker or a path outside", { timeout: 60_000 }, async t => {
   // A round stops after five calls in a row fail (prologue-run.ts), so the action the round was not given is a second round.
+  // Each round first takes up a step of its own: a wait belongs to the step its run holds.
   const f = await externalChecks(t, (turn, _messages, tools) => [
+    openStep(),
     boardWait("molis.shell@1", { command: "ls" }),
     boardWait("molis.file-present@1", { path: "../outside.txt" }),
     boardWait("molis.action-query@1", statusParams(toolTitled(tools, "Cancel job"))),
     boardWait("molis.action-query@1", statusParams(toolTitled(tools, "Judge job"))),
     { text: "没有可以等的。" },
+    openStep("again"),
     // Not a tool of this round: the status query was not given to it.
     boardWait("molis.action-query@1", statusParams("molis-action-not-in-this-round")),
   ][turn - 1] ?? { text: "没有可以等的。" });
   await f.start("等作业 j-1", { action_tools: [f.refs.cancel, f.refs.judge] });
-  assert.equal(f.requests.length, 5);
+  assert.equal(f.requests.length, 6);
   await f.start("再等作业 j-1", { action_tools: [f.refs.cancel, f.refs.judge] });
-  assert.equal(f.requests.length, 7);
-  assert.match(f.requests[1]!, /There is no checker molis\.shell@1/, "an unknown checker");
-  assert.match(f.requests[2]!, /does not take these parameters: path is a path inside the round's directory/, "a path outside");
-  assert.match(f.requests[3]!, /只能查只读的查询动作/, "a command is refused");
-  assert.doesNotMatch(f.requests[2]!, /只能查只读的查询动作/);
-  assert.match(f.requests[4]!, /只能查只读的查询动作/, "a judgment is refused");
-  assert.match(f.requests[6]!, /这个动作不在这一轮可调用的动作里/, "an action the round was not given is refused");
+  assert.equal(f.requests.length, 9);
+  assert.match(f.requests[2]!, /There is no checker molis\.shell@1/, "an unknown checker");
+  assert.match(f.requests[3]!, /does not take these parameters: path is a path inside the round's directory/, "a path outside");
+  assert.match(f.requests[4]!, /只能查只读的查询动作/, "a command is refused");
+  assert.doesNotMatch(f.requests[3]!, /只能查只读的查询动作/);
+  assert.match(f.requests[5]!, /只能查只读的查询动作/, "a judgment is refused");
+  assert.match(f.requests[8]!, /这个动作不在这一轮可调用的动作里/, "an action the round was not given is refused");
   assert.equal(await f.wait(), undefined, "no wait was registered");
   assert.deepEqual([f.calls.status, f.calls.cancel, f.calls.judge], [0, 0, 0], "registering called no action");
 });
@@ -43,10 +46,10 @@ test("S-27 PA-16 a wait may not rest on a write, a judgment, an action the round
 // specs/prologue-adoption §6.0o: the Host names a followed job's query by its exact reference, in a form a round's tool table never has.
 test("S-27 JOB-01 a round's wait may not name the query of a job a work follows", { timeout: 60_000 }, async t => {
   const tool = `molis-job-query:${JSON.stringify(["fixture.jobs", "fixture.jobs.status", 1])}`;
-  const f = await externalChecks(t, turn => turn === 1 ? boardWait("molis.action-query@1", statusParams(tool)) : { text: "没有可以等的。" });
+  const f = await externalChecks(t, turn => turn === 1 ? openStep() : turn === 2 ? boardWait("molis.action-query@1", statusParams(tool)) : { text: "没有可以等的。" });
   await f.start("等作业 j-1", { action_tools: [f.refs.status] });
-  assert.equal(f.requests.length, 2);
-  assert.match(f.requests[1]!, /这个动作不在这一轮可调用的动作里/, "the Host's name for a job query is not a tool of the round");
+  assert.equal(f.requests.length, 3);
+  assert.match(f.requests[2]!, /这个动作不在这一轮可调用的动作里/, "the Host's name for a job query is not a tool of the round");
   assert.equal(await f.wait(), undefined, "no wait was registered");
   assert.equal(f.calls.status, 0, "registering called nothing");
 });
@@ -70,17 +73,17 @@ test("S-27 JOB-02 a Host wait on a job a work follows is checked against the wor
 });
 
 test("S-27 PA-16 a wait may not rest on a read-only query that asks a model (model:invoke), even one the round holds", { timeout: 60_000 }, async t => {
-  const f = await externalChecks(t, (turn, _messages, tools) => turn === 1 ? boardWait("molis.action-query@1", statusParams(toolTitled(tools, "Summarize job"))) : { text: "没有可以等的。" });
+  const f = await externalChecks(t, (turn, _messages, tools) => turn === 1 ? openStep() : turn === 2 ? boardWait("molis.action-query@1", statusParams(toolTitled(tools, "Summarize job"))) : { text: "没有可以等的。" });
   await f.start("等作业 j-1 的总结", { action_tools: [f.refs.summary] });
-  assert.equal(f.requests.length, 2);
-  assert.match(f.requests[1]!, /要调用模型的查询不能这样等/, "a query that declares model:invoke is refused");
-  assert.match(f.requests[1]!, /Nothing was executed/);
+  assert.equal(f.requests.length, 3);
+  assert.match(f.requests[2]!, /要调用模型的查询不能这样等/, "a query that declares model:invoke is refused");
+  assert.match(f.requests[2]!, /Nothing was run\./);
   assert.equal(await f.wait(), undefined, "no wait was registered");
   assert.equal(f.calls.summary, 0, "registering called nothing");
 });
 
 test("S-27 PA-16 a failure marker that leads outside the directory through a link is refused, like the path and its marker", { timeout: 60_000 }, async t => {
-  const f = await externalChecks(t, turn => turn === 1 ? boardWait("molis.file-present@1", { path: "out/result.json", failed_marker: "out/failed" }) : { text: "在等。" });
+  const f = await externalChecks(t, turn => turn === 1 ? openStep() : turn === 2 ? boardWait("molis.file-present@1", { path: "out/result.json", failed_marker: "out/failed" }) : { text: "在等。" });
   const outside = await mkdtemp(join(tmpdir(), "molis-outside-"));
   t.after(() => rm(outside, { recursive: true, force: true }));
   await f.start("等 out/result.json");
@@ -97,7 +100,7 @@ test("S-27 PA-16 a failure marker that leads outside the directory through a lin
 for (const taken of ["actions-revoked", "plugin-stopped", "directory-revoked", "host-restarted"] as const)
   test(`S-27 PA-19 every look checks the round again: ${taken} stops the looking and nothing goes on`, { timeout: 60_000 }, async t => {
     const file = taken === "directory-revoked";
-    const f = await externalChecks(t, (turn, _messages, tools) => turn === 1
+    const f = await externalChecks(t, (turn, _messages, tools) => turn === 1 ? openStep() : turn === 2
       ? file ? boardWait("molis.file-present@1", { path: "out/result.json" }) : boardWait("molis.action-query@1", statusParams(toolTitled(tools, "Job status")))
       : { text: "在等。" });
     await f.start("等作业 j-1", file ? {} : { action_tools: [f.refs.status] });
@@ -120,5 +123,5 @@ for (const taken of ["actions-revoked", "plugin-stopped", "directory-revoked", "
     await pause(4_500);
     assert.deepEqual([f.calls.status, f.calls.roundChecks], [file ? 0 : 1, checked], "no look after the refusal");
     assert.notEqual((await adapter.collaboration!.read("p"))[0]?.continuation?.state, "eligible", "nothing goes on");
-    assert.equal(f.requests.length, 2, "and no model call");
+    assert.equal(f.requests.length, 3, "and no model call");
   });

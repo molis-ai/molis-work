@@ -90,12 +90,12 @@ test("SDK 的工具说明里有 Coding 提示词不再重复的三句", async ()
   const systemTools = await readFile(join(packageRoot, "dist", "tool", "core", "system.js"), "utf8");
   assert.match(systemTools, /It does not match file names/,
     "search 的说明要说清它只在文件内容里找文字，按名字找要用 list");
-  assert.match(systemTools, /Files over 64 KB cannot be read whole: pass offset and limit to read a window of lines/,
+  assert.match(systemTools, /A large file returns its first part, marked truncated: pass offset and limit to read a window of lines/,
     "read 的说明要教大文件用 offset、limit 读一段");
-  assert.match(systemTools, /A character that declares its tools gets exactly those whatever this list says, so \[\] is fine;/,
+  assert.match(systemTools, /\(\[\] gives it none of its own\)/,
     "dispatch-subagent 的说明要允许 tools 给空数组");
-  assert.match(systemTools, /if this run lacks one of them, the dispatch fails\./,
-    "dispatch-subagent 的说明要说清这一跑没有的工具不能在名单里");
+  assert.match(systemTools, /It never gets a tool this run does not have\./,
+    "dispatch-subagent 的说明要说清孩子拿不到这一跑没有的工具（上游 #184 起只收窄，不再因此派出失败）");
 });
 
 function hostFor(projectPrompts?: readonly AgentPromptText[]) {

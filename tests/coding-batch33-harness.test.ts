@@ -911,8 +911,10 @@ test("BL-051, BL-182: subagent attempt budget tracking, exhaustion guard, +3 bud
   const credentialRef = withConnectorConnections(home, store => store.list()[0]!.credential_ref!);
   const db = new LocalSqliteStorage(join(home, "projects", "catalog.db"));
   try {
-    new ModelProviderStore({ db: db.db, secrets: runWithMolisWorkHome(home, () => createFileSecretStore()) }).upsert({
-      provider_id: "fixture", display_name: "Controlled SSE", base_url: "https://1.1.1.1/v1/messages", api_format: "anthropic-messages",
+    const providers = new ModelProviderStore({ db: db.db, secrets: runWithMolisWorkHome(home, () => createFileSecretStore()) });
+    // Same endpoint as the fixture: the key is bound to the loopback model it was saved for.
+    providers.upsert({
+      provider_id: "fixture", display_name: "Controlled SSE", base_url: providers.get("fixture")!.base_url, api_format: "anthropic-messages",
       credential_ref: credentialRef,
       models: [{ model_id: "drifted-default-model", enabled: true }, { model_id: "fixture-model", enabled: true }],
     });

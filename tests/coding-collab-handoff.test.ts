@@ -18,10 +18,11 @@ const response = (text: string, tool?: { name: string; input: unknown }) => {
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 };
 const bodyOf = (init: RequestInit) => JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+const lastResult = (body: any) => { const block = (body.messages.at(-1)?.content ?? []).find((one: any) => one.type === "tool_result"); return typeof block?.content === "string" ? block.content : (block?.content ?? []).map((one: any) => one.text ?? "").join(""); };
 const opening = (message: any) => typeof message.content === "string" ? message.content : (message.content ?? []).map((block: any) => block.text ?? block.content ?? "").join("");
 // The user's B (specs/prologue-adoption §4.6.10): a round's plan is on the project's board, in its session's block,
 // its steps named with the plan's prefix.
-const placeIn = (system: string) => ({ board: system.match(/本轮确认计划在项目任务图 (\S+) 上/)![1]!, prefix: system.match(/编号以 (\S+?)\. 开头/)![1]! });
+const placeIn = (system: string) => ({ board: system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)![1]!, prefix: system.match(/格 (plan-\d+)\./)![1]! });
 const versionIn = (messages: string) => Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] ?? 1);
 const until = async (what: string, check: () => Promise<boolean> | boolean, ms = 20_000) => {
   for (const deadline = Date.now() + ms; !(await check());) { if (Date.now() > deadline) throw new Error(`timed out: ${what}`); await new Promise(resolve => setTimeout(resolve, 20)); }
@@ -37,7 +38,7 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
   const root = await mkdtemp(join(tmpdir(), "molis-collab-handoff-")); await mkdir(join(root, "src"));
   await writeFile(join(root, "src/a.ts"), "export const a = 1;\n"); await writeFile(join(root, "src/b.ts"), "export const b = 1;\n");
   const ids: Record<string, string> = {}, seen: Record<string, string[]> = {}, toolsOf: Record<string, string[]> = {};
-  let board = "", prefix = "", releaseHolders!: () => void; const holders = new Promise<void>(resolve => { releaseHolders = resolve; });
+  let board = "", prefix = "", project = "", bBoard = "", aVersion = 0, releaseHolders!: () => void; const holders = new Promise<void>(resolve => { releaseHolders = resolve; });
   let releaseK!: () => void; const holdK = new Promise<void>(resolve => { releaseK = resolve; });
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = bodyOf(init), messages = JSON.stringify(body.messages), system = JSON.stringify(body.system);
@@ -45,39 +46,58 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
     if (!who) return response("其他。");
     const turns = (seen[who] ??= []); turns.push(messages); const turn = turns.length;
     toolsOf[who] ??= (body.tools ?? []).map((tool: { name: string }) => tool.name);
+    // A letter between sessions travels between steps (SDK): a round that sends takes up a step first.
+    const takeUp = (id: string) => response("", { name: "board-open", input: { id, title: id, onFailure: "block-for-human" } });
     if (who === "A") {
-      // A works a two-step plan and hands the second step, which is B's area, to B.
-      if (turn === 1) { ({ board, prefix } = placeIn(system)); return response("", { name: "board-read", input: { board } }); }
-      if (turn === 2) return response("", { name: "session-send", input: { to: ids.B, kind: "handoff", body: "改 b.ts 是你那边的范围，交给你：把 b 改成 2 并跑测试。我做完了 a.ts。", idempotencyKey: "a-handoff", board, steps: [`${prefix}.step-2`] } });
-      // A starts step-1 and ends its round with it unfinished.
-      if (turn === 3) return response("", { name: "board-read", input: { board } });
-      if (turn === 4) return response("", { name: "board-report", input: { board, node: `${prefix}.step-1`, state: "running", note: "开始改 a.ts", version: versionIn(messages) } });
-      // A step handed to B is not next to A's block: A can still write to B.
-      if (turn === 5) return response("", { name: "session-send", input: { to: ids.B, kind: "notice", body: "a.ts 的导出没变，step-2 照常做。", idempotencyKey: "a-notice" } });
-      return response("step-2 交给了 B，我这边只做 step-1。");
+      // A works a two-step plan; the second step is B's area, so A adds it as a cell on B's conversation board for B
+      // (rc.4: a handoff letter moves steps only on the board a run is bound to; work for another conversation goes onto
+      // that conversation's board with board-plan, and the step A holds is recorded as where it came from).
+      if (turn === 1) {
+        ({ board, prefix } = placeIn(system));
+        project = (messages + system).match(/所在项目的任务板：([^（\s"\\]+)（/)![1]!;
+        return response("", { name: "board-read", input: { board } });
+      }
+      // A takes step-1 up; it holds it while it adds B's cell, and ends its round with it unfinished.
+      if (turn === 2) return response("", { name: "board-open", input: { node: `${prefix}.step-1` } });
+      // B's conversation has unfinished work, so it has a cell on the project's board; that cell's id is B's board.
+      if (turn === 3) { aVersion = versionIn(messages); return response("", { name: "board-read", input: { board: project } }); }
+      if (turn === 4) {
+        bBoard = lastResult(body).match(/^(\S+) \[[a-z-]+\] — B — /m)![1]!;
+        return response("", { name: "board-plan", input: { board: bBoard, nodes: [{ id: "from-a", title: "改 b.ts（A 交来）", dependsOn: [], onFailure: "block-for-human", session: ids.B }] } });
+      }
+      if (turn === 5) return response("", { name: "board-report", input: { board, node: `${prefix}.step-1`, note: "开始改 a.ts", version: aVersion } });
+      if (turn === 6) return response("", { name: "session-send", input: { to: ids.B, kind: "notice", body: "改 b.ts 放到你的任务板上了：把 b 改成 2 并跑测试。a.ts 的导出没变。", idempotencyKey: "a-notice" } });
+      return response("改 b.ts 交给了 B，我这边只做 step-1。");
     }
     if (who === "B") {
-      // B takes the step on: it reads and reports on it, in A's block of the project's board.
-      const [, handed = "", step = ""] = messages.match(/Steps handed over to you on task board (\S+?): (\S+?\.step-2)\./) ?? [];
-      if (turn === 1) return response("", { name: "board-read", input: { board: handed, node: step } });
-      if (turn === 2) return response("", { name: "board-report", input: { board: handed, node: step, state: "running", note: "接手，开始改 b.ts", version: versionIn(messages) } });
-      if (turn === 3) return response("", { name: "board-report", input: { board: handed, node: step, state: "succeeded", note: "b 的测试通过", version: versionIn(messages) } });
-      return response("交接的那一步做完了。");
+      // B's first round leaves work of its own unfinished, so B's conversation shows on the project's board.
+      if (turn === 1) return takeUp("b-own");
+      if (turn === 2) return response("先停在这里。");
+      // B's next round finds A's cell on its own board, takes it up and finishes it.
+      const mine = (messages + system).match(/本对话的任务板：([^。\s"\\]+)。/)![1]!;
+      if (turn === 3) return response("", { name: "board-read", input: { board: mine } });
+      // A held step is the run's: this round holds nothing yet, so it takes A's cell up and finishes it.
+      if (turn === 4) return response("", { name: "board-open", input: { node: "from-a" } });
+      if (turn === 5) return response("", { name: "board-report", input: { board: mine, node: "from-a", state: "succeeded", note: "b 的测试通过", version: versionIn(messages) } });
+      return response("A 交来的那一格做完了。");
     }
     // C and D hold work naming src/a.ts until E has sent its notice; F works elsewhere.
     if (who === "C" || who === "D" || who === "F") { if (turn === 1) { await holders; return response("做完了。"); } return response("收到。"); }
     if (who === "E") {
-      if (turn === 1) return response("", { name: "session-send", input: { to: "overlapping", kind: "notice", body: "src/a.ts 的导出改名了：a → alpha", idempotencyKey: "e-broadcast" } });
+      if (turn === 1) return takeUp("rename");
+      if (turn === 2) return response("", { name: "session-send", input: { to: "overlapping", kind: "notice", body: "src/a.ts 的导出改名了：a → alpha", idempotencyKey: "e-broadcast" } });
       return response("通知发了。");
     }
     if (who === "G") {
       // G waits on H's answer.
-      if (turn === 1) return response("", { name: "session-send", input: { to: ids.H, kind: "request", body: "你先告诉我 X", idempotencyKey: "g-ask", wait: true } });
+      if (turn === 1) return takeUp("ask-h");
+      if (turn === 2) return response("", { name: "session-send", input: { to: ids.H, kind: "request", body: "你先告诉我 X", idempotencyKey: "g-ask", wait: true } });
       return response("等 H。");
     }
     if (who === "J") {
       // J asks K, which is still working, and waits for the answer.
-      if (turn === 1) return response("", { name: "session-send", input: { to: ids.K, kind: "request", body: "你那边的常量叫什么？", idempotencyKey: "j-ask", wait: true } });
+      if (turn === 1) return takeUp("ask-k");
+      if (turn === 2) return response("", { name: "session-send", input: { to: ids.K, kind: "request", body: "你那边的常量叫什么？", idempotencyKey: "j-ask", wait: true } });
       return response("等 K。");
     }
     // K is held in its round until J has asked, then its model call fails outright.
@@ -85,13 +105,15 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
     if (who === "I") {
       // I has no plan of its own: a handover names steps of the graph it holds (SDK P2g), so naming another board, or no
       // step at all, sends nothing; it asks B to do it instead.
-      if (turn === 1) return response("", { name: "session-send", input: { to: ids.B, kind: "handoff", body: "把 b.ts 加 pb2 交给你", idempotencyKey: "i-handoff-1", board: "第 1 号项目任务图", steps: ["在 b.ts 加 pb2"] } });
-      if (turn === 2) return response("", { name: "session-send", input: { to: ids.B, kind: "handoff", body: "把 b.ts 加 pb2 交给你；我这边没有动 b.ts。", idempotencyKey: "i-handoff-2" } });
-      if (turn === 3) return response("", { name: "session-send", input: { to: ids.B, kind: "request", body: "请在 b.ts 加 pb2；我这边没有动 b.ts。", idempotencyKey: "i-ask" } });
+      if (turn === 1) return takeUp("pb2");
+      if (turn === 2) return response("", { name: "session-send", input: { to: ids.B, kind: "handoff", body: "把 b.ts 加 pb2 交给你", idempotencyKey: "i-handoff-1", board: "第 1 号项目任务图", steps: ["在 b.ts 加 pb2"] } });
+      if (turn === 3) return response("", { name: "session-send", input: { to: ids.B, kind: "handoff", body: "把 b.ts 加 pb2 交给你；我这边没有动 b.ts。", idempotencyKey: "i-handoff-2" } });
+      if (turn === 4) return response("", { name: "session-send", input: { to: ids.B, kind: "request", body: "请在 b.ts 加 pb2；我这边没有动 b.ts。", idempotencyKey: "i-ask" } });
       return response("请 B 做了。");
     }
     // H, asked by G, would wait on G's answer in turn: a circle.
-    if (turn === 1) return response("", { name: "session-send", input: { to: ids.G, kind: "request", body: "你先告诉我 Y", idempotencyKey: "h-ask", wait: true } });
+    if (turn === 1) return takeUp("ask-g");
+    if (turn === 2) return response("", { name: "session-send", input: { to: ids.G, kind: "request", body: "你先告诉我 Y", idempotencyKey: "h-ask", wait: true } });
     return response("H 结束。");
   });
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
@@ -115,32 +137,31 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
     }
   };
   try {
-    // Handover: A gives step-2 to B; the step changes hands on A's graph, with the handover on its record.
+    // Handover: B's conversation has unfinished work; A adds a cell for B on B's board and tells B.
     const a = await run("A", { task: "A_TASK 按计划执行", execution_plan: plan, text_materials: [material] });
     const b = await run("B", { task: "B_TASK 做你名下的事" });
+    await ended((await b.start()).ref);
     const aRound = await a.start();
     await ended(aRound.ref);
-    assert.match(seen.A![2]!, /steps \S+\.step-2 are now held by session /);
-    const node = () => adapter.read(aRound.ref).then(view => view.step_board?.nodes.find(step => step.id === "step-2"));
-    assert.equal((await node())!.owner?.kind, "other", "step-2 is someone else's now, from A's side");
-    assert.ok((await node())!.reports.some(report => report.handover), "the handover is on the step's record");
+    assert.match(seen.A![4]!, /board \S+ at version \d+\\nnodes ready to start: from-a/, "A's cell is on B's board, ready");
+    assert.notEqual(bBoard, board, "B's board is not A's");
+    assert.match(seen.A![6]!, /envelope \S+ is queued/, "A's letter finds B");
     const mail = await adapter.messages!.read("b", b.session.session_id);
-    assert.match(seen.A![5]!, /envelope \S+ is queued/, "a letter after the handover still finds B");
-    assert.deepEqual(mail.map(message => [message.kind, message.from_title, message.state]), [["handoff", "A", "queued"], ["notice", "A", "queued"]]);
-    // B's next round is handed it, reads and reports on the step on A's graph, and finishes it.
+    assert.deepEqual(mail.map(message => [message.kind, message.from_title, message.state]), [["notice", "A", "queued"]]);
+    // B's next round reads its own board: the cell A added is B's, ready; B takes it up and finishes it.
     await ended((await b.start()).ref);
-    assert.match(seen.B![0]!, /来自会话「A」.*的交接/);
-    assert.match(seen.B![0]!, /现在归你，用 board-report 回报/);
-    assert.doesNotMatch(seen.B![1]!, /TOOL_DENIED|只能读取或回报本轮确认计划/);
-    assert.equal((await node())!.state, "succeeded");
-    assert.equal((await adapter.messages!.read("b", b.session.session_id))[0]!.state, "completed", "B's round finishing settles the handover");
+    assert.match(seen.B![3]!, /from-a \[ready\] — 改 b\.ts（A 交来） — owner you \(this session\)/);
+    assert.match(seen.B![2]!, /来自会话「A」（session \S+）的通知/, "A's letter reaches B at the start of its round");
+    assert.match(seen.B![4]!, /you hold from-a/);
+    assert.match(seen.B![5]!, /board at version \d+; from-a is succeeded/);
+    assert.deepEqual((await adapter.messages!.read("b", b.session.session_id)).map(message => [message.kind, message.state]), [["notice", "delivered"]], "B's round was handed the notice");
     // Broadcast: E's notice goes to the sessions whose work names the same file (C, D), not to F.
     const c = await run("C", { task: "C_TASK 改 src/a.ts 的调用" }), d = await run("D", { task: "D_TASK 给 src/a.ts 补测试" }), f = await run("F", { task: "F_TASK 改 src/z.ts" });
     const e = await run("E", { task: "E_TASK 改 src/a.ts 的导出名" });
     const held = [await c.start(), await d.start(), await f.start()];
     await until("C, D and F are under way", () => ["C", "D", "F"].every(one => (seen[one]?.length ?? 0) >= 1));
     await ended((await e.start()).ref);
-    assert.equal((seen.E![1]!.match(/envelope \S+ to \S+ is \w+/g) ?? []).length, 2, "one envelope to each overlapping session");
+    assert.equal((seen.E![2]!.match(/envelope \S+ to \S+ is \w+/g) ?? []).length, 2, "one envelope to each overlapping session");
     const told = (await adapter.messages!.read("b", e.session.session_id)).map(message => message.to_title).sort();
     assert.deepEqual(told, ["C", "D"]);
     // Priority: the person marks C; D (still working on the same file) is asked to make way — F is not, E has ended.
@@ -158,7 +179,7 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
     await ended((await g.start()).ref);
     assert.equal((await adapter.collaboration!.read("b", g.session.session_id))[0]!.wait?.state, "waiting");
     await ended((await h.start()).ref);
-    assert.match(seen.H![1]!, /it was sent, but you cannot wait for its answer: .*would wait in a circle/);
+    assert.match(seen.H![2]!, /it was sent, but you cannot wait for its answer: .*would wait in a circle/);
     assert.deepEqual(await adapter.collaboration!.read("b", h.session.session_id), [{ session_id: h.session.session_id }]);
     // A delegation between the people of two sessions goes by the same letters, for people: each step on its history
     // with who and why; a path in the person's own task is theirs to write; a session of another project is out of reach.
@@ -174,9 +195,9 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
     // No handover without steps: another board, or no step, sends nothing and says how; a request asks for the work.
     const i = await run("I", { task: "I_TASK 把 b.ts 的一部分交给 B" });
     await ended((await i.start()).ref);
-    assert.match(seen.I![1]!, /Steps are handed over on the board this run is bound to \(\S+\)\. Nothing was sent/);
-    assert.match(seen.I![2]!, /A handoff names, in steps, the unfinished steps of yours it hands over; work that is not a step on the task graph is not handed over\. Nothing was sent/);
-    assert.match(seen.I![3]!, /envelope \S+ is queued/);
+    assert.match(seen.I![2]!, /Steps are handed over on the board this run is bound to \(\S+\)\. Nothing was sent/);
+    assert.match(seen.I![3]!, /A handoff names, in steps, the unfinished steps of yours it hands over; work that is not a step on the task graph is not handed over\. Nothing was sent/);
+    assert.match(seen.I![4]!, /envelope \S+ is queued/);
     assert.deepEqual((await adapter.messages!.read("b", i.session.session_id)).map(message => [message.kind, message.to_title]), [["request", "B"]]);
     // The session asked fails its round without answering: the one waiting on it wakes, told so, and the letter says why.
     const k = await run("K", { task: "K_TASK 做自己的事" }), j = await run("J", { task: "J_TASK 问 K" });

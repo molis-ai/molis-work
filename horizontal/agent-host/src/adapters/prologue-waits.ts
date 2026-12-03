@@ -166,11 +166,5 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
       if (!armed.already && nodeOf(at.board, at.node)?.state === "running") await runtime.boards.transition({ ref: boardRef(at.board), nodeId: at.node, to: "waiting" });
       return { waitId: armed.wait.ref.id, already: armed.already };
     },
-    /** The queued round started anyway and took over its waiting item: the wait that would have started it goes. */
-    async queueTakenOver(sessionId: string, at: { board: string; node: string }) {
-      const nowMs = await now();
-      for (const wait of runtime.waits.list({ session: sessionId })) if (wait.state === "waiting" && wait.by === "app" && wait.scope.board === at.board && wait.scope.node === at.node)
-        await runtime.waits.cancel(wait.ref.id, nowMs, "等待中的那一轮已开始");
-    },
   };
 }

@@ -25,17 +25,19 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
     turn++;
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
-    const board = system.match(/本轮确认计划在项目任务图 (\S+) 上/)?.[1], prefix = system.match(/编号以 (\S+?)\. 开头/)?.[1]; assert.ok(board && prefix, system);
+    const board = system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)?.[1], prefix = system.match(/格 (plan-\d+)\./)?.[1]; assert.ok(board && prefix, system);
     const version = Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] || 1);
     const report = (node: string, state: string, note: string) => response("", { name: "board-report", input: { board, node: `${prefix}.${node}`, state, note, version } });
+    // The round holds one cell at a time: it takes a step up (board-open, which starts it) before it reports on it.
+    const open = (node: string) => response("", { name: "board-open", input: { node: `${prefix}.${node}` } });
     if (turn === 1) return response("", { name: "board-read", input: { board } });
-    if (turn === 2) return report("step-1", "running", "开始第一步");
+    if (turn === 2) return open("step-1");
     if (turn === 3) { await held; return response("", { name: "board-read", input: { board } }); }
     if (turn === 4) return report("step-1", "succeeded", "第一步完成");
     if (turn === 5) return response("", { name: "board-read", input: { board } });
-    if (turn === 6) return report("step-2", "running", "提前后的第二步");
+    if (turn === 6) return open("step-2");
     if (turn === 7) return report("step-2", "succeeded", "第二步完成");
-    if (turn === 8) return report("user-1", "running", "插入的步骤开始");
+    if (turn === 8) return open("user-1");
     if (turn === 9) { reportedInserted = messages; return report("user-1", "succeeded", "插入的步骤完成"); }
     return response("All adjusted steps reported.");
   });
@@ -92,20 +94,22 @@ test("a later round continues the same unfinished graph, keeping a person's chan
     turn++;
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
-    const board = system.match(/本轮确认计划在项目任务图 (\S+) 上/)?.[1], prefix = system.match(/编号以 (\S+?)\. 开头/)?.[1]; assert.ok(board && prefix, system); if (!boards.includes(board)) boards.push(board);
+    const board = system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)?.[1], prefix = system.match(/格 (plan-\d+)\./)?.[1]; assert.ok(board && prefix, system); if (!boards.includes(board)) boards.push(board);
     const version = Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] || 1);
     const report = (node: string, state: string, note: string) => response("", { name: "board-report", input: { board, node: `${prefix}.${node}`, state, note, version } });
+    // The round holds one cell at a time: it takes a step up (board-open, which starts it) before it reports on it.
+    const open = (node: string) => response("", { name: "board-open", input: { node: `${prefix}.${node}` } });
     if (stage === "first") {
       if (turn === 1) return response("", { name: "board-read", input: { board } });
-      if (turn === 2) return report("step-1", "running", "开始");
+      if (turn === 2) return open("step-1");
       if (turn === 3) return report("step-1", "succeeded", "第一步完成");
       return new Promise<Response>((_resolve, reject) => { const abort = () => reject(new DOMException("Stopped", "AbortError")); if (init.signal?.aborted) abort(); else init.signal?.addEventListener("abort", abort, { once: true }); });
     }
     if (turn === 1) return response("", { name: "board-read", input: { board } });
-    if (turn === 2) return report("user-1", "running", "接着做插入的一步");
+    if (turn === 2) return open("user-1");
     if (turn === 3) return report("user-1", "succeeded", "插入的一步完成");
     if (turn === 4) return response("", { name: "board-read", input: { board } });
-    if (turn === 5) return report("step-2", "running", "最后一步");
+    if (turn === 5) return open("step-2");
     if (turn === 6) return report("step-2", "succeeded", "最后一步完成");
     return response("Plan finished across two rounds.");
   });
@@ -159,12 +163,14 @@ test("F-horiz-runtime-05: reconciling a step keeps planVersion in version space 
     turn++;
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
-    const board = system.match(/本轮确认计划在项目任务图 (\S+) 上/)?.[1], prefix = system.match(/编号以 (\S+?)\. 开头/)?.[1];
+    const board = system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)?.[1], prefix = system.match(/格 (plan-\d+)\./)?.[1];
     assert.ok(board && prefix, system);
     const version = Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] || 1);
     const report = (node: string, state: string, note: string) => response("", { name: "board-report", input: { board, node: `${prefix}.${node}`, state, note, version } });
+    // The round holds one cell at a time: it takes a step up (board-open, which starts it) before it reports on it.
+    const open = (node: string) => response("", { name: "board-open", input: { node: `${prefix}.${node}` } });
     if (turn === 1) return response("", { name: "board-read", input: { board } });
-    if (turn === 2) return report("step-1", "running", "开始第一步");
+    if (turn === 2) return open("step-1");
     if (turn === 3) return report("step-1", "succeeded", "第一步完成");
     if (turn === 4) { await held; return response("Finished."); }
     return response("Finished.");

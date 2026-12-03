@@ -42,7 +42,7 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
     const wait = () => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.connector-setup@1", params: { authorization_id: authorization } }], onFailure: "block", deadlineMinutes: 30, reason: "等待库存来源接入" } });
     const page = () => call("change-capability", "pages.create", pagesManifest.plugin_uuid, { title: TITLE, markdown: SOURCE }, 1);
     // Each wait is preceded by a board-open: the first round adds the step, the read-only second round takes it up again.
-    const steps = [[3, { name: "board-open", input: { id: "setup", title: "接入库存来源", onFailure: "block" } }]] as Array<readonly [number, ScriptedCall]>;
+    const steps = [[3, { name: "board-open", input: { id: "setup", title: "接入库存来源", onFailure: "block-for-human" } }]] as Array<readonly [number, ScriptedCall]>;
     if (scenario === "read-only") steps.push([8, { name: "board-open", input: { node: "setup" } }]);
     const firstReadTurn = scenario === "read-only" ? 10 : 5, firstReadRequest = firstReadTurn + (scenario === "read-only" ? 2 : 1);
     const reply = (body: Record<string, unknown>, turn: number) => {

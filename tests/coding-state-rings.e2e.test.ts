@@ -85,8 +85,8 @@ test("RING-07 Coding plan and cooperation render actual rings and preserve recei
     assert.deepEqual(result.errors, []);
     // CORE-19: structured cancellation reason codes render in the active locale without leaking Chinese prose into EN/JA.
     for (const [locale, expected] of [
-      ["en", ["stopped by a guardrail", "repeated attempts made no progress"]],
-      ["ja", ["ガードレールによって停止", "複数回の試行で進展がなく停止"]],
+      ["en", ["stopped by a guardrail"]],
+      ["ja", ["ガードレールによって停止"]],
     ] as const) {
       await page.evaluate(`(()=>{${pageTextScript(locale, "coding")}})()`);
       const notes = await page.evaluate<string[]>(`(async () => {
@@ -95,13 +95,12 @@ test("RING-07 Coding plan and cooperation render actual rings and preserve recei
         const lifetime=(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})()(root);
         const cooperation=(${embeddedFactory("cooperationUi")})({lifetime,translate:globalThis.t.text,q:selector=>root.querySelector(selector),rounds:()=>[],current:()=>'session',status:()=>{},refresh:async()=>{},openSession(){},refreshSessions:async()=>{},prefill(){},materialsChanged:async()=>{},
           api:async path=>path.endsWith('/background')?{commands:[]}
-            :path.endsWith('/messages')?{messages:[{state:'cancelled',kind:'request',body:'check',await_reply:true,history:[{event:'stopped',note:'mail.recipient_tripped'}]},{state:'cancelled',kind:'request',body:'check',await_reply:true,history:[{event:'stopped',note:'mail.recipient_circuit_tripped'}]}]}
+            :path.endsWith('/messages')?{messages:[{state:'cancelled',kind:'request',body:'check',await_reply:true,history:[{event:'stopped',note:'mail.recipient_tripped'}]}]}
             :{incoming:null,related:[],outgoing:[]}});
         await cooperation.refresh(true);await Promise.resolve();
         return [...root.querySelectorAll('.coding-coop-mail .coding-coop-note')].map(node=>node.textContent);
       })()`);
       assert.ok(notes.some(text => text.includes(expected[0])), `${locale}: tripped note localized`);
-      assert.ok(notes.some(text => text.includes(expected[1])), `${locale}: circuit-tripped note localized`);
       if (locale === "en") {
         for (const text of notes) assert.doesNotMatch(text, /[\u4e00-\u9fff]/u, "EN mail note contains no Chinese");
       }

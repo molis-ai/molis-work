@@ -188,8 +188,10 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
     for (const one of view.wait.conditions) if (one.kind === "envelope") await actions.invoke(agent.cancelMessage, [record.runtime_id, one.ref]).catch(() => undefined);
     const queued = queuedOf(view.wait.wait_id);
     if (view.wait.by === "app" && queued) await actions.invoke(agent.releaseProjectRound, [record.runtime_id, view.wait.wait_id, "用户取消了等待"]).catch(() => undefined);
+    // Releasing a queued round cancels its cell, and the wait hanging on it ends with it: what is left open is read again.
+    const left = view.wait.by === "app" && queued ? await openWaitOf(record) : view;
     // An open wait is cancelled; one over whose step is held or eligible for the person gives the step back.
-    if (view.wait.state === "waiting" || ["eligible", "blocked", "needs-reconciliation"].includes(view.continuation?.state ?? ""))
+    if (left?.wait.wait_id === view.wait.wait_id && (left.wait.state === "waiting" || ["eligible", "blocked", "needs-reconciliation"].includes(left.continuation?.state ?? "")))
       await actions.invoke(collaboration.control, { runtime_id: record.runtime_id, kind: "cancel-wait", wait_id: view.wait.wait_id, note: "用户取消了等待" });
     storage()?.delete(`queued:${view.wait.wait_id}`);
     storage()?.delete(noteKey(view.wait.wait_id));

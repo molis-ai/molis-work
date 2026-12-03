@@ -124,7 +124,7 @@ test("MEM-V0-A4-L archive and restore retain Session memory bytes, expiry and di
       memory_id: saved.memory_id, expected_version: saved.version, operation_id: `state-${state}`, reason: `original ${state}` });
   }
   const before = await bound().list("user", "alice"), sorted = (items: typeof before) => items.toSorted((a, b) => a.memory_id.localeCompare(b.memory_id));
-  assert.equal(before.length, 4);
+  assert.equal(before.length, 3);
   await adapter.sessionLifecycle!.archive(session);
   await new Promise(resolve => setTimeout(resolve, Math.max(0, expiry - Date.now() + 10)));
   assert.deepEqual(sorted(await bound().list("user", "alice")), sorted(before));

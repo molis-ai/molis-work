@@ -140,11 +140,13 @@ test("RCPT-303 the step board carries the inputs a report refers to", { timeout:
     round += 1; results.push(messages.slice(-400));
     if (round === 1) {
       const system = JSON.stringify(body.system);
-      place = { board: system.match(/本轮确认计划在项目任务图 (\S+) 上/)![1]!, prefix: system.match(/编号以 (\S+?)\. 开头/)![1]! };
+      place = { board: system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)![1]!, prefix: system.match(/格 (plan-\d+)\./)![1]! };
       await held;
       return sse({ tool: { name: "board-read", input: { board: place.board } } }, round);
     }
-    if (round === 2) return sse({ tool: { name: "board-report", input: { board: place.board, node: `${place.prefix}.step-1`, state: "running", note: "按补充先写文档", version, inputs: [input] } } }, round);
+    // The round takes the step up (board-open) before it reports on it: a round reports only on the cell it holds.
+    if (round === 2) return sse({ tool: { name: "board-open", input: { node: `${place.prefix}.step-1` } } }, round);
+    if (round === 3) return sse({ tool: { name: "board-report", input: { board: place.board, node: `${place.prefix}.step-1`, state: "running", note: "按补充先写文档", version, inputs: [input] } } }, round);
     return sse({ text: "记下了。" }, round);
   });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.input-origins.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
@@ -154,7 +156,7 @@ test("RCPT-303 the step board carries the inputs a report refers to", { timeout:
   const session = await adapter.createSession({ ...owner, directory, title: "origins" });
   const handle = await adapter.start({ ...owner, directory, session, task: "改 a.ts", role_id: "builder", execution_plan: plan,
     text_materials: [{ material_id: "plan", source_artifact_id: "plan-a", source_version: 1, title: plan.title, text: JSON.stringify(plan) }],
-    role: { role_id: "builder", version: 1, execution: "text-edit", prompts: [], host_tools: ["board-read", "board-report"] } } as never);
+    role: { role_id: "builder", version: 1, execution: "text-edit", prompts: [], host_tools: ["board-read", "board-open", "board-report"] } } as never);
   await until(() => round >= 1, "the first model request");
   input = (await adapter.inputs!.send(handle.ref, { text: "先补一份文档" })).input_id;
   release();

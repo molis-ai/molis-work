@@ -25,7 +25,7 @@ test("W4-06-01: refusing overlapping child directories leaves no durable plan or
     const host = new AgentHost(); host.register(adapter);
     const manifest = structuredClone(codingAgentManifest), role = manifest.roles.find(role => role.role_id === "coordinator")!;
     role.subagent_workspaces = "required"; role.execution = "read-only";
-    role.host_tools = ["read-file", "dispatch-subagent", "await-subagents", "board-read", "board-report"];
+    role.host_tools = ["read-file", "dispatch-subagent", "await-subagents", "board-read", "board-open", "board-report"];
     const writer = manifest.prompts?.find(prompt => prompt.prompt_id === "coding-writer");
     assert.ok(writer);
     manifest.subagents!.roles = [{ role_id: writer.prompt_id, version: writer.version, name: "独立写入", execution: "text-edit", host_tools: ["read-file", "write"] }];
@@ -49,15 +49,15 @@ test("W4-06-01: refusing overlapping child directories leaves no durable plan or
 test("RT-1/2 the Node adapter releases each round once, including a terminal event replayed before setup completes", async () => {
   for (const [type, end, letterEnd] of [
     ["completed", "completed", "completed"], ["failed", "failed", "failed"], ["cancelled", "stopped", "delivered"],
-    ["tripped", "stopped", "stopped"], ["circuit-tripped", "stopped", "stopped"],
-  ] as const) for (const registration of ["registered", "begin-fails", "handoff-fails", "no-inbox"]) {
+    ["tripped", "stopped", "stopped"],
+  ] as const) for (const registration of ["registered", "begin-fails", "no-inbox"]) {
     const projectDirectory = registration === "no-inbox" ? undefined : "/tmp/fixture";
     const state = createRoundState(), actionController = new AbortController();
     const runRef = { kind: "run", id: "round", revision: 1 } as const, session = { ref: { kind: "session", id: "holder", revision: 1 } as const };
     const listeners = new Set<(event: { type: string }) => void>();
     const run = { ref: runRef, subscribe(listener: (event: { type: string }) => void) { listeners.add(listener); return () => listeners.delete(listener); } };
     const emit = () => { for (const listener of listeners) listener({ type }); };
-    let begun = false;
+    let begun = false, cellReleases = 0;
     const releases: unknown[] = [], letter = { ref: { id: "question" }, state: "delivered", kind: "request", awaitReply: true };
     let letterEvent = "delivered", note = "";
     const runtime = { readClock: async () => ({ wallTimeMs: 1 }), hooks: { register() {} }, delivery: {
@@ -67,13 +67,13 @@ test("RT-1/2 the Node adapter releases each round once, including a terminal eve
     } };
     const messages = createSessionMessages(runtime as never, {} as never);
     const deps = { state, options: {}, messages, index: { update: async () => {} }, surfaces: () => ({ releaseRun: () => releases.push("surface-run") }),
-      stepBoards: { follow() {}, unfollow: () => releases.push("board") }, workGraphs: { ended: (_run: unknown, _session: unknown, event: string) => releases.push(["graph", event]) },
-      waitsPort: { queueTakenOver: async () => { if (registration === "handoff-fails") throw new Error("handoff unavailable"); } },
-      conversationBoards: { project: { begin: async () => { if (registration === "begin-fails") throw new Error("board unavailable"); begun = true; } } } };
+      stepBoards: { follow() {}, unfollow: () => releases.push("board") }, workGraphs: { ended: (_run: unknown, event: string) => releases.push(["graph", event]) },
+      conversationBoards: { project: { begin: async () => { if (registration === "begin-fails") throw new Error("board unavailable"); begun = true; },
+      ended: async () => { cellReleases++; } } } };
     const guard = { reader: "person" as const, writing: true, business: true, task: "", materials: [], runs: new Map([["round", { held: new Set<"announce">(["announce"]), announcedAt: 0 }]]) };
     state.stopGuards.set("holder", guard);
     watchRoundFacts(state, run, true);
-    const input = { session_id: "holder", queued_wait_id: "job" };
+    const input = { session_id: "holder" };
     const at = { session, started: { run, control: { state: "running" } }, actionController, attemptIndex: 0, stepBoard: { ref: { id: "board" } },
       projectDirectory, project: "project", hasActions: true, scopePaths: [],
       surface: { noteRun() {}, release: async (phase: string) => { releases.push(["surface", phase]); } },
@@ -84,7 +84,7 @@ test("RT-1/2 the Node adapter releases each round once, including a terminal eve
     await attachStartedRound(deps as never, input as never, at as never);
     assert.equal(state.liveSessions.get("holder"), projectDirectory ? "round" : undefined);
     // What the round covers goes on its conversation's scope; a failed save leaves the round running (a courtesy to the other conversations).
-    assert.equal(begun, registration === "registered" || registration === "handoff-fails", registration);
+    assert.equal(begun, registration === "registered", registration);
     lifecycle.markReady(); emit(); lifecycle.dispose("cancelled");
     assert.equal(lifecycle.isSettled(), true);
     await new Promise<void>(resolve => setImmediate(resolve));
@@ -95,9 +95,10 @@ test("RT-1/2 the Node adapter releases each round once, including a terminal eve
     if (type === "completed") assert.equal(endedOnPromise(state, "round", "holder"), true, "the completed view consumes its final guard facts");
     assert.deepEqual([state.roundFacts.size, guard.runs.size], [0, 0]);
     assert.equal(letterEvent, projectDirectory ? letterEnd : "delivered", registration);
+    // The round held its conversation's project cell; it lets go of it once, so whoever queued behind can start.
+    assert.equal(cellReleases, projectDirectory ? 1 : 0, registration);
     if (projectDirectory && type === "failed") assert.equal(note, "mail.recipient_failed");
     if (projectDirectory && type === "tripped") assert.equal(note, "mail.recipient_tripped");
-    if (projectDirectory && type === "circuit-tripped") assert.equal(note, "mail.recipient_circuit_tripped");
   }
 });
 

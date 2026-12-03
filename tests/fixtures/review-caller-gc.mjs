@@ -11,6 +11,9 @@ import { LocalProjectDatabase, MolisWorkLocalHost, PluginHostExecutor, composeAg
   molisWorkHostProjectReference, observeReviewSettlements } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 
+/** Same as `ISOLATED_OWNERS` in isolated-host.ts: a direct Runtime fixture whose Host owns no plugin. */
+const ISOLATED_OWNERS = Object.freeze({ ids: new Set(), owns: () => false, ruleKeyOwners: () => new Map(), textPrefixOwners: () => new Map() });
+
 // BL-359 / S-50: a real Host-issued caller, reached through a plugin SDK, not an object forged to resemble one. Since batch 109-2 the plugin
 // asks for its own declared kind through `services.reviews` from inside one of its commands (the Host's worktree action is gone).
 const root = await realpath(await mkdtemp(join(tmpdir(), "review-caller-gc-"))), repo = join(root, "repo");

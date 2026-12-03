@@ -68,7 +68,7 @@ test("S-package-install-sheet PBU-47-1 only the outer document's page header rea
   assert.equal(await c.state(), before, "nothing was installed");
 });
 
-test("S-package-install-sheet PBU-47-2 the sheet shows what the verified package asks and the publisher its Manifest names; a used preview is not confirmed twice", { timeout: 120_000 }, async t => {
+test("S-package-install-sheet PBU-47-2 the sheet shows what the verified package asks and the publisher its Manifest names", { timeout: 120_000 }, async t => {
   const c = await sheetHome(t), page = await c.open();
   const view = await previewed(await c.sheet(page, { operation: "preview", bundle: sheetPackage() }));
   assert.deepEqual([view.plugin_id, view.version, view.from_version, view.runtime_scope], [ID, "1.0.0", null, "project"]);
@@ -79,6 +79,12 @@ test("S-package-install-sheet PBU-47-2 the sheet shows what the verified package
   for (const row of view.permissions) assert.deepEqual(Object.keys(row).sort(), ["fresh", "meaning", "permission", "reason"], `${row.permission} carries no switch`);
   assert.deepEqual(view.secrets, [{ name: "calendar-key", saved: false }]);
   assert.deepEqual(view.network, ["api.example.test"]);
+});
+
+// Confirming installs and starts the package, and a signed package runs only under macOS Seatbelt (`sandbox.unsupported_platform` elsewhere).
+test("S-package-install-sheet PBU-47-2 a used preview is not confirmed twice", mac, async t => {
+  const c = await sheetHome(t), page = await c.open();
+  const view = await previewed(await c.sheet(page, { operation: "preview", bundle: sheetPackage() }));
   const confirmed = await c.sheet(page, { operation: "confirm", preview_id: view.preview_id });
   assert.equal(confirmed.status, 200, await confirmed.clone().text());
   // The preview is used up by the confirmation: the same confirmation again finds nothing.

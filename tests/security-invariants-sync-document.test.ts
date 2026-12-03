@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { createSyncDocument, defineErrorCodes, type SyncDocumentStorage } from '@molis-ai/molis-work-plugin-sdk';
+import { createSyncDocument, defineErrorCodes, parseSyncDocumentValue, type SyncDocumentStorage } from '@molis-ai/molis-work-plugin-sdk';
 import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
 import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 
@@ -206,4 +206,12 @@ test('S-137 SDK documents require explicit pure key authority and retain histori
  doc.update(data=>{data.items.frozen={project:'b',body:'moved B'};});hidden=true;const queued=raw;
  assert.throws(()=>doc.replica.next(),forbidden);assert.throws(()=>doc.replica.acknowledge(pending.key,pending.operationId,4),forbidden);assert.equal(raw,queued,'frozen payload scope governs retries and late receipts');
  failDuringKey=true;assert.throws(()=>doc.replica.recoveries!(),/ACCOUNT_STOPPED/);failDuringKey=false;active=true;unknownFailure=true;assert.throws(()=>doc.replica.recoveries!(),/OWNER_FAILED/);
+});
+
+test('a sync document reads a frozen upload past 100 MB: no byte cap of the SDK, the account quota is the service\'s to answer', () => {
+  const value = { body: 'x'.repeat(100_000_001) };
+  const state = parseSyncDocumentValue({ version: 1, spaceId: 'space-1', device: 'device-1', seq: 1, cursor: 0, data: {},
+    changes: [{ key: 'notes/1', seq: 1 }], heads: [], outbox: [{ through: 1, operation: { operationId: 'op-1', key: 'notes/1', base: 0, value } }],
+    conflicts: [], history: [] }, 'space-1', data => data);
+  assert.equal(state.outbox.length, 1);
 });

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {basename,join} from 'node:path';
 import {readFileSync} from 'node:fs';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {accountRefreshFixture,accountProbeCore} from './fixtures/account-refresh.js';
 
@@ -254,5 +254,43 @@ test('WUA-30 pending account navigation returns recoverable HTML, while business
   assert.equal((await f.request('/api/personal/prepare?action=cancel&page=account-refresh-page&id='+id,'POST')).status,200);
   const resumed=await f.request('/');assert.equal(resumed.status,200,await resumed.text());
   const before=f.control;await f.login('alice');assert.notEqual(f.control,before,'same-user replacement retires the old business lease');assert.equal((await f.status()).preparation,null);assert.equal((await f.request('/')).status,200);
+ }finally{await f.close();}
+});
+
+// C-01 S-account-refresh: the space server reads a control token in three places of its own (the internal gateway to an open personal
+// Home, the token that guards an account path, and a stale page's read), and compares it in constant time in each (`controlTokenMatches`).
+// A token one character off, none at all, or the right one sent twice (a header sent twice arrives as "token, token") is refused there.
+test('C-01 S-account-refresh a wrong, missing or doubled control token is refused at the personal gateway, on an account path and on a page read',async t=>{
+ const f=await accountRefreshFixture(t,home=>accountProbeCore(home));
+ try{
+  assert.equal((await f.login('alice')).ready,true);
+  const alice=personalStorageSpace(f.authOrigin,'work','alice').spaceId,current=f.control,root=f.rootToken;
+  const offByOne=(token:string)=>token.slice(0,-1)+(token.endsWith('A')?'B':'A');
+  const headers=(base:Record<string,string>,token:string|undefined,times=1)=>{const all=new Headers(base);for(let i=0;token!==undefined&&i<times;i++)all.append('x-molis-work-control-token',token);return all;};
+  const refused=async(response:Response,status:number,code:string,label:string)=>{assert.deepEqual([response.status,(await response.json()).code],[status,code],label);};
+  // The internal gateway to Alice's Home: only her current token reaches it.
+  const homeId=createHash('sha256').update(join(f.home,'spaces',alice)).digest('hex');
+  const gateway=(token?:string,times=1)=>fetch(f.origin+'/api/internal/action-service',{method:'POST',body:'{}',
+   headers:headers({Origin:f.origin,'content-type':'application/json','x-molis-work-home-id':homeId},token,times)});
+  assert.equal((await gateway(current)).status,200,'the current token reaches the Home');
+  for(const [label,response] of [['one character off',await gateway(offByOne(current))],['missing',await gateway()],['sent twice',await gateway(current,2)]] as const){
+   await refused(response,403,'host.request_refused',`gateway: ${label}`);
+  }
+  // An account path: the root token is the account's own; anything else is held to the space's token and refused.
+  const cancel=(token?:string,times=1)=>fetch(f.origin+'/api/personal/login-cancel?attempt=none',{method:'POST',body:'{}',
+   headers:headers({Origin:f.origin,'content-type':'application/json','x-molis-work-idempotency-key':'token-check-'+randomUUID()},token,times)});
+  // The root token passes the guard; the cancel itself answers that this caller holds no such attempt (as in ASR-05 above).
+  assert.equal((await cancel(root)).status,401,'the root token reaches the cancel');
+  for(const [label,response] of [['one character off',await cancel(offByOne(root))],['missing',await cancel()],['sent twice',await cancel(root,2)]] as const){
+   await refused(response,403,'host.request_refused',`account path: ${label}`);
+  }
+  // A page's read: a token that is not the current space's is a stale page, told so before anything reaches the Home. No token at all is
+  // not a stale page; the Home's own guard decides it (the probe Home here has none, so it answers).
+  const read=(token?:string,times=1)=>fetch(f.origin+'/api/probe',{headers:headers({Cookie:f.cookie},token,times)});
+  assert.equal((await read(current)).status,200,'the current token reads');
+  for(const [label,response] of [['one character off',await read(offByOne(current))],['the root token',await read(root)],['sent twice',await read(current,2)]] as const){
+   await refused(response,409,'space.changed',`page read: ${label}`);
+  }
+  assert.equal((await read()).status,200,'no token is left to the Home');
  }finally{await f.close();}
 });

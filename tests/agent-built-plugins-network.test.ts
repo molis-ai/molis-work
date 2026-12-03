@@ -53,6 +53,29 @@ test('checks get a stand-in; a trial only reads; the address and scheme are the 
   await assert.rejects(network.request(context(), { url: 'https://api.weather.example/today' }, { ...approved, secretRefs: ['weather'] }), /还没有为这个插件保存密钥「weather」/);
 });
 
+// S-10 S-15: what the sandbox proxy refused before a request was made, held by the door plugins use now. Each is refused before any
+// name is resolved, so nothing leaves. A header value or body that is not text comes from the sandbox as parsed JSON, so it is written that way.
+test('S-10 S-15 the network door refuses a look-alike name, an address written as IPv6, credentials, a bad header and an oversized body before it resolves anything', async () => {
+  let asked = 0;
+  const network = hostNetwork({ reach: () => 'all', lookup: (_host, callback) => { asked += 1; callback(null, [{ address: '93.184.216.34', family: 4 }]); } });
+  for (const url of ['https://api.weather.example.evil.test/', 'https://evil-api.weather.example/', 'https://xapi.weather.example/', 'https://weather.example/', 'https://api.weather.example./']) {
+    await assert.rejects(network.request(context(), { url }, approved), /没有批准访问/, url);
+  }
+  for (const literal of ['[::1]', '[::ffff:7f00:1]', '[2606:4700:4700::1111]']) {
+    await assert.rejects(network.request(context(), { url: `https://${literal}/` }, { domains: [literal], secretRefs: [] }), /不能直接访问 IP/, literal);
+  }
+  for (const url of ['https://user:pass@api.weather.example/', 'https://user@api.weather.example/', 'https://:pass@api.weather.example/']) {
+    await assert.rejects(network.request(context(), { url }, approved), /不能带用户名或密码/, url);
+  }
+  for (const headers of [{ 'x-note': 'a\r\nx-injected: 1' }, { 'x-note': 'a\nb' }, { 'bad name': 'x' }, JSON.parse('{"x-note":1}')]) {
+    await assert.rejects(network.request(context(), { url: 'https://api.weather.example/', headers }, approved), /请求头无效/, JSON.stringify(headers));
+  }
+  for (const body of ['x'.repeat(256 * 1024 + 1), JSON.parse('{"not":"text"}')]) {
+    await assert.rejects(network.request(context(), { url: 'https://api.weather.example/', method: 'POST', body }, approved), /请求内容太大/);
+  }
+  assert.equal(asked, 0, 'no refused request resolved a name');
+});
+
 test('an approved https request goes out with the saved secret, comes back bounded, and a redirect is followed only to an approved domain, handed back otherwise', { timeout: 30_000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'plugin-network-'));
   try {
@@ -63,7 +86,8 @@ test('an approved https request goes out with the saved secret, comes back bound
     const seen: Array<Record<string, unknown>> = [], hops: Array<Record<string, unknown>> = [];
     const server = createServer({ key, cert }, (request, response) => {
       seen.push({ path: request.url, method: request.method, authorization: request.headers.authorization, cookie: request.headers.cookie, accept: request.headers.accept, encodings: request.headers['accept-encoding'] });
-      hops.push({ host: request.headers.host, path: request.url, method: request.method, authorization: request.headers.authorization, key: request.headers['x-api-key'], length: request.headers['content-length'], type: request.headers['content-type'] });
+      hops.push({ host: request.headers.host, path: request.url, method: request.method, authorization: request.headers.authorization, key: request.headers['x-api-key'], length: request.headers['content-length'], type: request.headers['content-type'],
+        connection: request.headers.connection, expect: request.headers.expect, te: request.headers.te });
       if (request.url === '/moved') { response.writeHead(302, { location: 'https://elsewhere.example/', 'set-cookie': 'a=b' }); response.end(); return; }
       if (request.url === '/to-cdn') { response.writeHead(302, { location: 'https://cdn.weather.example/today' }); response.end(); return; }
       if (request.url === '/see-other') { response.writeHead(303, { location: '/today' }); response.end(); return; }
@@ -93,7 +117,7 @@ test('an approved https request goes out with the saved secret, comes back bound
         secret: (installation, reference) => secrets.resolve(installation, reference) });
       const ok = await network.request(context(), { url: 'https://api.weather.example/today', headers: { Accept: 'application/json', Cookie: 'x=1', Authorization: 'forged' }, secretRefs: ['weather'] }, { ...approved, secretRefs: ['weather'] });
       assert.deepEqual(undated(ok), { status: 200, headers: { 'content-type': 'application/json' }, body: '{"temperature":21}' }, 'no cookies come back');
-      assert.deepEqual(seen[0], { path: '/today', method: 'GET', authorization: 'Bearer s3cret', cookie: undefined, accept: 'application/json', encodings: 'gzip, deflate, br' }, 'the saved secret replaces what the plugin wrote; cookies never leave');
+      assert.deepEqual(seen[0], { path: '/today', method: 'GET', authorization: 'Bearer s3cret', cookie: undefined, accept: 'application/json', encodings: 'gzip, br' }, 'the saved secret replaces what the plugin wrote; cookies never leave');
       // A redirect to a domain the person did not approve is not followed: it comes back as it is (A-54, S-10).
       assert.deepEqual(undated(await network.request(context(), { url: 'https://api.weather.example/moved' }, approved)), { status: 302, headers: { location: 'https://elsewhere.example/' }, body: '' });
       assert.equal(seen.length, 2, 'nothing was sent to the unapproved domain');
@@ -119,10 +143,15 @@ test('an approved https request goes out with the saved secret, comes back bound
       // A-54: a compressed answer is decoded by the door, which asks for the encodings it decodes whatever the plugin wrote, and is bounded once decoded.
       const zipped = await network.request(context(), { url: 'https://api.weather.example/gzip', headers: { 'Accept-Encoding': 'zstd' } }, approved);
       assert.deepEqual(undated(zipped), { status: 200, headers: { 'content-type': 'text/plain' }, body: '晴，21 度' });
-      assert.equal(seen.at(-1)!.encodings, 'gzip, deflate, br', "the plugin's own accept-encoding is the host's");
+      assert.equal(seen.at(-1)!.encodings, 'gzip, br', "the plugin's own accept-encoding is the host's");
       assert.equal((await network.request(context(), { url: 'https://api.weather.example/br' }, approved)).body, '多云');
       await assert.rejects(network.request(context(), { url: 'https://api.weather.example/bomb' }, approved), /解压后太大（超过 1MB）/, 'a small compressed answer cannot unfold past the limit');
       await assert.rejects(network.request(context(), { url: 'https://api.weather.example/zstd' }, approved), /读不了的压缩格式（zstd）/);
+      // S-10 S-15: the headers that say where and how much are the host's. What a plugin writes for them never goes out; the host's own do.
+      hops.length = 0;
+      assert.equal((await network.request(context(), { url: 'https://api.weather.example/today', method: 'POST', body: '{"q":1}',
+        headers: { Host: 'internal.example', 'Content-Length': '999', Connection: 'upgrade', Expect: '100-continue', TE: 'trailers', 'Transfer-Encoding': 'chunked' } }, approved)).status, 200);
+      assert.deepEqual(hops.map(hop => [hop.host, hop.length, hop.connection, hop.expect, hop.te]), [[`api.weather.example:${port}`, '7', 'close', undefined, undefined]]);
       // A redirect to another approved domain is followed, the saved secret left behind with the origin it was saved for.
       hops.length = 0;
       const both = { domains: ['api.weather.example', 'cdn.weather.example'], secretRefs: ['weather'] };

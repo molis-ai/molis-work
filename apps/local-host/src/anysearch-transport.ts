@@ -50,7 +50,8 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
     || !["doctor", "search", "batch_search", "extract"].includes(call.request.operation)) throw unavailable();
   const body = Buffer.from(JSON.stringify(call.request.body), "utf8");
   if (body.byteLength > MAX_REQUEST) throw tooLarge();
-  const addresses = await resolveModelHostname(HOST);
+  // A name that cannot be resolved (offline, or no verifiable answer) is AnySearch not reached.
+  const addresses = await resolveModelHostname(HOST).catch(() => [] as string[]);
   signal.throwIfAborted();
   if (!addresses.length) throw unavailable();
   for (const address of addresses) {
@@ -89,7 +90,7 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
       if (!settled) finish(unavailable());
     }));
     sockets.add(closed);
-    req.once("error", error => finish(error));
+    req.once("error", error => finish(error instanceof SearchError ? error : unavailable()));
     req.once("socket", socket => (socket as TLSSocket).once("secureConnect", () => {
       const tls = socket as TLSSocket;
       if (settled) return;
@@ -112,7 +113,7 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
         if (bytes > MAX_RESPONSE) { finish(tooLarge()); return; }
         chunks.push(chunk);
       });
-      response.once("error", error => finish(error));
+      response.once("error", error => finish(error instanceof SearchError ? error : unavailable()));
       response.once("aborted", () => finish(unavailable()));
       response.once("end", () => {
         if (settled) return;

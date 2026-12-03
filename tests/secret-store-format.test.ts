@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { createFileSecretStore, createLazyFileSecretStore, readSealedSecretSnapshotEntry, resetSecretStoreCache, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, createLazyFileSecretStore, peekSealedEntry, readSealedSecretSnapshotEntry, resetSecretStoreCache, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
 
 // Only the current AES-GCM file (format 1) is read. An older secrets file, such as the v0.3 flat map of reversible
 // envelopes, is refused rather than upgraded, and nothing is written over it (repository-anti-corruption §9.5 #4).
@@ -152,6 +152,32 @@ test("RAC-2722 deleting the bad entry itself is allowed and keeps the other entr
     assert.equal(reopened.get("good"), "good-plaintext");
     reopened.put("empty", "");
     assert.equal(createLazyFileSecretStore(f.home).get("empty"), "", "a legal sealed envelope entry with empty plaintext still reads as the empty string");
+  }
+});
+
+// RAC-2722: deleteIfPresent takes the same way as delete, so the bad entry removes itself; the healthy entry's ciphertext stays.
+test("RAC-2722 deleteIfPresent of the bad entry itself is allowed and keeps the other entries' bytes", t => {
+  envBackend(t);
+  for (const bad of BAD_ENTRIES) {
+    const f = fileWithBadEntry(t, bad), before = JSON.parse(readFileSync(f.file, "utf8")) as { entries: Record<string, string> };
+    assert.equal(createLazyFileSecretStore(f.home).deleteIfPresent("bad"), true);
+    const after = JSON.parse(readFileSync(f.file, "utf8")) as { entries: Record<string, string> };
+    assert.deepEqual(Object.keys(after.entries), ["good"]);
+    assert.equal(after.entries.good, before.entries.good, "the healthy entry's ciphertext is unchanged");
+  }
+});
+
+// A reference named like an object's member is no entry: the lazy store answers null without opening the master key.
+test("RAC-2722 a reference named like an object member (toString, constructor) reads as absent without opening the master key", t => {
+  envBackend(t);
+  const f = fileWithBadEntry(t);
+  createLazyFileSecretStore(f.home).delete("bad");
+  // No key from here on: anything that tried to open the master key would throw.
+  delete process.env.MOLIS_WORK_ENCRYPTION_KEY;
+  resetSecretStoreCache();
+  for (const ref of ["toString", "constructor", "hasOwnProperty", "valueOf"]) {
+    assert.equal(runWithMolisWorkHome(f.home, () => peekSealedEntry(ref)), null, ref);
+    assert.equal(createLazyFileSecretStore(f.home).get(ref), null, ref);
   }
 });
 

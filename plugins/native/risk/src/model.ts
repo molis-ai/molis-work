@@ -10,9 +10,6 @@ export type RiskEventKind = (typeof RISK_EVENT_KINDS)[number];
 export const RISK_EDIT_FIELDS = ["title", "statement", "impact", "likelihood", "treatment", "owner_name"] as const;
 export type RiskEditField = (typeof RISK_EDIT_FIELDS)[number];
 
-export const RISK_LIMITS = { title: 200, statement: 8000, treatment: 8000, owner_name: 80, note: 4000, links: 20 } as const;
-export const RISK_REFERENCE_LIMITS = { kind: 100, id: 400 } as const;
-
 export interface RiskRecord {
   risk_id: string;
   title: string;

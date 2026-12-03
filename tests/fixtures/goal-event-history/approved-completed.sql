@@ -1329,7 +1329,6 @@ CREATE TABLE feed_materials (
       character_count INTEGER,
       captured_at TEXT,
       provenance_json TEXT NOT NULL DEFAULT '{}',
-      selected_for_context INTEGER NOT NULL DEFAULT 0,
       imported_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       PRIMARY KEY (material_id),

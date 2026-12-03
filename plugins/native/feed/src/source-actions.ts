@@ -94,8 +94,10 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
     const current = ports.feed().sources.get(board, input.source_id);
     const idempotencyKey = input.idempotency_key ?? "";
     if (current.sync_kind === "public_source") {
-      return await ports.sources(caller).sync(input.source_id, { idempotencyKey, beforeEffect: caller.beforeEffect,
-        signal: AbortSignal.any([AbortSignal.timeout(current.kind === "research_library" ? 180_000 : 45_000), ...(caller.signal ? [caller.signal] : [])]) });
+      // Feed sets no wall clock of its own: the platform's pull ends a request that never answers. A public feed or web query ends at the
+      // search layer's per-pull deadline, and the caller's signal (the person leaving, the plugin turned off) stops its request too. A
+      // research library ends by git's own timeout on each command; the caller's signal is checked only before and after its snapshot.
+      return await ports.sources(caller).sync(input.source_id, { idempotencyKey, beforeEffect: caller.beforeEffect, signal: caller.signal });
     }
     if (isAccountConnectorSyncKind(current.sync_kind)) {
       return await ports.connectorSync(caller).sync(input.source_id, { idempotencyKey, beforeEffect: caller.beforeEffect, signal: caller.signal,

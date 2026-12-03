@@ -32,7 +32,7 @@ function historyLine(entry: AcceptanceHistoryEntry, _index: number, all: Accepta
   const words = entry.type === "requirement" ? say(all.find(one => one.type === "requirement") === entry ? "history-asked" : entry.by_person ? "history-changed-by-you" : "history-changed", { text: entry.statement })
     : entry.type === "delivery" ? say(entry.touched ? "history-delivered" : "history-delivered-untouched", { version: entry.version })
     : entry.type === "check" ? `${entry.checked_version} · ${say(entry.gap ? `gap-${entry.gap}` : entry.verdict === "contradicts" ? "gap-contradicted" : entry.tier === "machine_checked" ? "history-machine" : "gap-self_only")}`
-    : `${entry.version} · ${say(entry.decision === "accepted" ? "history-accepted" : "history-returned", { note: entry.note ?? "" })}`;
+    : `${entry.version} · ${(entry.decision === "accepted" ? say("history-accepted") : entry.note ? say("history-returned", { note: entry.note }) : say("history-returned-plain"))}`;
   return `<li>${escapeHtml(words)}</li>`;
 }
 

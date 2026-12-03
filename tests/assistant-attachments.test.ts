@@ -104,10 +104,10 @@ test("a picture the person brings is kept by the platform's attachments and show
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     return reply();
   }));
-  let vision: boolean | undefined;
+  let vision: boolean | undefined, configured = true;
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
   const adapter = await createPrologueNodeAdapter({ app: { appId: "system.assistant-images-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture", ...(vision === undefined ? {} : { vision }) }),
+    modelConfiguration: async () => configured ? { protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture", ...(vision === undefined ? {} : { vision }) } : null,
     resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
@@ -150,6 +150,64 @@ test("a picture the person brings is kept by the platform's attachments and show
     await assert.rejects(service.send({ text: "再看这张", request_id: "image-send-3", work_id: sent.work.work_id, materials: [material] }, {}), /不支持看图/);
     assert.equal(requests.length, before, "no model call ran");
     assert.equal((await service.read(sent.work.work_id)).work.draft, "再看这张");
+    // LH4C-1 a refusal of the Host's own, before the round is handed to the runtime, is a known no: the request is let go (not left
+    // pending forever) and the same request can be sent again. So is a missing model, with no code of its own in the Assistant now.
+    assert.equal(store.requests.workOf("web-user", "image-send-3"), undefined, "the picture refusal let the request go");
+    const start = host.start.bind(host), handings: boolean[] = [];
+    const watched = t.mock.method(host, "start", async (...args: Parameters<typeof start>) => {
+      let handed = false; const [runtimeId, request, authority] = args;
+      try { return await start(runtimeId, request, { ...authority, handing: () => { handed = true; authority.handing?.(); } }); } finally { handings.push(handed); }
+    });
+    await assert.rejects(service.send({ text: "再看这张", request_id: "image-send-3", work_id: sent.work.work_id, materials: [material] }, {}), /不支持看图/);
+    configured = false; vision = undefined;
+    await assert.rejects(service.send({ text: "没模型时", request_id: "image-send-5", work_id: sent.work.work_id }, {}), (error: unknown) => error instanceof ActionError && error.code !== "assistant.pending_request");
+    assert.deepEqual(handings, [false, false], "neither round was handed to the runtime");
+    assert.equal(store.requests.workOf("web-user", "image-send-3"), undefined);
+    assert.equal(store.requests.workOf("web-user", "image-send-5"), undefined, "a missing model lets the request go too");
+    configured = true;
+    watched.mock.restore();
+    // LH4C-1 once the round is handed over, whatever the runtime throws leaves the outcome unknown: the request stays pending and is
+    // never replayed, its repeat answering that the original is unconfirmed.
+    const lost = t.mock.method(host, "start", async (...args: Parameters<typeof start>) => { args[2].handing?.(); throw new Error("the runtime's answer was lost"); });
+    await assert.rejects(service.send({ text: "交出去后没回音", request_id: "image-send-6", work_id: sent.work.work_id }, {}), (error: unknown) => error instanceof ActionError && error.code === "assistant.pending_request");
+    assert.equal(store.requests.workOf("web-user", "image-send-6"), sent.work.work_id, "still pending");
+    await assert.rejects(service.send({ text: "交出去后没回音", request_id: "image-send-6", work_id: sent.work.work_id }, {}), (error: unknown) => error instanceof ActionError && error.code === "assistant.pending_request");
+    assert.equal(lost.mock.callCount(), 1, "the repeat is not handed over again");
+    lost.mock.restore();
+    // LH4C-2 a send refused while its new work's session was being made leaves that session with the work, and the next send uses it:
+    // no session is left that nobody holds.
+    let revoked = false;
+    const createSession = host.createSession.bind(host);
+    const creating = t.mock.method(host, "createSession", async (...args: Parameters<typeof createSession>) => { const made = await createSession(...args); revoked = true; return made; });
+    const fence = { assertBeforeStart: () => { if (revoked) throw new ActionError("actions.forbidden", "revoked while the session was made", { kind: "forbidden" }); } };
+    const known = new Set((await service.list()).map(item => item.work_id));
+    await assert.rejects(service.send({ text: "新的一件事", request_id: "session-made-1", scope: { kind: "personal" } }, fence), /revoked/);
+    const made = (await service.list()).find(item => !known.has(item.work_id))?.work_id;
+    assert.ok(made, "the refused send's work is there");
+    const held = store.get("web-user", made).session_id;
+    assert.ok(held, "the session made for it is the work's");
+    revoked = false;
+    await service.send({ text: "再来", request_id: "session-made-2", work_id: made }, {});
+    assert.equal(creating.mock.callCount(), 1, "the next send makes no second session");
+    assert.equal(store.get("web-user", made).session_id, held);
+    creating.mock.restore();
+    // LH4C-2 …but only while the work is still the Assistant's where it was: handed to another executor (or taken back, archived) while
+    // the session was being made, the work gets no session made for the old one, and the send is refused.
+    for (const [what, patch] of [["handed to a plugin", { executor: { kind: "plugin" as const, plugin_id: "coding", title: "Coding", session_id: null } }],
+      ["archived", { archived: true }]] as const) {
+      const all = () => store.list("web-user", { archived: "any" });
+      const before = new Set(all().map(item => item.work_id));
+      const fresh = () => all().find(item => !before.has(item.work_id))!;
+      const moving = t.mock.method(host, "createSession", async (...args: Parameters<typeof createSession>) => {
+        const made = await createSession(...args);
+        store.update("web-user", fresh().work_id, null, patch, false);
+        return made;
+      });
+      const requestId = `session-moved-${what.replace(/\W+/g, "-")}`;
+      await assert.rejects(service.send({ text: `建会话时${what}`, request_id: requestId, scope: { kind: "personal" } }, {}), (error: unknown) => error instanceof ActionError);
+      assert.equal(fresh().session_id, null, `${what}: no session recorded on the work`);
+      moving.mock.restore();
+    }
 
     // A reference the Assistant never attached is refused before anything starts.
     vision = undefined;
@@ -169,5 +227,47 @@ test("a picture the person brings is kept by the platform's attachments and show
       /没有读到文字/u,
     );
     assert.equal(existsSync(blankBlob), false, "unreferenced rejected empty document leaves no orphan blob on disk");
+    // LH4C-3 a document kept but then not read is let go the same way.
+    const unreadable = Buffer.from("读不出来的一份说明", "utf8");
+    const unreadableBlob = join(home, "conversation-attachments", "blobs", createHash("sha256").update(unreadable).digest("hex"));
+    const failing = t.mock.method(attachments, "read", async () => { throw new Error("reader crashed"); });
+    await assert.rejects(service.materialAccess.readAttachment({ name: "notes.txt", data: unreadable.toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid");
+    failing.mock.restore();
+    assert.equal(existsSync(unreadableBlob), false, "an attachment whose reading failed leaves no orphan blob on disk");
+    // U-LIM a document whose text is past what the Send still has room for is refused before it is kept, and says why.
+    const tooMuch = Buffer.from("多".repeat(1_001), "utf8");
+    const tooMuchBlob = join(home, "conversation-attachments", "blobs", createHash("sha256").update(tooMuch).digest("hex"));
+    await assert.rejects(service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64"), room: 1_000 }),
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.limit");
+    assert.equal(existsSync(tooMuchBlob), false, "a document past the Send's text room leaves no orphan blob on disk");
+    const fitting = await service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64"), room: 1_001 });
+    assert.equal(attachments.holds(fitting.file_attachment!), true, "one that fits is kept");
+    // The same file added again past the room is refused, but the copy already on the strip (the same bytes) is still kept.
+    await assert.rejects(service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64"), room: 0 }),
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.limit");
+    assert.equal(attachments.holds(fitting.file_attachment!), true, "refusing a second copy does not let go of the first");
+    // The same bytes brought again, and this read stopped (the person cancels): the copy already on the strip is not this call's to let go.
+    const stopped = t.mock.method(attachments, "read", async () => { throw new DOMException("stopped", "AbortError"); });
+    await assert.rejects(service.materialAccess.readAttachment({ name: "much.txt", data: tooMuch.toString("base64"), room: 1_001 }),
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid");
+    stopped.mock.restore();
+    assert.equal(attachments.holds(fitting.file_attachment!), true, "a stopped second read does not let go of the first copy");
+    assert.equal((await attachments.read(fitting.file_attachment!, { as: "text" })).text, "多".repeat(1_001), "the first copy still reads");
+    // Two offers of the same new bytes at once, one past its room: the refused one kept nothing, so it lets go of nothing the other kept.
+    const both = Buffer.from("并".repeat(1_001), "utf8");
+    const [over, kept] = await Promise.allSettled([
+      service.materialAccess.readAttachment({ name: "both.txt", data: both.toString("base64"), room: 1_000 }),
+      service.materialAccess.readAttachment({ name: "both.txt", data: both.toString("base64"), room: 1_001 }),
+    ]);
+    assert.ok(over.status === "rejected" && over.reason instanceof ActionError && over.reason.code === "assistant.limit");
+    assert.ok(kept.status === "fulfilled" && attachments.holds(kept.value.file_attachment!), "the offer that fits keeps its attachment");
+    // LH4C-3 text cut to the bound when a Send reads it again says so, as when it was first read.
+    const long = await service.materialAccess.readAttachment({ name: "long.txt", data: Buffer.from("长".repeat(60_001), "utf8").toString("base64") });
+    assert.equal(long.truncated, true);
+    const [again] = await service.materialAccess.documentInputs([long]);
+    assert.equal(again!.text!.length, 60_000);
+    assert.equal(again!.truncated, true, "the Send's own read of a cut document carries the same mark");
+    const [short] = await service.materialAccess.documentInputs([await service.materialAccess.readAttachment({ name: "short.txt", data: Buffer.from("短短一句", "utf8").toString("base64") })]);
+    assert.equal(short!.truncated, undefined);
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });

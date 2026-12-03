@@ -4,36 +4,69 @@ import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/mod
 import { pluginErrors, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSupervisorState } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginPlatform } from "./plugin-platform.js";
-import { pluginCatalogFor } from "./home-side.js";
+import { everyShippedPluginWithoutCatalog, pluginCatalogFor } from "./home-side.js";
+import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { cachedProjectReachablePlugins, pluginReachable, projectMembershipReach, projectReachStamp } from "./project-action-availability.js";
 
 function enablementMap(reachable: ReadonlySet<string>): ReadonlyMap<string, boolean> {
   return new Map(PLATFORM_PLUGIN_REGISTRATIONS.map(entry => [entry.manifest.plugin_uuid, pluginReachable(entry, reachable)]));
 }
 
-/** The catalog remains the only project enablement fact; standalone fixtures have no such catalog. */
-export async function projectPluginEnablement(home: string | undefined, projectId: string): Promise<ReadonlyMap<string, boolean> | undefined> {
-  const catalog = home ? pluginCatalogFor(home) : undefined;
-  if (!catalog) return undefined;
-  // The one list actions and routes read (PG-013), so what a project runs and what it may call never disagree.
-  const reachable = await catalog({ homeDirectory: home }, value => cachedProjectReachablePlugins(value, projectId));
-  if (!reachable) return undefined;
-  return enablementMap(reachable);
+/**
+ * What a partition's membership read gave, the one judgement every plugin path takes it by (built-in and installed alike, C-09):
+ * - `known`: the project catalog lists the partition, and `value` is what it holds for it.
+ * - `every`: no catalog is bound and the Home's Host was built with `membersWithoutCatalog` (a disposable Host that never binds one: a test's,
+ *   the demo seed's), or a platform a test starts with no Host and that option on its ports (`everyWithoutCatalog`): every plugin is a member.
+ * - `unknown`: no catalog is bound (before the Host binds it, or once its Home side is released while closing), or the catalog does not list the
+ *   partition. Nothing starts, stops or is written because of it: a stop would also drop the plugin's due entries and overview rows there.
+ *   A project deleted or put in the recycle bin (here, or by a synced recycle through `admitSync`) is closed first by the project deletion
+ *   service (`project-deletion-service.ts`: its plugin instances, clock and Home jobs stop, and a recycled one cannot reopen), never by this read.
+ */
+export type PartitionMembershipRead<T> = { readonly state: "known"; readonly value: T } | { readonly state: "unknown" } | { readonly state: "every" };
+
+/** Reads a partition's membership from the Home's project catalog; `read` answers null when the catalog does not list the partition. */
+export async function readPartitionMembership<T>(
+  home: string,
+  read: (catalog: MolisWorkProjectCatalog) => T | null,
+  everyWithoutCatalog = false,
+): Promise<PartitionMembershipRead<T>> {
+  const catalog = pluginCatalogFor(home);
+  if (!catalog) return { state: everyWithoutCatalog || everyShippedPluginWithoutCatalog(home) ? "every" : "unknown" };
+  const value = await catalog({ homeDirectory: home }, value => read(value));
+  return value === null ? { state: "unknown" } : { state: "known", value };
+}
+
+/**
+ * Which built-in plugins a project enables, by the one list actions and routes read (PG-013), so what a project runs and what it may call
+ * never disagree. The catalog remains the only project enablement fact. No Home is a standalone fixture: every plugin is a member.
+ */
+export async function projectPluginEnablement(home: string | undefined, projectId: string, everyWithoutCatalog = false): Promise<PartitionMembershipRead<ReadonlyMap<string, boolean>>> {
+  if (!home) return { state: "every" };
+  const read = await readPartitionMembership(home, catalog => cachedProjectReachablePlugins(catalog, projectId), everyWithoutCatalog);
+  return read.state === "known" ? { state: "known", value: enablementMap(read.value) } : read;
+}
+
+/** Which of a partition's plugins it enables now, and whether that was read from the catalog at all. */
+export interface PartitionPluginMembers {
+  readonly members: readonly string[];
+  /** False when the membership is unknown (`PartitionMembershipRead`): nothing is stopped or disabled because of it. */
+  readonly known: boolean;
 }
 
 /**
  * The plugins of `pluginIds` this partition enables now, by the same reach its actions and routes are judged by (PG-013): those the
- * partition lists. One outside the build's catalog (a test fixture)
- * is enabled; without a catalog, all are.
+ * partition lists. One outside the build's catalog (a test fixture) is enabled. While the membership is unknown no plugin of the build is a
+ * member (C-09): nothing the person turned off here may start because the list could not be read.
  */
-export async function partitionPluginMembers(home: string, partitionId: string, pluginIds: readonly string[]): Promise<readonly string[]> {
-  const catalog = pluginCatalogFor(home);
-  if (!catalog) return pluginIds;
-  const reachable = await catalog({ homeDirectory: home }, value => cachedProjectReachablePlugins(value, partitionId));
-  return pluginIds.filter(pluginId => {
+export async function partitionPluginMembers(home: string, partitionId: string, pluginIds: readonly string[], everyWithoutCatalog = false): Promise<PartitionPluginMembers> {
+  const read = await readPartitionMembership(home, catalog => cachedProjectReachablePlugins(catalog, partitionId), everyWithoutCatalog);
+  if (read.state === "every") return { members: pluginIds, known: true };
+  if (read.state === "unknown") return { members: pluginIds.filter(pluginId => !builtinPluginByManifestId(pluginId)), known: false };
+  const reachable = read.value;
+  return { members: pluginIds.filter(pluginId => {
     const entry = builtinPluginByManifestId(pluginId);
     return !entry || pluginReachable(entry, reachable);
-  });
+  }), known: true };
 }
 
 /** Compare what the supervisor is expected to run on either side of the committed Catalog change. */
@@ -100,8 +133,8 @@ export function projectPluginEnablementRefresh(
         switched = true;
         // An earlier switch may await plugin code while the Catalog changes.
         const latest = await projectPluginEnablement(home, projectId);
-        if (!latest) return resetCache();
-        const wanted = latest.get(plugin_id);
+        if (latest.state !== "known") return resetCache();
+        const wanted = latest.value.get(plugin_id);
         const state = platform.supervisor.state(plugin_id);
         if (wanted === undefined || !state) { pending.delete(plugin_id); continue; }
         const install = readInstallation(platform, plugin_id, state.install_id);

@@ -36,7 +36,10 @@ const developmentErrors = defineErrorCodes("host", {
   plugin_development_directory_unsupported: "invalid",
 });
 
-/** Development data is explicitly separate from the user's catalog and existing projects. */
+/**
+ * Development data is explicitly separate from the user's catalog and existing projects. The development Home never has a catalog, so
+ * nothing in it was ever switched off: its Host counts every shipped plugin as a member, for the plugin under development to call.
+ */
 export async function runLocalPluginDevelopment(input: {
   directory: string; state_directory: string; grants: string[]; allow_unsigned_development: true;
   /** The language the run renders in (`--locale`); left out, the plugin's default. */
@@ -74,7 +77,7 @@ export async function runLocalPluginDevelopment(input: {
   // --locale leaves no marker behind.
   let host: MolisWorkLocalHost;
   if (existingNames?.includes(markerName)) {
-    host = createMolisWorkLocalHost({ homeDirectory: join(directory, "home") });
+    host = createMolisWorkLocalHost({ homeDirectory: join(directory, "home"), membersWithoutCatalog: "every shipped plugin" });
     developmentHosts.add(host);
     try { await refuseUnusableDevelopmentLanguage(input.directory, input.locale); }
     catch (error) { await host.close(); throw error; }
@@ -82,7 +85,7 @@ export async function runLocalPluginDevelopment(input: {
     await refuseUnusableDevelopmentLanguage(input.directory, input.locale);
     await mkdir(directory, { recursive: true });
     await writeFile(join(directory, markerName), JSON.stringify(marker) + "\n", { flag: "wx" });
-    host = createMolisWorkLocalHost({ homeDirectory: join(directory, "home") });
+    host = createMolisWorkLocalHost({ homeDirectory: join(directory, "home"), membersWithoutCatalog: "every shipped plugin" });
     developmentHosts.add(host);
   }
   const projectId = "plugin-development";

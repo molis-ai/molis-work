@@ -25,7 +25,7 @@ const REPLAY_LIMIT = 200_000;
 const FORCE_KILL_GRACE_MS = 2_000;
 
 // Keep the compile-time surface local so builds also work without the optional package.
-interface PtyProcess {
+export interface PtyProcess {
   readonly pid: number;
   onData(listener: (data: string) => void): void;
   onExit(listener: (event: { exitCode: number; signal?: number }) => void): void;
@@ -34,20 +34,24 @@ interface PtyProcess {
   kill(signal?: string): void;
 }
 
-interface NodePty {
+export interface NodePty {
   spawn(command: string, args: string[], options: {
     name: string;
     cols: number;
     rows: number;
     cwd: string;
-    env: Record<string, string>;
+    env: NodeJS.ProcessEnv;
   }): PtyProcess;
 }
 
 const require = createRequire(import.meta.url);
 let cachedNodePty: NodePty | Error | undefined;
 
-function loadNodePty(): NodePty {
+/**
+ * The Home's one node-pty loader: every PTY it starts (work terminals, CLI logins) comes from here, so on macOS the package's
+ * spawn-helper is made executable before the first spawn. Throws the same readable error each time when the native module is missing.
+ */
+export function loadNodePty(): NodePty {
   if (cachedNodePty instanceof Error) throw cachedNodePty;
   if (cachedNodePty) return cachedNodePty;
   try {

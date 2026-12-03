@@ -3,7 +3,6 @@ export const SHELF_PREFERENCE_FIELDS = {
   "shelf.drop_wheel": ["drop_wheel_enabled"],
   "shelf.hotkeys": ["hotkeys"],
   "shelf.panel_keys": ["panel_keys"],
-  "shelf.engine": ["engine"],
   "shelf.model": ["model_selection"],
   "shelf.action_bar": ["shortcuts", "action_order", "hidden_actions"],
 } as const;

@@ -6,7 +6,7 @@ import { trustedOriginalInput } from "./original-inputs.js";
 import { attachedImages } from "./run-images.js";
 import { subagentExecution } from "./subagent-authority.js";
 import { agentErrors } from "./errors.js";
-import { parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TEXT_MATERIAL_CHARS, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { parseExactActionReferences, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { importedCharacterInstructions } from "./character-import.js";
 import type {
@@ -179,6 +179,8 @@ export interface AgentStartAuthority {
   disposeDispatch?(): void;
   /** Persistent owner fence, synchronous with an approval save or SDK answer. */
   assertBeforeDispatch?(): void;
+  /** Told as the round is handed to the runtime, after every check made before the hand-off (`AgentStartExecution.handing`). */
+  handing?(): void;
   /** Stable work identity resolved by the protected work owner. The request carries no such authority. */
   delegation?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["delegation"];
   /** The original activation, used only after the runtime verified the session and selected role. */
@@ -269,7 +271,6 @@ export interface AgentStartAuthority {
  * executes approved work; it never widens its own authority.
  */
 const MAX_TEXT_MATERIAL_TITLE_CHARS = 2_000;
-const MAX_TEXT_MATERIAL_CONTENT_CHARS = 20_000;
 
 /**
  * Fit a resolved instruction prompt + material payload within `agentTextMaterialContent`'s strict
@@ -288,7 +289,7 @@ function fitInstructionMaterialText(material: AgentTextMaterial, resolvedBody: s
       ? { title, artifact_id: material.source_artifact_id, version: material.source_version }
       : { title, material_id: material.material_id },
   ).length;
-  const maxText = Math.max(0, MAX_TEXT_MATERIAL_CONTENT_CHARS - headerLength - 2);
+  const maxText = Math.max(0, AGENT_TEXT_MATERIAL_CHARS - headerLength - 2);
   let payload = material.text;
   const combinedLength = () => (instructions && payload ? instructions.length + 2 + payload.length : instructions.length + payload.length);
   if (combinedLength() > maxText) {
@@ -555,7 +556,7 @@ export class AgentHost implements AgentHostApi {
         ...(compaction ? { compaction } : {}), ...(endingReview ? { ending_review: { prompt: endingReview } } : {}),
         host_tools: hostTools,
       },
-    }, { beforeStart, assertBeforeStart, beforeDispatch, assertBeforeDispatch, disposeDispatch,
+    }, { beforeStart, assertBeforeStart, beforeDispatch, assertBeforeDispatch, disposeDispatch, ...(authority.handing ? { handing: authority.handing } : {}),
       ...(workspace === "business" && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, role_version: role.version, execution, host_tools: hostTools, character }, request).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),

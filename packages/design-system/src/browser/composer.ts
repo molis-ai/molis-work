@@ -1,7 +1,7 @@
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { ComposerHandle, ComposerOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { renderComposer } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { composerKey, composing } from "../composer-rules.js";
+import { composerKey, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { composerDrafts, type ComposerDrafts } from "./composer-drafts.js";
 import { retainComposer } from "./composer-retained.js";
 import { composerMenus, type ComposerMenus } from "./composer-menus.js";
@@ -20,9 +20,9 @@ import { firstScreen, paint } from "./composer-view.js";
  * line. The menus are composer-menus.ts's, drafts composer-drafts.ts's, sending and uploads composer-send.ts's; the rules they
  * follow are composer-rules.ts's, shared with the node tests.
  *
- * - Keys and the input method: Enter breaks the line, ⌘/Ctrl+Enter sends (a supplement while a turn runs), ⌘/Ctrl+Shift+Enter is
- *   for the next turn; nothing happens while a composition is open. Esc closes this composer's own menu only. While a menu opened
- *   by typing (`/`, `@`) is open, ↑ ↓ choose in it and Enter or Tab takes the row (composer-menus.ts).
+ * - Keys and the input method: Enter sends (a supplement while a turn runs), Shift+Enter breaks the line, ⌘/Ctrl+Enter sends too,
+ *   ⌘/Ctrl+Shift+Enter is for the next turn; nothing happens while a composition is open. Esc closes this composer's own menu
+ *   only. While a menu opened by typing (`/`, `@`) is open, ↑ ↓ choose in it and Enter or Tab takes the row (composer-menus.ts).
  * - Every mount is a generation: mounting the same root again or `destroy` aborts the last one's signal, and whatever comes back
  *   for it later (an outcome, an upload, a pick, a draft read) is dropped. A page that takes the root away calls `destroy` first.
  * - A framed plugin page has no route to the sources (S-composer-source-call): its composer lists only its own files and commands.

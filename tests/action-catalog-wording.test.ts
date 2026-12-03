@@ -13,7 +13,7 @@ const MIN_DESCRIPTION = 14;
 
 test("the Assistant's directory: every action has its own title and a description that says more than the title", async () => {
   const home = await mkdtemp(join(tmpdir(), "action-catalog-wording-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "a.sqlite"), projectId: "a" });
   const found = new Map<string, { title: string; description: string }>();
   try {

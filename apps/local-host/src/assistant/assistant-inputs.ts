@@ -28,7 +28,10 @@ export interface SendIntent { id?: string; target?: AssistantSendInput["target"]
   connector_categories?: ReadonlySet<string>;
   subtask?: AssistantSendInput["subtask"];
   resume_answer?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartRequest["resume_answer"];
-  /** Entering an execution owner may have an effect even if its response is lost. */
+  /**
+   * Told when the input leaves this Host: a new round handed to the runtime (`AgentStartExecution.handing`, after the Host's own
+   * checks), words sent to a running round, or a plugin executor's call. From then on its effect may stand even if the answer is lost.
+   */
   handed?(): void;
   /** A round the Host starts only to report a task no conversation started: it reads, and does nothing else (`reportOnlyAuthority`). */
   report_only?: true }

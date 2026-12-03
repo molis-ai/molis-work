@@ -16,8 +16,6 @@ const CONVERSATION = "molis-conversation:", PROJECT = "molis-project:";
 const CONVERSATION_KEEP_FINISHED = 64;
 export const ENDED_CELL: readonly Node["state"][] = ["succeeded", "failed", "cancelled"];
 const NOT_OURS: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_STALE_GENERATION"];
-/** A wait that ended meanwhile, or whose step moved on: it is left as it is. */
-const GONE_ON: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_CONTINUATION_CONFLICT", "TASKBOARD_STALE_GENERATION"];
 export const boardRef = (id: string) => ({ kind: "task-board", id, revision: 1 }) as ExactRef<"task-board">;
 const codeOf = (error: unknown) => (error as { code?: unknown } | undefined)?.code;
 
@@ -126,22 +124,13 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     { kind: "conversation", session, project: (await indexOf(session)).owner.project_id });
   const projectBoard = (project: string) => open(projectBoardKey(project), 0, { kind: "project", project });
   const unfinished = (board: Board) => board.nodes.some(node => !ENDED_CELL.includes(node.state));
+  /** Conversations being ended: what they had in hand is dropped, not done, whoever syncs their project cell meanwhile. */
+  const closing = new Set<string>();
 
   /**
-   * A queued round waits, by the App, on another conversation's cell on the project board. That board keeps no finished
-   * cell, so the cell is gone in the same write that ends it and the wait would only ever see "the step is gone" (the SDK
-   * keeps a finished step that an unfinished one depends on, not one a wait looks at). The App ended the cell as done, so
-   * the waits on it alone go on, as the wait would have on seeing it succeed.
-   */
-  const goOnAfter = async (board: string, nodeId: string, note: string) => {
-    for (const wait of runtime.waits.list({ states: ["waiting"] })) {
-      if (wait.by !== "app" || !wait.on.length || !wait.on.every(condition => condition.kind === "node" && condition.board === board && condition.node === nodeId)) continue;
-      await runtime.waits.continueEarly(wait.ref.id, Date.now(), note).catch(error => { if (!GONE_ON.includes(codeOf(error))) throw error; });
-    }
-  };
-  /**
    * End a cell the App keeps (a conversation's cell on the project board), retrying the board's own version races. One that
-   * another end took down meanwhile (the project board keeps no finished cell) is ended already.
+   * another end took down meanwhile (the project board keeps no finished cell) is ended already. A round queued behind it
+   * sees how it ended: the board keeps a finished cell a wait still watches until that wait is over.
    */
   const settleCell = async (ref: ExactRef<"task-board">, nodeId: string, to: "succeeded" | "cancelled", note: string) => {
     for (let tries = 0; ; tries++) {
@@ -151,7 +140,6 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         if (to === "succeeded" && node.state !== "running")
           await runtime.boards.transition({ ref, nodeId, to: "running", scope: { node: nodeId, generation: node.generation } });
         await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId, by: undefined, app: true, note, atMs: Date.now(), to });
-        if (to === "succeeded") await goOnAfter(ref.id, nodeId, note);
         return;
       } catch (error) {
         if (codeOf(error) === "TASKBOARD_NOT_FOUND" && !runtime.boards.get(ref).nodes.some(one => one.id === nodeId)) return;
@@ -170,7 +158,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       const saved = await indexOf(session), mine = await conversation(session), board = runtime.boards.get(mine);
       const ref = await projectBoard(projectId), cell = runtime.boards.get(ref).nodes.find(node => node.id === mine.id);
       const title = (await scopesOf(projectId))[session]?.title ?? saved.title;
-      if (live(session) || unfinished(board)) {
+      if (!closing.has(session) && (live(session) || unfinished(board))) {
         if (cell && !ENDED_CELL.includes(cell.state)) return;
         for (let tries = 0; ; tries++) {
           try {
@@ -180,7 +168,8 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
           } catch (error) { if (codeOf(error) !== "TASKBOARD_CONFLICT" || tries >= 2) throw error; }
         }
       }
-      if (cell) await settleCell(ref, cell.id, "succeeded", "这段对话手上的事都办完了");
+      // A conversation ended with work in hand did not finish it: a round queued behind it is held for the person.
+      if (cell) await settleCell(ref, cell.id, closing.has(session) ? "cancelled" : "succeeded", closing.has(session) ? "这段对话已结束，没办完的事已取消" : "这段对话手上的事都办完了");
     },
     /**
      * The project's conversations, newest first: running while a main round runs, waiting for another conversation while
@@ -342,20 +331,24 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       await project.sync((await indexOf(session)).owner.project_id, session);
     },
     /**
-     * A conversation ends (its last tab closed, archived or deleted): every unfinished cell is cancelled and its project
-     * cell taken down. Only the board: stopping the round is the caller's, before this.
+     * A conversation ends (its last tab closed, archived or deleted): the caller's `stopRound` stops its running round (the
+     * board never stops a run), then every unfinished cell is cancelled and its project cell cancelled with them, so a round
+     * queued behind it is held for the person rather than started. The round's own end, syncing meanwhile, cancels it too.
      */
-    async end(session: string): Promise<{ cancelled: Array<{ cell: string; title: string }> }> {
-      const saved = await indexOf(session), ref = await conversation(session), before = runtime.boards.get(ref);
-      const open = before.nodes.filter(node => !ENDED_CELL.includes(node.state));
-      if (open.length) await runtime.boards.cancelBoard({ ref, expectedVersion: before.version });
-      await project.sync(saved.owner.project_id, session);
-      return { cancelled: open.map(node => ({ cell: node.id, title: node.title })) };
+    async end(session: string, stopRound: () => Promise<void>): Promise<{ cancelled: Array<{ cell: string; title: string }> }> {
+      closing.add(session);
+      try {
+        await stopRound();
+        const saved = await indexOf(session), ref = await conversation(session), before = runtime.boards.get(ref);
+        const open = before.nodes.filter(node => !ENDED_CELL.includes(node.state));
+        if (open.length) await runtime.boards.cancelBoard({ ref, expectedVersion: before.version });
+        await project.sync(saved.owner.project_id, session);
+        return { cancelled: open.map(node => ({ cell: node.id, title: node.title })) };
+      } finally { closing.delete(session); }
     },
-    /** A conversation is deleted: its board goes, and so does its cell on the project board. */
+    /** A conversation is deleted, after its `end` cancelled its project cell: its board goes. */
     async remove(session: string): Promise<void> {
-      const saved = await indexOf(session), ref = await conversation(session), projectRef = await projectBoard(saved.owner.project_id);
-      await settleCell(projectRef, ref.id, "cancelled", "这段对话已删除");
+      const saved = await indexOf(session), ref = await conversation(session);
       await runtime.boards.remove(ref);
       owners.delete(ref.id);
       opening.delete(conversationBoardKey(session));

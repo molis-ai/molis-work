@@ -271,9 +271,10 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
   /** The round running in the conversation stops first; only then are its cells cancelled (the board never stops a run). */
   const end = async (ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionRef) => {
     await open(ref);
-    const run = deps.state.liveSessions.get(ref.session_id), active = run ? deps.state.activeRuns.get(run) : undefined;
-    if (active?.live()) await active.stop?.();
-    return deps.conversationBoards.end(ref.session_id);
+    return deps.conversationBoards.end(ref.session_id, async () => {
+      const run = deps.state.liveSessions.get(ref.session_id), active = run ? deps.state.activeRuns.get(run) : undefined;
+      if (active?.live()) await active.stop?.();
+    });
   };
   return {
     lifecycle: {

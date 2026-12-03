@@ -18,7 +18,11 @@ const response = (text: string, tool?: { name: string; input: unknown }) => {
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 };
 const bodyOf = (init: RequestInit) => JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-const lastResult = (body: any) => { const block = (body.messages.at(-1)?.content ?? []).find((one: any) => one.type === "tool_result"); return typeof block?.content === "string" ? block.content : (block?.content ?? []).map((one: any) => one.text ?? "").join(""); };
+type Block = { type?: string; text?: string; content?: string | Block[] };
+const lastResult = (body: { messages: Array<{ content?: string | Block[] }> }) => {
+  const last = body.messages.at(-1)?.content, block = Array.isArray(last) ? last.find(one => one.type === "tool_result") : undefined;
+  return typeof block?.content === "string" ? block.content : (block?.content ?? []).map(one => one.text ?? "").join("");
+};
 const opening = (message: any) => typeof message.content === "string" ? message.content : (message.content ?? []).map((block: any) => block.text ?? block.content ?? "").join("");
 // The user's B (specs/prologue-adoption §4.6.10): a round's plan is on the project's board, in its session's block,
 // its steps named with the plan's prefix.

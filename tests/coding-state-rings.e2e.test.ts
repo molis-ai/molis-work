@@ -284,8 +284,8 @@ test("VUX-40: the step report dialog and the change set reader speak English in 
       const lifetime=(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})()(root),errors=[],q=selector=>root.querySelector(selector);
       const steps=(${embeddedFactory("stepReports")})({lifetime,translate:globalThis.t.text,q,current:()=>'s',status:message=>errors.push(message),refresh:async()=>{},prepareRework:()=>{},receipts:{link:()=>null},
         api:async()=>({runs:[{ref:{run_id:'r'},phase:'completed'}],taskboard_plans:[{run_id:'r',revision:2,plan:{content:{steps:[{title:'Write the parser',acceptance:'Tests pass'}]}},
-          board:{project_id:'p',version:3,nodes:[{id:'step-1',state:'succeeded',owner:{kind:'person'},reports:[{by:{kind:'subtask',title:'Builder'},note:'Done it'}]}]},
-          verdicts:{'step-1':{status:'needs-work',notes:'Missing an edge case',project_id:'p',board_version:2,revision:1}}}]})});
+          board:{taskboard_id:'p',plan:1,version:3,nodes:[{id:'step-1',state:'succeeded',owner:{kind:'person'},reports:[{by:{kind:'subtask',title:'Builder'},note:'Done it'}]}]},
+          verdicts:{'step-1':{status:'needs-work',notes:'Missing an edge case',taskboard_id:'p',board_version:2,revision:1}}}]})});
       await steps.open('s','r','step-1');
       const step=q('[data-coding-step-detail]').textContent.replace(/\\s+/g,' '),stepStatus=q('[data-coding-step-status]').textContent;
       q('[data-coding-step-dialog]').close();
@@ -391,7 +391,7 @@ test("RAC-658-UI-01..03: step details localize holders and authors while preserv
         const titles=["Parser「two」 / café [x]",'Δ ["a"]:مرحبا <b>x & y</b>',null],authors=["session","person","other","handover","subtask"];
         const node={id:"step-1",state:"succeeded",reports:[]};
         const data={runs:[{ref:{run_id:"r"},phase:"completed"}],taskboard_plans:[{run_id:"r",revision:1,
-          plan:{content:{steps:[{title:"Review",acceptance:"Keep identities"}]}},board:{project_id:"p",version:1,nodes:[node]}}]};
+          plan:{content:{steps:[{title:"Review",acceptance:"Keep identities"}]}},board:{taskboard_id:"p",plan:1,version:1,nodes:[node]}}]};
         const steps=(${embeddedFactory("stepReports")})({lifetime,translate:globalThis.t.text,q,current:()=>"s",api:async()=>data,
           status:message=>errors.push(message),refresh:async()=>{},prepareRework(){},receipts:{link:()=>null}});
         for (const title of titles) for (const kind of ["session","person","none","other","subtask"]) {

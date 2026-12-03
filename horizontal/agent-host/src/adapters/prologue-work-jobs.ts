@@ -43,7 +43,7 @@ export function createWorkJobs(runtime: Runtime, root: string, isWorkGraph: (gra
         ...(ended ? { ended } : {}), ...(endedAt === undefined ? {} : { ended_at: new Date(endedAt).toISOString() }) };
     },
     follow: (async input => {
-      const ref = boardRef(input.board_id), node_id = `${JOB}${input.key}`, board = runtime.boards.get(ref);
+      const ref = boardRef(input.taskboard_id), node_id = `${JOB}${input.key}`, board = runtime.boards.get(ref);
       if (board.nodes.some(node => node.id === node_id)) return { node_id };
       const holder = board.nodes.find(node => node.id === root)?.assignee;
       if (holder?.kind !== "session") throw agentErrors.collaboration_unknown("工作的任务图上没有根，不能跟进后台任务");
@@ -62,19 +62,19 @@ export function createWorkJobs(runtime: Runtime, root: string, isWorkGraph: (gra
         const params = JSON.parse(JSON.stringify({ tool: jobQueryTool(input.query.action), input: input.query.input,
           status: { path: input.query.path, satisfied: input.query.done, failed: input.query.failed } }));
         await runtime.waits.arm({ session: holder, reason: `等后台任务「${input.title}」结束`.slice(0, 200), by: "app", arrangement: {
-          scope: { board: input.board_id, node: node_id, generation: step.generation },
+          scope: { board: input.taskboard_id, node: node_id, generation: step.generation },
           on: [{ kind: "external", check: { checker: ACTION_QUERY_CHECKER, source: { kind: "job", id: input.job_id },
             params, schedule: { firstMs: input.every.first_ms, maxIntervalMs: input.every.max_ms } } }],
           mode: "all", until: "success", onFailure: "continue", onEarlyContinue: "keep", deadlineMs: at + input.deadline_ms, autoContinue: false, afterwards: "end-step" } }, at);
       } catch (error) {
         // Not left running with nothing to end it.
-        await end(input.board_id, node_id, "没能跟进这个后台任务").catch(() => undefined);
+        await end(input.taskboard_id, node_id, "没能跟进这个后台任务").catch(() => undefined);
         throw error;
       }
       return { node_id };
     }) satisfies AgentConversationBoardPort["follow"],
     onJobEnded: (listener => {
-      const heard = (graph: string, node: string) => void isWorkGraph(graph).then(work => { if (work) listener({ board_id: graph, node_id: node }); }, () => undefined);
+      const heard = (graph: string, node: string) => void isWorkGraph(graph).then(work => { if (work) listener({ taskboard_id: graph, node_id: node }); }, () => undefined);
       const off = runtime.boards.subscribe(event => {
         if (event.type !== "node-state" || !event.nodeId.startsWith(JOB) || !OVER.includes(event.to)) return;
         if (endedJob(event.board, runtime.boards.get(boardRef(event.board)).nodes.find(one => one.id === event.nodeId))) heard(event.board, event.nodeId);

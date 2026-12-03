@@ -39,7 +39,7 @@ test("an Assistant round on the real Host finds the capability, searches unopene
   const home = await mkdtemp(join(tmpdir(), "system-search-assistant-run-"));
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "助理检索实操", actor_id: "owner" }));
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const local = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const local = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const owner = await local.localPersonContext(reference);
   const form = (await local.actionClient(reference).invoke(owner, formActions.create, { title: "供应商准入问卷" }) as { form: { id: string; version: number } }).form;
   await local.actionClient(reference).invoke(owner, formActions.update, { id: form.id, expected_version: form.version, description: "准入前需要核对营业执照与银行账户" });

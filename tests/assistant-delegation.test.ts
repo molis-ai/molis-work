@@ -91,10 +91,10 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     // WG-01: the work's own graph — its root held by its session, the part a step under it held by the part's session,
     // ended as the part's round ended; the part keeps only that step, and which work asked is read from the graph.
     const works = host.adapter("prologue").collaboration!.boards!, parentStored = store.get("web-user", sent.work.work_id), childStored = store.get("web-user", child.work.work_id);
-    const graph = () => works.read(parentStored.board_id!);
+    const graph = () => works.read(parentStored.taskboard_id!);
     assert.deepEqual((await graph()).map(node => [node.node_id, node.parent ?? null, node.session_id, node.state]),
       [["work", null, parentStored.session_id, "running"], [childStored.delegated_by!.node_id, "work", childStored.session_id, "succeeded"]]);
-    assert.equal(childStored.board_id, undefined, "a part stands on its delegating work's graph, not one of its own");
+    assert.equal(childStored.taskboard_id, undefined, "a part stands on its delegating work's graph, not one of its own");
     const delegation = service.delegation(store.get("web-user", sent.work.work_id))!;
     // WG-02: each follow-up is a step of its own under the part, never the ended step reopened; a third is refused.
     await delegation.follow_up(child.work.work_id, "每条再短一点");
@@ -173,7 +173,7 @@ test("a sub-task whose session opened under the Assistant's own role carries its
     assert.match(requests[0]!.system, /## 分工[\s\S]*## 长期内容/, "with its own layer on delegating and memory");
     // A sub-task as works were handed out before the delegated role existed: its session was opened under the Assistant's role.
     const child = store.create({ actor_id: "web-user", title: "早先的子任务", scope: parent.work.scope, origin: { surface: "assistant", title: `「${parent.work.title}」委托` }, project_ref: project,
-      delegated_by: { board_id: store.get("web-user", parent.work.work_id).board_id!, node_id: "p-earlier", title: parent.work.title, acceptance: "一段话" } });
+      delegated_by: { taskboard_id: store.get("web-user", parent.work.work_id).taskboard_id!, node_id: "p-earlier", title: parent.work.title, acceptance: "一段话" } });
     const session = await host.createSession("prologue", { project_id: project.project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, actor_id: "web-user",
       title: child.title, workspace: "business", role_id: "assistant" }, await assistantAuthority(local, child, () => new Set()));
     store.update("web-user", child.work_id, null, { session_id: session.session_id });
@@ -289,7 +289,7 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
     assert.equal((await service.read(sent.work.work_id)).delegated![0]!.follow_ups, 0);
     // WG-03: on the graph the person ended what of the part was not done, as theirs; nothing was handed to the delegating
     // work's session, whose rounds still stand on its own root.
-    const stored = store.get("web-user", sent.work.work_id), nodes = await host.adapter("prologue").collaboration!.boards!.read(stored.board_id!);
+    const stored = store.get("web-user", sent.work.work_id), nodes = await host.adapter("prologue").collaboration!.boards!.read(stored.taskboard_id!);
     const step = nodes.find(node => node.node_id === store.get("web-user", childId).delegated_by!.node_id)!;
     assert.equal(step.state, "cancelled");
     assert.equal(step.ended_by_person?.note, "用户把这个子任务收回到这项工作：它已停下，已产出的保留。");
@@ -377,7 +377,7 @@ test("a sub-task the person put away still counts for the work that handed it ou
     const made = [childId];
     for (let index = 0; index < 5; index++) {
       const extra = f.store.create({ actor_id: "web-user", title: `子任务 ${index}`, scope: { kind: "project", project_id: "board" }, origin: null, project_ref: f.project,
-        delegated_by: { board_id: f.store.get("web-user", sent.work.work_id).board_id!, node_id: `p-extra-${index}`, title: sent.work.title, acceptance: "完成" } });
+        delegated_by: { taskboard_id: f.store.get("web-user", sent.work.work_id).taskboard_id!, node_id: `p-extra-${index}`, title: sent.work.title, acceptance: "完成" } });
       made.push(extra.work_id);
     }
     for (const id of made.slice(1, 3)) await f.service.archive(id, true);
@@ -418,9 +418,9 @@ test("W2-18-A4-LIMITS-01 five sub-tasks still going leave no room for another on
     // Five parts whose step has not ended (the finished one is not going).
     for (let index = 0; index < 5; index++) {
       const node_id = `p-going-${index}`;
-      await works.add({ board_id: parent.board_id!, node_id, session_id: parent.session_id!, title: `子任务 ${index}` });
+      await works.add({ taskboard_id: parent.taskboard_id!, node_id, session_id: parent.session_id!, title: `子任务 ${index}` });
       f.store.create({ actor_id: "web-user", title: `子任务 ${index}`, scope: { kind: "project", project_id: "board" }, origin: null, project_ref: f.project,
-        delegated_by: { board_id: parent.board_id!, node_id, title: parent.title, acceptance: "完成" } });
+        delegated_by: { taskboard_id: parent.taskboard_id!, node_id, title: parent.title, acceptance: "完成" } });
     }
     await assert.rejects(f.service.delegation(f.store.get("web-user", sent.work.work_id))!.start({ title: "第五个", brief: "再来一个。", acceptance: "完成" }),
       (error: unknown) => error instanceof ActionError && error.code === "assistant.limit" && error.message === "已有 5 个子任务在办：这一件没有开始。告诉用户它在排队，等其中一个交回后再委托");
@@ -445,7 +445,7 @@ test("W2-18-DELEGATION-PLACED-01: a round in a finished sub-task that does not s
     f.flags.model = false;
     await assert.rejects(inAssistantPage("zh", () => f.service.send({ work_id: childId, text: "再改一下", request_id: "req-placed-refused-child" }, { project_ref: f.project })), /模型/);
     f.flags.model = true;
-    const nodes = await f.adapter.collaboration!.boards!.read(parent.board_id!);
+    const nodes = await f.adapter.collaboration!.boards!.read(parent.taskboard_id!);
     assert.deepEqual(nodes.filter(node => node.node_id !== "work" && !["succeeded", "failed", "cancelled"].includes(node.state)).map(node => node.node_id), [], "no step of the part is left open");
     assert.equal(nodes.find(node => /\.r1$/.test(node.node_id))?.state, "cancelled", "the round's own step ended again");
     // Its place is free: the limit's three parts can be handed out, all held running.
@@ -474,7 +474,7 @@ test("W2-18-DELEGATION-PLACED-02: a round that does not start leaves alone the s
     const sent = await f.service.send({ text: "委托起草", request_id: "req-placed-shared" }, { project_ref: f.project });
     await until(async () => f.store.rounds(sent.work.work_id).length === 2 && (await f.service.read(sent.work.work_id)).work.state === "completed", "handed back");
     const parent = f.store.get("web-user", sent.work.work_id), childId = f.store.delegatedBy("web-user", parent)[0]!.work_id;
-    const steps = async () => (await f.adapter.collaboration!.boards!.read(parent.board_id!)).filter(node => /\.r\d+$/.test(node.node_id));
+    const steps = async () => (await f.adapter.collaboration!.boards!.read(parent.taskboard_id!)).filter(node => /\.r\d+$/.test(node.node_id));
     let first = true;
     f.flags.partBeforeStart = async () => { if (!first) return; first = false; stopped.resolve(); await failing.promise; throw new Error("这一轮临时出错"); };
     const a = f.service.send({ work_id: childId, text: "再改一下", request_id: "req-placed-shared-a" }, { project_ref: f.project });
@@ -505,7 +505,7 @@ test("a sub-task whose first round cannot start is not left behind: no idle orph
     }
     assert.deepEqual(f.store.delegatedBy("web-user", parent), [], "no orphan is left on the board");
     // WG-04: nor on the graph — a part that never started leaves no step that still has something to do.
-    const nodes = await f.adapter.collaboration!.boards!.read(parent.board_id!);
+    const nodes = await f.adapter.collaboration!.boards!.read(parent.taskboard_id!);
     assert.deepEqual(nodes.filter(node => node.node_id !== "work" && !["succeeded", "failed", "cancelled"].includes(node.state)), []);
     assert.deepEqual(f.store.list("web-user", { archived: true }).concat(f.store.list("web-user")).map(work => work.work_id), [parent.work_id], "nor anywhere else");
     f.flags.model = true;
@@ -518,7 +518,7 @@ test("a sub-task whose first round cannot start is not left behind: no idle orph
 
 /** A work's root on its own graph: what it waits for, and the continuation its next round takes up (§6.0n). */
 const rootOf = async (f: Awaited<ReturnType<typeof delegationFixture>>, workId: string) =>
-  (await f.adapter.collaboration!.boards!.read(f.store.get("web-user", workId).board_id!)).find(node => node.node_id === "work")!;
+  (await f.adapter.collaboration!.boards!.read(f.store.get("web-user", workId).taskboard_id!)).find(node => node.node_id === "work")!;
 
 for (const stage of ["authority", "before-start", "sdk-prepared-start"] as const) test(`W2-18-HANDBACK-CURRENT-01: archive during ${stage} prevents an automatic accepted run`, { timeout: 60_000 }, async t => {
   const childWaiting = Promise.withResolvers<void>(), finishChild = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();

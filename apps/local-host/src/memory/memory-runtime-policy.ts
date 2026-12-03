@@ -248,7 +248,7 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
     // kinds the person granted it, and that class's forming switch (live and the Run's frozen one) must be on.
     if (target && (caller.person !== true && !!target.meta.namespace && target.meta.namespace !== caller.plugin_id
       || !all.every(({ place, prefs }) => { const kinds = access(caller, prefs, place, "explicit").kinds; return !kinds || kinds.some(kind => kind === target.meta.kind); })
-      || !disabling && !all.every(({ place, prefs }) => callerClassAllowed(prefs, caller, spaceOf(place), target.meta, "form")))) return deny;
+      || !disabling && !all.every(({ place, prefs }) => callerClassAllowed(prefs, caller, spaceOf(place), target.meta, "formation")))) return deny;
     // The memory service checks each class's forming switch before it writes. A model's own proposal carries no class here,
     // so it is admitted only where no class's forming is switched off for this caller.
     if (request.origin === "model" && !all.every(({ place, prefs }) => [...prefs.class_restrictions, ...(caller.class_restrictions?.[spaceOf(place)] ?? [])]

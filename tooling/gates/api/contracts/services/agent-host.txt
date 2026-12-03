@@ -2140,7 +2140,7 @@ export type AgentStepAmendment = {
 };
 
 export interface AgentStepBoard {
-    board_id: string;
+    taskboard_id: string;
     plan: number;
     version: number;
     terminal: boolean;

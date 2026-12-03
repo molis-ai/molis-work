@@ -332,17 +332,17 @@ test("CORE-02 AssistantService.control deferred stop settles remaining child del
   const now = new Date().toISOString();
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const createdParent = store.create({ actor_id: "web-user", title: "Parent", scope: { kind: "personal" }, origin: null });
-  const parent = store.update("web-user", createdParent.work_id, null, { board_id: "g-core02", session_id: "s-parent" }, false);
+  const parent = store.update("web-user", createdParent.work_id, null, { taskboard_id: "g-core02", session_id: "s-parent" }, false);
   store.addRound(parent.work_id, { run_id: "r-parent", text: "go", materials: [], context: null, started_at: now });
   const createdChild1 = store.create({
     actor_id: "web-user", title: "Child 1", scope: { kind: "personal" }, origin: null,
-    delegated_by: { board_id: "g-core02", node_id: "n-1", title: "Parent", acceptance: "done" },
+    delegated_by: { taskboard_id: "g-core02", node_id: "n-1", title: "Parent", acceptance: "done" },
   });
   const child1 = store.update("web-user", createdChild1.work_id, null, { session_id: "s-child1" }, false);
   store.addRound(child1.work_id, { run_id: "r-child1", text: "sub1", materials: [], context: null, started_at: now });
   const createdChild2 = store.create({
     actor_id: "web-user", title: "Child 2", scope: { kind: "personal" }, origin: null,
-    delegated_by: { board_id: "g-core02", node_id: "n-2", title: "Parent", acceptance: "done" },
+    delegated_by: { taskboard_id: "g-core02", node_id: "n-2", title: "Parent", acceptance: "done" },
   });
   const child2 = store.update("web-user", createdChild2.work_id, null, { session_id: "s-child2" }, false);
   store.addRound(child2.work_id, { run_id: "r-child2", text: "sub2", materials: [], context: null, started_at: now });
@@ -424,7 +424,7 @@ test("CORE-02 AssistantService.control deferred stop settles remaining child del
     assert.deepEqual(finished, [], "finishEnd waits until deferred run settles");
     // Mutate parent work before deferred settlement fires so parent's assistantEndControl throws.
     store.update("web-user", parent.work_id, null, {
-      delegated_by: { board_id: "mutated", node_id: "n-mut", title: "Mutated", acceptance: "x" },
+      delegated_by: { taskboard_id: "mutated", node_id: "n-mut", title: "Mutated", acceptance: "x" },
     }, false);
     parentStopped = true;
     for (const listener of [...listeners]) listener({ phase: "stopped", ended_at: now });

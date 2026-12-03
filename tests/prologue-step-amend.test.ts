@@ -22,8 +22,10 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
   let turn = 0, release: () => void = () => {}; const held = new Promise<void>(resolve => { release = resolve; });
   let reportedInserted = "";
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
-    turn++;
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    // A request without tools is a side call of the runtime (history compaction, a round's ending review), not a step of the script.
+    if (!body.tools?.length) return response(JSON.stringify({ selections: [] }));
+    turn++;
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
     const board = system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)?.[1], prefix = system.match(/格 (plan-\d+)\./)?.[1]; assert.ok(board && prefix, system);
     const version = Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] || 1);
@@ -91,8 +93,10 @@ test("a later round continues the same unfinished graph, keeping a person's chan
   const root = await mkdtemp(join(tmpdir(), "molis-step-continue-")); await writeFile(join(root, "sample.txt"), "EVIDENCE");
   let stage = "first", turn = 0, boards: string[] = [];
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
-    turn++;
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    // A request without tools is a side call of the runtime (history compaction, a round's ending review), not a step of the script.
+    if (!body.tools?.length) return response(JSON.stringify({ selections: [] }));
+    turn++;
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
     const board = system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)?.[1], prefix = system.match(/格 (plan-\d+)\./)?.[1]; assert.ok(board && prefix, system); if (!boards.includes(board)) boards.push(board);
     const version = Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] || 1);
@@ -145,7 +149,7 @@ test("a later round continues the same unfinished graph, keeping a person's chan
     assert.equal(done.phase, "completed", JSON.stringify(done));
     assert.equal(done.frozen.continues_plan_of, first.ref.run_id, "the continuation is part of what the round was frozen with");
     assert.equal(boards.length, 1, "both rounds worked on one graph");
-    assert.deepEqual([done.step_board!.board_id, done.step_board!.plan], [stopped.step_board!.board_id, stopped.step_board!.plan]);
+    assert.deepEqual([done.step_board!.taskboard_id, done.step_board!.plan], [stopped.step_board!.taskboard_id, stopped.step_board!.plan]);
     assert.deepEqual(done.step_board!.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "succeeded"], ["step-2", "succeeded"]]);
     assert.equal(done.step_board!.terminal, true);
     await assert.rejects(adapter.collaboration!.revise(first.ref, { kind: "skip", node: "step-2", reason: "x" }, done.step_board!.version, "user"), /新的计划轮/, "an earlier round's graph stays the record it was");
@@ -160,8 +164,10 @@ test("F-horiz-runtime-05: reconciling a step keeps planVersion in version space 
   let release: () => void = () => {};
   const held = new Promise<void>(resolve => { release = resolve; });
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
-    turn++;
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    // A request without tools is a side call of the runtime (history compaction, a round's ending review), not a step of the script.
+    if (!body.tools?.length) return response(JSON.stringify({ selections: [] }));
+    turn++;
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
     const board = system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)?.[1], prefix = system.match(/格 (plan-\d+)\./)?.[1];
     assert.ok(board && prefix, system);

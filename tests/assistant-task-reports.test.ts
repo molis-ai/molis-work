@@ -214,7 +214,7 @@ test("RRC-01 RRC-02 rounds that only report neither use up nor start again what 
     store.addRound(on.work_id, roundOf(runId, { text, written_by: writtenBy }));
     return { run_id: runId } as never;
   };
-  const eligible = (key: string) => { view = { wait: { wait_id: `w-${key}`, state: "satisfied", by: "model", reason: "条件已满足" }, continuation: { state: "eligible", auto: true, request_key: key, board_id: "g", node_id: "n" } }; };
+  const eligible = (key: string) => { view = { wait: { wait_id: `w-${key}`, state: "satisfied", by: "model", reason: "条件已满足" }, continuation: { state: "eligible", auto: true, request_key: key, taskboard_id: "g", node_id: "n" } }; };
   try {
     eligible("k8");
     assert.deepEqual(await service.continuations.takeUp(store.get("user", work.work_id)), { run: { run_id: "run-1", session_id: "s-main" } },
@@ -359,7 +359,7 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
             if (failGraphRead) throw new Error("graph read failed");
             if (graphId === "graph-oldest") {
               return [{
-                board_id: "graph-oldest",
+                taskboard_id: "graph-oldest",
                 node_id: `job.${oldestWorkId}.0123456789abcdef`,
                 title: "旧后台任务",
                 state: "done",
@@ -391,7 +391,7 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
       origin: null,
     });
     oldestWorkId = oldest.work_id;
-    store.update("user", oldest.work_id, null, { board_id: "graph-oldest" });
+    store.update("user", oldest.work_id, null, { taskboard_id: "graph-oldest" });
     // Corrupt card JSON on a historical work must never break report deduplication (followedJobIds skips cards storage).
     db.prepare("INSERT INTO assistant_cards(card_id, work_id, revision, status, created_at, body) VALUES (?, ?, 1, 'running', ?, '{corrupt')").run(
       "card-corrupt",

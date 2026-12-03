@@ -30,7 +30,7 @@ export function mountReviewProbe(mode: "work" | "sdk", forms: Record<string, Dra
     async read(target, signal) {
       const original = await owner.source.read(target, signal); if (original.state !== "available") return original;
       const run = { run_id: "run-" + target, session_id: "session-" + target };
-      const binding = mode === "sdk" ? run : { work_id: target, parent_work_id: "parent", run, board_id: "original-graph", node_id: "node-" + target, executor: { kind: "assistant" } } satisfies AssistantSubtaskBinding;
+      const binding = mode === "sdk" ? run : { work_id: target, parent_work_id: "parent", run, taskboard_id: "original-graph", node_id: "node-" + target, executor: { kind: "assistant" } } satisfies AssistantSubtaskBinding;
       const token = JSON.stringify(binding);
       const details = mode === "work"
         ? reviews.rememberWork(target, token, { work: { work_id: target }, reviews: [forms[target]!] } as AssistantWorkView)

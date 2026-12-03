@@ -37,6 +37,9 @@ export async function loopbackModel(t: { after(fn: () => unknown): void }, answe
     }
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
+  t.after(() => new Promise<void>(resolve => {
+    server.closeAllConnections();
+    server.close(() => resolve());
+  }));
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`;
 }

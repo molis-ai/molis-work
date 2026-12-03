@@ -62,5 +62,8 @@ export interface MemoryCandidatePort {
  */
 export async function refusedAsNothing<T>(read: Promise<readonly T[]>): Promise<readonly T[]> {
   try { return await read; }
-  catch (error) { if ((error as { code?: string }).code === "MEMORY_SCOPE_DENIED") return []; throw error; }
+  catch (error) {
+    if ((error as { code?: string }).code === "MEMORY_SCOPE_DENIED") return [];
+    throw error;
+  }
 }

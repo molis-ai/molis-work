@@ -708,7 +708,7 @@ export class MemoryService {
     if (!caller.person && targets.some(row => {
       const prefs = this.scopeCommands.prefsAt(caller.actor_id, row);
       return !consumerAccess(prefs, caller.consumer, caller.plugin_id).allowed
-        || !callerClassAllowed(prefs, caller, row.scope, row.entry.meta, caller.source_use ? "form" : "task");
+        || !callerClassAllowed(prefs, caller, row.scope, row.entry.meta, caller.source_use ? "formation" : "task");
     })) throw memoryErrors.forbidden("候选读取期间分类权限已变化");
     return out.filter(item => ![...owners.values()].some(where => this.isForgotten(where.scope, where.owner, "memory-candidate", item.candidate_id)))
       .sort((a, b) => a.created_at.localeCompare(b.created_at));
@@ -732,7 +732,10 @@ export class MemoryService {
     const canonical = new Map<string, MemoryBackendCandidate>();
     let earlier = await this.candidateFacts.records(candidateCaller, input.scope, where.owner, canonical);
     // One table: only a suggestion still waiting in the SDK has a canonical candidate; a settled one is the ledger's alone.
-    earlier = earlier.filter(note => { const live = canonical.get(note.candidate_id); return !live || !candidateExpired(live, this.now().getTime()); });
+    earlier = earlier.filter(note => {
+      const live = canonical.get(note.candidate_id);
+      return !live || !candidateExpired(live, this.now().getTime());
+    });
     const work = caller.work ?? null;
     if (options.sources && !this.sourceAllowed(caller.actor_id, input.scope, where.owner, options.sources)) throw memoryErrors.forbidden("这份来源已遗忘，不能重新形成候选");
     const prior = options.combines ? (await this.ports.backend.withCaller(candidateCaller).candidates.list(input.scope, where.owner)).find(item => item.candidate_id === options.combines) : undefined;
@@ -748,7 +751,7 @@ export class MemoryService {
     // A settled suggestion's class: the memory it became, else the kind the ledger kept (its SDK tombstone carries no readable body).
     const keptMeta = new Map(formal.map(located => [located.entry.memory_id, located.entry.meta]));
     earlier = earlier.filter(note => caller.person || callerClassAllowed(prefs, caller, input.scope,
-      canonical.get(note.candidate_id)?.meta ?? (note.memory_id ? keptMeta.get(note.memory_id) : undefined) ?? { kind: note.kind, classification: null }, "form"));
+      canonical.get(note.candidate_id)?.meta ?? (note.memory_id ? keptMeta.get(note.memory_id) : undefined) ?? { kind: note.kind, classification: null }, "formation"));
     // Source accumulation creates a new candidate; it never edits the old candidate's immutable source identities.
     if (!this.operations.find(caller, "propose") && earlier.some(item => !(combines && item.candidate_id === options.combines) && item.state !== "expired" && (sameText(item.text, text)
       || (item.state === "pending" && work !== null && item.work?.work_id === work.work_id && similarity(item.text, text) >= 0.6))))
@@ -770,7 +773,7 @@ export class MemoryService {
     const classified = toEntryMeta({ ...facts, plugin_id: retained.namespace ?? facts.plugin_id }, retained);
     // The Authority's question names no class, so this owner checks the suggestion's own class against the forming switches it
     // reads now (live and the Run's frozen ones) right before the write.
-    if (!caller.person && !callerClassAllowed(this.scopeCommands.prefsAt(caller.actor_id, where), caller, input.scope, classified, "form"))
+    if (!caller.person && !callerClassAllowed(this.scopeCommands.prefsAt(caller.actor_id, where), caller, input.scope, classified, "formation"))
       throw memoryErrors.forbidden("这一类记忆现在不形成建议");
     const held = await this.ports.backend.withCaller(candidateCaller).candidates.propose({ scope: input.scope, owner: where.owner, text, origin: `建议 · ${input.from}`, tags: [input.from, input.kind], meta: { ...classified, expires_at_ms: Math.min(formalExpiry ? Date.parse(formalExpiry) : Infinity, Date.parse(at) + CANDIDATE_TTL_MS) },
       ...(options.sources?.length ? { sources: [...options.sources] } : {}),
@@ -889,7 +892,10 @@ export class MemoryService {
       if (this.isForgotten(note.scope, note.owner, "memory-candidate", note.candidate_id)) continue;
       const twin = candidates.get(note.candidate_id), operation = this.operations.find(caller, `discarded:${note.candidate_id}`);
       // Already closed in the SDK by an earlier try of this same decision: the retry confirms it and settles the ledger.
-      if (!twin) { if (resume && operation) pending.push(note); continue; }
+      if (!twin) {
+        if (resume && operation) pending.push(note);
+        continue;
+      }
       if (!sameWords(twin.text, text) || !isDeepStrictEqual(twin.replacement, original.replacement)
         || twin.meta.namespace !== original.meta.namespace || !isDeepStrictEqual(twin.meta.classification, original.meta.classification)
         || !isDeepStrictEqual(twin.meta.session_ref, original.meta.session_ref)) continue;

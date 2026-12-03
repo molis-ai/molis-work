@@ -291,7 +291,12 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
         return deps.effects.observeSessionWrites([...new Set(refs.map(ref => ref.session_id))]);
       },
       read,
-      async archive(ref) { const { session } = await open(ref); await end(ref); if (session.state !== "archived") await session.archive(); return (await read(ref)).view; },
+      async archive(ref) {
+        const { session } = await open(ref);
+        await end(ref);
+        if (session.state !== "archived") await session.archive();
+        return (await read(ref)).view;
+      },
       async unarchive(ref) { const { session } = await open(ref); if (session.state !== "active") await session.restore(); return (await read(ref)).view; },
       end,
       async remove(ref) {

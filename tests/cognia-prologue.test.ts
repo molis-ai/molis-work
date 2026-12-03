@@ -23,7 +23,7 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 function fixture(t: test.TestContext, endpoint: string) {
   const home = mkdtempSync(join(tmpdir(), "cognia-prologue-"));
   const prior = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file";
-  const host = new MolisWorkLocalHost({ homeDirectory: home });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   mkdirSync(join(home, "projects"));
   const db = new LocalSqliteStorage(join(home, "projects", "catalog.db"));
   try {

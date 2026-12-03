@@ -32,7 +32,7 @@ const goesOnOnce = async (t: TestContext, f: Checks, before: Awaited<ReturnType<
   assert.match(asked[0]!, /the wait on your step is over/, "the round that went on is told the wait is over");
   assert.match(asked[1]!, /reply\W+在等/, "the other reads that round's last words");
   assert.deepEqual([after.input - before.input, after.output - before.output], [30, 8], "what the round that went on spent, and nothing else");
-  const node = (await f.adapter.collaboration!.boards!.read(eligible.board_id)).find(one => one.node_id === eligible.node_id);
+  const node = (await f.adapter.collaboration!.boards!.read(eligible.taskboard_id)).find(one => one.node_id === eligible.node_id);
   assert.equal(node?.continuation?.state, "started", "the round that went on took the continuation up");
   assert.deepEqual(await f.adapter.collaboration!.read("p", f.session.session_id), [{ session_id: f.session.session_id }], "nothing is left to go on");
   assert.equal((await f.wake("继续", extra, 1_000)).length, 0, "asked again: nothing is ready");

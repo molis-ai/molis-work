@@ -7,8 +7,6 @@ import { reading } from "./reading.js";
 import { installResult } from "./result.js";
 import { load } from "./snapshot.js";
 import { stageBusy } from "./model.js";
-import { installTerminal } from "./terminal.js";
-import { installTui } from "./tui.js";
 import type { ShelfHost, ShelfPage } from "./types.js";
 
 /**
@@ -32,7 +30,7 @@ export function shelfClient(host: ShelfHost): void {
     search: bench.querySelector<HTMLInputElement>("[data-shelf-search]"),
     projectPrefix: document.body.dataset.routePrefix || "",
     api: host.pluginRoute(""),
-    snapshot: { materials: [], results: [], clipboard: [], recipes: [], current_clip_id: null, runtime: null },
+    snapshot: { materials: [], results: [], clipboard: [], recipes: [], current_clip_id: null },
     selected: null, selection: new Set(), pending: null, choices: {}, runningJob: null, selectedChild: null, openFolders: new Set(), runWatch: null,
     selClip: null, clipSelection: new Set(), clipExpanded: false, compare: false, compareSourceId: null,
     editing: false, editLoading: false, editDraft: "", textCache: new Map(), textVersion: 0, editTimer: 0, arranging: false,
@@ -42,8 +40,6 @@ export function shelfClient(host: ShelfHost): void {
   installDirectory(page);
   installControls(page);
   installArrange(page);
-  installTerminal(page);
-  installTui(page);
   installMaterial(page);
   installResult(page);
   installDocument(page);

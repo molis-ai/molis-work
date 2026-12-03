@@ -61,7 +61,7 @@ export class MemoryLearning {
       const access = consumerAccess(prefs, caller.consumer, caller.plugin_id, "explicit");
       const plugin = caller.plugin_id ? consumerAccess(prefs, "plugin", caller.plugin_id, "explicit") : undefined;
       const kinds = MEMORY_KINDS.filter(kind => (!access.kinds || access.kinds.includes(kind)) && (!plugin?.kinds || plugin.kinds.includes(kind))
-        && callerClassAllowed(prefs, caller, where.scope, { kind, classification: newMemoryClassification(caller, null).classification }, "form"));
+        && callerClassAllowed(prefs, caller, where.scope, { kind, classification: newMemoryClassification(caller, null).classification }, "formation"));
       return prefs.enabled && formationAllowed(this.ports.scopes.prefsAt(caller.actor_id, { scope: "personal", owner: caller.actor_id }), prefs) && prefs.learn_from_work && access.allowed && (!plugin || plugin.allowed) && kinds.length
         ? [{ ...where, auto: prefs.auto, kinds }] : [];
     });
@@ -81,12 +81,12 @@ export class MemoryLearning {
       for (const note of this.ports.ledger.candidates(caller.actor_id).filter(item => item.scope === where.scope && item.owner === where.owner)) {
         const entry = canonical.find(item => item.candidate_id === note.candidate_id);
         if (entry && entry.version === note.version && formationPending(caller, entry)
-          && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, where), caller, where.scope, entry.meta, "form")
+          && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, where), caller, where.scope, entry.meta, "formation")
           && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, where), caller, where.scope, entry.meta, "task")) snapshot.pending.push({ note, entry });
       }
     }
     snapshot.existing = snapshot.existing.filter(row => !this.ports.isForgotten(row.scope, row.owner, "memory", row.entry.memory_id) && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row), caller, row.scope, row.entry.meta, "task")).slice(-30);
-    snapshot.pending = snapshot.pending.filter(row => !this.ports.isForgotten(row.note.scope, row.note.owner, "memory-candidate", row.entry.candidate_id) && formationPending(caller, row.entry) && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller, row.note.scope, row.entry.meta, "form")
+    snapshot.pending = snapshot.pending.filter(row => !this.ports.isForgotten(row.note.scope, row.note.owner, "memory-candidate", row.entry.candidate_id) && formationPending(caller, row.entry) && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller, row.note.scope, row.entry.meta, "formation")
       && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller, row.note.scope, row.entry.meta, "task")).slice(-20);
     return snapshot;
   }
@@ -107,7 +107,7 @@ export class MemoryLearning {
       if (pending.length) {
         const current = await this.ports.backend.withCaller({ ...caller, purpose: "management", source_use: undefined }).candidates.list(where.scope, where.owner);
         if (pending.some(row => !current.some(next => next.candidate_id === row.entry.candidate_id && next.version === row.entry.version && formationPending(caller, next)
-          && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, where), caller, where.scope, next.meta, "form")
+          && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, where), caller, where.scope, next.meta, "formation")
           && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, where), caller, where.scope, next.meta, "task")))) {
           throw memoryErrors.conflict("提炼所参考的候选已改变或不再允许读取");
         }
@@ -118,7 +118,7 @@ export class MemoryLearning {
       const prefs = this.ports.scopes.prefsAt(caller.actor_id, row);
       return !consumerAccess(prefs, caller.consumer, caller.plugin_id, "task").allowed
         || !callerClassAllowed(prefs, caller, row.scope, row.entry.meta, "task");
-    }) || snapshot.pending.some(row => !callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller, row.note.scope, row.entry.meta, "form")
+    }) || snapshot.pending.some(row => !callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller, row.note.scope, row.entry.meta, "formation")
       || !callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller, row.note.scope, row.entry.meta, "task")
       || !consumerAccess(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller.consumer, caller.plugin_id, "task").allowed
       || !formationPending(caller, row.entry)))
@@ -146,8 +146,8 @@ export class MemoryLearning {
     const slots = formationSlots(caller, snapshot, mark.at).filter(slot => {
       const prefs = this.ports.scopes.prefsAt(caller.actor_id, { ...slot, project: caller.project_id });
       const before = slot.replacement && snapshot.existing.find(row => row.entry.memory_id === slot.replacement!.memory_id);
-      return callerClassAllowed(prefs, caller, slot.scope, slot.meta, "form")
-        && (!before || callerClassAllowed(prefs, caller, before.scope, before.entry.meta, "form"));
+      return callerClassAllowed(prefs, caller, slot.scope, slot.meta, "formation")
+        && (!before || callerClassAllowed(prefs, caller, before.scope, before.entry.meta, "formation"));
     });
     if (!slots.length) return skipped();
     const formation = await backend.candidates.form({ operation_id: mark.operation_id, trigger: "run-end", sources: sources.refs,
@@ -192,7 +192,7 @@ export class MemoryLearning {
         }
         caller.signal?.throwIfAborted();
         if (!this.places(caller).some(place => place.scope === slot.scope && place.owner === slot.owner)
-          || !callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, { ...slot, project: caller.project_id }), caller, slot.scope, entry.meta, "form")) throw memoryErrors.off("登记期间记忆形成已关闭");
+          || !callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, { ...slot, project: caller.project_id }), caller, slot.scope, entry.meta, "formation")) throw memoryErrors.off("登记期间记忆形成已关闭");
         if (saved && saved.version !== entry.version) throw memoryErrors.conflict("原候选版本已改变，不能追随新版本晋升");
         const record = saved ?? formedRecord(caller, slot, entry, snapshot, sources, input.said);
         // Another work already suggested the same thing and it is still waiting: unless this one adds an independent original (repeated), one suggestion is enough.

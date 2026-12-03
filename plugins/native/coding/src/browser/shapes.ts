@@ -29,14 +29,14 @@ export interface StepNode {
   readonly reports: readonly StepReport[];
 }
 
-export interface StepVerdict { readonly status: string; readonly notes: string; readonly revision: number; readonly board_id: string; readonly board_version: number }
+export interface StepVerdict { readonly status: string; readonly notes: string; readonly revision: number; readonly taskboard_id: string; readonly board_version: number }
 
 export interface PlanEntry {
   readonly run_id: string;
   readonly revision: number;
   readonly board_error?: unknown;
   readonly error?: string;
-  readonly board?: { readonly board_id: string; readonly plan: number; readonly version: number; readonly terminal?: boolean; readonly nodes: readonly StepNode[]; readonly progress_summary?: BoardProgressSummary };
+  readonly board?: { readonly taskboard_id: string; readonly plan: number; readonly version: number; readonly terminal?: boolean; readonly nodes: readonly StepNode[]; readonly progress_summary?: BoardProgressSummary };
   readonly plan?: { readonly content: { readonly title?: string; readonly steps: readonly { readonly title: string; readonly acceptance: string; readonly parent?: number; readonly story_points?: number; readonly estimate_source?: "agent" | "human"; readonly estimate_reason?: string }[] } };
   readonly verdicts?: Readonly<Record<string, StepVerdict>>;
 }
@@ -65,4 +65,4 @@ export type Amendment =
   | { kind: "reconcile"; node: string; action: "confirm-done" | "rerun"; note: string };
 
 /** A plan's identity across the rounds that continued it: its conversation board and which plan on it. */
-export const planKey = (board: { readonly board_id: string; readonly plan: number } | undefined) => board ? `${board.board_id}#${board.plan}` : undefined;
+export const planKey = (board: { readonly taskboard_id: string; readonly plan: number } | undefined) => board ? `${board.taskboard_id}#${board.plan}` : undefined;

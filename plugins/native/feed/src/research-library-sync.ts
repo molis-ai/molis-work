@@ -75,7 +75,7 @@ export async function syncResearchLibrary(ports: ResearchLibrarySyncPorts, sourc
             canonical_url: entry.url, title: entry.title, source_name: source.name, published_at: entry.published_at,
             preview: entry.body, content_hash: hash(entry.body), content_ref: `research:${entry.id}`,
             content_available: false, content_type: "text/markdown", character_count: entry.body.length,
-            captured_at: at, provenance: { ...entry.provenance }, selected_for_context: false },
+            captured_at: at, provenance: { ...entry.provenance } },
         });
         if (ingested.created) created++; else deduped++;
       }

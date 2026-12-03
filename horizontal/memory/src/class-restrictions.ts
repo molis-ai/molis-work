@@ -44,12 +44,12 @@ export function memoryClassReadPossible(restrictions: readonly MemoryClassRestri
 export function callerClassAllowed(prefs: MemoryPrefs, caller: {
   consumer: string; current_scene?: string; plugin_id?: string | null; session_id?: string; purpose?: "management" | "task"; person?: boolean;
   class_restrictions?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryClassPolicy;
-}, scope: MemoryScope, target: MemoryClassTarget, mode: "explicit" | "task" | "resident" | "form"): boolean {
+}, scope: MemoryScope, target: MemoryClassTarget, mode: "explicit" | "task" | "resident" | "formation"): boolean {
   if (caller.person && caller.purpose !== "task") return true;
   if (caller.session_id && !caller.class_restrictions) return false;
   const current_scene = memorySceneOfCaller(caller);
   const context = { consumer: caller.consumer, current_scene }, policy = caller.class_restrictions;
-  const allowed = (rows: readonly MemoryClassRestriction[]) => mode === "form"
+  const allowed = (rows: readonly MemoryClassRestriction[]) => mode === "formation"
     ? memoryClassFormationAllowed(rows, context, target) : memoryClassReadAllowed(rows, context, target, mode);
   return allowed(prefs.class_restrictions) && (!policy || policy.policy_version === 1 && policy.taxonomy_version === 1
     && allowed(policy[scope === "personal" ? "personal" : "project"]));

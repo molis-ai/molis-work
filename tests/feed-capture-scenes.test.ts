@@ -28,7 +28,7 @@ async function fixture() {
     return { primitive: "choice", choice, noul: null, score: null, legend: null, probabilities: { [choice]: 1 }, confidence: null, model: record.model };
   } } };
   catalog.close();
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions });
   const history = () => withFunctionsService(home, service => service.listJudgments(), functions);
   return { home, project, reference, caller, inputs, functions, host, history,
     close: async () => { await host.close(); await rm(home, { recursive: true, force: true }); } };
@@ -68,7 +68,7 @@ test("Feed capture runs through the common scene, keeps judgment history and sur
     assert.equal(f.inputs.length, 3, "paused rules cannot invoke the model");
     const savedRevision = opened.revision;
     await f.host.close();
-    const reopened = new MolisWorkLocalHost({ homeDirectory: f.home, functions: f.functions });
+    const reopened = new MolisWorkLocalHost({ homeDirectory: f.home, membersWithoutCatalog: "every shipped plugin", functions: f.functions });
     try {
       const again = await bindActionClient(reopened.actionClient(f.reference), () => f.caller).invoke(feedRuleActions.list, {});
       const rule = again.rules.find(rule => rule.rule_id === original.rule_id)!;
@@ -108,17 +108,36 @@ test("Feed binds unknown judgments and rejects stale rule, item, provider and au
       feedSceneBindingId(rule.rule_id), { rule_id: rule.rule_id, item_id: item.item_id }), { code: "actions.forbidden" });
     assert.equal(calls, 1);
     const race = async (change: () => unknown | Promise<unknown>, code: string) => {
+      const before = f.history().length;
       delayed = true; const ready = new Promise<void>(resolve => { started = resolve; }); const pending = run();
-      await ready; await change(); release(); await assert.rejects(pending, { code }); assert.equal(f.history().length, 1);
+      await ready; await change(); release(); await assert.rejects(pending, { code }); assert.equal(f.history().length, before);
     };
+    // A rule or an item edited while the model worked does not throw the paid answer away (spec slimming §5.4): it is kept as history of the
+    // version it read, and, being about an earlier version, does not act on the Inbox: the entry stays as the change left it (handled, here),
+    // where admitting again would have opened it.
+    const entry = () => feed.listInboxEntries(runtime.project_id).filter(value => value.subject_id === item.item_id);
+    const kept = async (change: () => unknown | Promise<unknown>) => {
+      const before = new Set(f.history().map(record => record.judgment_id));
+      const readRevision = f.history().find(record => record.subject.id === item.item_id)!.scene_provenance!.subject_revision;
+      delayed = true; const ready = new Promise<void>(resolve => { started = resolve; }); const pending = run();
+      await ready; await change();
+      const settled = entry().map(value => [value.entry_id, value.status]);
+      release(); await pending;
+      const added = f.history().filter(record => !before.has(record.judgment_id));
+      assert.equal(added.length, 1); assert.equal(added[0]!.scene_provenance?.subject_revision, readRevision, "the history names the version the model read");
+      assert.deepEqual(entry().map(value => [value.entry_id, value.status]), settled);
+      assert.ok(settled.every(([, status]) => status !== "open" && status !== "in_progress"), "the change itself handled the entry");
+    };
+    // Renaming the rule moves its binding revision, and the platform's own scene recheck still refuses that (a platform-side discard,
+    // handed to the C line); Feed itself no longer throws the answer away.
     await race(() => { rule = feed.outRules.update(runtime.project_id, rule.rule_id, { name: "新规则名" }); }, "actions.binding_changed");
-    await race(() => feed.setDisposition(runtime.project_id, item.item_id, "saved"), "actions.subject_changed");
+    await kept(() => feed.setDisposition(runtime.project_id, item.item_id, "saved"));
     delayed = true;
     let revoked = false;
     const ready = new Promise<void>(resolve => { started = resolve; });
     const pending = run({ ...f.caller, validate_authority: () => { if (revoked) throw Object.assign(new Error("revoked"), { code: "fixture.revoked" }); } });
     await ready; revoked = true; release(); await assert.rejects(pending, { code: "fixture.revoked" });
-    assert.equal(f.history().length, 1, "revocation while an unknown judgment runs must prevent history and admission");
+    assert.equal(f.history().length, 2, "revocation while an unknown judgment runs must prevent history and admission");
     const manualReady = new Promise<void>(resolve => { started = resolve; });
     const manualPending = actions.invoke(feedRuleActions.evaluate, { item_ids: [item.item_id] });
     await manualReady;
@@ -129,7 +148,7 @@ test("Feed binds unknown judgments and rejects stale rule, item, provider and au
       rule = changed.rule;
     } finally { clearTimeout(timer); release(); }
     await assert.rejects(manualPending, { code: "actions.binding_changed" });
-    assert.equal(f.history().length, 1, "manual processing must report invalidated work, not claim it was applied");
+    assert.equal(f.history().length, 2, "manual processing must report invalidated work, not claim it was applied");
     await race(() => stop(), "actions.scene_incompatible");
     assert.equal((await scenes.usages(f.caller)).find(use => use.binding_id === feedSceneBindingId(rule.rule_id))!.availability.available, false);
     await actions.invoke(feedRuleActions.update, { rule_id: rule.rule_id, patch: { name: "失效后仍能编辑", enabled: false } });

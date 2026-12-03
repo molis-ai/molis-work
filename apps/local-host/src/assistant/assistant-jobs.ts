@@ -52,45 +52,45 @@ export class AssistantJobs {
   constructor(private readonly ports: JobPorts) {}
 
   /** Where a work's jobs hang: its own graph, or for a part, its delegating work's (a part has no graph of its own). */
-  static graphOf(work: StoredWork): string | undefined { return work.delegated_by?.board_id ?? work.board_id; }
+  static graphOf(work: StoredWork): string | undefined { return work.delegated_by?.taskboard_id ?? work.taskboard_id; }
 
   /**
    * Follow the job `output` names, when the action declares one: the same job is followed once, whoever reports it.
    * Returns its step, or null when nothing is to be followed (no job, or the work has no graph yet).
    */
-  async follow(given: StoredWork, view: ActionView, output: unknown): Promise<{ board_id: string; node_id: string } | null> {
+  async follow(given: StoredWork, view: ActionView, output: unknown): Promise<{ taskboard_id: string; node_id: string } | null> {
     const declared = view.action.background_job, jobId = declared ? pathValue(output, declared.id) : undefined;
     if (!declared || typeof jobId !== "string" && typeof jobId !== "number") return null;
     // The work as stored now: a new work's graph is opened after its first round's authority captured it.
     const work = whenThere(() => this.ports.store.get(this.ports.actorId, given.work_id));
     if (!work) return null;
-    const board_id = AssistantJobs.graphOf(work);
-    if (!board_id) return null;
+    const taskboard_id = AssistantJobs.graphOf(work);
+    if (!taskboard_id) return null;
     const action = { capability_id: declared.status.capability_id, version: declared.status.version, provider_id: view.provider.provider_id };
     const key = `${work.work_id}.${createHash("sha256").update(JSON.stringify([action.provider_id, action.capability_id, action.version, String(jobId)])).digest("hex").slice(0, 16)}`;
     let following = this.#following.get(key);
     if (!following) {
-      following = this.#graphs().then(graphs => graphs.follow({ board_id, key, job_id: String(jobId), title: `${view.provider.title} · ${view.action.title}`, deadline_ms: JOB_FOLLOW_MS, every: JOB_LOOKS,
+      following = this.#graphs().then(graphs => graphs.follow({ taskboard_id, key, job_id: String(jobId), title: `${view.provider.title} · ${view.action.title}`, deadline_ms: JOB_FOLLOW_MS, every: JOB_LOOKS,
         query: { action, input: setPath({}, declared.input, jobId), path: declared.state.split("."), done: [...declared.done], failed: [...declared.failed] } }));
       this.#following.set(key, following);
       void following.finally(() => this.#following.delete(key)).catch(() => undefined);
     }
-    return { board_id, node_id: (await following).node_id };
+    return { taskboard_id, node_id: (await following).node_id };
   }
 
   /**
    * A card the person ran started the job on `step`: the card stays running until the job ends, then says how. A job
    * another card already started is that card's; this one just shows what its action returned.
    */
-  claimForCard(card: StoredCard, step: { board_id: string; node_id: string }): boolean {
-    return !this.ports.store.cards(card.work_id).some(other => other.card_id !== card.card_id && other.job_step?.board_id === step.board_id && other.job_step.node_id === step.node_id);
+  claimForCard(card: StoredCard, step: { taskboard_id: string; node_id: string }): boolean {
+    return !this.ports.store.cards(card.work_id).some(other => other.card_id !== card.card_id && other.job_step?.taskboard_id === step.taskboard_id && other.job_step.node_id === step.node_id);
   }
 
   /** The card's link to its job, written once the card shows it running; a job that already ended settles the card now. */
-  async linkCard(card: StoredCard, step: { board_id: string; node_id: string }): Promise<StoredCard> {
+  async linkCard(card: StoredCard, step: { taskboard_id: string; node_id: string }): Promise<StoredCard> {
     let linked: StoredCard;
     try { linked = this.ports.store.updateCard(card, card.revision, { job_step: step }); } catch { return card; /* Changed meanwhile: that change decides. */ }
-    const ended = (await this.#steps(step.board_id).catch(() => [])).find(node => node.node_id === step.node_id && node.job.ended);
+    const ended = (await this.#steps(step.taskboard_id).catch(() => [])).find(node => node.node_id === step.node_id && node.job.ended);
     if (ended) this.#settleCards(linked.work_id, ended);
     return this.ports.store.card(linked.work_id, linked.card_id);
   }
@@ -132,8 +132,8 @@ export class AssistantJobs {
   }
 
   /** The authority the looks at the job on `at` are checked against: the work that follows it, as it may call now. */
-  async authority(at: { board_id: string; node_id: string }): Promise<{ actions: { client: AgentActionClient } } | undefined> {
-    const work = this.#follower(at.board_id, at.node_id);
+  async authority(at: { taskboard_id: string; node_id: string }): Promise<{ actions: { client: AgentActionClient } } | undefined> {
+    const work = this.#follower(at.taskboard_id, at.node_id);
     const client = work ? await this.ports.actions(work) : undefined;
     return client ? { actions: { client } } : undefined;
   }
@@ -143,11 +143,11 @@ export class AssistantJobs {
     this.#listening ??= (await this.#graphs()).onJobEnded(ended => void this.#ended(ended).catch((error: unknown) => hostLog.warn("assistant", "job_end_unsettled", error)));
   }
 
-  async #ended(at: { board_id: string; node_id: string }): Promise<void> {
-    const work = this.#follower(at.board_id, at.node_id), told = `job:${at.board_id}:${at.node_id}`;
+  async #ended(at: { taskboard_id: string; node_id: string }): Promise<void> {
+    const work = this.#follower(at.taskboard_id, at.node_id), told = `job:${at.taskboard_id}:${at.node_id}`;
     // Heard again at every start: one already told, with no card still waiting on it, needs nothing read.
     if (!work || this.ports.store.noticeReceipts.has(this.ports.actorId, told) && !this.ports.store.cards(work.work_id).some(card => card.status === "running" && card.job_step?.node_id === at.node_id)) return;
-    const step = (await this.#steps(at.board_id)).find(node => node.node_id === at.node_id);
+    const step = (await this.#steps(at.taskboard_id)).find(node => node.node_id === at.node_id);
     if (!step?.job.ended) return;
     const text = assistantWords(`workbench.assistant-job.${step.job.ended}`, { title: step.title });
     this.ports.store.raiseNotice(this.ports.actorId, { kind: step.job.ended === "done" ? "result" : "failed", work_id: work.work_id, work_title: work.title, text }, told);

@@ -55,7 +55,7 @@ export function createPrologueInference(runtime: Runtime,
         if (result.truncated) await run.cancel();
         const execution = { run_ref: result.ref, state: result.state ?? "cancelled", configuredModel: input.model, reportedModels: result.reportedModels, usage: result.usage };
         input.onReceipt?.(execution);
-        if (result.truncated) throw new PrologueInferenceError("inference.truncated", "模型输出超过了能收下的长度，已停止，原材料已保留", undefined, execution);
+        if (result.truncated) throw new PrologueInferenceError("agent.inference.truncated", "模型输出超过了能收下的长度，已停止，原材料已保留", undefined, execution);
         if (result.state !== "completed") {
           const error = result.terminal.type === "failed" ? safeError(result.terminal.error) : undefined;
           throw new PrologueInferenceError(error instanceof PrologueInferenceError ? error.code : `inference.${result.state}`, "模型未完成，原材料已保留",

@@ -426,7 +426,7 @@ export function shape(
     };
   });
   return {
-    board_id: board.ref.id,
+    taskboard_id: board.ref.id,
     plan: place.revision,
     version: planVersion(board, place, reconciledSteps),
     terminal: finished(board, place, reconciledSteps, unknownStepIds),

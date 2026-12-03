@@ -41,7 +41,7 @@ export interface AgentCollaborationWait {
   /** The round that registered it; none when the Host did, for the person. */
   run_id?: string;
   /** The conversation board the waiting cell is on, and the cell. */
-  board_id: string;
+  taskboard_id: string;
   node_id: string;
   /** "agent": the model waits; "app": the Host waits for the person (a round queued behind another). */
   by: "agent" | "app";
@@ -64,7 +64,7 @@ export type AgentContinuationState = "armed" | "eligible" | "claimed" | "started
 
 /** How the step goes on after its wait: ready to (eligible), taken up (claimed, started), or held for a person. */
 export interface AgentContinuationView {
-  board_id: string;
+  taskboard_id: string;
   node_id: string;
   /** The session that goes on. */
   session_id: string;
@@ -108,7 +108,7 @@ export interface AgentContinuationStartRequest {
   owner: { plugin_id: string; install_id: string };
   request_key: string;
   wait_id: string;
-  board_id: string;
+  taskboard_id: string;
   node_id: string;
 }
 
@@ -192,7 +192,7 @@ export interface AgentWorkJobQuery {
  */
 export interface AgentConversationBoardPort {
   /** The work's conversation board and its root cell, held by `session_id`; the same session gives the same board. */
-  open(input: { session_id: string; title: string }): Promise<{ board_id: string }>;
+  open(input: { session_id: string; title: string }): Promise<{ taskboard_id: string }>;
   /**
    * A part handed to `session_id`: a step under the root. Adding it again changes nothing.
    * With `wait_reason` the work waits for it: the root's wait is armed again on every unfinished part under it. Refused
@@ -200,20 +200,20 @@ export interface AgentConversationBoardPort {
    * the last wait's result, or while the root waits on a wait its round armed. When the wait cannot be armed after the
    * step was added, the step is ended again (`cancelled`), the root waits again for what it waited for, and the error is thrown.
    */
-  add(input: { board_id: string; node_id: string; session_id: string; title: string; wait_reason?: string }): Promise<void>;
-  read(board_id: string): Promise<AgentBoardCell[]>;
+  add(input: { taskboard_id: string; node_id: string; session_id: string; title: string; wait_reason?: string }): Promise<void>;
+  read(taskboard_id: string): Promise<AgentBoardCell[]>;
   /** Every board change, with its current original projection when available. A missing projection cannot prove an unchanged assignment. */
-  watch(board_id: string, listener: (nodes?: readonly AgentBoardCell[]) => void): () => void;
+  watch(taskboard_id: string, listener: (nodes?: readonly AgentBoardCell[]) => void): () => void;
   /**
    * End a step that is not done: as the person `actor_id` did, or (without one) as its holder gave it up. With `if_ready`,
    * only while no round has started on it (`ready`): the state is checked and the step ended against the same read of
    * the board, so a step a round took up in between is left to that round, and a change in between fails the end.
    */
-  end(input: { board_id: string; node_id: string; note: string; actor_id?: string; if_ready?: true }): Promise<void>;
+  end(input: { taskboard_id: string; node_id: string; note: string; actor_id?: string; if_ready?: true }): Promise<void>;
   /** The person stopped the work: the wait the Host armed ends, and its continuation, if it may go on, is held for the person. */
-  hold(input: { board_id: string; note: string }): Promise<void>;
+  hold(input: { taskboard_id: string; note: string }): Promise<void>;
   /** Each time a work's root may go on (the wait on it is over), and at once for each that may go on now. */
-  onReady(listener: (ready: { board_id: string; request_key: string }) => void): () => void;
+  onReady(listener: (ready: { taskboard_id: string; request_key: string }) => void): () => void;
   /**
    * Follow a job the work started (§6.0o): a step `job.<key>` under the root that no session holds and no round runs,
    * ended by the Host's wait on `query` the way the job ended: done → succeeded; failed, or not done within
@@ -221,9 +221,9 @@ export interface AgentConversationBoardPort {
    * then twice as long each time, at most every `every.max_ms` (within the runtime's bounds). Nothing goes on from it,
    * and neither the work's wait for its parts nor its rounds take it. Following the same key again changes nothing.
    */
-  follow(input: { board_id: string; key: string; job_id: string; title: string; query: AgentWorkJobQuery; deadline_ms: number; every: { first_ms: number; max_ms: number } }): Promise<{ node_id: string }>;
+  follow(input: { taskboard_id: string; key: string; job_id: string; title: string; query: AgentWorkJobQuery; deadline_ms: number; every: { first_ms: number; max_ms: number } }): Promise<{ node_id: string }>;
   /** Each time a followed job's step ends, and at once for each that has ended. */
-  onJobEnded(listener: (ended: { board_id: string; node_id: string }) => void): () => void;
+  onJobEnded(listener: (ended: { taskboard_id: string; node_id: string }) => void): () => void;
 }
 
 const SESSION_VIEWS_OUTPUT = {

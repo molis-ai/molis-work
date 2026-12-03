@@ -98,14 +98,20 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
   };
   const scopesOf = async (projectId: string) => {
     let held = scopes.get(projectId);
-    if (!held) { held = await store.load(projectId); scopes.set(projectId, held); }
+    if (!held) {
+      held = await store.load(projectId);
+      scopes.set(projectId, held);
+    }
     return held;
   };
   const opening = new Map<string, Promise<ExactRef<"task-board">>>();
   const open = (key: string, keepFinished: number, owner: BoardOwner) => {
     let held = opening.get(key);
     if (!held) {
-      held = runtime.boards.open({ key, keepFinished }).then(board => { owners.set(board.ref.id, owner); return board.ref; });
+      held = runtime.boards.open({ key, keepFinished }).then(board => {
+        owners.set(board.ref.id, owner);
+        return board.ref;
+      });
       opening.set(key, held);
       held.catch(() => opening.delete(key));
     }
@@ -351,18 +357,26 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       const saved = await indexOf(session), ref = await conversation(session), projectRef = await projectBoard(saved.owner.project_id);
       await settleCell(projectRef, ref.id, "cancelled", "这段对话已删除");
       await runtime.boards.remove(ref);
-      owners.delete(ref.id); opening.delete(conversationBoardKey(session));
+      owners.delete(ref.id);
+      opening.delete(conversationBoardKey(session));
       await serial(saved.owner.project_id, async () => {
         const held = await scopesOf(saved.owner.project_id);
-        if (held[session]) { delete held[session]; await store.save(saved.owner.project_id, held); }
+        if (held[session]) {
+          delete held[session];
+          await store.save(saved.owner.project_id, held);
+        }
       });
     },
     /** A project is deleted: its board goes. Each conversation's board went with its own `remove`. */
     async removeProject(projectId: string): Promise<void> {
       const ref = await projectBoard(projectId);
       await runtime.boards.remove(ref);
-      owners.delete(ref.id); opening.delete(projectBoardKey(projectId));
-      await serial(projectId, async () => { scopes.set(projectId, {}); await store.save(projectId, {}); });
+      owners.delete(ref.id);
+      opening.delete(projectBoardKey(projectId));
+      await serial(projectId, async () => {
+        scopes.set(projectId, {});
+        await store.save(projectId, {});
+      });
     },
     /**
      * After the Host starts: board events live only in the process, so every conversation board is matched with its
@@ -372,7 +386,10 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       const failures: Array<{ board: string; error: string }> = [];
       for (const ref of runtime.boards.refs()) {
         const key = runtime.boards.get(ref).key;
-        if (key.startsWith(PROJECT)) { owners.set(ref.id, { kind: "project", project: key.slice(PROJECT.length) }); continue; }
+        if (key.startsWith(PROJECT)) {
+          owners.set(ref.id, { kind: "project", project: key.slice(PROJECT.length) });
+          continue;
+        }
         if (!key.startsWith(CONVERSATION)) continue;
         const session = key.slice(CONVERSATION.length), saved = await index.read(session).catch(() => undefined);
         if (!saved) continue;

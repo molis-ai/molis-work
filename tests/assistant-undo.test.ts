@@ -193,10 +193,10 @@ test("W2-18-JOB-03: a round that could not start has told the next one nothing: 
     const done = await until(async () => { const v = await f.service.read(workId); return v.work.state === "completed" ? v : undefined; }, "round");
     await f.service.outcomes.undo(workId, done.undoable![0]!.undo_id);
     // Background work that ended (its step on the work's graph, §6.0o) and a change that settled after a stop: both for the next round to hear once.
-    const at = new Date().toISOString(), works = f.host.adapter("prologue").collaboration!.boards!, board_id = f.store.get("web-user", workId).board_id!;
-    const { node_id } = await works.follow({ board_id, key: `${workId}.research`, job_id: "job-1", title: "Research · Start research", deadline_ms: 3_600_000, every: { first_ms: 60_000, max_ms: 60_000 },
+    const at = new Date().toISOString(), works = f.host.adapter("prologue").collaboration!.boards!, taskboard_id = f.store.get("web-user", workId).taskboard_id!;
+    const { node_id } = await works.follow({ taskboard_id, key: `${workId}.research`, job_id: "job-1", title: "Research · Start research", deadline_ms: 3_600_000, every: { first_ms: 60_000, max_ms: 60_000 },
       query: { action: { capability_id: "fixture.jobs.status", version: 1, provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278" }, input: { id: "job-1" }, path: ["status"], done: ["completed"], failed: ["failed"] } });
-    await works.end({ board_id, node_id, note: "不再跟进" });
+    await works.end({ taskboard_id, node_id, note: "不再跟进" });
     f.store.saveUnsettled("web-user", { change_id: "chg-1", work_id: workId, title: "Notes · Add a note", started_at: at, state: "completed", settled_at: at });
     const untold = () => ({ undos: f.store.undos("web-user", workId).filter(undo => undo.state === "undone" && !undo.told).length, unsettled: f.store.unsettled("web-user", workId, true).length });
     assert.deepEqual(untold(), { undos: 1, unsettled: 1 });

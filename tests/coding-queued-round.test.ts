@@ -62,9 +62,9 @@ test("a round told to wait for another session's work waits on it, starts on its
       const item = { session_id: input[1].session.session_id, title: "标签加前缀", doing: input[1].task, state: "waiting-conversation", directory: root, paths: ["src/label.ts"], waits_for: [input[1].after], updated_at_ms: 2, wait_id: waitId };
       work.splice(0, work.length, ...work.filter(entry => entry.session_id !== item.session_id), item);
       waits.push({ session_id: "sdk-b",
-        wait: { wait_id: waitId, session_id: "sdk-b", board_id: "board-b", node_id: "session", by: "app", reason: "等「改标签格式」那一轮完成后再开始", mode: "all", until: "success", on_failure: "block",
+        wait: { wait_id: waitId, session_id: "sdk-b", taskboard_id: "board-b", node_id: "session", by: "app", reason: "等「改标签格式」那一轮完成后再开始", mode: "all", until: "success", on_failure: "block",
           deadline_at: now, conditions: [{ kind: "node", ref: `p/${input[1].after}`, label: "「改标签格式」那一步", last: { status: "pending", at: now } }], state: "waiting", created_at: now },
-        continuation: { board_id: "board-b", node_id: "session", session_id: "sdk-b", request_key: `board-b.${waitId}`, state: "armed", auto: true } });
+        continuation: { taskboard_id: "board-b", node_id: "session", session_id: "sdk-b", request_key: `board-b.${waitId}`, state: "armed", auto: true } });
       return item as Output;
     }
     if (id === agent.releaseProjectRound.capability_id) { const mine = work.find(item => item.wait_id === input[1])!; mine.state = "idle"; delete mine.wait_id; return undefined as Output; }

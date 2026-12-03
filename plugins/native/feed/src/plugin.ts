@@ -215,7 +215,8 @@ export function createFeedPlugin(): PluginDefinition {
           inboxEntries: stageInboxEntries,
           promoteAvailable: async () => delegation ? promoteOffered(await delegation.discover()) : false,
         } }),
-      createFeedInformationPlanHandler(feed, projectId, { model: services.model, inboxEntries: stageInboxEntries }),
+      createFeedInformationPlanHandler(feed, projectId, { model: services.model, inboxEntries: stageInboxEntries,
+        ...(delegation ? { checkTarget: (reference, input) => delegation.check(reference, input) } : {}) }),
       ...createFeedRuleHandlers(feed, projectId, hydrate, sceneRuntime.selection, (caller, body) => writer.commit(caller, body)),
       // The platform's notifications are written in one commit, as the platform's notification service; a judgment that fails afterwards keeps the item and comes back as the receipt's code.
       ...createFeedNotificationHandlers(projectId, { feed: () => feed }),

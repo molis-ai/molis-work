@@ -120,19 +120,19 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
           .catch(error => { if (!NOT_NOW.includes(codeOf(error)) && codeOf(error) !== "agent.collaboration_conflict") throw error; });
       await end();
     }),
-    hold: (input => serially(input.board_id, async () => {
-      await cancelOwn(input.board_id, input.note.slice(0, 200));
+    hold: (input => serially(input.taskboard_id, async () => {
+      await cancelOwn(input.taskboard_id, input.note.slice(0, 200));
       // Over already: taken from the work's next round (the SDK's board offers the Host no hold for a continuation; handing the
       // root over to its own holder cancels it), if the Host armed it. The person's next round goes on without it.
-      const step = rootOf(input.board_id), continuation = step?.continuation;
+      const step = rootOf(input.taskboard_id), continuation = step?.continuation;
       if (step && continuation?.state === "eligible" && runtime.waits.get(continuation.wait.ref.id)?.by === "app")
-        await runtime.boards.handOver({ ref: boardRef(input.board_id), nodeId: root, from: step.assignee, to: step.assignee, scope: { node: root, generation: step.generation },
+        await runtime.boards.handOver({ ref: boardRef(input.taskboard_id), nodeId: root, from: step.assignee, to: step.assignee, scope: { node: root, generation: step.generation },
           note: input.note.slice(0, 200), atMs: await now() });
     })) satisfies AgentConversationBoardPort["hold"],
     onReady: (listener => {
       const look = (graph: string) => void isWorkGraph(graph).then(work => {
         const continuation = work ? rootOf(graph)?.continuation : undefined;
-        if (continuation?.state === "eligible" && runtime.waits.get(continuation.wait.ref.id)?.by === "app") listener({ board_id: graph, request_key: continuation.requestKey });
+        if (continuation?.state === "eligible" && runtime.waits.get(continuation.wait.ref.id)?.by === "app") listener({ taskboard_id: graph, request_key: continuation.requestKey });
       }, () => undefined);
       const off = runtime.boards.subscribe(event => { if (event.type === "wait" && event.nodeId === root && event.state === "eligible") look(event.board); });
       for (const ref of runtime.boards.refs()) look(ref.id);

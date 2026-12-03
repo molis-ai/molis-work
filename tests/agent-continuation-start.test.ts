@@ -30,7 +30,7 @@ test("S-continuation-start the runtime's start ask names the owner the session i
   assert.equal(heard.length, 0, "the starter was not asked for a session the index does not know");
   assert.deepEqual(await host.startContinuation!(asked()), { run: { kind: "run", id: "r9", revision: 1 } });
   assert.deepEqual(heard, [{ runtime_id: "prologue", project_id: "p", session_id: "s1", owner: { plugin_id: OWNER.plugin_id, install_id: OWNER.install_id },
-    request_key: "k1", wait_id: "w1", board_id: "g1", node_id: "n1" }], "the owner comes from the session index");
+    request_key: "k1", wait_id: "w1", taskboard_id: "g1", node_id: "n1" }], "the owner comes from the session index");
   assert.equal(during, true, "while the Host starts it, the next round of that session binds to the continuation");
   assert.equal(starts.starting.has("k1"), false, "and once answered it is no longer marked");
   // A starter's answer is recorded bounded.
@@ -50,7 +50,7 @@ function fakeHost() {
   return { host, runtimes, served, ask: (request: AgentContinuationStartRequest) => served.at(-1)!(request) };
 }
 const request = (owner: { plugin_id: string; install_id: string }, project_id = "p"): AgentContinuationStartRequest => ({ runtime_id: "prologue", project_id, session_id: "s1", owner,
-  request_key: "k1", wait_id: "w1", board_id: "g1", node_id: "n1" });
+  request_key: "k1", wait_id: "w1", taskboard_id: "g1", node_id: "n1" });
 
 test("PWA-155 the Home serves its starter once the runtime is there, however many times it is asked for", () => {
   const { host, runtimes, served } = fakeHost();

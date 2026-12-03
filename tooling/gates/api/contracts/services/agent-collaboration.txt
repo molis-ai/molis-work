@@ -84,7 +84,7 @@ export interface AgentCollaborationWait {
     wait_id: string;
     session_id: string;
     run_id?: string;
-    board_id: string;
+    taskboard_id: string;
     node_id: string;
     by: "agent" | "app";
     reason: string;
@@ -126,7 +126,7 @@ export interface AgentContinuationStartRequest {
     };
     request_key: string;
     wait_id: string;
-    board_id: string;
+    taskboard_id: string;
     node_id: string;
 }
 
@@ -135,7 +135,7 @@ export type AgentContinuationStarter = (request: AgentContinuationStartRequest) 
 export type AgentContinuationState = "armed" | "eligible" | "claimed" | "started" | "blocked" | "cancelled" | "needs-reconciliation";
 
 export interface AgentContinuationView {
-    board_id: string;
+    taskboard_id: string;
     node_id: string;
     session_id: string;
     request_key: string;
@@ -153,34 +153,34 @@ export interface AgentConversationBoardPort {
         session_id: string;
         title: string;
     }): Promise<{
-        board_id: string;
+        taskboard_id: string;
     }>;
     add(input: {
-        board_id: string;
+        taskboard_id: string;
         node_id: string;
         session_id: string;
         title: string;
         wait_reason?: string;
     }): Promise<void>;
-    read(board_id: string): Promise<AgentBoardCell[]>;
-    watch(board_id: string, listener: (nodes?: readonly AgentBoardCell[]) => void): () => void;
+    read(taskboard_id: string): Promise<AgentBoardCell[]>;
+    watch(taskboard_id: string, listener: (nodes?: readonly AgentBoardCell[]) => void): () => void;
     end(input: {
-        board_id: string;
+        taskboard_id: string;
         node_id: string;
         note: string;
         actor_id?: string;
         if_ready?: true;
     }): Promise<void>;
     hold(input: {
-        board_id: string;
+        taskboard_id: string;
         note: string;
     }): Promise<void>;
     onReady(listener: (ready: {
-        board_id: string;
+        taskboard_id: string;
         request_key: string;
     }) => void): () => void;
     follow(input: {
-        board_id: string;
+        taskboard_id: string;
         key: string;
         job_id: string;
         title: string;
@@ -194,7 +194,7 @@ export interface AgentConversationBoardPort {
         node_id: string;
     }>;
     onJobEnded(listener: (ended: {
-        board_id: string;
+        taskboard_id: string;
         node_id: string;
     }) => void): () => void;
 }

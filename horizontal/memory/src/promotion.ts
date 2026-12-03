@@ -81,7 +81,7 @@ export class MemoryPromotion {
       || meta.source !== "auto" || !isDeepStrictEqual(meta.approved_by, { by: "policy", policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION })
       || !this.sourceAllowed(caller.actor_id, scope, entry.owner, request.sources)
       // The SDK's authorization sees no classes; this class's forming switch is checked here, on the suggestion itself.
-      || !callerClassAllowed(prefs, caller, scope, entry.meta as { kind?: string; classification?: { scenes: readonly string[]; lifecycle: string } | null }, "form")) return "hold";
+      || !callerClassAllowed(prefs, caller, scope, entry.meta as { kind?: string; classification?: { scenes: readonly string[]; lifecycle: string } | null }, "formation")) return "hold";
     // A replacement never brings back a memory the person already chose to forget.
     const target = request.desired.target?.memory_id;
     if (target && (this.ports.ledger.marker("", `memory-forgotten:${target}`)

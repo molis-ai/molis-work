@@ -10,8 +10,8 @@ export function assertSubtaskWork(store: AssistantStore, actor: string, binding:
     || !binding.run || typeof binding.run.run_id !== "string" || typeof binding.run.session_id !== "string") throw assistantErrors.invalid("子任务执行引用不完整");
   const work = store.get(actor, binding.work_id), parent = store.get(actor, binding.parent_work_id);
   const own = work.delegated_by;
-  if (!own || own.taken_back_at || work.archived || parent.archived || own.board_id !== binding.board_id || own.node_id !== binding.node_id
-    || parent.board_id !== own.board_id || parent.delegated_by) throw assistantErrors.stale("原子任务已收回或归属已改变，请回到父任务查看");
+  if (!own || own.taken_back_at || work.archived || parent.archived || own.taskboard_id !== binding.taskboard_id || own.node_id !== binding.node_id
+    || parent.taskboard_id !== own.taskboard_id || parent.delegated_by) throw assistantErrors.stale("原子任务已收回或归属已改变，请回到父任务查看");
   if (work.executor.kind !== binding.executor?.kind || (work.executor.kind === "plugin"
     ? binding.executor.kind !== "plugin" || work.executor.plugin_id !== binding.executor.plugin_id || !work.executor.session_id || work.executor.session_id !== binding.executor_session_id
     : work.session_id !== binding.run.session_id || binding.executor_session_id !== undefined)) throw assistantErrors.stale("原子任务的执行者或会话已改变，未改投其他任务");
@@ -28,7 +28,7 @@ export function assertSubtaskRun(binding: AssistantSubtaskBinding, latest: Pick<
 export async function assertSubtaskGraph(adapter: AgentRuntimeAdapter, work: StoredWork, parent: StoredWork): Promise<void> {
   const own = work.delegated_by, graphs = adapter.collaboration?.boards;
   if (!own || !graphs) throw assistantErrors.scope("原子任务归属不可核对");
-  assertSubtaskNodes(await graphs.read(own.board_id), work, parent);
+  assertSubtaskNodes(await graphs.read(own.taskboard_id), work, parent);
 }
 
 export function assertSubtaskNodes(nodes: readonly AgentBoardCell[], work: StoredWork, parent: StoredWork): void {

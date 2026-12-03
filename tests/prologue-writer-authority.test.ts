@@ -313,7 +313,7 @@ test("production writers role runs two isolated children concurrently with indep
       tool === "run-command" ? /^COMMAND_DENIED: .*may not run commands\./u : /^COMMAND_DENIED: .*may not change files\./u, JSON.stringify(probeResults[index])));
     assert.equal(queue.list("b").some(review => (review.document.kind === "text-edit" || review.document.kind === "command") && review.document.workspace_path === parent), false,
       "the parent's refused operations never reach a person as something to approve");
-    assert.throws(() => execFileSync("git", ["rev-parse", "--verify", "HEAD"], { cwd: parent, stdio: "ignore" }), "the parent's commit never happened");
+    assert.throws(() => execFileSync("git", ["rev-parse", "--verify", "HEAD"], { cwd: parent, stdio: "ignore" }), Error, "the parent's commit never happened");
     // Child 1's write was rejected, so its directory still reads ORIGINAL through the parent's read-only view.
     assert.match(parentLooked, /CHILD 0[\s\S]*ORIGINAL/);
     assert.equal(await readFile(join(parent, "sample.txt"), "utf8"), "ORIGINAL\n");

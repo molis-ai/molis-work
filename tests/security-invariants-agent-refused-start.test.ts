@@ -3,9 +3,19 @@
 // step left waiting, the continuation it claimed given back `eligible`. Any other write in that start, a board write
 // carrying anything more included, meets the refusal again and writes nothing.
 import assert from "node:assert/strict";
-import test from "node:test";
-import { prologueEffects } from "../horizontal/agent-host/dist/adapters/prologue-effects.js";
-import type { NodeHost } from "../horizontal/agent-host/dist/adapters/prologue-node-kit.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { after } from "node:test";
+import { type NodeHost, prologueEffects } from "@molis-ai/molis-work-service-agent-host/testing";
+
+// A real Node Host whose storage the test replaces with an in-memory one, so each write the effects layer lets through is seen.
+const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
+const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node")) as { createNodeHost: (options: { storageRoot: string }) => NodeHost };
+const root = mkdtempSync(join(tmpdir(), "molis-refused-start-"));
+after(() => rmSync(root, { recursive: true, force: true }));
+const realHost = createNodeHost({ storageRoot: join(root, "runtime") });
 
 type Body = Record<string, unknown>;
 const BOARDS = "app~taskboards";
@@ -26,18 +36,23 @@ function fakeHost() {
     writes.push(key(input));
     return record(input.kind, input.id)!;
   };
-  const storage = {
+  const removed = (what: string, input: { kind: string; id: string }) => {
+    writes.push(`${what} ${key(input)}`);
+    return { kind: input.kind, id: input.id, version: 0, updatedAtMs: 0, metadata: {}, hasSecureBody: false, tombstoned: true };
+  };
+  const storage: NodeHost["storage"] = {
     get: async (input: { kind: string; id: string }) => record(input.kind, input.id),
     readSecure: async (input: { kind: string; id: string }) => new TextEncoder().encode(JSON.stringify(rows.get(key(input))!.body)),
     list: async () => ({ records: [] }),
     commit: async (input: Parameters<typeof commit>[0]) => commit(input),
     commitBatch: async (inputs: ReadonlyArray<Parameters<typeof commit>[0]>) => inputs.map(commit),
-    remove: async (input: { kind: string; id: string }) => { writes.push(`remove ${key(input)}`); },
-    purge: async (input: { kind: string; id: string }) => { writes.push(`purge ${key(input)}`); },
-    discard: async (input: { kind: string; id: string }) => { writes.push(`discard ${key(input)}`); },
+    remove: async (input: { kind: string; id: string }) => removed("remove", input),
+    purge: async (input: { kind: string; id: string }) => { removed("purge", input); },
+    discard: async (input: { kind: string; id: string }) => { removed("discard", input); },
   };
   const seed = (kind: string, id: string, version: number, body: Body) => rows.set(key({ kind, id }), { version, metadata: META, body });
-  return { host: { storage } as unknown as NodeHost, rows, writes, seed };
+  const host: NodeHost = { ...realHost, storage };
+  return { host, rows, writes, seed };
 }
 
 const continuation = { requestKey: "req-1", target: { session: { kind: "session", id: "s1" } }, revision: 3, state: "claimed", claim: { mode: "start" } };

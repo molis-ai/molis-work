@@ -12,13 +12,10 @@ export class FeedDispositions {
     projectId: string,
     itemId: string,
     disposition: FeedItemDisposition,
-    expectedRevision?: number,
   ): FeedItemRecord {
+    // On this machine the last action wins (spec slimming §5.8); devices disagreeing meet at the sync conflict exit, not here.
     return this.records.db.transaction(() => {
       const current = this.records.get(projectId, itemId);
-      if (expectedRevision != null && expectedRevision !== current.revision) {
-        throw feedErrors.revision_conflict("这条 Item 已经变化，请刷新后重试");
-      }
       if (current.disposition === disposition) {
         if (disposition === "inbox") this.openManualAttention(projectId, itemId);
         return this.records.get(projectId, itemId);
@@ -51,12 +48,9 @@ export class FeedDispositions {
     });
   }
 
-  restore(projectId: string, itemId: string, expectedRevision?: number): FeedItemRecord {
+  restore(projectId: string, itemId: string): FeedItemRecord {
     return this.records.db.transaction(() => {
       const current = this.records.get(projectId, itemId);
-      if (expectedRevision != null && expectedRevision !== current.revision) {
-        throw feedErrors.revision_conflict("这条 Item 已经变化，请刷新后重试");
-      }
       if (current.disposition !== "archived") return current;
       const at = this.records.now().toISOString();
       this.records.db.run(`
@@ -129,6 +123,23 @@ export class FeedDispositions {
         { goal_id: goalId },
         at,
       );
+      return this.records.get(projectId, itemId);
+    });
+  }
+
+  /**
+   * A promotion asked before the item was ignored: its Goal is already made, so it is linked (no Goal is left that no item points to) and
+   * the item stays ignored, the later of the two acts; restoring it later finds the Goal through the link. Only that case comes here.
+   */
+  attachGoal(projectId: string, itemId: string, goalId: string): FeedItemRecord {
+    return this.records.db.transaction(() => {
+      const current = this.records.get(projectId, itemId);
+      if (current.disposition !== "archived") throw feedErrors.invalid_transition("只有已忽略的 Feed Item 只记关联");
+      if (current.linked_goal_id === goalId) return current;
+      const at = this.records.now().toISOString();
+      this.records.goalLinks.set(projectId, itemId, goalId, at);
+      this.records.db.run("UPDATE feed_items SET revision = revision + 1, updated_at = ? WHERE item_id = ?", at, itemId);
+      this.records.appendEvent(projectId, itemId, "feed_item.promoted", "feed_item.promoted", "用户把 Feed Item 升格为 Goal", { goal_id: goalId }, at);
       return this.records.get(projectId, itemId);
     });
   }

@@ -77,7 +77,8 @@ test("MEM-38 BL-1072 a recall asks the policy once, for its space and naming not
 test("MEM-38 BL-1072 a forgetting accepted but not yet tombstoned closes the space's recalls until its cleanup lands", async t => {
   const f = await fixture(t);
   f.failNextTombstone();
-  await assert.rejects(f.remove(f.written[4]!, "forget-fifth"), "accepted, then the tombstone failed: the cleanup is unfinished");
+  await assert.rejects(f.remove(f.written[4]!, "forget-fifth"), { code: "memory.unavailable", details: { operation_id: "forget-fifth", forgetting: "accepted", cleanup: "pending" } },
+    "accepted, then the tombstone failed: the cleanup is unfinished");
   await assert.rejects(f.bound.recall({ scope: "project", owner: "a", text: "amber" }), { code: "MEMORY_SCOPE_DENIED" },
     "the forgotten entry is still stored: a recall naming nothing could meet it");
   await f.remove(f.written[4]!, "forget-fifth");

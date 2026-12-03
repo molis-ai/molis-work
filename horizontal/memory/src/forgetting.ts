@@ -57,7 +57,10 @@ export class MemoryForgetting {
   /** Removed for good, or tombstoned by the forgetting's own removal so that no unnamed read meets it any more. */
   private settled(decision: MemoryForgettingDecision, id: string): boolean {
     if (this.removed.has(id)) return true;
-    if (this.ports.ledger.marker("", `memory-forgotten:${id}`)) { this.removed.add(id); return true; }
+    if (this.ports.ledger.marker("", `memory-forgotten:${id}`)) {
+      this.removed.add(id);
+      return true;
+    }
     return this.ports.operations.tombstoned(decision.actor_id, decision.operation_id, id);
   }
 
@@ -157,7 +160,8 @@ export class MemoryForgetting {
         throw memoryErrors.conflict("同一个遗忘操作号不能改变原固定选择", { operation_id: caller.operation_id, forgetting: "conflict" });
       fixed = { selection_mode: previous.selection_mode, memories: previous.memories, candidates: previous.candidates, source_event_ids: previous.source_event_ids };
     } else {
-      const earlier = this.ports.operations.find(caller, "forget-selection"); retried = !!earlier;
+      const earlier = this.ports.operations.find(caller, "forget-selection");
+      retried = !!earlier;
       if (earlier && !earlier.forgetting) throw memoryErrors.conflict("原遗忘操作缺少完整固定选择，不能重新选择");
       fixed = earlier?.forgetting ?? selection(backend ? await backend.candidates.list(where.scope, where.owner) : []);
       if (fixed.selection_mode !== (exact?.selection_mode ?? "related") || exact && !isDeepStrictEqual(fixed, selection([])))

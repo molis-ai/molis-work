@@ -108,16 +108,16 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     async open(input) {
       const ref = await boards.open(input.session_id);
       await place(ref, await sessionOf(input.session_id), { id: ROOT, title: input.title });
-      return { board_id: ref.id };
+      return { taskboard_id: ref.id };
     },
     async add(input) {
-      const ref = boardRef(input.board_id);
+      const ref = boardRef(input.taskboard_id);
       const add = async () => place(ref, await sessionOf(input.session_id), { id: input.node_id, title: input.title, parent: ROOT });
       if (!input.wait_reason) return add();
       // A step this hand-out adds is ended again when the work cannot wait for it; one that was there already stays as it was.
       const remove = runtime.boards.get(ref).nodes.some(node => node.id === input.node_id) ? undefined
-        : () => endStep({ board_id: input.board_id, node_id: input.node_id, note: "没能让这项工作等它，交出撤回" });
-      await waits.handOut(input.board_id, { node: input.node_id, add, remove }, input.wait_reason);
+        : () => endStep({ taskboard_id: input.taskboard_id, node_id: input.node_id, note: "没能让这项工作等它，交出撤回" });
+      await waits.handOut(input.taskboard_id, { node: input.node_id, add, remove }, input.wait_reason);
     },
     async read(graphId) { return runtime.boards.get(boardRef(graphId)).nodes.map(node => view(graphId, node)); },
     watch(graphId, listener) { return runtime.boards.subscribe(event => { if (event.board === graphId) listener(runtime.boards.get(boardRef(graphId)).nodes.map(node => view(graphId, node))); }); },
@@ -127,14 +127,14 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     onJobEnded: jobs.onJobEnded,
     /** A step nobody ran brought nothing back: the work stops waiting for it before it ends, so its end wakes nothing. */
     async end(input) {
-      const node = runtime.boards.get(boardRef(input.board_id)).nodes.find(one => one.id === input.node_id);
+      const node = runtime.boards.get(boardRef(input.taskboard_id)).nodes.find(one => one.id === input.node_id);
       if (!node) throw agentErrors.collaboration_unknown("工作的任务图上没有这一步");
       if (node.attempts.length) return endStep(input);
-      await waits.withdraw(input.board_id, input.node_id, () => endStep(input));
+      await waits.withdraw(input.taskboard_id, input.node_id, () => endStep(input));
     },
   };
   async function endStep(input: Parameters<AgentConversationBoardPort["end"]>[0]): Promise<void> {
-    const ref = boardRef(input.board_id), board = runtime.boards.get(ref), node = board.nodes.find(one => one.id === input.node_id);
+    const ref = boardRef(input.taskboard_id), board = runtime.boards.get(ref), node = board.nodes.find(one => one.id === input.node_id);
     if (!node) throw agentErrors.collaboration_unknown("工作的任务图上没有这一步");
     if (ENDED.includes(node.state) || (input.if_ready && node.state !== "ready")) return;
     const holder = node.assignee?.kind === "session" ? node.assignee : undefined;

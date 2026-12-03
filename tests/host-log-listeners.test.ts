@@ -142,7 +142,7 @@ test("RAC-1112 W5-13-14 settling a job's cards: a card changed meanwhile is expe
   const settleWith = async (fail: (card: StoredCardOf, expected: number, patch: Partial<StoredCardOf>) => StoredCardOf) => {
     let calls = 0;
     store.updateCard = (one, expected, patch) => ++calls === 2 ? fail(one, expected, patch) : update(one, expected, patch);
-    try { return await captured(() => service.jobs.linkCard(card(), { board_id: "graph-1", node_id: "job-1" })); }
+    try { return await captured(() => service.jobs.linkCard(card(), { taskboard_id: "graph-1", node_id: "job-1" })); }
     finally { store.updateCard = update; }
   };
   // Changed meanwhile: the store's own compare-and-set refuses the stale revision.

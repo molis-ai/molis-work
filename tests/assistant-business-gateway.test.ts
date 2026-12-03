@@ -903,7 +903,7 @@ test("W2-18-JOB-01: background work a round or a card starts is followed on the 
     // The work was new when the job started: its graph, opened for its first round, follows it all the same.
     let view = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" && v.jobs?.length ? v : undefined; }, "job followed");
     assert.deepEqual(view.jobs!.map(job => [job.title, job.job_id, job.state]), [["Research · Start research", "job-1", "running"]]);
-    const graph = await f.host.adapter("prologue").collaboration!.boards!.read(f.store.get("web-user", sent.work.work_id).board_id!);
+    const graph = await f.host.adapter("prologue").collaboration!.boards!.read(f.store.get("web-user", sent.work.work_id).taskboard_id!);
     assert.deepEqual(graph.filter(node => node.job).map(node => [node.parent, node.session_id, node.state]), [["work", undefined, "running"]], "one step under the root that no session holds");
     await until(() => jobs.looks() > 0, "the owner is asked");
     state.value = "completed";
@@ -945,7 +945,7 @@ test("W2-18-JOB-02: running a card whose action starts a background job follows 
     const ran = await f.service.offers.runCard(sent.work.work_id, withCard.cards[0]!.card_id, { revision: withCard.cards[0]!.revision });
     assert.deepEqual([ran.status, outcomeOf(ran), jobs.started()], ["running", "已开始，后台进行中", 1]);
     // One start, one followed job: the change's own report and the card name it at once, and it is the card's.
-    const graph = await f.host.adapter("prologue").collaboration!.boards!.read(f.store.get("web-user", sent.work.work_id).board_id!);
+    const graph = await f.host.adapter("prologue").collaboration!.boards!.read(f.store.get("web-user", sent.work.work_id).taskboard_id!);
     assert.equal(graph.filter(node => node.job).length, 1);
     assert.deepEqual((await f.service.read(sent.work.work_id)).jobs!.map(job => [job.job_id, job.card_id ?? null]), [["job-1", ran.card_id]]);
     state.value = "completed";
@@ -1735,7 +1735,7 @@ test("a review names common fields in words even when the plugin gave them no ti
 test("PEQ-01: the project layer of a project work is the project's guidance, read through the platform's action, with or without Goals", async () => {
   const home = await mkdtemp(join(tmpdir(), "assistant-guidance-"));
   let removed = false;
-  const host = createMolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: (_caller, action) =>
+  const host = createMolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: (_caller, action) =>
     removed && action.capability_id.startsWith("goals.") ? { available: false, code: "actions.plugin_disabled", reason: "Goals 已从这个项目移除" } : { available: true } });
   const project_ref = molisWorkHostProjectReference({ databasePath: join(home, "project.db"), projectId: "assistant-guided" });
   const work = { work_id: "work", project_ref } as StoredWork;
@@ -1916,30 +1916,30 @@ test("RAC-61/62: an unreadable work keeps its job waiting, storage recovery fini
     const session = await f.adapter.createSession({ project_id: f.project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "web-user", title: "Work" });
     const work = f.store.create({ actor_id: "web-user", title: "Work", scope: { kind: "project", project_id: f.project.project_id }, project_ref: f.project, origin: null });
     const works = f.adapter.collaboration!.boards!;
-    const { board_id } = await works.open({ session_id: session.session_id, title: "Work" });
-    f.store.update("web-user", work.work_id, null, { board_id, session_id: session.session_id });
+    const { taskboard_id } = await works.open({ session_id: session.session_id, title: "Work" });
+    f.store.update("web-user", work.work_id, null, { taskboard_id, session_id: session.session_id });
     const key = `${work.work_id}.0123456789abcdef`, node_id = `job.${key}`;
     let attempts = 0;
     const authority = f.service.jobs.authority.bind(f.service.jobs);
     t.mock.method(f.service.jobs, "authority", async (at: Parameters<typeof authority>[0]) => { attempts++; return authority(at); });
     locker.exec("BEGIN EXCLUSIVE"); locked = true;
     assert.throws(() => f.store.get("web-user", work.work_id), /database is locked/);
-    await works.follow({ board_id, key, job_id: "job-1", title: "Research", deadline_ms: 3_600_000, every: { first_ms: 1000, max_ms: 1000 },
+    await works.follow({ taskboard_id, key, job_id: "job-1", title: "Research", deadline_ms: 3_600_000, every: { first_ms: 1000, max_ms: 1000 },
       query: { action: { capability_id: "fixture.jobs.status", version: 1, provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278" }, input: { id: "job-1" }, path: ["status"], done: ["completed"], failed: ["failed"] } });
     await until(() => attempts > 0, "first authority read");
     // Drain the check after its read: a refused read would end the step immediately, before the next scheduled look.
     await new Promise(resolve => setTimeout(resolve, 100));
-    assert.equal((await works.read(board_id)).find(node => node.node_id === node_id)?.state, "running");
+    assert.equal((await works.read(taskboard_id)).find(node => node.node_id === node_id)?.state, "running");
     assert.equal(jobs.looks(), 0, "storage failure cannot call the job owner's query");
     locker.exec("ROLLBACK"); locked = false;
     assert.equal(f.store.get("web-user", work.work_id).work_id, work.work_id);
-    await until(async () => (await works.read(board_id)).find(node => node.node_id === node_id)?.state === "succeeded", "same job completes after recovery");
-    const steps = (await works.read(board_id)).filter(node => node.job);
+    await until(async () => (await works.read(taskboard_id)).find(node => node.node_id === node_id)?.state === "succeeded", "same job completes after recovery");
+    const steps = (await works.read(taskboard_id)).filter(node => node.job);
     assert.deepEqual(steps.map(node => [node.node_id, node.job?.ended]), [[node_id, "done"]]);
     assert.equal(jobs.looks(), 1, "one successful status query, with no re-execution of the job");
     assert.equal(f.requests.length, 0, "the retry never calls a model");
-    assert.equal(await f.service.jobs.authority({ board_id, node_id: "job.missing.0123456789abcdef" }), undefined);
-    assert.equal(await f.service.jobs.authority({ board_id: "other-graph", node_id }), undefined);
+    assert.equal(await f.service.jobs.authority({ taskboard_id, node_id: "job.missing.0123456789abcdef" }), undefined);
+    assert.equal(await f.service.jobs.authority({ taskboard_id: "other-graph", node_id }), undefined);
   } finally {
     if (locked) locker.exec("ROLLBACK");
     locker.close(); await f.close(); database.close(); await rm(directory, { recursive: true, force: true });

@@ -34,7 +34,7 @@ test("RCPT-353 the step added for a supplement links back to it on both boards",
       const plan={revision:2,content:{title:'改登录',steps:[{title:'改登录接口',acceptance:'测试通过'}]}};
       const nodes=[{id:'step-1',state:'running',reports:[{note:'开始',at_ms:1}]},{id:'user-1',state:'not-started',inserted:true,title:'导出',depends_on:['step-1'],origins:[{session_id:'s',input_id:'in-3'}],reports:[{note:'用户插入：导出；完成条件：能导出',at_ms:2}]}];
       const run={ref:{run_id:'r1'},phase:'running',started_at:new Date(0).toISOString(),frozen:{role_id:'builder'},turns};
-      const entry={run_id:'r1',revision:2,plan,board:{project_id:'b',version:3,terminal:false,nodes},verdicts:{}};
+      const entry={run_id:'r1',revision:2,plan,board:{taskboard_id:'b',plan:1,version:3,terminal:false,nodes},verdicts:{}};
       const shown=card.render(run,entry,true,true);document.body.append(shown);
       const steps=[...shown.querySelectorAll('.coding-plan-step')].map(row=>[row.dataset.step,row.querySelector('.mw-btn--link')?.textContent||'']);
       taskboard.update('s',{session:{title:'会话'},plan:{...plan,confirmed:{artifact_id:'x',version:1}},runs:[run],taskboard_plans:[entry]});board.hidden=false;taskboard.show();await Promise.resolve();
@@ -79,7 +79,7 @@ test("VUX-40: the plan card and the TaskBoard speak English in English", { timeo
         {id:'step-6',state:'running',owner:{kind:'session',label:'本会话（认领已过期，3 小时没有动静）',expired:true},reports:[{note:'quiet',at_ms:now,by:{kind:'session',label:'本会话'}}]},
         {id:'user-1',state:'not-started',inserted:true,title:'Export',depends_on:['step-2'],reports:[]}];
       const run={ref:{run_id:'r1'},phase:'running',started_at:new Date().toISOString(),frozen:{role_id:'builder',model_id:'m'},turns,activity:[]};
-      const entry={run_id:'r1',revision:2,plan,board:{project_id:'b',version:3,terminal:false,nodes},verdicts:{}};
+      const entry={run_id:'r1',revision:2,plan,board:{taskboard_id:'b',plan:1,version:3,terminal:false,nodes},verdicts:{}};
       const subagents=[{run_id:'r1',children:[{subagent_id:'c1',role_id:'coding-builder',role_name:'构建者',task:'Work on two',state:'running',activity:[{at:new Date(now).toISOString()}]}]}];
       const shown=card.render(run,entry,true,true);document.body.append(shown);
       taskboard.update('s',{session:{title:'Session'},plan,runs:[run],taskboard_plans:[entry],subagents});board.hidden=false;taskboard.show();await Promise.resolve();

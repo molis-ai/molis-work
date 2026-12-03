@@ -103,6 +103,9 @@ test("D5: an expired question is asked again by a new round that carries the per
   const fixture = await assistant(t, "expiry");
   const { workId, runId, pending } = await fixture.asked();
   await fixture.closed(workId, pending.pending_id);
+  // The expired ask-user goes back to the model as a failed call: the closed round answers once more and has its ending
+  // reviewed after its card closed. Its requests are not the new round's, so the count starts once it has ended.
+  await until(async () => (await fixture.service.read(workId)).rounds.find(round => round.run_id === runId)?.phase === "completed", "the closed round's end");
   await reasked(fixture, workId, runId, pending.pending_id);
 });
 

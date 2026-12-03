@@ -156,12 +156,12 @@ export interface AgentStepProgressSummary {
 }
 
 /**
- * One round's plan as it stands on its conversation's board: the cells of plan `plan` on board `board_id`. Rounds that
- * continue that plan read the same cells, so (`board_id`, `plan`) is the plan's identity across rounds.
+ * One round's plan as it stands on its conversation's board: the cells of plan `plan` on board `taskboard_id`. Rounds that
+ * continue that plan read the same cells, so (`taskboard_id`, `plan`) is the plan's identity across rounds.
  */
 export interface AgentStepBoard {
   /** The conversation board the plan's cells are on. */
-  board_id: string;
+  taskboard_id: string;
   /** Which of the conversation's plans this is, counted from 1 on that board. */
   plan: number;
   version: number;

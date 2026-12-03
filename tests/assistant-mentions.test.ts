@@ -39,7 +39,7 @@ test("an object picked with “@” is checked with its owner and read by it bef
   const home = await mkdtemp(join(tmpdir(), "assistant-mentions-"));
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "引用实操", actor_id: "owner" }));
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const local = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const local = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const owner = await local.localPersonContext(reference);
   const client = local.actionClient(reference);
   const form = (await client.invoke(owner, formActions.create, { title: "供应商准入问卷" }) as { form: { id: string; version: number } }).form;

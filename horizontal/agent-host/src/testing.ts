@@ -7,3 +7,5 @@ export { endedOnPromise, watchRoundFacts } from "./adapters/prologue-stop-guard.
 export { createPrologueConditionCheckers } from "./adapters/prologue-checkers.js";
 export { createWorkGraphs } from "./adapters/prologue-work-graphs.js";
 export { waitForRunChange } from "./run-wait.js";
+export { prologueEffects } from "./adapters/prologue-effects.js";
+export type { NodeHost } from "./adapters/prologue-node-kit.js";

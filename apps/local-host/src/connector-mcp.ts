@@ -739,7 +739,8 @@ const reachesMcpSessions = (capability: string) => capability === EXTERNAL_MCP_P
  */
 export function mcpSessionsRevokedBy(event: PermissionRevokedEvent): ((session: McpSessionView) => boolean) | undefined {
   if (!reachesMcpSessions(event.capability)) return undefined;
-  const project = event.scopeKey === "home" ? undefined : event.scopeKey.slice("partition:".length);
+  // A scope it cannot read closes in every project: closing too many only reopens them on the next call.
+  const project = event.scopeKey.startsWith("partition:") ? event.scopeKey.slice("partition:".length) : undefined;
   const subject = event.subjectKey, named = (prefix: string) => subject.startsWith(prefix) ? subject.slice(prefix.length) : undefined;
   const plugin = named("plugin:"), client = named("mcp_client:"), server = named("mcp:");
   const whose = plugin !== undefined ? (session: McpSessionView) => session.plugin === plugin

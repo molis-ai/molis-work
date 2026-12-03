@@ -10,7 +10,7 @@ import { callMcpConnectionTool, mcpSessionOwner } from "../apps/local-host/dist/
 import type { McpSessionOwner } from "../apps/local-host/dist/connector-mcp-pool.js";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import { newPublisher } from "./fixtures/sandbox-package.js";
-import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
+import { signedContentPackage } from "./fixtures/content-package.js";
 
 const caller: ActionCallContext = { actor_id: "local-mcp-person", audience: "agent", project_id: null,
   permissions: ["connectors:management:read", "connectors:management:write", "mcp:external"] };
@@ -135,18 +135,21 @@ test("S-mcp-session-pool uninstalling a plugin ends the MCP sessions of its own 
   const publisher = newPublisher(), content = signedContentPackage(publisher);
   await a.install(content);
   await b.install(content);
-  const installId = (await a.overview()).find(row => row.plugin_id === CONTENT_PLUGIN_ID)!.install_id;
+  // A relayed call carries the relaying plugin's Manifest `plugin_uuid` as `delegated_by` (plugin-action-delegation.ts); the uninstall
+  // closes by the installation record's `plugin_id`: the same value, or the relayed session would outlive the uninstall.
+  const relayedBy = content.payload.manifest.plugin_uuid, record = (await a.overview()).find(row => row.plugin_id === relayedBy)!;
+  const installId = record.install_id;
   const at = (project_id: string, extra: Partial<ActionCallContext> = {}) => mcpSessionOwner({ project_id, audience: "agent", actor_id: "local-mcp-person", ...extra });
-  const own = (project_id: string) => at(project_id, { calling_install_id: installId, calling_plugin_uuid: CONTENT_PLUGIN_ID });
+  const own = (project_id: string) => at(project_id, { calling_install_id: installId, calling_plugin_uuid: relayedBy });
   const closing = [await g.pidOf(own(a.project_id)), await g.pidOf(own(b.project_id)),
-    await g.pidOf(at(a.project_id, { delegated_by: CONTENT_PLUGIN_ID, delegated_audience: "agent" }))];
+    await g.pidOf(at(a.project_id, { delegated_by: relayedBy, delegated_audience: "agent" })), await g.pidOf(at(b.project_id, { delegated_by: relayedBy, delegated_audience: "mcp", audience: "mcp", actor_id: "client-1" }))];
   const staying = [await g.pidOf(at(a.project_id)), await g.pidOf(at(b.project_id)),
     await g.pidOf(at(a.project_id, { calling_install_id: "another-installation", calling_plugin_uuid: "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d" })),
     await g.pidOf(at(a.project_id, { delegated_by: "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d", delegated_audience: "agent" }))];
-  assert.equal(new Set([...closing, ...staying]).size, 7, "each plugin, each relay and the person have a session of their own in each project");
+  assert.equal(new Set([...closing, ...staying]).size, 8, "each plugin, each relay and the person have a session of their own in each project");
   const held = g.call(own(a.project_id), "hold");
   await waitFor(() => g.sent().includes("hold"));
-  await b.uninstall(CONTENT_PLUGIN_ID);
+  await b.uninstall(relayedBy);
   await assert.rejects(held, sentThenClosed("actions.plugin_unavailable"));
   await g.ended(closing);
   assert.equal(g.running(staying), true, "the person's sessions and another plugin's, with what they started, keep running");

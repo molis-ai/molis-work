@@ -28,7 +28,7 @@ async function fixture() {
     return { primitive: "choice", choice, noul: null, score: null, legend: null, probabilities: { [choice]: 1 }, confidence: null, model: record.model };
   } } };
   catalog.close();
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions });
   const history = () => withFunctionsService(home, service => service.listJudgments(), functions);
   return { home, project, reference, caller, inputs, functions, host, history,
     close: async () => { await host.close(); await rm(home, { recursive: true, force: true }); } };
@@ -68,7 +68,7 @@ test("Feed capture runs through the common scene, keeps judgment history and sur
     assert.equal(f.inputs.length, 3, "paused rules cannot invoke the model");
     const savedRevision = opened.revision;
     await f.host.close();
-    const reopened = new MolisWorkLocalHost({ homeDirectory: f.home, functions: f.functions });
+    const reopened = new MolisWorkLocalHost({ homeDirectory: f.home, membersWithoutCatalog: "every shipped plugin", functions: f.functions });
     try {
       const again = await bindActionClient(reopened.actionClient(f.reference), () => f.caller).invoke(feedRuleActions.list, {});
       const rule = again.rules.find(rule => rule.rule_id === original.rule_id)!;

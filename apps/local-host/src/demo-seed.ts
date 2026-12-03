@@ -40,7 +40,8 @@ export async function seedDemoProject(databasePath: string, projectId = DEMO_PRO
   // Loaded lazily: the Host imports the catalog, which imports this seed.
   const { MolisWorkLocalHost, molisWorkHostProjectReference } = await import("./project-host.js");
   const home = await fs.promises.mkdtemp(path.join(os.tmpdir(), "molis-work-demo-seed-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  // A disposable Home with no catalog: the seeding Host says its partition enables every shipped plugin, so each one's sample is written.
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, membersWithoutCatalog: "every shipped plugin" });
   try {
     const project = molisWorkHostProjectReference({ projectId, databasePath });
     const assertCurrent = () => { if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "示例项目的宿主已关闭"); };

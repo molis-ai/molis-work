@@ -81,7 +81,7 @@ test("native event providers project original Feed, Inbox and source state", asy
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const databasePath = join(home, "project.db"); await seedDemoGoals(databasePath, caller.project_id!);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: caller.project_id! });
-  const host = new MolisWorkLocalHost({ homeDirectory: home });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   const owner = { ...caller, permissions: ["home:read", "feed:read", "evidence:read", "inbox:read", "goals:read"] };
   const now = new Date(); const range = { from: new Date(now.getTime() - 86400000).toISOString(), to: new Date(now.getTime() + 86400000).toISOString(), now: now.toISOString() };
   try {
@@ -204,7 +204,7 @@ test("RAC-2783/RAC-2784 real Host event reads use the project's actual plugin ca
   const { MolisWorkLocalHost, molisWorkHostProjectReference } = await import("@molis-ai/molis-work-app-local-host");
   const { withMolisWorkProjectCatalog: withCatalog } = await import("@molis-ai/molis-work-app-desktop");
   const home = await mkdtemp(join(tmpdir(), "t374-home-events-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const stops: Array<() => void> = [];
   const calls: Record<string, number> = {};
   const title = "事项目录接线证据";

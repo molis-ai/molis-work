@@ -27,7 +27,7 @@ const personCaller = (projectId: string): ActionCallContext => ({ actor_id: LOCA
 
 test("Goals is a Runtime plugin of the project: the default client starts it before a call, an unprepared one reaches none of its actions", async () => {
   const directory = await mkdtemp(join(tmpdir(), "goals-unprepared-client-"));
-  const host = createMolisWorkLocalHost({ homeDirectory: directory, completeText: null });
+  const host = createMolisWorkLocalHost({ homeDirectory: directory, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const reference = molisWorkHostProjectReference({ databasePath: join(directory, "project.db"), projectId: "unprepared" });
   const caller = personCaller("unprepared");
   await ensureProjectRoot(host, reference);
@@ -51,7 +51,7 @@ test("Goals is a Runtime plugin of the project: the default client starts it bef
 test("PEQ-01: a Run reads the project guidance through the platform's action, once, and keeps it without Goals", async () => {
   const home = await realpath(await mkdtemp(join(tmpdir(), "guidance-read-action-")));
   let removed = false;
-  const host = createMolisWorkLocalHost({ homeDirectory: home, completeText: null,
+  const host = createMolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null,
     workspaceFor: () => ({ workspace_id: "w", canonical_path: home, realpath_verified: true, display_name: "workspace" }),
     actionAvailability: (_caller, action) =>
       removed && action.capability_id.startsWith("goals.") ? { available: false, code: "actions.plugin_disabled", reason: "Goals 已从这个项目移除" } : { available: true } });

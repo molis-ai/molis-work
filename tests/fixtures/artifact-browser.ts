@@ -3,18 +3,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
-import { seedDemoGoals } from "./demo-seed.js";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { catalogFixtureBoard, openFixtureBoard } from "./demo-seed.js";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./local-web-core.js";
 import { pinnedArtifact } from "./artifacts.js";
 import { GoalProjectApplication } from "./goal-application.js";
 
 const directory = mkdtempSync(join(tmpdir(), "molis-work-ar3-browser-"));
-const databasePath = join(directory, "fixture.db");
+const home = join(directory, "home");
 writeFileSync(join(directory, "result.txt"), "AR3 browser fixture: 原始结果内容，打开不会改变 Goal。\n");
-await seedDemoGoals(databasePath);
-const store = new LocalProjectDatabase(databasePath);
+await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+const databasePath = await catalogFixtureBoard(home);
+const store = openFixtureBoard(home, databasePath);
 const coordinator = new GoalProjectApplication(store), library = openProjectVersionStores(store);
 coordinator.goals.commands.createGoal(DEMO_PROJECT_ID, {
   goal_id: "AR3-REFERENCE", title: "结果引用迁移验收（测试数据）", outcome: "点击结果文件，读取原始内容",
@@ -48,7 +49,7 @@ for (const [key, type, version] of [['input', 'goal.input', 1], ['output', 'goal
 }
 store.close();
 const server = createMolisWorkWebServer({ databasePath, projectId: DEMO_PROJECT_ID, projectRoot: directory,
-  homeDirectory: join(directory, "home"), controlToken: "ar3-fixture-control-token-local-only-0123456789" });
+  homeDirectory: home, controlToken: "ar3-fixture-control-token-local-only-0123456789" });
 server.listen(0, "127.0.0.1", () => {
   const address = server.address();
   if (typeof address === "object" && address) console.log(JSON.stringify({ url: `http://127.0.0.1:${address.port}/goals/AR3-REFERENCE`, directory }));

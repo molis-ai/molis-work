@@ -26,7 +26,8 @@ const PANE_PART = String.raw`  const readText = host.translate;
   const newRequestId = () => (crypto.randomUUID ? crypto.randomUUID() : "cx-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
   // Cut to at most n UTF-16 units (the Host counts units too) without ending on half of a two-unit character; inside the limit as it is.
   const cutWhole = (s, n) => s.length <= n ? s : s.slice(0, n).replace(/[\ud800-\udbff]$/u, "");
-  const quoted = (focus) => cutWhole(focus.targets.map((target) => target.text).join("\n\n"), 20000);
+  // The passage as it is: the Assistant's one limit on the text a Send brings says so when it is too long.
+  const quoted = (focus) => focus.targets.map((target) => target.text).join("\n\n");
   // The selection's name in the Assistant, 「<label> · <object title>」: the Assistant takes a material's title of at most 200 units
   // (its card check refuses the whole card past that), so a longer one is cut on a whole character and ends in "…". The object keeps its own title.
   const selectionTitle = (label, focus) => { const whole = label + (focus.object.title ? " · " + focus.object.title : ""); return whole.length <= 200 ? whole : cutWhole(whole, 199) + "…"; };

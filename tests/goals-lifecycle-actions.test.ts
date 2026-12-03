@@ -35,7 +35,7 @@ for (const graph of [
   const home = await mkdtemp(join(tmpdir(), "goal-restore-cycle-"));
   const project = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "Restore graph", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   t.after(async () => { await host.closeProject(ref); await host.close(); await rm(home, { recursive: true, force: true }); });
   const caller: ActionCallContext = { actor_id: "runtime:restore", project_id: project.project_id, audience: "agent", permissions: ["goals:read", "goals:write"] };
   const actions = bindActionClient(host.actionClient(ref), () => caller);
@@ -82,7 +82,7 @@ test("lifecycle actions preserve old receipts, active Goal, relations, history, 
   const project = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "Lifecycle", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const denied = new Set<string>();
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: (_caller, action) =>
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: (_caller, action) =>
     denied.has(action.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Lifecycle disabled" } : { available: true } });
   const caller: ActionCallContext = { actor_id: "runtime:lifecycle", project_id: project.project_id, audience: "agent", permissions: ["goals:read", "goals:write"] };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
@@ -160,7 +160,7 @@ test("lifecycle actions preserve old receipts, active Goal, relations, history, 
     await assert.rejects(bound.invoke(goalsActions.trashed, {}), { code: "actions.plugin_disabled" });
     const final = await snapshot();
     await host.close();
-    const restarted = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+    const restarted = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
     try {
       assert.deepEqual(await restarted.withProject(ref, r => boardSnapshot(r.store, project.project_id)), final);
       assert.deepEqual(await restarted.actionClient(ref).invoke(caller, goalsActions.trash, trash), { ...oldTrash, replayed: true });
@@ -174,7 +174,7 @@ test("Web lifecycle routes obey live policy and the user's confirmation", async 
   const project = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "Lifecycle HTTP", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const denied = new Set<string>();
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: (_caller, action) =>
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: (_caller, action) =>
     denied.has(action.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Lifecycle disabled" } : { available: true } });
   const token = "lifecycle-control-token-0123456789";
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });

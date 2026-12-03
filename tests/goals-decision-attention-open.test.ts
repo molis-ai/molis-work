@@ -23,7 +23,7 @@ test("PG094-08 Goals settles a decision reminder when it writes and catches up o
       "SELECT subject_id, status FROM attention_entries WHERE project_id = ? AND owner_plugin_id = ? AND subject_type = 'goal_decision' ORDER BY subject_id").all(PROJECT, GOALS_PLUGIN_ID)
       .map(row => ({ ...(row as { subject_id: string; status: string }) })));
   };
-  const first = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const first = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   let second: MolisWorkLocalHost | undefined;
   try {
     // The project opens before Goals has a board; the catch-up has nothing to read yet and the project still opens.
@@ -42,7 +42,7 @@ test("PG094-08 Goals settles a decision reminder when it writes and catches up o
     assert.deepEqual(await decisions(first), []);
     await first.close();
     // The next time the project opens, Goals catches it up once.
-    second = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+    second = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
     assert.deepEqual(await decisions(second), [{ subject_id: "root", status: "open" }]);
   } finally {
     await first.close();

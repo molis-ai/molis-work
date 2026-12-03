@@ -1,12 +1,14 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { AGENT_PROMPT_MAX_CHARS, agentDefinitionErrors, type AgentPromptView, type PromptOverridesFile } from '@molis-ai/molis-work-contracts/services/agent-definitions';
-import { personalConfigRecord, personalConfigJournal, personalConfigReplica, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
+import { readFields } from '@molis-ai/molis-work-plugin-sdk';
+import { personalConfigJournal, personalConfigReplica, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
 import type { AgentDefinitions } from './agent-definitions.js';
 
 const namespace = 'personal_prompt_overrides';
 const formatVersion = 1;
 export const promptConfigJournal = personalConfigJournal(namespace, 'prompt_overrides', row => `${row}.key`);
 const invalid = () => new ActionError('actions.input_invalid', '提示词改写的同步内容无效');
+const refuse = (): never => { throw invalid(); };
 
 function readKey(key: string): [string, string] {
   const parts = key.split('/');
@@ -15,16 +17,18 @@ function readKey(key: string): [string, string] {
 }
 
 function portable(value: unknown, key: string) {
-  const file = personalConfigRecord(value, ['format', 'format_version', 'exported_at', 'overrides']);
+  const file = readFields(value, ['format', 'format_version', 'exported_at', 'overrides'], refuse);
   if (file.format !== 'molis.prompt-overrides' || file.format_version !== formatVersion || typeof file.exported_at !== 'string'
     || file.exported_at.length > 64 || !Number.isFinite(Date.parse(file.exported_at))
     || !Array.isArray(file.overrides) || file.overrides.length !== 1) throw invalid();
-  const row = personalConfigRecord(file.overrides[0], ['owner_id', 'prompt_id', 'title', 'base_version', 'body']);
+  const row = readFields(file.overrides[0], ['owner_id', 'prompt_id', 'title', 'base_version', 'body'], refuse);
   const [owner, prompt] = readKey(key);
   if (row.owner_id !== owner || row.prompt_id !== prompt || typeof row.title !== 'string' || row.title.length > 200
     || typeof row.body !== 'string' || !row.body.trim() || row.body.length > AGENT_PROMPT_MAX_CHARS
     || typeof row.base_version !== 'number' || !Number.isSafeInteger(row.base_version) || row.base_version < 1) throw invalid();
-  return { body: row.body, baseVersion: row.base_version };
+  const read: PromptOverridesFile = { format: 'molis.prompt-overrides', format_version: formatVersion, exported_at: file.exported_at,
+    overrides: [{ owner_id: owner, prompt_id: prompt, title: row.title, base_version: row.base_version, body: row.body }] };
+  return { body: row.body, baseVersion: row.base_version, read };
 }
 
 export function promptOverrideConfigReplica(db: ReplicaDatabase, actor: string, spaceId: string, authorize: () => void, definitions: AgentDefinitions) {
@@ -64,6 +68,7 @@ export function promptOverrideConfigReplica(db: ReplicaDatabase, actor: string, 
       portable(value, key);
       return value;
     },
+    readReceived: (key, value) => portable(value, key).read,
     apply(key, value) {
       const existing = db.prepare('SELECT actor_id FROM prompt_overrides WHERE key=?').get(key);
       if (existing && existing.actor_id !== actor) throw new ActionError('actions.forbidden', '提示词改写不属于当前账号');

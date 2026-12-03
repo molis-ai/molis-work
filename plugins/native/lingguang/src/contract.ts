@@ -16,6 +16,20 @@ export interface LingguangSpark {
   readonly updated_at: string;
 }
 
+/** How much of the body a list row carries: its first line, cut to this many characters. The whole body is read with `get`. */
+export const LINGGUANG_SUMMARY_CHARS = 200;
+
+/** One spark as the list shows it: the body's first line in place of the body. */
+export interface LingguangSparkSummary extends Omit<LingguangSpark, "body"> {
+  readonly summary: string;
+}
+
+/** The first line of a body with text on it, cut to `LINGGUANG_SUMMARY_CHARS` characters. */
+export function sparkSummaryText(body: string): string {
+  const line = body.split(/\r?\n/).map(part => part.trim()).find(Boolean) ?? "";
+  return [...line].slice(0, LINGGUANG_SUMMARY_CHARS).join("");
+}
+
 export interface LingguangConversation {
   readonly id: string;
   readonly project_id: string;

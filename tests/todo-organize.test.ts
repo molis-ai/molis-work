@@ -4,7 +4,7 @@ import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { modelPromptText, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { TodoOrganizer, TODO_BATCH_SUBJECT_KIND, type TodoCandidateDecision, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, organizeParts, passageFound, todoActions, todoManifest, todoOrganizeActions as organize, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
@@ -309,7 +309,8 @@ test("B2 T3 (Q4): when one part's replies stay unusable or its model call fails,
   const { batch } = await f.me.invoke(organize.extract, { materials });
   assert.equal(f.prompts.length, 3, "the second part was asked once more, then marked");
   assert.deepEqual(batch.materials.map(material => material.read), ["read", "failed"]);
-  assert.match(batch.materials[1]!.note, /再整理一次/u);
+  assert.deepEqual(batch.materials.map(material => [material.note, material.failure]), [["", null], ["", "other"]],
+    "the unorganized material stores why as a code, no wording: the page says it, and that it can be organized again, in the person's language");
   assert.deepEqual(batch.reference_only.map(entry => entry.summary), ["甲只是参考"], "the part that worked is kept");
   const none = fixture(t, () => "没有 JSON");
   await assert.rejects(none.me.invoke(organize.extract, { materials }), { code: "todo.model_invalid" }, "nothing usable at all is still a failure, with no batch");
@@ -320,7 +321,14 @@ test("B2 T3 (Q4): when one part's replies stay unusable or its model call fails,
   const kept = (await flaky.me.invoke(organize.extract, { materials })).batch;
   assert.equal(flaky.prompts.length, 2);
   assert.deepEqual(kept.materials.map(material => material.read), ["read", "failed"]);
+  assert.equal(kept.materials[1]!.failure, "other", "a failed connection is neither quota nor permission");
   assert.deepEqual(kept.reference_only.map(entry => entry.summary), ["甲只是参考"]);
+  // The page can say why: a used-up model quota and a model the caller may not use are told apart from the rest.
+  for (const [kind, failure] of [["rate_limited", "quota"], ["forbidden", "permission"]] as const) {
+    let attempts = 0;
+    const refused = fixture(t, () => { if (++attempts > 1) throw new ActionError("agent_host.refused", "refused", { kind }); return JSON.stringify({ candidates: [], reference_only: [] }); });
+    assert.deepEqual((await refused.me.invoke(organize.extract, { materials })).batch.materials.map(material => material.failure), [null, failure]);
+  }
   // Every part failing that way reports the model's own error, with no batch.
   const down = fixture(t, () => { throw Object.assign(new Error("provider down"), { code: "actions.connection_required" }); });
   await assert.rejects(down.me.invoke(organize.extract, { materials }), { code: "actions.connection_required" });
@@ -463,7 +471,7 @@ test("RAC-1698: organizing reads a material's first 60000 whole characters: the 
   assert.deepEqual(givenMaterials(f.prompts[1]!), [{ material: 2, characters: 40_000, units: 80_000, other: "" }],
     "the model gets all 40000 characters of the shorter material");
   assert.deepEqual(batch.materials.map(material => material.read), ["truncated", "read"], "only the material over 60000 characters is marked as partly read");
-  assert.deepEqual(batch.materials.map(material => material.note), ["只读了前 60000 字", ""], "only that material says it read the first 60000 characters");
+  assert.deepEqual(batch.materials.map(material => [material.note, material.failure]), [["", null], ["", null]], "the mark is the code alone: the page words it in the person's language");
 });
 
 const ofText = (text: string, extra: { title?: string; read?: "failed" } = {}) => ({ title: extra.title ?? "材料", text, ...(extra.read ? { read: extra.read } : {}) });
@@ -524,7 +532,7 @@ test("RAC-2158: a call carries at most 40000 characters of material, or one mate
   assert.deepEqual(carried, [37_000, 30_000, 45_000, 5_000, 60_000, 200], "the characters each call carries");
   calls.forEach((call, index) => assert.ok(carried[index]! <= (call.length > 1 ? 40_000 : 60_000), `call ${index + 1}: several materials carry at most 40000 characters, one at most 60000`));
   assert.deepEqual(batch.materials.map(material => material.read), ["read", "read", "read", "read", "read", "truncated", "read", "read"], "only the 70000-character material is marked as partly read");
-  assert.deepEqual(batch.materials.map(material => material.note), ["", "", "", "", "", "只读了前 60000 字", "", ""], "and says it read the first 60000 characters");
+  assert.ok(batch.materials.every(material => material.note === "" && material.failure === null), "the mark is the code alone, with no stored wording");
 });
 
 test("RAC-2159: the most one call carries: 40000 characters of 🟢 shared by several materials (80000 UTF-16 units), or 60000 in one (120000), and the prompt stays far within the Host's limit", async t => {

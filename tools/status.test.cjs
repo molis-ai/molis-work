@@ -373,7 +373,7 @@ test('batch 113 (decision 70) inserts cleanly as 109 → 113 → 110 → 111 wit
   assert.ok(dec70 && dec70.includes('双仓全量体验瘦身'), `missing parsed Decision 70 tooltip in batch 113: ${JSON.stringify(b113.cond)}`);
   assert.ok(byId['112'].cond.some(c => c.startsWith('决定 68 · ') && c.length > 20), 'missing parsed Decision 68 tooltip in batch 112');
   assert.ok(byId['REL-5'].cond.some(c => c.startsWith('决定 70 · ')), 'missing parsed Decision 70 tooltip in REL-5');
-  assert.ok(template.includes('开工时间另定，01～127 不等它'), 'template.html STAGES should cover 01～127');
+  assert.ok(template.includes('开工时间另定，01～128 不等它'), 'template.html STAGES should cover 01～128');
 });
 
 test('batch 114 (decision 71) is a serial chain and the studio batches it absorbed are marked moved', () => {
@@ -550,4 +550,29 @@ test('图-03 a reused number cannot inherit another delivery’s merge, owner or
   const revised = confirmed.batches.find(b => b.id === '115').items.find(i => i.id === '5');
   assert.equal(revised.s, '实施中');
   assert.equal(revised.login, '');
+});
+
+test('decision 80 spatial transfer 128: three serial steps wait on 91B-1 and 62-1A without blocking 57 or 114～126 step 1', () => {
+  const byId = Object.fromEntries(snapshot.batches.map(b => [b.id, b]));
+  const nodes = Object.fromEntries(snapshot.batches.flatMap(b => b.nodes.map(n => [n.id, n])));
+  const b128 = byId['128'];
+  assert.ok(b128, 'missing batch 128');
+  assert.equal(b128.stage, '3');
+  assert.deepEqual(b128.items.map(i => i.id), ['1', '2', '3']);
+  assert.deepEqual(nodes['128.1'].hard, ['91B.1']);
+  assert.deepEqual(nodes['128.2'].hard, ['128.1']);
+  assert.deepEqual(nodes['128.3'].hard, ['128.2', '62.1']);
+  for (const id of ['128.1', '128.2', '128.3']) {
+    assert.ok(nodes['90'].hard.includes(id), `FINAL (90) missing ${id}`);
+    assert.ok(!nodes['57'].hard.includes(id), `M1 (57) should not wait for ${id}`);
+  }
+  assert.ok(b128.soft.some(s => s.id === '91B' && s.k === 'p'), '128 waits for 91B-1 (partial)');
+  assert.ok(b128.soft.some(s => s.id === '62' && s.k === 'p'), '128 waits for 62-1A (partial)');
+  assert.ok(!b128.pre.includes('91B') && !b128.pre.includes('62'));
+  assert.ok(b128.cond.some(c => c.startsWith('决定 80 · ') && c.length > 20), `missing Decision 80 tooltip in batch 128: ${JSON.stringify(b128.cond)}`);
+  assert.deepEqual(readyAmong('91B-1', '128-1', '128-2', '128-3'), ['91B-1']);
+  assert.deepEqual(readyAmong('128-1', '128-2', '128-3', '62-1'), ['128-1', '62-1']);
+  assert.deepEqual(readyAmong('128-2', '128-3', '62-1'), ['128-2', '62-1']);
+  assert.deepEqual(readyAmong('128-3', '62-1'), ['62-1']);
+  assert.deepEqual(readyAmong('128-3'), ['128-3']);
 });

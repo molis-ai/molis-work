@@ -125,7 +125,7 @@ test("灵光主路径：记下、刷新还在、改字不丢光标、丢掉、�
   t.after(() => store.close());
   assert.equal(store.list().length, 1);
   assert.equal(store.list()[0]?.title, "窗边的光");
-  assert.equal(store.list()[0]?.body, "下午三点，灰尘在亮里转。");
+  assert.equal(store.list()[0]?.summary, "下午三点，灰尘在亮里转。");
   assert.match(store.openConversation([store.list()[0]!.id]).messages.at(-1)?.body || "", /^明天下午再观察同一扇窗。$/);
 });
 
@@ -190,7 +190,8 @@ for (const width of [1440, 390]) {
       await waitFor("document.querySelector('[data-lingguang=workbench]').dataset.expanded !== 'true'");
       await waitFor("document.querySelector('[data-lingguang-id]')?.getBoundingClientRect().width > 0");
       await click('[data-lingguang-id]');
-      await waitFor("!document.querySelector('[data-lingguang-pane=editor]').hidden");
+      // Opening a row reads the whole spark first; the workspace shows only once that read is in the editor.
+      await waitFor("document.querySelector('[data-lingguang=workbench]').dataset.expanded === 'true' && !document.querySelector('[data-lingguang-pane=editor]').hidden");
       const other = openLingguangStore(homeDirectory, projectId!);
       try { other.update(other.list()[0]!.id, { body: "另一窗口保存的内容" }); } finally { other.close(); }
       await evaluate(`(() => { const input = document.querySelector('[data-lingguang-body]'); input.value = '当前未保存的草稿'; input.dispatchEvent(new InputEvent('input', {bubbles:true})); })()`);
@@ -379,7 +380,8 @@ test("BL-340 QA-024 PTG-06 灵光列表支持纯键盘多选、单 Tab 进出和
   await waitFor("document.querySelectorAll('[data-lingguang-id]').length === 1");
   const after = openLingguangStore(homeDirectory, projectId!);
   try {
-    assert.deepEqual(after.list(), [sparks.find((spark) => spark.id === order[2])]);
+    assert.deepEqual(after.list().map((spark) => spark.id), [order[2]]);
+    assert.deepEqual(after.get(order[2]!), sparks.find((spark) => spark.id === order[2]));
     for (const id of order.slice(0, 2)) assert.equal(after.get(id).status, "discarded");
   } finally { after.close(); }
 });

@@ -111,7 +111,7 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("horizontal/evaluation", EVALUATION_HOME_STORE),
     ...owned("horizontal/sessions", EXTERNAL_SESSIONS_HOME_STORE),
     ...owned("apps/local-host/src/installer", ...at("runtime-config-backups", "runtime-integrations", "runtime-integration-attempts")),
-    ...owned("apps/local-host", ...at("browser", "plugin-builder", "cache", "computer", OWNER_FILES_DIRECTORY, "config/onboarding.json",
+    ...owned("apps/local-host", ...at("browser", "cache", "computer", OWNER_FILES_DIRECTORY, "config/onboarding.json",
       "config/project-arrival.json", "config/mcp-tools.json", "config/external-mcp-tools.json", "config/connector-mcp-tools.json", "config/external-mcp-actions.json", "config/connector-mcp-actions.json", "config/plugin-publisher.json")),
     ...owned("apps/local-host", ...at(MCP_CLIENT_CREDENTIAL_DIRECTORY)),
     // The desktop's two switches of 设置 › 运行 (resident-runtime-design §5): the person's, read and written only by the desktop.

@@ -2,6 +2,7 @@ import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin"
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTaskFloat, type TaskFrame, type TaskFrameContext } from "./task-parent.js";
 import { collapsePage } from "./view.js";
+import { slowSurface } from "../../scripts/client/slow-surface.js";
 import { accountTransition } from "../account-transition.js";
 import { pagePlacement } from "./placement.js";
 import { pageReviews } from "./reviews.js";
@@ -71,12 +72,16 @@ function otherProjectHome(url: URL, prefix: string): string | null {
   const target = id(url.pathname);
   return target && target !== id(prefix + "/") ? url.pathname : null;
 }
-const PROJECT_JUMP_KEY = "molis-work:page-project-jump", PROJECT_JUMP_COOLDOWN_MS = 5000;
-function openProjectHome(path: string): void {
-  // One jump per five seconds for the whole tab, kept across the load it causes: two pages cannot bounce the person between projects.
+const PROJECT_JUMP_KEY = "molis-work:page-project-jump", PROJECT_JUMP_COOLDOWN_MS = 500;
+function openProjectHome(path: string, held: () => void): void {
+  // One jump per half second for the whole tab, kept across the load it causes: two pages cannot bounce the person between projects,
+  // and a second jump right after the first is said, not dropped in silence.
   try {
     const last = Number(sessionStorage.getItem(PROJECT_JUMP_KEY) ?? 0);
-    if (Date.now() - last < PROJECT_JUMP_COOLDOWN_MS) return;
+    if (Date.now() - last < PROJECT_JUMP_COOLDOWN_MS) {
+      held();
+      return;
+    }
     sessionStorage.setItem(PROJECT_JUMP_KEY, String(Date.now()));
   } catch { /* Without storage the jump still happens; the shell's own load is the limit. */ }
   let shell: Window = window;
@@ -88,7 +93,7 @@ function openProjectHome(path: string): void {
  * A page navigates the owner document in one case only, the bare home of another project. Otherwise an object link opens in the
  * workbench and a settings address opens its settings (returns.ts); any other address changes nothing.
  */
-function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>, prefix: string, openSettings: (url: URL) => void): void {
+function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>, prefix: string, openSettings: (url: URL) => void, notice: (text: string) => void): void {
   let url: URL;
   try { url = new URL(message.url); } catch { return; }
   const objectLink = url.pathname === prefix + "/" && /^[a-z][a-z0-9-]{0,100}$/u.test(url.searchParams.get("openPlugin") ?? "")
@@ -105,7 +110,7 @@ function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>
     return;
   }
   const project = objectLink ? null : otherProjectHome(url, prefix);
-  if (project) { openProjectHome(project); return; }
+  if (project) { openProjectHome(project, () => notice(uiText.text("workbench.plugin-frame.project-jump-held"))); return; }
   if (!objectLink) { openSettings(url); return; }
   const link = document.createElement("a"); link.href = url.pathname + url.search; link.hidden = true; root.append(link); link.click(); link.remove();
 }
@@ -334,12 +339,14 @@ function taskMessages(root: HTMLElement, frame: HTMLIFrameElement, host: FrameHo
   };
 }
 
-export async function mountFrame(root: HTMLElement, host: FrameHost, pack: FramePack, task?: TaskFrameContext): Promise<TaskFrame> {
+export async function mountFrame(root: HTMLElement, host: FrameHost, pack: FramePack, task?: TaskFrameContext, reloaded?: { own: boolean }): Promise<TaskFrame> {
   if (accountTransition().preparing) throw new Error("Account is switching");
   const route = host.route ?? (path => path), scope = host.mountPluginClient(root);
   if (!scope) throw new Error("View is already mounted");
   // The owner's deferred client already wrote the same guard before it called this; only the raw mounts own it.
   let own = false;
+  // The person's「重新加载」on the still-loading note ends this attempt; its scope closes, so a late ready of it lands nowhere.
+  const reload = new Error("View reloaded");
   try {
   const mount = root.dataset.pluginContribution && root.dataset.pluginSurface && root.dataset.pluginSlot
     ? { contribution_id: root.dataset.pluginContribution, surface: root.dataset.pluginSurface, target_slot_id: root.dataset.pluginSlot } : null;
@@ -397,15 +404,25 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   let childExpanded: string | null = null;
   let readyResolve!: () => void, readyReject!: (error: Error) => void;
   const ready = new Promise<void>((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
+  // A view not ready after 10 s only says it is still loading (decision 70); it keeps waiting and a late ready mounts as usual.
   // A running account preparation holds the view's connection back (bindFrameDocument), so it does not count against the view.
-  const notReady = () => {
-    if (transition.preparing) deadline = setTimeout(notReady, 10000);
-    else readyReject(new Error(uiText.text("common.parent.view-not-ready")));
+  let dismissSlow: (() => void) | undefined;
+  const slow = () => {
+    if (transition.preparing) {
+      deadline = setTimeout(slow, 10000);
+      return;
+    }
+    if (scope.alive && !childReady) dismissSlow = slowSurface(root, uiText.text, () => readyReject(reload));
   };
-  let deadline = setTimeout(notReady, 10000);
+  let deadline = setTimeout(slow, 10000);
+  const settleSlow = () => {
+    clearTimeout(deadline);
+    dismissSlow?.();
+  };
   scope.own(() => {
     if (closing) collapsePage(root);
-    clearTimeout(deadline); readyReject(new Error("View closed")); port.postMessage({ type: "dispose" }); port.close(); frame.remove();
+    settleSlow();
+    readyReject(new Error("View closed")); port.postMessage({ type: "dispose" }); port.close(); frame.remove();
   });
   let invalidated = false, shellRefreshed = false, ownInvalidation = false;
   const claimReload = () => {
@@ -439,7 +456,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   if (clientMount) observeFrameRevision(scope, route, pack.plugin_id, grant.page_id,
     () => port.postMessage({ type: "select", detail: { invalidate: true }, itemTab: ownItemTab(root, pack) }));
   const fail = (error: Error) => {
-    clearTimeout(deadline);
+    settleSlow();
     if (own) { root.inert = false; root.removeAttribute("aria-busy"); root.dataset.uiClientState = "failed"; }
     readyReject(error);
   };
@@ -571,7 +588,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
         printPageDocument(message.html, scope);
       }
       else if (message.type === "ready") {
-        clearTimeout(deadline);
+        settleSlow();
         childReady = true;
         if (own) { root.inert = false; root.removeAttribute("aria-busy"); root.dataset.uiClientState = "ready"; }
         const sideRoot = root.closest<HTMLElement>("[data-side-view-root]");
@@ -586,7 +603,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
         frameUi(host, pack, message, route(""), ownItemTab(root, pack)?.tabId, root, claimReload, port, scope);
       } else if (message.type === "link") {
         if (message.download) void downloadFrameFile(new URL(message.url), grant.page_id, scope).catch(error => host.showToast?.(String(error.message), true));
-        else navigate(root, message, route(""), returns.link);
+        else navigate(root, message, route(""), returns.link, text => host.showToast?.(text));
       }
       else if (message.type === "context") {
         if (typeof message.value === "string" && message.value.length < 32000) {
@@ -616,13 +633,17 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     page: page ?? host.page?.() ?? null,
     storage,
   }), fail, () => { childConnected = true; });
-  own = root.dataset.uiClientState !== "loading";
+  own = reloaded ? reloaded.own : root.dataset.uiClientState !== "loading";
   if (own) { root.inert = true; root.setAttribute("aria-busy", "true"); root.dataset.uiClientState = "loading"; }
   frame.hidden = Boolean(root.dataset.previewTab);
   root.append(frame);
   const assetLayout = pageFrameAssets(port, scope, root, frame);
   await ready; return { frame, scope, pageId: grant.page_id, taskInput(input) { if (scope.alive && task) port.postMessage({ type: "task-input", input: { ...input } }); } };
   } catch (error) {
+    if (error === reload) {
+      scope.dispose();
+      return mountFrame(root, host, pack, task, { own });
+    }
     if (own) { root.inert = false; root.removeAttribute("aria-busy"); root.dataset.uiClientState = "failed"; }
     scope.dispose(); throw error;
   }

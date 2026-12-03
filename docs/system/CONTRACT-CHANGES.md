@@ -469,6 +469,9 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **新子路径 `platform/credential-paths`：** `isCredentialPath(path)` 与 `CREDENTIAL_PATH_NAMES`，只回答「这个路径是不是凭据」，不带主体、不碰文件系统。名单与判法和 Prologue SDK 的 `hitsHardSensitive`（`packages/sdk/src/kernel/core/hard-sensitive.ts`）逐条一致，只有一份口径：同一个文件 AI 走 SDK 的文件工具和走 Work 动作得到同一个答案；要改先改 SDK。15 条：`.env`、`.p12`、`.pfx` 按结尾，`.pem` 按结尾且不是公开证书名、名字不含 `pub`，其余按整段（`.npmrc` `.netrc` `.git-credentials` `.pypirc` `.pgpass` `id_rsa` `id_ed25519` `id_ecdsa` `id_dsa` `.aws` `.ssh`）；`.env.example`/`.sample`/`.template` 除外。只看字面名：调用方传 `realpath` 之后的真实路径（与 `isPathInsideRoot` 同一份）。只对 AI、插件与外部工具生效，本人亲手选的照常可读；是否本人只按 `isDirectHuman(caller)`。
   - **对调用方：** 仓内只有 `tests/plugin-identity-permissions-contract.test.ts` 用到这些类型。统一权限服务（#2429）合入并同步 main 后按本合同接线；`ActionCallContext.principal` 与宿主内部调用选项上的签发主体都归 W1-e，本 PR 不加（插件看得见的 `HostCapabilityCallOptions` 不带它）。不新增错误码。
   - **快照：** `pnpm api:update` 重生 `contracts/platform/permissions.txt`，新增 `credential-paths.txt`。
+- **2026-12-02 第 113 批 B 线（LH4C）：`AgentStartExecution.handing?()`，宿主受理的那一刻**：`packages/contracts/src/services/agent-host-start.ts` 加一个可选同步回调。agent-host 在交给运行时之前的检查（模型、看图、角色、会话、`beforeStart`／`assertBeforeStart`）全过、调 `runtime.startAgentRun` 前同步调用一次（经 `requireSynchronous`）；`AgentStartAuthority.handing` 原样传进去。没调到即没受理；调到之后宿主（效果准入、派发护栏）或运行时的拒绝一律算结果未知（偏保守）。这是每个 `AgentRuntimeAdapter` 的义务：起了轮却不调，会被当成没受理而放开重发；会真起轮的假适配器也要照做（test-kit 现在没有）。
+  - **对调用方：** 助理只认这一个事实决定发送请求释放还是留作待核对（中断不重放不放宽），删掉原先的 `agent.model_not_configured` 特例；没配模型仍在回调之前被拒，照样释放。别的调用方不传就不变。
+  - **快照：** `pnpm api:update` 重生 `tooling/gates/api/contracts/services/agent-host.txt`。
 - **2026-12-01 第 113 批 A 线：助理没有主对话，删 `AssistantWork.main` 与 `AssistantSendInput.main`**（用户 2026-12-01 裁定，[瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) §5.9 第 31 条；现行规则见[事项线 §17](../../specs/work-line/spec.md)）：`packages/contracts/src/services/assistant.ts` 原位删两个可选字段 `main?: true`。
   - **对调用方：** 发送时不带 `work_id` 就开一段新对话，不再落到「这个范围的主对话」；带了 `main` 的请求，这个字段按未声明字段丢掉。读工作时不再有 `main`。
   - **宿主：** `mainWorkOf`、`mainSendInput`、`assistant-main` 角色与提示词、汇报口 `reportsTo` 删去；没有对话来源的任务办完后，`AssistantReportRounds` 在项目里新开一段对话起只读汇报的一轮（S-task-report-read-only）。
@@ -496,3 +499,10 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **其他公开形状：** `JudgmentRuleAuthoringOption.effect` 改为可选的 `EffectClass`，读不到目标动作时不给。工作台项目首页的动作描述在读不到动作时也不带 `effect`。`SandboxOperationFields` 加 `effect?: SandboxCommandEffect`，`SettingsActionsOptions.write` 必须写 `effect`。
   - **对调用方：** 插件作者给每个动作写上 `effect`：沙箱命令写 `local_write` 或 `destructive`，设置写动作同样只能是这两种之一。读效果的代码按五个值处理，判断要不要先问用 `isIrreversible`。回放语料 `generated-list` 的 v1/v2 补了命令效果，换了临时测试发布者重新签名。
   - **快照：** `pnpm api:update` 重生成 `contracts/platform/actions`、`plugin`、`permissions`、`plugin-sandbox`，`contracts/services/assistant`、`memory`，`contracts/modules/functions`，`plugin-sdk/index`、`ui`，以及 Goals 的 `contract`。
+- **第 113 批 B 线：操作卡认领后被取消或撤权不再永远转圈，键与 `RELATIVE_DAYS` 收紧**（`packages/plugin-sdk/src/action-cards.ts`；总规范 A-36）。
+  - **新增导出：** `actionCardStatus(card)`：存着 `running`、本进程已不在执行、又没有转交后台工作的卡读作 `unknown`，读不改存储。`actionCardRunInFlight(key)` 与 `trackActionCardRun(key, run)`：本进程在飞执行的唯一记录，Work Brief 的下一步也用它，删掉了自己那份。
+  - **`ActionCard` 新增可选字段：** `started_work?: true`，在 `ports.started` 返回真时与 `running` 一起写下。`actionCardView` 的 `status` 改为 `actionCardStatus` 的结果。
+  - **`dismissActionCard`：** 也收 `unknown` 的卡。这是本人核对后的一次新操作，不是在取消或撤权的路径上写（C-09 不变）。助理与 Coding 的卡在 `unknown` 时显示「忽略」。
+  - **收紧：** 本人改字段的键只收一段或两段，多于两段或任一段是 `__proto__`、`constructor`、`prototype` 时按 `invalid` 拒。删 `RELATIVE_DAYS` 及其 `common.action-card.prepared-another-day` 文案。卡按日期或时刻字段判过期的两条不变。
+  - **对调用方：** 原来点了以后被取消、撤权或进程重启而停在 `running` 的卡，现在读作 `unknown`，可以收起。`ActionCard` 加可选字段不影响已有保管方。
+  - **快照：** `plugins/plugin-sdk` 的 API 快照重生成。

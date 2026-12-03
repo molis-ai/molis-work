@@ -4,7 +4,8 @@ import { MemoryService, purgeProjectMemories, type MemoryCaller } from "@molis-a
 import { isMemoryDisabledReason, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryServiceHome, observeMemoryBackend, scriptedMemoryExtraction, originalMemorySources } from "./fixtures/memory-service-home.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { readerOutcome } from "../apps/local-host/dist/memory/memory-upkeep.js";
+import type { AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask } from "../apps/local-host/dist/memory/memory-upkeep.js";
 
 async function memoryHome(t: Parameters<typeof memoryServiceHome>[0], clock: { now: Date }) {
   const extraction = scriptedMemoryExtraction();
@@ -859,4 +860,69 @@ test("F-horiz-runtime-18: purging a deleted project clears its upkeep-pending st
 
   const report = await memory.upkeep(person(null), { projects: [] });
   assert.equal(report.expired, 1);
+});
+
+// Daily upkeep keys name the local day the upkeep is for. The UTC date of a catch-up and of the next four o'clock can be the
+// same day east of UTC, and a key shared that way kept every later night out of the queue until the Host restarted.
+function upkeepQueue() {
+  const tasks = new Map<string, AgentScheduledTask>(), queued: string[] = [];
+  const schedule = { find: (key: string) => tasks.get(key) ?? null,
+    async enqueue(input: { key: string; session_id: string; kind: string; payload: Record<string, unknown>; due_at: string }) {
+      const task: AgentScheduledTask = { task_id: input.key, key: input.key, session_id: input.session_id, kind: input.kind, payload: input.payload,
+        due_at: input.due_at, state: "queued", attempts: 0, runs: 0 };
+      tasks.set(input.key, task); queued.push(`${input.key} @ ${input.due_at}`); return task;
+    } };
+  const queue = (after: string, lastAt: string | undefined, current?: string) => queueMemoryUpkeep({ schedule, kind: "memory.upkeep", after: new Date(after),
+    lastAt, now: new Date(after), ...(current ? { current } : {}), session: async () => "upkeep-session", assertCurrent() {} });
+  const settle = (key: string, state: AgentScheduledTask["state"]) => { tasks.set(key, { ...tasks.get(key)!, state }); };
+  return { queue, settle, queued };
+}
+function inZone(t: { after(fn: () => void): void }, zone: string) {
+  const was = process.env.TZ; process.env.TZ = zone;
+  t.after(() => { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; });
+}
+
+test("east of UTC, a catch-up after ten in the morning still leaves the next nights queued", async t => {
+  inZone(t, "Asia/Shanghai");
+  const q = upkeepQueue();
+  // First start at 10:00 local (02:00 UTC): no upkeep yet, so a catch-up soon after start.
+  await q.queue("2026-12-02T02:00:00.000Z", undefined);
+  assert.deepEqual(q.queued, ["memory-upkeep:catch-up:2026-12-02 @ 2026-12-02T02:01:00.000Z"]);
+  // The catch-up runs and queues four o'clock tomorrow local time — the same UTC date as the catch-up.
+  await runMemoryUpkeepTask(async () => undefined,
+    () => q.queue("2026-12-02T02:01:30.000Z", "2026-12-02T02:01:20.000Z", "memory-upkeep:catch-up:2026-12-02"), error => assert.fail(String(error)));
+  q.settle("memory-upkeep:catch-up:2026-12-02", "done");
+  assert.equal(q.queued[1], "memory-upkeep:2026-12-03 @ 2026-12-02T20:00:00.000Z");
+  // That night's upkeep queues the next one, and so on.
+  await runMemoryUpkeepTask(async () => undefined,
+    () => q.queue("2026-12-02T20:00:40.000Z", "2026-12-02T20:00:30.000Z", "memory-upkeep:2026-12-03"), error => assert.fail(String(error)));
+  q.settle("memory-upkeep:2026-12-03", "done");
+  assert.equal(q.queued[2], "memory-upkeep:2026-12-04 @ 2026-12-03T20:00:00.000Z");
+  // A restart while the next night is waiting adds nothing.
+  await q.queue("2026-12-03T09:00:00.000Z", "2026-12-02T20:00:30.000Z");
+  assert.equal(q.queued.length, 3);
+});
+
+test("an upkeep that fails still queues the next one, and a failed catch-up falls back to four o'clock", async t => {
+  inZone(t, "Asia/Shanghai");
+  const q = upkeepQueue(), warned: unknown[] = [];
+  await q.queue("2026-12-02T02:00:00.000Z", undefined);
+  // The catch-up itself is still running when it asks for its successor: it does not count as the one waiting.
+  await assert.rejects(runMemoryUpkeepTask(async () => { throw new Error("upkeep failed"); },
+    () => q.queue("2026-12-02T02:01:30.000Z", undefined, "memory-upkeep:catch-up:2026-12-02"), error => warned.push(error)), /upkeep failed/,
+    "the failure still reaches the queue, which retries or records it");
+  assert.equal(q.queued[1], "memory-upkeep:2026-12-03 @ 2026-12-02T20:00:00.000Z");
+  q.settle("memory-upkeep:catch-up:2026-12-02", "failed");
+  // A restart the same day after that failed catch-up: today's catch-up is spent, tomorrow's four o'clock is already waiting.
+  await q.queue("2026-12-02T05:00:00.000Z", undefined);
+  assert.equal(q.queued.length, 2);
+  // Four o'clock fails too: the night after is queued all the same, and a failure to queue is reported without hiding the first.
+  q.settle("memory-upkeep:2026-12-03", "running");
+  await assert.rejects(runMemoryUpkeepTask(async () => { throw new Error("upkeep failed again"); },
+    () => q.queue("2026-12-02T20:00:40.000Z", undefined, "memory-upkeep:2026-12-03"), error => warned.push(error)), /upkeep failed again/);
+  assert.deepEqual(q.queued.slice(2), ["memory-upkeep:catch-up:2026-12-03 @ 2026-12-02T20:01:40.000Z"],
+    "still more than a day without upkeep: a catch-up for the new local day");
+  await assert.rejects(runMemoryUpkeepTask(async () => { throw new Error("upkeep failed"); }, async () => { throw new Error("queue closed"); },
+    error => warned.push(error)), /upkeep failed/);
+  assert.deepEqual(warned.map(error => (error as Error).message), ["queue closed"]);
 });

@@ -13,8 +13,8 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
  *   publisher's signature;
  * - a platform package's is its own short name, a constant in its source (the Plugin Studio's drafts use `plugin-studio`).
  * The two never meet: every install id has that one derived form, and no platform package's name takes it. A plugin cannot steer its id into
- * a platform package's folder, and a platform package's constant is reviewed with its code. When the first platform package uses this
- * (K2-dir), the name is checked by its form, not by a list: a platform owner in the install-id form is refused.
+ * a platform package's folder, and a platform package's constant is reviewed with its code. A platform package opens its
+ * folder through `ensurePlatformOwnerFilesBase`, which checks the name by its form, not by a list: one in the install-id form is refused.
  */
 /** The folder under a root that holds every owner's folder. */
 export const OWNER_FILES_DIRECTORY = "plugin-files";
@@ -77,6 +77,17 @@ export function ensureOwnerFilesBase(root: string, owner: string): string {
   mkdirSync(base, { recursive: true, mode: 0o700 });
   assertOwnPath(root, base);
   return base;
+}
+
+/** The form only an installation's owner name takes (`installIdentity` in `packages/plugin-runtime`). */
+const INSTALL_ID_FORM = /^plugin-install-[0-9a-f]{32}$/u;
+
+/** A platform package's folder, made if missing. Its name is its own constant; one in the install-id form is refused before anything is made. */
+export function ensurePlatformOwnerFilesBase(root: string, owner: string): string {
+  if (INSTALL_ID_FORM.test(owner)) {
+    throw new ActionError("actions.input_invalid", "平台包的主人目录名不能用插件安装的形式", { kind: "invalid" });
+  }
+  return ensureOwnerFilesBase(root, owner);
 }
 
 /**

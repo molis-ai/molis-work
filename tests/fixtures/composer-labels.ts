@@ -4,7 +4,7 @@ import type { MwComposerAiLabels, MwComposerLabels } from "@molis-ai/molis-work-
 // same object (K0 contract desk item 1), so every test that draws or mounts a composer reads its words from here.
 
 export const COMPOSER_PLAIN_LABELS: MwComposerLabels = {
-  input: "评论", send: "发送", sendTitle: "发送（⌘↵）", add: "添加文件与资料", more: "更多",
+  input: "评论", send: "发送", sendTitle: "发送（↵）", add: "添加文件与资料", more: "更多",
   files: "文件与图片", filesHint: "从这台电脑选，或直接拖进输入框", dropRefused: "这里只收文件", commands: "命令",
   searching: "正在找…", nothing: "没有找到", unavailable: "{name} 现在用不了", reading: "读取中", remove: "移除 {name}", retryFile: "重试 {name}",
   blocked: "移除附不上的那一项再发", restored: "已恢复上次没发出的草稿 · {time}", clear: "清空草稿", unsaved: "草稿没能保存在本机；字还在，照常能发",
@@ -16,7 +16,7 @@ export const COMPOSER_AI_LABELS: MwComposerAiLabels = {
   ...COMPOSER_PLAIN_LABELS, input: "发给 助理 的话",
   to: "发给：", stop: "停止", stopTitle: "停止这一轮", delivery: "选择送达方式", deliveryGroup: "送达方式",
   modes: {
-    "next-boundary": { name: "补充", title: "补充（⌘↵）", description: "当前回复或这批工具结束后读到，不打断" },
+    "next-boundary": { name: "补充", title: "补充（↵）", description: "当前回复或这批工具结束后读到，不打断" },
     interrupt: { name: "打断并改向", title: "打断并改向", description: "丢掉正在写的回复，改按这句做；已做的不撤销" },
     "after-run": { name: "下一轮再做", title: "下一轮再做（⌘⇧↵）", description: "排到下一轮开头，你开下一轮时带上" },
   },

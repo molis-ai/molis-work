@@ -232,10 +232,12 @@ const STARTUP_CODE_VARIABLES = ["LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "DY
   "PERL5OPT", "RUBYOPT", "PYTHONSTARTUP", "DOTNET_STARTUP_HOOKS", "CORECLR_ENABLE_PROFILING", "COR_ENABLE_PROFILING", "PHPRC", "PHP_INI_SCAN_DIR",
   "NPM_CONFIG_SCRIPT_SHELL", "NPM_CONFIG_NODE_OPTIONS", "NPM_CONFIG_USERCONFIG", "NPM_CONFIG_GLOBALCONFIG", "NPM_CONFIG_PREFIX", "NPM_CONFIG_GIT",
   "NPM_CONFIG_NODE_GYP", "SHELLOPTS", "PS4", "BASH_FUNC_LS", "JAVA_OPTS", "GRADLE_OPTS", "MAVEN_OPTS", "MAVEN_DEBUG_OPTS", "MAVEN_ARGS", "OPENSSL_CONF",
-  "OPENSSL_MODULES", "OPENSSL_ENGINES", "PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "RUBYLIB"];
-// Search paths and settings: whoever declares one has already chosen the command that runs, so they reach it.
-const ACCEPTED_SETTINGS = ["NODE_PATH", "NODE_EXTRA_CA_CERTS", "JAVA_HOME", "CLASSPATH", "PERL5LIB",
-  "DOTNET_ADDITIONAL_DEPS", "LUA_PATH", "NPM_CONFIG_CACHE"];
+  "OPENSSL_MODULES", "OPENSSL_ENGINES", "PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "RUBYLIB", "PYTHONWARNINGS", "PYTHONPYCACHEPREFIX",
+  "DOTNET_ROOT", "NODE_REPL_EXTERNAL_MODULE"];
+// A runtime family's other names (search paths and settings: JAVA_HOME, NODE_PATH, NPM_CONFIG_REGISTRY…) are not on C-06's list, but a
+// declaration is refused them by family, new names included (the person chose to keep the whole family refused, 2026-12-03). One or more per family.
+const RUNTIME_FAMILY_SETTINGS = ["CLASSPATH", "JAVA_HOME", "JDK_HOME", "PYTHONIOENCODING", "PERL5LIB", "RUBY_YJIT_ENABLE", "NODE_PATH",
+  "NODE_EXTRA_CA_CERTS", "DOTNET_ADDITIONAL_DEPS", "PHP_BINARY", "LUA_PATH", "NPM_CONFIG_REGISTRY", "NPM_CONFIG_CACHE"];
 // The fixture's own key goes along, and every name gets a value node itself accepts, so a launch that got past the rule would start and
 // write child-pid.
 const withVariable = (plan: ReturnType<typeof input>, name: string) => ({ ...plan, launch: { ...plan.launch, environment_names: ["SERVICE_KEY", name] },
@@ -268,10 +270,20 @@ test("C-06 S-36 the official stdio start refuses a name on C-06's list by that n
   });
 });
 
-test("C-06 S-36 search paths and settings a person declares reach the program, as does a credential they name *_SECRET; one the Host inherits does not", async t => {
+test("S-36 a local launch declaring a runtime family's search path or setting is refused, on launch and on preparing, before any program starts", async t => {
+  const home = await openTestHome(t), plan = input(home.home);
+  for (const name of RUNTIME_FAMILY_SETTINGS) await t.test(name, async () => {
+    await assert.rejects(connectLocalMcp(home.home, withVariable(plan, name), { beforeDispatch() {} }), { code: "connector.mcp.configuration" });
+    assert.equal(existsSync(join(home.home, "child-pid")), false);
+    await assert.rejects(home.host.homeActionClient().invoke(caller, connectorLocalActions.prepare, { display_name: "Runtime setting", source: { kind: "executable", executable: plan.launch.executable },
+      args: plan.launch.args, cwd: plan.launch.cwd, environment_names: [name] }), { code: "connector.mcp.configuration" });
+  });
+});
+
+test("C-06 S-36 a setting a person declares reaches the program, as does a credential they name *_SECRET; one the Host inherits does not", async t => {
   const home = await openTestHome(t), plan = input(home.home);
   writeFileSync(join(home.home, "env.mjs"), "import {writeFileSync} from 'node:fs';writeFileSync('child-env',JSON.stringify(process.env));await import('./local.mjs');\n");
-  const declared = Object.fromEntries([...ACCEPTED_SETTINGS.map(name => [name, `/fixture/${name.toLowerCase()}`]), ["SERVICE_SECRET", "fixture-declared-secret"]]);
+  const declared = { SERVICE_REGION: "fixture-region", SERVICE_SECRET: "fixture-declared-secret" };
   const original = process.env.HOST_INHERITED_SECRET; process.env.HOST_INHERITED_SECRET = "must-not-inherit";
   try {
     const result = await connectLocalMcp(home.home, { ...plan, launch: { ...plan.launch, args: ["env.mjs"], environment_names: ["SERVICE_KEY", ...Object.keys(declared)] },

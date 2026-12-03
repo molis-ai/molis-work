@@ -28,9 +28,12 @@ export interface LocalMcpConfiguration extends ConnectorProtocolConfiguration {
 }
 const invalid = () => connectorErrors["connector.mcp.configuration"]("本地 MCP 的程序、参数、工作目录或环境变量无效，请重新准备接入");
 // The launch sets PATH itself (from runtime_path), and HOME and SHELL are the person's, so a declaration cannot name them. Variables a
-// runtime acts on at start-up are C-06's one block list (`isStartupCodeVariable`); a search path or setting (NODE_PATH, CLASSPATH,
-// JAVA_HOME, NODE_EXTRA_CA_CERTS) is the declaring person's choice and passes.
+// runtime acts on at start-up are C-06's one block list (`isStartupCodeVariable`) and are refused by name.
 const platformEnvironment = new Set(["PATH", "HOME", "SHELL"]);
+// On top of that list, a runtime's whole family of names is refused by its prefix, not name by name: a runtime reads options, module paths
+// and start-up code from its own family (CLASSPATH, PERL5LIB, NODE_EXTRA_CA_CERTS, PHP_INI_SCAN_DIR…), and new ones appear between
+// releases (the person chose to keep the whole family refused, 2026-12-03).
+const runtimeFamilyEnvironment = /^(?:CLASSPATH|JAVA_.*|JDK_.*|PYTHON.*|PERL.*|RUBY.*|NODE_.*|DOTNET_.*|PHP.*|LUA_.*|NPM_CONFIG_.*)$/u;
 
 export function businessMcpRequestId(message: unknown): RequestId | undefined {
   if (isJSONRPCRequest(message) && (message.method === "tools/call" || message.method === "resources/read")) return message.id;
@@ -85,6 +88,7 @@ export function validateLocalMcpLaunch(input: LocalMcpLaunch): LocalMcpLaunch {
   if (input.environment_names.length > 32 || new Set(input.environment_names).size !== input.environment_names.length || input.environment_names.some(name => !/^[A-Z_][A-Z0-9_]{0,99}$/u.test(name) || platformEnvironment.has(name))) throw invalid();
   const startupCode = input.environment_names.find(isStartupCodeVariable);
   if (startupCode) throw startupCodeVariableRefused(startupCode);
+  if (input.environment_names.some(name => runtimeFamilyEnvironment.test(name))) throw invalid();
   try {
     const executable = realpathSync(input.executable), cwd = realpathSync(input.cwd);
     if (!statSync(executable).isFile() || !statSync(cwd).isDirectory()) throw invalid();

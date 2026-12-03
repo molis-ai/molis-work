@@ -662,30 +662,42 @@ test("RAC-2564 S-103 a terminal's Molis Work variables come only from its caller
   assert.deepEqual(Object.keys(env).filter(key => key.startsWith("MOLIS_WORK_")), ["MOLIS_WORK_HOME"]);
 });
 
-// C-06's one block list (horizontal/runtime-host/src/local-executable.ts), one row per name: neither the login shell nor the caller can hand a
-// terminal a variable that makes an interpreter or loader run named code as soon as it starts.
+// C-06's one block list (horizontal/runtime-host/src/local-executable.ts), one row per name: a terminal's caller (a plugin, the assistant)
+// cannot hand it a variable that makes an interpreter or loader run named code as soon as it starts. The person's own login environment is
+// theirs and carries them as they set them (user decision 2026-12-03).
 const TERMINAL_STARTUP_CODE = ["LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH", "LUA_INIT", "LUA_INIT_5_4", "NODE_OPTIONS",
   "ELECTRON_RUN_AS_NODE", "BASH_ENV", "ENV", "ZDOTDIR", "GCONV_PATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "PERL5OPT", "RUBYOPT",
   "PYTHONSTARTUP", "DOTNET_STARTUP_HOOKS", "CORECLR_ENABLE_PROFILING", "COR_ENABLE_PROFILING", "PHPRC", "PHP_INI_SCAN_DIR", "NPM_CONFIG_SCRIPT_SHELL",
-  "NPM_CONFIG_NODE_OPTIONS", "npm_config_node_options", "NPM_CONFIG_USERCONFIG", "npm_config_globalconfig", "NPM_CONFIG_PREFIX", "NPM_CONFIG_GIT",
-  "NPM_CONFIG_NODE_GYP", "SHELLOPTS", "PS4", "BASH_FUNC_ls%%", "JAVA_OPTS", "GRADLE_OPTS", "MAVEN_OPTS", "MAVEN_DEBUG_OPTS", "MAVEN_ARGS",
-  "OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES", "PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "RUBYLIB"];
-// Ordinary development variables a terminal used to lose by family (`CLAUDE*`, `CODEX_*`, `NPM_*`, `PNPM_*`, `NODE_*`, `VSCODE_*`, …): C-06 says
-// to stop dropping them.
-const TERMINAL_KEPT = ["CLAUDECODE", "CODEX_HOME", "PNPM_HOME", "NPM_TOKEN", "NODE_PATH", "NODE_EXTRA_CA_CERTS", "VSCODE_GIT_IPC_HANDLE", "CI", "RUST_LOG", "PIP_INDEX_URL"];
+  "NPM_CONFIG_NODE_OPTIONS", "npm_config_node_options", "npm_config_script-shell", "NPM_CONFIG_USERCONFIG", "npm_config_globalconfig", "NPM_CONFIG_PREFIX",
+  "NPM_CONFIG_GIT", "NPM_CONFIG_NODE_GYP", "SHELLOPTS", "PS4", "BASH_FUNC_ls%%", "JAVA_OPTS", "GRADLE_OPTS", "MAVEN_OPTS", "MAVEN_DEBUG_OPTS", "MAVEN_ARGS",
+  "OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES", "PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "PYTHONWARNINGS", "PYTHONPYCACHEPREFIX", "RUBYLIB",
+  "DOTNET_ROOT", "NODE_REPL_EXTERNAL_MODULE"];
+// A terminal's clean table, which keeps what the Host application itself runs in out of terminals, from the login environment and the caller
+// alike: one or more per key and prefix.
+const TERMINAL_EXCLUDED = ["CI", "CONTINUOUS_INTEGRATION", "XPC_SERVICE_NAME", "__CFBundleIdentifier", "VSCODE_GIT_IPC_HANDLE", "VSCODE_INSPECTOR_OPTIONS",
+  "CURSOR_TRACE_ID", "__CURSOR_SANDBOX", "__NEXT_PRIVATE_ORIGIN", "ELECTRON_NO_ASAR", "ELECTRON_RUN_AS_NODE", "NODE_PATH", "NODE_OPTIONS", "NPM_TOKEN",
+  "NPM_CONFIG_REGISTRY", "npm_config_cache", "BUN_INSTALL", "DENO_DIR", "VITE_API_URL", "COMPOSER_HOME"];
+// Ordinary development variables reach the terminal: those C-06's spec line names as ones a terminal must stop dropping (`CLAUDE*`, `CODEX_*`,
+// `PNPM_*`, `NODE_EXTRA_CA_CERTS`, `RUST_LOG`; specs/slimming-and-unified-permissions/spec.md line 51) and others.
+const TERMINAL_KEPT = ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_HOME", "PNPM_HOME", "NODE_EXTRA_CA_CERTS", "RUST_LOG", "PIP_INDEX_URL", "JAVA_HOME", "GOPATH"];
 
-test("C-06 S-103 a terminal drops every name on C-06's list from the login shell and from its caller, keeps ordinary development variables, drops an inherited *_SECRET and relative PATH entries", async t => {
-  for (const name of TERMINAL_STARTUP_CODE) await t.test(name, () => {
+test("C-06 S-103 a terminal's caller cannot hand it a name on C-06's list; the clean table keeps the Host application's environment out from the login shell and the caller; the login environment is otherwise carried as it is", async t => {
+  for (const name of TERMINAL_STARTUP_CODE) await t.test(`caller ${name}`, () => {
+    const env = buildPtyEnvironment({ [name]: "from-caller" }, { PATH: "/usr/bin" });
+    assert.equal(env[name], undefined, `${name} does not reach the terminal from its caller`);
+  });
+  for (const name of TERMINAL_EXCLUDED) await t.test(`clean table ${name}`, () => {
     const env = buildPtyEnvironment({ [name]: "from-caller" }, { PATH: "/usr/bin", [name]: "from-login" });
     assert.equal(env[name], undefined, `${name} reaches neither from the login shell nor from the caller`);
   });
-  const login = Object.fromEntries([...TERMINAL_KEPT.map(name => [name, `login-${name}`]), ["PATH", "/usr/local/bin:.::./node_modules/.bin:relative/bin"], ["HOST_INHERITED_SECRET", "must-not-inherit"]]);
-  const env = buildPtyEnvironment({ CALLER_DECLARED_SECRET: "declared" }, login);
-  for (const name of TERMINAL_KEPT) assert.equal(env[name], `login-${name}`, name);
-  assert.equal(env.HOST_INHERITED_SECRET, undefined, "an inherited *_SECRET is dropped");
-  assert.equal(env.CALLER_DECLARED_SECRET, "declared", "one the caller gives is the terminal's");
-  assert.ok((env.PATH ?? "").split(":").every(directory => directory.startsWith("/")), env.PATH);
-  assert.ok((env.PATH ?? "").split(":").includes("/usr/local/bin"));
+  // Those not also in the clean table's families (`NODE_`, `NPM_`, `ELECTRON_`), which drops them from the login shell too.
+  const loginStartup = Object.fromEntries(TERMINAL_STARTUP_CODE.filter(name => !/^(?:NODE_|NPM_|ELECTRON_)/iu.test(name)).map(name => [name, `login-${name}`]));
+  const login = { ...loginStartup, ...Object.fromEntries(TERMINAL_KEPT.map(name => [name, `login-${name}`])), PATH: "/usr/local/bin:./node_modules/.bin", PERSON_SECRET: "theirs" };
+  const env = buildPtyEnvironment(Object.fromEntries(TERMINAL_KEPT.map(name => [name, `caller-${name}`])), login);
+  for (const name of Object.keys(loginStartup)) assert.equal(env[name], `login-${name}`, `${name} the person's login shell sets is theirs`);
+  for (const name of TERMINAL_KEPT) assert.equal(env[name], `caller-${name}`, name);
+  assert.equal(env.PERSON_SECRET, "theirs", "a *_SECRET the person's login shell exports is theirs");
+  assert.ok((env.PATH ?? "").split(":").includes("./node_modules/.bin"), "the login PATH is the person's, as they set it");
 });
 
 test("RAC-2569 S-103 a terminal's record is its installation's, project's and person's: nobody else lists or closes it; one in the owner files is the project's too", { timeout: 60_000 }, async t => {

@@ -470,7 +470,7 @@ test("launch recipes resume Codex, Claude, OpenCode, Pi Agent, and Grok Build", 
   }
 });
 
-test("PTY environment keeps Molis Work identity and a caller's search path, and drops startup-code flags and the Host's own editor variables (C-06)", () => {
+test("PTY environment keeps Molis Work identity and drops host Node/editor flags", () => {
   const previousNodeOptions = process.env.NODE_OPTIONS;
   const previousNodePath = process.env.NODE_PATH;
   const previousPath = process.env.PATH;
@@ -481,13 +481,12 @@ test("PTY environment keeps Molis Work identity and a caller's search path, and 
   try {
     const env = buildPtyEnvironment({
       NODE_OPTIONS: "--still-blocked",
-      NODE_PATH: "/tmp/overlay-search-path",
+      NODE_PATH: "/tmp/overlay-blocked",
       MOLIS_WORK_FOCUS_ID: "LEAF-1",
       MOLIS_WORK_PANEL_ID: "panel-1",
     });
     assert.equal(env.NODE_OPTIONS, undefined);
-    // A search path is not on C-06's list: the caller that sets one has already chosen what runs.
-    assert.equal(env.NODE_PATH, "/tmp/overlay-search-path");
+    assert.equal(env.NODE_PATH, undefined);
     assert.equal(env.CURSOR_TRACE_ID, undefined);
     assert.equal(env.__CFBundleIdentifier, undefined);
     assert.equal(env.MOLIS_WORK_FOCUS_ID, "LEAF-1");

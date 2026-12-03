@@ -8,9 +8,9 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import { withConnectorConnections, connectorRecordActions, connectorCliActions, CONNECTOR_RECORDS_READ, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
 
-// C-06: a client on PATH gets the Host's environment without C-06's list, an inherited *_SECRET or the Host's own MOLIS_WORK_* settings; the
-// rest, and a variable its driver sets, reach it.
-test("C-06 a CLI client gets the Host's environment without C-06's list, an inherited *_SECRET or MOLIS_WORK_* settings", async () => {
+// A client on PATH gets the Host's environment as main gave it, less an inherited *_SECRET and the Host's own MOLIS_WORK_* settings; the
+// rest (C-06's list included: the Host's own environment, as on main), and a variable its driver sets, reach it.
+test("a CLI client gets the Host's environment without an inherited *_SECRET or MOLIS_WORK_* settings", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-cli-env-"));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const seen = join(home, "env.json"), names = ["PATH", "NODE_OPTIONS", "HOST_INHERITED_SECRET", "MOLIS_WORK_CLI_PROBE", "CLI_KEPT_PROBE"] as const;
@@ -20,7 +20,7 @@ test("C-06 a CLI client gets the Host's environment without C-06's list, an inhe
   try {
     await connectCli(home, { serviceId: "github", displayName: "Env" });
     const env = JSON.parse(readFileSync(seen, "utf8")) as Record<string, string>;
-    assert.equal(env.NODE_OPTIONS, undefined);
+    assert.equal(env.NODE_OPTIONS, "--no-warnings");
     assert.equal(env.HOST_INHERITED_SECRET, undefined);
     assert.equal(env.MOLIS_WORK_CLI_PROBE, undefined);
     assert.equal(env.CLI_KEPT_PROBE, "kept");

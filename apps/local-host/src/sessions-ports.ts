@@ -433,10 +433,14 @@ export function createHostSessionsPorts(
 ): SessionsPorts {
   const homeRoot = path.resolve(options.homeRoot ?? os.homedir());
   const sourceEnv = options.env ?? process.env;
-  // The Home's own search path, read when a program is looked up (after the login environment), unless the caller handed in the
-  // environment it stands for.
-  const searchPath = (): Promise<string> =>
-    options.commandPath !== undefined ? Promise.resolve(options.commandPath) : options.env ? Promise.resolve(sourceEnv.PATH ?? "") : localSearchPath();
+  // The Host's own PATH, then the Home's search path (the person's login and toolchain directories, read after the login environment), unless
+  // the caller handed in the environment it stands for. A relative entry is never searched (C-06).
+  const searchPath = async (): Promise<string> => {
+    if (options.commandPath !== undefined) return options.commandPath;
+    if (options.env) return sourceEnv.PATH ?? "";
+    const directories = [...(sourceEnv.PATH ?? "").split(path.delimiter), ...(await localSearchPath()).split(path.delimiter)];
+    return [...new Set(directories.filter(directory => path.isAbsolute(directory)))].join(path.delimiter);
+  };
 
   const defaultPorts: SessionsPorts = {
     files: createHostSessionFilesPort(homeRoot, sourceEnv),

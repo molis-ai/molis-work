@@ -9,9 +9,11 @@ import path from "node:path";
  * 判据：不经程序自己要求、解释器或加载器一启动就会执行或加载指定代码的变量。
  *
  * So a search path or a setting a runtime only reads when the program asks (`NODE_PATH`, `JAVA_HOME`, `CLASSPATH`, `NODE_EXTRA_CA_CERTS`,
- * `PERL5LIB`) is not on it: whoever declares one has already chosen the command that runs. A search path the interpreter itself imports
- * from before the script (`PYTHONPATH`, `PYTHONHOME`, `PYTHONUSERBASE`, `RUBYLIB`) is. A variable a program reads only when it decides to (`EDITOR`,
- * `GIT_SSH_COMMAND`) is not on it either.
+ * `PERL5LIB`) is not on it; a terminal's clean table and a local MCP declaration's runtime families still drop some of those, which are
+ * their own rules (`terminal-pty-env.ts`, `connector-local-mcp.ts`), not this list. A search path the interpreter itself imports from
+ * before the script (`PYTHONPATH`, `PYTHONHOME`, `PYTHONUSERBASE`, `RUBYLIB`) is. A variable a program reads only when it decides to
+ * (`EDITOR`, `GIT_SSH_COMMAND`) is not on it either. A terminal's login environment is the person's own and does not go through it; what a
+ * caller adds to a terminal does.
  */
 const STARTUP_CODE_PREFIXES = [
   "LD_", // the dynamic linker (`LD_PRELOAD`, `LD_LIBRARY_PATH`, `LD_AUDIT`)
@@ -21,6 +23,7 @@ const STARTUP_CODE_PREFIXES = [
 ] as const;
 const STARTUP_CODE_NAMES = new Set([
   "NODE_OPTIONS", // `--require` / `--import` code before the entry
+  "NODE_REPL_EXTERNAL_MODULE", // runs the module in place of the REPL
   "ELECTRON_RUN_AS_NODE", // turns an Electron app into a Node that runs the given script
   "BASH_ENV", // bash sources it in every non-interactive shell
   "ENV", // sh and interactive bash source it
@@ -43,7 +46,10 @@ const STARTUP_CODE_NAMES = new Set([
   "PYTHONPATH", // Python imports `sitecustomize` from it at every start
   "PYTHONHOME", // the standard library (`encodings`, `site`) is imported from it at every start
   "PYTHONUSERBASE", // `usercustomize` and `.pth` lines in its site-packages run at every start
+  "PYTHONWARNINGS", // a `module.Category` filter imports `module` at every start
+  "PYTHONPYCACHEPREFIX", // compiled modules are loaded from there instead of next to their source
   "DOTNET_STARTUP_HOOKS", // assemblies run before `Main`
+  "DOTNET_ROOT", // a .NET app's launcher loads the host library (`hostfxr`) from there
   "CORECLR_ENABLE_PROFILING", // loads the profiler library `CORECLR_PROFILER_PATH` names
   "COR_ENABLE_PROFILING",
   "PHPRC", // php.ini, whose `auto_prepend_file` runs before the script
@@ -60,9 +66,13 @@ const STARTUP_CODE_NAMES = new Set([
   "NPM_CONFIG_NODE_GYP", // the node-gyp npm runs to build a native dependency
 ]);
 
-/** Whether `name` is on C-06's block list. npm reads its settings whatever their case, so `npm_config_*` is matched in upper case. */
+/**
+ * Whether `name` is on C-06's block list. npm reads its settings whatever their case and with `-` or `_` between words, so
+ * `npm_config_script-shell` is matched as `NPM_CONFIG_SCRIPT_SHELL`.
+ */
 export function isStartupCodeVariable(name: string): boolean {
-  const key = name.toUpperCase().startsWith("NPM_CONFIG_") ? name.toUpperCase() : name;
+  const npm = name.toUpperCase().replaceAll("-", "_");
+  const key = npm.startsWith("NPM_CONFIG_") ? npm : name;
   return STARTUP_CODE_NAMES.has(key) || STARTUP_CODE_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 

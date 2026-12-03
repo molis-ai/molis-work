@@ -3,9 +3,31 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { absoluteSearchPath, inheritableEnvironment, isExecutableFile, isStartupCodeVariable } from "../local-executable.js";
+import { absoluteSearchPath, isExecutableFile, isStartupCodeVariable } from "../local-executable.js";
 
 const UNIX_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+
+/**
+ * A terminal's clean table, which is not C-06's list: it keeps what the Host application itself was started from out of terminals. Its two
+ * parts are the table terminals have always had, except the names C-06's spec line calls ordinary development variables that must stop
+ * being dropped (`CLAUDE*`, `CODEX_*`, `PNPM_*`, `NODE_EXTRA_CA_CERTS`; `specs/slimming-and-unified-permissions/spec.md` line 51), which a
+ * terminal now carries, `CLAUDECODE` included.
+ *
+ * The Host application's own environment: the editor, CI runner or Electron shell it runs in, and macOS's launch marks.
+ */
+const HOST_APPLICATION_KEYS = new Set(["CI", "CONTINUOUS_INTEGRATION", "XPC_SERVICE_NAME", "__CFBundleIdentifier"]);
+const HOST_APPLICATION_PREFIXES = ["VSCODE_", "CURSOR_", "ELECTRON_", "__NEXT"] as const;
+/** The JavaScript runtime and package manager families the Host runs on (`NODE_PATH`, `NPM_CONFIG_REGISTRY`, `BUN_INSTALL`…). */
+const RUNTIME_FAMILY_PREFIXES = ["NODE_", "NPM_", "BUN_", "DENO_", "VITE_", "COMPOSER_"] as const;
+const ORDINARY_DEVELOPMENT_NAMES = new Set(["NODE_EXTRA_CA_CERTS"]);
+
+/** Whether a terminal's clean table drops `key`, from the login environment and from its caller alike. */
+function isTerminalExcludedKey(key: string): boolean {
+  if (HOST_APPLICATION_KEYS.has(key) || key.startsWith("__CURSOR")) return true;
+  const upper = key.toUpperCase();
+  if (ORDINARY_DEVELOPMENT_NAMES.has(upper)) return false;
+  return HOST_APPLICATION_PREFIXES.some((prefix) => upper.startsWith(prefix)) || RUNTIME_FAMILY_PREFIXES.some((prefix) => upper.startsWith(prefix));
+}
 
 let cachedLoginEnv: Record<string, string> | null = null;
 let pendingLoginEnv: Promise<Record<string, string> | null> | null = null;
@@ -205,7 +227,7 @@ function mergePath(...parts: Array<string | undefined>): string {
   const merged: string[] = [];
   for (const part of parts) {
     if (!part) continue;
-    for (const directory of absoluteSearchPath(part).split(":")) {
+    for (const directory of part.split(":")) {
       if (!directory || seen.has(directory)) continue;
       seen.add(directory);
       merged.push(directory);
@@ -215,25 +237,27 @@ function mergePath(...parts: Array<string | undefined>): string {
 }
 
 /**
- * The one search path the Home finds local programs on: the one its terminals start with (the person's toolchains, login PATH, system).
- * It waits for the login environment's read, so a program only the login `PATH` reaches (`~/.bun/bin/claude`) is found right after a cold
- * start too; a read that failed leaves the toolchain and system directories, and the next lookup reads again.
+ * The one search path the Home finds the local programs it starts on: a terminal's (the person's toolchains, login PATH, system), without
+ * `.`, empty or relative entries (C-06). It waits for the login environment's read, so a program only the login `PATH` reaches
+ * (`~/.bun/bin/claude`) is found right after a cold start too; a read that failed leaves the toolchain and system directories, and the next
+ * lookup reads again. What the person types in a terminal is not looked up here: the terminal's own `PATH` is theirs, as they set it.
  */
 export async function localSearchPath(): Promise<string> {
   await loadLoginShellEnvironment();
-  return buildPtyEnvironment().PATH ?? "";
+  return absoluteSearchPath(buildPtyEnvironment().PATH ?? "");
 }
 
 /**
- * A terminal's environment: the person's login shell environment (`login`, read once by default) without C-06's block list, inherited
- * `*_SECRET` names or relative `PATH` entries, and the caller's `overlay`, which goes through the block list too.
+ * A terminal's environment: the person's login shell environment (`login`, read once by default) as it is, except the terminal's clean
+ * table and Molis Work's own variables, and the caller's `overlay`, which also goes through C-06's list (a plugin or the assistant cannot
+ * hand a terminal a variable that runs code at start).
  */
 export function buildPtyEnvironment(overlay: Record<string, string> = {}, login: Record<string, string> = loginShellEnvironment()): Record<string, string> {
   const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(inheritableEnvironment(login))) {
+  for (const [key, value] of Object.entries(login)) {
     // A terminal's Molis Work variables come only from its caller's overlay: those the person's login shell configuration exports
     // (a `MOLIS_WORK_ENCRYPTION_KEY`, a secret backend, test switches) are not carried in (S-103).
-    if (!key.startsWith("MOLIS_WORK_")) env[key] = value;
+    if (!key.startsWith("MOLIS_WORK_") && !isTerminalExcludedKey(key)) env[key] = value;
   }
   env.HOME ||= os.homedir();
   env.USER ||= os.userInfo().username;
@@ -251,7 +275,7 @@ export function buildPtyEnvironment(overlay: Record<string, string> = {}, login:
   delete env.PWD;
   delete env.OLDPWD;
   for (const [key, value] of Object.entries(overlay)) {
-    if (!isStartupCodeVariable(key)) env[key] = value;
+    if (!isStartupCodeVariable(key) && !isTerminalExcludedKey(key)) env[key] = value;
   }
   return env;
 }

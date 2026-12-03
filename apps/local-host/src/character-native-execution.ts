@@ -5,6 +5,7 @@ import { directoryInputOnly, type ProjectWorkspaceRef } from "@molis-ai/molis-wo
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { openCharacterRuns, type CharactersImportPorts, type CharacterRunRecord } from "@molis-ai/molis-work-module-characters";
 import type { PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
+import { localSearchPath } from "@molis-ai/molis-work-service-runtime-host";
 import { folderBusyNotice } from "./folder-busy.js";
 
 const CHARACTER_NATIVE_NOTICE = "外部 AI 工具使用它自己的账号、模型与权限，并读取电脑上的规则、插件和扩展连接。Molis Work 会传入本次角色配置与补充要求；请在下方终端中确认权限与回答提问（内置工具限制仅对 Molis Work 内置 AI 生效）。";
@@ -87,6 +88,9 @@ export function characterNativeExecution(options: { home: string; actorId: strin
       if ((await options.output())?.workspace_id !== workspace.workspace_id) throw directoryInputOnly(workspace.workspace_id);
       const executable = options.executable(snapshot.runtime_id);
       if (!executable) throw characterErrors.invalid("电脑上未检测到对应的外部 AI 工具命令行程序，请先安装后再试；不会自动替换为其他工具");
+      // The terminal it starts in gets the person's login environment, read once: wait for that read, as the other terminal callers do,
+      // so a run right after a cold start does not get the minimal one.
+      await localSearchPath();
       await control?.beforeStart();
       // The caller still may: a default output directory not made yet is made for the run (§3 「碰磁盘的调用方」), then read where it is.
       await options.prepare?.(workspace.workspace_id);

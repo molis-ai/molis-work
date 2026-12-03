@@ -32,12 +32,13 @@ export interface PartitionPluginMembers {
  * The plugins of `pluginIds` this partition enables now, by the same reach its actions and routes are judged by (PG-013): those the
  * partition lists. One outside the build's catalog (a test fixture) is enabled. Without a catalog the membership is unknown, and no plugin
  * of the build is a member (C-09): nothing the person turned off here may start because the list could not be read. A Host built with
- * `membersWithoutCatalog` (a disposable Host that never binds a catalog: a test's, the demo seed's) has every plugin a member.
+ * `membersWithoutCatalog` (a disposable Host that never binds a catalog: a test's, the demo seed's), or a platform a test starts with no Host
+ * and that option on its ports (`everyWithoutCatalog`), has every plugin a member.
  */
-export async function partitionPluginMembers(home: string, partitionId: string, pluginIds: readonly string[]): Promise<PartitionPluginMembers> {
+export async function partitionPluginMembers(home: string, partitionId: string, pluginIds: readonly string[], everyWithoutCatalog = false): Promise<PartitionPluginMembers> {
   const notShipped = (pluginId: string) => !builtinPluginByManifestId(pluginId);
   const catalog = pluginCatalogFor(home);
-  if (!catalog) return everyShippedPluginWithoutCatalog(home) ? { members: pluginIds, known: true } : { members: pluginIds.filter(notShipped), known: false };
+  if (!catalog) return everyWithoutCatalog || everyShippedPluginWithoutCatalog(home) ? { members: pluginIds, known: true } : { members: pluginIds.filter(notShipped), known: false };
   const reachable = await catalog({ homeDirectory: home }, value => cachedProjectReachablePlugins(value, partitionId));
   return { members: pluginIds.filter(pluginId => {
     const entry = builtinPluginByManifestId(pluginId);

@@ -39,6 +39,11 @@ export interface ProjectPluginPorts {
   actions: import("./plugin-platform.js").PluginPlatformOptions["actions"];
   routePrefix?: string;
   homeDirectory?: string;
+  /**
+   * Tests only, for a platform a test starts with no Host (the Host's own option `membersWithoutCatalog` does it for every platform a
+   * Host starts): while no catalog is bound, every plugin the app ships is a member. A Host never sets it here (RAC-995).
+   */
+  membersWithoutCatalog?: "every shipped plugin";
   /** Definitions a test installs into this platform by hand, which its Runtime then admits to the process (S-75 ⑥); none in production. */
   installedByHand?: ReadonlySet<PluginDefinition>;
   /** Protected Host review seam for a plugin's `demo_seed` when its sample needs accepted requirements. */
@@ -399,7 +404,8 @@ async function startGroupInstance(ports: ProjectPluginPorts, entries: readonly P
     // once the catalog is read. A fixture outside the build keeps its own rule (`partitionPluginMembers`), and a disposable Host built with
     // `membersWithoutCatalog` (a test's, the demo seed's) or with no Home at all enables every one. A project a bound catalog does not list
     // is left as it was.
-    const every = ports.homeDirectory === undefined || pluginCatalogFor(ports.homeDirectory) !== undefined || everyShippedPluginWithoutCatalog(ports.homeDirectory);
+    const every = ports.homeDirectory === undefined || pluginCatalogFor(ports.homeDirectory) !== undefined
+      || everyShippedPluginWithoutCatalog(ports.homeDirectory) || ports.membersWithoutCatalog === "every shipped plugin";
     const unread = (pluginId: string) => every || !builtinPluginByManifestId(pluginId);
     await platform.start(withoutRefusedPlugins(ports.store.db, entries, entry => entry.definition.manifest.plugin_uuid).map(entry => {
       const pluginId = entry.definition.manifest.plugin_uuid;

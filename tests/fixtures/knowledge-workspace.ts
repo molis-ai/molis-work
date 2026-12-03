@@ -29,7 +29,7 @@ export async function knowledgeWorkspace(t: import("node:test").TestContext) {
   await writeFile(join(outside, "secret.txt"), "内测通行证 secret outside the folder\n");
   await symlink(outside, join(folder, "linked"));
   const workspace = { workspace_id: "ws1", canonical_path: await realpath(folder), display_name: "repo", realpath_verified: true };
-  const host = new MolisWorkLocalHost({ homeDirectory: join(root, "home"), completeText: null, workspacesFor: async projectId => projectId === "a" ? [workspace] : [] });
+  const host = new MolisWorkLocalHost({ homeDirectory: join(root, "home"), completeText: null, membersWithoutCatalog: "every shipped plugin", workspacesFor: async projectId => projectId === "a" ? [workspace] : [] });
   const reference = (projectId: string) => molisWorkHostProjectReference({ databasePath: join(root, `${projectId}.sqlite`), projectId });
   for (const projectId of ["a", "b"]) {
     await initializeBoard(host, reference(projectId), { actor_id: "web-user", idempotency_key: "init" });

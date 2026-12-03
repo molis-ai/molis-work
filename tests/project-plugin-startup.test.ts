@@ -5,7 +5,6 @@ import { dirname, join } from "node:path";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { tmpdir } from "node:os";
 import { MolisWorkLocalHost, seedDemoBoard, DEMO_PROJECT_ID, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
-import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ensureProjectPlugins, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
@@ -15,14 +14,13 @@ import { seedConfiguredModels } from "./fixtures/configured-models.js";
 
 test("background startup shares its instance with later UI execution adapters and closing revokes providers", async () => {
   const home = mkdtempSync(join(tmpdir(), "project-plugin-startup-")), file = join(home, "project.sqlite");
-  // The Host stays open: it is what says this Home's partitions enable every shipped plugin while no catalog is bound.
-  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), actions = pluginActions(store, DEMO_PROJECT_ID);
   // The Agent service is attached to the Host after the project's plugins start; until it is, nothing provides its actions, and a
   // call to one is refused as a call to any action nobody provides is.
   let agentCalls = 0, capabilityCalls = 0;
-  const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", homeDirectory: home, actions,
+  const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", homeDirectory: home, membersWithoutCatalog: "every shipped plugin" as const, actions,
     capabilities: { async invoke<I, O>(_definition: { capability_id: string }, _input: I): Promise<O> {
       capabilityCalls++;
       return { workspaces: [], selected: null } as O;
@@ -42,7 +40,7 @@ test("background startup shares its instance with later UI execution adapters an
     assert.equal(capabilityCalls + agentCalls, 0, "the first call was the refused one; nothing was waited on before it");
     // The model list is not a port a later caller attaches: it is the Home's own provider catalog through `services.model`, so a model
     // configured now is listed as soon as the Agent service answers, by the same plugin instance.
-    await seedConfiguredModels(home, [{ provider_id: "late", model_id: "chosen" }], undefined, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
+    await seedConfiguredModels(home, [{ provider_id: "late", model_id: "chosen" }]);
     fakeAgentHostActions(actions, definition => {
       agentCalls++;
       if (definition.capability_id === agentHostCapabilities.listRuntimes.capability_id) return [];
@@ -78,7 +76,7 @@ test("background startup shares its instance with later UI execution adapters an
     await assert.rejects(releaseProjectPlugins(store, DEMO_PROJECT_ID), /项目插件停止失败/);
     assert.ok(stopped > 1, "one failure cannot leave the other plugin providers live");
     assert.equal((await actions.client.discover(caller)).length, 0);
-  } finally { await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); await host.close(); rmSync(home, { recursive: true, force: true }); }
+  } finally { await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
 type RunningPlugin = { readonly id: string; readonly install: string };
@@ -86,11 +84,11 @@ type RunningPlatform = NonNullable<Awaited<ReturnType<typeof ensureProjectPlugin
 
 async function openProject() {
   const home = mkdtempSync(join(tmpdir(), "project-plugin-close-")), file = join(home, "project.sqlite");
-  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file);
-  const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", homeDirectory: home, actions: pluginActions(store, DEMO_PROJECT_ID) };
-  return { home, store, ports, host };
+  const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", homeDirectory: home, membersWithoutCatalog: "every shipped plugin" as const, actions: pluginActions(store, DEMO_PROJECT_ID) };
+  return { home, store, ports };
 }
 
 /** The plugins the close loop stops, in the loop's own order, and each one's installation. */
@@ -144,7 +142,7 @@ function throwCleanupErrors(failure: unknown, errors: readonly unknown[]): void 
 }
 
 test("RAC-1453 RAC-1922 a project plugin whose install record the Runtime cannot give is one close failure, is still let go, and the plugins after it still stop and are revoked", async () => {
-  const { home, store, ports, host } = await openProject();
+  const { home, store, ports } = await openProject();
   let platform: RunningPlatform | undefined;
   let running: RunningPlugin[] = [];
   let saved: Record<string, unknown> | undefined;
@@ -202,7 +200,7 @@ test("RAC-1453 RAC-1922 a project plugin whose install record the Runtime cannot
     if (live) for (const plugin of running) cleanup.push(async () => {
       if (live.runtime.get(plugin.install).state === "running") await live.runtime.stop(plugin.install);
     });
-    cleanup.push(() => releaseProjectPlugins(store, DEMO_PROJECT_ID), () => store.close(), () => host.close(), () => rmSync(home, { recursive: true, force: true }));
+    cleanup.push(() => releaseProjectPlugins(store, DEMO_PROJECT_ID), () => store.close(), () => rmSync(home, { recursive: true, force: true }));
     const errors = await collectCleanupErrors(cleanup);
     throwCleanupErrors(failure, errors);
   }
@@ -212,7 +210,7 @@ test("RAC-1453 RAC-1922 a project plugin whose install record the Runtime cannot
 // is that installation's own failure: the plugins around it still get their shutdown stop (recorded installed), and the plugin whose
 // record is gone is still let go.
 test("RAC-1453 RAC-1922 RAC-1923 another installation's unreadable record fails only that installation: the others still stop and the one without a record is still let go", async () => {
-  const { home, store, ports, host } = await openProject();
+  const { home, store, ports } = await openProject();
   let platform: RunningPlatform | undefined;
   let running: RunningPlugin[] = [];
   let saved: Record<string, unknown> | undefined;
@@ -271,14 +269,14 @@ test("RAC-1453 RAC-1922 RAC-1923 another installation's unreadable record fails 
     if (live) for (const plugin of running) cleanup.push(async () => {
       if (live.runtime.get(plugin.install).state === "running") await live.runtime.stop(plugin.install);
     });
-    cleanup.push(() => releaseProjectPlugins(store, DEMO_PROJECT_ID), () => store.close(), () => host.close(), () => rmSync(home, { recursive: true, force: true }));
+    cleanup.push(() => releaseProjectPlugins(store, DEMO_PROJECT_ID), () => store.close(), () => rmSync(home, { recursive: true, force: true }));
     const errors = await collectCleanupErrors(cleanup);
     throwCleanupErrors(failure, errors);
   }
 });
 
 test("RAC-1454 a crashed installation the supervisor still counts running is not stopped, does not fail the close, and keeps its record", async () => {
-  const { home, store, ports, host } = await openProject();
+  const { home, store, ports } = await openProject();
   let failure: unknown;
   try {
     const platform = (await ensureProjectPlugins(ports)).platform;
@@ -306,7 +304,6 @@ test("RAC-1454 a crashed installation the supervisor still counts running is not
     const errors = await collectCleanupErrors([
       () => releaseProjectPlugins(store, DEMO_PROJECT_ID),
       () => store.close(),
-      () => host.close(),
       () => rmSync(home, { recursive: true, force: true }),
     ]);
     throwCleanupErrors(failure, errors);
@@ -314,7 +311,7 @@ test("RAC-1454 a crashed installation the supervisor still counts running is not
 });
 
 test("RAC-1455 every running project plugin is stopped exactly once with preserve_enabled, recorded installed, and starts again when the project reopens", async () => {
-  const { home, store, ports, host } = await openProject();
+  const { home, store, ports } = await openProject();
   let failure: unknown;
   try {
     const platform = (await ensureProjectPlugins(ports)).platform;
@@ -343,7 +340,6 @@ test("RAC-1455 every running project plugin is stopped exactly once with preserv
     const errors = await collectCleanupErrors([
       () => releaseProjectPlugins(store, DEMO_PROJECT_ID),
       () => store.close(),
-      () => host.close(),
       () => rmSync(home, { recursive: true, force: true }),
     ]);
     throwCleanupErrors(failure, errors);
@@ -355,7 +351,7 @@ test("RAC-1455 every running project plugin is stopped exactly once with preserv
 // no options and its record was stored disabled. Now it is stopped kept enabled and stored installed, as the running ones are (RAC-1455). A project
 // restarts a disabled record too (BL-755, choice A; RAC-1034), so the reopen at the end held before as well: it is a guard, not the difference.
 test("RAC-2051 a project plugin the Supervisor counts as failed while the Runtime still runs it is stopped kept enabled and stored installed", async () => {
-  const { home, store, ports, host } = await openProject();
+  const { home, store, ports } = await openProject();
   let failure: unknown;
   try {
     const platform = (await ensureProjectPlugins(ports)).platform;
@@ -392,7 +388,6 @@ test("RAC-2051 a project plugin the Supervisor counts as failed while the Runtim
     const errors = await collectCleanupErrors([
       () => releaseProjectPlugins(store, DEMO_PROJECT_ID),
       () => store.close(),
-      () => host.close(),
       () => rmSync(home, { recursive: true, force: true }),
     ]);
     throwCleanupErrors(failure, errors);

@@ -371,7 +371,7 @@ export class PartitionPluginHost {
 
   /** Resolve the enabled plugins through the membership policy for this partition. */
   private async members(partitionId: string): Promise<PartitionPluginMembers> {
-    return partitionPluginMembers(this.home, partitionId, this.plugins());
+    return partitionPluginMembers(this.home, partitionId, this.plugins(), this.open.get(partitionId)?.ports.membersWithoutCatalog === "every shipped plugin");
   }
 
   private installDatabase() {

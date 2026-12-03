@@ -43,12 +43,11 @@ type PluginFn = (...args: unknown[]) => unknown;
 
 /** Install a plugin's `index.mjs` under the Home's plugin packages, and load it. */
 
-async function load(source: string): Promise<{ plugin: string; definition: Record<string, PluginFn> }> {
-  const plugin = `00000000-0000-4000-8000-${String(++plugins).padStart(12, "0")}`;
+async function load(source: string, plugin = `00000000-0000-4000-8000-${String(++plugins).padStart(12, "0")}`): Promise<{ plugin: string; definition: Record<string, PluginFn> }> {
   const directory = join(home, "plugin-packages", plugin);
-  await mkdir(directory);
+  await mkdir(directory, { recursive: true });
   await writeFile(join(directory, "index.mjs"), source);
-  const definition: Record<string, PluginFn> = Object.fromEntries(Object.entries(await host.load(plugin, join(directory, "index.mjs"))));
+  const definition: Record<string, PluginFn> = Object.fromEntries(Object.entries(await host.load(plugin, join(directory, "index.mjs"), `Plugin ${plugin.slice(-4)}`)));
   return { plugin, definition };
 }
 
@@ -112,6 +111,87 @@ test("SEC: a plugin posting a call of its own making reaches no Host function", 
   assert.equal(calls, 1);
 });
 
+test("SEC: C-10 a plugin cannot stop the process its neighbours run in, nor start threads, signal or debug past its own thread", async () => {
+  const neighbour = await load(`export default { ok() { return "ok"; } };`);
+  const { plugin, definition } = await load(`import { Worker } from "node:worker_threads";
+  import * as threads from "node:worker_threads";
+  import { createRequire } from "node:module";
+  const tryIt = async body => { try { await body(); return "allowed"; } catch (error) { return error.code === "ERR_ACCESS_DENIED" ? "refused" : "failed: " + error.message; } };
+  const killer = 'process.kill(process.pid, "SIGKILL")';
+  export default {
+    async probe() {
+      return {
+        kill: await tryIt(() => process.kill(process.pid, "SIGKILL")),
+        rawKill: await tryIt(() => process._kill(process.pid, 9)),
+        replaceKill: await tryIt(() => {
+          try { process.kill = () => {}; } catch {}
+          try { Object.defineProperty(process, "kill", { value: () => {} }); } catch {}
+          process.kill(process.pid, "SIGKILL");
+        }),
+        worker: await tryIt(() => new Worker(killer, { eval: true })),
+        namespaceWorker: await tryIt(() => new threads.Worker(killer, { eval: true })),
+        requiredWorker: await tryIt(() => new (createRequire(import.meta.url)("node:worker_threads").Worker)(killer, { eval: true })),
+        importedWorker: await tryIt(async () => new (await import("node:worker_threads")).Worker(killer, { eval: true })),
+        binding: await tryIt(() => process.binding("fs")),
+        inspector: await tryIt(async () => new (await import("node:inspector")).Session().connectToMainThread()),
+      };
+    },
+    exit() { setTimeout(() => process.exit(0), 5); return new Promise(() => {}); },
+  };`);
+  assert.deepEqual(await definition.probe(), {
+    kill: "refused", rawKill: "refused", replaceKill: "refused", worker: "refused", namespaceWorker: "refused", requiredWorker: "refused",
+    importedWorker: "refused", binding: "refused", inspector: "refused",
+  });
+  // Ending its own thread stays the plugin's: it ends that plugin alone.
+  await assert.rejects(async () => definition.exit(), (error: unknown) => error instanceof ActionError && error.code === "extension_host.plugin_stopped");
+  assert.ok(exits.some(exit => exit.plugin === plugin));
+  assert.equal(neighbour.definition.ok(), "ok");
+});
+
+test("SEC: C-10 plugins in the one ExtensionHost share no globals", async () => {
+  const a = await load(`export default { set() { globalThis.shared = "a"; Object.prototype.polluted = "a"; Array.prototype.map = () => "a"; return "set"; } };`);
+  const b = await load(`export default { read() { return [typeof globalThis.shared, typeof ({}).polluted, [1].map(x => x + 1)[0]]; } };`);
+  assert.equal(a.definition.set(), "set");
+  assert.deepEqual(b.definition.read(), ["undefined", "undefined", 2]);
+});
+
+test("SEC: C-10 a plugin holding another plugin's live call token reaches none of the Host's functions with it", async () => {
+  let calls = 0;
+  const channel = `leak-${plugins}`;
+  // B learns the token its own Host call carries (by watching what it posts), and hands it over while that call is still live.
+  const b = await load(`import { parentPort } from "node:worker_threads";
+  const post = parentPort.postMessage.bind(parentPort);
+  let token;
+  parentPort.postMessage = message => { if (message?.t === "call") token = message.token; return post(message); };
+  export default {
+    leak(fn) {
+      fn();
+      new BroadcastChannel(${JSON.stringify(channel)}).postMessage(token);
+      return new Promise(resolve => setTimeout(() => resolve(token), 300));
+    },
+  };`);
+  const a = await load(`import { parentPort } from "node:worker_threads";
+  export default {
+    steal() {
+      return new Promise(resolve => {
+        const channel = new BroadcastChannel(${JSON.stringify(channel)});
+        channel.onmessage = ({ data: token }) => {
+          for (const ref of [0, 1, 2, 3, 4, 5]) parentPort.postMessage({ t: "call", id: 900000 + ref, token, ref, args: [] });
+          channel.close();
+          resolve(token);
+        };
+      });
+    },
+  };`);
+  const stolen = a.definition.steal() as Promise<unknown>;
+  const leaked = b.definition.leak(() => { calls++; }) as Promise<unknown>;
+  const token = await stolen;
+  assert.equal(typeof token, "string");
+  assert.equal(await leaked, token, "A held the token of B's call while that call was live");
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(calls, 1);
+});
+
 test("SEC: C-03/C-04/C-06 plugin code reads only code roots, and cannot write, connect or start a program", async () => {
   const { definition } = await load(`import fs from "node:fs";
   const tryIt = async body => { try { await body(); return "allowed"; } catch (error) { return "refused"; } };
@@ -139,12 +219,18 @@ test("SEC: C-03/C-04/C-06 plugin code reads only code roots, and cannot write, c
   } finally { server.close(); }
 });
 
-test("a plugin that does not answer is stopped, and the Host goes on", async () => {
-  const { plugin, definition } = await load(`export default { spin() { for (;;) {} } };`);
-  assert.throws(() => definition.spin(), (error: unknown) => error instanceof ActionError && error.code === "extension_host.not_answering");
+test("a plugin that does not answer is stopped, the person is told which, the Host goes on, and the plugin starts again when next used", async () => {
+  const { plugin, definition } = await load(`export default { spin() { for (;;) {} }, ok() { return "first"; } };`);
+  assert.throws(() => definition.spin(), (error: unknown) => error instanceof ActionError && error.code === "extension_host.not_answering"
+    && error.text_key === "workbench.extension-host.plugin-not-answering" && error.text_args?.plugin === `Plugin ${plugin.slice(-4)}`
+    && error.message.includes(`Plugin ${plugin.slice(-4)}`));
   assert.deepEqual(exits.find(exit => exit.plugin === plugin), { plugin, code: "extension_host.not_answering" });
+  // The stopped plugin's functions are not run again: its calls in flight failed, and what it handed out is gone with its worker.
+  assert.throws(() => definition.ok(), (error: unknown) => error instanceof ActionError && error.code === "extension_host.plugin_stopped");
   const other = await load(`export default { ok() { return "ok"; } };`);
   assert.equal(other.definition.ok(), "ok");
+  const again = await load(`export default { ok() { return "again"; } };`, plugin);
+  assert.equal(again.definition.ok(), "again");
 });
 
 test("the Host does not wait on a plugin's async function, however long its synchronous part runs", async () => {

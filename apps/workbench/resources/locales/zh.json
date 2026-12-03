@@ -9547,6 +9547,7 @@
     "workbench.material-native.error.invalid-result-page": "材料提取结果的页面信息无效",
     "workbench.material-native.error.invalid-result-lines": "材料提取结果的逐行文字信息无效",
     "workbench.plugin-slots.error.card-needs-trusted-control": "连接卡需要从当前页面发起",
+    "workbench.extension-host.plugin-not-answering": "「{plugin}」没有响应，已停止，下次用到时重新启动。",
     "workbench.plugin-slots.error.account-picker-needs-project": "选择账号需要从当前项目发起",
     "workbench.plugin-slots.error.invalid-slot-request": "连接设置请求无效，请刷新后再试",
     "workbench.plugin-slots.error.choose-account": "请先选择一个账号",

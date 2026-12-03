@@ -9377,6 +9377,7 @@
     "workbench.material-native.error.invalid-result-page": "資料の読み取り結果のページ情報が正しくありません。",
     "workbench.material-native.error.invalid-result-lines": "資料の読み取り結果の行ごとの文字情報が正しくありません。",
     "workbench.plugin-slots.error.card-needs-trusted-control": "この接続カードは現在のページから操作する必要があります。",
+    "workbench.extension-host.plugin-not-answering": "「{plugin}」が応答しなかったため停止しました。次に使うときに再起動します。",
     "workbench.plugin-slots.error.account-picker-needs-project": "アカウントを選択するには、現在のプロジェクトから操作してください。",
     "workbench.plugin-slots.error.invalid-slot-request": "接続設定のリクエストが正しくありません。再読み込みしてからお試しください。",
     "workbench.plugin-slots.error.choose-account": "先にアカウントを選択してください。",

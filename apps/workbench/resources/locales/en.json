@@ -10349,6 +10349,7 @@
     "workbench.material-native.error.invalid-result-page": "The extracted result contains invalid page details.",
     "workbench.material-native.error.invalid-result-lines": "The extracted result contains invalid line recognition details.",
     "workbench.plugin-slots.error.card-needs-trusted-control": "This connection card must be used from the current page.",
+    "workbench.extension-host.plugin-not-answering": "{plugin} stopped responding and was stopped. It will start again the next time you use it.",
     "workbench.plugin-slots.error.account-picker-needs-project": "Choosing an account requires an active project page.",
     "workbench.plugin-slots.error.invalid-slot-request": "This connection request isn’t valid. Refresh and try again.",
     "workbench.plugin-slots.error.choose-account": "Please choose an account first.",

@@ -17,6 +17,8 @@ import { ACTION_ERROR_KIND_NAMES, ActionError, type ActionErrorKind } from "@mol
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { FromRelay, RelayStart } from "./host-relay.js";
 import { hostLog } from "../host-log.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "../ui-error-words.js";
 import { sendDatabaseBridges } from "./host-adapters.js";
 import { Mailslot } from "./mailslot.js";
 import type { ExtensionHostLaunch } from "./launch.js";
@@ -85,7 +87,7 @@ class PluginChannel {
   readonly peer: Peer<HostCall>;
   loading?: { resolve(definition: PluginDefinition): void; reject(error: unknown): void };
 
-  constructor(readonly plugin: string, private readonly host: PluginChannelHost) {
+  constructor(readonly plugin: string, readonly name: string, private readonly host: PluginChannelHost) {
     this.activation = this.#hostCall();
     this.calls.set(this.activation.token, this.activation);
     this.peer = new Peer<HostCall>({
@@ -160,11 +162,14 @@ export class ExtensionHost {
 
   constructor(private readonly options: ExtensionHostOptions) {}
 
-  /** Start the plugin's worker and load its code; the definition's functions call into it. */
-  async load(plugin: string, entry: string): Promise<PluginDefinition> {
+  /**
+   * Start the plugin's worker and load its code; the definition's functions call into it. `name` is the plugin's name as its Manifest
+   * gives it, for what the person is told about it. A plugin stopped or ended may be loaded again.
+   */
+  async load(plugin: string, entry: string, name: string): Promise<PluginDefinition> {
     if (this.#plugins.has(plugin)) throw new Error(`The plugin ${plugin} is already loaded`);
     await this.#ensure().ready;
-    const channel = new PluginChannel(plugin, {
+    const channel = new PluginChannel(plugin, name, {
       send: message => this.#send(message), next: id => this.#next(id), silenceMs: this.#silenceMs, notAnswering: id => this.#notAnswering(id),
     });
     this.#plugins.set(plugin, channel);
@@ -180,10 +185,14 @@ export class ExtensionHost {
 
   /**
    * The plugin kept the Host waiting on its synchronous code too long: its worker is ended, its calls fail with `not_answering`, and
-   * the Host's owner hears of it (`onExit`). Nothing retries its calls; the next use starts it again.
+   * the Host's owner hears of it (`onExit`). Nothing retries its calls; the next use starts it again. The failed call says so to the
+   * person, in their language, with the plugin's name.
    */
   #notAnswering(plugin: string): Error {
-    const error = new ActionError("extension_host.not_answering", "The plugin did not answer", { kind: "timeout", details: { plugin_uuid: plugin } });
+    const name = this.#plugins.get(plugin)?.name ?? plugin, text_key = "workbench.extension-host.plugin-not-answering", text_args = { plugin: name };
+    const error = new ActionError("extension_host.not_answering", readWorkbenchText(text_key, null, textArgs(text_args)), {
+      kind: "timeout", details: { plugin_uuid: plugin }, text_key, text_args,
+    });
     if (this.#end(plugin, error)) this.options.onExit?.(plugin, error);
     return error;
   }

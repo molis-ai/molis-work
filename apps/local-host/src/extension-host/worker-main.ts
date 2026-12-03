@@ -9,11 +9,17 @@
  * the Host's calls made from inside that very call (a callback); any other waits until the plugin's stack has unwound, as it would in
  * process.
  *
+ * Every plugin's worker shares the one ExtensionHost process. Before the plugin's code loads, the worker takes away what would let it
+ * reach past its own thread: signals (`process.kill`, which would stop the whole process and every other plugin with it) and starting
+ * threads of its own (`Worker`, a thread no silence bound watches). Ending its own thread (`process.exit`) stays: that ends only this
+ * plugin, and the Host fails its calls.
+ *
  * Bundled alone into `dist/extension-host-process/worker.js`: nothing but Node's built-ins and the files of this directory.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { syncBuiltinESMExports } from "node:module";
 import { pathToFileURL } from "node:url";
-import { parentPort, workerData } from "node:worker_threads";
+import threads, { parentPort, workerData } from "node:worker_threads";
 import { Mailslot } from "./mailslot.js";
 import { encode, sendError } from "./marshal.js";
 import { Peer } from "./peer.js";
@@ -39,10 +45,23 @@ const peer: Peer<"plugin"> = new Peer<"plugin">({
 });
 mailslot.port.on("message", (message: ToWorker) => peer.dispatch(message));
 
+withholdFromPlugins();
 try {
   const loaded = await import(pathToFileURL(start.entry).href) as { default?: unknown };
   if (!loaded.default || typeof loaded.default !== "object") throw new Error("The plugin's index.mjs has no default export");
   post({ t: "loaded", definition: encode(loaded.default, peer.table, "plugin") });
 } catch (error) {
   post({ t: "load_failed", error: sendError(error) });
+}
+
+/** Refuse signals and new threads to everything that runs in this worker from now on, however it reaches them. */
+function withholdFromPlugins(): void {
+  // A plain function, not an arrow: `new Worker(...)` must reach the refusal too.
+  const refuse = (what: string) => function refused(): never {
+    throw Object.assign(new Error(`${what} is not available to plugins`), { code: "ERR_ACCESS_DENIED" });
+  };
+  for (const name of ["kill", "_kill"]) Object.defineProperty(process, name, { value: refuse("Sending signals"), writable: false, configurable: false });
+  Object.defineProperty(threads, "Worker", { value: refuse("Starting a thread"), writable: false, configurable: false });
+  // `import { Worker } from "node:worker_threads"` reads the built-in's named exports, which are copied once: copy them again.
+  syncBuiltinESMExports();
 }

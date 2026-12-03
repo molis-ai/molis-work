@@ -6,6 +6,10 @@ import test, { type TestContext } from "node:test";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { armResponse, clickBrowserPoint, openAuditBrowser, openSideBrowser, releaseResponse, setPickerFiles, typeField, until, waitHeld, type AuditBrowser } from "./fixtures/workbench-audit-browser.js";
 
+// The step's card is said urgently; a refusal is said urgently in its place, as some other line.
+const ALERT = "(document.querySelector('[data-mw-announce=assertive]')?.textContent || '')";
+const saidOtherThan = (line: string) => `(${ALERT}) !== '' && (${ALERT}) !== ${JSON.stringify(line)}`;
+
 async function site(t: TestContext, title: string) {
   const uploads: Array<Array<{ name: string; text: string }>> = [];
   let effects = 0;
@@ -175,8 +179,10 @@ test("W2-18-BROWSER-GRANT-01: a real Host rejection of the site save does not ap
       init={...init,headers:{...init.headers,'x-molis-work-page-session':'fixture-invalid-proof'}};
     } return send(input,init);}; })()`);
   await armResponse(browser, "denied-grant", "/api/browser/sites", "POST");
-  // What the side says before the press (the step's own alert, "the Assistant asks you to confirm …"); the refusal must replace it.
-  const before = await browser.evaluate<string>("document.querySelector('[data-mw-announce=assertive]').textContent");
+  // The step's own card is said first, as an alert; it is waited for, since the announcer writes on the next frame. The refusal
+  // must then be said in its place, as another line.
+  await browser.waitFor(`${ALERT} !== ''`, 15_000);
+  const card = await browser.evaluate<string>(ALERT);
   await browser.click("[data-browser-action=approve-site]"); await waitHeld(browser, "denied-grant");
   // Every line the page says from here on, to show what came in which order if the last one is not the refusal.
   await browser.evaluate(`(() => { window.__said = [];
@@ -186,7 +192,7 @@ test("W2-18-BROWSER-GRANT-01: a real Host rejection of the site save does not ap
   // The refused save is answered once the step's choices can be pressed again: the decision's `finally`, after its failure was said.
   await browser.waitFor("document.querySelector('[data-browser-action=approve-site]')?.ariaDisabled !== 'true'");
   // The refusal is said as an alert, in place of the card's line.
-  await browser.waitFor(`(() => { const said = document.querySelector('[data-mw-announce=assertive]').textContent; return !!said && said !== ${JSON.stringify(before)}; })()`, 5_000)
+  await browser.waitFor(saidOtherThan(card), 5_000)
     .catch(async error => { throw new Error(String(error) + " " + JSON.stringify(await browser.evaluate("window.__said"))); });
   assert.equal(queue.receipt("save-rejected")?.status, "pending");
   assert.equal(await browser.evaluate("window.__auditRequests.filter(row=>row.path.endsWith('/api/agent/reviews/decide')).length"), 0);
@@ -279,13 +285,15 @@ test("BL-side-browser-alert-overwritten: a refused site save stays announced as 
   await until(() => slow.answer, value => value !== undefined, "the slow page's request reached the site");
   await browser.waitFor("!document.querySelector('[data-browser-action=stop]').hidden", 15_000);
   await armResponse(browser, "refused", "/api/browser/sites", "POST");
-  // The step's own card is already said as an alert ("the Assistant asks you to confirm …"); the refusal must replace it.
-  const before = await browser.evaluate<string>("document.querySelector('[data-mw-announce=assertive]').textContent");
+  // The step's own card is said first, as an alert; it is waited for, since the announcer writes on the next frame. The refusal
+  // must then be said in its place, as another line.
+  await browser.waitFor(`${ALERT} !== ''`, 15_000);
+  const card = await browser.evaluate<string>(ALERT);
   await browser.click("[data-browser-action=approve-site]"); await waitHeld(browser, "refused");
   await releaseResponse(browser, "refused");
   // The refused save is answered once the step's choices can be pressed again: the decision's `finally`, after its failure was said.
   await browser.waitFor("document.querySelector('[data-browser-action=approve-site]')?.ariaDisabled !== 'true'", 15_000);
-  await browser.waitFor(`(() => { const said = document.querySelector('[data-mw-announce=assertive]').textContent; return !!said && said !== ${JSON.stringify(before)}; })()`, 5_000);
+  await browser.waitFor(saidOtherThan(card), 5_000);
   const refusal = await browser.evaluate<string>("document.querySelector('[data-mw-announce=assertive]').textContent");
   const politeBefore = await browser.evaluate<string>("document.querySelector('[data-mw-announce=polite]').textContent");
   slow.answer!();

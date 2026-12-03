@@ -332,10 +332,18 @@ test("D0124 D0335 S-47 hidden plugin UI cannot navigate or open an object; visib
   const state = () => browser.evaluate("JSON.stringify({surface:document.body.dataset.workSurface,panes:[...document.querySelectorAll('[data-tab-pane]')].map(p=>[p.dataset.tabPane,[...p.querySelectorAll('[data-tab-id]')].map(t=>[t.dataset.tabId,t.getAttribute('aria-selected'),t.hasAttribute('data-current')])]),frames:[...document.querySelectorAll('iframe[data-plugin-frame]')].map(f=>f.dataset.pluginFrame)})");
   assert.ok(await browser.evaluate("document.querySelectorAll('[data-tab-pane]').length > 0"), "the actual workspace pane is observed");
   const before = await state();
+  // What the frame asks the host page to say out loud: everything either region reads from here on.
+  assert.equal(await child.evaluate("document.querySelectorAll('[data-mw-announce]').length"), 0, "the frame keeps no read-out region of its own");
+  await browser.evaluate("window.__heard=[];for(const r of document.querySelectorAll('[data-mw-announce]'))new MutationObserver(()=>{if(r.textContent)__heard.push(r.textContent)}).observe(r,{childList:true,characterData:true,subtree:true});true");
   await browser.evaluate("document.querySelector('iframe[data-plugin-frame=cognia]').hidden=true");
-  await child.evaluate("uiForTest.view.refreshShell();uiForTest.openPlugin('todo');uiForTest.openItem('todo','fake','Fake');uiForTest.openBeside('todo','fake','Fake');new Promise(resolve=>setTimeout(resolve,100))");
+  await child.evaluate("uiForTest.view.refreshShell();uiForTest.openPlugin('todo');uiForTest.openItem('todo','fake','Fake');uiForTest.openBeside('todo','fake','Fake');molisAnnounce('hidden line');molisAnnounce('hidden alert',{urgent:true});new Promise(resolve=>setTimeout(resolve,100))");
   assert.equal(await state(), before, "hidden messages do not change the active pane or create item tabs");
   await browser.evaluate("document.querySelector('iframe[data-plugin-frame=cognia]').hidden=false");
+  await child.evaluate("molisAnnounce('   ');molisAnnounce('x'.repeat(100000));molisAnnounce('visible line');true");
+  await browser.waitFor("__heard.some(line=>line.includes('visible line'))");
+  const heard = await browser.evaluate<string[]>("__heard");
+  assert.deepEqual(heard.filter(line => line.includes("hidden") || line.includes("xxxxxxxx")), [], "a hidden frame's lines and an over-long line are dropped, not cut");
+  assert.equal(await child.evaluate("document.querySelectorAll('[data-mw-announce]').length"), 0, "the frame's words were said by the host, not by a region of its own");
   await child.evaluate("uiForTest.openPlugin('todo',{},[]);uiForTest.openItem('todo',{},[]);uiForTest.openItem('todo','fake',{});new Promise(resolve=>setTimeout(resolve,100))");
   assert.equal(await state(), before, "malformed arguments are ignored before the trusted UI is called");
   await child.evaluate("uiForTest.openPlugin('todo')");

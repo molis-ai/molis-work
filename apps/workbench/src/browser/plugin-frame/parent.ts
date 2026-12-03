@@ -1,4 +1,5 @@
 import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ANNOUNCE_TEXT_CHARS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTaskFloat, type TaskFrame, type TaskFrameContext } from "./task-parent.js";
 import { collapsePage } from "./view.js";
@@ -560,9 +561,11 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       return;
     }
     if (message.type === "copy") { void copyFromPage(port, message); return; }
-    // A plugin's words are said by this page's one announcer, and only while its view is in sight.
+    // A plugin's words are said by this page's one announcer, and only while its view is in sight. The host's voice reads them as
+    // its own, so an empty or over-long line is dropped, not cut (S-47); how often is held by the announcer's own queue.
     if (message.type === "announce") {
-      if (typeof message.text === "string" && scope.visible && !frame.hidden) window.molisAnnounce?.(message.text, { urgent: message.urgent === true });
+      const text = message.text;
+      if (typeof text === "string" && text.trim() && text.length <= ANNOUNCE_TEXT_CHARS && scope.visible && !frame.hidden) window.molisAnnounce?.(text, { urgent: message.urgent === true });
       return;
     }
     try {

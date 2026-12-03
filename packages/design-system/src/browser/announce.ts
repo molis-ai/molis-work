@@ -1,3 +1,4 @@
+import { ANNOUNCE_QUEUED_LINES } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AnnounceOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { readLocaleText } from "../ui-text-safe.js";
 
@@ -27,24 +28,40 @@ function region(kind: Kind): HTMLElement {
 
 const QUEUED = "data-mw-queued";
 
+/** The lines waiting on a region; anything else written there is no line. */
+function queued(node: HTMLElement): string[] | null {
+  const held = node.getAttribute(QUEUED);
+  if (held === null) return null;
+  try {
+    const lines: unknown = JSON.parse(held);
+    return Array.isArray(lines) ? lines.filter((line): line is string => typeof line === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 function speak(text: string, options?: AnnounceOptions): void {
   if (!text) return;
   const kind: Kind = options?.urgent ? "assertive" : "polite";
   const node = region(kind);
-  // Lines said within one frame are joined and read together, so a later one does not cut off the one before it.
-  const queued = node.getAttribute(QUEUED);
-  if (queued !== null) {
-    node.setAttribute(QUEUED, `${queued}${readLocaleText("common.punctuation.semicolon", "; ")}${text}`);
-    return;
-  }
-  node.setAttribute(QUEUED, text);
+  // Lines said before the next frame are held on the region (every bundle's copy finds them there) and read together, so a later
+  // one does not cut off the one before it. A page in the background has no next frame: only the latest few are kept.
+  const held = queued(node);
+  node.setAttribute(QUEUED, JSON.stringify([...(held ?? []), text].slice(-ANNOUNCE_QUEUED_LINES)));
+  if (held !== null) return;
   // Emptied first, so the same words said twice are heard twice.
   node.textContent = "";
   requestAnimationFrame(() => {
-    const words = node.getAttribute(QUEUED) ?? text;
+    const words = queued(node) ?? [];
     node.removeAttribute(QUEUED);
-    // The page may have replaced its body since; the words go to the region it has now.
-    (node.isConnected ? node : region(kind)).textContent = words;
+    if (node.isConnected) {
+      node.textContent = words.join(readLocaleText("common.punctuation.semicolon", "; "));
+      return;
+    }
+    // The page has replaced its body since: the words go ahead of whatever the region it has now is waiting to say.
+    const now = region(kind), waiting = queued(now);
+    if (waiting === null) for (const word of words) speak(word, options);
+    else now.setAttribute(QUEUED, JSON.stringify([...words, ...waiting].slice(-ANNOUNCE_QUEUED_LINES)));
   });
 }
 

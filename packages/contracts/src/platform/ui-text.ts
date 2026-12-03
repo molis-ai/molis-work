@@ -30,6 +30,15 @@ export type OwnedTextRef =
 /** `owner` is a plugin_id or a platform owner's name; 200 is the longest plugin_id the Host's install actions take (a connector's slot actions take 160, and `parsePluginManifest` holds a Manifest to 200). */
 export const TEXT_REF_LIMITS = { key: 120, args: 8, arg_name: 64, arg_text: 2000, arg_at: 40, arg_time_zone: 64, literal: 2000, fallback: 2000, owner: 200 } as const;
 
+/**
+ * The page's one announcer (`window.molisAnnounce`). Two plain numbers rather than one object, so a page bundle carries the value
+ * and not a table. The longest line a plugin's view may have the host page say: a longer or empty one is dropped, not cut, since
+ * the host's voice reads it as its own.
+ */
+export const ANNOUNCE_TEXT_CHARS = 500;
+/** The most lines held for one region while the page waits for its next frame (a page in the background has none); past it the oldest go, so a page brought back reads only the latest. */
+export const ANNOUNCE_QUEUED_LINES = 3;
+
 /** A language tag. The Manifest's and the language pack's parsers both take it from here. */
 export const LOCALE_TAG = /^[a-z]{2,3}(-[A-Z][a-z]{3})?(-[A-Z]{2})?$/;
 

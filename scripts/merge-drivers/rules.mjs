@@ -1,21 +1,12 @@
 // What the two merge drivers (scripts/merge-drivers/driver.mjs) know about the files `.gitattributes` gives them, and the list of
 // files a merge left for regeneration. docs/system/PARALLEL-DEVELOPMENT.md §2.1 says which files these are and why.
 //
-// molis-json      a three-way merge by key (scripts/merge-drivers/json-merge.mjs). An array is merged only where ARRAY_IDENTITIES
-//                 names how its elements are told apart; any other array changed on both sides is a conflict.
+// molis-json      a three-way merge by key (scripts/merge-drivers/json-merge.mjs); an array changed on both sides is a conflict.
 // molis-snapshot  a generated snapshot: take the incoming side, list the path, and let `pnpm merge:regenerate`
 //                 (scripts/regenerate-after-merge.mjs) rewrite it from the merged source.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-
-/**
- * Arrays the JSON driver may merge element by element, per file: a path pattern (object keys joined with ".", "*" for any key, ""
- * for the top-level value) and the fields that tell two elements apart, or "self" when the element is its own identity (a set of
- * strings, or of small records where every field is identity). Order of elements is not meaningful in any of these: each is read as
- * a set or a table by its reader.
- */
-export const ARRAY_IDENTITIES = {};
 
 /** What to run after a merge took or merged these files, in the order of REGENERATE_STEPS. The API snapshot reads the source and needs no build. */
 export const REGENERATE_STEPS = [

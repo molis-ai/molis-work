@@ -5,6 +5,7 @@ import vm from "node:vm";
 import { WORK_RECORDS_FACTORY_SCRIPT } from "@molis-ai/molis-work-app-workbench";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
+import { observed } from "./fixtures/observation-block.js";
 
 // OCL-07, OCL-10 (specs/observation-collection/spec.md; design §4「工作台界面行为」, §9 D3; contract-design §4, §9): the shell records which
 // object the focused pane shows, the time spent on it per object per minute, and the stages of a list it presents and of finding what was
@@ -78,7 +79,7 @@ test("OCL-07 OCL-10: what is shown, time on it per minute, and one search's stag
     assert.deepEqual([result.accepted, result.rejected], [report.body.facts.length, []]);
   }
   const layer = served.host.observation!.layer; layer.flush();
-  const records = readRecords(layer.writer.database()!.db, { limit: 5000 }).filter(record => record.fact.startsWith("ui."));
+  const records = observed(layer, db => readRecords(db, { limit: 5000 }))!.value.filter(record => record.fact.startsWith("ui."));
   assert.ok(records.every(record => record.owner.kind === "shell" && record.entry === "workbench" && record.project_id === project.project_id), "the shell's, in the project it reported from");
   const line = (record: (typeof records)[number]) => `${record.fact}:${record.stage}:${record.outcome}:${record.subjects.map(item => item.id).join(",")}`;
   assert.deepEqual(records.map(line), [

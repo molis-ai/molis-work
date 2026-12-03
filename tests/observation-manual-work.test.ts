@@ -5,6 +5,7 @@ import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
 import { observationKeys, readRecords, snapshotText } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
+import { observed } from "./fixtures/observation-block.js";
 
 // EC-01 (specs/observation-collection/eval-cases.md; OCL-01, OCL-03, OCL-05): pure manual work, no Assistant. The person writes a document,
 // comes back to change it and reads it; each save is its own record with the words that save sent, so the later change never overwrites
@@ -21,14 +22,14 @@ test("EC-01 OCL-05: each manual save of a document keeps that save's own words, 
   const layer = home.host.observation!.layer; layer.flush();
   // The Home's own evidence key, as the Host opens it: the bodies are sealed at rest.
   const keys = observationKeys(createLazyFileSecretStore(home.home), () => true);
-  const calls = readRecords(layer.writer.database()!.db, { limit: 5000 }).filter(record => record.fact === "action.call" && record.detail.action?.toString().startsWith("pages."));
+  const calls = observed(layer, db => readRecords(db, { limit: 5000 }))!.value.filter(record => record.fact === "action.call" && record.detail.action?.toString().startsWith("pages."));
   assert.deepEqual(calls.map(record => [record.detail.action, record.outcome, record.entry, record.source_class]),
     [["pages.create@1", "succeeded", "workbench", "real"], ["pages.get@1", "succeeded", "workbench", "real"], ["pages.update@1", "succeeded", "workbench", "real"]]);
   assert.ok(calls.every(record => record.actor.actor_id === person.actor_id && record.project_id === project.project_id));
   const input = (record: (typeof calls)[number]) => {
     const ref = record.evidence.find(item => item.role === "input")?.ref;
     assert.equal(ref?.kind, "snapshot", String(record.detail.action));
-    return snapshotText(layer.writer.database()!.db, keys, ref.kind === "snapshot" ? ref.digest : "");
+    return observed(layer, db => snapshotText(db, keys, ref.kind === "snapshot" ? ref.digest : ""))!.value;
   };
   assert.match(input(calls[0]!), /周一写的初稿/u, "Monday's words, as that save sent them");
   assert.match(input(calls[2]!), /周三改过的稿/u, "Wednesday's change is its own evidence");

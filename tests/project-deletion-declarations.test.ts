@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { installHostUiText, ownerLabel, PLATFORM_PLUGIN_REGISTRATIONS, projectDeletedHooksFor, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { CONTEXT_ONBOARDING_HOME_TABLES, installHostUiText, ownerLabel, PLATFORM_PLUGIN_REGISTRATIONS, projectDeletedHooksFor, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 
 /**
@@ -41,14 +42,16 @@ test("RAC-563 a plugin's project data is what it declares, and the confirmation 
     // Cognia and Jelly, whose library in each partition goes with it; they declare no words of their own, so the platform names them.
     // Batch 109-3 removes `plugin-project-reach`: no Home package reads or writes a project any more, so there is no consent of that kind to clear.
     // Batch 113-5 K1 removes `plugin-builder`: the old Studio and its project data are gone.
+    // 113-4 ② item 9: the steps of the Home's blocks come from the owners' `forgetProject` in the Host's list, adding `context-onboarding`;
+    // the `observation` block's two steps (work records, then their evaluation) run last of all (`WORK_RECORDS_PRIORITY`).
     assert.deepEqual(owners.map(owner => owner.id), [
       "pages", "form", "dataset", "ppt", "work-brief", "workflows", "todo", "functions", "lingguang", "images",
-      "characters", "issues", "cognia", "jelly", "artifacts", "assistant", "mainline", "home-pages", "knowledge", "plugin-originals", "conversation-attachments", "plugin-connections", "task-grants", "automation-recommendations", "observation", "blueprints", "partition-platform", "evaluation", "external-sessions", "memory", "search",
+      "characters", "issues", "cognia", "jelly", "artifacts", "assistant", "mainline", "home-pages", "context-onboarding", "knowledge", "plugin-originals", "conversation-attachments", "plugin-connections", "task-grants", "automation-recommendations", "blueprints", "partition-platform", "external-sessions", "memory", "search", "observation", "evaluation",
     ]);
     assert.deepEqual(runWithLocale("zh", () => owners.flatMap(owner => owner.label ? [ownerLabel(owner)] : [])), [
       "Pages 文稿与文件夹", "Forms 问卷及收到的全部回答", "Dataset 数据表", "PPT 演示稿", "简报、它的版本与修改", "工作流程及其运行记录", "这里的待办与修改记录",
       "判断规则在这个项目里的场景绑定和判断记录", "灵光里的想法与对话", "图片生成记录和已生成的图片",
-      "这个项目的角色、默认角色与角色的执行记录", "Issue 在这个项目里的数据", "Cognia 在这个项目里的数据", "Jelly 在这个项目里的数据", "成果库保存的大文件原件", "助理在这个项目里的工作", "这个项目主线上的事项与排列", "项目资料的卡片与整理记录", "这个项目的工作记录与核验备份", "这个项目的外部会话 AI 读取许可与归属建议", "这个项目及其角色的记忆",
+      "这个项目的角色、默认角色与角色的执行记录", "Issue 在这个项目里的数据", "Cognia 在这个项目里的数据", "Jelly 在这个项目里的数据", "成果库保存的大文件原件", "助理在这个项目里的工作", "这个项目主线上的事项与排列", "项目资料的卡片与整理记录", "这个项目的外部会话 AI 读取许可与归属建议", "这个项目及其角色的记忆", "这个项目的工作记录与核验备份",
     ]);
     // No catalog entry carries code that clears a project's data (the 成果库's originals are its module's, which the Host names).
     // A library in each partition says what goes with it (`deletion`); the platform removes its whole file.
@@ -87,4 +90,23 @@ test("declarations without an order run after every numbered one, in catalog ord
       assert.ok(images < a && a < b && b < host, `${ids.join(",")}`);
     });
   } finally { catalog.splice(catalog.length - 3, 3); }
+});
+
+test("BL-onboarding-journeys-project-deleted a deleted project's onboarding journeys go with it (one transaction: the forgetHomeProject case in storage-partition-library); other projects' stay", async () => {
+  await withFreshHome(async home => {
+    const owner = projectDeletedHooksFor(home).owners().find(item => item.id === "context-onboarding");
+    assert.ok(owner);
+    await owner.clear("gone");
+    assert.equal(existsSync(join(home, "home")), false, "a Home that never made home.db has nothing to forget and gets no file");
+    mkdirSync(home, { recursive: true });
+    try {
+      withHomeDatabase(home, CONTEXT_ONBOARDING_HOME_TABLES, ({ writer }) => {
+        for (const [id, project] of [["j1", "gone"], ["j2", "kept"], ["j3", "gone"], ["j4", null]] as const)
+          writer.prepare("INSERT INTO context_onboarding_journeys VALUES (?, ?, '2026-12-02T00:00:00.000Z')").run(id, JSON.stringify({ id, project_id: project }));
+      });
+      await owner.clear("gone");
+      assert.deepEqual(withHomeDatabase(home, CONTEXT_ONBOARDING_HOME_TABLES, ({ reader }) =>
+        reader.prepare("SELECT id FROM context_onboarding_journeys ORDER BY id").all().map(row => row.id)), ["j2", "j4"]);
+    } finally { releaseHeldHomeSqlite(home); }
+  });
 });

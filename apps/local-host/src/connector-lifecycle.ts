@@ -52,9 +52,8 @@ export async function withConnectorRequest<T>(home: string, id: string, signal: 
 
 const closers = new Set<(home: string) => Promise<void>>();
 /** Something that keeps live resources for a Home (pooled MCP connections) and closes them when that Home's Host closes. */
-export function onConnectorResourcesClose(closer: (home: string) => Promise<void>): () => void {
+export function onConnectorResourcesClose(closer: (home: string) => Promise<void>): void {
   closers.add(closer);
-  return () => { closers.delete(closer); };
 }
 
 /** Stop only this Home's active operations and await their owned children before the Host releases its directory. */

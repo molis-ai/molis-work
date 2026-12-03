@@ -6,15 +6,14 @@ import { assertMcpAuthorizationPending, commitMcpConnection } from "./connector-
 import { CUSTOM_MCP_SERVICE, localMcpServer, mcpAuthentication, mcpServerFor, requiresMcpDeclaration } from "./connector-mcp-endpoint.js";
 import { randomUUID } from "node:crypto";
 import { connectorProductAuth } from "./connector-product-auth.js";
-import { resolve } from "node:path";
 import { createHash } from "node:crypto";
-import { withConnectorRequest } from "./connector-lifecycle.js";
+import { connectorHomeKey, withConnectorRequest } from "./connector-lifecycle.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mcpInputFingerprint } from "./mcp-tool-actions.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { auth, UnauthorizedError, type OAuthClientProvider, type OAuthDiscoveryState } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
+import { SSEClientTransport, SseError } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StdioClientTransport, type StdioServerParameters } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
@@ -29,7 +28,7 @@ import { PRODUCT_VERSION } from "./product-version.js";
 import { publicAddress, sendPublicHttpsResponse } from "./public-https.js";
 import { activeMcpOperation, resolveMcpServer, mcpOperationAuthority, mcpSourcePin, productMcpClientEligible, type McpSourcePin, type McpOperationAuthority, type StoredMcpConfiguration } from "./connector-mcp-configuration.js";
 import { businessMcpRequestId, localMcpConnectionState, openLocalMcpClient, trackMcpDispatch, watchMcpReplies, watchMcpStdioDispatch, type McpDispatch, type McpDispatchWatch } from "./connector-local-mcp.js";
-import { createMcpConnectionPool, type McpConnectionBinding, type OpenedMcpConnection, type PooledMcpConnection } from "./connector-mcp-pool.js";
+import { createMcpConnectionPool, type McpConnectionBinding, type McpIdleRelease, type OpenedMcpConnection, type PooledMcpConnection } from "./connector-mcp-pool.js";
 
 export interface McpServerConfiguration {
   endpoint: string;
@@ -76,6 +75,8 @@ interface McpRequestOptions {
   assertCurrent?(): void;
   onBusinessDispatch?: () => void;
   dispatch?: McpDispatch;
+  /** The project the call is made in (null outside any): a connection's server session or child is shared only within one. */
+  partition?: string | null;
 }
 interface McpToolRequestOptions extends McpRequestOptions {
   expectedInputFingerprint?: string;
@@ -136,8 +137,8 @@ interface ConnectorMcpHostOptions {
   now?: () => number;
   /** Tests only: builds the transport for a local stdio server, so a test sees exactly what the Host starts it with. */
   stdioTransport?: (parameters: StdioServerParameters) => Transport;
-  /** Tests only: how long a pooled connection stays open without use. */
-  idleMs?: number;
+  /** Tests only: when a pooled connection nobody uses is let go (by default after five quiet minutes). */
+  idleRelease?: McpIdleRelease;
 }
 
 async function readMcpFetchBody(input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Uint8Array | undefined> {
@@ -224,6 +225,8 @@ async function openStdioMcpChild(launch: LocalMcpLaunch, stdioTransport: Connect
     const parameters: StdioServerParameters = { command: launch.command, args: launch.args, env: launch.env, cwd: launch.cwd, stderr: "pipe" };
     const transport = stdioTransport ? stdioTransport(parameters) : new StdioClientTransport(parameters);
     watchMcpStdioDispatch(transport, watch);
+    // A child that lives on would block once its stderr pipe fills; its diagnostics may hold credentials, so they are read and dropped.
+    (transport as { stderr?: { on?(event: "data", listener: () => void): unknown } | null }).stderr?.on?.("data", () => undefined);
     await use.beforeDispatch?.();
     use.signal?.throwIfAborted();
     use.checkActive?.();
@@ -231,7 +234,8 @@ async function openStdioMcpChild(launch: LocalMcpLaunch, stdioTransport: Connect
     use.signal?.addEventListener("abort", abort, { once: true });
     await client.connect(transport, { timeout: 60_000, signal: use.signal });
     use.checkActive?.();
-    return { client, close };
+    // Notices come over the child's own pipe, open for as long as the child runs; when it ends, the connection closes.
+    return { client, close, pushChannel: () => 0 };
   } catch (error) {
     await close();
     throw error;
@@ -255,6 +259,33 @@ async function runStdioMcpChild<T>(launch: LocalMcpLaunch, use: Pick<ConnectorMc
   }
 }
 
+/**
+ * Follows the event stream a Streamable HTTP client opens with GET for the server's own messages: `channel()` names the stream while it
+ * is open and is undefined when the server offers none (405) or it has ended, so a listing is kept only while change notices can arrive.
+ */
+function watchEventStream(fetchFn: typeof fetch): { fetch: typeof fetch; channel(): number | undefined } {
+  let opened = 0, open = false;
+  const watched: typeof fetch = async (input, init) => {
+    const response = await fetchFn(input, init);
+    const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+    if (method !== "GET" || !response.ok || !response.body || !/^text\/event-stream\b/iu.test(response.headers.get("content-type") ?? "")) return response;
+    const stream = ++opened, reader = response.body.getReader();
+    open = true;
+    const ended = () => { if (opened === stream) open = false; };
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        try {
+          const { done, value } = await reader.read();
+          if (done) { ended(); controller.close(); } else controller.enqueue(value);
+        } catch (error) { ended(); controller.error(error); }
+      },
+      cancel(reason) { ended(); return reader.cancel(reason); },
+    });
+    return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+  };
+  return { fetch: watched, channel: () => open ? opened : undefined };
+}
+
 /** A failure after which a pooled connection is still in a known state: the server answered, or the Host refused before sending. */
 function keepsConnection(error: unknown): boolean {
   if (error instanceof McpError) return error.code !== ErrorCode.RequestTimeout && error.code !== ErrorCode.ConnectionClosed;
@@ -263,12 +294,12 @@ function keepsConnection(error: unknown): boolean {
 
 /** Preset addresses stay pinned; the generic MCP entry validates the address the person explicitly supplied. */
 export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
-  if ((options.testServers || options.stdioTransport || options.idleMs !== undefined) && process.env.NODE_ENV !== "test") throw new Error("MCP test endpoints require NODE_ENV=test");
+  if ((options.testServers || options.stdioTransport || options.idleRelease) && process.env.NODE_ENV !== "test") throw new Error("MCP test endpoints require NODE_ENV=test");
   const now = options.now ?? Date.now;
-  const pool = createMcpConnectionPool({ idleMs: options.idleMs });
+  const pool = createMcpConnectionPool({ idleRelease: options.idleRelease });
   const queues = new Map<string, Promise<unknown>>();
   const serialized = async <T>(home: string, id: string, operation: () => Promise<T>): Promise<T> => {
-    const key = `${resolve(home)}:${id}`;
+    const key = JSON.stringify([connectorHomeKey(home), id]);
     const previous = queues.get(key) ?? Promise.resolve();
     const next = previous.catch(() => {}).then(operation); // Only the order is chained: the previous operation's failure was already answered to its own caller.
     queues.set(key, next);
@@ -342,14 +373,15 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
   }
   /** Connects to a remote server over its transport (SSE only for a server that answers 404/405 to streamable HTTP before initialize). The caller closes it. */
   async function openRemote(config: McpConfiguration, authority: McpOperationAuthority, session: ReturnType<typeof provider>, signal: AbortSignal | undefined,
-    watch: () => McpDispatchWatch): Promise<{ client?: Client; authorizationUrl?: string }> {
+    watch: () => McpDispatchWatch): Promise<{ client?: Client; authorizationUrl?: string } & Pick<OpenedMcpConnection, "pushChannel" | "ended">> {
     const token = config.mode === "bearer" ? session.secrets.get("access") : null;
     if (config.mode === "bearer" && !token) throw connectorErrors["connector.mcp.authorization"]("MCP 令牌缺失，请重新连接");
     const headers = token ? { Authorization: `${authority.server.tokenScheme ?? "Bearer"} ${token}` } : undefined;
-    const transportOptions = { authProvider: config.mode === "oauth" ? session.oauth : undefined, requestInit: headers ? { headers } : undefined, fetch: session.fetch };
     let initialized = false;
     const connect = async (kind: "http" | "sse") => {
       const client = new Client({ name: "molis-work", version: PRODUCT_VERSION }, { capabilities: {} });
+      const push = kind === "http" ? watchEventStream(session.fetch) : undefined;
+      const transportOptions = { authProvider: config.mode === "oauth" ? session.oauth : undefined, requestInit: headers ? { headers } : undefined, fetch: push?.fetch ?? session.fetch };
       const transport = kind === "http" ? new StreamableHTTPClientTransport(new URL(config.endpoint), transportOptions) : new SSEClientTransport(new URL(config.endpoint), transportOptions);
       watchMcpReplies(transport, watch);
       const abort = () => { void client.close().catch(() => {}); }; // Aborting closes the connection; a connection that is already closed has nothing left to close.
@@ -359,7 +391,14 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
         initialized = true;
         session.checkActive?.();
         config.transport = kind;
-        return { client };
+        if (transport instanceof StreamableHTTPClientTransport) {
+          // MCP: a 404 for a request that carried the session id means the server ended that session and did not handle the request.
+          return { client, pushChannel: push!.channel, ended: (error: unknown) => error instanceof StreamableHTTPError && error.code === 404 && transport.sessionId !== undefined };
+        }
+        // The old SSE transport has its event stream as the only way back: once it breaks, replies and notices may be lost, so the
+        // connection is closed (the next operation opens a new one). What was in flight has no reliable outcome; it is not sent again.
+        client.onerror = error => { if (error instanceof SseError) void client.close().catch(() => {}); };
+        return { client, pushChannel: () => 0 };
       } catch (error) {
         await client.close().catch(() => {}); // The connection's own failure already owns the outcome.
         throw error;
@@ -415,7 +454,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     const signal = binding.control.signal;
     if (config.transport === "stdio") {
       const client = await openLocalMcpClient(config, localMcpConnectionState(home, config).environment, () => binding.control, signal);
-      return { client, close: () => client.close() };
+      return { client, close: () => client.close(), pushChannel: () => 0 };
     }
     const live: McpRequestOptions = {
       get signal() { return binding.control.signal; }, get dispatch() { return binding.control.dispatch; },
@@ -439,7 +478,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
       session.checkActive();
       if (await refreshRemote(config, session)) throw reauthorize();
     };
-    return { client, close: () => client.close(), prepare };
+    return { client, close: () => client.close(), prepare, pushChannel: opened.pushChannel, ended: opened.ended };
   }
 
   /** What the pooled connection was opened with: its configuration revision and, where the connection carries them, its credentials. */
@@ -544,13 +583,20 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
         const local = config.transport === "stdio" ? localMcpConnectionState(home, config) : undefined;
         const revision = local?.revision ?? withConnectorConnections(home, store => store.require(id), "required").updated_at;
         const checkCurrent = () => { authority.check(); signal.throwIfAborted(); requireSynchronous(options.assertCurrent?.()); };
-        const dispatch = trackMcpDispatch(options.onBusinessDispatch);
+        let reported = false;
+        const report = () => { if (!reported) { reported = true; options.onBusinessDispatch?.(); } };
         // A local program's connection must still be enabled and unchanged at each step, as when it was opened.
         const beforeDispatch = local ? async () => { await options.beforeDispatch?.(); local.check(); } : options.beforeDispatch;
-        const control = { signal, beforeDispatch, assertCurrent: checkCurrent, dispatch };
+        const target = { home, id, partition: JSON.stringify(options.partition ?? null), fingerprint: fingerprintOf(home, config, identity, revision, Boolean(authority.server.stdio)) };
+        let dispatch = trackMcpDispatch(report);
+        // Each attempt has its own dispatch record: a request the server ended its session without handling is sent once more (`pool.use`).
+        const attempt = () => {
+          dispatch = trackMcpDispatch(report);
+          return { signal, beforeDispatch, assertCurrent: checkCurrent, dispatch };
+        };
         try {
           if (local) { await beforeDispatch?.(); signal.throwIfAborted(); }
-          const result = await pool.use(home, id, fingerprintOf(home, config, identity, revision, Boolean(authority.server.stdio)), control,
+          const result = await pool.use(target, attempt,
             binding => openPooled(home, config, authority, binding),
             async connection => {
               const result = await run(connection, signal, checkCurrent);
@@ -570,8 +616,9 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     }));
   /** Lists the server's tools and resources on the connection and keeps the listing while the server says it announces changes. */
   const listOn = async (connection: PooledMcpConnection, signal: AbortSignal) => {
+    const since = connection.listing();
     const listed = await inspect(connection.client, signal);
-    connection.remember(listed);
+    connection.remember(listed, since);
     return listed;
   };
   /** An explicit check always lists again. */
@@ -588,10 +635,12 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
   // A call goes by the tools as listed on its connection: listed again unless the server announces changes and has announced none.
   const callMcpConnectionTool = (home: string, id: string, name: string, args: Record<string, unknown>, options: McpToolRequestOptions = {}) => runConnection(home, id, options, async (connection, signal, checkCurrent) => {
     if (!name.trim() || name.length > 256) throw connectorErrors["connector.mcp.configuration"]("MCP 工具名称无效");
-    const available = connection.inspection ?? await listOn(connection, signal);
+    const kept = connection.inspection;
+    const available = kept ?? await listOn(connection, signal);
     await options.beforeDispatch?.(); signal.throwIfAborted();
     checkCurrent();
-    options.onInspection?.(available);
+    // Only a listing made now is news (it confirms the connection and may show a change); a kept one was reported when it was made.
+    if (!kept) options.onInspection?.(available);
     const tool = available.tools.find(tool => tool.name === name);
     if (!tool) throw new ActionError("actions.provider_changed", "此连接已不再提供所选工具，请重新选择");
     if (options.expectedInputFingerprint && options.expectedInputFingerprint !== mcpInputFingerprint(tool.inputSchema)) {

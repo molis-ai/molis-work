@@ -82,7 +82,7 @@ export function createConnectorMcpDirectory(options: { localHost: MolisWorkLocal
           await caller.beforeEffect();
           try { return await observeConnectorCall(options.homeDirectory, connectionId, { capability_id: definition.capability_id, version: definition.version, provider_id: providerId }, caller, dispatched => call(options.homeDirectory, connectionId, tool.name, input as Record<string, unknown>, {
             signal: caller.signal, beforeDispatch: caller.beforeEffect, assertCurrent: caller.assert_authority_current, expectedInputFingerprint: shape,
-            onBusinessDispatch: dispatched,
+            onBusinessDispatch: dispatched, partition: caller.project_id,
             onInspection: inspection => remember(connectionId, inspection.tools, inspection.resources),
           })); }
           catch (error) { throw failure(error); }
@@ -97,7 +97,7 @@ export function createConnectorMcpDirectory(options: { localHost: MolisWorkLocal
       entries.push({ definition, handler: { capability_id: definition.capability_id, version: definition.version, handle: async (caller, input) => {
         try { return await observeConnectorCall(options.homeDirectory, connectionId, { capability_id: definition.capability_id, version: definition.version, provider_id: providerId }, caller,
           dispatched => read(options.homeDirectory, connectionId, (input as { uri: string }).uri, { signal: caller.signal, beforeDispatch: caller.beforeEffect,
-            assertCurrent: caller.assert_authority_current, onBusinessDispatch: dispatched })); }
+            assertCurrent: caller.assert_authority_current, onBusinessDispatch: dispatched, partition: caller.project_id })); }
         catch (error) { throw failure(error); }
       } } });
     }

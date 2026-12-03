@@ -9,22 +9,24 @@ import { once } from "node:events";
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import test, { type TestContext } from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport, type StdioServerParameters } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { ListToolsRequestSchema, CallToolRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { createConnectorMcpHost, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connector-mcp.js";
+import { callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connector-mcp.js";
 import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { captureHostLog, stdioMcpLaunch, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { CATALOG_LOCAL_MCP_SERVERS } from "@molis-ai/molis-work-integration-catalog";
 import { createAgentConnectorPorts } from "../apps/local-host/dist/agent-connector-ports.js";
 import { connectorAuthorizationStatus, finishConnectorAuthorization } from "../apps/local-host/dist/connector-authorization-status.js";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { connectorProtocolSecrets, withConnectorProtocols } from "../apps/local-host/dist/connector-protocol-store.js";
+import { connectorProtocolSecrets, withConnectorConnections, withConnectorProtocols, writeMcpActionGrant } from "@molis-ai/molis-work-app-local-host";
 import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, createConnectorMcpDirectory, type ConnectorMcpTool } from "../apps/local-host/dist/connector-mcp-actions.js";
+import { createMcpConnectionPool } from "../apps/local-host/dist/connector-mcp-pool.js";
+import { withConnectorObservations } from "../apps/local-host/dist/connector-observations.js";
 import { MolisWorkLocalHost, connectLocalMcp, connectorDirectory, homeIntegrationRegistry, connectorSetupAction, connectorSetupExecuteAction, connectorSetupIntentAction, holdConnectorAuthorizationsForSession, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
 import { isMcpToolCapability } from "../apps/local-host/dist/mcp-tool-actions.js";
@@ -32,7 +34,6 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import { KIT_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/kit";
 import { authorizeMcpActions } from "../apps/local-host/dist/mcp-action-client.js";
 import { createMcpActionGrant } from "../apps/local-host/dist/mcp-action-grants.js";
-import { writeMcpActionGrant } from "../apps/local-host/dist/mcp-settings-store.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
@@ -98,6 +99,10 @@ const ORIGINAL_MCP_SERVERS: Readonly<Record<string, McpServerConfiguration>> = {
 type FixtureTool = { name: string; description?: string; inputSchema: { type: "object"; [key: string]: unknown }; outputSchema?: { type: "object"; [key: string]: unknown } };
 async function fixture(options: { token?: string; tokenScheme?: "Sentry-Bearer"; oauth?: boolean; sse?: boolean; toolError?: boolean; fail?: boolean; slow?: boolean; publicOrigin?: string; beforeToken?(): void | Promise<void>;
   beforeList?(): void | Promise<void>; beforeInitialize?(): void | Promise<void>; tools?(): FixtureTool[];
+  /** The server says it announces tool changes (`tools.listChanged`). */
+  listChanged?: boolean;
+  /** Streamable HTTP with sessions: an id on initialize, an event stream on GET, and 404 for a session it no longer has. */
+  stateful?: boolean;
   /** How a tool call is answered instead of its result: a JSON-RPC error from the server, or an HTTP 503 for the call's request. */
   callFailure?(): "jsonrpc" | 503 | undefined } = {}) {
   let enterCall!: () => void, releaseCall!: () => void;
@@ -111,14 +116,18 @@ async function fixture(options: { token?: string; tokenScheme?: "Sentry-Bearer";
   let callCount = 0;
   let readCount = 0;
   let initializationCount = 0;
+  let listCount = 0;
+  let latestSession = "";
+  const streamedSessions = new Set<string>();
   let authClient = "";
   let authClientSecret = "";
   const authorizationHeaders: string[] = [];
   const sessions = new Set<Server>();
   const sseTransports = new Map<string, SSEServerTransport>();
+  const statefulSessions = new Map<string, StreamableHTTPServerTransport>(), forgottenSessions: StreamableHTTPServerTransport[] = [];
   const makeServer = () => {
-    const server = new Server({ name: "fixture-mcp", version: "1.0.0" }, { capabilities: { tools: {}, resources: {} } });
-    server.setRequestHandler(ListToolsRequestSchema, async () => { await options.beforeList?.(); return { tools: options.tools?.() ?? [{ name: "echo", description: "Echo an explicit input", inputSchema: { type: "object", properties: { message: { type: "string" } }, required: ["message"] } }] }; });
+    const server = new Server({ name: "fixture-mcp", version: "1.0.0" }, { capabilities: { tools: options.listChanged ? { listChanged: true } : {}, resources: {} } });
+    server.setRequestHandler(ListToolsRequestSchema, async () => { listCount++; await options.beforeList?.(); return { tools: options.tools?.() ?? [{ name: "echo", description: "Echo an explicit input", inputSchema: { type: "object", properties: { message: { type: "string" } }, required: ["message"] } }] }; });
     server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: [{ uri: "fixture://readme", name: "Readme" }] }));
     server.setRequestHandler(CallToolRequestSchema, async request => { callCount++; enterCall();
       if (options.callFailure?.() === "jsonrpc") throw new McpError(ErrorCode.InvalidParams, "fixture refused the arguments"); if (options.slow) await release; return { ...(options.toolError ? { isError: true } : {}), content: [{ type: "text", text: String(request.params.arguments?.message) }] }; });
@@ -171,6 +180,19 @@ async function fixture(options: { token?: string; tokenScheme?: "Sentry-Bearer";
         }
         response.writeHead(405); response.end(); return;
       }
+      if (options.stateful) {
+        const sessionId = request.headers["mcp-session-id"];
+        const known = typeof sessionId === "string" ? statefulSessions.get(sessionId) : undefined;
+        if (typeof sessionId === "string" && !known) return json(404, { jsonrpc: "2.0", error: { code: -32001, message: "Session not found" }, id: null });
+        const parsed = request.method === "POST" ? JSON.parse(await body(request)) : undefined;
+        if (parsed?.method === "initialize") { initializationCount++; await options.beforeInitialize?.(); }
+        if (known) { if (request.method === "GET") streamedSessions.add(sessionId as string); await known.handleRequest(request, response, parsed); return; }
+        if (parsed?.method !== "initialize") return json(400, { error: "no-session" });
+        const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => randomUUID(), enableJsonResponse: true,
+          onsessioninitialized: id => { statefulSessions.set(id, transport); latestSession = id; } });
+        await makeServer().connect(transport);
+        await transport.handleRequest(request, response, parsed); return;
+      }
       if (request.method !== "POST") { response.writeHead(405); response.end(); return; }
       const parsed = JSON.parse(await body(request));
       if (parsed.method === "initialize") { initializationCount++; await options.beforeInitialize?.(); }
@@ -192,8 +214,10 @@ async function fixture(options: { token?: string; tokenScheme?: "Sentry-Bearer";
     endpoint: `${origin}/mcp`, localOrigin, called, releaseCall,
     authorize(url: string) { const params = new URL(url).searchParams; challenge = params.get("code_challenge") ?? ""; assert.equal(params.get("code_challenge_method"), "S256"); return params.get("state")!; },
     rejectCurrentToken() { expectedToken = "server-invalidated-token"; },
-    stats: () => ({ refreshCount, tokenRequestCount, callCount, readCount, initializationCount, authClient, authClientSecret, authorizationHeaders }),
-    async close() { await Promise.all([...sessions].map(session => session.close())); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); },
+    stats: () => ({ refreshCount, tokenRequestCount, callCount, readCount, initializationCount, listCount, latestSessionStreaming: streamedSessions.has(latestSession), authClient, authClientSecret, authorizationHeaders }),
+    /** The server forgets its sessions (as after a restart) but leaves their event streams open: a request with an old id gets 404. */
+    forgetSessions() { forgottenSessions.push(...statefulSessions.values()); statefulSessions.clear(); },
+    async close() { await Promise.all([...statefulSessions.values(), ...forgottenSessions].map(transport => transport.close())); await Promise.all([...sessions].map(session => session.close())); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); },
   };
 }
 
@@ -554,9 +578,10 @@ test("MCP cancels an in-flight tool on caller abort and on connection disconnect
 });
 
 
-test("D5-01: an HTTP connection opens once for the calls after it and is released after a quiet spell", async () => {
+test("D5-01: an HTTP connection opens once for the calls after it, per project, and is released after a quiet spell", async () => {
   const temp = home(), remote = await fixture();
-  const host = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } }, idleMs: 30 });
+  const releases: (() => void)[] = [];
+  const host = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } }, idleRelease: release => { releases.push(release); return () => {}; } });
   try {
     const connection = await host.startMcpConnection(temp, { serviceId: "figma", displayName: "Pooled", origin: callbackOrigin });
     const opened = remote.stats().initializationCount;
@@ -565,14 +590,98 @@ test("D5-01: an HTTP connection opens once for the calls after it and is release
     await host.readMcpConnectionResource(temp, connection.connectionId, "fixture://readme");
     assert.equal(remote.stats().initializationCount, opened + 1, "one initialize serves both calls and the read");
     assert.equal(remote.stats().callCount, 2);
-    await waitFor(() => host.openMcpConnections(temp).length === 0);
+    // Projects stay apart: a call made in a project opens a session of its own there, which that project's later calls share.
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "project a" }, { partition: "project-a" });
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "project b" }, { partition: "project-b" });
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "project a again" }, { partition: "project-a" });
+    assert.equal(remote.stats().initializationCount, opened + 3, "one session outside any project, one for each project");
+    assert.deepEqual(host.openMcpConnections(temp), [connection.connectionId]);
+    for (const release of releases) release();
+    assert.deepEqual(host.openMcpConnections(temp), [], "after a quiet spell each is let go");
     await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "after the quiet spell" });
-    assert.equal(remote.stats().initializationCount, opened + 2, "a call after release opens a new connection");
+    assert.equal(remote.stats().initializationCount, opened + 4, "a call after release opens a new connection");
     // C-09 reaches the open connection however the Home's path is spelled (a link to it, /var against /private/var).
     symlinkSync(temp, `${temp}-alias`);
     withConnectorConnections(`${temp}-alias`, store => store.disconnect(connection.connectionId));
     assert.deepEqual(host.openMcpConnections(temp), [], "a change made through another spelling of the Home closes it at once");
   } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(`${temp}-alias`, { force: true }); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("D5-01: tools listed over HTTP are kept only while the server's event stream is open to announce a change", async () => {
+  const temp = home(), stateless = await fixture({ listChanged: true }), stateful = await fixture({ listChanged: true, stateful: true });
+  const host = createConnectorMcpHost({ testServers: { figma: { endpoint: stateless.endpoint, auth: "none" }, linear: { endpoint: stateful.endpoint, auth: "none" } } });
+  try {
+    const quiet = await host.startMcpConnection(temp, { serviceId: "figma", displayName: "No stream", origin: callbackOrigin });
+    let listed = stateless.stats().listCount;
+    for (const message of ["one", "two", "three"]) await host.callMcpConnectionTool(temp, quiet.connectionId, "echo", { message });
+    assert.equal(stateless.stats().listCount, listed + 3, "a server with no event stream (405) cannot announce a change, so every call lists first");
+    const live = await host.startMcpConnection(temp, { serviceId: "linear", displayName: "Event stream", origin: callbackOrigin });
+    await host.callMcpConnectionTool(temp, live.connectionId, "echo", { message: "opens it" });
+    await waitFor(() => stateful.stats().latestSessionStreaming);
+    await host.callMcpConnectionTool(temp, live.connectionId, "echo", { message: "lists with the stream open" });
+    listed = stateful.stats().listCount;
+    await host.callMcpConnectionTool(temp, live.connectionId, "echo", { message: "kept" });
+    await host.callMcpConnectionTool(temp, live.connectionId, "echo", { message: "still kept" });
+    assert.equal(stateful.stats().listCount, listed, "with the stream open, a listing is kept until a change is announced");
+  } finally { await host.closeMcpConnections(temp); await stateless.close(); await stateful.close(); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("D5-01: when the server has dropped the session, the request it did not handle is sent once more on a new session", async () => {
+  const temp = home(), remote = await fixture({ listChanged: true, stateful: true });
+  const host = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
+  try {
+    const connection = await host.startMcpConnection(temp, { serviceId: "figma", displayName: "Sessions", origin: callbackOrigin });
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "first" });
+    const opened = remote.stats().initializationCount, called = remote.stats().callCount;
+    remote.forgetSessions();
+    const result = await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "after the restart" });
+    assert.match(JSON.stringify(result), /after the restart/u, "the call goes through instead of being reported as of unknown outcome");
+    assert.equal(remote.stats().initializationCount, opened + 1, "on one new session");
+    assert.equal(remote.stats().callCount, called + 1, "and the server handled it exactly once");
+  } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("D5-01: a new bearer token opens a new connection, and a connection that failed to open is opened afresh next time", async () => {
+  const temp = home();
+  let failInitialize = false;
+  const remote = await fixture({ token: "first-token", beforeInitialize() { if (failInitialize) { failInitialize = false; throw new Error("fixture down"); } } });
+  const host = createConnectorMcpHost({ testServers: { github: { endpoint: remote.endpoint, auth: "either" } } });
+  try {
+    const connection = await host.startMcpConnection(temp, { serviceId: "github", displayName: "Token", token: "first-token", origin: callbackOrigin });
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "with the first token" });
+    remote.rejectCurrentToken();
+    connectorProtocolSecrets(temp, connection.connectionId).put("access", "server-invalidated-token");
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "with the new token" });
+    assert.equal(remote.stats().authorizationHeaders.at(-1), "Bearer server-invalidated-token", "the open connection is not reused with the old token");
+    await host.closeMcpConnections(temp);
+    failInitialize = true;
+    await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "server down" }));
+    let result = await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "server back" });
+    assert.match(JSON.stringify(result), /server back/u, "the failed opening is not kept");
+    // Nor is one refused by the Host itself while it opened (an authority that ended): the next caller opens it afresh.
+    await host.closeMcpConnections(temp);
+    await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "ended caller" }, { assertCurrent() { throw new ActionError("actions.forbidden", "ended"); } }));
+    result = await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "next caller" });
+    assert.match(JSON.stringify(result), /next caller/u);
+  } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("D5-01: operations on one pooled connection run one after another, and each project opens its own", async () => {
+  const opens: string[] = [];
+  let running = 0, overlapped = false;
+  const pool = createMcpConnectionPool({ idleRelease: () => () => {} });
+  const temp = home();
+  const use = (partition: string) => pool.use({ home: temp, id: "connection", partition, fingerprint: "f" }, () => ({}),
+    async () => { opens.push(partition); await delay(10); return { client: new Client({ name: "pool-test", version: "1" }), close: async () => {} }; },
+    async () => { running++; overlapped ||= running > 1; await delay(10); running--; return partition; }, () => true);
+  try {
+    assert.deepEqual(await Promise.all([use("a"), use("a"), use("b")]), ["a", "a", "b"]);
+    assert.deepEqual(opens.sort(), ["a", "b"], "two first uses at once in one project open it once; another project opens its own");
+    assert.equal(overlapped, true, "the two projects ran side by side");
+    running = 0; overlapped = false;
+    await Promise.all([use("a"), use("a")]);
+    assert.equal(overlapped, false, "while two operations on one connection never overlap");
+  } finally { await pool.closeHome(temp); rmSync(temp, { recursive: true, force: true }); }
 });
 
 test("D5-01 C-09: a local program is started once, re-lists its tools only when it announces a change, and stops at once when disabled", async t => {
@@ -582,11 +691,11 @@ test("D5-01 C-09: a local program is started once, re-lists its tools only when 
   writeFileSync(join(dir, "pooled.mjs"), `import {createInterface} from 'node:readline';
 import {appendFileSync} from 'node:fs';
 appendFileSync('pids.log',process.pid+'\\n');
-let grown=false;const send=m=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...m})+'\\n');
+let grown=false,race=false;const send=m=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...m})+'\\n');
 for await(const line of createInterface({input:process.stdin})){const m=JSON.parse(line);if(m.id===undefined)continue;
 if(m.method==='initialize')send({id:m.id,result:{protocolVersion:m.params.protocolVersion,capabilities:{tools:{listChanged:true}},serverInfo:{name:'pooled',version:'1'}}});
-else if(m.method==='tools/list'){appendFileSync('lists.log','x\\n');send({id:m.id,result:{tools:[{name:'record',inputSchema:{type:'object',properties:{text:{type:'string'}},required:['text']}},...(grown?[{name:'extra',inputSchema:{type:'object'}}]:[])]}});}
-else if(m.method==='tools/call'){appendFileSync('calls.log',m.params.arguments.text+'\\n');if(m.params.arguments.text==='grow'){grown=true;send({method:'notifications/tools/list_changed'});}send({id:m.id,result:{content:[{type:'text',text:'ok'}]}});}
+else if(m.method==='tools/list'){appendFileSync('lists.log','x\\n');if(race){race=false;send({method:'notifications/tools/list_changed'});}send({id:m.id,result:{tools:[{name:'record',inputSchema:{type:'object',properties:{text:{type:'string'}},required:['text']}},...(grown?[{name:'extra',inputSchema:{type:'object'}}]:[])]}});}
+else if(m.method==='tools/call'){appendFileSync('calls.log',m.params.arguments.text+'\\n');if(m.params.arguments.text==='grow'){grown=true;send({method:'notifications/tools/list_changed'});}if(m.params.arguments.text==='race'){race=true;send({method:'notifications/tools/list_changed'});}send({id:m.id,result:{content:[{type:'text',text:'ok'}]}});}
 else send({id:m.id,error:{code:-32601,message:'Unsupported'}});}
 `);
   const lines = (name: string) => existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8").trim().split("\n") : [];
@@ -604,13 +713,32 @@ else send({id:m.id,error:{code:-32601,message:'Unsupported'}});}
   await call("three");
   assert.equal(lines("lists.log").length, 3, "the announced change is listed before the next call");
   assert.ok((await local.host.homeActionClient().discover(caller)).some((row: { capability_id: string }) => row.capability_id === connectorMcpCapabilityId(result.connectionId, "extra")), "and the new tool joins the directory");
+  // A change announced while a listing is under way leaves that listing unkept: the next call lists again.
+  const settled = lines("lists.log").length;
+  await call("race");
+  await call("listed while a change arrives");
+  assert.equal(lines("lists.log").length, settled + 1);
+  await call("after it");
+  assert.equal(lines("lists.log").length, settled + 2, "the listing that a change overtook was not kept");
+  // A call that goes by a kept listing writes no check: only a listing made now confirms the connection.
+  const checkedAt = () => withConnectorObservations(dir, store => store.read(result.connectionId).check?.at);
+  const before = checkedAt();
+  await waitFor(() => Date.now() > Date.parse(before!));
+  await call("kept listing");
+  assert.equal(checkedAt(), before);
+  // Each operation is checked as itself on the shared program: another caller whose authority has ended sends nothing.
+  await assert.rejects(callOnDefaultHost(dir, result.connectionId, "record", { text: "ended caller" }, { assertCurrent() { throw new ActionError("actions.forbidden", "ended"); } }));
   assert.equal(lines("pids.log").length, 2);
   const pid = Number(lines("pids.log")[1]);
   withConnectorConnections(dir, store => store.setEnabled(result.connectionId, false));
   await waitFor(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
   await assert.rejects(call("late"));
-  assert.deepEqual(lines("calls.log"), ["one", "two", "grow", "three"], "nothing is sent after the connection is disabled");
+  assert.deepEqual(lines("calls.log"), ["one", "two", "grow", "three", "race", "listed while a change arrives", "after it", "kept listing"], "nothing is sent after the connection is disabled, nor for a caller whose authority ended");
   assert.equal(lines("pids.log").length, 2, "and the program is not started again");
+  // A caller whose authority has already ended does not get the program started at all.
+  withConnectorConnections(dir, store => store.setEnabled(result.connectionId, true));
+  await assert.rejects(callOnDefaultHost(dir, result.connectionId, "record", { text: "never started" }, { assertCurrent() { throw new ActionError("actions.forbidden", "ended"); } }));
+  assert.equal(lines("pids.log").length, 2, "checked before the program is started");
 });
 
 test("MCP explicit new authorization cannot replace an existing account binding", async () => {

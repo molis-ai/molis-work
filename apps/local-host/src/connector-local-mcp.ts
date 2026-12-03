@@ -98,7 +98,10 @@ export function localMcpEnvironment(launch: LocalMcpLaunch, values: Record<strin
   return Object.fromEntries(launch.environment_names.map(name => [name, values[name]!]));
 }
 
-/** Starts the person's own local MCP program and connects to it; the caller closes the client, which ends the program. */
+/**
+ * Starts the person's own local MCP program and connects to it; the caller closes the client, which ends the program. The operation
+ * starting it must still be current, checked before the program is started at all.
+ */
 export async function openLocalMcpClient(config: LocalMcpConfiguration, environment: Record<string, string>, current: () => McpDispatchWatch,
   signal?: AbortSignal): Promise<Client> {
   const launch = validateLocalMcpLaunch(config.launch);
@@ -113,6 +116,7 @@ export async function openLocalMcpClient(config: LocalMcpConfiguration, environm
   const abort = () => { void client.close().catch(() => {}); };
   try {
     signal?.throwIfAborted();
+    requireSynchronous(current().assertCurrent?.());
     signal?.addEventListener("abort", abort, { once: true });
     await client.connect(transport, { timeout: 30_000, signal });
     return client;
@@ -128,7 +132,6 @@ export async function useLocalMcpClient<T>(config: LocalMcpConfiguration, enviro
   options: { signal?: AbortSignal; beforeDispatch?(): void | Promise<void>; assertCurrent?(): void; dispatch?: McpDispatch }, run: (client: Client) => Promise<T>): Promise<{ result: T }> {
   await options.beforeDispatch?.();
   options.signal?.throwIfAborted();
-  requireSynchronous(options.assertCurrent?.());
   const client = await openLocalMcpClient(config, environment, () => options, options.signal);
   try {
     await options.beforeDispatch?.(); options.signal?.throwIfAborted();

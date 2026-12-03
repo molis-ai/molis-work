@@ -6,7 +6,7 @@ import test from "node:test";
 import { currentCallId, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-service-scheduler";
-import { createHostObservation, dueWakeupRecord, partitionLifecycleRecords, personSettingsObserved, scheduleWakeupRecords, installHostUiText, type PartitionPluginLifecycleEvent } from "@molis-ai/molis-work-app-local-host";
+import { createHostObservation, dueWakeupRecord, partitionLifecycleRecords, personSettingsObserved, pluginStartNotices, scheduleWakeupRecords, installHostUiText, type PartitionPluginLifecycleEvent } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { DueEntryRecord } from "@molis-ai/molis-work-service-scheduler";
 import type { SyncEvent, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
@@ -129,6 +129,19 @@ test("OCL-01 UPP-21 batch 108: each start and stop of a partition instance and e
   assert.deepEqual(wakes.map(record => [record.stage, record.outcome, record.project_id, record.detail.late_ms, record.detail.code ?? null]),
     [["overview", "succeeded", "p1", 60_000, null], ["overview", "failed", "p1", 120_000, "actions.plugin_unavailable"]]);
   assert.ok(!JSON.stringify(wakes).includes("secret"), "an error's message stays out of the record");
+});
+
+test("OCL-01 SMP-06 D-07: a plugin start that let undelivered state machines through is one work record with the code and the count, never the machines", async t => {
+  const home = mkdtempSync(join(tmpdir(), "observation-start-notices-")), observation = createHostObservation(home);
+  t.after(() => { observation.close(); rmSync(home, { recursive: true, force: true }); });
+  const plugin = "68ac225e-e07a-4462-89b0-1e83ca92e640";
+  pluginStartNotices(home, "p1")({ code: "plugin.state_machines_undelivered", plugin_id: plugin, install_id: "notes-install", machines: 2 });
+  pluginStartNotices(home, null)({ code: "plugin.state_machines_undelivered", plugin_id: plugin, install_id: "notes-home", machines: 1 });
+  observation.layer.flush();
+  const records = readRecords(observation.layer.writer.database()!.db, { fact: "home.plugin_start_notice" });
+  assert.deepEqual(records.map(record => [record.stage, record.outcome, record.project_id, record.actor.actor_id, record.detail]).sort(),
+    [["plugin.state_machines_undelivered", "succeeded", "p1", `plugin:${plugin}`, { code: "plugin.state_machines_undelivered", machines: 2 }],
+      ["plugin.state_machines_undelivered", "succeeded", null, `plugin:${plugin}`, { code: "plugin.state_machines_undelivered", machines: 1 }]].sort());
 });
 
 test("OCL-01 UPP-15 batch 108: each person setting received from another device and each upload confirmed is a work record, never the setting", async t => {

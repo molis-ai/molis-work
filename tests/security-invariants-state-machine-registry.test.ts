@@ -15,7 +15,7 @@ import { STATE_VOCABULARIES } from "@molis-ai/molis-work-contracts/platform/stat
 import {
   MemoryPluginRuntimeRepository, PLUGIN_LIFECYCLE_MACHINE, PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL,
   PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository, createPluginRuntimeReleaseArtifact,
-  lifecycleGuarded, pluginManifestDigest, projectStateMachines, stateMachineActionProvider, type StateMachineRegistryPorts,
+  lifecycleGuarded, pluginManifestDigest, projectStateMachines, stateMachineActionProvider, type PluginStartNotice, type StateMachineRegistryPorts,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
@@ -107,14 +107,18 @@ test("SMP-06 S-state-machine-redemption a built-in plugin whose code runs other 
     await runtime.start(sound);
     assert.equal(runtime.get(sound).state, "running", label + ": another plugin still starts");
   }
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
+  const notices: PluginStartNotice[] = [];
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS, notice: notice => notices.push(notice) });
   const matching = runtime.install({ definition: registerHostCode(definitionOf(manifestOf(id, [declared]), () => [declared])), deployment: "local" }).install.install_id;
   await runtime.start(matching);
   assert.equal(runtime.get(matching).state, "running");
-  // Decision 70: machines are declared by choice, so code that gives none owes none, whoever wrote it.
+  assert.deepEqual(notices, [], "code that gives its machines leaves nothing to note");
+  // Decision 70 (D-07): machines are declared by choice, so code that gives none owes none, whoever wrote it; the start is only noted.
   const silent = runtime.install({ definition: registerHostCode(definitionOf(manifestOf(other, [machineOf(other)]), undefined)), deployment: "local" }).install.install_id;
   await runtime.start(silent);
   assert.equal(runtime.get(silent).state, "running", "the Host's own code that gives no machines is not checked against code");
+  assert.deepEqual(notices, [{ code: "plugin.state_machines_undelivered", plugin_id: other, install_id: silent, machines: 1 }],
+    "a Manifest's machines its code never gave are noted once, with a count and never the machines");
 });
 
 test("SMP-06 SMP-15 a development plugin is checked when its code gives machines, and starts when it gives none", async () => {

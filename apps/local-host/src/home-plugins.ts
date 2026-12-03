@@ -27,6 +27,7 @@ import type { PluginPlatform } from "./plugin-platform.js";
 import { closeHomePlugins } from "./plugin-platform-close.js";
 import { assertSurfacePresentation, createHomeInstallationScope, type SurfaceInstallCatalog, type SurfaceInstallRegistry } from "./surface-installation.js";
 import { projectedPermissionDeclarations } from "./installed-permission-projection.js";
+import { pluginStartNotices } from "./partition-observation.js";
 
 export interface HomePluginEntry {
   readonly scope: "home";
@@ -225,7 +226,7 @@ async function startHomePlatformRuntime(input: {
     imageGeneration: identity.imageGenerationFor, ownerFiles: identity.ownerFilesFor,
     localePacks: identity.localePacks });
   const ledger = new SqlitePluginConsentLedger(db);
-  const runtime: PluginRuntime = new PluginRuntime(repository, executor, { consents: ledger, scope: "home", permissionDeclarations: projectedPermissionDeclarations, owners: HOST_CODE_OWNERS, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home), () => localPublisherKeyId(options.home)), inProcess: fixtureAdmission([], undefined), declarationOwners: declarationOwnersFor(options.home, { db, scope: { kind: "home" } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)),
+  const runtime: PluginRuntime = new PluginRuntime(repository, executor, { consents: ledger, scope: "home", permissionDeclarations: projectedPermissionDeclarations, owners: HOST_CODE_OWNERS, notice: pluginStartNotices(options.home, null), releaseIds: releasePackagesFor(bundledDirectoryFor(options.home), () => localPublisherKeyId(options.home)), inProcess: fixtureAdmission([], undefined), declarationOwners: declarationOwnersFor(options.home, { db, scope: { kind: "home" } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)),
     assertPresentation: (manifest, rollback) => assertSurfacePresentation(manifest, installationScope.catalog(), runtime, rollback),
     actions: { registry: options.registry,
       register: (definition, contribution, record, registration) => registerInstalledActions(definition, contribution, record, registration,

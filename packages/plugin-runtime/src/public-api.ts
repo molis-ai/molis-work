@@ -47,7 +47,7 @@ export { pluginManifestDigest } from "./identity.js";
 export { assertIdUnowned, assertOwnedNames, ownsDefinition, resolveActionProviderId, sandboxProviderId, type InProcessAdmission, type PluginOwners, type ReleasePackages } from "./install-identity.js";
 export { loadDevelopmentLocalePacks, loadDevelopmentPlugin, readDevelopmentManifest } from "./development-loader.js";
 export { assertPluginLocales, inspectPluginLocales, refuseLocaleProblems, pluginLocaleFilePaths, pluginLocaleReader, resolveManifestText, type ManifestTextResolver, type PluginLocaleManifest, type PluginLocaleRead, type PluginLocaleReader } from "./locale-packs.js";
-export { assertContributionMatchesManifest, offeredManifest, viewContributionId } from "./contribution.js";
+export { assertContributionMatchesManifest, offeredManifest, viewContributionId, type PluginStartNotice } from "./contribution.js";
 export { bindRuntimeSyncCollection } from './sync-binding.js';
 export type { RuntimeSyncCollection, RuntimeSyncAuthority } from './sync-binding.js';
 export { resolvePluginActivation } from "./resolution.js";

@@ -4,7 +4,7 @@ import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 export { definitionOrigin, isFrozenRegisteredManifest, platformDefinition } from "./platform-definitions.js";
 import { lifecycleGuarded } from "./lifecycle-machine.js";
-import { assertContributionMatchesManifest, offeredManifest } from "./contribution.js";
+import { assertContributionMatchesManifest, offeredManifest, undeliveredStateMachines, type PluginStartNotice } from "./contribution.js";
 import { definitionOrigin, platformDefinition } from "./platform-definitions.js";
 import { pluginManifestDigest } from "./identity.js";
 import { UNINSTALL_PENDING, assertConsentCovers, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, saveInstalled, assertDeclarationsFree, assertStartable, holdsInstalledEdition, versionChangeRecord, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
@@ -81,6 +81,8 @@ export class PluginRuntime implements PluginRuntimeApi {
       owners: PluginOwners; scope?: "home" | "project"; inProcess?: InProcessAdmission;
       /** The packages the release carries in its bundled folder: their UUIDs install only as that folder's package (P-13). None given, none. */
       releaseIds?: ReleasePackages;
+      /** Told what a start let through but the Host may want on record (D-07); it records and never throws, and nothing waits on it. */
+      notice?: (notice: PluginStartNotice) => void;
       actions?: PluginRuntimeActions },
   ) {
     if (!options?.owners) throw pluginErrors.state_invalid("Runtime 需要宿主明确给出随构建发布的插件及其主人");
@@ -696,6 +698,8 @@ export class PluginRuntime implements PluginRuntimeApi {
             checkGrant: permission => { this.capturePermission(record.install_id, permission); } });
         this.actionDisposers.set(record.install_id, actions.register?.(definition, contribution, record, registration) ?? actions.registry.registerProvider(registration));
       }
+      const machines = undeliveredStateMachines(definition.manifest, contribution);
+      if (machines > 0) this.options.notice?.({ code: "plugin.state_machines_undelivered", plugin_id: record.plugin_id, install_id: record.install_id, machines });
     } catch (error) {
       const live = this.liveContext(record.install_id);
       try {

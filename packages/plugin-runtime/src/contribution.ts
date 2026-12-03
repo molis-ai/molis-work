@@ -138,6 +138,22 @@ function sameMachine(declared: StateMachineDeclaration, delivered: StateMachineD
 }
 
 /**
+ * How many machines the Manifest declares that code returning none leaves unrun. Never a reason to refuse the start (decision 70, D-07):
+ * the Runtime only reports it (`PluginStartNotice`).
+ */
+export interface PluginStartNotice {
+  readonly code: "plugin.state_machines_undelivered";
+  readonly plugin_id: string;
+  readonly install_id: string;
+  /** How many declared machines its code left unrun; never their ids, states or anything the plugin holds. */
+  readonly machines: number;
+}
+
+export function undeliveredStateMachines(manifest: PluginManifest, contribution: PluginContribution): number {
+  return contribution.state_machines === undefined ? manifest.state_machines?.length ?? 0 : 0;
+}
+
+/**
  * State machines are redeemed like everything else the Manifest declares: a machine the code runs but the Manifest does not
  * declare, or declares differently, fails the start and names the machine. Code that returns none owes none, whoever wrote it
  * (decision 70: state machines are declared by choice). Triggers are not part of the declaration and are never looked up (SMP-15).

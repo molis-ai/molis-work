@@ -151,8 +151,9 @@ export interface AgentRoundSkill extends AgentFrozenSkill {
 
 export interface AgentMcpToolRef {
   server: string;
-  /** The tool's name on that server: a call uses the shape the service offers now; a tool the service no longer offers is refused. */
   tool: string;
+  /** The tool's shape as chosen: execution refuses it once the service offers another shape, and the person chooses again. */
+  version: string;
   server_label?: string;
   /** Pins the endpoint, credentials and launch configuration, independently of tool schema. */
   configuration_version: number;

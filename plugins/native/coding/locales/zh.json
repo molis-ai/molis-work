@@ -686,6 +686,7 @@
     "coding.field.mcp-server": "MCP 服务",
     "coding.field.mcp-source": "MCP 资料服务",
     "coding.field.mcp-tool": "MCP 工具",
+    "coding.field.mcp-version": "MCP 版本",
     "coding.field.method-path": "技能目录",
     "coding.field.new-step": "新步骤",
     "coding.field.next": "下一步",

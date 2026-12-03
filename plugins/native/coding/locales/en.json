@@ -710,6 +710,7 @@
     "coding.field.mcp-server": "MCP service",
     "coding.field.mcp-source": "MCP source",
     "coding.field.mcp-tool": "MCP tool",
+    "coding.field.mcp-version": "MCP version",
     "coding.field.method-path": "Skill directory",
     "coding.field.new-step": "the new step",
     "coding.field.next": "Next step",

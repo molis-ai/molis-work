@@ -74,7 +74,7 @@ export interface AgentMcpLibrary {
   }): Promise<AgentMcpCallResult>;
 }
 
-export interface AgentMcpToolDescriptor extends Required<Pick<AgentMcpToolRef, "server" | "tool" | "configuration_version" | "server_label">> {
+export interface AgentMcpToolDescriptor extends Required<Pick<AgentMcpToolRef, "server" | "tool" | "version" | "configuration_version" | "server_label">> {
   description: string;
   input_schema: Record<string, unknown>;
 }

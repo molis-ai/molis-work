@@ -285,7 +285,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       return prologueReviewReference(index.owner, `prologue:${pending.ref.id}`, effect, {
         run: { session_id: pending.origin!.session, run_id: pending.origin!.run },
         directory: attempt.frozen.directory?.canonical_path, action,
-        mcp: mcp && { server: mcp.server, tool: mcp.tool, configuration_version: mcp.configuration_version },
+        mcp: mcp && { server: mcp.server, tool: mcp.tool, version: mcp.version, configuration_version: mcp.configuration_version },
       }, pending.ref.id);
     },
     async document(pending) {

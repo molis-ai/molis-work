@@ -706,6 +706,7 @@
     "coding.field.mcp-server": "MCPサービス",
     "coding.field.mcp-source": "MCP資料ソース",
     "coding.field.mcp-tool": "MCPツール",
+    "coding.field.mcp-version": "MCPバージョン",
     "coding.field.method-path": "スキルフォルダ",
     "coding.field.new-step": "新しいステップ",
     "coding.field.next": "次のステップ",

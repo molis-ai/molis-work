@@ -19,7 +19,7 @@ import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import { createPrologueCompactor } from "./prologue-compaction.js";
 import type { PrologueCredentialBridge } from "./prologue-credentials.js";
 import type { PrologueEffects } from "./prologue-effects.js";
-import { mcpConnectionId, type createPrologueMcpLibrary } from "./prologue-mcp.js";
+import { mcpConnectionId, mcpToolVersion, type createPrologueMcpLibrary } from "./prologue-mcp.js";
 import type { createPrologueMemory } from "./prologue-memory.js";
 import type { createSessionMessages } from "./prologue-messages.js";
 import { inlineMethods } from "./prologue-methods.js";
@@ -220,10 +220,9 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
   for (const selected of input.mcp_tools ?? []) {
     const conn = runtime.mcp.list().find(item => item.id === mcpConnectionId(selected))!;
     const snapshot = runtime.mcp.snapshotOf(conn.ref);
-    const at = snapshot.tools.findIndex(tool => tool.name === selected.tool);
+    const at = snapshot.tools.findIndex(tool => tool.name === selected.tool && mcpToolVersion(tool) === selected.version);
     const adopted = runtime.adoptMcpTools(conn.ref);
-    // The tool is chosen by name: only a tool the service no longer offers is refused (no shape or version pinning).
-    if (at < 0 || !adopted[at]) throw agentErrors.capability_unavailable("服务里已没有这个 MCP 工具，请重新选择");
+    if (at < 0 || !adopted[at]) throw new Error("MCP 工具已变化，请重新选择");
     mcpTools.push(adopted[at]!);
   }
   mcpTools.sort(compareCodeUnits);

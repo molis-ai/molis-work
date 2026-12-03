@@ -2,7 +2,7 @@ import path from "node:path";
 import { hostLog } from "./host-log.js";
 import type { ActionDefinition, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpLibrary, AgentMcpToolDescriptor, AgentSkillOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { createMcpVersionBook, createRegistrationSet, EXTERNAL_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION, mcpIdPart, mcpInputContract, mcpInputFingerprint, mcpToolDescription, readJsonFile, writeJsonFile } from "./mcp-tool-actions.js";
+import { createMcpVersionBook, createRegistrationSet, EXTERNAL_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION, mcpIdPart, mcpInputContract, mcpToolDescription, readJsonFile, writeJsonFile } from "./mcp-tool-actions.js";
 import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
 import { observeConnectionCall } from "./connector-call-observation.js";
 import { projectMcpProviderId, projectMcpRevision } from "./connector-project-status.js";
@@ -17,7 +17,7 @@ type Seen = Place & { plugin_id: string; runtime_id: string; tools: AgentMcpTool
 /**
  * Tools of connected external MCP servers enter the same project directory as every plugin action.
  * The SDK keeps configuration provenance; the Host owns each server provider independently of its source plugin,
- * so its label groups its tools. A tool's version changes whenever the server's configuration or the tool's input shape
+ * so its label groups its tools. A tool's version changes whenever the server's configuration or the tool's shape
  * does, so saved references never silently run a different tool.
  */
 export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalHost; homeDirectory?: string }) {
@@ -63,7 +63,7 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
     for (const [server, list] of byServer) {
       const entries = list.map(tool => { const contract = mcpInputContract(tool.input_schema); return { tool, contract, definition: {
         capability_id: `${EXTERNAL_MCP_CAPABILITY_PREFIX}${mcpIdPart(server)}.${mcpIdPart(tool.tool)}`,
-        version: versions.versionOf(JSON.stringify([pluginId, server, tool.tool]), `${tool.configuration_version}:${mcpInputFingerprint(tool.input_schema)}`), operation: "command" as const,
+        version: versions.versionOf(JSON.stringify([pluginId, server, tool.tool]), `${tool.configuration_version}:${tool.version}`), operation: "command" as const,
         action: { title: tool.tool, description: mcpToolDescription(tool.server_label, tool.description),
           // Every caller uses its own action authority; the source plugin does not lend its identity.
           kind: "operation" as const, scope: "project" as const, audiences: ["user", "workflow", "agent", "mcp", "plugin"] as const, permissions: [EXTERNAL_MCP_PERMISSION],

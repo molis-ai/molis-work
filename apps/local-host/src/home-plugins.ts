@@ -16,11 +16,13 @@ import { registerInstalledActions } from './installed-action-registration.js';
 import { assertDatabaseEntries } from "./plugin-database-entries.js";
 import { assertImageGenerationEntries } from "./plugin-image-generation-entries.js";
 import { assertProjectCleanupEntries, registerPluginProjectCleanup, type PluginProjectCleanup } from "./plugin-project-cleanup.js";
-import { fixtureAdmission, pluginHomeFor, projectFixtureEntries } from "./home-side.js";
+import { bundledDirectoryFor, fixtureAdmission, pluginHomeFor, projectFixtureEntries } from "./home-side.js";
 import { assertOwnerFilesEntries } from "./plugin-owner-files-entries.js";
 import { openHomePluginStore } from "./home-plugin-store.js";
 import { openPluginInstallationDirectory } from "./plugin-installation-directory.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
+import { releasePackagesFor } from "./host-plugin-ids.js";
+import { localPublisherKeyId } from "./installed-plugin-publisher.js";
 import type { PluginPlatform } from "./plugin-platform.js";
 import { closeHomePlugins } from "./plugin-platform-close.js";
 import { assertSurfacePresentation, createHomeInstallationScope, type SurfaceInstallCatalog, type SurfaceInstallRegistry } from "./surface-installation.js";
@@ -223,7 +225,7 @@ async function startHomePlatformRuntime(input: {
     imageGeneration: identity.imageGenerationFor, ownerFiles: identity.ownerFilesFor,
     localePacks: identity.localePacks });
   const ledger = new SqlitePluginConsentLedger(db);
-  const runtime: PluginRuntime = new PluginRuntime(repository, executor, { consents: ledger, scope: "home", permissionDeclarations: projectedPermissionDeclarations, owners: HOST_CODE_OWNERS, inProcess: fixtureAdmission([], undefined), declarationOwners: declarationOwnersFor(options.home, { db, scope: { kind: "home" } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)),
+  const runtime: PluginRuntime = new PluginRuntime(repository, executor, { consents: ledger, scope: "home", permissionDeclarations: projectedPermissionDeclarations, owners: HOST_CODE_OWNERS, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home), () => localPublisherKeyId(options.home)), inProcess: fixtureAdmission([], undefined), declarationOwners: declarationOwnersFor(options.home, { db, scope: { kind: "home" } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)),
     assertPresentation: (manifest, rollback) => assertSurfacePresentation(manifest, installationScope.catalog(), runtime, rollback),
     actions: { registry: options.registry,
       register: (definition, contribution, record, registration) => registerInstalledActions(definition, contribution, record, registration,

@@ -499,12 +499,11 @@ test("RAC-1680 S-84 S-reserved-host-prefix a package with a UUID the Host's buil
   } finally { await h.done(); }
 });
 
-test("PSD-04 S-reserved-host-prefix a signed package is refused any system. id at the preview, before anything is written", async () => {
+test("PSD-04 PSD-04a S-reserved-host-prefix a signed package from outside the release folder is refused the release's own pack UUID and any system. id at the preview, before anything is written", async () => {
   const h = await harness(undefined, true);
   try {
     const publisher = newPublisher();
-    // A pack UUID the release folder carries is not reserved (PSD-04a, the install-identity suite): only `system.` ids and the Host's own code are.
-    const ids = ["system.example", "system.shelf", "system.artifacts", "system.characters"];
+    const ids = ["ab5074d0-0b24-4126-88f0-451866f53709", "system.example", "system.shelf", "system.artifacts", "system.characters"];
     const results: Record<string, string> = {};
     for (const id of ids) results[id] = await h.service.preview({ bundle: signedPackage(publisher, undefined, { pluginId: id }) }, who)
       .then(() => "previewed", (error: unknown) => error instanceof ActionError ? error.code : String(error));

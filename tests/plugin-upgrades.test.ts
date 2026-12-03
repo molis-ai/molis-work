@@ -1,3 +1,4 @@
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -47,7 +48,7 @@ test("compatible code can restore an older install without changing its version 
     async start(context) { v2Starts += 1; return original.start(context); },
   };
 
-  const firstRuntime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+  const firstRuntime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
   const firstSupervisor = new PluginSupervisor(firstRuntime);
   const first = await firstSupervisor.start([{ definition: old }]);
   assert.deepEqual(first.running, [old.manifest.plugin_uuid]);
@@ -55,7 +56,7 @@ test("compatible code can restore an older install without changing its version 
   const generation = firstRuntime.get(installId).installation_generation;
   assert.equal(v1Starts, 1);
 
-  const reopenedRuntime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+  const reopenedRuntime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
   const reopenedSupervisor = new PluginSupervisor(reopenedRuntime);
   const reopened = await reopenedSupervisor.start([{ definition: next }]);
   assert.deepEqual(reopened.running, [next.manifest.plugin_uuid]);
@@ -84,11 +85,11 @@ test("an undeclared newer Manifest cannot start or alter the older installation"
   const repository = new MemoryPluginRuntimeRepository();
   const old: PluginDefinition = { ...original, manifest: { ...original.manifest, version: "1.0.0" } };
   const next: PluginDefinition = { ...original, manifest: { ...original.manifest, version: "2.0.0" } };
-  const first = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+  const first = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
   const installed = first.install({ definition: old, deployment: "local", grants: ["network:github.com", "secret:github"] });
   await first.start(installed.install.install_id);
 
-  const reopened = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+  const reopened = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
   const supervisor = new PluginSupervisor(reopened);
   const report = await supervisor.start([{ definition: next }]);
   assert.deepEqual(report.running, []);
@@ -103,7 +104,7 @@ test("a same-version Manifest change is usable only with an exact compatibility 
   const original = createGithubIntegrationPlugin({ providerFor: () => provider });
   const repository = new MemoryPluginRuntimeRepository();
   const old: PluginDefinition = { ...original, manifest: { ...original.manifest, version: "1.0.0" } };
-  const initialRuntime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+  const initialRuntime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
   const installed = initialRuntime.install({ definition: old, deployment: "local", grants: ["network:github.com", "secret:github"] });
   await initialRuntime.start(installed.install.install_id);
 
@@ -116,7 +117,7 @@ test("a same-version Manifest change is usable only with an exact compatibility 
       upgrade_compatibility: { compatible_from_versions: ["1.0.0"] },
     },
   };
-  const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+  const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
   const supervisor = new PluginSupervisor(runtime);
   const report = await supervisor.start([{ definition: changed }]);
   assert.deepEqual(report.running, [changed.manifest.plugin_uuid]);
@@ -124,7 +125,7 @@ test("a same-version Manifest change is usable only with an exact compatibility 
   assert.equal(runtime.get(installed.install.install_id).manifest_digest, installed.install.manifest_digest);
   assert.deepEqual(supervisor.upgradeCandidates(), []);
 
-  const deniedRuntime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+  const deniedRuntime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
   const denied = new PluginSupervisor(deniedRuntime);
   const undeclared = { ...changed, manifest: { ...changed.manifest, upgrade_compatibility: undefined } };
   const rejected = await denied.start([{ definition: undeclared }]);
@@ -224,7 +225,7 @@ for (const shape of ["above the build's version", "at the build's version with a
 
 test("SKC-10 S-skill-import cancellation during Runtime upgrade validation restores the old release without recording a failed new version", async () => {
   const original = createGithubIntegrationPlugin({ providerFor: () => provider });
-  const repository = new MemoryPluginRuntimeRepository(), runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+  const repository = new MemoryPluginRuntimeRepository(), runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
   const old: PluginDefinition = { ...original, manifest: { ...original.manifest, version: "1.0.0" } };
   const supervisor = new PluginSupervisor(runtime);
   await supervisor.start([{ definition: old }]);
@@ -252,7 +253,7 @@ test("SKC-10 a cancelled Runtime start waits out the lock but cannot write runni
   let entered!: () => void, resume!: () => void, holdStop = false;
   const reached = new Promise<void>(resolve => { entered = resolve; }), held = new Promise<void>(resolve => { resume = resolve; });
   const definition: PluginDefinition = { ...original, async stop(context) { if (holdStop) { entered(); await held; } await original.stop?.(context); } };
-  const repository = new MemoryPluginRuntimeRepository(), runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+  const repository = new MemoryPluginRuntimeRepository(), runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
   const supervisor = new PluginSupervisor(runtime); await supervisor.start([{ definition }]);
   const id = runtime.list()[0]!.install_id, controller = new AbortController(), cancelled = new Error("cancelled queued start");
   holdStop = true;

@@ -5,7 +5,7 @@ import { ActionError, type ActionDefinition, type ActionProviderRegistration } f
 import type { PluginDefinition, PluginExecutor, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL, PluginRuntime,
-  SqlitePluginRuntimeRepository, resolveActionProviderId, type PluginOwners } from "@molis-ai/molis-work-plugin-runtime";
+  SqlitePluginRuntimeRepository, resolveActionProviderId, type PluginOwners, type ReleasePackages } from "@molis-ai/molis-work-plugin-runtime";
 import { ISOLATED_OWNERS, ownersOf } from "./fixtures/isolated-host.js";
 
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
@@ -26,7 +26,7 @@ const installOwned = (runtime: PluginRuntime, owners: ReturnType<typeof ownersOf
 };
 
 /** Observe all writes through the actual Runtime ports, including the kept-data hook that must never run on an identity refusal. */
-function observed(owners: PluginOwners = ISOLATED_OWNERS) {
+function observed(owners: PluginOwners = ISOLATED_OWNERS, releaseIds?: ReleasePackages) {
   const repository = new MemoryPluginRuntimeRepository(), consents = new MemoryPluginConsentLedger(), actions = new ActionService();
   const effects: string[] = [], privateData = new Map<string, string>();
   const rows = new Map<string, PluginInstanceRecord>();
@@ -41,7 +41,7 @@ function observed(owners: PluginOwners = ISOLATED_OWNERS) {
   const storage = { get: repository.get.bind(repository), list: repository.list.bind(repository), save: (r: PluginInstanceRecord) => {
     effects.push("save"); rows.set(r.install_id, structuredClone(r)); repository.save(r);
   } };
-  const runtime = new PluginRuntime(storage, executor, { owners, consents: ledger, actions: { registry: actions, project_id: "p" } });
+  const runtime = new PluginRuntime(storage, executor, { owners, ...(releaseIds ? { releaseIds } : {}), consents: ledger, actions: { registry: actions, project_id: "p" } });
   const snapshot = () => ({ installs: runtime.list(), effects: [...effects], rows: [...rows.values()], privateData: [...privateData],
     consents: runtime.list().flatMap(r => consents.consents(r.plugin_id)) });
   function refused(run: () => unknown, expected = "plugin.id_namespace_conflict") {
@@ -83,13 +83,21 @@ test("PSD-04 S-reserved-host-prefix no package installs under the platform's own
   assert.equal(installOwned(h.runtime, owners, manifest("system.shelf", "host-label")).install.publisher_trust, "host", "the platform's own Shelf runs in the runtime");
 });
 
-test("PSD-04a S-reserved-host-prefix a UUID this release ships in its package folder is not reserved", () => {
-  // Batch 113 X-1a: a content pack the release carries in its package folder is not code the Host's build owns, so its UUID is not among
-  // the owners' ids and the Runtime holds it for no signer. Another publisher's package under that UUID is the Host's one-per-library
-  // rule at the confirmation (S-84), not an identity refusal here.
-  const h = observed(ownersOf());
-  assert.equal(install(h.runtime, "6f847bc6-d6e6-45fe-9f2e-98fc57c5fda7", `ed25519:sha256:${"a".repeat(64)}`).install.plugin_id, "6f847bc6-d6e6-45fe-9f2e-98fc57c5fda7");
+/** A release folder that carries `ids`, each signed by `signer` (the folder's key, or this Home's for a package it ships unsigned). */
+const FOLDER_KEY = `ed25519:sha256:${"a".repeat(64)}`, OTHER_KEY = `ed25519:sha256:${"b".repeat(64)}`;
+const release = (ids: readonly string[], signer = FOLDER_KEY): ReleasePackages => ({ has: id => ids.includes(id), signedBy: (id, signature) => ids.includes(id) && signature === signer });
+const sandboxed = (pluginId: string, signature: string): PluginDefinition => ({ ...definition(manifest(pluginId, signature)), execution: "sandbox" });
+
+test("PSD-04a S-reserved-host-prefix a UUID this release ships in its package folder installs only as that folder's package, and other UUIDs stay open", () => {
+  // 44C P-13, kept under decision 70 until X-6's official-UUID list replaces it: where the code comes from decides, not a trust level.
+  const shipped = "6f847bc6-d6e6-45fe-9f2e-98fc57c5fda7", h = observed(ownersOf(), release([shipped]));
+  // Another signer, an unsigned label, or code in the Host's process (a development directory's plugin) does not take the release's id.
+  h.refused(() => h.runtime.install({ definition: sandboxed(shipped, OTHER_KEY), deployment: "local", grants: [] }));
+  h.refused(() => h.runtime.install({ definition: sandboxed(shipped, "official-looking-label"), deployment: "local", grants: [] }));
+  h.refused(() => install(h.runtime, shipped, FOLDER_KEY));
+  assert.equal(h.runtime.install({ definition: sandboxed(shipped, FOLDER_KEY), deployment: "local", grants: [] }).install.plugin_id, shipped);
   assert.equal(install(h.runtime, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", "someone").install.plugin_id, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9");
+  assert.equal(h.runtime.install({ definition: sandboxed("294ae82b-b3fe-4dd6-8e65-28613de2a18e", OTHER_KEY), deployment: "local", grants: [] }).install.plugin_id, "294ae82b-b3fe-4dd6-8e65-28613de2a18e");
 });
 
 test("W1-c2 S-reserved-host-prefix the Runtime refuses a platform text_prefix to every installation but its owner, whatever path reached it", () => {
@@ -132,6 +140,36 @@ function actionable(id: string, signature: string, calls: string[]) {
     async start() { calls.push(`start:${id}`); return { kind: "app", actions: [{ ...action, handle: () => { calls.push(`handle:${id}`); return id; } }] }; } };
   return { plugin, action };
 }
+
+test("P-13 S-reserved-host-prefix a release id is taken only as that folder's package, at install and again at every start, so a record that skipped the preview never runs", async () => {
+  const shipped = "6f847bc6-d6e6-45fe-9f2e-98fc57c5fda7";
+  // At start: a record for the id signed by another key arrives through the repository (as if installed past the preview, here by a
+  // Runtime that was told of no release package); the Host's Runtime, which knows the folder, refuses it before activation, at start and recovery.
+  for (const restart of [false, true]) {
+    const db = openTestSqlite(":memory:"); db.exec(PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL);
+    try {
+      const repository = new SqlitePluginRuntimeRepository(db), service = new ActionService(), calls: string[] = [];
+      const forged = actionable(shipped, OTHER_KEY, calls), genuine = actionable(shipped, FOLDER_KEY, calls);
+      const forgedPlugin: PluginDefinition = { ...forged.plugin, execution: "sandbox" }, genuinePlugin: PluginDefinition = { ...genuine.plugin, execution: "sandbox" };
+      const lax = new PluginRuntime(repository, undefined, { owners: ownersOf(), actions: { registry: service, project_id: "p" } });
+      const record = lax.install({ definition: forgedPlugin, deployment: "local", grants: [] }).install;
+      const strictOptions = { owners: ownersOf(), releaseIds: release([shipped]), actions: { registry: service, project_id: "p" } };
+      const runtime = restart ? new PluginRuntime(new SqlitePluginRuntimeRepository(db), undefined, strictOptions) : new PluginRuntime(repository, undefined, strictOptions);
+      runtime.register(forgedPlugin);
+      await assert.rejects(runtime.start(record.install_id), code("plugin.id_namespace_conflict"));
+      assert.equal(runtime.get(record.install_id).state, "crashed"); assert.equal(runtime.get(record.install_id).last_error_code, "plugin.id_namespace_conflict");
+      await assert.rejects(runtime.recover(record.install_id), code("plugin.id_namespace_conflict"));
+      assert.deepEqual(calls, [], "the forged package never started");
+      assert.deepEqual(service.discover(caller), [], "nothing registered under the release id");
+      await runtime.uninstall(record.install_id);
+      // The package as the release signs it installs and starts in the same Runtime.
+      const kept = runtime.install({ definition: genuinePlugin, deployment: "local", grants: [] }).install;
+      await runtime.start(kept.install_id);
+      assert.deepEqual(calls, [`start:${shipped}`]);
+      await runtime.stop(kept.install_id);
+    } finally { db.close(); }
+  }
+});
 
 test("RAC-396 S-75 an installation's actions are registered as its package in the sandbox, and under its plugin id only when it runs in the Host's process", async () => {
   const id = "54b72863-5464-4221-bf2d-5fbae3fd2d8d";

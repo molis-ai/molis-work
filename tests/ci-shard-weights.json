@@ -1310,7 +1310,6 @@
  "tests/plugin-image-generation.test.ts": 14,
  "tests/plugin-in-process-call-sites.test.ts": 2,
  "tests/plugin-input-graph.test.ts": 1,
- "tests/plugin-install-trust-call-sites.test.ts": 8,
  "tests/plugin-interaction-answer.test.ts": 8,
  "tests/plugin-isolation-restart.test.ts": 1,
  "tests/plugin-lifecycle-states.test.ts": 1,

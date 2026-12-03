@@ -5,15 +5,16 @@
  * installing one is the same preview and confirmation, its publisher is not pinned in advance, and none goes through a built-in
  * `registration` or is owned as the Host's code. Reading them installs nothing, registers no Skill and keeps no setting.
  */
-import { constants } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readdirSync, readFileSync } from 'node:fs';
 import { lstat, open, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { pluginErrors, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { isPluginUuid } from '@molis-ai/molis-work-contracts/platform/plugin-identity';
 import type { LocalPackageSignInput } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { completeContentPackagePayload } from '@molis-ai/molis-work-plugin-sdk';
-import { verifyPluginPackageSignature } from '@molis-ai/molis-work-plugin-runtime';
+import { verifyPluginPackageSignature, type ReleasePackages } from '@molis-ai/molis-work-plugin-runtime';
 import { readKeptPackage, type KeptPackage } from './sandbox-package.js';
 
 /** A signed package is at most this big, as the CLI and the install read one. */
@@ -26,6 +27,62 @@ const MAX_PACKAGE_BYTES = 64 * 1024 * 1024;
  */
 export function bundledPackagesDirectory(): string {
   return path.join(path.dirname(fileURLToPath(import.meta.url)), 'bundled-plugins');
+}
+
+/**
+ * The plugin UUIDs a release folder carries, read from its file names (`<plugin_uuid>.json`, `<plugin_uuid>.draft.json`)
+ * without opening them (S-reserved-host-prefix). A package is still verified in full when it is listed or previewed; this only says which
+ * ids only the folder's own package may install. A folder that is not there carries none.
+ */
+export function releasePackageIds(directory: string): ReadonlySet<string> {
+  let names: string[];
+  try { names = readdirSync(directory); } catch { return new Set(); }
+  return new Set(names.map(name => name.endsWith(DRAFT_SUFFIX) ? name.slice(0, -DRAFT_SUFFIX.length) : name.endsWith('.json') ? name.slice(0, -'.json'.length) : '')
+    .filter(isPluginUuid));
+}
+
+/**
+ * The release's packages as the Runtime checks them at install and at every start (S-reserved-host-prefix, 44C
+ * P-13): an id the folder carries, signed as the folder's package is. A package the folder ships signed (`<plugin_uuid>.json`) installs
+ * only under the key that signed it there, verified for the current release; one it ships unsigned (`<plugin_uuid>.draft.json`) only under this Home's own
+ * publisher key (`localKey`), the one that signs it when the person installs it. A version older than the folder's still passes, since
+ * the signer is what is bound; a package with the same id signed by anyone else does not.
+ */
+export function releasePackages(directory: string, ids: ReadonlySet<string>, localKey: () => string | null): ReleasePackages {
+  return {
+    has: pluginId => ids.has(pluginId),
+    signedBy(pluginId, signature) {
+      if (!ids.has(pluginId)) return false;
+      try {
+        const raw = readReleaseFile(path.join(directory, pluginId + '.json'));
+        if (raw !== undefined) {
+          const { bundle, key_id } = verifyPluginPackageSignature(JSON.parse(raw));
+          const { manifest } = readKeptPackage(bundle.payload);
+          return manifest.kind === 'content' && manifest.plugin_uuid === pluginId && key_id === signature;
+        }
+        const draft = readReleaseFile(path.join(directory, pluginId + DRAFT_SUFFIX));
+        if (draft === undefined) return false;
+        const { manifest } = readKeptPackage(completeContentPackagePayload(draftOf(JSON.parse(draft)), UNSIGNED));
+        const key = localKey();
+        return key !== null && manifest.plugin_uuid === pluginId && manifest.kind === 'content' && key === signature;
+      } catch { return false; }
+    },
+  };
+}
+
+/** Only an absent signed release can defer to a verified Home-signable draft. */
+function readReleaseFile(file: string): string | undefined {
+  let fd: number;
+  try { fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > MAX_PACKAGE_BYTES) throw pluginErrors.package_invalid('随包文件无效');
+    return readFileSync(fd, 'utf8');
+  } finally { closeSync(fd); }
 }
 
 /** One bundled package that verified: its file in the folder, the signed bundle as it lies there, its Manifest as read, and the key that signed it. */

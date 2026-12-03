@@ -29,6 +29,7 @@ import { assertSafeManifestPatterns, readKeptPackage, type KeptPackage, type Kep
 import { skillInstallPreviews } from './skill-install-preview.js';
 import { packagedRelease, type SandboxPackageStore } from './sandbox-package-store.js';
 import { HOST_CODE_OWNERS } from './host-code-owners.js';
+import { RELEASE_PACKAGE_IDS } from './host-plugin-ids.js';
 import { assertUpgradeOf, upgradeRefusal } from './package-upgrade.js';
 import { isPendingUninstall } from './installed-plugin-lifecycle.js';
 import { installedPluginViews, jobViews, permissionViews, type InstalledPluginEntry } from './plugin-installed-view.js';
@@ -36,7 +37,7 @@ import { sandboxProjectedPermissions } from '@molis-ai/molis-work-plugin-sdk';
 import { assertConnectorText, connectorWords } from "./connector-words.js";
 import { validateSandboxHomeSchema } from './plugin-sandbox-home-library.js';
 import { assertSurfacePresentation, withSurfacePresentationCheck, type SurfaceInstallCatalog } from './surface-installation.js';
-import { readBundledPackages } from './bundled-packages.js';
+import { bundledPackagesDirectory, readBundledPackages, releasePackageIds } from './bundled-packages.js';
 import type { InstallScope } from './plugin-holders.js';
 import { withDiscardCleanup } from './plugin-installation-cleanup.js';
 import type { PackageControlOutcome } from './uninstall-retained.js';
@@ -291,6 +292,11 @@ export class PluginInstallService {
     // The same refusals the Runtime makes at install (S-75.2, S-reserved-host-prefix), here before anything is confirmed (S-84): an id, a
     // default-rule key or a word prefix that has an owner is not this package's to take.
     assertIdUnowned(manifest.plugin_uuid, HOST_CODE_OWNERS);
+    // A UUID the release carries in its bundled folder is taken only from that folder (S-reserved-host-prefix, P-13).
+    const releaseIds = this.ports.bundledDirectory && this.ports.bundledDirectory !== bundledPackagesDirectory()
+      ? releasePackageIds(this.ports.bundledDirectory) : RELEASE_PACKAGE_IDS;
+    if (releaseIds.has(manifest.plugin_uuid) && !('bundled' in input))
+      throw pluginErrors.id_namespace_conflict(`插件 ${manifest.plugin_uuid} 是本次发布随包带的，只能从随包的那一份安装`);
     assertOwnedNames(manifest, HOST_CODE_OWNERS);
     const rows = await this.ports.installed(who.project_id, manifest.plugin_uuid);
     const kept = { home: undefined, project: incompatibleGeneration(rows, manifest) };

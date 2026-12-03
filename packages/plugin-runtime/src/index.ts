@@ -8,7 +8,7 @@ import { assertContributionMatchesManifest, offeredManifest } from "./contributi
 import { definitionOrigin, platformDefinition } from "./platform-definitions.js";
 import { pluginManifestDigest } from "./identity.js";
 import { UNINSTALL_PENDING, assertConsentCovers, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, saveInstalled, assertDeclarationsFree, assertStartable, holdsInstalledEdition, versionChangeRecord, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
-import { resolveActionProviderId, assertInstallIdentity, assertOwnedNames, assertStartIdentity, isIdentityFailure, ownsDefinition, type InProcessAdmission, type PluginOwners } from "./install-identity.js";
+import { resolveActionProviderId, assertInstallIdentity, assertOwnedNames, assertStartIdentity, isIdentityFailure, ownsDefinition, type InProcessAdmission, type PluginOwners, type ReleasePackages } from "./install-identity.js";
 import { InstallLocks } from "./install-locks.js";
 import { recordInstallConsents, type PluginConsentLedger } from "./consent-ledger.js";
 import { pluginActionProvider, type PluginRuntimeActions } from "./action-provider.js";
@@ -79,6 +79,8 @@ export class PluginRuntime implements PluginRuntimeApi {
       permissionDeclarations?(definition: PluginDefinition): readonly PluginPermissionDeclaration[] | undefined;
       /** What the Host's build owns (`PluginOwners`); required even for a Host shipping no plugins (S-75). `inProcess`: the definitions its own code lets run in the process without owning a shipped id, exactly these objects (BL-588, S-75 ⑥); none given, nothing is checked (a test's bare Runtime; a gate has every production construction name it). */
       owners: PluginOwners; scope?: "home" | "project"; inProcess?: InProcessAdmission;
+      /** The packages the release carries in its bundled folder: their UUIDs install only as that folder's package (P-13). None given, none. */
+      releaseIds?: ReleasePackages;
       actions?: PluginRuntimeActions },
   ) {
     if (!options?.owners) throw pluginErrors.state_invalid("Runtime 需要宿主明确给出随构建发布的插件及其主人");
@@ -116,7 +118,7 @@ export class PluginRuntime implements PluginRuntimeApi {
   }
 
   install(given: PluginInstallInput, stageDiscard?: (previous: PluginInstanceRecord) => void): PluginLifecycleReceipt {
-    const input = { ...given, definition: platformDefinition(given.definition) }, owner = assertInstallIdentity(input, this.options.owners, this.options.scope, this.options.inProcess);
+    const input = { ...given, definition: platformDefinition(given.definition) }, owner = assertInstallIdentity(input, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds);
     assertOwnedNames(input.definition.manifest, this.options.owners);
     const receipt = this.installRecord(input, owner, stageDiscard);
     recordInstallConsents(this.options.consents, receipt.install, owner, input.consents ?? [], this.now());
@@ -254,7 +256,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       if (current.plugin_id !== target.plugin_uuid || current.publisher_signature !== target.publisher.signature) {
         throw pluginErrors.definition_conflict("升级目标必须属于同一插件和发布者签名");
       }
-      assertStartIdentity(input.definition, this.options.owners, this.options.scope, this.options.inProcess);
+      assertStartIdentity(input.definition, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds);
       const restoration = assertPresentationAdmitted(target, this.options.assertPresentation, { rollback: rollbackCode });
       if (current.version === target.version && current.manifest_digest !== pluginManifestDigest(target)) {
         throw pluginErrors.definition_conflict("同一版本的 Manifest 指纹不同，不能升级");
@@ -434,7 +436,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     assertPresentationAdmitted(definition.manifest, this.options.assertPresentation, { retained: current });
     let startedContext: PluginStartContext | null = null;
     try {
-      assertStartIdentity(definition, this.options.owners, this.options.scope, this.options.inProcess);
+      assertStartIdentity(definition, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds);
       if (current.state === "running" && this.hasLiveInstance(installId)) return this.receipt("start", current, true);
       const handle = declaresOnly(definition.manifest) ? undefined : await outsidePluginAction(() => this.executor.start(definition, this.activateContext(current, definition)));
       if (handle) {
@@ -579,7 +581,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     assertStartable(definition.manifest, current);
     const recoveryCount = current.recovery_count + 1;
     try {
-      assertStartIdentity(definition, this.options.owners, this.options.scope, this.options.inProcess);
+      assertStartIdentity(definition, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds);
       // Explicit release admits this attempt's start-time jobs; a failed start below restores quarantine.
       if (releaseQuarantine) this.repository.save({ ...current, state: "crashed", updated_at: this.now() });
       const handle = declaresOnly(definition.manifest) ? undefined : await outsidePluginAction(() => this.executor.start(definition, this.activateContext(current, definition)));

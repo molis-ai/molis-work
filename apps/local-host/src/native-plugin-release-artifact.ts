@@ -98,7 +98,9 @@ export function registerHostCode<Definition extends PluginDefinition>(definition
 
 /**
  * The entry's Runtime definition is the only way to reach its released files. An archived module never looks up current files. The
- * definition it creates is the one the Host's build owns (`registeredByHost`); a definition restored from an archive is not.
+ * definition it creates is the one the Host's build owns (`registeredByHost`); a definition restored from an archive is not. That
+ * never stops a registry entry: owned code always runs as this build (`directlyUsable`) and its code is never captured
+ * (`persistReleaseArtifact`), so the Supervisor never restores it.
  */
 export function registeredNativePlugin(entry: { create: () => PluginDefinition; package_name: string; factory_export: string },
   afterRestore?: (definition: PluginDefinition) => void) {

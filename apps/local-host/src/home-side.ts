@@ -143,6 +143,11 @@ export function installedFixturesFor(homeDirectory: string | undefined): Readonl
   return homeDirectory ? sides.get(path.resolve(homeDirectory))?.options.pluginFixtures?.installed : undefined;
 }
 
+/** The bundled folder the Host bound to this Home was given (a test's), or none: the release's own (`bundledPackagesDirectory`). */
+export function bundledDirectoryFor(homeDirectory: string | undefined): string | undefined {
+  return homeDirectory ? sides.get(path.resolve(homeDirectory))?.options.bundledPluginsDirectory : undefined;
+}
+
 /** A Host's test fixtures run in each partition beside the built-ins (batch 109-3): there is no Home start list for them. */
 export function fixtureDeclarationsFor(homeDirectory: string | undefined, scope: "home" | "project"): PluginPlatformEntry[] {
   return scope === "home" ? [] : pluginFixtureDeclarations(homeDirectory ? sides.get(path.resolve(homeDirectory))?.options.pluginFixtures?.project ?? [] : []);

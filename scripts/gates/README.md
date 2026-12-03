@@ -93,7 +93,6 @@ W4-08 给记忆、放置、搜索加同类规则时，可以在同一个模块�
 | 失败时说什么 | `<文件>: plugins/native/<包> may not import <名> (109-2 a: …)`、`… (109-2 b: …)`、`… may not load a computed module \`…\`` |
 | 怎么办 | 起进程用平台的受限执行服务；读写文件用平台的私有存储、`scratch()` 与审查写入原语；随包的文本在构建时打成模块再 import |
 | 已知限制 | `createRequire` 本身来自 `module`，在 Git 里已被 (b) 拒；Coding、Diff 里经别名间接加载不在此检查内 |
-| 页面程序门禁照旧看得见 | `pnpm health:check` 的 `rawFetchInScripts`（`browser-programs.mjs`、`browser-bundles.mjs`）以前认 `readFileSync(new URL("./x.js", import.meta.url), "utf8")` 读到的包；现在也认对 `client-module.mjs <包> <模块>` 写出的模块的默认 import，跟到构建这个包的同一个 esbuild 入口。没有构建步骤写出的模块仍然展开不了、失败（`tests/health-gates-browser-fetch.test.ts` 的 109-2 两条） |
 
 验证：`node scripts/run-tests.mjs tests/plugin-builtin-imports-boundary.test.mjs`（`pnpm boundary:test:built` 里跑，CI 的边界作业经它）。真实的树通过；三个插件里静态 `import`、`export … from`、动态 `import()`、`require`、`getBuiltinModule` 各违反一次都必须报；Git 的 `client.ts` 同样被拒；规则只在设定的目录生效（Coding 的 `fs`、别的插件的 `child_process`、`gitlab` 一类前缀相同的目录不报），注释与字符串不算；在临时树里核对走到了 `src` 以外的代码、跳过 `dist` 与依赖。
 

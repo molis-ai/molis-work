@@ -86,8 +86,7 @@ test("CIP-12 directory walkers and indirect rule imports still run for their inp
   assert.ok(files("packages/plugin-sdk/src/runtime.ts").includes("tests/health-gates-api-snapshot.test.ts"));
   assert.ok(files("skills/example/SKILL.md").includes("tests/cursor-skill-links.test.ts"));
   assert.ok(files("tests/ci-shard-weights.json").includes("tests/run-tests-shard.test.ts"));
-  assert.ok(files("scripts/gates/browser-graph.mjs").includes("tests/health-gates-browser-fetch.test.ts"));
-  assert.ok(files("scripts/gates/browser-graph.mjs").includes("tests/health-gates-source-counts.test.ts"));
+  assert.ok(files("scripts/gates/browser-graph.mjs").includes("tests/document-plugins-error-model.test.ts"));
   for (const input of ["docs/releases/POLICY.md", "tooling/gates/README.md", "docs/system/PACKAGE-BOUNDARIES.md"]) {
     for (const file of ["tests/doc-reference-gates.test.ts", "tests/doc-reference-gates-violations-1.test.ts", "tests/doc-reference-gates-violations-2.test.ts"]) {
       assert.ok(files(input).includes(file), `${input} selects ${file}`);

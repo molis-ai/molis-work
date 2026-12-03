@@ -3,7 +3,7 @@ import test from "node:test";
 import { ActionService, forgetInDirectoryPass, inDirectoryPass, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 
-const context: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", permissions: [] };
+const context: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 const provider = { provider_id: "notes", title: "笔记", kind: "system" as const, project_id: "project-one" };
 const action = (n: number): ActionDefinition => ({
   capability_id: `notes.read-${n}`, version: 1, operation: "query",
@@ -189,4 +189,49 @@ test("D0012 nested directory passes share a read and restore the outer pass afte
     assert.equal(rememberInDirectoryPass(owner, "key", () => ++reads), 1);
   });
   assert.equal(inDirectoryPass(() => rememberInDirectoryPass(owner, "key", () => ++reads)), 2);
+});
+
+// Kernel fix A (C-09): the check before an effect reads what is current. A caller's check between its two halves may stop the provider
+// synchronously; the last half sees it even when a directory pass is open around the call, and the handler writes nothing.
+test("kernel fix A C-09 a provider stopped by a caller's check during the check before an effect refuses the effect, inside a directory pass too", async () => {
+  const service = new ActionService();
+  let open = true, armed = false, wrote = 0;
+  const command = (n: number): ActionDefinition => ({ ...action(n), capability_id: `notes.write-${n}`, operation: "command",
+    action: { ...action(n).action, title: `写入 ${n}`, kind: "operation", effect: "local_write" } });
+  const later = command(1), now = command(2);
+  service.registerProvider({ provider, definitions: [later, now],
+    availability: () => open ? { available: true } : { available: false, code: "notes.closed", reason: "笔记库已关闭" },
+    handlers: [
+      { capability_id: later.capability_id, version: 1, handle: async execution => { armed = true; await execution.beforeEffect(); wrote++; return { ok: true }; } },
+      { capability_id: now.capability_id, version: 1, execution: "sync" as const, handle: execution => { armed = true; execution.assert_authority_current?.(); wrote++; return { ok: true }; } },
+    ] });
+  // The caller's own check is where, say, the installation is switched off: it happens while the effect is being checked.
+  const caller: ActionCallContext = { ...context, assert_authority_current: () => { if (armed) open = false; } };
+
+  await assert.rejects(service.invoke(caller, later, {}), (error: ActionError) => error.code === "notes.closed");
+  assert.equal(wrote, 0, "beforeEffect refused; the handler wrote nothing");
+
+  open = true; armed = false;
+  inDirectoryPass(() => {
+    assert.ok(service.discover(caller).every(view => view.availability.available), "the directory kept the provider as open");
+    assert.throws(() => service.invokeSync(caller, now, {}), (error: ActionError) => error.code === "notes.closed");
+  });
+  assert.equal(wrote, 0, "the last check did not take the directory's answer");
+});
+
+// Kernel fix A, review: a write made inside the check before an effect (an installation record saved by a caller's check, say) is
+// forgotten by the directory pass that check set aside, so the rows read after it in that pass read afresh.
+test("kernel fix A a write during the check before an effect is forgotten by the directory pass the call was made in", () => {
+  const service = new ActionService(), scope = {};
+  let reads = 0, armed = false;
+  const write: ActionDefinition = { ...action(1), capability_id: "notes.write-1", operation: "command", action: { ...action(1).action, kind: "operation", effect: "local_write" } };
+  service.registerProvider({ provider, definitions: [write], handlers: [{ capability_id: write.capability_id, version: 1, execution: "sync" as const,
+    handle: execution => { armed = true; execution.assert_authority_current?.(); return { ok: true }; } }] });
+  const caller: ActionCallContext = { ...context, assert_authority_current: () => { if (armed) forgetInDirectoryPass(scope, "install"); } };
+  inDirectoryPass(() => {
+    assert.equal(rememberInDirectoryPass(scope, "install", () => ++reads), 1);
+    assert.deepEqual(service.invokeSync(caller, write, {}), { ok: true });
+    assert.equal(rememberInDirectoryPass(scope, "install", () => ++reads), 2, "the record written during the check is read afresh");
+    assert.equal(rememberInDirectoryPass(scope, "install", () => ++reads), 2, "and kept again for the rest of the pass");
+  });
 });

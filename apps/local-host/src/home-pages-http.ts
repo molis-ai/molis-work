@@ -120,6 +120,7 @@ export async function handleHomePagesHttp(
         actor_id: LOCAL_PERSON_ACTOR_ID,
         project_id: project.project_id,
         audience: "plugin",
+        principal: { kind: "system" },
         permissions: LOCAL_OWNER_PERMISSIONS,
         signal: controller.signal,
       }, project);

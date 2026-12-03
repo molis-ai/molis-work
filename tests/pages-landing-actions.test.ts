@@ -25,7 +25,7 @@ async function fixture(run: (f: { client: ReturnType<MolisWorkLocalHost["actionC
   const home = await mkdtemp(join(tmpdir(), "pages-landing-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", permissions: PAGES_ACTION_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PAGES_ACTION_PERMISSIONS };
   const client = host.actionClient(ref);
   try {
     await initializeBoard(host, ref, { actor_id: "owner", idempotency_key: "init" });

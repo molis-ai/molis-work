@@ -299,7 +299,6 @@ export const SIDE_PANE_FACTORY = String.raw`({ops,getState,save=()=>{},remember=
   let selectionRevision=0;
   const ready=(inner,run)=>'loaded' in inner.dataset?run():inner.addEventListener('load',run,{once:true});
   let undoTimer=0;
-  const live=document.createElement('div');live.setAttribute('role','status');live.className='mw-sr-only';document.body.append(live);
   const undoLabel=record=>globalThis.t.text("workbench.side-panel.reopen-plugin",{plugin:record.title});
   const drawUndo=()=>{
     document.querySelector('[data-side-undo]')?.remove();
@@ -393,7 +392,7 @@ export const SIDE_PANE_FACTORY = String.raw`({ops,getState,save=()=>{},remember=
     const tab=tabOf(button?.dataset.sideTab);if(!tab)return;
     const record=ops.closeSideTab(getState(),tab.id);if(!record)return;
     clearTimeout(undoTimer);undoTimer=setTimeout(drawUndo,6020);
-    live.textContent=globalThis.t.text("workbench.side-panel.closed-plugin",{plugin:record.title})+' · '+undoLabel(record);
+    window.molisAnnounce?.(globalThis.t.text("workbench.side-panel.closed-plugin",{plugin:record.title})+' · '+undoLabel(record));
     remember?.(record,()=>reopen(record));
     if(open&&!side().open)setOpen(false);else if(record.active&&open)select(current());else draw();
     save();

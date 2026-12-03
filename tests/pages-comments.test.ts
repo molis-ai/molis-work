@@ -47,7 +47,7 @@ test("PAS-08 PAS-10: real action dispatcher refuses forged authorship, wrong tar
   const home = await mkdtemp(join(tmpdir(), "pages-comments-actions-")), store = openPagesStore(home, "a");
   const service = new ActionService(new CapabilityRegistry<ActionCallContext>());
   service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(store))) });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", permissions: ["pages:read", "pages:write"] };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read", "pages:write"] };
   try {
     assert.deepEqual(inspectActionDeclarations(Object.values(pagesCommentActions), undefined), []);
     const page = store.create({ title: "原评论", body: body(true) });
@@ -91,7 +91,7 @@ test("RAC-1632: pages.comments.append takes a 20000-character comment, counted i
   const home = await mkdtemp(join(tmpdir(), "pages-comments-unicode-")), store = openPagesStore(home, "a");
   const service = new ActionService(new CapabilityRegistry<ActionCallContext>());
   service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(store))) });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", permissions: ["pages:read", "pages:write"] };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read", "pages:write"] };
   const wide = (count: number) => "🟢".repeat(count);
   try {
     const page = store.create({ title: "长评论", body: body(false) });
@@ -175,7 +175,7 @@ async function withThread<T>(options: { comments: string[]; body?: PagesBody; an
   const home = await mkdtemp(join(tmpdir(), "pages-comments-context-")), store = openPagesStore(home, "a");
   const service = new ActionService(new CapabilityRegistry<ActionCallContext>());
   service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(store))) });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", permissions: ["pages:read", "pages:write"] };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read", "pages:write"] };
   try {
     const page = store.create({ title: "长文档", body: options.body ?? body(false) });
     const first = { page_id: page.id, thread_id: "context-thread", request_id: "send-1", body: options.comments[0]!, anchor: options.anchor ?? { kind: "document" as const } };

@@ -14,7 +14,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null, plugin?: CallerPlugin) {
   const { home, host, createProject } = await openTestHome(t, { host: { completeText, ...(plugin ? { pluginFixtures: { project: [plugin.definition] } } : {}) }, catalogPolicy: !plugin });
   const { reference: ref } = await createProject("Form actions", ["form"]);
-  const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", permissions: FORM_ACTION_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
   return { home, host, ref, caller, client, bound };
 }

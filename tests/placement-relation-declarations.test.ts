@@ -50,7 +50,7 @@ test("RAC-634 the check refuses a target on any part but list, an unknown field,
   assert.notDeepEqual(problems([withRelation(goalsRelation[0]!, { relation: "goal", role: "list", target: { kind: "goal", noun: "Goal" } }, { audiences: ["agent"] })]), [], "not open to the person");
 });
 
-const caller: ActionCallContext = { actor_id: "directory-reader", project_id: "directory-project", audience: "user", permissions: ["goals:read"] };
+const caller: ActionCallContext = { actor_id: "directory-reader", project_id: "directory-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["goals:read"] };
 const provider = { provider_id: "goals-manifest-proof", title: "Goals", kind: "system" as const };
 
 test("RAC-634-MIG-01 the real Goals Manifest registers its one Goal relation, all five roles, through ActionService without invoking a handler", () => {

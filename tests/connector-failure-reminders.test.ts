@@ -54,7 +54,7 @@ async function rig(t: TestContext) {
   const port = createPluginConnectionsPort(home, { lookup, allowAddress: () => true, testServer });
   const dispatch = (path: string, method: "GET" | "POST" = "POST"): PluginConnectionDispatch =>
     ({ ...connectorControl(), url: new URL(`https://api.github.com${path}`), method, headers: {}, ...(method === "POST" ? { body: "{}" } : {}), signal: new AbortController().signal, beforeEffect: async () => {} });
-  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", permissions: ["connections:use"], beforeEffect: async () => {}, current_action } as ActionExecutionContext;
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["connections:use"], beforeEffect: async () => {}, current_action } as ActionExecutionContext;
   const send = (path: string, method: "GET" | "POST" = "POST") => runInPluginAction({ install_id: target.install_id, installation_generation: "g1", definition,
     caller }, () => port.request(target, dispatch(path, method)));
   const call = (): ConnectorCallObservation | undefined => {
@@ -176,7 +176,7 @@ test("ASC-58 nothing is counted for a request outside a plugin action, refused b
 test("ASC-58 a record read the service refuses or cannot answer is counted, and the connection's status says what the calls found", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
   const row = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work GitHub", token: TOKEN }));
-  const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", project_id: null,
+  const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", principal: { kind: "assistant" }, project_id: null,
     permissions: ["connectors:management:read", "connectors:management:write", "connectors:records:read"] };
   let account = 401;
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {

@@ -21,7 +21,7 @@ test('PCSYNC-11/12/15/19/22 Shelf actual Host actions and catalog transfer compl
   const clients=[];t.after(async()=>{for(const client of clients)client.close();for(const host of hosts)await host.close();for(const release of releases)release();rmSync(root,{recursive:true,force:true});
     for(const [key,value]of [['MOLIS_WORK_SYNC_ORIGIN',previous.origin],['MOLIS_WORK_SYNC_LOCAL',previous.local]])if(value===undefined)delete process.env[key];else process.env[key]=value;});
   await Promise.all(hosts.map(host=>host.homePlugins.ready()));
-  const actions=hosts.map(host=>bindActionClient(host.homeActionClient(),()=>({actor_id:'alice',project_id:null,audience:'user',permissions:SHELF_ACTION_PERMISSIONS})));
+  const actions=hosts.map(host=>bindActionClient(host.homeActionClient(),()=>({actor_id:'alice',project_id:null,audience:'user',principal:{kind:'human',entry:'workbench'},permissions:SHELF_ACTION_PERMISSIONS})));
   const initialIds=(await Promise.all(actions.map(action=>action.invoke(shelfActions.snapshot,{})))).flatMap(snapshot=>snapshot.materials.map(item=>item.item_id));
   t.mock.method(globalThis,'fetch',cloud.transport);
   const lease={userId:'alice',applicationId:'work',authOrigin:'https://auth.example.test',signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'alice';}};

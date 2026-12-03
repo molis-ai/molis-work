@@ -14,7 +14,7 @@ import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 
 const projectId = "canonical-project";
 const reference = { artifact_id: 'report/季度@2:["draft"]', version: 1 };
-const caller: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", permissions: ["artifacts:read"] };
+const caller: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifacts:read"] };
 const subject = (value = reference) => ({ kind: "artifact", id: artifactSubjectId(value) });
 
 function fixture(t: test.TestContext) {

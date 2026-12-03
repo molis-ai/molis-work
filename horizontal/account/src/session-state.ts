@@ -34,7 +34,7 @@ function isSaved(config: AccountEnvironmentConfig, binding: string, raw: unknown
     && exact(raw.receipt, ["scope", "keyDigest", "remoteRevocation"]) && ["CURRENT_LOGIN", "ALL_MOLIS_PRODUCTS"].includes(String(raw.receipt.scope))
     && typeof raw.receipt.keyDigest === "string" && /^[a-f0-9]{64}$/u.test(raw.receipt.keyDigest)
     && ["CONFIRMED", "UNCONFIRMED"].includes(String(raw.receipt.remoteRevocation))));
-  if (raw.state === "EXPIRED") valid = exact(raw, base);
+  if (raw.state === "EXPIRED") valid = raw.user === undefined ? exact(raw, base) : exact(raw, [...base, "user"]) && validUser(config, raw.user);
   if (raw.state === "OFFLINE") valid = exact(raw, [...base, "user"]) && validUser(config, raw.user);
   if (raw.state === "REFRESHING") valid = exact(raw, [...base, "user", "session"]) && validUser(config, raw.user) && validSession(config, raw.session);
   if (raw.state === "ACTIVE") {

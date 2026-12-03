@@ -34,7 +34,7 @@ test("an external MCP client reads memory only through the person's grant for me
   ensureSystemAgentService(host, home, withHostCatalog);
   const projectId = project.project_id;
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId });
-  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", permissions: [...MEMORY_PERMISSIONS] };
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...MEMORY_PERMISSIONS] };
   const asPerson = bindActionClient(host.actionClient(reference), () => person);
   await asPerson.invoke(memoryActions.write, { scope: "project", text: "本项目的周报先写风险", kind: "convention" });
   await asPerson.invoke(memoryActions.write, { scope: "personal", text: "我的周报先写风险再写进展", kind: "preference" });
@@ -74,7 +74,7 @@ test("an external MCP client reads memory only through the person's grant for me
   assert.doesNotMatch(JSON.stringify(refused), /先写风险/);
 
   // What an MCP client can be granted of memory is memory.recall and nothing else: listing everything, writing and managing stay closed to it.
-  const mcpCaller: ActionCallContext = { actor_id: "runtime:codex", project_id: projectId, audience: "mcp", permissions: [] };
+  const mcpCaller: ActionCallContext = { actor_id: "runtime:codex", project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:codex" }, permissions: [] };
   const inspected = (await host.inspectActions(mcpCaller, reference)).filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID);
   assert.deepEqual(inspected.map(view => [view.capability_id, view.version, view.action.permissions]), [["memory.recall", memoryActions.recall.version, ["memory:recall"]]]);
 

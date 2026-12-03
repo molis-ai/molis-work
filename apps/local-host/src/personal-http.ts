@@ -134,7 +134,7 @@ async function respondPersonalStatus({desktop,session,response,service,setupErro
   const browserSessionTicket=nativeSession&&service?nativeAttachment.issue(service):undefined;
   const completed=!offline&&status.ready&&!!navigation?.complete&&navigation.expires>Date.now()&&url.searchParams.get('attempt')===navigation.id;
   sendLocalWebJson(response,200,{
-    configured:!!service,identity,...(offline?{offline:true}:{}),
+    configured:!!service,identity,...(offline?{offline:true}:{}),...(identity&&service?.expired()?{expired:true}:{}),
     ...(pageBinding?{pageBinding}:{}),accountGeneration:service?.accountGeneration(),loginPending:service?.loginPending()??false,
     preparation:lease?refreshPages.snapshot(lease):null,...status,
     space:(nativeSession??session)?.space??'local',
@@ -196,9 +196,13 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
         // adoptLogin verified the candidate AUTHENTICATED view and persisted it. A later confirmation read can
         // fail for network reasons that must not turn this committed login back into "not signed in"; the next
         // status request recovers the identity and the page navigation continues.
+        const generation=service.accountGeneration(),expired=service.expired();
         await service.adoptLogin(pendingAttachOnly);
         navigation.complete=true;
-        if(!pendingNative){
+        // The same person took their expired login back from their own signed-in page: same person, same pages, so that page keeps
+        // its session and nothing reloads (BLIND-10). Every other completion gets a fresh page session.
+        const renewedInPlace=expired&&!service.expired()&&service.accountGeneration()===generation&&!!pendingBrowser?.authenticated;
+        if(!pendingNative&&!renewedInPlace){
           const session=webSessions.adopt(service);session.navigation=navigation;
           if(pendingBrowser)webSessions.remove(pendingBrowser);
           pendingBrowser=session;
@@ -277,11 +281,14 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
           sendLocalWebJson(response,200,{loginUrl:resume.href,loginAttempt:navigation.id});return true;
         }
         if(service.loginPending()||(!desktop&&!session?.authenticated&&!!service.identity()&&refreshPages.snapshot(service.accountLease()))){sendLocalWebJson(response,409,{error:readErrorWord('common.error.account-busy')});return true;}
-        if(service.identity()&&(desktop||session?.authenticated))refreshPages.requirePrepared(url.searchParams.get('page')??'',service.accountLease(),url.searchParams.get('preparation')??'', 'switch');
+        // Signing in again after the login expired only takes the same person's login back (BLIND-10): nothing changes hands, so no
+        // page prepares, and another account is refused at the callback. Changing who is signed in stays with 切换账号.
+        const renew=url.pathname==='/api/personal/login'&&(desktop||!!session?.authenticated)&&service.expired();
+        if(!renew&&service.identity()&&(desktop||session?.authenticated))refreshPages.requirePrepared(url.searchParams.get('page')??'',service.accountLease(),url.searchParams.get('preparation')??'', 'switch');
         const attempt={id:randomUUID(),returnTo:home,complete:false,expires:Date.now()+600000};
         pendingNavigation=attempt;navigation=attempt;if(session)session.navigation=attempt;else desktopNavigation=attempt;
         // A candidate has no Home authority until verification and the installation handoff both succeed.
-        pendingNative=desktop;pendingAttachOnly=!desktop&&!session?.authenticated&&!!service.identity();
+        pendingNative=desktop;pendingAttachOnly=renew||!desktop&&!session?.authenticated&&!!service.identity();
         pendingBrowser=session;
         const loginUrl=await service.begin(`${origin}/account/callback`,desktop,url.pathname==='/api/personal/switch');
         loginNonce=service.callbackState();

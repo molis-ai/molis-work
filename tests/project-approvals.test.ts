@@ -158,7 +158,7 @@ test("APR-17/18: the action gateway only spends the original proof once and rech
   const db = projectLibrary(t), service = new ActionService();
   db.exec("CREATE TABLE fixture_notes (title TEXT)");
   const action = { capability_id: "example.notes.accept", version: 1, provider_id: "notes-provider" } satisfies ExactActionReference;
-  const caller: ActionCallContext = { actor_id: person.actor_id, actor_kind: "user", project_id: original.project_id, audience: "user",
+  const caller: ActionCallContext = { actor_id: person.actor_id, actor_kind: "user", project_id: original.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: [], user_action: person.source.entry };
   const seen = () => db.prepare("SELECT title FROM fixture_notes").all();
   let active = true, entered = 0;

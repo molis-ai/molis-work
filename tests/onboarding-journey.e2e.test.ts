@@ -84,7 +84,7 @@ async function openJourneyBrowser(t: TestContext, mode: true | "empty") {
       const space = await localHost!.ensureWebCatalog(homeDirectory, openMolisWorkProjectCatalog).withCatalog({ homeDirectory }, catalog => catalog.getProject(PERSONAL_SPACE_PROJECT_ID));
       personal = localHost!.actionClient(molisWorkHostProjectReference({ databasePath: space.database_path, projectId: PERSONAL_SPACE_PROJECT_ID }));
     }
-    const { batch: made } = await personal.invoke({ actor_id: "web-user", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "user", permissions: [...drafter.take.action.permissions] },
+    const { batch: made } = await personal.invoke({ actor_id: "web-user", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...drafter.take.action.permissions] },
       drafter.take as ActionDefinition<OnboardingDraftInput, { batch: OnboardingDraftBatch }>,
       { title: "开始使用时整理的待办", origin: "onboarding", request_id: `onboarding:e2e:${++drafted}`, materials: [{ title: "张总：新版方案", text: MAIL }] });
     return { plugin_id: drafter.plugin_id, surface: drafter.project_plugin_id, batch: made };

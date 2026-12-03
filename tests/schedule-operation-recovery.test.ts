@@ -29,7 +29,7 @@ test('operation recovery is a public authorized Host/HTTP action; plugin callers
   const f = await scheduleRuntimeFixture(t);
   f.execute(async () => { throw new ActionError("actions.outcome_unknown", "调用中断"); });
   const id = await makeUnknown(f.sdk, f.tick);
-  const caller = { actor_id: 'owner', project_id: f.project.project_id, audience: 'user' as const, permissions: SCHEDULE_ACTION_PERMISSIONS };
+  const caller = { actor_id: 'owner', project_id: f.project.project_id, audience: 'user' as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: SCHEDULE_ACTION_PERMISSIONS };
   const bound = bindActionClient(f.client, () => caller);
   const view = (await bound.invoke(scheduleActions.list, {})).operations.find(item => item.id === id)!;
   assert.deepEqual(view.input, { text: '<本周> 笔记' }); assert.equal(view.installation?.publisher, 'example');
@@ -57,7 +57,7 @@ test('narrow Schedule UI reviews unknown outcomes, cancels safely and rejects a 
   const projectId = b.projectId!;
   const ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId });
   const store = await b.localHost!.withProject(ref, runtime => runtime.store);
-  await b.localHost!.inspectActions({ actor_id: "web-user", project_id: projectId, audience: "user", permissions: [] }, ref);
+  await b.localHost!.inspectActions({ actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, ref);
   const original = pluginInstallRecords(store.db).list().find(row => row.plugin_id === owner.id)!;
   const id = await makeUnknown(owner.actions(projectId), at => scheduleServiceFor(store.db).tick(new Date(Date.parse(at) + 1000)));
   await b.command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, b.sessionId);

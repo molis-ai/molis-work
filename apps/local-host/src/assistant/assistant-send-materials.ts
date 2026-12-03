@@ -6,13 +6,20 @@ import { KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_READ_MAX_CHARS, knowledgeActions, type
 import { CONVERSATION_ATTACHMENT_LIMITS, CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import { assistantErrors } from "./assistant-errors.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-/** What one Send may carry beside its words: how many materials, how much text in all, and how many images. */
-const MAX_MATERIALS = 20;
-export const MAX_MATERIAL_TEXT = 100_000;
-export const MAX_ATTACHMENT_TEXT = 60_000;
-/** Images per Send, within what the model providers take. */
-const MAX_IMAGES = CONVERSATION_ATTACHMENT_LIMITS.round_images;
+/** What one Send may carry beside its words (how many materials, how much text in all, how many images): the contract's one copy, which the composer reads too. */
+const { round_materials: MAX_MATERIALS, round_text_chars: MAX_MATERIAL_TEXT, round_images: MAX_IMAGES, material_text_chars: MAX_ONE_TEXT } = CONVERSATION_ATTACHMENT_LIMITS;
+
+/**
+ * Text brought to a round without a file behind it (a page's prepared card, a part a work hands out): the rule the composer and
+ * the page keep for every way in. Within the contract's `material_text_chars` it goes as it is; a longer one brings its beginning,
+ * cut on a whole character, and its title says so, so nothing is left out in silence.
+ */
+export function broughtText(title: string, text: string): { title: string; text: string } {
+  return text.length <= MAX_ONE_TEXT ? { title, text }
+    : { title: uiText.text("workbench.brought-text.beginning-only", { title: cutHead(title, 180) }), text: cutHead(text, MAX_ONE_TEXT) };
+}
 
 /** A search hit, or a piece of project knowledge (its kind and id, as the knowledge picker gives them). */
 function pickedReference(value: unknown): AssistantMaterial["reference"] | null {
@@ -103,12 +110,14 @@ export function checkMaterials(value: unknown): AssistantMaterial[] {
         ...(item.source ? { source: { surface: cutHead(String(item.source.surface), 80), ...(item.source.plugin_id ? { plugin_id: cutHead(String(item.source.plugin_id), 120) } : {}), ...(item.source.title ? { title: cutHead(String(item.source.title), 200) } : {}) } } : {}),
         ...(typeof item.text === "string" ? { text: cutHead(item.text, 600) } : {}) };
     }
-    total += item.text?.length ?? 0;
+    // Text the page brings itself: the same one rule as every other way in, whichever page sent it, then counted as far as it goes.
+    const brought = item.text === undefined ? null : broughtText(cutHead(item.title, 200), item.text);
+    total += brought?.text.length ?? 0;
     if (total > MAX_MATERIAL_TEXT) throw assistantErrors.invalid("材料正文合计过长，请只带需要的片段");
-    return { material_id: cutHead(String(item.material_id || `m${index + 1}`), 80), kind: item.kind, title: cutHead(item.title, 200), explicit: item.explicit,
+    return { material_id: cutHead(String(item.material_id || `m${index + 1}`), 80), kind: item.kind, title: brought?.title ?? cutHead(item.title, 200), explicit: item.explicit,
       ...(item.source ? { source: { surface: cutHead(String(item.source.surface), 80), ...(item.source.plugin_id ? { plugin_id: cutHead(String(item.source.plugin_id), 120) } : {}), ...(item.source.title ? { title: cutHead(String(item.source.title), 200) } : {}) } } : {}),
       ...(item.object ? { object: { kind: String(item.object.kind).slice(0, 80), id: cutHead(String(item.object.id), 200), ...(item.object.version !== undefined ? { version: item.object.version } : {}), ...(item.object.title ? { title: cutHead(String(item.object.title), 200) } : {}) } } : {}),
-      ...(item.text !== undefined ? { text: item.text } : {}), ...(item.draft ? { draft: true } : {}) };
+      ...(brought ? { text: brought.text } : {}), ...(item.draft ? { draft: true } : {}) };
   });
 }
 

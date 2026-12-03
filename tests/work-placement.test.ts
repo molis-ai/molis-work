@@ -113,7 +113,7 @@ function ledgerDatabase(db: DatabaseSync): ContextLedgerDatabase {
   return { exec: sql => db.exec(sql), prepare: sql => db.prepare(sql) as never, transaction: <T>(operation: () => T) => Object.assign(() => run(operation), { immediate: () => run(operation) }) };
 }
 
-const owner = (project_id: string | null): ActionCallContext => ({ actor_id: "web-user", project_id, audience: "user", permissions: ["notes:read", "notes:write", "goals:read", "goals:write", "context-ledger:write", "artifacts:read", "form:read", ...DATASET_ACTION_PERMISSIONS] });
+const owner = (project_id: string | null): ActionCallContext => ({ actor_id: "web-user", project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write", "goals:read", "goals:write", "context-ledger:write", "artifacts:read", "form:read", ...DATASET_ACTION_PERMISSIONS] });
 
 function fixture(projects = ["personal", "q4", "interview"], hooks?: {
   beforeEffect?: () => void | Promise<void>;
@@ -693,7 +693,7 @@ test("F-hc2-17: closing MolisWorkLocalHost while placement carry settling is in 
   process.on("unhandledRejection", onUnhandled);
   try {
     await host.homeActionClient().invoke(
-      { actor_id: "local-person", audience: "user", project_id: null, permissions: [...LOCAL_OWNER_PERMISSIONS] },
+      { actor_id: "local-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [...LOCAL_OWNER_PERMISSIONS] },
       placementActions.locate,
       { object: { kind: "note", id: "pending-carry", project_id: "src-project" } },
     );

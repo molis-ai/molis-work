@@ -1,11 +1,16 @@
+import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ASSISTANT_THREAD_REPLY_SCRIPT } from "./assistant-step-row.js";
+import { BROUGHT_TEXT_SCRIPT } from "./brought-text.js";
 
 /** What plugin pages tell the Assistant (spec 8.3): opening, messages, delegation and filling the input, with the thread-reply fragment joined in. A part of ASSISTANT_ISLAND_FACTORY_SCRIPT, joined in place. */
 export const ASSISTANT_PAGE_MESSAGES_PART = String.raw`  /* ─── What plugin pages tell the Assistant (spec 8.3): by purpose, never by wording ───────────────────────── */
   const heard = new Set();
   // A page's text cut to at most n UTF-16 units (the Host counts units too) without ending on half of a two-unit character: the SDK's one cut, sent as page script.
   const whole = ${cutHead};
+  // A page's texts keep the rule for every material: past one material's text (the contract's material_text_chars) a text brings
+  // its beginning and its title says so. How many is not cut here: the Send says it when one round would carry too many.
+  const oneText = ${CONVERSATION_ATTACHMENT_LIMITS.material_text_chars}, bringText = ${BROUGHT_TEXT_SCRIPT};
   const tidyMessage = (raw) => {
     if (!raw || typeof raw !== "object" || typeof raw.message_id !== "string" || !raw.message_id || raw.message_id.length > 120) return null;
     if (!["background", "change", "suggest", "delegate", "reply"].includes(raw.purpose)) return null;
@@ -15,7 +20,7 @@ export const ASSISTANT_PAGE_MESSAGES_PART = String.raw`  /* ─── What plugi
       ? Object.assign({ kind: raw.object.kind.slice(0, 80), id: raw.object.id.slice(0, 200) }, typeof raw.object.title === "string" ? { title: whole(raw.object.title, 200) } : {},
         typeof raw.object.version === "number" || typeof raw.object.version === "string" ? { version: raw.object.version } : {}) : null;
     const mats = Array.isArray(raw.materials) ? raw.materials.filter((item) => item && typeof item.title === "string" && typeof item.text === "string" && item.text)
-      .slice(0, 4).map((item) => ({ title: whole(item.title, 200), text: whole(item.text, 20000) })) : [];
+      .map((item) => bringText(whole(item.title, 200), item.text, oneText)) : [];
     return { message_id: raw.message_id, purpose: raw.purpose, source, object, text: typeof raw.text === "string" ? whole(raw.text.trim(), 8000) : "", materials:mats,
       work_id: typeof raw.work_id === "string" && raw.work_id ? raw.work_id : null, executor: typeof raw.executor === "string" && raw.executor ? raw.executor.slice(0, 200) : null, thread: tidyThread(raw.thread) };
   };
@@ -52,9 +57,9 @@ export const ASSISTANT_PAGE_MESSAGES_PART = String.raw`  /* ─── What plugi
     const sameRef = (a, b) => a && b && JSON.stringify(a) === JSON.stringify(b);
     const brought = Array.isArray(detail.materials) ? detail.materials.filter((item) => item && typeof item.title === "string" && (typeof item.text === "string" && item.text
       || item.ref && typeof item.ref === "object" && item.ref.subject && item.ref.pin && !files.some((file) => sameRef(file.reference?.material, item.ref))
-      || item.subject && !files.some((file) => file.reference?.subject?.kind === item.subject.kind && file.reference.subject.id === item.subject.id))).slice(0, 10) : [];
-    brought.forEach((item, index) => files.push(item.ref ? { material_id: "mat-" + crypto.randomUUID(), kind: "object", title: whole(item.title, 200), explicit: true, reference: { material: item.ref }, object: { kind: item.ref.subject.kind, id: item.ref.subject.id, title: whole(item.title, 200) }, ...(source ? { source } : {}) } : item.subject ? { material_id: "kn-" + crypto.randomUUID(), kind: "object", title: whole(item.title, 200), explicit: true, reference: { subject: { kind: item.subject.kind, id: item.subject.id } }, object: { kind: item.subject.kind, id: item.subject.id, title: whole(item.title, 200) }, ...(source ? { source } : {}) } : Object.assign({ material_id: "open-" + Date.now().toString(36) + "-" + index, kind: "text", title: whole(item.title, 200),
-      text: whole(item.text, 20000), explicit: true }, source ? { source } : {}, object ? { object } : {})));
+      || item.subject && !files.some((file) => file.reference?.subject?.kind === item.subject.kind && file.reference.subject.id === item.subject.id))) : [];
+    brought.forEach((item, index) => files.push(item.ref ? { material_id: "mat-" + crypto.randomUUID(), kind: "object", title: whole(item.title, 200), explicit: true, reference: { material: item.ref }, object: { kind: item.ref.subject.kind, id: item.ref.subject.id, title: whole(item.title, 200) }, ...(source ? { source } : {}) } : item.subject ? { material_id: "kn-" + crypto.randomUUID(), kind: "object", title: whole(item.title, 200), explicit: true, reference: { subject: { kind: item.subject.kind, id: item.subject.id } }, object: { kind: item.subject.kind, id: item.subject.id, title: whole(item.title, 200) }, ...(source ? { source } : {}) } : Object.assign({ material_id: "open-" + Date.now().toString(36) + "-" + index, kind: "text",
+      ...bringText(whole(item.title, 200), item.text, oneText), explicit: true }, source ? { source } : {}, object ? { object } : {})));
     if (brought.length) sel = null;
     paintMats();
     if (detail.open !== false) setPanel(true);

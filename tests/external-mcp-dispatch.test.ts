@@ -65,11 +65,11 @@ test("real Prologue HTTP dispatch rechecks persisted action grants after DNS pre
       endpoint: `http://localhost:${address.port}/mcp`, auth: { kind: "none" } });
     await library.control(owner, saved.id, "connect");
     await host.withProject(reference, runtime => directory.sync(runtime, "prologue", library, owner));
-    const user: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: [EXTERNAL_MCP_PERMISSION] };
+    const user: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [EXTERNAL_MCP_PERMISSION] };
     const view = (await host.actionClient(reference).discover(user)).find(row => isMcpToolCapability(row.capability_id) && row.action.title === "write_note")!;
     assert.ok(view?.availability.available);
     const ref = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
-    const caller: ActionCallContext = { actor_id: "client-x", project_id: project.project_id, audience: "mcp", permissions: [] };
+    const caller: ActionCallContext = { actor_id: "client-x", project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "client-x" }, permissions: [] };
     const setGrant = async (enabled: boolean) => { await (enabled ? served.grant : served.revoke)(caller.actor_id, project.project_id, [view]); };
     await setGrant(true);
     let granted = await authorizeMcpActions(host, caller, home, reference);
@@ -122,7 +122,7 @@ test("RAC-2670 RAC-2671 RAC-2672 a permission an MCP client does not hold is ref
   const home = await mkdtemp(join(tmpdir(), "mcp-permission-kind-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
-  const caller: ActionCallContext = { actor_id: "client-permission-kind", project_id: null, audience: "mcp", permissions: [] };
+  const caller: ActionCallContext = { actor_id: "client-permission-kind", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "client-permission-kind" }, permissions: [] };
   // No settings file (`home` not given): the client holds no grant, so no permission. The last argument turns the background check on.
   const { context } = await authorizeMcpActions(host, caller, undefined, undefined, undefined, undefined, () => undefined);
   const missing = ["fixture:write"];

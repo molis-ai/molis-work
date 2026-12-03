@@ -26,7 +26,7 @@ test("background startup shares its instance with later UI execution adapters an
       return { workspaces: [], selected: null } as O;
     } },
   };
-  const caller = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user" as const, permissions: ["artifact:read"] };
+  const caller = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["artifact:read"] };
   try {
     const [first, concurrent] = await Promise.all([ensureProjectPlugins(ports), ensureProjectPlugins(ports)]);
     assert.equal(first, concurrent); assert.equal(first.platform?.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")?.status, "running", first.error); assert.ok(first.platform);
@@ -155,7 +155,7 @@ test("RAC-1453 RAC-1922 a project plugin whose install record the Runtime cannot
     assert.ok(running.length > 1, "a project has more than one running plugin");
     // RAC-1922 T-124: the plugin whose record goes is one that offers actions, so letting go of it shows in the action directory too.
     const offered = (rows: ReadonlyArray<{ provider: { provider_id: string } }>, plugin: RunningPlugin) => rows.filter(row => [plugin.id, plugin.install].includes(row.provider.provider_id));
-    const directory = () => ports.actions.client.discover({ actor_id: ports.actorId, project_id: DEMO_PROJECT_ID, audience: "user" as const, permissions: [] });
+    const directory = () => ports.actions.client.discover({ actor_id: ports.actorId, project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] });
     const before = await directory();
     const gone = running.find(plugin => offered(before, plugin).length > 0);
     assert.ok(gone, "a running plugin offers actions");
@@ -223,7 +223,7 @@ test("RAC-1453 RAC-1922 RAC-1923 another installation's unreadable record fails 
     running = runningPlugins(opened);
     assert.ok(running.length > 2, "a project has more than two running plugins");
     const offered = (rows: ReadonlyArray<{ provider: { provider_id: string } }>, plugin: RunningPlugin) => rows.filter(row => [plugin.id, plugin.install].includes(row.provider.provider_id));
-    const directory = () => ports.actions.client.discover({ actor_id: ports.actorId, project_id: DEMO_PROJECT_ID, audience: "user" as const, permissions: [] });
+    const directory = () => ports.actions.client.discover({ actor_id: ports.actorId, project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] });
     const before = await directory();
     const gone = running.find(plugin => offered(before, plugin).length > 0);
     assert.ok(gone, "a running plugin offers actions");

@@ -50,7 +50,7 @@ async function fixture(t: TestContext) {
         { ...sink, handle: () => ({ ok: true }) },
       ] });
   });
-  const person = bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: project.project_id, audience: "user" as const,
+  const person = bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
     permissions: [...WORKFLOWS_ACTION_PERMISSIONS, "authored:read", "authored:write"] }));
   const step = (await person.invoke(w.actionSteps, {})).actions.find(row => row.ref.capability_id === "fixture.sink.write")!;
   const { workflow } = await person.invoke(w.create, { title: "署名笔记流程", chain: { stations: [{ plugin: "authored-notes" },

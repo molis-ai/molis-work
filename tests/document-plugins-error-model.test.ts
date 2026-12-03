@@ -402,8 +402,8 @@ test("MCP action port: a Pages failure comes out as its own code and message, no
   service.registerProvider({ provider: { provider_id: pagesManifest.plugin_uuid, title: "Pages", kind: "plugin", project_id: "a" }, definitions: pagesManifest.actions!,
     handlers: [...createPagesActionHandlers({ ...ownPagesStores(run => run(store)), prepareImport: async () => { throw new Error("Import is not used by this fixture"); },
       modelAvailability: () => ({ available: false, code: "actions.connection_required", reason: "请先配置文字模型" }) }),
-      ...createPagesContentHandlers(bindActionClient(service, () => ({ actor_id: "mcp-client", project_id: "a", audience: "mcp", permissions: PAGES_ACTION_PERMISSIONS })))] });
-  const caller = (): ActionCallContext => ({ actor_id: "mcp-client", project_id: "a", audience: "mcp", permissions: PAGES_ACTION_PERMISSIONS });
+      ...createPagesContentHandlers(bindActionClient(service, () => ({ actor_id: "mcp-client", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-client" }, permissions: PAGES_ACTION_PERMISSIONS })))] });
+  const caller = (): ActionCallContext => ({ actor_id: "mcp-client", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-client" }, permissions: PAGES_ACTION_PERMISSIONS });
   const ports = createActionMcpPorts({ service, context: caller, serverInfo: { name: "pages-edge", version: "1" } });
   const call = async (action: ActionDefinition<never, unknown>, args: Record<string, unknown>) => {
     const reply = await handleMcpMessage({ id: 1, method: "tools/call", params: { name: actionMcpToolName(action), arguments: args } }, ports);

@@ -80,7 +80,7 @@ test("RAC-451 Characters' action catalog is the Home default Runtime's, asked by
   const view = { capability_id: "fixture.act" } as ActionView, asked: string[] = [];
   let engines: AgentRuntimeDescriptor[] = [];
   const env = await environment([runtime("any-engine")], { listRuntimes: async () => engines, pickedRuntime: () => null, listActions: async id => { asked.push(id); return [view]; } });
-  const context = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user" as const, permissions: [...charactersActions.actions.action.permissions] };
+  const context = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...charactersActions.actions.action.permissions] };
   const catalog = async () => ((await env.project.client.invoke(context, charactersActions.actions, {})) as { actions: unknown[] }).actions;
   try {
     engines = [runtime("no-run", { supports_action_tools: true }, ["run.start"]), runtime("second-engine", { supports_action_tools: true }), runtime("third-engine", { supports_action_tools: true })];
@@ -155,7 +155,7 @@ test("RAC-456 Characters' action catalog follows the project's pick, and is empt
   let picked: string | null = null;
   const engines = [runtime("first-engine", { supports_action_tools: true }), runtime("second-engine", { supports_action_tools: true })];
   const env = await environment([runtime("any-engine")], { listRuntimes: async () => engines, pickedRuntime: () => picked, listActions: async id => { asked.push(id); return [view]; } });
-  const context = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user" as const, permissions: [...charactersActions.actions.action.permissions] };
+  const context = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...charactersActions.actions.action.permissions] };
   const catalog = async () => ((await env.project.client.invoke(context, charactersActions.actions, {})) as { actions: unknown[] }).actions;
   try {
     picked = "second-engine";

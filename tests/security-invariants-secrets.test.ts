@@ -142,7 +142,7 @@ test("S-12 a secret handed to the host once never comes back: not in an answer, 
     { ...failing, handle: async () => { throw new Error("the sweep handler refuses this one"); } },
     { ...failingRead, handle: async () => { throw new Error("the sweep read fails"); } },
   ] });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", permissions: ["sweep:write"] };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["sweep:write"] };
   const failure = await host.homeActionClient().invoke(caller, refused, { count: SECRETS.actionInput } as never).then(() => null, (error: Error) => error);
   assert.ok(failure, "the input was refused");
   assert.deepEqual(leaks(`${failure.message} ${JSON.stringify(failure)}`), [], "the error names the field, never the value");

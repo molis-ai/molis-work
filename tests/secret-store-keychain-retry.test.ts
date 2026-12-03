@@ -195,7 +195,7 @@ test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP a
       import { bindActionClient } from '@molis-ai/molis-work-contracts/platform/actions';
       const host = new MolisWorkLocalHost({homeDirectory:${JSON.stringify(home)},functions:{env:{}}});
       const actions = bindActionClient(host.homeActionClient(),
-        () => ({actor_id:'keychain-child-test',project_id:null,audience:'mcp',permissions:['functions:invoke']}));
+        () => ({actor_id:'keychain-child-test',project_id:null,audience:'mcp', principal: { kind: "mcp_client", client_id: 'keychain-child-test' },permissions:['functions:invoke']}));
       const listed = await actions.invoke(functionsActions.list, {});
       const described = await actions.invoke(functionsActions.describe, {function_key:'lazy_keychain'});
       console.log(JSON.stringify({listed:listed.functions.some(row=>row.function_key==='lazy_keychain'),name:described.function.name}));
@@ -224,12 +224,12 @@ test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP a
         assert.match(await response.text(), /lazy_keychain/u);
       }
       const actions = bindActionClient(actionHost.homeActionClient(),
-        () => ({ actor_id: "test", project_id: null, audience: "mcp", permissions: ["functions:invoke"] }));
+        () => ({ actor_id: "test", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "test" }, permissions: ["functions:invoke"] }));
       // BL-081 ②: the by-key HTTP describe was deleted; the same read goes through the Functions action.
       assert.match(JSON.stringify(await actions.invoke(functionsActions.describe, { function_key: live.function_key })), /lazy_keychain/u);
       assert.deepEqual(calls(), [], "HTTP and all independent MCP reads, including child Host close, must leave Keychain untouched");
       const observation = bindActionClient(actionHost.homeActionClient(),
-        () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: null, audience: "user", permissions: [] }));
+        () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }));
       const recorded = await observation.invoke(observationActions.recordsQuery, { project_id: null, entry: "mcp", actor_id: "keychain-child-test" });
       const childReads = recorded.records.filter(row => [functionsActions.list.capability_id + "@1", functionsActions.describe.capability_id + "@1"].includes(String(row.detail.action)));
       assert.equal(childReads.length, 6, "all six calls from the closed children retain their own metadata");
@@ -349,10 +349,10 @@ test("QEA-89 Host evidence.get unlocks the original key and subsequent automatic
   runWithMolisWorkHome(home, () => assert.equal(createFileSecretStore().get("fixture"), "original credential"));
   const openHost = () => new MolisWorkLocalHost({ homeDirectory: home, completeText: null, functions: { env: {} } });
   const bind = (host: MolisWorkLocalHost) => bindActionClient(host.homeActionClient(),
-    () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: null, audience: "user", permissions: [] }));
+    () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }));
   // A person's own page result is intentionally digest-only (OCL-11); use the real MCP read path for sealed result evidence.
   const read = (host: MolisWorkLocalHost) => bindActionClient(host.homeActionClient(),
-    () => ({ actor_id: "evidence-mcp", project_id: null, audience: "mcp", permissions: ["functions:invoke"] })).invoke(functionsActions.list, {});
+    () => ({ actor_id: "evidence-mcp", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "evidence-mcp" }, permissions: ["functions:invoke"] })).invoke(functionsActions.list, {});
   const first = openHost(), initial = bind(first);
   let sealedId: string;
   let initialResult: unknown;

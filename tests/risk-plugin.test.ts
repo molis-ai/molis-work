@@ -6,6 +6,7 @@ import { SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
 import { syncOwnerPair } from "./fixtures/runtime-personal-sync.js";
 
 const ref = (definition: { capability_id: string; version: number }) => ({ capability_id: definition.capability_id, version: definition.version });
@@ -224,7 +225,7 @@ test("RISK-05 other plugins read risks through the public source: reader, search
   // Only the person's own page uses it: an agent, MCP client or workflow searches with search.query itself (a plugin too: an action
   // without the agent audience reaches no plugin, actionReachesAudience).
   for (const audience of ["agent", "workflow", "mcp"] as const)
-    assert.equal(await code(call(riskActions.findLinks, { query: "上线延期", limit: 8 }, { ...finder, audience })), "actions.forbidden", `${audience} is not offered risk.links.find`);
+    assert.equal(await code(call(riskActions.findLinks, { query: "上线延期", limit: 8 }, { ...finder, audience, principal: simulatedPrincipal(audience) })), "actions.forbidden", `${audience} is not offered risk.links.find`);
 });
 
 test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, moved, paused, read with its grant state, cancelled, and archived on close", { timeout: 60_000 }, async t => {

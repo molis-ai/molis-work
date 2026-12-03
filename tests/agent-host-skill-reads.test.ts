@@ -12,6 +12,7 @@ import type { AgentRunHandle, AgentRuntimeAdapter, AgentStartRequest } from "@mo
 import { SKILLS_READ_PERMISSION, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 
+import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 // specs/capability-pack/contract-design.md §3.2–§3.4 (batch 09, 9-5): a round reads the shared Skill catalog once, whatever it selects;
 // a catalog Skill's `tools` only describe it and never widen the role, at the Agent Host and at the Prologue registration alike; and the
 // round's record names the language it replies in.
@@ -89,8 +90,8 @@ test("SKC-07: five Skills the Host's delegation named and five the page chose ar
       return refs ? { results: refs.map(body) } : { skills: Array.from({ length: 10 }, (_, n) => entry(ref(n))) };
     },
   };
-  const plugin: ActionCallContext = { actor_id: "plugin:coding", project_id: "project", audience: "plugin", permissions: [SKILLS_READ_PERMISSION] };
-  const person: ActionCallContext = { actor_id: "person", project_id: "project", audience: "agent", permissions: [] };
+  const plugin: ActionCallContext = { actor_id: "plugin:coding", project_id: "project", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, permissions: [SKILLS_READ_PERMISSION] };
+  const person: ActionCallContext = { actor_id: "person", project_id: "project", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
   const delegated = Array.from({ length: 5 }, (_, n) => ref(n)), chosen = Array.from({ length: 5 }, (_, n) => ref(n + 5));
   const catalog = roundSkillCatalog({ client, plugin, delegated: { person, refs: delegated }, named: delegated, workspaceConsumer: "coding" });
   const { adapter } = recordingAdapter();

@@ -150,7 +150,7 @@ export function directoryForHome(homeDirectory: string): DirectoryGrantService {
       const earlier = matchingDirectoryGrant(key, identity);
       if (earlier && earlier.root === root) return { grant_id: earlier.grant_id, root, granted_at: earlier.granted_at };
       // The person's choice at the chooser: a folder chosen again in place of the one held replaces it.
-      const person: ActionCallContext = { actor_id: owner.actor_id, project_id: owner.project_id, audience: "user", permissions: [] };
+      const person: ActionCallContext = { actor_id: owner.actor_id, project_id: owner.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
       if (earlier) removed(revokeDirectoryGrant(key, earlier.grant_id), person);
       const grant = { ...identity, grant_id: randomUUID(), plugin_name: binding.name, root, granted_at: new Date().toISOString() };
       saveDirectoryGrant(key, grant);

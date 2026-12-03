@@ -70,7 +70,7 @@ test("SCS-11 SCS-12 SSC-18 the Kernel action contract closes home order, start r
   const compose = surfaceCompositionActions.compose;
   service.registerProvider({ provider: { provider_id: SURFACES_PROVIDER_ID, kind: "system", title: "Surfaces", project_id: "project" },
     definitions: [compose], handlers: [{ capability_id: compose.capability_id, version: compose.version, handle: () => { calls++; return answer; } }] });
-  const caller: ActionCallContext = { actor_id: "local-person", audience: "user", project_id: "project", permissions: [] };
+  const caller: ActionCallContext = { actor_id: "local-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "project", permissions: [] };
   const home = { slot: { kind: "home" } };
   const ask = (input: unknown = home) => service.invoke(caller, compose, input);
   assert.deepEqual(await ask({ ...home, home_order: [owner] }), answer);
@@ -184,7 +184,7 @@ test("POLISH-78 POLISH-82 the SDK keeps an owner's outline and opening sentences
 
 const project = "project";
 const common = { project_id: project, plugin_id: owner, plugin_install_id: release.install_id, kind: "plugin", title: "Notes" } as const;
-const caller: ActionCallContext = { actor_id: "local-person", audience: "user", project_id: project, permissions: [] };
+const caller: ActionCallContext = { actor_id: "local-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project, permissions: [] };
 const compose = surfaceCompositionActions.compose;
 
 function registerComposer(actions: ActionService, plugin: SurfacePlugin, afterSample?: (sample: RetainedActionDirectory) => void, form?: "card") {

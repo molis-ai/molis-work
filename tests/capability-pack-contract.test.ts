@@ -17,9 +17,10 @@ import { agentDefinitionErrors, type SkillRef } from "@molis-ai/molis-work-contr
 import { KIT_PROVIDER_ID, KIT_READ_PERMISSION, kitCatalogActions, kitErrors, type KitCatalog, type KitPack } from "@molis-ai/molis-work-contracts/services/kit";
 import { SKILL_BODY_READ_MAX_REFS, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 type Json = Record<string, unknown>;
 const context = (audience: ActionCallContext["audience"], permissions: string[] = [KIT_READ_PERMISSION, "notes:read"]): ActionCallContext =>
-  ({ actor_id: `${audience}:someone`, project_id: "p", audience, permissions });
+  ({ actor_id: `${audience}:someone`, project_id: "p", audience, principal: simulatedPrincipal(audience), permissions });
 const person = context("user");
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 const reference = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, version: definition.version });

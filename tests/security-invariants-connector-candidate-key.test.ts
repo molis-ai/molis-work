@@ -68,7 +68,7 @@ async function connectivity(home: TestHome, id: string): Promise<string | undefi
   return listed.connections.find(view => view.connection_id === id)?.status?.connectivity.state;
 }
 
-const caller: ActionCallContext = { actor_id: "assistant:setup", runtime_session_id: "candidate-session", audience: "agent", project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE] };
+const caller: ActionCallContext = { actor_id: "assistant:setup", runtime_session_id: "candidate-session", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE] };
 
 test("ASC-80 S-connector-candidate-key a first key the service refuses is not saved: no connection, no check, the key in no file of the Home", async t => {
   const home = await openTestHome(t);

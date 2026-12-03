@@ -34,7 +34,7 @@ function projectPackage(f: Awaited<ReturnType<typeof serveHomeRuntime>>, project
     client, caller,
     async install(bundle: ReturnType<typeof signedPackage>) {
       const { preview_id } = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
-      await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id, consent: true, pin_label: "Fixture publisher" });
+      await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id, consent: true });
     },
     async row() {
       const { plugins } = await client.invoke(caller, ref(pluginInstallActions.installed), {}) as { plugins: ProjectPluginInstalledView[] };

@@ -94,7 +94,7 @@ test('ASR-02/03/06 shipped stdio and CLI explicitly connect current A/B/A while 
   await login('bob');const b=(await json('/api/settings/projects',{display_name:'Bob process project',user_confirmed:true})).project;await request('/projects/'+b.project_id);
   assert.equal((await oldA.callTool({name:'molis_work_v1_context_list_projects',arguments:{}})).isError,true);
   assert.equal((await previousInstall()).status, 403, 'after switching, the original installation attachment can no longer preview');
-  await assert.rejects(cli(['plugin', 'install', packageFile, a.project_id, '--pin-as', 'Example', '--confirm']),
+  await assert.rejects(cli(['plugin', 'install', packageFile, a.project_id, '--confirm']),
    (error: unknown) => error instanceof Error && 'stderr' in error
     && JSON.parse(String(error.stderr).trim().split('\n').at(-1)!).code === 'actions.scope_mismatch',
    'a fresh CLI attaches to B and cannot install in the real project owned by A');

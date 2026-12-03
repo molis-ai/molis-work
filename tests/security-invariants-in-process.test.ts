@@ -1,17 +1,16 @@
+import { HOST_CODE_OWNERS, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { HOST_BUILD_TRUST, MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PluginRuntime, PluginSupervisor, UNSIGNED_TRUST } from "@molis-ai/molis-work-plugin-runtime";
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PluginRuntime, PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 
-// BL-588, S-75 ⑥ (RAC-990～993): code that runs in the Host's process holds the Host's trust level, unless the Host's own code admitted that very
+// BL-588, S-75 ⑥ (RAC-990～993): code that runs in the Host's process is the Host's own build (the very definitions its code registered), unless the Host's own code admitted that very
 // definition object. The refusal is `plugin.in_process_denied`, before any record, consent or private data, and again before every start.
 
 const FINGERPRINT = `ed25519:sha256:${"a".repeat(64)}`;
-const PINNED = { level: "pinned", publisher_key_id: FINGERPRINT } as const;
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 
 function manifest(pluginId = "62cafdef-3146-422c-9f75-e67835ffaa86", signature = "inproc-label"): PluginManifest {
@@ -31,14 +30,14 @@ function observed(admit?: Set<PluginDefinition>) {
   const repository = new MemoryPluginRuntimeRepository(), consents = new MemoryPluginConsentLedger(), effects: string[] = [];
   const privateData = { value: "kept" };
   const ledger = { record: (entry: Parameters<MemoryPluginConsentLedger["record"]>[0]) => { effects.push("consent"); return consents.record(entry); },
-    consents: (id: string) => consents.consents(id), publishers: () => consents.publishers(), pinPublisher: consents.pinPublisher.bind(consents) };
+    consents: (id: string) => consents.consents(id) };
   const storage = { get: repository.get.bind(repository), list: repository.list.bind(repository), save: (r: PluginInstanceRecord) => { effects.push("save"); repository.save(r); } };
   const executor = { start: async (d: PluginDefinition, c: Parameters<PluginDefinition["start"]>[0]) => { effects.push("start"); return { contribution: await d.start(c) }; },
     stop: async (d: PluginDefinition, c: Parameters<NonNullable<PluginDefinition["stop"]>>[0]) => { effects.push("stop"); await d.stop?.(c); },
     uninstalled: () => { effects.push("uninstalled"); }, keptDataDiscarded: () => { effects.push("discard"); },
     capturePrivateData: () => { effects.push("capture"); return { ...privateData }; },
     restorePrivateData: (_installId: string, snapshot: unknown) => { effects.push("restore"); Object.assign(privateData, snapshot); } };
-  const runtime = new PluginRuntime(storage, executor, { hostIds: ISOLATED_HOST_IDS, consents: ledger, ...admit ? { inProcess: { admit } } : {} });
+  const runtime = new PluginRuntime(storage, executor, { owners: HOST_CODE_OWNERS, consents: ledger, ...admit ? { inProcess: { admit } } : {} });
   const snapshot = () => ({ installs: runtime.list(), effects: [...effects], consents: runtime.list().flatMap(r => consents.consents(r.plugin_id)), privateData: { ...privateData } });
   return { runtime, repository, effects, privateData, snapshot };
 }
@@ -46,7 +45,7 @@ function observed(admit?: Set<PluginDefinition>) {
 for (const state of ["running", "disabled"] as const) {
   test(`RAC-990-UPGRADE-01 S-75 a ${state} install refuses an unadmitted upgrade before its callback, stop or private data`, async () => {
     const original = inProcessDefinition(), admit = new Set([original]), h = observed(admit);
-    const { install } = h.runtime.install({ definition: original, deployment: "local", grants: [], trust: UNSIGNED_TRUST });
+    const { install } = h.runtime.install({ definition: original, deployment: "local", grants: [] });
     await h.runtime.start(install.install_id);
     if (state === "disabled") await h.runtime.stop(install.install_id);
     let validations = 0, starts = 0;
@@ -71,42 +70,42 @@ for (const state of ["running", "disabled"] as const) {
   });
 }
 
-test("RAC-990 S-75 a Runtime that admits no definition refuses unsigned and pinned code in the Host's process before any record, consent or data", () => {
+test("RAC-990 S-75 a Runtime that admits no definition refuses code the Host does not own in its process, whatever signature it carries, before any record, consent or data", () => {
   const h = observed(new Set());
-  for (const trust of [UNSIGNED_TRUST, PINNED] as const) {
+  for (const signature of ["inproc-label", FINGERPRINT]) {
     const before = h.snapshot();
-    assert.throws(() => h.runtime.install({ definition: inProcessDefinition(manifest("62cafdef-3146-422c-9f75-e67835ffaa86", trust.level === "pinned" ? FINGERPRINT : "inproc-label")),
-      deployment: "local", grants: [], trust }), code("plugin.in_process_denied"), trust.level);
+    assert.throws(() => h.runtime.install({ definition: inProcessDefinition(manifest("62cafdef-3146-422c-9f75-e67835ffaa86", signature)), deployment: "local", grants: [] }),
+      code("plugin.in_process_denied"), signature);
     assert.deepEqual(h.snapshot(), before, "a refusal leaves no install, consent or effect");
   }
   assert.deepEqual(h.runtime.list(), []);
 });
 
-test("RAC-990 S-75 the Host's own build, and sandboxed definitions of any level, are not what the rule refuses", () => {
+test("RAC-990 S-75 the Host's own build, and sandboxed definitions whatever they are signed with, are not what the rule refuses", () => {
   const h = observed(new Set());
-  assert.equal(h.runtime.install({ definition: inProcessDefinition(manifest("2606b0b4-383f-4be2-8ebd-be28265f5cc0", "build")), deployment: "local", trust: HOST_BUILD_TRUST }).install.publisher_trust, "host");
-  assert.equal(h.runtime.install({ definition: sandboxedDefinition(manifest("bd6899d5-6347-48e4-9e31-470ff3492e16", "generated")), deployment: "local", grants: [], trust: UNSIGNED_TRUST }).install.publisher_trust, "unsigned");
-  assert.equal(h.runtime.install({ definition: sandboxedDefinition(manifest("6f18896b-e522-4a26-83b0-a541151a55dc", FINGERPRINT)), deployment: "local", grants: [], trust: PINNED }).install.publisher_trust, "pinned");
+  assert.equal(h.runtime.install({ definition: registerHostCode(inProcessDefinition(manifest("2606b0b4-383f-4be2-8ebd-be28265f5cc0", "build"))), deployment: "local" }).install.publisher_trust, "host");
+  assert.equal(h.runtime.install({ definition: sandboxedDefinition(manifest("bd6899d5-6347-48e4-9e31-470ff3492e16", "generated")), deployment: "local", grants: [] }).install.publisher_trust, "unsigned");
+  assert.equal(h.runtime.install({ definition: sandboxedDefinition(manifest("6f18896b-e522-4a26-83b0-a541151a55dc", FINGERPRINT)), deployment: "local", grants: [] }).install.publisher_trust, "unsigned");
 });
 
 test("RAC-991 S-75 a definition is admitted as the object the Host named, not by what it says or looks like", async () => {
   const starts: string[] = [], admitted = inProcessDefinition(manifest(), starts), lookalike = inProcessDefinition(manifest(), starts);
   const h = observed(new Set([admitted]));
-  assert.throws(() => h.runtime.install({ definition: lookalike, deployment: "local", grants: [], trust: UNSIGNED_TRUST }), code("plugin.in_process_denied"), "same manifest, another object");
-  assert.throws(() => h.runtime.install({ definition: { ...admitted }, deployment: "local", grants: [], trust: UNSIGNED_TRUST }), code("plugin.in_process_denied"), "a copy of the admitted object");
-  const { install } = h.runtime.install({ definition: admitted, deployment: "local", grants: [], trust: UNSIGNED_TRUST });
+  assert.throws(() => h.runtime.install({ definition: lookalike, deployment: "local", grants: [] }), code("plugin.in_process_denied"), "same manifest, another object");
+  assert.throws(() => h.runtime.install({ definition: { ...admitted }, deployment: "local", grants: [] }), code("plugin.in_process_denied"), "a copy of the admitted object");
+  const { install } = h.runtime.install({ definition: admitted, deployment: "local", grants: [] });
   await h.runtime.start(install.install_id);
   assert.deepEqual(starts, ["start"]);
   const elsewhere = observed(new Set());
-  assert.throws(() => elsewhere.runtime.install({ definition: admitted, deployment: "local", grants: [], trust: UNSIGNED_TRUST }), code("plugin.in_process_denied"), "admission belongs to the Runtime that was given it");
+  assert.throws(() => elsewhere.runtime.install({ definition: admitted, deployment: "local", grants: [] }), code("plugin.in_process_denied"), "admission belongs to the Runtime that was given it");
 });
 
 test("RAC-992 S-75 a stored record is rechecked before every start and recovery, and a refusal is not retried until quarantine", async () => {
   const starts: string[] = [], plugin = inProcessDefinition(manifest(), starts), repository = new MemoryPluginRuntimeRepository();
   // The record is from a real public install in a Runtime that checks nothing (a test's bare Runtime), then the Host starts it under a strict one.
-  const installed = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS }).install({ definition: plugin, deployment: "local", grants: [], trust: UNSIGNED_TRUST }).install;
+  const installed = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS }).install({ definition: plugin, deployment: "local", grants: [] }).install;
   assert.equal(installed.execution, "host");
-  const strict = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, inProcess: { admit: new Set() } });
+  const strict = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS, inProcess: { admit: new Set() } });
   strict.register(plugin);
   for (let attempt = 0; attempt < 6; attempt += 1) {
     await assert.rejects(attempt === 0 ? strict.start(installed.install_id) : strict.recover(installed.install_id), code("plugin.in_process_denied"));
@@ -117,7 +116,7 @@ test("RAC-992 S-75 a stored record is rechecked before every start and recovery,
   }
   assert.deepEqual(starts, [], "the plugin's code never ran");
   // Admitting the object is a change of the Host's facts, and the same path then recovers it.
-  const admitting = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, inProcess: { admit: new Set([plugin]) } });
+  const admitting = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS, inProcess: { admit: new Set([plugin]) } });
   admitting.register(plugin);
   await admitting.recover(installed.install_id);
   assert.equal(admitting.get(installed.install_id).state, "running");
@@ -126,7 +125,7 @@ test("RAC-992 S-75 a stored record is rechecked before every start and recovery,
 
 test("RAC-992 S-75 a live instance is rechecked when it is started again, and withdrawn if it is no longer admitted", async () => {
   const starts: string[] = [], plugin = inProcessDefinition(manifest(), starts), admit = new Set([plugin]), h = observed(admit);
-  const { install } = h.runtime.install({ definition: plugin, deployment: "local", grants: [], trust: UNSIGNED_TRUST });
+  const { install } = h.runtime.install({ definition: plugin, deployment: "local", grants: [] });
   await h.runtime.start(install.install_id);
   assert.equal(h.runtime.get(install.install_id).state, "running");
   admit.delete(plugin);
@@ -135,26 +134,26 @@ test("RAC-992 S-75 a live instance is rechecked when it is started again, and wi
   assert.equal(h.runtime.contribution(install.install_id), null, "its contribution is withdrawn");
 });
 
-test("RAC-996 S-75 a start entry that forgets its trust runs nowhere in a strict Runtime; the Host's build and an admitted fixture do", async () => {
+test("RAC-996 S-75 a start entry the Host's code did not register runs nowhere in a strict Runtime; the Host's build and an admitted fixture do", async () => {
   const forgotten = inProcessDefinition(manifest("5f676660-fbad-4136-8448-4f3c026b8579", "forgot")), shipped = inProcessDefinition(manifest("d816edfb-1ff5-4964-bb10-5e9ffe1f0617", "shipped"));
   const fixture = inProcessDefinition(manifest("da452664-b412-41d7-8d1e-4f9e1282fdde", "fixture"));
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, inProcess: { admit: new Set([fixture]) } });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS, inProcess: { admit: new Set([fixture]) } });
   const supervisor = new PluginSupervisor(runtime);
-  const report = await supervisor.start([{ definition: forgotten }, { definition: shipped, trust: HOST_BUILD_TRUST }, { definition: fixture }]);
+  const report = await supervisor.start([{ definition: forgotten }, { definition: registerHostCode(shipped) }, { definition: fixture }]);
   assert.deepEqual(report.running.sort(), ["d816edfb-1ff5-4964-bb10-5e9ffe1f0617", "da452664-b412-41d7-8d1e-4f9e1282fdde"]);
   assert.deepEqual(report.failed.map(state => [state.plugin_id, state.code]), [["5f676660-fbad-4136-8448-4f3c026b8579", "plugin.in_process_denied"]]);
   assert.deepEqual(runtime.list().filter(record => record.plugin_id === "5f676660-fbad-4136-8448-4f3c026b8579"), [], "nothing of it was installed");
 });
 
 test("RAC-993 S-75 nothing a plugin, a package or a caller writes opens the Host's process to it", () => {
-  const strict = () => new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, inProcess: { admit: new Set() } });
+  const strict = () => new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS, inProcess: { admit: new Set() } });
   // A Manifest cannot name it: not under any spelling of the option, nor with a trust claim or a `host` execution of its own.
   const claimed = inProcessDefinition(Object.assign(manifest(), { inProcess: { admit: true }, in_process: true, admit: true, execution: "host", trust: { level: "host" }, bundled: true }));
-  assert.throws(() => strict().install({ definition: claimed, deployment: "local", grants: [], trust: UNSIGNED_TRUST }), code("plugin.in_process_denied"));
+  assert.throws(() => strict().install({ definition: claimed, deployment: "local", grants: [] }), code("plugin.in_process_denied"));
   // A caller's install input cannot carry it either: the option is the Runtime's, set at construction.
   const plain = inProcessDefinition();
   const smuggled = { inProcess: { admit: new Set([plain]) }, admit: new Set([plain]) };
-  assert.throws(() => strict().install({ definition: plain, deployment: "local", grants: [], trust: UNSIGNED_TRUST, ...smuggled }), code("plugin.in_process_denied"));
+  assert.throws(() => strict().install({ definition: plain, deployment: "local", grants: [], ...smuggled }), code("plugin.in_process_denied"));
 });
 
 test("RAC-993 S-75 the option exists only in the Runtime package: no contracts or plugin SDK export names it", () => {

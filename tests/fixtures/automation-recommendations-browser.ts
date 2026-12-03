@@ -24,7 +24,7 @@ export async function openAutomationBrowser(t: TestContext) {
   const skillBody = "先记录第一项失败测试的文件和断言，再提出修改。";
   const bundle = signedContentPackage(newPublisher(), { skills: [{ id: "review-tests", body: skillBody + "\n" }] });
   const preview = await fixture.web.post<{ preview_id: string }>(base + "/api/plugin-trust/install/preview", { bundle });
-  await fixture.web.post(base + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true, pin_label: "Browser publisher" });
+  await fixture.web.post(base + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
   const profile = join(fixture.home, "test-browser");
   await mkdir(profile);
   const browser = await ChromeHarness.start(profile, { executable: requiredHeadlessTestBrowser() });

@@ -10,7 +10,7 @@ import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE } from "@molis-ai/moli
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { MemoryPluginConsentLedger, consentSubject, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, bindDeclaredDefaults, createPluginPlatform, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, bindDeclaredDefaults, createPluginPlatform, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { SNAPSHOT_SOURCE, snapshotSourcePlugin } from "./fixtures/snapshot-source-plugin.js";
 
@@ -80,7 +80,7 @@ const agree = (ledger: PluginConsentLedger, grants: Array<{ kind: "default_wirin
 const wiringOf = (port: string, signature = filesSignature) => ({ kind: "default_wiring" as const, subject: consentSubject.defaultWiring(port, { plugin_id: FILES, port: "before" }, signature) });
 
 test("RAC-388 S-76 a default of an unsigned plugin binds only once its publisher has agreed to it", project(async (platform, ledger) => {
-  await platform.start([{ definition: snapshotSourcePlugin(), trust: { level: "host" } }, { definition: probe([snapshotPort("text", { plugin_id: FILES, port: "before" })], GROUP) }]);
+  await platform.start([{ definition: registerHostCode(snapshotSourcePlugin()) }, { definition: probe([snapshotPort("text", { plugin_id: FILES, port: "before" })], GROUP) }]);
   bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
   assert.equal(port(platform, "text")?.source, undefined, "no agreement, no default");
   assert.equal(platform.wiring.selectedGroup(PROBE), undefined, "nor its default group");
@@ -92,7 +92,7 @@ test("RAC-388 S-76 a default of an unsigned plugin binds only once its publisher
 
 test("RAC-388 S-76 the Host agrees for the plugins it ships, and only to read from the plugins it ships", project(async (platform, ledger) => {
   const reader = probe([snapshotPort("text", { plugin_id: FILES, port: "before" })], GROUP);
-  await platform.start([{ definition: snapshotSourcePlugin(), trust: { level: "host" } }, { definition: reader, trust: { level: "host" } }]);
+  await platform.start([{ definition: registerHostCode(snapshotSourcePlugin()) }, { definition: registerHostCode(reader) }]);
   assert.deepEqual(ledger.consents(PROBE).map(row => [row.kind, row.subject, row.granted_by]), [
     ["default_wiring", consentSubject.defaultWiring("text", { plugin_id: FILES, port: "before" }, filesSignature), "host_build"],
     ["default_group", "one", "host_build"],
@@ -102,14 +102,14 @@ test("RAC-388 S-76 the Host agrees for the plugins it ships, and only to read fr
 }));
 
 test("RAC-388 S-76 a Host-built plugin is not agreed to read a default from a source the Host does not ship", project(async (platform, ledger) => {
-  await platform.start([{ definition: snapshotSourcePlugin() }, { definition: probe([snapshotPort("text", { plugin_id: FILES, port: "before" })]), trust: { level: "host" } }]);
+  await platform.start([{ definition: snapshotSourcePlugin() }, { definition: registerHostCode(probe([snapshotPort("text", { plugin_id: FILES, port: "before" })])) }]);
   assert.deepEqual(ledger.consents(PROBE), [], "the source runs as unsigned: there is nothing the Host's build can agree to");
   bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
   assert.equal(port(platform, "text")?.source, undefined);
 }));
 
 test("RAC-388 S-76 a platform with no ledger binds no default, not even a Host-built plugin's", project(async platform => {
-  await platform.start([{ definition: snapshotSourcePlugin(), trust: { level: "host" } }, { definition: probe([snapshotPort("text", { plugin_id: FILES, port: "before" })], GROUP), trust: { level: "host" } }]);
+  await platform.start([{ definition: registerHostCode(snapshotSourcePlugin()) }, { definition: registerHostCode(probe([snapshotPort("text", { plugin_id: FILES, port: "before" })], GROUP)) }]);
   assert.equal(platform.consents, null);
   bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
   assert.equal(port(platform, "text")?.source, undefined);
@@ -117,7 +117,7 @@ test("RAC-388 S-76 a platform with no ledger binds no default, not even a Host-b
 }, new RevokableLedger(), false));
 
 test("RAC-389 S-76 an agreement names the publisher the source ran under: another publisher's source with the same plugin_id is not read", project(async (platform, ledger) => {
-  await platform.start([{ definition: snapshotSourcePlugin(), trust: { level: "host" } }, { definition: probe([snapshotPort("text", { plugin_id: FILES, port: "before" })]) }]);
+  await platform.start([{ definition: registerHostCode(snapshotSourcePlugin()) }, { definition: probe([snapshotPort("text", { plugin_id: FILES, port: "before" })]) }]);
   agree(ledger, [wiringOf("text", "someone-elses-files")]);
   bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
   assert.equal(port(platform, "text")?.source, undefined, "the agreement was given for another publisher of the source");
@@ -127,7 +127,7 @@ test("RAC-389 S-76 an agreement names the publisher the source ran under: anothe
 }));
 
 test("RAC-390 S-76 revoking an agreement takes off that default only: the person's own source stays, and the default is not bound again", project(async (platform, ledger) => {
-  await platform.start([{ definition: snapshotSourcePlugin(), trust: { level: "host" } }, { definition: probe([
+  await platform.start([{ definition: registerHostCode(snapshotSourcePlugin()) }, { definition: probe([
     snapshotPort("text", { plugin_id: FILES, port: "before" }), snapshotPort("chosen", { plugin_id: FILES, port: "before" })]) }]);
   platform.wiring.bind({ project_id: DEMO_PROJECT_ID, actor_id: "tester", target_plugin_id: PROBE, target_port: "chosen", source_plugin_id: FILES, source_port: "after", origin: "user" });
   agree(ledger, [wiringOf("text"), wiringOf("chosen")]);
@@ -143,12 +143,11 @@ test("RAC-390 S-76 revoking an agreement takes off that default only: the person
 }));
 
 test("RAC-389-T4-SWITCH S-78 a bound default is removed after its source changes publisher signature and stays removed on reevaluation and restart; the person's source stays", project(async (platform, ledger, restart) => {
-  const source = { definition: snapshotSourcePlugin(), trust: { level: "host" as const } };
+  const source = { definition: registerHostCode(snapshotSourcePlugin()) };
   const reader = { definition: probe([
     snapshotPort("text", { plugin_id: FILES, port: "before" }), snapshotPort("chosen", { plugin_id: FILES, port: "before" })]) };
   await platform.start([source, reader]);
-  platform.runtime.install({ definition: reader.definition, deployment: "local", trust: { level: "unsigned" },
-    grants: ["artifact:read"], consents: [wiringOf("text"), wiringOf("chosen")] });
+  platform.runtime.install({ definition: reader.definition, deployment: "local", grants: ["artifact:read"], consents: [wiringOf("text"), wiringOf("chosen")] });
   const consents = ledger.consents(PROBE);
   platform.wiring.bind({ project_id: DEMO_PROJECT_ID, actor_id: "tester", target_plugin_id: PROBE, target_port: "chosen", source_plugin_id: FILES, source_port: "after", origin: "user" });
   bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
@@ -176,12 +175,11 @@ test("RAC-389-T4-SWITCH S-78 a bound default is removed after its source changes
 }));
 
 test("RAC-389-T4-RETURN S-78 a bound default is removed while its source is absent from the start list and restored when the same source returns under the standing agreement; the person's source stays", project(async (platform, ledger, restart) => {
-  const source = { definition: snapshotSourcePlugin(), trust: { level: "host" as const } };
+  const source = { definition: registerHostCode(snapshotSourcePlugin()) };
   const reader = { definition: probe([
     snapshotPort("text", { plugin_id: FILES, port: "before" }), snapshotPort("chosen", { plugin_id: FILES, port: "before" })]) };
   await platform.start([source, reader]);
-  platform.runtime.install({ definition: reader.definition, deployment: "local", trust: { level: "unsigned" },
-    grants: ["artifact:read"], consents: [wiringOf("text"), wiringOf("chosen")] });
+  platform.runtime.install({ definition: reader.definition, deployment: "local", grants: ["artifact:read"], consents: [wiringOf("text"), wiringOf("chosen")] });
   const consents = ledger.consents(PROBE);
   platform.wiring.bind({ project_id: DEMO_PROJECT_ID, actor_id: "tester", target_plugin_id: PROBE, target_port: "chosen", source_plugin_id: FILES, source_port: "after", origin: "user" });
   bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");

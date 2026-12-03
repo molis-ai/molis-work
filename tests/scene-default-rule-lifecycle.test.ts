@@ -33,7 +33,7 @@ function fixture(t: test.TestContext) {
   const project = ownerFilesProject(home, probe);
   t.after(() => project.close());
   const runtime = project.platform.runtime;
-  const install = (discard = false) => runtime.install({ trust: { level: "unsigned" }, definition: probe.withoutFiles(), deployment: "local", ...(discard ? { discard_kept_data: true } : {}) }).install;
+  const install = (discard = false) => runtime.install({ definition: probe.withoutFiles(), deployment: "local", ...(discard ? { discard_kept_data: true } : {}) }).install;
   return { home, probe, other, project, runtime, install, ...ruleTools(home) };
 }
 
@@ -88,7 +88,7 @@ async function twoInstalls(t: test.TestContext) {
   const projectA = track(open(a)), projectB = track(open(b));
   t.after(() => Promise.all([...opened].map(project => project.close())));
   const remove = async (project: typeof projectA) => { opened.delete(project); await project.close(); };
-  const install = (project: typeof projectA, discard = false) => project.platform.runtime.install({ trust: { level: "unsigned" }, definition: probe.withoutFiles(), deployment: "local",
+  const install = (project: typeof projectA, discard = false) => project.platform.runtime.install({ definition: probe.withoutFiles(), deployment: "local",
     ...(discard ? { discard_kept_data: true } : {}) }).install;
   const home = testHome.home, tools = ruleTools(home), key = "hold_shared";
   const installA = install(projectA), installB = install(projectB);

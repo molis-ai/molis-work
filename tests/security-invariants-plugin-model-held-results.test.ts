@@ -8,6 +8,7 @@ import {
 import { ActionError, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineInstructionPrompt, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ownersOf } from "./fixtures/isolated-host.js";
 
 /**
  * PG-047 (S-18): once a model answer is handed to a call, the platform checks it again itself, whether the plugin calls
@@ -81,9 +82,9 @@ async function openProbe() {
     ] };
   } });
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined,
-    { hostIds: new Set([PLUGIN]), actions: { registry: service, project_id: "project-one" } });
-  // This fixture Host ships the definition; the stable plugin-id provider requires the Host's evidence.
-  const installed = runtime.install({ trust: { level: "host" }, definition, deployment: "local", grants: [MODEL] }).install;
+    { owners: ownersOf([definition]), actions: { registry: service, project_id: "project-one" } });
+  // This fixture Host owns the definition, as the Host's build owns its own plugins.
+  const installed = runtime.install({ definition, deployment: "local", grants: [MODEL] }).install;
   await runtime.start(installed.install_id);
   const caller: ActionCallContext = { actor_id: "alice", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "project-one", permissions: [MODEL] };
   return { service, caller, ask: ask.definition, start: start.definition, seen, rows, settled: () => background };

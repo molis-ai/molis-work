@@ -37,7 +37,7 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
   /** Installs a signed package into this project through the project's own doors, as the 插件 page does. */
   const installHere = async (bundle: PluginPackageBundle) => {
     const pending = await served.web.post(`${trust}/install/preview`, { bundle }) as { preview_id: string };
-    await served.web.post(`${trust}/install/confirm`, { preview_id: pending.preview_id, consent: true, pin_label: "Test publisher" });
+    await served.web.post(`${trust}/install/confirm`, { preview_id: pending.preview_id, consent: true });
     return (await served.web.get(`${trust}/overview`) as { plugins: Array<{ plugin_id: string; install_id: string }> })
       .plugins.find(plugin => plugin.plugin_id === bundle.payload.manifest.plugin_uuid)!.install_id;
   };

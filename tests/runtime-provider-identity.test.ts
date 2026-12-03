@@ -1,4 +1,3 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,7 +10,7 @@ import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-cont
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { MemoryPluginRuntimeRepository, PluginRuntime, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, installHostUiText, runPluginDevelopment, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, installHostUiText, runPluginDevelopment, seedDemoBoard, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
@@ -97,11 +96,11 @@ function withDirectory(run: (directory: string) => Promise<void>) {
   };
 }
 
-test("a bundled entry registers under its plugin_id and names the installation whose grants it reads; the same plugin as any other entry registers under the installation id",
+test("a bundled entry registers under its plugin_id and names the installation whose grants it reads; the same plugin as an entry the Host does not own registers under the same plugin_id and names its own installation",
   withDirectory(async directory => {
     const shipped = hostProcess(directory);
     try {
-      assert.deepEqual((await shipped.platform.start([{ definition: plugin(), trust: { level: "host" } }])).running, [BUILT_IN]);
+      assert.deepEqual((await shipped.platform.start([{ definition: registerHostCode(plugin()) }])).running, [BUILT_IN]);
       const installId = shipped.installOf(BUILT_IN).install_id;
       assert.notEqual(installId, BUILT_IN);
       assert.equal(shipped.registered.length, 1);
@@ -116,8 +115,8 @@ test("a bundled entry registers under its plugin_id and names the installation w
     try {
       assert.deepEqual((await other.platform.start([{ definition: plugin() }])).running, [BUILT_IN]);
       const installId = other.installOf(BUILT_IN).install_id;
-      assert.deepEqual(other.registered.map(provider => [provider.provider_id, provider.plugin_install_id]), [[installId, installId]],
-        "without the Host's say-so the provider is the installation, and it names itself as one");
+      assert.deepEqual(other.registered.map(provider => [provider.provider_id, provider.plugin_install_id]), [[BUILT_IN, installId]],
+        "the provider follows where the code runs, not who owns it; the grants it reads are its own installation's");
     } finally { other.store.close(); }
   }));
 
@@ -131,7 +130,7 @@ test("a plugin that declares a built-in plugin's id but is not on the Host's own
 
       // An installation made the way generated plugins are (explicit grants, sandboxed execution), outside the Host's list.
       const sandboxed = plugin({ pluginId: "bd6899d5-6347-48e4-9e31-470ff3492e16", signature: "generated-copy", execution: "sandbox" });
-      const id = host.platform.runtime.install({ trust: { level: "unsigned" }, definition: sandboxed, deployment: "local", grants: [WRITE] }).install.install_id;
+      const id = host.platform.runtime.install({ definition: sandboxed, deployment: "local", grants: [WRITE] }).install.install_id;
       await host.platform.runtime.start(id);
       const provider = host.registered.at(-1)!;
       assert.deepEqual([provider.provider_id, provider.plugin_install_id, provider.plugin_id], ["bd6899d5-6347-48e4-9e31-470ff3492e16", id, "bd6899d5-6347-48e4-9e31-470ff3492e16"]);
@@ -139,20 +138,20 @@ test("a plugin that declares a built-in plugin's id but is not on the Host's own
     } finally { host.store.close(); }
   }));
 
-test("a PluginRuntime works a provider id out from the install record alone: the installation for unsigned code in the process, the plugin id for the Host's build", async () => {
+test("a PluginRuntime works a provider id out from the install record alone: code in the process registers under its plugin_id, owned or not", async () => {
   const service = new ActionService();
   const providers: ActionProvider[] = [];
   const registry: ActionRegistryPort = { registerProvider: registration => { if (registration.provider.kind === "plugin") providers.push(registration.provider); return service.registerProvider(registration); } };
   service.registerProvider({ provider: { provider_id: DEPENDENCY_PROVIDER, title: "Host fixture", kind: "system" }, definitions: [DEPENDENCY], handlers: [{ ...DEPENDENCY, handle: () => "dependency" }] });
-  const plain = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry, project_id: "p" } });
-  const first = plain.install({ trust: { level: "unsigned" }, definition: plugin({ pluginId: "6d8fc0d1-9047-48a1-8973-f2145d42a989", signature: "plain" }), deployment: "local", grants: [WRITE] }).install.install_id;
+  const plain = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS, actions: { registry, project_id: "p" } });
+  const first = plain.install({ definition: plugin({ pluginId: "6d8fc0d1-9047-48a1-8973-f2145d42a989", signature: "plain" }), deployment: "local", grants: [WRITE] }).install.install_id;
   await plain.start(first);
-  assert.deepEqual([providers[0]!.provider_id, providers[0]!.plugin_install_id], [first, first]);
+  assert.deepEqual([providers[0]!.provider_id, providers[0]!.plugin_install_id], ["6d8fc0d1-9047-48a1-8973-f2145d42a989", first]);
   await plain.stop(first);   // the capability ids are the fixture's, so only one copy at a time
 
   const hosted = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined,
-    { hostIds: ISOLATED_HOST_IDS, actions: { registry, project_id: "p"} });
-  const second = hosted.install({ trust: { level: "host" }, definition: plugin({ pluginId: "6ef7a3d7-6aa5-48e2-96c0-8a8b628e8d22", signature: "hosted" }), deployment: "local", grants: [WRITE] }).install.install_id;
+    { owners: HOST_CODE_OWNERS, actions: { registry, project_id: "p"} });
+  const second = hosted.install({ definition: registerHostCode(plugin({ pluginId: "6ef7a3d7-6aa5-48e2-96c0-8a8b628e8d22", signature: "hosted" })), deployment: "local", grants: [WRITE] }).install.install_id;
   await hosted.start(second);
   assert.deepEqual([providers[1]!.provider_id, providers[1]!.plugin_install_id], ["6ef7a3d7-6aa5-48e2-96c0-8a8b628e8d22", second]);
 });
@@ -162,7 +161,7 @@ test("the nested check of an owner action asks the caller's authority about the 
     const saved: number[] = [];
     const shipped = hostProcess(directory);
     try {
-      await shipped.platform.start([{ definition: plugin({ saved }), trust: { level: "host" } }]);
+      await shipped.platform.start([{ definition: registerHostCode(plugin({ saved })) }]);
       const asked: ActionReference[] = [];
       assert.equal(await shipped.actions.client.invoke(shipped.caller(reference => { asked.push(reference); }), SAVE, {}), 1);
       assert.deepEqual(saved, [1]);
@@ -185,13 +184,13 @@ test("a plugin's own action client lists its own installation's actions under th
       const hostRead: ActionDefinition<Record<string, never>, string[]> = { ...READ, capability_id: "shipped.host-read" };
       shipped.actions.registry.registerProvider({ provider: { provider_id: BUILT_IN, plugin_id: BUILT_IN, title: "Host", kind: "plugin", project_id: DEMO_PROJECT_ID },
         definitions: [hostRead], handlers: [{ ...hostRead, handle: () => [] }] });
-      await shipped.platform.start([{ definition: plugin(), trust: { level: "host" } }]);
+      await shipped.platform.start([{ definition: registerHostCode(plugin()) }]);
       assert.deepEqual(await shipped.actions.client.invoke(shipped.caller(), READ, {}), [`shipped.read@${BUILT_IN}`, `shipped.save@${BUILT_IN}`],
         "its own two actions, both under the plugin id; neither the Host's dependency nor the Host-assembled provider's action");
     } finally { shipped.store.close(); }
   }));
 
-test("plugin dev runs a developed plugin under its installation id, even when it is not one the Host ships", async () => {
+test("plugin dev runs a developed plugin under its plugin_id and names its own installation, even when it is not one the Host ships", async () => {
   // The embedded entry renders with the process's text context, which its caller installs (the command line does it in `runLocalPluginDevelopment`).
   installHostUiText();
   const directory = mkdtempSync(join(tmpdir(), "provider-identity-dev-"));
@@ -219,9 +218,9 @@ test("plugin dev runs a developed plugin under its installation id, even when it
     });
     assert.equal(result.installation.state, "uninstalled");
     assert.equal(seen.length, 1);
-    assert.equal(seen[0]!.provider_id, result.installation.install_id);
+    assert.equal(seen[0]!.provider_id, seen[0]!.plugin_id);
     assert.equal(seen[0]!.plugin_install_id, result.installation.install_id);
-    assert.notEqual(seen[0]!.provider_id, seen[0]!.plugin_id);
+    assert.notEqual(seen[0]!.provider_id, result.installation.install_id);
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
@@ -232,7 +231,7 @@ test("W3-07-8-01 plugin dependencies resolve their actual provider and retain de
   const originalStart = definition.start;
   definition.start = async context => { client = context.services!.actions; return originalStart(context); };
   try {
-    assert.deepEqual((await host.platform.start([{ definition, trust: { level: "host" } }])).running, [BUILT_IN]);
+    assert.deepEqual((await host.platform.start([{ definition: registerHostCode(definition) }])).running, [BUILT_IN]);
     assert.ok(client);
     assert.equal(await client.invoke(DEPENDENCY, {}), "dependency", "a real non-host provider owns this declared dependency");
     assert.equal(await client.invoke({ ...DEPENDENCY, provider_id: DEPENDENCY_PROVIDER }, {}), "dependency", "an exact owner pin stays usable");

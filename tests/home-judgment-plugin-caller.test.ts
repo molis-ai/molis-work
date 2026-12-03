@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { feedHomeJudgmentTrigger, HOME_JUDGMENT_EVALUATE } from "@molis-ai/molis-work-plugin-feed";
-import { createPluginPlatform, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, type MolisWorkLocalHost, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -67,7 +67,7 @@ async function fixture(t: import("node:test").TestContext) {
       permissions: permissions.map(permission => ({ permission, reason: "Run the Home dock's judgment" })),
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command] },
       async start(value) { directory = value.services!.actions!.dependencies; return { kind: "app", actions: [{ ...command, handle: (caller) => { last = caller; return work(directory!); } }] }; } };
-    const report = await platform.start([{ definition, trust: { level: "host" } }]); assert.deepEqual(report.failed, []);
+    const report = await platform.start([{ definition: registerHostCode(definition) }]); assert.deepEqual(report.failed, []);
     return { directory: () => directory!, run: (body: typeof work) => { work = body; return client.invoke({ ...user, actor_id: "person-with-extra-rights", permissions: ["unrelated:admin"] }, command, {}); } };
   };
   return { reference, scenes: host.sceneClient(reference), person, feed, item, entry, start, judged: () => judged, caller: () => last! };

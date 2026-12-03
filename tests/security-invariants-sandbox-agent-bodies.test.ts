@@ -49,7 +49,7 @@ async function previewHarness() {
   const writes: string[] = [];
   const service = new PluginInstallService({ ledger, packages: new SandboxPackageStore(home), installed: async () => [], control: async () => "disabled",
     installInProject: async () => { writes.push("project"); }, installInHome: async () => { writes.push("home"); } });
-  return { home, service, unchanged() { assert.deepEqual(writes, []); assert.deepEqual(ledger.publishers(), []); assert.equal(existsSync(join(home, "plugin-packages")), false); },
+  return { home, service, unchanged() { assert.deepEqual(writes, []); assert.equal(existsSync(join(home, "plugin-packages")), false); },
     close: () => rm(home, { recursive: true, force: true }) };
 }
 const previewWho = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "text-test" };
@@ -287,7 +287,7 @@ test("RAC-2641/2642 S-105 actual Prologue input carries signed JSON data; accept
   } finally { await f.close(); }
 });
 
-for (const invalidation of ["disable", "publisher", "generation", "version", "cancel"] as const) {
+for (const invalidation of ["disable", "uninstall", "generation", "version", "cancel"] as const) {
   test(`RAC-2642 S-105 ${invalidation} after startPlaced but before Host start rejects the selected body and preserves another installation`, { ...mac, timeout: 120_000 }, async t => {
     const f = await modelConsumer(t, true), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     let current = true;
@@ -299,7 +299,7 @@ for (const invalidation of ["disable", "publisher", "generation", "version", "ca
       const refused = assert.rejects(pending, /来源已失效|没有登记|插件|停用|工作已变化/);
       await Promise.race([entered.promise, pending.then(() => assert.fail("handoff completed before expected barrier"), error => { throw error; }), new Promise<never>((_resolve, reject) => { const timer = setTimeout(() => reject(new Error("expected barrier not reached")), 10_000); timer.unref(); })]);
       if (invalidation === "disable") await f.h.control("disable", { plugin_id: PACKAGE_PLUGIN_ID });
-      if (invalidation === "publisher") f.h.ledger.revokePublisher(f.publisher.identity, new Date().toISOString());
+      if (invalidation === "uninstall") await f.h.control("uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true });
       if (invalidation === "generation") { await f.h.control("uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true }); await f.h.install(signedText(f.publisher)); }
       if (invalidation === "version") await f.h.install(signedText(f.publisher, (manifest, files) => { manifest.upgrade_compatibility = { compatible_from_versions: ["1.1.0"] }; files["agent/role.md"] = "新的包正文"; }, "1.2.0"));
       if (invalidation === "cancel") current = false;

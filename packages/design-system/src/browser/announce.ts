@@ -33,7 +33,10 @@ function speak(text: string, options?: AnnounceOptions): void {
   const node = region(kind);
   // Lines said within one frame are joined and read together, so a later one does not cut off the one before it.
   const queued = node.getAttribute(QUEUED);
-  if (queued !== null) { node.setAttribute(QUEUED, `${queued}${readLocaleText("common.punctuation.semicolon", "; ")}${text}`); return; }
+  if (queued !== null) {
+    node.setAttribute(QUEUED, `${queued}${readLocaleText("common.punctuation.semicolon", "; ")}${text}`);
+    return;
+  }
   node.setAttribute(QUEUED, text);
   // Emptied first, so the same words said twice are heard twice.
   node.textContent = "";
@@ -56,7 +59,10 @@ export function installAnnouncer(): void {
   // A framed page (a plugin frame before its handshake hands the announcer to the host) makes no regions up front; one it ever
   // speaks through itself is made on first use.
   if (window.molisAnnounce !== speak || window.parent !== window) return;
-  const make = () => { region("polite"); region("assertive"); };
+  const make = () => {
+    region("polite");
+    region("assertive");
+  };
   if (document.body) make();
   else document.addEventListener("DOMContentLoaded", make, { once: true });
 }

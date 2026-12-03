@@ -277,11 +277,14 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
           sendLocalWebJson(response,200,{loginUrl:resume.href,loginAttempt:navigation.id});return true;
         }
         if(service.loginPending()||(!desktop&&!session?.authenticated&&!!service.identity()&&refreshPages.snapshot(service.accountLease()))){sendLocalWebJson(response,409,{error:readErrorWord('common.error.account-busy')});return true;}
-        if(service.identity()&&(desktop||session?.authenticated))refreshPages.requirePrepared(url.searchParams.get('page')??'',service.accountLease(),url.searchParams.get('preparation')??'', 'switch');
+        // Signing in again after the login expired only takes the same person's login back (BLIND-10): nothing changes hands, so no
+        // page prepares, and another account is refused at the callback. Changing who is signed in stays with 切换账号.
+        const renew=url.pathname==='/api/personal/login'&&(desktop||!!session?.authenticated)&&service.expired();
+        if(!renew&&service.identity()&&(desktop||session?.authenticated))refreshPages.requirePrepared(url.searchParams.get('page')??'',service.accountLease(),url.searchParams.get('preparation')??'', 'switch');
         const attempt={id:randomUUID(),returnTo:home,complete:false,expires:Date.now()+600000};
         pendingNavigation=attempt;navigation=attempt;if(session)session.navigation=attempt;else desktopNavigation=attempt;
         // A candidate has no Home authority until verification and the installation handoff both succeed.
-        pendingNative=desktop;pendingAttachOnly=!desktop&&!session?.authenticated&&!!service.identity();
+        pendingNative=desktop;pendingAttachOnly=renew||!desktop&&!session?.authenticated&&!!service.identity();
         pendingBrowser=session;
         const loginUrl=await service.begin(`${origin}/account/callback`,desktop,url.pathname==='/api/personal/switch');
         loginNonce=service.callbackState();

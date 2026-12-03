@@ -61,12 +61,18 @@ class HostAccountSessions implements AccountSessionManager {
     const signal = AbortSignal.any([this.state.controller.signal, this.lifetime.signal, ...(control.signal ? [control.signal] : [])]);
     return { signal, beforeEffect: control.beforeEffect, assertCurrent: () => { checkAccountControl(control); this.state.assertEpoch(epoch); } };
   }
-  private expire(user: UserView): void { this.state.invalidate(); this.state.write({ state: "EXPIRED", user }); }
+  /** Auth answers every ended login alike (401 SESSION_EXPIRED: past its time, revoked on another device, account disabled or deleted,
+   * signed out everywhere). Only this computer's record tells them apart: refused at or after the login's own end time, it simply ran
+   * out and its person stays; refused before it, someone ended it and the person leaves this computer's space (BLIND-10). */
+  private expire(user: UserView, session: SessionView): void {
+    const ranOut = Math.min(Date.parse(session.idleExpiresAt), Date.parse(session.absoluteExpiresAt)) <= this.now();
+    this.state.invalidate(); this.state.write(ranOut ? { state: "EXPIRED", user } : { state: "EXPIRED" });
+  }
   private active(): ActiveAccount {
     const saved = this.state.load();
     if (this.ending || saved.state !== "ACTIVE") throw accountErrors.login_required("Account login is required");
     if (Math.min(Date.parse(saved.tokens.session.idleExpiresAt), Date.parse(saved.tokens.session.absoluteExpiresAt)) <= this.now()) {
-      this.expire(saved.user); throw accountErrors.login_required("Account session has expired");
+      this.expire(saved.user, saved.tokens.session); throw accountErrors.login_required("Account session has expired");
     }
     return saved;
   }
@@ -91,7 +97,7 @@ class HostAccountSessions implements AccountSessionManager {
       this.state.assertEpoch(epoch); job.assertParticipant();
       this.state.write({ state: "ACTIVE", user: job.base.user, tokens: job.produced });
     } catch (error) {
-      if (!this.state.closed && this.state.epoch === epoch && code(error) === "account.login_required") this.expire(job.base.user);
+      if (!this.state.closed && this.state.epoch === epoch && code(error) === "account.login_required") this.expire(job.base.user, job.base.tokens.session);
       throw error;
     }
   }
@@ -127,7 +133,7 @@ class HostAccountSessions implements AccountSessionManager {
   }
   localOwner(): UserView | null {
     const saved = this.state.load();
-    return saved.state === "EMPTY" ? null : structuredClone(saved.user);
+    return saved.state === "EMPTY" || !saved.user ? null : structuredClone(saved.user);
   }
   readSession(control: AccountCallControl): Promise<AccountView> {
     return this.track(async () => {
@@ -143,7 +149,7 @@ class HostAccountSessions implements AccountSessionManager {
           if (this.state.load().state === "EXPIRED") return { state: "EXPIRED" };
           throw accountErrors.conflict("Current account changed during the operation");
         }
-        if (code(error) === "account.login_required") { this.expire(saved.user); return { state: "EXPIRED" }; }
+        if (code(error) === "account.login_required") { this.expire(saved.user, saved.state === "ACTIVE" ? saved.tokens.session : saved.session); return { state: "EXPIRED" }; }
         if (offline(error)) return { state: "OFFLINE_CACHED", user: saved.user };
         throw error;
       }

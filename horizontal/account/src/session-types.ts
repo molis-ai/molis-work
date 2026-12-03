@@ -34,7 +34,8 @@ export type ActiveAccount = SavedBase & { readonly state: "ACTIVE"; readonly tok
 export type SavedAccount = ActiveAccount
   | (SavedBase & { readonly state: "REFRESHING"; readonly user: UserView; readonly session: SessionView })
   | (SavedBase & { readonly state: "OFFLINE"; readonly user: UserView })
-  /** The login ended, the person it belonged to stays: this computer's own space remains theirs (C-11) until another login replaces it. */
-  | (SavedBase & { readonly state: "EXPIRED"; readonly user: UserView })
+  /** The login ended. At its own end time the person stays (`user`): this computer's space remains theirs (C-11) until another login
+   * replaces it. Ended earlier (revoked on another device, account disabled, signed out everywhere) the person leaves: no `user`. */
+  | (SavedBase & { readonly state: "EXPIRED"; readonly user?: UserView })
   | (SavedBase & { readonly state: "EMPTY"; readonly receipt?: LogoutReceipt });
 export type SavedContents = SavedAccount extends infer T ? T extends SavedAccount ? Omit<T, keyof SavedBase> : never : never;

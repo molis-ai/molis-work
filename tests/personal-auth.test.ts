@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {PersonalAuth,PersonalWebSessions,personalCloudConfig} from '@molis-ai/molis-work-app-local-host';
 import {createTrialAuthPeer,trialAccountConfig} from '../examples/personal-trial-tools/mock-auth.mjs';
+import {personalStorageSpace} from '@molis-ai/molis-work-storage';
 const config=trialAccountConfig('http://127.0.0.1:8787','http://127.0.0.1:4173');
 const control={assertCurrent(){}};
 function fixture(){const values=new Map<string,string>();const store={assertWritable:()=>{},get:(k:string)=>values.get(k)??null,put:(k:string,v:string)=>{values.set(k,v);},delete:(k:string)=>{values.delete(k);}};let user='alice';const waits:{token?:()=>Promise<void>;identity?:()=>Promise<void>}={};const peer=createTrialAuthPeer({configuration:()=>config,user:()=>user,waits});const auth=new PersonalAuth(config,store,peer.fetch);return {auth,values,store,peer,waits,setUser:(v:string)=>{user=v;}};}
@@ -56,13 +57,16 @@ test('V2U-04 a committed installation login survives a failed confirmation read'
  f.auth.suspend();
 });
 
-// BLIND-10: an Auth that refuses this login from now on (its access and refresh answer 401), and a login that can stop at the browser check.
+// BLIND-10: a login can run out (this computer's clock passes its own end time) or be ended earlier by Auth (every read and refresh
+// answers 401 SESSION_EXPIRED from now on: revoked on another device, account disabled, signed out everywhere). `resume` signs in fresh.
 function expiring(){
- const f=fixture();let ended=false;const sent:string[]=[];
+ const f=fixture();let revoked=false,offset=0;const sent:string[]=[];
+ const now=()=>Date.now()+offset;
  const http:typeof fetch=async(input,init)=>{const path=new URL(String(input)).pathname;sent.push(path);
-  if(ended&&(path==='/api/v2/users/me'||path==='/api/v2/auth/token'))return Response.json({error:{code:'SESSION_EXPIRED'},requestId:'request_expired0'},{status:401});
+  if(revoked&&(path==='/api/v2/users/me'||path==='/api/v2/auth/token'))return Response.json({error:{code:'SESSION_EXPIRED'},requestId:'request_expired0'},{status:401});
   return f.peer.fetch(input,init);};
- return {...f,auth:new PersonalAuth(config,f.store,http),http,sent,end:()=>{ended=true;},resume:()=>{ended=false;}};
+ // The peer issues sessions on the real clock: a later sign-in moves this computer's clock back to it.
+ return {...f,auth:new PersonalAuth(config,f.store,http,now),http,now,sent,end:()=>{offset=91*86400000;},revoke:()=>{revoked=true;},resume:()=>{offset=0;revoked=false;}};
 }
 async function loginAs(auth:PersonalAuth,email:string,attachOnly:boolean){
  await auth.begin(config.productOrigin+'/account/callback');
@@ -71,7 +75,7 @@ async function loginAs(auth:PersonalAuth,email:string,attachOnly:boolean){
  await auth.authentication.submit(tx.handle,{step:'COMPLETE'},control);
  try{await auth.adoptLogin(attachOnly);}finally{auth.finishLogin();}
 }
-test('BLIND-10 C-11 an expired login keeps its person: same identity, generation and lease; only cloud work stops, and a restart still knows them',async()=>{
+test('BLIND-10 C-11 a login that ran out keeps its person: same identity, generation and lease; only cloud work stops, and a restart still knows them',async()=>{
  const f=expiring();
  try{
   await login(f.auth);const lease=f.auth.accountLease(),generation=f.auth.accountGeneration(),cloud=f.auth.cloudSignal();
@@ -82,9 +86,25 @@ test('BLIND-10 C-11 an expired login keeps its person: same identity, generation
   assert.equal(cloud.aborted,true,'cloud work (sync) is told to stop');
   const sent=f.sent.length;
   await assert.rejects(lease.accessToken(),{code:'account.login_required'});assert.equal(f.sent.length,sent,'no token request after expiry');
-  const restarted=new PersonalAuth(config,f.store,f.http);
+  const restarted=new PersonalAuth(config,f.store,f.http,f.now);
   try{assert.equal((await restarted.currentIdentity())?.userId,'alice');assert.equal(restarted.expired(),true);assert.equal(restarted.cloudSignal().aborted,true,'cloud work stays stopped after a restart');}
   finally{restarted.suspend();}
+ }finally{f.auth.suspend();}
+});
+test('BLIND-10 C-11 a login Auth ended before its time (revoked, account gone) leaves this computer: identity, lease and space go; the same person signing in again comes back',async()=>{
+ const f=expiring();
+ try{
+  await login(f.auth);const lease=f.auth.accountLease(),generation=f.auth.accountGeneration();
+  const space=personalStorageSpace(lease.authOrigin,lease.applicationId,lease.userId).spaceId;
+  f.revoke();
+  assert.equal(await f.auth.currentIdentity(),null,'nobody is signed in on this computer any more');
+  assert.equal(f.auth.expired(),false);assert.notEqual(f.auth.accountGeneration(),generation,'pages of the old login leave');
+  assert.equal(lease.signal.aborted,true);assert.throws(()=>lease.assertCurrent());
+  const restarted=new PersonalAuth(config,f.store,f.http,f.now);
+  try{assert.equal(await restarted.currentIdentity(),null,'a restart does not bring the person back');}finally{restarted.suspend();}
+  f.resume();await login(f.auth);
+  const back=f.auth.accountLease();
+  assert.equal(personalStorageSpace(back.authOrigin,back.applicationId,back.userId).spaceId,space,'signing in again opens the same space: its data was kept');
  }finally{f.auth.suspend();}
 });
 test('BLIND-10 C-11 after expiry another account cannot take this computer from a browser check; the same person renews in place',async()=>{
@@ -101,6 +121,9 @@ test('BLIND-10 C-11 after expiry another account cannot take this computer from 
   assert.equal(f.auth.accountGeneration(),generation,'their pages keep going: no reload');lease.assertCurrent();
   assert.equal(f.auth.cloudSignal().aborted,false);
   assert.ok((await lease.accessToken()).length>0,'the kept lease reaches the new login');
+  const renewed=f.auth.accountLease();
+  assert.equal(personalStorageSpace(renewed.authOrigin,renewed.applicationId,renewed.userId).spaceId,personalStorageSpace(lease.authOrigin,lease.applicationId,lease.userId).spaceId,
+   '"the same person" is the same personal space: issuer, application and user, the key the Host opens the space by');
  }finally{f.auth.suspend();}
 });
 test('BLIND-10 C-11 after expiry a full sign-in by another account switches as before: the old lease ends',async()=>{

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { assertSecretStoreWritable, createFileSecretStore, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
+import { assertSecretStoreWritable, createFileSecretStore, personalStorageSpace, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
 import { accountErrors, createAccountSessionManager, createAccountAuthentication, parseAccountEnvironment, type AccountSessionManager } from "@molis-ai/molis-work-service-account";
 import { configuredAccountEnvironment, localAccountGeneration } from "./active-release-profile.js";
@@ -106,6 +106,9 @@ export class PersonalAuth {
   /** Aborts when the current login expires; cloud work (sync) listens to it, the local space does not. A new login gives a fresh one. */
   cloudSignal():AbortSignal{return this.cloud.signal;}
   identity():PersonalIdentity|null{return this.user;}
+  /** "The same person" is the same personal space: the key the Host picks it by (space-web-server: issuer, application, user; no team). */
+  private spaceOf(person:Pick<PersonalAccountLease,'authOrigin'|'applicationId'|'userId'>):string{return personalStorageSpace(person.authOrigin,person.applicationId,person.userId).spaceId;}
+  private spaceOfUser(user:Pick<UserView,'userId'>):string{return this.spaceOf({authOrigin:this.config.authOrigin,applicationId:this.config.applicationId,userId:user.userId});}
   accountGeneration():number{return this.epoch;}
   accountLease():PersonalAccountLease {
     const identity=this.user;if(!identity)throw new Error('LOGIN_REQUIRED');
@@ -138,10 +141,10 @@ export class PersonalAuth {
     const view=await candidate.manager.readSession({assertCurrent:check});check();
     if(view.state!=='AUTHENTICATED')throw new Error('LOGIN_REQUIRED');
     // The same person signing in again after their login expired takes the login back here; anyone else stays a browser check.
-    const renewing=this.expiredLogin&&view.user.userId===this.user?.userId;
+    const renewing=this.expiredLogin&&!!this.user&&this.spaceOfUser(view.user)===this.spaceOfUser(this.user);
     if(attachOnly&&!renewing){
       const lease=this.accountLease();
-      try{if(view.user.userId!==lease.userId)throw accountErrors.forbidden('Browser verification belongs to another account');lease.assertCurrent();}
+      try{if(this.spaceOfUser(view.user)!==this.spaceOf(lease))throw accountErrors.forbidden('Browser verification belongs to another account');lease.assertCurrent();}
       finally{await candidate.manager.logout('CURRENT_LOGIN',randomBytes(24).toString('hex'),{assertCurrent:check});}
       check();candidate.authentication.close();await candidate.manager.close();this.candidate=undefined;return;
     }

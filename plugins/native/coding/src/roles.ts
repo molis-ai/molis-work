@@ -99,10 +99,12 @@ export const codingAgentManifest: AgentManifest = {
       name: "并行写入",
       // Parallel writers work in their own worktrees; the parent itself only
       // reads and reports; integration is a separate reviewed Host operation.
+      // The parent holds the writing tools only to hand them to its children:
+      // its own directory is read-only in the runtime, which refuses them there.
       execution: "read-only",
       subagent_workspaces: "required",
       prompts: ["coding-base", "coding-writers"],
-      host_tools: ["context-remaining", "ask-user", "read-file", "list", "search", "find-symbol", "dispatch-subagent", "await-subagents", "steer-subagent", "board-read", "board-report", "session-send"],
+      host_tools: ["context-remaining", "ask-user", "read-file", "list", "search", "find-symbol", "dispatch-subagent", "await-subagents", "steer-subagent", "board-read", "board-report", "session-send", "write", "edit-file", "run-command"],
     },
     {
       role_id: CODING_BUILDER_ROLE,

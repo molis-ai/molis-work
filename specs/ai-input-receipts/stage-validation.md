@@ -223,7 +223,7 @@
 - **验收编号与证据：**
   - RCPT-366：模型持有的步骤，成功、失败分别写「模型报告完成」「模型报告失败」；本人持有的写「你标记完成」「你标记失败」；本人持有、还在进行的写「进行中」。owner 从模型换成本人时，这一行重画成本人的标记。英文是 "You marked it done" / "You marked it failed"（`tests/input-receipts-client.test.ts`）。
   - RCPT-367：约定底下那句由整句组成：1 轮、2 轮的中文各自正确；英文 1 轮写 "Only the latest round was read."，2 轮写 "Only the latest 2 rounds were read."；旧的碎片词条已不在词典里（同上）。
-  - RCPT-365（加强）：拒绝带错误码 `agent.role_execution_exceeded`，原因仍是协调者只能读取和分派（`tests/prologue-workspace-parent-tools.test.ts`）。
+  - RCPT-365（加强）：拒绝带错误码 `agent.role_execution_exceeded`，原因仍是协调者只能读取和分派（`tests/prologue-workspace-parent-tools.test.ts`）。换包（第 113 批）后协调者另持有子任务写入用的 `write`、`edit-file`、`run-command`，自己的主工作区由运行时只读拒绝（`tests/prologue-writer-authority.test.ts`）；其他执行工具照旧拒绝。
   - RCPT-361：浏览器用例的标题已随改名更新，本地没跑（用户 10-19 暂停浏览器验证，见 §12.6）。
 
 **3e-2a 实现记录（2026-10-19，§9.2「交付说明」；统筹 10-19 定）：**

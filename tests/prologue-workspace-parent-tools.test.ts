@@ -1,5 +1,6 @@
 // Stage 3e-0b of specs/ai-input-receipts: the parent that hands its children their own directories (Coding's writers) may
-// say how it handles a supplement, and still holds no tool that writes or runs anything (statement 统筹 10-18).
+// say how it handles a supplement. It holds the writing tools only to hand them to its children (its own directory is read-only
+// in the runtime; tests/prologue-writer-authority.test.ts asserts those refusals) and still holds no other tool that runs anything.
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,6 +9,7 @@ import test from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 function ended(): Response {
   const frames = [
@@ -21,19 +23,19 @@ function ended(): Response {
   return new Response(frames.map(frame => `event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
 }
 
-test("RCPT-365, 3e-0b: the writers parent still cannot hold a tool that writes or runs; with its own tools it starts", { timeout: 60_000 }, async t => {
+test("RCPT-365, 3e-0b: the writers parent cannot hold a tool beyond reading, dispatching and what its children write with; with its own tools it starts", { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-workspace-parent-"));
   const parent = join(root, "parent"), child = join(root, "a");
   for (const directory of [parent, child]) await mkdir(directory);
   let calls = 0, offered: string[] = [];
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     calls++; const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     offered = (body.tools ?? []).map((tool: { name: string }) => tool.name);
     return ended();
   });
   const queue = new AgentReviewQueue();
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "70a89833-37c4-44a8-b376-35b33453a053", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close?.(); await rm(root, { recursive: true, force: true }); });
   const host = new AgentHost({ reviews: queue }); host.register(adapter);
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
@@ -42,7 +44,7 @@ test("RCPT-365, 3e-0b: the writers parent still cannot hold a tool that writes o
   const authority = (manifest: typeof codingAgentManifest) => ({ manifest, prompts: codingPrompts, authorizedDirectories: [parent],
     worktrees: async () => [{ worktree_id: "writer-a", canonical_path: child }] });
 
-  for (const tool of ["write", "run-command"]) {
+  for (const tool of ["start-command", "command-stop"]) {
     const manifest = structuredClone(codingAgentManifest), role = manifest.roles.find(one => one.role_id === "writers")!;
     role.host_tools = [...role.host_tools!, tool];
     await assert.rejects(host.start("prologue", await request(), authority(manifest)), (error: Error & { code?: string }) => error.code === "agent.role_execution_exceeded" && /独立目录协调者只能读取和分派/u.test(error.message),
@@ -56,5 +58,5 @@ test("RCPT-365, 3e-0b: the writers parent still cannot hold a tool that writes o
   }
   const view = await adapter.read(handle.ref);
   assert.equal(view.phase, "completed", JSON.stringify({ stop: view.stop_reason, error: (view as { error?: unknown }).error }));
-  assert.ok(offered.includes("ask-user") && !offered.some(name => name === "write" || name === "run-command"), `RCPT-365 the writers round is offered its own tools only: ${offered}`);
+  assert.ok(offered.includes("ask-user") && !offered.some(name => name === "start-command" || name === "command-stop"), `RCPT-365 the writers round is offered its own tools only: ${offered}`);
 });

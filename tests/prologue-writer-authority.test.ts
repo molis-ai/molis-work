@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
+import { execFileSync } from "node:child_process";
 import test from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
@@ -62,11 +63,12 @@ test("packed SDK read-only coordinator cannot invoke the write tools reserved fo
   } finally { await runtime.shutdown(); await rm(root, { recursive: true, force: true }); }
 });
 
-for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape", "restart-pending", "command"] as const) test(`parallel child ${decision}: original Host review targets only its authorized directory and survives restart`, { timeout: 100_000 }, async t => {
+for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape", "escape-sibling", "restart-pending", "command"] as const) test(`parallel child ${decision}: original Host review targets only its authorized directory and survives restart`, { timeout: 100_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-child-writer-"));
-  const parent = join(root, "parent"), childPath = join(root, "child");
-  await mkdir(parent); await mkdir(childPath);
+  const parent = join(root, "parent"), childPath = join(root, "child"), sibling = join(root, "sibling");
+  await mkdir(parent); await mkdir(childPath); await mkdir(sibling);
   await writeFile(join(parent, "sample.txt"), "PARENT\n"); await writeFile(join(childPath, "sample.txt"), "CHILD ORIGINAL\n");
+  await writeFile(join(sibling, "sample.txt"), "SIBLING\n");
   let parentCalls = 0, childCalls = 0, calls = 0;
   const endpoint = await loopbackModel(t, async (_url, init) => {
     calls++;
@@ -76,11 +78,11 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
     if (isChild) {
       childCalls++;
       if (decision === "command") return childCalls === 1 ? toolResponse("run-command", { executable: "pwd", argv: [] }) : toolResponse();
-      const target = decision === "escape" ? "../parent/sample.txt" : "sample.txt";
+      // A child writes only in its own tree: not the main workspace, and not a sibling's tree.
+      const target = decision === "escape" ? "../parent/sample.txt" : decision === "escape-sibling" ? "../sibling/sample.txt" : "sample.txt";
       if (childCalls === 1) return toolResponse("read", { path: target });
       return childCalls === 2 ? toolResponse("write", { path: target, text: "CHILD APPROVED\n" }) : toolResponse();
     }
-    assert.equal(body.tools.some((tool: any) => tool.name === "write"), false, "the parent never receives a direct write tool");
     parentCalls++;
     if (parentCalls > 1) return toolResponse();
     const character = JSON.stringify(body.system).match(/molis-child-[a-z0-9-]+@[0-9]+/)?.[0]; assert.ok(character);
@@ -101,7 +103,8 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
   try {
     const host = new AgentHost({ reviews: queue }); host.register(adapter);
     const manifest = structuredClone(codingAgentManifest), role = manifest.roles.find(role => role.role_id === "coordinator")!;
-    role.subagent_workspaces = "required"; role.execution = "read-only"; role.host_tools = ["read-file", "dispatch-subagent", "await-subagents"];
+    // The parent holds what it hands out; its own directory is read-only in the runtime (the production writers test asserts the refusals).
+    role.subagent_workspaces = "required"; role.execution = "read-only"; role.host_tools = ["read-file", "dispatch-subagent", "await-subagents", "write", ...(decision === "command" ? ["run-command"] : [])];
     const writer = manifest.prompts?.find(prompt => prompt.prompt_id === "coding-writer");
     assert.ok(writer);
     manifest.subagents!.roles = [{ role_id: writer.prompt_id, version: writer.version, name: "独立写入", execution: decision === "command" ? "workspace-write" : "text-edit", host_tools: ["read-file", "write", ...(decision === "command" ? ["run-command"] : [])] }];
@@ -114,7 +117,7 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
     await assert.rejects(host.start("prologue", request, { manifest, prompts: codingPrompts, authorizedDirectories: [parent, childPath], worktrees: async () => [] }), /不是宿主建的独立工作树/u);
     await assert.rejects(host.start("prologue", request, { manifest, prompts: codingPrompts, authorizedDirectories: [parent],
       worktrees: async () => [{ worktree_id: "writer-b", canonical_path: childPath }] }), /不是宿主建的独立工作树/u, "the worktree's own id, not just its path");
-    const worktrees = async () => [{ worktree_id: "writer-a", canonical_path: childPath }, { worktree_id: "parent", canonical_path: parent }, { worktree_id: "outer", canonical_path: root }];
+    const worktrees = async () => [{ worktree_id: "writer-a", canonical_path: childPath }, { worktree_id: "parent", canonical_path: parent }, { worktree_id: "outer", canonical_path: root }, { worktree_id: "sibling", canonical_path: sibling }];
     if (decision === "approve") {
       const authority = { manifest, prompts: codingPrompts, authorizedDirectories: [parent], worktrees };
       await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [] }, authority), /独立的已授权目录/u);
@@ -132,13 +135,13 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
       if (Date.now() > deadline) throw new Error("Timed out: " + JSON.stringify({ view, reviews: queue.list("b"), childCalls }));
       for (const review of queue.list("b", "pending")) if (!decided.has(review.review_id)) {
         decided.add(review.review_id);
+        // Dispatching is not reviewed (upstream #168: orchestration tools are reads); what the child does in its tree is.
+        assert.notEqual(review.kind, "tool-operation", "dispatching a child opens no review");
         // APR-13: a child's write or command waits for the person with no expiry; the child is not stopped meanwhile (the Run completes below).
-        if (review.kind !== "tool-operation") assert.equal(review.expires_at, null);
+        assert.equal(review.expires_at, null);
         assert.equal(await readFile(join(parent, "sample.txt"), "utf8"), "PARENT\n");
         assert.equal(await readFile(join(childPath, "sample.txt"), "utf8"), "CHILD ORIGINAL\n", "approval is required before writing");
-        if (review.kind === "tool-operation") {
-          assert.equal(childCalls, 0); await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" });
-        } else if (decision === "command") {
+        if (decision === "command") {
           assert.equal(review.document.kind, "command");
           if (review.document.kind !== "command") throw new Error("wrong command review");
           assert.equal(review.document.command, "pwd");
@@ -165,8 +168,7 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
               await new Promise(resolve => setTimeout(resolve, 65_000));
               assert.equal(parentCalls, 1, "a synchronous parent must still wait for the original child after both its own tool deadline and the Host dispatch permit window");
               await queue.refresh("b");
-              const dispatch = queue.list("b").find(item => item.kind === "tool-operation" && item.run?.run_id === handle.ref.run_id)!;
-              assert.equal(queue.receipt(dispatch.review_id)?.effect_settled, true, "dispatch is already receipted while the original child waits");
+              assert.deepEqual(queue.list("b").map(item => item.review_id), [review.review_id], "the child's write is the only review: dispatching opened none");
               assert.equal(queue.receipt(review.review_id)?.status, "pending");
               assert.equal(await readFile(join(childPath, "sample.txt"), "utf8"), "CHILD ORIGINAL\n");
               assert.equal((await adapter.subagents!.list(handle.ref)).length, 1);
@@ -179,16 +181,18 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
       }
       await new Promise(resolve => setTimeout(resolve, 10));
     }
-    if (decision !== "bridge-failure" && decision !== "escape") assert.ok(writeReview, JSON.stringify({ parent: await adapter.read(handle.ref), children: await adapter.subagents!.list(handle.ref), reviews: queue.list("b"), parentCalls, childCalls }));
+    const escaped = decision === "escape" || decision === "escape-sibling";
+    if (decision !== "bridge-failure" && !escaped) assert.ok(writeReview, JSON.stringify({ parent: await adapter.read(handle.ref), children: await adapter.subagents!.list(handle.ref), reviews: queue.list("b"), parentCalls, childCalls }));
     else assert.equal(writeReview, undefined);
     assert.equal(await readFile(join(parent, "sample.txt"), "utf8"), "PARENT\n");
+    assert.equal(await readFile(join(sibling, "sample.txt"), "utf8"), "SIBLING\n");
     assert.equal(await readFile(join(childPath, "sample.txt"), "utf8"), decision === "approve" ? "CHILD APPROVED\n" : "CHILD ORIGINAL\n");
     await queue.refresh("b");
     const before = await adapter.subagents!.list(handle.ref);
     assert.equal(before[0]!.workspace_path, childPath); assert.match(before[0]!.task, /CHILD_WRITE/u);
     assert.equal(before[0]!.state, ["stop", "bridge-failure", "restart-pending"].includes(decision) ? "cancelled" : "completed");
     if (decision === "bridge-failure") assert.match(before[0]!.error!, /宿主审查或归属记录失败/u);
-    if (decision === "escape") assert.ok(before[0]!.activity.some(item => item.name === "write" && item.state === "failed"));
+    if (escaped) assert.ok(before[0]!.activity.some(item => item.name === "write" && item.state === "failed"));
     if (decision === "approve" || decision === "command") assert.equal(queue.receipt(writeReview!)?.effect_settled, true);
     const commandResult = decision === "command" ? await adapter.readCommandOutput({ runtime_id: "prologue", session_id: before[0]!.child_run.session_id }, { run_id: before[0]!.child_run.run_id, call_id: "fixture-run-command" }) : undefined;
     if (commandResult) assert.ok(JSON.stringify(commandResult).includes(childPath), "command result identifies the actual child cwd");
@@ -215,11 +219,22 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
+// The writers parent holds the writing tools only so its children can be handed them (the runtime never hands a child a tool its
+// parent does not hold); its own directory is read-only in the runtime, so each of them is refused there and writes nothing.
+const PARENT_PROBES = [
+  ["write", { path: "sample.txt", text: "PARENT WRITE\n" }],
+  ["edit", { path: "sample.txt", find: "ORIGINAL", replace: "PARENT EDIT" }],
+  ["run-command", { executable: "sh", argv: ["-c", "echo PARENT REDIRECT > sample.txt"] }],
+  ["run-command", { executable: "git", argv: ["commit", "--allow-empty", "-q", "-m", "parent commit"] }],
+] as const;
+
 test("production writers role runs two isolated children concurrently with independent decisions and durable original results", { timeout: 35_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-production-writers-"));
   const parent = join(root, "parent"), childPaths = [join(root, "a"), join(root, "b")];
   for (const directory of [parent, ...childPaths]) { await mkdir(directory); await writeFile(join(directory, "sample.txt"), "ORIGINAL\n"); }
-  let calls = 0, parentCalls = 0; const childCalls = [0, 0];
+  // A repository a commit would succeed in, were the parent's command let through.
+  for (const argv of [["init", "-q"], ["config", "user.email", "fixture@example.invalid"], ["config", "user.name", "fixture"]]) execFileSync("git", argv, { cwd: parent });
+  let calls = 0, parentCalls = 0; const childCalls = [0, 0]; const probeResults: unknown[] = [];
   const endpoint = await loopbackModel(t, async (_url, init) => {
     calls++; const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const task = body.messages.filter((message: any) => message.role === "user").map((message: any) => typeof message.content === "string" ? message.content : message.content.filter((block: any) => block.type === "text").map((block: any) => block.text).join("\n")).join("\n");
@@ -231,21 +246,27 @@ test("production writers role runs two isolated children concurrently with indep
       if (childCalls[index] === 2) return toolResponse("write", { path: "sample.txt", text: `CHILD ${index}\n` });
       return toolResponse();
     }
-    assert.ok(!body.tools.some((tool: any) => ["write", "edit", "run-command"].includes(tool.name)), "production parent is read-only");
     parentCalls++;
-    if (parentCalls <= 2) {
+    if (parentCalls > 1 && parentCalls <= PARENT_PROBES.length + 1) probeResults.push(body.messages.at(-1).content.find((block: any) => block.type === "tool_result"));
+    if (parentCalls <= PARENT_PROBES.length) {
+      const [name, input] = PARENT_PROBES[parentCalls - 1]!;
+      assert.ok(body.tools.some((tool: any) => tool.name === name), `the parent holds ${name} to hand it to its children`);
+      return toolResponse(name, input, `-probe-${parentCalls}`);
+    }
+    const step = parentCalls - PARENT_PROBES.length;
+    if (step <= 2) {
       const character = JSON.stringify(body.system).match(/molis-child-[a-z0-9-]+@\d+/u)?.[0]; assert.ok(character);
-      const index = parentCalls - 1;
+      const index = step - 1;
       return toolResponse("dispatch-subagent", { instruction: `PRODUCTION_CHILD_${index}: read and then replace sample.txt in your own root; report the actual receipt.`, tools: ["read", "search", "context-remaining", "write", "edit", "run-command"], character, workspace: `writer-${index}`, idempotencyKey: `writer-${index}`, background: true, maxTurns: 3 }, String(index));
     }
-    if (parentCalls === 3) {
+    if (step === 3) {
       const refs = [...new Set<string>(JSON.stringify(body.messages).match(/sub-[a-z0-9-]+/g) ?? [])]; assert.equal(refs.length, 2);
       return toolResponse("await-subagents", { refs, mode: "all", timeoutMs: 10_000 });
     }
     // The coordinator checks what its children actually wrote by reading their directories, read-only.
-    if (parentCalls === 4) { assert.match(JSON.stringify(body.system), /加 workspace 参数/); return toolResponse("read", { path: "sample.txt", workspace: "writer-0" }, "-a"); }
-    if (parentCalls === 5) { assert.match(JSON.stringify(body.messages), /CHILD 0/); return toolResponse("read", { path: "sample.txt", workspace: "writer-1" }, "-b"); }
-    if (parentCalls === 6) { parentLooked = JSON.stringify(body.messages); return toolResponse("read", { path: "sample.txt" }, "-own"); }
+    if (step === 4) { assert.match(JSON.stringify(body.system), /加 workspace 参数/); return toolResponse("read", { path: "sample.txt", workspace: "writer-0" }, "-a"); }
+    if (step === 5) { assert.match(JSON.stringify(body.messages), /CHILD 0/); return toolResponse("read", { path: "sample.txt", workspace: "writer-1" }, "-b"); }
+    if (step === 6) { parentLooked = JSON.stringify(body.messages); return toolResponse("read", { path: "sample.txt" }, "-own"); }
     return toolResponse();
   });
   let parentLooked = "";
@@ -285,6 +306,14 @@ test("production writers role runs two isolated children concurrently with indep
       await new Promise(resolve => setTimeout(resolve, 10));
     }
     assert.equal(concurrent, true, "both children must reach pending writes before either is approved");
+    // The parent's own write, edit, redirection and commit in its main workspace were each refused by the directory, and changed nothing.
+    assert.equal(probeResults.length, PARENT_PROBES.length);
+    // Each is refused by the directory itself (the read-only root), not by a review: no file, no commit, nothing asked.
+    PARENT_PROBES.forEach(([tool], index) => assert.match(String((probeResults[index] as { content?: unknown } | undefined)?.content),
+      tool === "run-command" ? /^COMMAND_DENIED: .*may not run commands\./u : /^COMMAND_DENIED: .*may not change files\./u, JSON.stringify(probeResults[index])));
+    assert.equal(queue.list("b").some(review => (review.document.kind === "text-edit" || review.document.kind === "command") && review.document.workspace_path === parent), false,
+      "the parent's refused operations never reach a person as something to approve");
+    assert.throws(() => execFileSync("git", ["rev-parse", "--verify", "HEAD"], { cwd: parent, stdio: "ignore" }), "the parent's commit never happened");
     // Child 1's write was rejected, so its directory still reads ORIGINAL through the parent's read-only view.
     assert.match(parentLooked, /CHILD 0[\s\S]*ORIGINAL/);
     assert.equal(await readFile(join(parent, "sample.txt"), "utf8"), "ORIGINAL\n");

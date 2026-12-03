@@ -391,7 +391,7 @@ test("IUI-03 SSC-14: an actual Assistant material is composed from its owner whi
   await b.waitFor(`[...document.querySelectorAll('[data-tab-id]')].some(tab => tab.dataset.itemId === ${quoted(goal.goal_id)})`);
 });
 
-test("IUI-07 IUI-08: the original offers execute Inbox done and dismiss with the owner revision and receipt", { timeout: 75_000 }, async t => {
+test("IUI-07 IUI-08: the original offers execute Inbox done and dismiss through the owner's action and receipt", { timeout: 75_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null);
   if (!b) return;
   const { projectId, store } = b;
@@ -418,7 +418,8 @@ test("IUI-07 IUI-08: the original offers execute Inbox done and dismiss with the
     const selected = prepared.offers.find(offer => offer.title === label);
     assert.ok(selected?.availability.available);
     const { availability: _availability, ...offer } = selected;
-    assert.deepEqual(offer.input, { entry_id: entry.entry_id, status, expected_revision: entry.revision });
+    // On this machine the last action wins (spec slimming §5.8): the offer names the entry and the status, no revision (inbox-plugin covers a change made in between).
+    assert.deepEqual(offer.input, { entry_id: entry.entry_id, status });
     assert.equal(feed.getInboxEntry(projectId, entry.entry_id).revision, entry.revision, "preparing the original offer does not write");
     const answer = await post<{ title: string; result: { entry: { status: string; revision: number } } }>("execute", { subject, request_id, offer });
     assert.equal(answer.title, label);

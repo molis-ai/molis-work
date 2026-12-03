@@ -7,8 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { homeStores, openHomePluginStore } from "@molis-ai/molis-work-app-local-host";
-import { readHomePluginInstallations } from "../apps/local-host/dist/home-plugin-store.js";
+import { homeStores, openHomePluginStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";
 import { bindDatabaseSpace, ensureStorageSpace, personalStorageSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 
 const pluginRuntimeSchema = () => `${homeStores().stores.find(store => store.path === "plugin-runtime")!.library!.baseline.schema};\nPRAGMA user_version = 1;`;

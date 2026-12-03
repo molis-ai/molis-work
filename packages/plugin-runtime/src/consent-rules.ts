@@ -43,7 +43,10 @@ function declaredConsents(manifest: PluginManifest): DeclaredConsent[] {
 export function declarationsNeedingConsent(manifest: PluginManifest, sourceSignature: (pluginId: string) => string | undefined): (PluginDeclarationNeedingConsent & { kind: PluginConsentGrant["kind"] })[] {
   const listed: (PluginDeclarationNeedingConsent & { kind: PluginConsentGrant["kind"] })[] = [];
   for (const declaration of declaredConsents(manifest)) {
-    if (declaration.complete) { listed.push({ kind: declaration.kind, subject: declaration.prefix, summary: declaration.summary }); continue; }
+    if (declaration.complete) {
+      listed.push({ kind: declaration.kind, subject: declaration.prefix, summary: declaration.summary });
+      continue;
+    }
     const source = manifest.ports?.inputs.find(input => declaration.prefix.startsWith(`${input.port}<-`) && input.default_source)?.default_source;
     const signature = source ? sourceSignature(source.plugin_id) : undefined;
     if (source && signature) listed.push({ kind: declaration.kind, subject: `${declaration.prefix}${signature}`, summary: declaration.summary });

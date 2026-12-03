@@ -549,6 +549,14 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **`platform/actions`：** 删除错误码 `actions.version_required`。内核整删 `version-precondition.ts`，`@molis-ai/molis-work-kernel` 不再导出 `assertActionCommandInput`；助理 preflight 改用 `assertActionInput`，与派发同一份 Schema 校验。
   - **对调用方：** AI、MCP、工作流、页面都只按动作自己的 Schema 校验。Schema 里写成可选的读取版本（`expected_version`、`expected_revision`、`expected_revisions`、`expected_updated_at`）不带也能改；带了而对不上，由事实主人按自己的规则拒绝（如 `todo.conflict`、判断规则的 `functions.draft_stale`）；Schema 写成必填的，缺了对谁都是 `actions.input_invalid`。原来按 `actions.version_required` 让模型「先读再改」的提示照旧有效，换成看主人的冲突码。
   - **快照：** `contracts/platform/actions`、`contracts/platform/plugin` 重生成。
+- **2026-12-03 第 113 批 W1-f：同名动作按提供方确定解析，不再撞名**（[动作架构](../../specs/action-architecture/spec.md) §3；开发前阶段，原地改、不留兼容）。
+  - **kernel：** 新增唯一解析入口 `resolveAction`（`packages/kernel/src/action-resolution.ts`），结果三种：`found`；`ambiguous`（全部候选，只按 `provider_id` 排序，`official` 不影响先后）；`refused`（`actions.missing` 或 `actions.scope_mismatch`）。`CapabilityRegistry` 的键改为 `[provider_id, capability_id, version, project_id]`，只有同一提供方的同一版本才算重复（`kernel.capability_duplicate`）；目录、元数据、依赖检查与调用一律经 `resolveAction`，没指明提供方而有多个时报可见的 `actions.provider_ambiguous`（`details.candidates`），从不替调用方挑一个。依赖环的键带上提供方；场景键带上提供方。
+  - **`platform/actions`：** 删除错误码 `actions.mcp_name_conflict`；`actionViewFor` 遇到多个提供方时与注册表同口径，带全部候选报 `actions.provider_ambiguous`。
+  - **plugin-runtime：** `resolveActionProviderId` 对 Host 构建与沙箱插件都返回裸 `plugin_id`（插件 UUID），删 `sandboxProviderId`。
+  - **MCP：** `tools/list` 不再因撞名失败；只有同名相撞的工具改用带提供方的限定名（`<provider_id>.<capability_id>`），说明里写上提供方名称；调用按所列工具自己的提供方走。新增导出 `actionMcpToolNames`、`ActionMcpToolName`。工具名是否一律带提供方，在 W3 去掉 `__vN` 时一次定。
+  - **助理动作网关：** 不再要求先找后调——去掉 `known`/`offered` 与「找过才能调」的记账；按确切身份可直接调用，`version` 可省（该提供方只给一个版本时取它，给了多个时请说明），`"1"` 这样的字符串版本只经 Schema 接受；`find-capabilities` 分页返回 `{ found, next_cursor, capabilities }`，同一能力的各提供方不拆页。
+  - **对调用方：** 插件作者引用别家同名动作时在 `required_actions` 或调用里写 `provider_id`；按 `provider_id: "plugin:<id>"` 写死的调用改为裸 UUID。
+  - **快照：** `contracts/platform/actions`、`contracts/platform/plugin` 重生成（去掉 `actions.mcp_name_conflict`）；kernel、plugin-runtime、mcp 不在快照范围。
 - **第 113 批 U 线：每页一个读屏播报口 `window.molisAnnounce`**（#2524；`packages/plugin-sdk/src/page-globals.ts`，S-47）。
   - **新增类型与参数：** `AnnounceOptions = { urgent?: boolean }`；`molisAnnounce(text, options?)` 多一个可选参数，`urgent` 时立即读（assertive），否则礼貌地读一次。
   - **行为：** 页面的两块朗读区由共用反馈脚本建好，复制按钮、`molisToast` 等都经它读；提示条自身的字不再单独朗读。插件画面里的 `molisAnnounce` 转给宿主页读，只认已连接且可见的当前帧，空的不读。

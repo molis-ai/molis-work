@@ -225,7 +225,7 @@ export class ImagesService {
     try {
       const execution = await this.options.background.start(async background => {
         if (!await admitted) return;
-        const outcome = await runImageJob({ ...this.options, job, connection, revision: state.revision, control: background, current: open,
+        const outcome = await runImageJob({ ...this.options, job, connection, revision: state.revision, control: background, current: open, unchanged: current,
           read: () => this.store.getJob(job.id), write: (check, apply) => this.write(check, apply) });
         recorded = outcome === "recorded";
       }, { signal: controller.signal });

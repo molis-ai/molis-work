@@ -49,6 +49,11 @@ export type DatasetRowInput = Partial<DatasetRow>;
 
 export type DatasetStatus = "draft" | "ready";
 
+export interface DatasetSummary extends Omit<DatasetRecord, "columns" | "rows"> {
+    readonly column_count: number;
+    readonly row_count: number;
+}
+
 export interface DatasetVersionRecord {
     readonly id: string;
     readonly dataset_id: string;

@@ -43,9 +43,16 @@ async function owners(t: TestContext, completion?: Completion) {
   return { home, project, service, caller, bound: bindActionClient(service, () => caller), pages, forms, datasets, ppt, provider };
 }
 
-test("W2-18-DATASET-SCHEMA-01 B-D2: a CSV header of any length imports whole, and quoted cells keep their line breaks and quotes", async t => {
+test("W2-18-DATASET-SCHEMA-01 B-D2: a headerless CSV is refused without touching the table; a CSV header of any length imports whole, and quoted cells keep their line breaks and quotes", async t => {
   const f = await owners(t);
   const { dataset } = await f.bound.invoke(datasetActions.create, { title: "Existing" });
+  // A CSV with no header is still refused, and the refusal leaves the nonempty table and its public reads untouched.
+  const before = (await f.bound.invoke(datasetActions.import, { id: dataset.id, csv: 'Name,Note\r\nAlice,"first\nsecond, ""quoted"""' })).dataset;
+  for (const csv of ["", "\ufeff"]) {
+    await assert.rejects(f.bound.invoke(datasetActions.import, { id: dataset.id, csv }), { code: "dataset.invalid" });
+    assert.deepEqual((await f.bound.invoke(datasetActions.get, { id: dataset.id })).dataset, before);
+    assert.deepEqual((await f.bound.invoke(datasetActions.list, {})).datasets, [(({ columns, rows, ...rest }) => ({ ...rest, column_count: columns.length, row_count: rows.length }))(before)]);
+  }
   for (const header of ["A".repeat(81), "🟢".repeat(81)]) {
     const imported = (await f.bound.invoke(datasetActions.import, { id: dataset.id, csv: header + '\r\n"left\nright, ""quote"""' })).dataset;
     assert.equal(imported.columns[0]!.name, header, "the header is the column name, not cut");
@@ -53,7 +60,7 @@ test("W2-18-DATASET-SCHEMA-01 B-D2: a CSV header of any length imports whole, an
   }
 });
 
-test("W2-18-DATASET-SCHEMA-02 B-D2: Forms with a long question title or many questions convert whole, and the answers and CSV stay", async t => {
+test("W2-18-DATASET-SCHEMA-02 B-D2: Forms with a long question title or many questions convert whole, the answers and CSV stay, and a refused delivery leaves no table or receipt", async t => {
   const f = await owners(t);
   for (const questions of [[{ id: "long", title: "L".repeat(81) }], Array.from({ length: 41 }, (_, index) => ({ id: `q${index}`, title: `Question ${index + 1}` }))]) {
     const form = f.forms.receive("form-" + questions.length, "Original form", questions);
@@ -67,6 +74,15 @@ test("W2-18-DATASET-SCHEMA-02 B-D2: Forms with a long question title or many que
     assert.deepEqual(f.forms.listSubmissions(form.id), answers);
     assert.equal(await readFile(file, "utf8"), csv);
   }
+  // A delivery that is not a CSV with a header is refused atomically: no table, no receipt, and the same request id stays usable (W4-6-02).
+  const before = f.datasets.list();
+  const input = { title: "Responses", body: "\ufeff", source: "Form", request_id: "workflow:instance-refused:0" };
+  await assert.rejects(f.bound.invoke(datasetContentActions.receive, input), { code: "dataset.invalid" });
+  assert.deepEqual(f.datasets.list(), before);
+  const received = await f.bound.invoke(datasetContentActions.receive, { ...input, body: "Name,Answer\nAlice,usable" });
+  const table = f.datasets.get(received.subject.id);
+  assert.deepEqual(table.columns.map(column => column.name), ["Name", "Answer"]);
+  assert.deepEqual(Object.values(table.rows[0]!.cells), ["Alice", "usable"]);
 });
 
 test("AC-T2-01 AC-T2-02 AC-T2-03 AC-T2-04: sending another batch of form responses appends unique rows to its original table", async t => {

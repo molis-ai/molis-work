@@ -337,7 +337,11 @@ test("B-F2: a form takes any number of questions, long titles and long answers, 
     submitted_at: "2026-10-08T01:02:03.000Z", questions: form.questions, answers });
   assert.ok(Buffer.byteLength(content, "utf8") > 400_000);
   const name = "答卷" + "🟢".repeat(250) + ".molis-answer.json";
-  const imported = await f.bound.invoke(actions.importAnswers, { id: form.id, files: [{ name, content }, { name, content: "x" }] });
+  const foreign = JSON.stringify({ ...JSON.parse(content), answer_id: "answer-0002", format: "other/1" });
+  const elsewhere = JSON.stringify({ ...JSON.parse(content), answer_id: "answer-0003", form_id: "another-form" });
+  const imported = await f.bound.invoke(actions.importAnswers, { id: form.id, files: [{ name, content }, { name, content: "x" }, { name: "foreign.json", content: foreign }, { name: "elsewhere.json", content: elsewhere }] });
   assert.equal(imported.imported, 1, "the large answer file imports");
-  assert.deepEqual(imported.rejected, [{ name, reason: "文件内容无法读取" }], "an unreadable file is listed under its whole name");
+  assert.deepEqual(imported.rejected, [
+    { name, reason: "文件内容无法读取" }, { name: "foreign.json", reason: "不是 Molis 问卷答卷文件" }, { name: "elsewhere.json", reason: "这份答卷属于另一份问卷" },
+  ], "an unreadable, foreign or misplaced file is listed under its whole name with why, and the others still import");
 });

@@ -227,8 +227,7 @@ test("工作台客户端脚本在挂上三个创作插件后仍能解析", () =>
   assert.doesNotMatch(pptSource("list.ts"), /className = "ppt-row/);
 });
 
-test("Dataset：删行丢掉，筛选藏着的行留下；页面包用同一合并函数", () => {
-  const columns = [{ id: "name" }];
+test("Dataset：画出来又删掉的行丢掉，没画出来的行（筛掉的、长表还没画到的）原样留下；页面包用同一合并函数", () => {
   const deleted = mergeDatasetDraftRows(
     [
       { id: "keep-hidden", cells: { name: "苹果" } },
@@ -236,23 +235,11 @@ test("Dataset：删行丢掉，筛选藏着的行留下；页面包用同一合�
       { id: "visible", cells: { name: "香蕉派" } },
     ],
     [{ id: "visible", cells: { name: "香蕉派改" } }],
-    columns,
-    "香蕉",
+    new Set(["deleted", "visible"]),
   );
   assert.deepEqual(deleted.map((row) => row.id), ["keep-hidden", "visible"]);
   assert.equal(deleted.find((row) => row.id === "visible")?.cells?.name, "香蕉派改");
   assert.equal(deleted.find((row) => row.id === "keep-hidden")?.cells?.name, "苹果");
-
-  const filtered = mergeDatasetDraftRows(
-    [
-      { id: "hidden", cells: { name: "苹果" } },
-      { id: "shown", cells: { name: "香蕉" } },
-    ],
-    [{ id: "shown", cells: { name: "香蕉" } }],
-    columns,
-    "香蕉",
-  );
-  assert.deepEqual(filtered.map((row) => row.id), ["hidden", "shown"]);
 
   const appended = mergeDatasetDraftRows(
     [{ id: "old", cells: { name: "一" } }],
@@ -260,27 +247,21 @@ test("Dataset：删行丢掉，筛选藏着的行留下；页面包用同一合�
       { id: "old", cells: { name: "一" } },
       { id: "new", cells: { name: "二" } },
     ],
-    columns,
-    "",
+    new Set(["old"]),
   );
   assert.deepEqual(appended.map((row) => row.id), ["old", "new"]);
 
-  const clearedFilterTooSoon = mergeDatasetDraftRows(
-    [
-      { id: "hidden", cells: { name: "苹果" } },
-      { id: "shown", cells: { name: "香蕉" } },
-    ],
-    [{ id: "shown", cells: { name: "香蕉" } }],
-    columns,
-    "",
-  );
-  assert.deepEqual(clearedFilterTooSoon.map((row) => row.id), ["shown"], "空筛选只能描述当前 DOM；隐藏行要用画出 DOM 时的旧筛选提交");
+  // A long table drawn a window at a time: rows past the window are kept, in place, with what they held.
+  const selected = Array.from({ length: 1000 }, (_, index) => ({ id: `r${index}`, cells: { name: String(index) } }));
+  const drawn = new Set(selected.slice(0, 200).map((row) => row.id));
+  const onScreen = selected.slice(0, 200).filter((row) => row.id !== "r5").map((row) => row.id === "r7" ? { ...row, cells: { name: "改" } } : row);
+  const windowed = mergeDatasetDraftRows(selected, onScreen, drawn);
+  assert.equal(windowed.length, 999);
+  assert.equal(windowed.some((row) => row.id === "r5"), false);
+  assert.equal(windowed.find((row) => row.id === "r7")?.cells.name, "改");
+  assert.deepEqual(windowed.slice(-2).map((row) => row.cells.name), ["998", "999"]);
 
-  // The page's code takes the same function from the package's source (the bundle includes it) and hands it the filter the rows
-  // were drawn with (filterSeen), not the one being typed.
   assert.match(datasetSource("table.ts"), /import \{ mergeDatasetDraftRows \} from "\.\.\/row-merge\.js"/);
-  assert.match(datasetSource("table.ts"), /mergeDatasetDraftRows\(s\.selected\?\.rows \|\| \[\], page\.rowsFromDom\(\), columns, s\.filterSeen\)/);
-  assert.match(datasetSource("page.ts"), /filterSeen: ""/);
   // Actual type switching (including textarea replacement) is covered by Dataset browser tests.
   assert.match(datasetSource("table-commands.ts"), /filter\(\(item\) => item\.id !== id\)/);
 });

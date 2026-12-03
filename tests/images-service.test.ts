@@ -120,6 +120,26 @@ test("B2 I1: changing the service's model while a sent request waits keeps the r
   assert.equal(done.status, "succeeded"); assert.equal(f.assets().length, 1);
 });
 
+for (const change of ["base_url", "delete"] as const) {
+  test(`B2 I1: a service ${change === "base_url" ? "whose address changes" : "that is deleted"} after start but before the vendor is asked stops the job and asks nothing`, async t => {
+    // The run is held after the job is recorded and before it asks the vendor; the person changes the service in between.
+    const held = Promise.withResolvers<void>();
+    const f = await imageRuntimeFixture(t, { context: context => {
+      const background = context.services!.background!;
+      return { ...context, services: { ...context.services, background: { ...background, start: (run, options) => background.start(async task => { await held.promise; return run(task); }, options) } } };
+    } });
+    const client = f.client(), { connection } = await f.connection();
+    const { job } = await client.invoke(actions.start, { request_id: `changed-${change}`, connection_id: connection.id, prompt: "还没发出" });
+    if (change === "base_url") await f.client(null).invoke(actions.saveConnection, { ...f.input, id: connection.id, base_url: f.input.base_url.replace(/\/v1$/u, "/v2") });
+    else await f.client(null).invoke(actions.deleteConnection, { id: connection.id });
+    held.resolve();
+    const done = await imageTerminal(client, job.id);
+    assert.equal(f.calls.length, 0, "the vendor was never asked");
+    assert.notEqual(done.status, "succeeded");
+    assert.deepEqual(done.images, []); assert.equal(f.assets().length, 0);
+  });
+}
+
 test("W5-01-IMGPORT-02: provider errors are redacted and a failed request never retries", async t => {
   const f = await imageRuntimeFixture(t, { respond: (_input, response) => { response.writeHead(500); response.end("sensitive-provider-response"); } });
   const { connection } = await f.connection(), client = f.client(), input = { request_id: "failed", connection_id: connection.id, prompt: "原文" };

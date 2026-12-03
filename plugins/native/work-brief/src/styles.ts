@@ -21,7 +21,7 @@ export const WORK_BRIEF_STYLES = `
 .wb-claims>li{padding-left:4px;position:relative;border-radius:var(--r-control)}
 .wb-claims>li::marker{color:var(--muted);font-size:12px}
 .wb-claims .wb-anchor{position:static}
-.wb-claim__text{max-width:60ch;font-size:14px;line-height:1.65;color:var(--ink)}
+.wb-claim__text{max-width:60ch;min-width:0;overflow-wrap:anywhere;font-size:14px;line-height:1.65;color:var(--ink)}
 .wb-claim__text .mw-badge{margin-inline-end:6px;vertical-align:1px}
 .wb-claim__edit{margin-inline-start:4px;vertical-align:middle;opacity:0;transition:opacity var(--dur-fast,120ms) var(--ease-out,ease-out)}
 .wb-claim:hover .wb-claim__edit,.wb-claim:focus-within .wb-claim__edit{opacity:1}

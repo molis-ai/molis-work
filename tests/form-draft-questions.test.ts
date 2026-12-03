@@ -128,7 +128,7 @@ test("AC-26 「AI 生成题目」 is a well-formed metered model action that wai
   assert.equal(formActions.draft.action.scheduling, "concurrent");
   assert.ok(formActions.draft.action.permissions.includes("model:invoke"));
 });
-test("RAC-1667 a drafting request is counted in Unicode characters like the action schema: 500 go to the model whole, 501 are refused before it is asked", async t => {
+test("RAC-1667 B-F1 a drafting request goes to the model whole, at 500 Unicode characters and past it", async t => {
   const wide = (count: number) => "🟢".repeat(count);
   const f = await fixture(t, [DONE, DONE]);
   const done = await f.call({ prompt: wide(500) });

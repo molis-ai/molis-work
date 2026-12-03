@@ -37,6 +37,12 @@ export interface DatasetRecord {
   readonly publication_pending?: { readonly version: number; readonly source_version: number };
 }
 
+/** One table as the directory lists it: what a row shows, with its size counted, not its columns and rows (those are read one table at a time with `get`). */
+export interface DatasetSummary extends Omit<DatasetRecord, "columns" | "rows"> {
+  readonly column_count: number;
+  readonly row_count: number;
+}
+
 export interface DatasetVersionRecord {
   readonly id: string;
   readonly dataset_id: string;

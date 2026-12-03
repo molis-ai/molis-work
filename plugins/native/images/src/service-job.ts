@@ -16,6 +16,8 @@ interface JobRun extends ImagesServiceOptions {
   control: ImagesControl;
   /** Throws when the run is cancelled or the service is closing; it does not compare the connection's settings. */
   current(): void;
+  /** Also throws when the service was deleted or its address, protocol or model changed: asked only until the request goes out. */
+  unchanged(): void;
   read(): ImageJob;
   write<T>(control: ImagesControl, apply: (store: ImagesStore) => T): Promise<T>;
 }
@@ -23,12 +25,14 @@ interface JobRun extends ImagesServiceOptions {
 export async function runImageJob(run: JobRun): Promise<"recorded" | "interrupted"> {
   const { job, connection, control } = run;
   const target = { slot_id: connection.id, base_url: connection.base_url };
-  // A revoked or replaced account (the Host binding's revision) ends a run with no business write (C-09). The person's own edits to
-  // the service — another model, protocol or name — do not: the request already went out and may be paid for, so its images are kept,
-  // and the job keeps the model and protocol they were made with. `run.current()` only says whether the run is still wanted.
-  let resultRevision: string | undefined;
+  // A revoked or replaced account (the Host binding's revision) ends a run with no business write (C-09). Until the request goes out,
+  // a deleted or changed service stops the run too: nothing is paid yet. After that the person's own edits to the service — another
+  // model, protocol or name — do not: the request may be paid for, so its images are kept, and the job keeps the model and protocol
+  // they were made with. Another address means another service: the binding's revision no longer matches, and the result is not kept.
+  let resultRevision: string | undefined, sent = false;
   const check = () => {
     control.signal?.throwIfAborted(); requireSynchronous(control.assert_authority_current?.()); run.current();
+    if (!sent) run.unchanged();
     if (run.read().status !== "running") throw imagesErrors.cancelled("任务已停止。");
     const state = run.imageGeneration.inspect(target);
     if (!state.available || resultRevision !== undefined && state.revision !== resultRevision) throw imagesErrors.connection_changed("图像连接已改变，本次结果未保存。");
@@ -41,6 +45,8 @@ export async function runImageJob(run: JobRun): Promise<"recorded" | "interrupte
     const images = await generateProviderImages({ ...target, expected_revision: run.revision, protocol: connection.api_format,
       model: connection.model, prompt: job.prompt, ...(job.size ? { size: job.size } : {}), ...(job.aspect_ratio ? { aspect_ratio: job.aspect_ratio } : {}) },
       lifetime.signal, async (request, signal) => {
+        check();
+        sent = true;
         const result = await run.imageGeneration.generate(request, { signal });
         resultRevision = result.revision;
         return result.images;

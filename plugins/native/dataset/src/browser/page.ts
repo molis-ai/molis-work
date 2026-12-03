@@ -39,7 +39,7 @@ const elementsOf = (bench: HTMLElement): Elements => {
 
 const initialState = (): DatasetState => ({
   records: [], selected: null, saveTimer: undefined, editRev: 0, savedRev: 0, saveRun: null, saveError: null, busy: false,
-  aiAvailable: false, aiUnavailableReason: "", editorSeq: 0, listSeq: 0, filterSeen: "",
+  aiAvailable: false, aiUnavailableReason: "", editorSeq: 0, listSeq: 0, renderedRowIds: new Set(), rowWindow: 0, windowFor: "",
 });
 
 const notInstalled = (name: string) => () => { throw new Error(`Dataset page: ${name} is not installed`); };
@@ -89,7 +89,7 @@ export function createPage(host: DatasetHost, scope: Scope, bench: HTMLElement):
     },
     publishContext: notInstalled("publishContext"), paintStatus: notInstalled("paintStatus"), setBusy: notInstalled("setBusy"),
     columnsFromDom: notInstalled("columnsFromDom"), rowsFromDom: notInstalled("rowsFromDom"), readDraft: notInstalled("readDraft"),
-    renderTable: notInstalled("renderTable"), renderVersions: notInstalled("renderVersions"),
+    renderTable: notInstalled("renderTable"), showMoreRows: notInstalled("showMoreRows"), renderVersions: notInstalled("renderVersions"),
     renderList: notInstalled("renderList"), markSelected: notInstalled("markSelected"), remember: notInstalled("remember"),
     loadList: notInstalled("loadList"), listFailed: notInstalled("listFailed"),
     fillEditor: notInstalled("fillEditor"), closeEditor: notInstalled("closeEditor"), save: notInstalled("save"), queueSave: notInstalled("queueSave"),

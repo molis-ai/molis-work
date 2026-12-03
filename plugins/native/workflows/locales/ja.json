@@ -279,7 +279,7 @@
     "workflows.actions.list.title": "ワークフロー一覧",
     "workflows.actions.list.description": "現在のプロジェクトのワークフロー、各ステップの利用可否、連携できるプラグインを一覧表示します。",
     "workflows.actions.get.title": "ワークフローを読み取る",
-    "workflows.actions.get.description": "ワークフローの構成とこれまでの実行履歴を読み取ります。",
+    "workflows.actions.get.description": "ワークフローの構成と各実行の進み具合を読み取ります。各ステップが受け取った内容と返した結果は「実行を読み取る」で読みます。",
     "workflows.actions.create.title": "ワークフローを作成",
     "workflows.actions.create.description": "指定したステップと引き継ぎ方法で新しいワークフローを作成し、承認時の機能バージョンを固定します。",
     "workflows.actions.update.title": "ワークフローを編集",

@@ -264,7 +264,7 @@
     "workflows.actions.list.title": "工作流程列表",
     "workflows.actions.list.description": "列出当前项目的工作流程、各步骤当前的可用状态，以及可以接入流程的插件。",
     "workflows.actions.get.title": "读取工作流程",
-    "workflows.actions.get.description": "读取一条工作流程的配置详情和它的所有运行记录。",
+    "workflows.actions.get.description": "读取一条工作流程的配置详情和它每次运行的进度；某次运行里每一步收到和返回的内容，用「读取一次运行」读。",
     "workflows.actions.create.title": "新建工作流程",
     "workflows.actions.create.description": "按选好的步骤与交接方式新建一条流程，并锁定当时授权的功能版本。",
     "workflows.actions.update.title": "修改工作流程",

@@ -167,6 +167,12 @@ export function holdInstance(instance: WorkflowInstance, from: number, held: Wor
 
 export type WorkflowInstanceStatus = "active" | "done" | "stopped";
 
+/** A step as a run's list shows it: what the action received and returned is left out; `instances.get` reads them. */
+export type WorkflowStepSummary = Omit<WorkflowStep, "payload" | "result">;
+
+/** A run as a workflow's list of runs shows it (`get`), without each action step's content and returned value. */
+export type WorkflowInstanceSummary = Omit<WorkflowInstance, "steps"> & { readonly steps: readonly WorkflowStepSummary[] };
+
 export interface WorkflowInstance {
   readonly instance_id: string;
   readonly workflow_id: string;

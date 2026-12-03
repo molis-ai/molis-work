@@ -282,7 +282,7 @@
     "workflows.actions.list.title": "List workflows",
     "workflows.actions.list.description": "Lists workflows in this project, each step’s current availability, and plugins that can join a workflow.",
     "workflows.actions.get.title": "Read workflow",
-    "workflows.actions.get.description": "Reads a workflow’s steps and its run history.",
+    "workflows.actions.get.description": "Reads a workflow’s steps and how far each run got. To see what a run’s steps received and returned, use Read workflow run.",
     "workflows.actions.create.title": "Create workflow",
     "workflows.actions.create.description": "Creates a workflow from the chosen steps and handoff modes, pinning the authorized capability versions.",
     "workflows.actions.update.title": "Update workflow",

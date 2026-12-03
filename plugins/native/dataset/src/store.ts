@@ -6,6 +6,7 @@ import type {
   DatasetRecord,
   DatasetRow,
   DatasetRowInput,
+  DatasetSummary,
   DatasetVersionRecord,
 } from "./contract.js";
 import { datasetErrors } from "./error.js";
@@ -56,8 +57,15 @@ export class DatasetStore {
     this.release();
   }
 
-  list(): DatasetRecord[] {
-    return this.rows("SELECT * FROM datasets ORDER BY datetime(updated_at) DESC, title COLLATE NOCASE").map(row => fromRow(row, this.partition));
+  /** Every table, counted in the library: a listing never parses or carries the tables' cells, however many rows they hold. */
+  list(): DatasetSummary[] {
+    return this.rows<Omit<DatasetRowDb, "columns_json" | "rows_json"> & { column_count: number; row_count: number }>(`SELECT id, title, description, status,
+      created_at, updated_at, version, artifact_id, artifact_version, publication_pending_json,
+      json_array_length(columns_json) AS column_count, json_array_length(rows_json) AS row_count
+      FROM datasets ORDER BY datetime(updated_at) DESC, title COLLATE NOCASE`).map(({ column_count, row_count, ...row }) => {
+      const { columns: _columns, rows: _rows, ...summary } = fromRow({ ...row, columns_json: "[]", rows_json: "[]" }, this.partition);
+      return { ...summary, column_count: Number(column_count), row_count: Number(row_count) };
+    });
   }
 
   get(id: string): DatasetRecord {
@@ -282,9 +290,9 @@ export class DatasetStore {
     });
   }
 
-  /** The one cast from the SQL rows to this store's row shape: the columns are the schema's. */
-  private rows(sql: string, parameters?: readonly DatasetSqlValue[]): DatasetRowDb[] {
-    return this.db.all(sql, parameters) as unknown as DatasetRowDb[];
+  /** The one cast from the SQL rows to this store's row shapes: the columns are the schema's (or a listing's counts of them). */
+  private rows<Row = DatasetRowDb>(sql: string, parameters?: readonly DatasetSqlValue[]): Row[] {
+    return this.db.all(sql, parameters) as unknown as Row[];
   }
 
   private write(record: DatasetRecord, insert: boolean): void {

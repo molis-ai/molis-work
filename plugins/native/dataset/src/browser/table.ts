@@ -67,6 +67,23 @@ function bodyRow(_L: Translate, columns: readonly Column[], row: Row): HTMLTable
   return tr;
 }
 
+/** A long table is drawn a window at a time; this line below the drawn rows draws the next window (by itself once it scrolls into view). */
+function moreRowsLine(columns: readonly Column[], count: number): HTMLTableRowElement {
+  const line = document.createElement("tr");
+  line.className = "dataset-add-row";
+  line.dataset.datasetMoreRowsLine = "true";
+  const cell = document.createElement("td");
+  cell.colSpan = columns.length + 1;
+  const button = document.createElement("button");
+  button.className = "mw-btn mw-btn--ghost";
+  button.type = "button";
+  button.dataset.datasetMoreRows = "true";
+  button.textContent = uiText.text("dataset.row.more", { count });
+  cell.append(button);
+  line.append(cell);
+  return line;
+}
+
 function addRowLine(_L: Translate, columns: readonly Column[]): HTMLTableRowElement {
   const addRow = document.createElement("tr");
   addRow.className = "dataset-add-row";
@@ -77,9 +94,41 @@ function addRowLine(_L: Translate, columns: readonly Column[]): HTMLTableRowElem
   return addRow;
 }
 
+/** Rows drawn at a time. A table has no row limit; drawing tens of thousands of inputs at once would stall the page. */
+const ROW_WINDOW = 200;
+
+const matchesQuery = (columns: readonly Column[], query: string) => (row: Row) =>
+  !query || columns.some((column) => String(row.cells?.[column.id] ?? "").toLowerCase().includes(query));
+
 /** The table on screen: reading it back into a draft, drawing a record into it, and the version list. */
 export function installTable(page: DatasetPage): void {
   const { readText, el, s } = page;
+  // Rows the filter lets through but not yet drawn, in table order; the next window is taken from here.
+  let pendingIds: string[] = [];
+  let moreObserver: IntersectionObserver | undefined;
+  page.scope.signal.addEventListener("abort", () => moreObserver?.disconnect(), { once: true });
+
+  const drawRows = (tbody: HTMLTableSectionElement, columns: readonly Column[], rows: readonly Row[]) => {
+    for (const row of rows) {
+      tbody.append(bodyRow(readText, columns, row));
+      s.renderedRowIds.add(row.id);
+    }
+  };
+
+  // Below the drawn rows: the line that draws more while rows are left, else (unfiltered) the line that adds one.
+  const endLine = (tbody: HTMLTableSectionElement, columns: readonly Column[], query: string) => {
+    moreObserver?.disconnect();
+    if (pendingIds.length) {
+      const line = moreRowsLine(columns, Math.min(ROW_WINDOW, pendingIds.length));
+      tbody.append(line);
+      if (typeof IntersectionObserver === "function") {
+        moreObserver = new IntersectionObserver((entries) => {
+          if (s.selected && !s.busy && entries.some((entry) => entry.isIntersecting)) page.showMoreRows();
+        });
+        moreObserver.observe(line);
+      }
+    } else if (!query) tbody.append(addRowLine(readText, columns));
+  };
 
   page.columnsFromDom = () => [...el.tableEl.querySelectorAll<HTMLElement>("[data-dataset-column]")].map((cell, index) => ({
     id: cell.dataset.columnId ?? "",
@@ -89,52 +138,79 @@ export function installTable(page: DatasetPage): void {
   }));
 
   // Textareas normalize line endings; preserve unchanged CSV bytes.
-  page.rowsFromDom = () => [...el.tableEl.querySelectorAll<HTMLElement>("[data-dataset-row]")].map((row) => ({
-    id: row.dataset.rowId ?? "",
-    cells: Object.fromEntries([...row.querySelectorAll<CellInput>("[data-cell]")].map((input) => {
-      const columnId = input.dataset.columnId ?? "";
-      const previous = s.selected?.rows.find((item) => item.id === row.dataset.rowId)?.cells[columnId];
-      const value = typeof previous === "string" && previous.replace(/\r\n?/g, "\n") === input.value ? previous : input.value;
-      return [columnId, value];
-    })),
-  }));
+  page.rowsFromDom = () => {
+    const before = new Map((s.selected?.rows || []).map((row) => [row.id, row.cells]));
+    return [...el.tableEl.querySelectorAll<HTMLElement>("[data-dataset-row]")].map((row) => {
+      const id = row.dataset.rowId ?? "";
+      const cells = before.get(id);
+      return {
+        id,
+        cells: Object.fromEntries([...row.querySelectorAll<CellInput>("[data-cell]")].map((input) => {
+          const columnId = input.dataset.columnId ?? "";
+          const previous = cells?.[columnId];
+          const value = typeof previous === "string" && previous.replace(/\r\n?/g, "\n") === input.value ? previous : input.value;
+          return [columnId, value];
+        })),
+      };
+    });
+  };
 
   page.readDraft = () => {
     const columns = page.columnsFromDom();
-    const rows = mergeDatasetDraftRows(s.selected?.rows || [], page.rowsFromDom(), columns, s.filterSeen);
+    const rows = mergeDatasetDraftRows(s.selected?.rows || [], page.rowsFromDom(), s.renderedRowIds);
     return { title: el.titleInput.value, description: el.descInput.value, columns, rows };
   };
 
   const noColumns = () => {
+    moreObserver?.disconnect();
+    pendingIds = [];
+    s.renderedRowIds = new Set();
     el.tableEl.replaceChildren();
     el.tableEl.hidden = true;
     if (el.toolbar) el.toolbar.hidden = !el.filterInput.value;
     if (el.tableEmpty) el.tableEmpty.hidden = false;
     if (el.filterEmpty) el.filterEmpty.hidden = true;
-    s.filterSeen = el.filterInput.value;
   };
 
-  // Existing cells are strings, including values a date/number input cannot represent.
-  page.renderTable = (record: Dataset) => {
+  // Existing cells are strings, including values a date/number input cannot represent. A long table draws its first windows; the rest
+  // follow as the end of the table scrolls into view. Another table, or a new filter, starts again from the first window.
+  page.renderTable = (record: Dataset, options) => {
     const columns = record.columns || [];
     if (!columns.length) { noColumns(); return; }
+    if (options?.fromTop || s.windowFor !== record.id) {
+      s.windowFor = record.id;
+      s.rowWindow = ROW_WINDOW;
+    }
     el.tableEl.hidden = false;
     if (el.tableEmpty) el.tableEmpty.hidden = true;
     const query = (el.filterInput.value || "").trim().toLowerCase();
+    const matching = (record.rows || []).filter(matchesQuery(columns, query));
     const tbody = document.createElement("tbody");
-    (record.rows || []).forEach((row) => {
-      const match = !query || columns.some((column) => String(row.cells?.[column.id] ?? "").toLowerCase().includes(query));
-      if (match) tbody.append(bodyRow(readText, columns, row));
-    });
-    const noMatch = Boolean(query && !tbody.childElementCount);
+    s.renderedRowIds = new Set();
+    drawRows(tbody, columns, matching.slice(0, s.rowWindow));
+    pendingIds = matching.slice(s.rowWindow).map((row) => row.id);
+    const noMatch = Boolean(query && !matching.length);
     // Grow from the table edge, with a "+" after the last column and below the last row.
-    if (!query) tbody.append(addRowLine(readText, columns));
+    endLine(tbody, columns, query);
     el.tableEl.replaceChildren(tableHead(readText, columns), tbody);
     // Offer filtering once there is something to filter through.
     if (el.toolbar) el.toolbar.hidden = !((record.rows || []).length >= 8 || query);
     el.tableEl.hidden = noMatch;
     if (el.filterEmpty) el.filterEmpty.hidden = !noMatch;
-    s.filterSeen = el.filterInput.value;
+  };
+
+  // Draws the next window under the rows already drawn, leaving what was typed in them as it is.
+  page.showMoreRows = () => {
+    const tbody = el.tableEl.tBodies[0];
+    if (!tbody || !pendingIds.length) return;
+    const columns = page.columnsFromDom();
+    const byId = new Map((s.selected?.rows || []).map((row) => [row.id, row]));
+    const next = pendingIds.slice(0, ROW_WINDOW).map((id) => byId.get(id)).filter((row): row is Row => Boolean(row));
+    pendingIds = pendingIds.slice(ROW_WINDOW);
+    s.rowWindow += ROW_WINDOW;
+    tbody.querySelector("[data-dataset-more-rows-line]")?.remove();
+    drawRows(tbody, columns, next);
+    endLine(tbody, columns, (el.filterInput.value || "").trim().toLowerCase());
   };
 
   page.renderVersions = (versions) => {

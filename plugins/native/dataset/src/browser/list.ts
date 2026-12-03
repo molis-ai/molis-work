@@ -1,6 +1,6 @@
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { textCell } from "./dom.js";
-import type { Dataset, DatasetPage } from "./types.js";
+import type { Dataset, DatasetPage, Summary } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -11,7 +11,7 @@ export function installList(page: DatasetPage): void {
   const { el, s } = page;
 
   // A row's only label is its state: a fixed version exists, or one is still being saved. Nothing repeats the plugin's name.
-  const fixedCell = (record: Dataset) => {
+  const fixedCell = (record: Summary) => {
     const node = document.createElement("span");
     node.className = "mw-status mw-status--plain mw-entry-status";
     if (record.publication_pending) { node.dataset.mwState = "unsaved"; node.classList.add("mw-status--attention"); node.textContent = uiText.text("dataset.fixed.unfinished"); }
@@ -22,7 +22,7 @@ export function installList(page: DatasetPage): void {
 
   const artifactLabel = (record: Dataset | null) => record?.publication_pending ? uiText.text("dataset.fixed.resume") : record && record.artifact_version > 0 ? uiText.text("dataset.fixed.again") : uiText.text("dataset.fixed.save");
 
-  const listRow = (record: Dataset) => {
+  const listRow = (record: Summary) => {
     const item = document.createElement("article");
     item.className = "mw-stage-item creative-artifact-row";
     const row = document.createElement("button");
@@ -36,7 +36,7 @@ export function installList(page: DatasetPage): void {
     title.title = record.title;
     title.textContent = record.title;
     leading.append(title);
-    const columns = (record.columns || []).length, rows = (record.rows || []).length;
+    const columns = record.column_count, rows = record.row_count;
     row.append(
       leading,
       textCell("plugin-stage-fact", columns ? uiText.text("dataset.list.size", { columns, rows }) : uiText.text("dataset.list.empty-table")),
@@ -70,9 +70,11 @@ export function installList(page: DatasetPage): void {
   page.remember = (record, redraw) => {
     page.scope.assertCurrent();
     s.selected = record;
+    const { columns: _columns, rows: _rows, ...rest } = record;
+    const summary: Summary = { ...rest, column_count: record.columns.length, row_count: record.rows.length };
     const index = s.records.findIndex((item) => item.id === record.id);
-    if (index >= 0) s.records[index] = record;
-    else s.records.unshift(record);
+    if (index >= 0) s.records[index] = summary;
+    else s.records.unshift(summary);
     page.renderList();
     el.titleEl.textContent = record.title;
     page.paintStatus(record);
@@ -100,7 +102,7 @@ export function installList(page: DatasetPage): void {
   // A directory refresh must not advance the editor's acknowledged version.
   page.loadList = async () => {
     const seq = ++s.listSeq;
-    const payload = await page.request<{ datasets?: Dataset[]; ai_available?: boolean; ai_unavailable_reason?: string }>("GET", page.api);
+    const payload = await page.request<{ datasets?: Summary[]; ai_available?: boolean; ai_unavailable_reason?: string }>("GET", page.api);
     page.scope.assertCurrent();
     if (seq !== s.listSeq) return;
     s.records = payload.datasets || [];

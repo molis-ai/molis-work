@@ -633,7 +633,7 @@ test("F-plugins-rest-w2-03: offline devices creating the partition's home brief 
   assert.doesNotMatch(legacyConflict.reason, /UNIQUE constraint|ERR_SQLITE_ERROR|briefs\./i);
 });
 
-test("F-plugins-rest-w2-04 / B-2: a brief keeps as many sentences as it is given — edit and resolve pass 40, and sync carries them", { timeout: 90_000 }, async t => {
+test("F-plugins-rest-w2-04 / B-2: a brief keeps as many sentences as it is given — edit and resolve pass 40, an agreeing draft replaces the waiting proposal, every version past 60 stays, and sync carries them", { timeout: 90_000 }, async t => {
   const { owner, source } = await syncOwnerPair(t, ["risk", "work-brief"]);
   const caller = { ...person([...RISK_WRITE, ...WORK_BRIEF_WRITE], source.project().project_id), actor_id: owner };
   const call = <T>(definition: Parameters<typeof ref>[0], input: unknown) => source.actions().invoke(caller, ref(definition), input) as Promise<T>;
@@ -652,6 +652,11 @@ test("F-plugins-rest-w2-04 / B-2: a brief keeps as many sentences as it is given
     draft: { claims: Array.from({ length: 41 }, (_, i) => ({ text: `新提案 ${i + 1}`, supplied_by: "owner" as const })) },
   });
   assert.ok(proposed.proposal);
+  // A resolve that leaves a conflict without a choice is still refused, and the refusal leaves the proposal as it was.
+  await assert.rejects(call(workBriefActions.resolve, {
+    brief_id: briefId, proposal_id: proposed.proposal.proposal_id, expected_revision: edited.brief.revision, choices: [],
+  }), { code: "work_brief.invalid" });
+  assert.deepEqual((await call<BriefView>(workBriefActions.get, { brief_id: briefId })).proposal, proposed.proposal, "failed resolve must leave proposal intact");
   const merged = await call<BriefSaved>(workBriefActions.resolve, {
     brief_id: briefId, proposal_id: proposed.proposal.proposal_id, expected_revision: edited.brief.revision,
     choices: proposed.proposal.conflicts.map(conflict => ({ claim_id: conflict.claim_id, take: "mine" })),
@@ -659,6 +664,25 @@ test("F-plugins-rest-w2-04 / B-2: a brief keeps as many sentences as it is given
   const texts = merged.version!.claims.map(claim => claim.text);
   assert.ok(texts.length > 41 && texts.includes("本人保留第 1 条") && texts.includes("第 41 条结论") && texts.includes("新提案 41"), JSON.stringify(texts.length));
   assert.equal((await call<BriefView>(workBriefActions.get, { brief_id: briefId })).versions.length, merged.version!.version, "every version stays");
+  // A newer draft that agrees with the person's change is saved as a new version, and the proposal still waiting goes (WBR-05).
+  const waitingAgain = await call<BriefSaved>(workBriefActions.save, { request_id: once(), brief_id: briefId, draft: { claims: [{ claim_id: firstClaim, text: "另一种写法", supplied_by: "owner" as const }] } });
+  assert.ok(waitingAgain.proposal);
+  // The draft words every sentence the person changed or added the way the person did.
+  const personal = (await call<BriefView>(workBriefActions.get, { brief_id: briefId })).edits.filter(edit => edit.text !== null);
+  assert.ok(personal.some(edit => edit.claim_id === firstClaim && edit.text === "本人保留第 1 条"));
+  const agreeing = await call<BriefSaved>(workBriefActions.save, {
+    request_id: once(), brief_id: briefId,
+    draft: { claims: [...personal.map(edit => ({ claim_id: edit.claim_id, text: edit.text!, supplied_by: "owner" as const })), { text: "同意后的新句", supplied_by: "owner" as const }] },
+  });
+  assert.equal(agreeing.proposal, null);
+  assert.equal(agreeing.brief.current_version, merged.brief.current_version + 1);
+  assert.deepEqual(agreeing.version!.claims.map(claim => claim.text), [...personal.map(edit => edit.text), "同意后的新句"]);
+  assert.equal((await call<BriefView>(workBriefActions.get, { brief_id: briefId })).proposal, null, "the older proposal is gone");
+  // Past 60 versions every one is still kept: nothing prunes old versions.
+  let latest = agreeing;
+  for (let index = 0; index < 61; index++) latest = await call<BriefSaved>(workBriefActions.edit, { brief_id: briefId, expected_revision: latest.brief.revision, text: `补充 ${index + 1}` });
+  assert.ok(latest.version!.version > 60);
+  assert.equal((await call<BriefView>(workBriefActions.get, { brief_id: briefId })).versions.length, latest.version!.version, "every version past 60 stays");
   const mutation = a.withReplica(replica => replica.next());
   assert.ok(mutation, "replica.next() serializes a brief past 40 sentences");
 });

@@ -15,12 +15,15 @@ import { DATASET_DATABASE } from "./database.js";
 export { DATASET_PLUGIN_ID, DATASET_PROJECT_PLUGIN_ID };
 
 /**
- * The Host's HTTP body bound for Dataset's project routes (B2 Q3: not raised in this batch). Rows, columns and text have no bound of
- * their own; a request over these bytes is refused whole with the Host's too-large error, never cut. Chunked upload waits for the
- * platform's binary primitive.
+ * The Host's HTTP body bounds for Dataset's project routes (B2 Q3: the 1 MB and 8 MB caps stay). Rows, columns and text have no bound
+ * of their own; a request over these bytes is refused whole with the Host's too-large error, never cut. The routes that carry a whole
+ * table (create and save) take the import's bound so most imported tables save as they are; a saved table is keyed JSON, so a file
+ * of very narrow cells can grow past 8 MB after import and its save is then refused whole. The rest carry ids and a few words.
+ * Chunked upload waits for the platform's binary primitive.
  */
 const DATASET_BODY_BYTES = 1_000_000;
 const DATASET_IMPORT_BODY_BYTES = 8_000_000;
+const DATASET_TABLE_BODY_BYTES = DATASET_IMPORT_BODY_BYTES;
 
 export const datasetManifest: PluginManifest = {
   plugin_uuid: DATASET_PLUGIN_ID,
@@ -42,9 +45,9 @@ export const datasetManifest: PluginManifest = {
   databases: { partition: DATASET_DATABASE },
   routes: [
     { route_id: "dataset.list", method: "GET", path: "/datasets" },
-    { route_id: "dataset.create", method: "POST", path: "/datasets", max_body_bytes: DATASET_BODY_BYTES },
+    { route_id: "dataset.create", method: "POST", path: "/datasets", max_body_bytes: DATASET_TABLE_BODY_BYTES },
     { route_id: "dataset.get", method: "GET", path: "/datasets/:id" },
-    { route_id: "dataset.update", method: "POST", path: "/datasets/:id", max_body_bytes: DATASET_BODY_BYTES },
+    { route_id: "dataset.update", method: "POST", path: "/datasets/:id", max_body_bytes: DATASET_TABLE_BODY_BYTES },
     { route_id: "dataset.delete", method: "POST", path: "/datasets/:id/delete", max_body_bytes: DATASET_BODY_BYTES },
     { route_id: "dataset.promote", method: "POST", path: "/datasets/:id/promote", max_body_bytes: DATASET_BODY_BYTES },
     { route_id: "dataset.generate", method: "POST", path: "/datasets/:id/generate-column", max_body_bytes: DATASET_BODY_BYTES },

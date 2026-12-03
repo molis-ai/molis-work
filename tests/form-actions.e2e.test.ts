@@ -3,11 +3,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { openFormStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 
+// One Chrome for the file; each test still gets its own Home and browser context (#2459).
+const chrome = sharedGoalChrome();
+
 test("FSS-35 an open Form response retitles its seconds and preserves the original answer", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, null); if (!browser?.projectId) return;
+  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser?.projectId) return;
   const project = browser.projectId, title = "原始问卷", question = "原始问题 <raw>", answer = "原始回答 <raw>";
   const store = openFormStore(browser.homeDirectory, project);
   const { form, submission } = (() => {
@@ -47,7 +50,7 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   // specs/ai-interaction-experience AC-26: 「AI 生成题目」 asks first in the shared question card, then drafts with the answer.
   const browser=await openGoalBrowser(t,true,undefined,async prompt=>{modelCalls++;assert.match(prompt,/常用工具/);return JSON.stringify(/内部同事/.test(prompt)
     ?{status:"done",questions:[{title:"你最常用的工具是什么？",type:"text"}]}
-    :{status:"needs_input",why:"先确认问卷给谁填",questions:[{id:"audience",prompt:"给谁填？",options:[{label:"内部同事",recommended:true},{label:"外部客户"}]}]});});if(!browser)return;
+    :{status:"needs_input",why:"先确认问卷给谁填",questions:[{id:"audience",prompt:"给谁填？",options:[{label:"内部同事",recommended:true},{label:"外部客户"}]}]});}, undefined, undefined, { chrome });if(!browser)return;
   const {evaluate,waitFor,click}=await pluginFrameBrowser(t,browser,"form");
   const {command,sessionId,navigate,reloadPage,origin,projectId,homeDirectory}=browser;
   const read=()=>{const store=openFormStore(homeDirectory,projectId!);try{const forms=store.list();return {forms,submissions:forms[0]?store.listSubmissions(forms[0].id):[]};}finally{store.close();}};
@@ -215,7 +218,7 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
 });
 
 test('Form unavailable model keeps local question creation usable',{timeout:45_000},async t=>{
-  const browser=await openGoalBrowser(t,true,undefined,null);if(!browser)return;
+  const browser=await openGoalBrowser(t,true,undefined,null, undefined, undefined, { chrome });if(!browser)return;
   const {evaluate,waitFor,click}=await pluginFrameBrowser(t,browser,"form");
   const {command,sessionId,navigate,origin,projectId}=browser;
   await command('Emulation.setDeviceMetricsOverride',{width:1440,height:950,deviceScaleFactor:1,mobile:false},sessionId);
@@ -230,7 +233,7 @@ test('Form unavailable model keeps local question creation usable',{timeout:45_0
 });
 
 test("BSH-01 Form reads its only fixed version after losing the committed HTTP response", { timeout: 45_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null);
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
   const { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, "form");
   const { command, sessionId, navigate, origin, projectId, homeDirectory, store } = browser;

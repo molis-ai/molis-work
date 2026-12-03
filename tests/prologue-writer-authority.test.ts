@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
@@ -30,22 +31,21 @@ test("packed SDK read-only coordinator cannot invoke the write tools reserved fo
   const root = await mkdtemp(join(tmpdir(), "molis-writer-authority-")), project = join(root, "parent");
   await mkdir(project); await writeFile(join(project, "sample.txt"), "ORIGINAL PARENT\n");
   const requests: any[] = [];
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const endpoint = await loopbackModel(t, async (_url, init) => {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
     return toolResponse("write", { path: "sample.txt", text: "UNAUTHORIZED PARENT WRITE\n" });
   });
   const runtime = await createRuntime({ app: { appId: "411e1e9f-484e-494d-b0ab-180f425b4187", appVersion: "1.0.0" },
-    host: createNodeHost({ storageRoot: join(root, "runtime"), network: { model: true } }), network: { model: true },
+    host: createNodeHost({ storageRoot: join(root, "runtime"), network: { model: true } }), network: { model: true, loopback: true },
     preset: "local-agent", posture: { sandbox: "workspace-write" },
     rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
   });
   try {
     const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("test-only") } });
     const authorized = await runtime.workspace.authorize({ path: project });
-    const draft = runtime.characters.create({ id: "readonly-coordinator", version: 1, name: "Coordinator", tools: ["read", "dispatch-subagent", "await-subagents"] });
-    const character = runtime.characters.publish(draft.ref);
+    const character = runtime.characters.create({ id: "readonly-coordinator", name: "Coordinator", tools: ["read", "dispatch-subagent", "await-subagents"] });
     const started = await runtime.startAgentRun({ session: await runtime.sessions.create(), rootRef: authorized.ref,
-      start: { protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credentialRef: credential.ref,
+      start: { protocol: "anthropic-compatible", endpoint: endpoint, model: "fixture", credentialRef: credential.ref,
         messages: [{ role: "user", text: "Delegate changes. Do not write the parent workspace." }], budget: { maxTurns: 1 } },
       agent: { idempotencyKey: "parent-authority", mode: "build", characterRef: character.ref,
         toolNames: ["read", "write", "dispatch-subagent", "await-subagents"] },
@@ -57,7 +57,7 @@ test("packed SDK read-only coordinator cannot invoke the write tools reserved fo
     assert.ok(requests.length >= 1);
     assert.ok(requests.every(request => !request.tools.some((tool: any) => tool.name === "write")));
     assert.equal(await readFile(join(project, "sample.txt"), "utf8"), "ORIGINAL PARENT\n");
-    assert.equal(events.some(event => event.type === "tool-result" && event.name === "write" && !event.isError), false);
+    assert.equal(events.some(event => event.type === "tool-result" && event.name === "write" && event.outcome !== "failed"), false);
     assert.match(JSON.stringify(events), /MODEL_TOOL_NOT_DECLARED|TOOL_NOT_ALLOWED/u);
   } finally { await runtime.shutdown(); await rm(root, { recursive: true, force: true }); }
 });
@@ -68,7 +68,7 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
   await mkdir(parent); await mkdir(childPath);
   await writeFile(join(parent, "sample.txt"), "PARENT\n"); await writeFile(join(childPath, "sample.txt"), "CHILD ORIGINAL\n");
   let parentCalls = 0, childCalls = 0, calls = 0;
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const endpoint = await loopbackModel(t, async (_url, init) => {
     calls++;
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const isChild = body.messages.some((message: any) => message.role === "user" && (typeof message.content === "string"
@@ -96,7 +96,7 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
     });
   }
   const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "81c82c0f-475f-4080-950c-cbd8409867bb", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await make();
   try {
     const host = new AgentHost({ reviews: queue }); host.register(adapter);
@@ -220,7 +220,7 @@ test("production writers role runs two isolated children concurrently with indep
   const parent = join(root, "parent"), childPaths = [join(root, "a"), join(root, "b")];
   for (const directory of [parent, ...childPaths]) { await mkdir(directory); await writeFile(join(directory, "sample.txt"), "ORIGINAL\n"); }
   let calls = 0, parentCalls = 0; const childCalls = [0, 0];
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const endpoint = await loopbackModel(t, async (_url, init) => {
     calls++; const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const task = body.messages.filter((message: any) => message.role === "user").map((message: any) => typeof message.content === "string" ? message.content : message.content.filter((block: any) => block.type === "text").map((block: any) => block.text).join("\n")).join("\n");
     const child = task.match(/PRODUCTION_CHILD_([01])/);
@@ -251,7 +251,7 @@ test("production writers role runs two isolated children concurrently with indep
   let parentLooked = "";
   let queue = new AgentReviewQueue();
   const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "7a5498c9-42f2-4226-8e40-671f179c9e42", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await make();
   try {
     const host = new AgentHost({ reviews: queue }); host.register(adapter);

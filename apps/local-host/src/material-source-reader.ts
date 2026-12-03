@@ -2,10 +2,10 @@ import { lookup } from "node:dns/promises";
 import { request as httpsRequest } from "node:https";
 import { request as httpRequest } from "node:http";
 import { isIP } from "node:net";
-import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
-import type { Readable, Transform } from "node:stream";
+import type { Readable } from "node:stream";
+import { readEncodedBody } from "./public-https.js";
 
 /** Public sources only, by the platform's one table (S-10). Every redirect is resolved again and pinned to its validated IP. */
 export function isMaterialPublicAddress(address: string): boolean {
@@ -126,20 +126,14 @@ export async function resolveMaterialPublicAddresses(hostname: string, signal?: 
   if (!addresses.length || addresses.some(value => isIP(value.address) !== value.family || !(isMaterialPublicAddress(value.address) || (fakeIpProxy && isFakeIpProxyAddress(value.address))))) throw materialSourceErrors.private_address("不能读取本机或内网地址");
   return addresses;
 }
-/** Both wire bytes and decoded bytes are bounded, including servers ignoring identity encoding. */
+/** Both wire bytes and decoded bytes are bounded, including servers ignoring identity encoding (one reader with the public https door). */
 export function readMaterialPublicBody(source: Readable, encoding: string, maxBytes: number): Promise<Buffer> {
-  const normalized = encoding.trim().toLowerCase();
-  const decoded = !normalized || normalized === "identity" ? source : normalized === "gzip" ? createGunzip() : normalized === "br" ? createBrotliDecompress() : normalized === "deflate" ? createInflate() : null;
-  if (!decoded) { source.destroy(); return Promise.reject(materialSourceErrors.unsupported_encoding("来源响应使用不支持的压缩格式")); }
-  return new Promise((resolve, reject) => {
-    let settled = false; let wireBytes = 0; let decodedBytes = 0; const chunks: Buffer[] = [];
-    const fail = (error: Error) => { if (settled) return; settled = true; source.destroy(); if (decoded !== source) decoded.destroy(); reject(error); };
-    source.on("error", fail); source.on("aborted", () => fail(materialSourceErrors.interrupted("来源读取中断")));
-    source.on("data", (chunk: Buffer) => { wireBytes += chunk.length; if (wireBytes > maxBytes) fail(materialSourceErrors.too_large("来源超过读取限制")); });
-    decoded.on("data", (chunk: Buffer) => { decodedBytes += chunk.length; if (decodedBytes > maxBytes) fail(materialSourceErrors.too_large("来源解压后超过读取限制")); else chunks.push(chunk); });
-    decoded.on("error", error => fail(materialSourceErrors.invalid_encoding(`来源响应解压失败：${error.message}`)));
-    decoded.on("end", () => { if (!settled) { settled = true; resolve(Buffer.concat(chunks)); } });
-    if (decoded !== source) source.pipe(decoded as Transform);
+  return readEncodedBody(source, encoding, maxBytes, {
+    tooLarge: decoded => materialSourceErrors.too_large(decoded ? "来源解压后超过读取限制" : "来源超过读取限制"),
+    unsupported: () => materialSourceErrors.unsupported_encoding("来源响应使用不支持的压缩格式"),
+    invalid: message => materialSourceErrors.invalid_encoding(`来源响应解压失败：${message}`),
+    interrupted: () => materialSourceErrors.interrupted("来源读取中断"),
+    read: error => error,
   });
 }
 export async function fetchMaterialPublicBytes(value: string, options: MaterialPublicFetchOptions = {}, depth = 0): Promise<MaterialPublicResponse> {

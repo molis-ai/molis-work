@@ -1,4 +1,5 @@
 import { rollbackPreservingError } from "./transaction-errors.js";
+import { sqliteErrorName } from "./sqlite-connection.js";
 import {authorizeReplicaValue,replicaKeyVisible} from './replica-authorization.js';
 import type {SQLInputValue,SQLOutputValue} from "node:sqlite";
 export type ReplicaInputValue=SQLInputValue;
@@ -72,9 +73,16 @@ export function queueReplicaChange(db: ReplicaDatabase, key: string): void {
  */
 export function retainLocalReplicaSnapshot(db:{prepare(sql:string):{run(...parameters:string[]):unknown}},key:string,value:unknown,authorize:()=>void,protection?:import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncLocalProtection):void {
   authorize();if(typeof key!=='string'||!key||key.length>500||value===null)throw syncError('invalid','本机删除保留内容无效');
-  const json=canonical(value);if(Buffer.byteLength(json)>100000000)throw syncError('limit','本机删除保留内容超过上限，原件已保留');
+  // No byte cap of the platform's own: the preimage stays on this device and is never uploaded as it is. Only what the runtime cannot hold
+  // (a string past V8's length, a value past SQLite's) refuses it, as the same `limit` error, and the deletion's transaction rolls back.
   const serial=replicaSerialization(authorize,protection);
-  db.prepare("INSERT INTO replica_resolutions(key,choice,local_json,remote_json) VALUES (?,'local_delete',?,?)").run(key,serial.write(value,key,'recovery_local'),serial.write(null,key,'recovery_remote'));authorize();
+  try {
+    db.prepare("INSERT INTO replica_resolutions(key,choice,local_json,remote_json) VALUES (?,'local_delete',?,?)").run(key,serial.write(value,key,'recovery_local'),serial.write(null,key,'recovery_remote'));
+  } catch (error) {
+    if(error instanceof RangeError||sqliteErrorName(error)==='SQLITE_TOOBIG')throw syncError('limit','本机删除保留内容超过上限，原件已保留');
+    throw error;
+  }
+  authorize();
 }
 
 export function replicaTransaction<T>(db: ReplicaDatabase, run: () => T): T {

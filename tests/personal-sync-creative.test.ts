@@ -17,6 +17,7 @@ import type { Blueprint } from '@molis-ai/molis-work-contracts/platform/blueprin
 import { ASSISTANT_PLUGIN_ID } from '@molis-ai/molis-work-contracts/services/assistant';
 import { syncNamespace, type SyncSelection } from '@molis-ai/molis-work-module-sync-replication';
 import { ensureStorageSpace, openOverviewIndex } from '@molis-ai/molis-work-storage';
+import { partitionRoot } from '@molis-ai/molis-work-module-projects';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -339,7 +340,7 @@ test('AP-04 synced attention_entries invalidate and refresh ATTENTION_OVERVIEW_S
   const event = origin.withReplica(replica => replica.next());
   assert.ok(event, 'source has an attention mutation ready to sync');
 
-  const index = openOverviewIndex({ homeDirectory: target.home });
+  const index = openOverviewIndex({ homeDirectory: target.home, partitionRoot });
   const attentionRowIds = () => index.rows({ partitions: [targetProject.project_id], kinds: ['notification'], limit: 50 })
     .filter(row => row.install_id === ATTENTION_OVERVIEW_SOURCE).map(row => row.row_id);
   try {

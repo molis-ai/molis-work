@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { createSyncDocument, defineErrorCodes, readFields, readRow, type SyncDocumentStorage } from '@molis-ai/molis-work-plugin-sdk';
+import { createSyncDocument, defineErrorCodes, parseSyncDocumentValue, readFields, readRow, type SyncDocumentStorage } from '@molis-ai/molis-work-plugin-sdk';
 import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
 import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 
@@ -247,4 +247,12 @@ test('SLIM-08 a held conflict stores the copy this version reads, not the fields
   assert.deepEqual(doc.replica.inspectConflict!('item')!.remote, { body: 'remote' });
   doc.replica.resolve('item', 'remote', 2); assert.equal(doc.read().items[0]!.body, 'remote');
   assert.doesNotMatch(String(text), /PRIVATE_NEWER_FIELD/);
+});
+
+test('a sync document reads a frozen upload past 100 MB: no byte cap of the SDK, the account quota is the service\'s to answer', () => {
+  const value = { body: 'x'.repeat(100_000_001) };
+  const state = parseSyncDocumentValue({ version: 1, spaceId: 'space-1', device: 'device-1', seq: 1, cursor: 0, data: {},
+    changes: [{ key: 'notes/1', seq: 1 }], heads: [], outbox: [{ through: 1, operation: { operationId: 'op-1', key: 'notes/1', base: 0, value } }],
+    conflicts: [], history: [] }, 'space-1', data => data);
+  assert.equal(state.outbox.length, 1);
 });

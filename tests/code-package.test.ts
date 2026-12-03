@@ -12,7 +12,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginManifest, type PluginPackagePayload, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   assertCodeRoots, codePackageDefinition, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
-  codeClientRequest, installedCodeClient, isCodePayload, readCodePackage,
+  codeClientKey, codeClientRequest, installedCodeClient, isCodePayload, readCodePackage,
 } from "@molis-ai/molis-work-app-local-host";
 
 const PLUGIN = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
@@ -131,18 +131,23 @@ test("a code package whose start fails leaves no worker running and can be start
   await assert.rejects(definition.start(context("p1")), /not ready/, "a failed start leaves nothing behind that refuses the next");
 });
 
-test("a code package's page code is served only under the hash it was installed with, and only while the kept file still matches it", async () => {
+test("a code package's page code is served only at the address its Host handed out: the installed hash and this Host's key for it (C-01)", async () => {
   const directory = join(home, "plugin-packages", "client-edition");
   await mkdir(directory, { recursive: true });
   const source = "export default (host) => { host.ready?.(); };\n", sha = createHash("sha256").update(source).digest("hex");
   await writeFile(join(directory, PLUGIN_PACKAGE_FILES.client), source);
-  const release = (code: Record<string, string>) => ({ directory, packaged: { manifest: manifest(), code } }) as unknown as Parameters<typeof installedCodeClient>[0];
-  assert.equal(installedCodeClient(release({ entrySha256: "e", clientSha256: sha }), sha)?.toString(), source);
-  assert.equal(installedCodeClient(release({ entrySha256: "e", clientSha256: sha }), null), null, "no version, no code");
-  assert.equal(installedCodeClient(release({ entrySha256: "e", clientSha256: sha }), "0".repeat(64)), null, "another version is not this one");
-  assert.equal(installedCodeClient(release({ entrySha256: "e" }), sha), null, "a package without page code serves none");
+  const release = (code: Record<string, string>) => ({ pluginId: PLUGIN, directory, packaged: { manifest: manifest(), code } }) as unknown as Parameters<typeof installedCodeClient>[0];
+  const withClient = release({ entrySha256: "e", clientSha256: sha }), token = "control-token", key = codeClientKey(token, PLUGIN, sha);
+  const read = (version: string | null, given: string | null, controlToken = token, of = withClient) => installedCodeClient(of, { version, key: given, controlToken });
+  assert.equal(read(sha, key)?.toString(), source);
+  assert.equal(read(null, key), null, "no version, no code");
+  assert.equal(read("0".repeat(64), key), null, "another version is not this one");
+  assert.equal(read(sha, null), null, "an address without the key, as another site would have to guess it");
+  assert.equal(read(sha, key, "another-host-token"), null, "a key another Host handed out");
+  assert.equal(read(sha, codeClientKey(token, "7a1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", sha)), null, "another plugin's key");
+  assert.equal(read(sha, key, token, release({ entrySha256: "e" })), null, "a package without page code serves none");
   await writeFile(join(directory, PLUGIN_PACKAGE_FILES.client), source + "// changed\n");
-  assert.equal(installedCodeClient(release({ entrySha256: "e", clientSha256: sha }), sha), null, "a kept file that changed since install is not served");
+  assert.equal(read(sha, key), null, "a kept file that changed since install is not served");
 });
 
 test("a code package's page code is answered only to the plugin frame's script load: an opaque origin, loading a script (C-01)", () => {

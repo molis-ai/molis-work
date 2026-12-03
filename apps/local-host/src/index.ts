@@ -511,5 +511,5 @@ export { EXTENSION_HOST_SILENCE_MS, ExtensionHost, type ExtensionHostOptions } f
 export { homeExtensionHost, closeHomeExtensionHost } from "./extension-host/home-extension-host.js";
 export { isCodePayload, readCodePackage, type CodePackage } from "./code-package.js";
 export { codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";
-export { codeClientRequest, installedCodeClient } from "./installed-plugin-page.js";
+export { codeClientKey, codeClientRequest, installedCodeClient } from "./installed-plugin-page.js";
 export { assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, type ExtensionHostLaunch } from "./extension-host/launch.js";

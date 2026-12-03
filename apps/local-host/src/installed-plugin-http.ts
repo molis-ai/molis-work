@@ -104,9 +104,10 @@ function recoveryHtml(error: string): string {
  * `/plugins/<id>/client.mjs?v=<sha256>`: the page code of a code package running in this project, exactly as installed. The plugin's frame
  * has an opaque origin, so its module request is cross-origin: it is answered only to a script load from an opaque origin (`Origin: null`,
  * `codeClientRequest`), with `Access-Control-Allow-Origin: null`, so a web page cannot read the file or learn the plugin is installed. The
- * address must name the installed file's hash; an address for another or a changed file finds nothing.
+ * address must name the installed file's hash and carry this Host's key for it (`codeClientKey`), which only the workbench's own page read
+ * hands out; an address for another or a changed file, or without the key, finds nothing.
  */
-async function serveInstalledClient(request: IncomingMessage, response: ServerResponse, url: URL, options: InstalledPluginHttpOptions, pluginId: string) {
+async function serveInstalledClient(request: IncomingMessage, response: ServerResponse, url: URL, options: InstalledPluginHttpOptions, pluginId: string, controlToken: string) {
   const missing = () => { response.writeHead(404, { 'cache-control': 'no-store', vary: 'Origin' }); response.end(); return true; };
   // Checked before anything about the plugin is looked at, so a page that is not a plugin frame learns nothing from the answer.
   if (!codeClientRequest(request.headers) || !options.homeDirectory) return missing();
@@ -115,7 +116,7 @@ async function serveInstalledClient(request: IncomingMessage, response: ServerRe
   if (!record || record.state !== 'running') return missing();
   const release = installed.releaseFor(pluginId);
   if (!installedStageReleaseMatches(record, release, installed.platformFor(pluginId).supervisor.manifest(pluginId))) return missing();
-  const body = installedCodeClient(release, url.searchParams.get('v'));
+  const body = installedCodeClient(release, { version: url.searchParams.get('v'), key: url.searchParams.get('k'), controlToken });
   if (!body) return missing();
   response.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'content-length': body.byteLength,
     'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff', 'access-control-allow-origin': 'null', vary: 'Origin' });
@@ -131,7 +132,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
   const pluginId = (installedPage ?? installedCall ?? installedClient)?.[1];
   if (!pluginId || !isPluginUuid(pluginId)) return false;
   const method = request.method ?? 'GET', prefix = options.routePrefix ?? '';
-  if (installedClient) return method === 'GET' ? serveInstalledClient(request, response, url, options, pluginId) : false;
+  if (installedClient) return method === 'GET' ? serveInstalledClient(request, response, url, options, pluginId, controlToken) : false;
   // The page is a frame document: opened directly, it opens the workbench at its surface instead (specs/artifact-positioning S3).
   const framed = url.searchParams.get(FRAME_PARAM) === FRAME_VALUE;
   const projection = installedPage && framed && request.headers.accept === 'application/json';
@@ -213,7 +214,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     if (!owner) throw new ActionError("actions.provider_changed", "原舞台实例已变化，请重新打开");
     assertCurrent();
     const document = installedPluginPage({ home: options.homeDirectory, actorId: options.actorId ?? 'web-user', projectId: options.projectId,
-      prefix, release, scope: 'project', running: current, selection: installedPageSelection(record, options.projectId, current, owner) });
+      prefix, release, controlToken, scope: 'project', running: current, selection: installedPageSelection(record, options.projectId, current, owner) });
     if (projection) {
       sendLocalWebJson(response, 200, document);
       return true;

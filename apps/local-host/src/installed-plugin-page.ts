@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
 import { PLUGIN_PACKAGE_FILES, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { readSnapshotFile } from "@molis-ai/molis-work-storage";
@@ -25,6 +25,8 @@ export function installedPluginWords(release: InstalledRelease) {
 
 /** Both the lazy workbench mount and the standalone carrier use the same proof, immutable view and call route. */
 export function installedPluginPage(input: { home: string; actorId: string; projectId: string | null; prefix: string; release: InstalledRelease;
+  /** This Host's control token, which keys the address of a code package's page code (`codeClientKey`). */
+  controlToken: string;
   running(): PluginInstanceRecord | undefined; assertProject?(): Promise<void>; scope: "home" | "project";
   /** The installation the person saw, when the page was asked for one; a different one is refused, never substituted. */
   expected?: SurfaceInstallationRef;
@@ -45,7 +47,7 @@ export function installedPluginPage(input: { home: string; actorId: string; proj
     },
   });
   const call = prefix + "/api/plugins/" + release.pluginId + "/call";
-  if (release.packaged.code) return { authorization, page: codePage(release, prefix, call) };
+  if (release.packaged.code) return { authorization, page: codePage(release, prefix, call, input.controlToken) };
   const { design } = release, words = installedWords(release);
   const view = { contract: design.contract, nodes: inDesignOrder(design, release.nodes), presentation: design.presentation,
     connected: installedInstanceOperations(release, input.scope).map(item => item.id), deriveFieldWords: usesPluginFieldWords(design.contract, words?.pack(words.default)) };
@@ -54,12 +56,22 @@ export function installedPluginPage(input: { home: string; actorId: string; proj
 
 /**
  * A code package's page is its own `client.mjs`: the frame loads it as an ES module from the plugin's route, at the address that names the
- * exact file installed (its sha256), and mounts its default export. A package without one has a page with nothing of its own to draw.
+ * exact file installed (its sha256) and carries this Host's key for it, and mounts its default export. A package without one has a page
+ * with nothing of its own to draw.
  */
-function codePage(release: InstalledRelease, prefix: string, call: string) {
+function codePage(release: InstalledRelease, prefix: string, call: string, controlToken: string) {
   const sha = release.packaged!.code!.clientSha256;
-  return { mode: "code", plugin_id: release.pluginId, call,
-    ...(sha ? { client: prefix + "/plugins/" + release.pluginId + "/" + PLUGIN_PACKAGE_FILES.client + "?v=" + sha } : {}) };
+  return { mode: "code", plugin_id: release.pluginId, call, ...(sha ? { client: prefix + "/plugins/" + release.pluginId + "/" + PLUGIN_PACKAGE_FILES.client
+    + "?v=" + sha + "&k=" + codeClientKey(controlToken, release.pluginId, sha) } : {}) };
+}
+
+/**
+ * The key in the address of a plugin's page code, made from this Host's control token: only the workbench's own page read hands it out, so
+ * another site, even from a sandboxed frame of its own (`Origin: null` too), cannot name the address, read the file, or learn that the
+ * plugin is installed, however public the package's hash is (C-01).
+ */
+export function codeClientKey(controlToken: string, pluginId: string, sha256: string): string {
+  return createHmac("sha256", controlToken).update("client.mjs\0" + pluginId + "\0" + sha256).digest("hex");
 }
 
 /**
@@ -72,12 +84,14 @@ export function codeClientRequest(headers: Readonly<Record<string, string | stri
 }
 
 /**
- * The `client.mjs` an installed code package was installed with, when `version` names it: read from the kept package and checked against the
+ * The `client.mjs` an installed code package was installed with, when the address names its hash and carries this Host's key for it: read from the kept package and checked against the
  * hash its installation recorded, so the page runs the bytes that were verified and nothing put there since. Anything else is null.
  */
-export function installedCodeClient(release: InstalledRelease, version: string | null): Buffer | null {
+export function installedCodeClient(release: InstalledRelease, address: { version: string | null; key: string | null; controlToken: string }): Buffer | null {
   const sha = release.packaged?.code?.clientSha256;
-  if (!sha || version !== sha) return null;
+  if (!sha || address.version !== sha || !address.key) return null;
+  const expected = Buffer.from(codeClientKey(address.controlToken, release.pluginId, sha)), given = Buffer.from(address.key);
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
   const bytes = readSnapshotFile(join(release.directory, PLUGIN_PACKAGE_FILES.client), 64 * 1024 * 1024);
   return createHash("sha256").update(bytes).digest("hex") === sha ? bytes : null;
 }

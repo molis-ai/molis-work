@@ -1,7 +1,5 @@
 export const LINGGUANG_PLUGIN_ID = "1664eed4-14e6-4a1d-816d-0583cff24bab";
 export const LINGGUANG_PROJECT_PLUGIN_ID = "lingguang";
-/** A spark may hold text read from a file or page, not only a line typed in. */
-export const LINGGUANG_BODY_LIMIT = 200_000;
 
 export type LingguangSourceKind = "manual";
 export type LingguangStatus = "inbox" | "discarded";

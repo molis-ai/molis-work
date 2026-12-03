@@ -328,14 +328,14 @@ test("LG-REVERT-01 lingguang.revert refuses a spark changed since it was noted a
   });
 });
 test("RAC-1620: 灵光 counts a spark's title and body in Unicode characters, as its action schemas do", async () => {
-  // create/update in src/actions.ts allow an 80-character title and a 200000-character body (LINGGUANG_BODY_LIMIT in src/contract.ts);
+  // create/update in src/actions.ts allow an 80-character title and a body of any length (B2 L1, decision 70);
   // one 🟢 is one character but two UTF-16 units.
   await fixture(async ({ bound }) => {
     const wide = (count: number) => "🟢".repeat(count);
     const { spark } = await bound.invoke(actions.create, { title: wide(80), body: "想法" });
     assert.equal(spark.title, wide(80), "create keeps an 80-character title");
-    const written = (await bound.invoke(actions.update, { id: spark.id, body: wide(200_000) })).spark;
-    assert.equal(written.body, wide(200_000), "update keeps a 200000-character body");
+    const written = (await bound.invoke(actions.update, { id: spark.id, body: wide(250_000) })).spark;
+    assert.equal(written.body, wide(250_000), "update keeps a body past the old 200000 cap");
     await assert.rejects(bound.invoke(actions.update, { id: spark.id, title: wide(81) }), { code: "actions.input_invalid" }, "81 characters is still past the schema");
   });
 });

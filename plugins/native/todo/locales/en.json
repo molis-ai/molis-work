@@ -374,7 +374,7 @@
     "todo.actions.items-link.title": "Link item to to-do",
     "todo.actions.items-link.description": "Adds or removes a link between a to-do and a goal, reference, another to-do, artifact, or assistant work.",
     "todo.actions.reminders-due.title": "List due reminders",
-    "todo.actions.reminders-due.description": "Lists unfinished to-dos whose reminder is due and not yet acknowledged, skipping reminders older than 48 hours.",
+    "todo.actions.reminders-due.description": "Lists unfinished to-dos whose reminder is due and not yet acknowledged.",
     "todo.actions.reminders-acknowledge.title": "Acknowledge reminder",
     "todo.actions.reminders-acknowledge.description": "Dismisses the current due reminder without changing the to-do or its reminder time.",
     "todo.actions.events.title": "To-do activity",

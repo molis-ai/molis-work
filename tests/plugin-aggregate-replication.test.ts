@@ -179,7 +179,7 @@ test('Form rejects a tampered captured answer and a child ID owned by another fo
   rb.receive({...source,operationId:'wrong-child-owner',value:collision,revision:f.nextRevision()});assert.equal(b.listSubmissions(other.id)[0]!.id,row.id);assert.equal(b.listSubmissions(d.id)[0]!.answers.rating,'5');
 });
 
-test('Form, Lingguang, Dataset and PPT sync validate limits by Unicode code points and Lingguang full body limit',t=>{
+test('Form, Lingguang, Dataset and PPT sync validate limits by Unicode code points and carry a Lingguang body of any length',t=>{
   const f=fixture(t),wide=(n:number)=>'😀'.repeat(n);
   // F-plugins-rest-01: Form accepts 80-emoji title, 2000-emoji description, 200-emoji question title and 4000-emoji answer.
   const fa=f.open(openFormStore,0),fb=f.open(openFormStore,1),fra=fa.replica(f.context),frb=fb.replica(f.context);
@@ -194,9 +194,9 @@ test('Form, Lingguang, Dataset and PPT sync validate limits by Unicode code poin
   assert.equal(fb.get(form.id).questions[0]!.title,wide(200));
   assert.equal(fb.listSubmissions(form.id)[0]!.answers.q1,wide(4000));
 
-  // F-plugins-rest-w2-01: Lingguang accepts 50-emoji title and >8000-character body up to LINGGUANG_BODY_LIMIT.
+  // F-plugins-rest-w2-01 / B2 L1: Lingguang accepts a 50-emoji title and a body past the old 200000 cap (decision 70).
   const la=f.open(openLingguangStore,0),lb=f.open(openLingguangStore,1),lra=la.replica(f.context),lrb=lb.replica(f.context);
-  const longBody='长'.repeat(12_000),spark=la.create({title:wide(50),body:longBody});
+  const longBody='长'.repeat(250_000),spark=la.create({title:wide(50),body:longBody});
   f.send(lra,lrb);
   assert.equal(lrb.counts().conflicts,0);
   assert.equal(lb.get(spark.id).title,wide(50));

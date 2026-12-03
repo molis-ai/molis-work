@@ -344,7 +344,7 @@
     "todo.actions.items-link.title": "关联到待办",
     "todo.actions.items-link.description": "为待办添加或取消关联，例如目标、资料、另一件待办、成果或助理工作。",
     "todo.actions.reminders-due.title": "到点提醒",
-    "todo.actions.reminders-due.description": "列出已到提醒时间、你还没确认且未完成的待办，超过 48 小时不再补发。",
+    "todo.actions.reminders-due.description": "列出已到提醒时间、你还没确认且未完成的待办。",
     "todo.actions.reminders-acknowledge.title": "确认提醒",
     "todo.actions.reminders-acknowledge.description": "收起这次到点提醒，不改变待办本身和它的提醒时间。",
     "todo.actions.events.title": "待办动态",

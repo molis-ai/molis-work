@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LINGGUANG_BODY_LIMIT } from "./contract.js";
 import type {
   LingguangConversation,
   LingguangMessage,
@@ -86,7 +85,7 @@ export class LingguangStore {
    * never silently dropped in favour of someone else's spark.
    */
   create(input: { title?: string; body?: string; request_id?: string }): LingguangSpark {
-    const body = normalizeBody(input.body ?? "");
+    const body = input.body ?? "";
     const title = normalizeTitle(input.title ?? "", body) || "未命名灵光";
     if (!input.request_id) return this.insertSpark(title, body);
     return this.once(input.request_id, fingerprint("create", title, body), () => this.insertSpark(title, body));
@@ -134,7 +133,7 @@ export class LingguangStore {
         throw lingguangErrors.conflict("这条灵光已在别处修改，请重新打开后再编辑");
       }
       if (current.status !== "inbox") throw lingguangErrors.invalid("丢掉的灵光不能再改");
-      const body = patch.body !== undefined ? normalizeBody(patch.body) : current.body;
+      const body = patch.body !== undefined ? patch.body : current.body;
       const title = patch.title !== undefined ? (normalizeTitle(patch.title, body) || "未命名灵光") : current.title;
       const next: LingguangSpark = {
         ...current,
@@ -369,11 +368,6 @@ function normalizeTitle(value: string, body: string): string {
   return [...fallback].slice(0, 80).join("");
 }
 
-function normalizeBody(value: string): string {
-  if ([...value].length > LINGGUANG_BODY_LIMIT) throw lingguangErrors.invalid(`正文须为 0 到 ${LINGGUANG_BODY_LIMIT} 个字`);
-  return value;
-}
-
 function normalizeChat(value: string): string {
   const text = value.trim();
   if (!text) throw lingguangErrors.invalid("先写下要接着说的话");
@@ -399,6 +393,5 @@ function carriedSpark(record: PlacementRecord): { title: string; body: string; s
     });
     return { id: talk.id, created_at: talk.created_at, updated_at: talk.updated_at, messages };
   });
-  const text = normalizeBody(body);
-  return { title: normalizeTitle(title, text) || "未命名灵光", body: text, status, created_at, updated_at, shared, conversations: talks };
+  return { title: normalizeTitle(title, body) || "未命名灵光", body, status, created_at, updated_at, shared, conversations: talks };
 }

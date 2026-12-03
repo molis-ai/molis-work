@@ -52,7 +52,6 @@ test("RAC-820: Form, Lingguang, PPT and Dataset each expose their own public con
   assert.deepEqual({ ...lingguang }, {
     LINGGUANG_PLUGIN_ID: "1664eed4-14e6-4a1d-816d-0583cff24bab",
     LINGGUANG_PROJECT_PLUGIN_ID: "lingguang",
-    LINGGUANG_BODY_LIMIT: 200_000,
   });
   assert.deepEqual({ ...ppt }, {
     PPT_PLUGIN_ID: "a1be8c16-c50b-45ea-9235-3bc9a4df9e89",
@@ -84,7 +83,6 @@ test("RAC-823: Todo and Pages each expose their own public contract (PG-111)", (
     TODO_ORGANIZE_MATERIAL_CHARS: 60_000,
     TODO_SUBJECT_KIND: "todo_item",
     TODO_STATUSES: ["open", "doing", "waiting", "done", "cancelled"],
-    TODO_REMINDER_STALE_HOURS: 48,
   });
   assert.deepEqual({ ...pages }, {
     PAGES_PLUGIN_ID: "94020ba8-1177-4976-a21a-f2ee58b702e2",

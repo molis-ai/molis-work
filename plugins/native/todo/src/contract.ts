@@ -104,9 +104,6 @@ export interface TodoChange {
   readonly reverted_by: string | null;
 }
 
-/** How long a reminder the person never saw stays worth showing; older ones are not delivered late. */
-export const TODO_REMINDER_STALE_HOURS = 48;
-
 /** The views the Todo page offers; each answers one question. */
 export type TodoView = "today" | "waiting" | "unscheduled" | "upcoming" | "all" | "closed";
 

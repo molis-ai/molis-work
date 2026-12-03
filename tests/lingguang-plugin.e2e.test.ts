@@ -105,11 +105,13 @@ test("灵光主路径：记下、刷新还在、改字不丢光标、丢掉、�
   await waitFor("document.querySelector('[data-lingguang=workbench]')?.dataset.expanded === 'true'");
   await evaluate(`document.querySelector("[data-lingguang-brainstorm-current]").click()`);
   await waitFor("document.querySelector('[data-lingguang-pane=chat]:not([hidden])') && (document.querySelector('[data-lingguang-context]')?.textContent || '').includes('下午三点')", 8_000);
-  await evaluate(`(() => {
+  // B2 L2: Enter sends; Shift+Enter and the Enter that ends an input-method composition (isComposing or keyCode 229) leave the words in the box.
+  assert.deepEqual(await evaluate(`(() => {
     const input = document.querySelector("[data-lingguang-chat-input]");
     input.value = "明天试试";
-    document.querySelector("[data-lingguang-chat]").requestSubmit();
-  })()`);
+    const press = (init) => { const key = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init }); input.dispatchEvent(key); return key.defaultPrevented; };
+    return { shift: press({ shiftKey: true }), composing: press({ isComposing: true }), ime: press({ keyCode: 229 }), enter: press({}) };
+  })()`), { shift: false, composing: false, ime: false, enter: true });
   await waitFor("[...document.querySelectorAll('[data-lingguang-messages] .lingguang-message p')].some((item) => item.textContent === '明天下午再观察同一扇窗。')", 8_000);
 
   assert.equal(prompts.length, 1);

@@ -4,8 +4,10 @@ import {
   renderAlert,
   renderButton,
   renderEmpty,
+  renderNote,
   renderSwitch,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { liveMarks } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderMarkdown, noteName } from "./markdown.js";
 import {
   addDays,
@@ -207,6 +209,20 @@ function list(state: JellyState): string {
     : `<p class="jelly-muted jelly-pad">${uiText("jelly.list.empty")}</p>`;
 }
 
+/**
+ * What another writer changed that the person had not seen when their save merged it in (roadmap item 75): its title when
+ * both changed the title differently, and each run of its lines kept right after the person's, while those lines still stand.
+ */
+export function noteMarks(editor: NoteEditor): string {
+  const note = editor.note;
+  if (!note) return "";
+  const lines = [
+    ...(note.other_title ? [tx("jelly.note.other-title", { title: note.other_title })] : []),
+    ...liveMarks(editor.body, note.body_marks).map((mark) => tx("jelly.note.other-edit", { line: mark.start + 1, text: mark.text.trim() })),
+  ];
+  return lines.map((text) => renderNote({ text, className: "jelly-other-edit" })).join("");
+}
+
 function noteBox(editor: NoteEditor, label: string, read: boolean): string {
   const status = editor.saving
     ? "jelly.note.saving"
@@ -231,7 +247,7 @@ function noteBox(editor: NoteEditor, label: string, read: boolean): string {
     read && editor.note
       ? `<div class="jelly-md">${renderMarkdown(editor.body)}</div>`
       : `<textarea class="jelly-md-src" spellcheck="false" data-jelly-note-body aria-label="${uiText(label)}" placeholder="${uiText("jelly.note.placeholder")}">${esc(editor.body)}</textarea>`;
-  return `${conflict}<div class="jelly-note-status" data-jelly-note-status data-mw-state="${editor.saving ? "saving" : editor.dirty ? "unsaved" : "saved"}">${status ? uiText(status) : ""}</div>${body}`;
+  return `${conflict}<div class="jelly-note-status" data-jelly-note-status data-mw-state="${editor.saving ? "saving" : editor.dirty ? "unsaved" : "saved"}">${status ? uiText(status) : ""}</div><div class="jelly-note-marks" data-jelly-note-marks>${noteMarks(editor)}</div>${body}`;
 }
 function rail(state: JellyState): string {
   const day = state.selected,
@@ -385,7 +401,8 @@ export function renderCategories(state: JellyState): string {
       ).join("");
       return `<li class="jelly-cat-row" data-jelly-category-row="${esc(category.id)}"><i class="jelly-dot" style="--jelly-c:${colour(state, category.id)}"></i>
       ${fixed ? `<span class="jelly-grow">${esc(categoryName(category))}</span>` : `<input class="mw-input jelly-grow" maxlength="100" value="${esc(category.name)}" data-jelly-category-name="${esc(category.id)}" aria-label="${uiText("jelly.category.name")}">`}
-      <span class="jelly-swatches">${swatches}</span>${fixed ? "" : button("jelly.category.delete", { "data-jelly-category-delete": category.id }, { icon: "trash", iconOnly: true })}</li>`;
+      <span class="jelly-swatches">${swatches}</span>${fixed ? "" : button("jelly.category.delete", { "data-jelly-category-delete": category.id }, { icon: "trash", iconOnly: true })}${
+        category.other_name ? renderNote({ text: tx("jelly.category.other-edit", { name: category.other_name }), className: "jelly-other-edit jelly-cat-other" }) : ""}</li>`;
     })
     .join("");
   return `<div class="jelly-scrim" data-jelly-act="close-categories"></div><section class="jelly-panel" role="dialog" aria-modal="true" aria-labelledby="jelly-categories-title">

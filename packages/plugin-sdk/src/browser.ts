@@ -140,6 +140,7 @@ export { GAP as FLOATING_GAP, MARGIN as FLOATING_MARGIN, clampTo, pick as pickSi
 /** Text to show for an error raised by a client action, including a thrown string. */
 /** The same merge a store runs on a whole-page save, for a page folding the saved list back into what it shows. */
 export { mergeUnseenItems, type StampedItem } from "./item-merge.js";
+export { liveMarks, type OtherEditMark } from "./line-merge.js";
 export const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
 export const statusOf = (error: unknown): number | undefined => (error as { status?: number } | null)?.status;

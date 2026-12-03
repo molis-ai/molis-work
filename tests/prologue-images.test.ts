@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -65,16 +65,10 @@ test("a picture whose bytes were not read, or that the runtime does not take as 
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
-test("BLIND-20 when the runtime takes no more pictures, the round is refused with the reason told from the Host's own facts, in the person's language", async () => {
+test("BLIND-20 when the runtime takes no more pictures, the round is refused with the reason told from the Host's own facts", async () => {
   const home = await mkdtemp(join(tmpdir(), "prologue-images-"));
-  const said = async (key: string) => {
-    // The words are the workbench's own, in every language it speaks, so the Host's exit says them in the page's language.
-    for (const language of ["zh", "en", "ja"]) {
-      const { messages } = JSON.parse(await readFile(new URL(`../apps/workbench/resources/locales/${language}.json`, import.meta.url), "utf8")) as { messages: Record<string, unknown> };
-      assert.equal(typeof messages[key], "string", `${language} says ${key}`);
-    }
-  };
-  type Refusal = { code: string; details: { reason: string; image: string }; text_key: string };
+  // What the person reads comes from the platform's one code-to-words table (coding-images-http shows it through Coding's /runs).
+  type Refusal = { code: string; details: { reason: string; image: string } };
   try {
     // Work counts no pictures of its own: seven go in, and the eighth is the one the runtime refuses, each well within one resource's size.
     const { runtime, seen } = fakeRuntime("image/png", 8);
@@ -82,21 +76,17 @@ test("BLIND-20 when the runtime takes no more pictures, the round is refused wit
     const wanted = Array.from({ length: 8 }, (_, index) => image(`p${index}`));
     const refusal = await takeImagesIn(port, wanted, { images: wanted.map(one => ({ material_id: one.material_id, bytes: pixel })) } as never).then(() => null, (error: unknown) => error);
     assert.ok(refusal, "the round is refused");
-    const { code, details, text_key: key } = refusal as Refusal;
-    assert.equal(code, "agent.images_over_runtime_limit");
+    const { code, details } = refusal as Refusal;
+    assert.equal(code, "agent.images_over_runtime_total", "a picture within one resource's size was refused for all the runtime already holds");
     assert.deepEqual(details, { reason: "Publishing this batch would pass the total resource capacity limit.", image: "p7.png" });
-    assert.equal(key, "common.error.images-over-runtime-total", "a picture within one resource's size was refused for all the runtime already holds");
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(seen.revoked.length, 7, "the seven taken in are let go");
-    await said(key);
 
     // A picture larger than one resource may hold is refused for its own size, and the person is told that instead.
     const small = fakeRuntime("image/png", 1);
     const tight = { images: createPrologueImageIntake(small.runtime as never, home, pixel.byteLength - 1) } as never;
     const big = await takeImagesIn(tight, [image("big")], { images: [{ material_id: "big", bytes: pixel }] } as never).then(() => null, (error: unknown) => error);
-    assert.equal((big as Refusal).code, "agent.images_over_runtime_limit");
+    assert.equal((big as Refusal).code, "agent.image_over_runtime_size");
     assert.equal((big as Refusal).details.image, "big.png");
-    assert.equal((big as Refusal).text_key, "common.error.image-over-runtime-size");
-    await said((big as Refusal).text_key);
   } finally { await rm(home, { recursive: true, force: true }); }
 });

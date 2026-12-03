@@ -14,8 +14,8 @@ import { type PrologueRuntimePort } from "./prologue.js";
 export function createPrologueImageIntake(runtime: Runtime, storageRoot: string | undefined, itemMaxBytes: number): NonNullable<PrologueRuntimePort["images"]> {
   // One picture is one batch of one, so the runtime refuses it either for its own size or for all it already holds (every Run's pictures together).
   const refusal = (reason: string, input: { bytes: Uint8Array; name: string }) => input.bytes.byteLength > itemMaxBytes
-    ? agentErrors.images_over_runtime_limit(`模型运行时不收这张图片：${reason}`, { reason, image: input.name }, { key: "common.error.image-over-runtime-size" })
-    : agentErrors.images_over_runtime_limit(`模型运行时收下的图片合计已满：${reason}`, { reason, image: input.name }, { key: "common.error.images-over-runtime-total" });
+    ? agentErrors.image_over_runtime_size(`模型运行时不收这张图片：${reason}`, { reason, image: input.name })
+    : agentErrors.images_over_runtime_total(`模型运行时收下的图片合计已满：${reason}`, { reason, image: input.name });
   let intakeRoot: Promise<{ path: string; ref: ExactRef<"authorized-root"> }> | undefined;
   return {
     intake: async input => {

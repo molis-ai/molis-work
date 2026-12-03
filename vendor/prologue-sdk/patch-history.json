@@ -1094,7 +1094,7 @@
       "sha256": "6cfa39ce90e2c38f15fce3b90988bbe203778a618986f6162ecf3f97a03d5039",
       "gitBlob": "9489566df45cd77611ff6ae344b3773a67e4cff3",
       "commit": "8c80bab37a8c63c3a4bd461c7e67b413322b3179",
-      "description": "Official main 8c80bab3 (Prologue PR #146, 0.1.0-rc.4); replaced by same-named 0.1.0-rc.4 official main c6a51f74 (Prologue PR #147-#234: Batch 113-7 upstream slices, task-board rework T1-T6, memory recipe namespace filter and board run stamps, per-space read restrictions, MCP annotations pass-through and App reachability sessionsReach)."
+      "description": "Official main 8c80bab3 (Prologue PR #146, 0.1.0-rc.4); replaced by same-named 0.1.0-rc.4 official main 73e69c1e (Prologue PR #147-#237: Batch 113-7 upstream slices, task-board rework T1-T6, memory recipe namespace filter and board run stamps, per-space read restrictions, MCP annotations pass-through, App reachability sessionsReach, the repository-wide audit fixes, waits keeping watched ended steps and the App-declared limit on one untrusted material)."
     }
   ],
   "notes": [

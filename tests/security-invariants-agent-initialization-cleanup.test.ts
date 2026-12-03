@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -33,10 +33,14 @@ test("MEM-40-I2: a failed native close retains the same Node resource and actual
     return nativeClose.call(this);
   });
   restoreFault = () => fault.mock.restore();
+  // What the store holds on disk, the database and its write-ahead log: a close that fails writes neither.
+  const stored = () => ["", "-wal"].map(suffix => existsSync(target + suffix) ? readFileSync(target + suffix) : null);
   try {
+    const before = stored();
     const closing = adapter.close(); assert.equal(adapter.close(), closing);
     await assert.rejects(closing);
     assert.equal(retained.size, 1); const connection = [...retained][0]!; assert.equal(connection.isOpen, true);
+    assert.deepEqual(stored(), before, "a failed close leaves records.sqlite and its log byte for byte as they were");
     assert.throws(() => owner.release(), { code: "storage.owner.borrowed" });
     assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" });
     fault.mock.restore(); await adapter.close(); await adapter.close(); assert.equal(connection.isOpen, false);

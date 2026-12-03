@@ -145,9 +145,14 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
     const a = await run("A", { task: "A_TASK 按计划执行", execution_plan: plan, text_materials: [material] });
     const b = await run("B", { task: "B_TASK 做你名下的事" });
     await ended((await b.start()).ref);
+    const bCalls = seen.B!.length;
     const aRound = await a.start();
     await ended(aRound.ref);
     assert.match(seen.A![4]!, /board \S+ at version \d+\\nnodes ready to start: from-a/, "A's cell is on B's board, ready");
+    // Handing B a cell starts nothing in B (the user's 12-01 decision: B takes it up in its next round): a wait's
+    // continuation goes only to the session that armed it, so B's board waits, untouched, for a round the person starts.
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(seen.B!.length, bCalls, "no round of B ran between A's hand-off and the person's next start in B");
     assert.notEqual(bBoard, board, "B's board is not A's");
     assert.match(seen.A![6]!, /envelope \S+ is queued/, "A's letter finds B");
     const mail = await adapter.messages!.read("b", b.session.session_id);

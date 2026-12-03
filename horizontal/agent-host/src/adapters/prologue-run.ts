@@ -781,10 +781,14 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const materials = await roundMaterials(deps, input, index, session, mode.none, onBoard, plan, textResources);
     surface = await roundSurface(deps, input, index, session, mode.business, surfaceControl);
     // A round the person queued and starts now anyway: its queue cell is settled by the person and its wait goes with it,
-    // so nothing starts it a second time and the cell does not keep the conversation waiting on them.
+    // so nothing starts it a second time and the cell does not keep the conversation waiting on them. Settling it is this
+    // start's first write, so the start's check runs first: a start revoked or stopped by now leaves the queue as it was.
     const queuedCell = input.queued_wait_id && !index.parent_run ? await deps.conversationBoards.project.queuedCell(session.ref.id, input.queued_wait_id) : undefined;
-    if (queuedCell) await deps.conversationBoards.project.release(index.owner.project_id, { session: session.ref.id, cell: queuedCell }, index.owner.actor_id ?? "user",
-      "你没有等，直接开始了这一轮").catch(() => undefined);
+    if (queuedCell) {
+      await surfaceControl.beforeEffect();
+      await deps.conversationBoards.project.release(index.owner.project_id, { session: session.ref.id, cell: queuedCell }, index.owner.actor_id ?? "user",
+        "你没有等，直接开始了这一轮").catch(() => undefined);
+    }
     const binding = await roundBinding(deps, index, session, onBoard);
     const { character, runTools, pinnedMemory } = await roundCharacter(deps, input, index, { mode, methods, childInstructions, childRoles, surface, stepBoard: materials.stepBoard, onBoard, actionTools,
       toolOverrides, excludedHostTools });

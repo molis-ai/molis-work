@@ -154,3 +154,40 @@ test("case A and case B: a round queued behind another conversation sees how tha
     assert.ok(["eligible", "claimed", "started"].includes(ready.continuation?.state ?? ""), JSON.stringify(ready.continuation));
   } finally { releaseA(); releaseC(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
+
+test("C-09: a queued round whose start is revoked before it begins leaves its queue as it was: the cell still waits and its wait is kept", { timeout: 60_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-project-queue-revoked-")); await mkdir(join(root, "src"));
+  let releaseA!: () => void; const holdA = new Promise<void>(resolve => { releaseA = resolve; });
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+    const first = opening(bodyOf(init).messages.find((message: { role: string }) => message.role === "user"));
+    if (first.startsWith("A_TASK")) { await holdA; return response("A 做完了。"); }
+    return response("其他。");
+  });
+  // The grant is withdrawn while B's start is under way: as the round is handed to the runtime, after the Host's own checks.
+  let revokeOnHanding = false, revoked = false;
+  const queue = new AgentReviewQueue();
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "06b0e933-6612-422f-8634-67800f8e9abb", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+  try {
+    const host = new AgentHost({ reviews: queue }); host.register(adapter);
+    const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
+    const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root],
+      beforeStart() { if (revoked) throw Object.assign(new Error("授权已撤回"), { code: "actions.revoked" }); },
+      assertBeforeStart() { if (revoked) throw Object.assign(new Error("授权已撤回"), { code: "actions.revoked" }); },
+      handing() { if (revokeOnHanding) revoked = true; } };
+    const [sessionA, sessionB] = await Promise.all(["甲", "乙"].map(title => adapter.createSession({ ...owner, directory, title })));
+    await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "reader", task: "A_TASK 看看 src/a.ts" } as never, authority);
+    const board = adapter.projectBoard!;
+    for (const deadline = Date.now() + 10_000; !(await board.read("b")).items.some(item => item.state === "running");) {
+      if (Date.now() > deadline) throw new Error("A never ran " + JSON.stringify((await board.read("b")).items)); await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    const waiting = await board.queue("b", { session: sessionB, directory: root, task: "B_TASK 等甲办完", after: sessionA.session_id }, "user");
+    revokeOnHanding = true;
+    await assert.rejects(host.start("prologue", { ...owner, session: sessionB, directory, role_id: "builder", task: "B_TASK 不等了", queued_wait_id: waiting.wait_id } as never, authority), /授权已撤回/);
+    assert.ok(revoked, "the grant was withdrawn as B was handed over, not before");
+    const itemB = (await board.read("b")).items.find(item => item.session_id === sessionB.session_id)!;
+    assert.deepEqual([itemB.state, itemB.waits_for, itemB.wait_id], ["waiting-conversation", [sessionA.session_id], waiting.wait_id], "the queue cell was not given up");
+    const kept = (await adapter.collaboration!.read("b", sessionB.session_id))[0]!;
+    assert.deepEqual([kept.wait?.wait_id, kept.wait?.state], [waiting.wait_id, "waiting"], JSON.stringify(kept));
+  } finally { releaseA(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
+});

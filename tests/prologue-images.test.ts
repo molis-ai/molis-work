@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -57,5 +57,27 @@ test("a picture whose bytes were not read, or that the runtime does not take as 
     assert.equal(other.seen.cancelled, 1);
     assert.equal(other.seen.published, 0);
     await assert.rejects(takeImagesIn({} as never, [image("one")], { images: [{ material_id: "one", bytes: pixel }] } as never), /没有发给模型/);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("an intake directory already there is used only as this user's real directory: a link is refused and tried again next time, a loose one made private, a crash's leftovers cleared", async () => {
+  const home = await mkdtemp(join(tmpdir(), "prologue-images-"));
+  try {
+    const elsewhere = join(home, "elsewhere"), where = join(home, "agent-image-intake");
+    await mkdir(elsewhere); await symlink(elsewhere, where);
+    const { runtime, seen } = fakeRuntime();
+    const port = { images: createPrologueImageIntake(runtime as never, join(home, "agent-runtime")) } as never;
+    const one = () => takeImagesIn(port, [image("one")], { images: [{ material_id: "one", bytes: pixel }] } as never);
+    await assert.rejects(one(), /图片暂存目录不可用/);
+    assert.deepEqual([seen.authorized, seen.published, await readdir(elsewhere)], [[], 0, []], "nothing is authorized or written through the link");
+
+    // The link replaced by a loose directory holding a crash's picture and a file of someone else's: the next picture tries again.
+    await rm(where); await mkdir(where); await chmod(where, 0o755);
+    const leftover = "0b7f3c2e-1d4a-4b6e-9a8f-2c3d4e5f6a7b.img";
+    await writeFile(join(where, leftover), pixel); await writeFile(join(where, "keep.txt"), "x");
+    (await one()).release();
+    assert.equal((await stat(where)).mode & 0o777, 0o700, "made private again");
+    assert.deepEqual(await readdir(where), ["keep.txt"], "only the intake's own leftovers are cleared");
+    assert.equal(seen.authorized.length, 1);
   } finally { await rm(home, { recursive: true, force: true }); }
 });

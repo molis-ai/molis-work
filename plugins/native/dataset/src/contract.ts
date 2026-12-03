@@ -13,10 +13,10 @@ export const DATASET_ARTIFACT_SCHEMA_VERSION = 1;
 export const DATASET_BODY_BYTES = 1_000_000;
 export const DATASET_TABLE_BODY_BYTES = 8_000_000;
 
-/** Bytes of the body the page saves this table with (`POST /datasets/:id`): its fields and the project. */
-export function datasetSaveBodyBytes(table: Pick<DatasetRecord, "project_id" | "title" | "description" | "columns" | "rows">): number {
-  const { project_id, title, description, columns, rows } = table;
-  return new TextEncoder().encode(JSON.stringify({ title, description, columns, rows, project_id })).byteLength;
+/** Bytes of the body the page saves this table with (`POST /datasets/:id`): its fields, the version it read and the project. */
+export function datasetSaveBodyBytes(table: Pick<DatasetRecord, "project_id" | "title" | "description" | "columns" | "rows" | "version">): number {
+  const { project_id, title, description, columns, rows, version } = table;
+  return new TextEncoder().encode(JSON.stringify({ title, description, columns, rows, expected_version: version, project_id })).byteLength;
 }
 
 export type DatasetColumnType = "text" | "number" | "date";

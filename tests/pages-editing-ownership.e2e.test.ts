@@ -189,7 +189,7 @@ for (const lost of [false, true]) test(`QEA-71: an edited translation candidate 
 test("等待期间编辑后仍显示候选: typing elsewhere while the model works keeps the paid candidate and places it at the frozen range", { timeout: 90_000 }, async t => {
   let started!: () => void, release!: () => void;
   const asked = new Promise<void>(resolve => { started = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
-  const f = await fixture(t, async () => { started(); await gate; return "Rewritten candidate"; }); if (!f) return;
+  const f = await fixture(t, async () => { started(); await gate; return "Brief"; }); if (!f) return;
   await f.frame.evaluate(`(() => { const editor=document.querySelector('[data-pages-editor] .ProseMirror'),p=editor.querySelector('p');
     editor.focus();const range=document.createRange();range.selectNodeContents(p);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);document.dispatchEvent(new Event('selectionchange')); })()`, undefined, "person");
   await f.frame.evaluate("void ownershipEditor.runCommand('rewrite','concise')");
@@ -200,11 +200,11 @@ test("等待期间编辑后仍显示候选: typing elsewhere while the model wor
   assert.match(JSON.stringify(f.read().body), /Typed while waiting/, "the edit made while waiting is saved");
   release();
   const candidate = ".pages-pop:not([hidden]) textarea";
-  await f.frame.waitFor(`document.querySelector(${JSON.stringify(candidate)})?.value === "Rewritten candidate"`);
+  await f.frame.waitFor(`document.querySelector(${JSON.stringify(candidate)})?.value === "Brief"`);
   assert.equal(await f.frame.evaluate<number>("document.querySelectorAll('.pages-pop:not([hidden]) .pages-pop-error').length"), 0, "an edit outside the asked range does not refuse the candidate");
   await f.frame.click(".pages-pop:not([hidden]) .mw-btn--primary");
-  await f.frame.waitFor("ownershipEditor.view.state.doc.textContent.includes('Rewritten candidate')");
-  assert.equal(await f.text(), "Rewritten candidateTyped while waiting", "the candidate replaces the asked paragraph and the later edit stays");
+  await f.frame.waitFor("ownershipEditor.view.state.doc.textContent.includes('Brief')");
+  assert.equal(await f.text(), "BriefTyped while waiting", "the candidate replaces the asked paragraph and the later edit stays");
 });
 
 test("QEA-69: a committed publication with a lost reply reads back the actual fixed version and body", { timeout: 90_000 }, async t => {

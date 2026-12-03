@@ -495,6 +495,12 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **其他公开形状：** `JudgmentRuleAuthoringOption.effect` 改为可选的 `EffectClass`，读不到目标动作时不给。工作台项目首页的动作描述在读不到动作时也不带 `effect`。`SandboxOperationFields` 加 `effect?: SandboxCommandEffect`，`SettingsActionsOptions.write` 必须写 `effect`。
   - **对调用方：** 插件作者给每个动作写上 `effect`：沙箱命令写 `local_write` 或 `destructive`，设置写动作同样只能是这两种之一。读效果的代码按五个值处理，判断要不要先问用 `isIrreversible`。回放语料 `generated-list` 的 v1/v2 补了命令效果，换了临时测试发布者重新签名。
   - **快照：** `pnpm api:update` 重生成 `contracts/platform/actions`、`plugin`、`permissions`、`plugin-sandbox`，`contracts/services/assistant`、`memory`，`contracts/modules/functions`，`plugin-sdk/index`、`ui`，以及 Goals 的 `contract`。
+- **第 113 批 W2-G3：Feed / Inbox / Risk 去掉非安全的运行期限制**（#2475；决定 70，总规范 §5.4、§5.8）：只放宽，安全拒绝（C-08 删除选择、C-09 撤权零写入、C-11/C-12 同步形状与冲突出口）不变。
+  - **去掉 `expected_revision`（单机后写为准）：** `feed.items.inbox`／`disposition`／`restore`／`promote`、`inbox.entry.status`、`risk.update`／`risk.status.set` 的输入；Risk 的 `risk.conflict` 错误码随之删除。场景绑定的 `expected_revision`（平台协议）不在其内。
+  - **`FeedCommands`：** `setDisposition`、`restore` 去掉末位的版本参数；新增 `attachGoal(projectId, itemId, goalId)`，只给「升格已建好 Goal、消息在这期间被忽略」这一种情况记关联（消息保持已忽略，`linkGoal` 对已忽略的消息照旧拒绝）；`FeedMaterialRecord` 删 `selected_for_context`。
+  - **其余输入：** Inbox `inbox.pages.generate` 去掉 `expected_materials`（重试只认请求本身）；Feed 规则名与关键字不再限长；Risk 的关联不再限 20 个、任何有读取器的内容都可关联。
+  - **库结构：** Feed 项目库 `feed_items` 删 `selected_for_context` 列，同步形状同删，仍是第 1 版；开发前阶段零迁移，旧库按基线比对拒开，删掉重建（113.md「批内库结构变化清单」）。
+  - **对调用方：** 原来多发的 `expected_revision` 在 W1-b 之后于处理器前被丢掉，不会被拒；仓内页面、测试与 sync-worker 已同 PR 改。快照 `tooling/gates/api/plugins/native/feed/contract.txt` 由 `pnpm api:update` 重生成。
 - **第 113 批（B 线）：置物架不再带终端**（用户 2026-12-01「也收进助理」）：置物架只暂存材料、跑配方，不再找本机终端 Agent、不开终端。开发前阶段，原地改、不留兼容。
   - **动作与入口：** 删除 `shelf.terminal.open` 与宿主 `/api/platform/shelf/settings` 写入口（`shelf.settings.write`）。置物架 Manifest 不再声明 `local_tools`，也不再申请 `local-tools:read`。平台的 `local_tools` 能力保留，置物架原是它唯一的使用者，去留交 113-8 定。
   - **`modules/shelf` 合同：** 删除 `ShelfRuntimeStatus`、`ShelfRuntimeInstall`、`ShelfRuntimeKind`、`ShelfIsolationGrade`、`ShelfCustomRuntime`，设置里的 `engine`、`custom_runtimes` 与偏好键 `shelf.engine`。快照上原来的 `runtime` 只留下 `image_text`（本机能否从图片读字），平铺到快照上。

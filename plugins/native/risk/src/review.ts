@@ -3,7 +3,6 @@ import { ActionError, bindActionHandler, type ActionExecutionContext, type Actio
   type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { riskErrors } from "./error.js";
 import { RISK_KIND, RISK_PLUGIN_ID } from "./identity.js";
-import { RISK_LIMITS } from "./model.js";
 import type { RiskStore } from "./store.js";
 
 /**
@@ -65,7 +64,7 @@ export const riskReviewActions = {
     "query", object({ risk_id: id }), object({ state: { enum: ["ok", "unavailable"] }, review: nullableSchema(review) })),
   schedule: define<{ review: RiskReview }>()("schedule", 1, "安排或改期风险复查",
     "在 Schedule 里给这条风险安排一次复查（at：带时区的具体时刻，一年以内）；已有复查时改到新时间并重新打开。focus 写这次要看什么，缺省用风险的描述。到点那一轮要读风险，需要人在任务授权页给这个任务开读取授权。",
-    "local_write", object({ risk_id: id, at: { type: "string", maxLength: 64 }, focus: { type: "string", maxLength: RISK_LIMITS.note } }, ["risk_id", "at"]), object({ review })),
+    "local_write", object({ risk_id: id, at: { type: "string", maxLength: 64 }, focus: { type: "string" } }, ["risk_id", "at"]), object({ review })),
   enabled: define<{ review: RiskReview }>()("enabled", 1, "暂停或恢复风险复查",
     "暂停后到点不跑；恢复只对还没到时间的复查有效，过了时间的请重新安排。", "local_write", object({ risk_id: id, enabled: { type: "boolean" } }), object({ review })),
   cancel: define<{ cancelled: boolean }>()("cancel", 1, "取消风险复查",

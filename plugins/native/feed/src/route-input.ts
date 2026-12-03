@@ -10,11 +10,6 @@ export function sourceRegistrationInput(body: Readonly<Record<string, unknown>>)
   return null;
 }
 
-export function integerRevision(value: unknown): number | null {
-  const revision = value == null ? null : Number(value);
-  return revision != null && Number.isInteger(revision) && revision >= 1 ? revision : null;
-}
-
 export function requireParam(value: string | undefined, message: string): string {
   if (!value) throw feedErrors.item_not_found(message);
   return value;

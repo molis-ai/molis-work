@@ -535,3 +535,7 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **宿主：** 平台默认网页搜索的所有来源都经 `WebSearchDriver` 搜，失败按同一套说法转述；内置 AnySearch 是宿主自带的驱动，仍只经唯一的 AnySearch 传输（S-10）出站，不用给它的 `fetch`。删去内置来源的单独路径与搜索词截到 2,000 字的静默截断，搜索词整句发出。AnySearch 除「查得太快」以外的失败，说法从「AnySearch 这次没有返回结果」改为与其他来源相同的「没能完成这次搜索」。
   - **对调用方：** 目录插件的搜索在没有密钥时不发请求、按需要连接拒；把 `signal` 交给自己的请求。外部插件作者：实现 `WebSearchDriver` 的可以读 `signal`；读 `token` 的要处理它不在的情况。
   - **快照：** `tooling/gates/api/contracts/platform/integration-drivers.txt` 已刷新。
+- **第 113 批 kernel 补修：平台不再强制带读取版本（D-29，用户 2026-12-02「按原计划去掉」）**：开发前阶段，原地改、不留兼容。
+  - **`platform/actions`：** 删除错误码 `actions.version_required`。内核整删 `version-precondition.ts`，`@molis-ai/molis-work-kernel` 不再导出 `assertActionCommandInput`；助理 preflight 改用 `assertActionInput`，与派发同一份 Schema 校验。
+  - **对调用方：** AI、MCP、工作流、页面都只按动作自己的 Schema 校验。Schema 里写成可选的读取版本（`expected_version`、`expected_revision`、`expected_revisions`、`expected_updated_at`）不带也能改；带了而对不上，由事实主人按自己的规则拒绝（如 `todo.conflict`、判断规则的 `functions.draft_stale`）；Schema 写成必填的，缺了对谁都是 `actions.input_invalid`。原来按 `actions.version_required` 让模型「先读再改」的提示照旧有效，换成看主人的冲突码。
+  - **快照：** `contracts/platform/actions`、`contracts/platform/plugin` 重生成。

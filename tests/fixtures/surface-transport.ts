@@ -63,10 +63,12 @@ export async function helperTransport(t: TestContext) {
 
 interface CdpFrame { id: number; method: string; params: Record<string, unknown>; sessionId?: string }
 
-export function focusResponse({ node = 7, label = "Original field", sensitive = false, objectId = "original-field", hidden = false } = {}) {
+/** The focus read: a field (default), an ordinary element that takes no typing (`editable: false`), or the page itself (`page`). */
+export function focusResponse({ node = 7, label = "Original field", sensitive = false, objectId = "original-field", hidden = false, editable = true, page = false } = {}) {
+  const element = page ? { type: "null" }
+    : { type: "node", value: { backendNodeId: node, localName: hidden ? "div" : editable ? "input" : "button", shadowRoot: hidden ? { type: "node", value: { mode: "closed" } } : null } };
   return { result: { objectId, deepSerializedValue: { type: "array", value: [
-    { type: "node", value: { backendNodeId: node, localName: hidden ? "div" : "input", shadowRoot: hidden ? { type: "node", value: { mode: "closed" } } : null } },
-    { type: "string", value: label }, { type: "boolean", value: sensitive },
+    element, { type: "string", value: label }, { type: "boolean", value: sensitive }, { type: "boolean", value: editable && !page },
   ] } } };
 }
 

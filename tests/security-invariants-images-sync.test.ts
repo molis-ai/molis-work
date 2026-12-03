@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import {createImagesSyncBindings,imagesActions,imagesManifest} from '@molis-ai/molis-work-plugin-images';
 import {ownerSyncFixture} from './fixtures/plugin-sync-stores.js';
 import {bindPersonalSpaceAuthority} from '@molis-ai/molis-work-app-local-host';
-import { ensureStorageSpace, personalStorageSpace, bindDatabaseSpace } from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, personalStorageSpace, bindDatabaseSpace, retainLocalReplicaSnapshot } from '@molis-ai/molis-work-storage';
 import { partitionLibraryFile } from './fixtures/plugin-home-stores.js';
 
 test('S-128 PCSYNC-IMG-READ-01/02 restored images are readable without a local service, never authority to generate',async t=>{
@@ -96,4 +96,15 @@ test('Images deletion preserves an unfrozen original and bounded GC keeps shared
  for(const row of records){assert.equal(row.revision,0);const inspected=replica.inspectRecovery!(row.id)!;await sync.prepare(row.key,inspected.local);replica.restoreRecovery!(row.id,'local',0);}
  const {job:restored}=await client.invoke(imagesActions.get,{id:'first'});assert.deepEqual(readFileSync(join(directory,restored.images[0]!.filename)),png);assert.equal(replica.cursor(),0,'local undo never invents a server head');
  release();await assert.rejects(client.invoke(imagesActions.delete,{id:'first'}),{code:'actions.forbidden'});assert.equal((await client.invoke(imagesActions.get,{id:'first'})).job.id,'first');
+});
+
+test('Images deletion keeps a preimage past 100 MB: no byte cap of the platform, only what the runtime cannot hold refuses as storage.sync_limit',()=>{
+ const rows:unknown[][]=[];
+ retainLocalReplicaSnapshot({prepare:()=>({run:(...parameters:string[])=>{rows.push(parameters);}})},'images:big',{body:'x'.repeat(100_000_001)},()=>{});
+ assert.equal(rows.length,1);
+ for(const failure of [new RangeError('Invalid string length'),Object.assign(new Error('string or blob too big'),{code:'ERR_SQLITE_ERROR',errcode:18})]){
+  assert.throws(()=>retainLocalReplicaSnapshot({prepare:()=>({run:()=>{throw failure;}})},'images:big',{body:'x'},()=>{}),{code:'storage.sync_limit'});
+ }
+ const other=new Error('disk I/O error');
+ assert.throws(()=>retainLocalReplicaSnapshot({prepare:()=>({run:()=>{throw other;}})},'images:big',{body:'x'},()=>{}),error=>error===other);
 });

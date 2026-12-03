@@ -28,14 +28,14 @@ const MINIMAL = {
   "locales/en.json": "{}",
 };
 
-test("a minimal draft builds into index.js with its manifest and locales", async () => {
+test("a minimal draft builds into index.mjs with its manifest and locales", async () => {
   const d = draft({ ...MINIMAL, "src/client.ts": "document.title = 'x';\n" });
   try {
     const result = await buildDraft({ root: d.root, out: d.out });
     assert.deepEqual(result.errors, []);
     assert.equal(result.ok, true);
-    assert.deepEqual(result.outputs.sort(), ["client.js", "index.js", "locales/en.json", "manifest.json"]);
-    assert.match(readFileSync(join(d.out, "index.js"), "utf8"), /ready/);
+    assert.deepEqual(result.outputs.sort(), ["client.mjs", "index.mjs", "locales/en.json", "manifest.json"]);
+    assert.match(readFileSync(join(d.out, "index.mjs"), "utf8"), /ready/);
   } finally { d.done(); }
 });
 
@@ -99,7 +99,7 @@ test("drafts are the person's: rows in home.db, files under the Studio's owner f
     assert.equal((await call(2, { build_uuid: draft.build_uuid })).draft.plugin_uuid, draft.plugin_uuid);
     const built = await call(4, { build_uuid: draft.build_uuid });
     assert.deepEqual(built.errors, []);
-    assert.equal(existsSync(join(owner, "builds", draft.build_uuid, "index.js")), true);
+    assert.equal(existsSync(join(owner, "builds", draft.build_uuid, "index.mjs")), true);
     // The build runs beside other calls and swaps its output in only after the call's last check: a revoked call leaves the build before.
     assert.equal(provider.definitions[4]!.action.scheduling, "concurrent");
     const before = readFileSync(join(owner, "builds", draft.build_uuid, "build-result.json"), "utf8");
@@ -107,7 +107,7 @@ test("drafts are the person's: rows in home.db, files under the Studio's owner f
     const revoked = { signal: new AbortController().signal, beforeEffect: async () => { throw new Error("revoked"); } };
     await assert.rejects(async () => provider.handlers[4]!.handle(revoked as never, { build_uuid: draft.build_uuid }), /revoked/);
     assert.equal(readFileSync(join(owner, "builds", draft.build_uuid, "build-result.json"), "utf8"), before);
-    assert.equal(existsSync(join(owner, "builds", draft.build_uuid, "index.js")), true);
+    assert.equal(existsSync(join(owner, "builds", draft.build_uuid, "index.mjs")), true);
     assert.deepEqual(await call(3, { build_uuid: draft.build_uuid }), { removed: true });
     assert.equal(existsSync(join(owner, "drafts", draft.build_uuid)), false);
     assert.equal(existsSync(join(owner, "builds", draft.build_uuid)), false);
@@ -138,7 +138,7 @@ test("a build replaces the output whole: a failed rebuild leaves nothing install
   const files = () => readdirSync(d.out, { recursive: true }).map(String).sort();
   try {
     assert.equal((await buildDraft({ root: d.root, out: d.out })).ok, true);
-    assert.deepEqual(files(), ["build-result.json", "index.js", "locales", "locales/en.json", "locales/zh.json", "manifest.json"]);
+    assert.deepEqual(files(), ["build-result.json", "index.mjs", "locales", "locales/en.json", "locales/zh.json", "manifest.json"]);
     // The entry stops compiling and a language file is removed: none of the earlier files stay.
     writeFileSync(join(d.root, "src/index.ts"), "export const ready: boolean = ;\n");
     rmSync(join(d.root, "locales/zh.json"));
@@ -167,7 +167,7 @@ test("a cancelled or revoked build leaves the output as it was", async () => {
     controller.abort();
     await assert.rejects(buildDraft({ root: d.root, out: d.out, signal: controller.signal }), { name: "AbortError" });
     assert.equal(readFileSync(join(d.out, "build-result.json"), "utf8"), before);
-    assert.equal(existsSync(join(d.out, "index.js")), true);
+    assert.equal(existsSync(join(d.out, "index.mjs")), true);
     assert.deepEqual(readdirSync(d.base).filter(name => name.includes(".build-")), []);
     // A call revoked while it built: its beforeEffect refuses at the last step, and the output is still the earlier build.
     const revoked = new Error("revoked");

@@ -76,7 +76,10 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
       unseal(value);
       return value;
     },
-    readReceived(key, value) { owner.key(key); return { space_id: context.spaceId, data: owner.readReceived(key, unseal(value)) }; },
+    readReceived(key, value) {
+      owner.key(key);
+      return { space_id: context.spaceId, data: owner.readReceived(key, unseal(value)) };
+    },
     apply(key, value) { owner.apply(key, unseal(value)); },
   });
 }

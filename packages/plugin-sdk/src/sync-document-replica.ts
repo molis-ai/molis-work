@@ -97,5 +97,8 @@ function readable<T>(access: DocumentAccess<T>, event: SyncEvent): SyncEvent {
   const read = access.owner.readReceived;
   if (!read || event.value === null) return structuredClone(event);
   // A copy this version cannot read is held as it came, so the person can still see it and choose; it was never applied.
-  try { return { ...structuredClone(event), value: read(event.key, structuredClone(event.value)) }; } catch { access.owner.authorize(); return structuredClone(event); }
+  try { return { ...structuredClone(event), value: read(event.key, structuredClone(event.value)) }; } catch {
+    access.owner.authorize();
+    return structuredClone(event);
+  }
 }

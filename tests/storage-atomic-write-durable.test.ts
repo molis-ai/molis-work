@@ -64,7 +64,7 @@ test("Memory forgetting durable write never removes a pre-existing temporary fil
       temporary = String(target);
       fs.writeFileSync(temporary, "another incomplete write", { mode: 0o600 });
     }
-    return open(target, flags, mode);
+    return open(target, flags ?? "r", mode); // `"r"` is openSync's own default
   });
   assert.throws(() => atomicWriteFileSync(file, "new facts", { durable: true }), { code: "EEXIST" });
   assert.match(temporary, /\.decision\.json\..+\.tmp$/);

@@ -6,12 +6,12 @@ import { issueModel } from "./fixtures/issue-model.js";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 
 // specs/unified-input-voice K3 (UIV-12, UIV-17, UIC-06, UIC-09, RC-03): the bottom bar's Assistant is the platform's unified
-// composer. Its receiver row says who the next Send goes to (「发给：…」); Shift+Enter is a new line, Enter and ⌘↵ (Ctrl+↵) send,
+// composer. Its receiver row says who the next Send goes to (「发给：…」); Shift+Enter is a new line, Enter sends (⌘↵ / Ctrl+↵ too),
 // and no tip about the keys comes (UIV §10.5, user 2026-11-18); a work's draft is the Assistant's own (the Host keeps it, the
 // browser keeps no copy); while a turn runs the Send is 补充, interrupting selects 打断并改向 before a separate Send and the next Send
 // is 补充 again; ⌘⇧↵ is 下一轮再做, and with nothing running it queues for the next turn the person begins (2026-11-09 audit fix).
 // Each Send's body is read as the page made it.
-test("UIV-12 UIV-17 UIC-06 UIC-09 RC-03: the Assistant's composer names its receiver, sends on ⌘↵, keeps the work's draft on the Host and offers the three deliveries while a turn runs", { timeout: 150_000 }, async (t) => {
+test("UIV-12 UIV-17 UIC-06 UIC-09 RC-03: the Assistant's composer names its receiver, sends on Enter, keeps the work's draft on the Host and offers the three deliveries while a turn runs", { timeout: 150_000 }, async (t) => {
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
   const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, {
@@ -53,8 +53,9 @@ test("UIV-12 UIV-17 UIC-06 UIC-09 RC-03: the Assistant's composer names its rece
   assert.deepEqual(await sent(), [], "Shift+Enter sends nothing");
   assert.doesNotMatch(await evaluate<string>("document.querySelector('[data-assistant-composer]').textContent"), /回车已改为换行/, "the one-time tip is gone");
 
-  // ⌘↵ sends; said with no conversation in front, the words start one and it becomes the receiver (user decision 2026-12-01).
-  await key(CTRL);
+  // Enter sends (user 2026-12-03: both inputs send on Enter); said with no conversation in front, the words start one and it
+  // becomes the receiver (user decision 2026-12-01).
+  await key(0);
   await waitFor("window.__sent.length === 1", 10_000);
   assert.equal((await sent())[0].text, "第一行\n第二行");
   assert.equal((await sent())[0].delivery, undefined, "nothing runs yet: the first Send carries no delivery");
@@ -99,10 +100,10 @@ test("UIV-12 UIV-17 UIC-06 UIC-09 RC-03: the Assistant's composer names its rece
   assert.equal(await evaluate<string>("document.querySelector('[data-assistant-composer] [data-composer-send]').textContent.trim()"), "补充", "UIC-09: after it fires the Send returns to 补充");
   await evaluate(`${field}.focus()`);
   await type("再看一下错别字");
-  await key(CTRL);
+  await key(0);
   await waitFor("window.__sent.length === 3", 10_000);
   // 补充 is the Host's way when the body names none (AssistantSendInput.delivery: absent is next-boundary), so the page sends none.
-  assert.deepEqual([(await sent())[2].text, (await sent())[2].delivery], ["再看一下错别字", undefined], "⌘↵ while a turn runs is 补充");
+  assert.deepEqual([(await sent())[2].text, (await sent())[2].delivery], ["再看一下错别字", undefined], "Enter while a turn runs is 补充");
   await waitFor(settled, 15_000);
 
   // ⌘⇧↵ is 下一轮再做.

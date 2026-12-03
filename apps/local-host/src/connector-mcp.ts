@@ -9,7 +9,7 @@ import { connectorProductAuth } from "./connector-product-auth.js";
 import { createHash } from "node:crypto";
 import { connectorHomeKey, withConnectorRequest } from "./connector-lifecycle.js";
 import { ActionError, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { mcpInputFingerprint } from "./mcp-tool-actions.js";
+import { CONNECTOR_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION, mcpInputFingerprint } from "./mcp-tool-actions.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { auth, UnauthorizedError, type OAuthClientProvider, type OAuthDiscoveryState } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -29,7 +29,8 @@ import { PRODUCT_VERSION } from "./product-version.js";
 import { publicAddress, sendPublicHttpsResponse } from "./public-https.js";
 import { activeMcpOperation, resolveMcpServer, mcpOperationAuthority, mcpSourcePin, productMcpClientEligible, type McpSourcePin, type McpOperationAuthority, type StoredMcpConfiguration } from "./connector-mcp-configuration.js";
 import { businessMcpRequestId, localMcpConnectionState, openLocalMcpClient, trackMcpDispatch, watchMcpReplies, watchMcpStdioDispatch, type McpDispatch, type McpDispatchWatch } from "./connector-local-mcp.js";
-import { createMcpConnectionPool, type McpConnectionBinding, type McpIdleRelease, type McpSessionOwner, type OpenedMcpConnection, type PooledMcpConnection } from "./connector-mcp-pool.js";
+import { createMcpConnectionPool, McpSessionWithdrawn, type McpConnectionBinding, type McpIdleRelease, type McpSessionOwner, type McpSessionView, type OpenedMcpConnection, type PooledMcpConnection } from "./connector-mcp-pool.js";
+import type { PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 
 export interface McpServerConfiguration {
   endpoint: string;
@@ -606,7 +607,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
         const report = () => { if (!reported) { reported = true; options.onBusinessDispatch?.(); } };
         // A local program's connection must still be enabled and unchanged at each step, as when it was opened.
         const beforeDispatch = local ? async () => { await options.beforeDispatch?.(); local.check(); } : options.beforeDispatch;
-        const target = { home, id, project: options.session?.project ?? null, principal: options.session?.principal ?? MCP_PERSON_PRINCIPAL,
+        const target = { home, id, project: options.session?.project ?? null, principal: options.session?.principal ?? MCP_PERSON_PRINCIPAL, plugin: options.session?.plugin,
           fingerprint: fingerprintOf(home, config, identity, revision, Boolean(authority.server.stdio)) };
         let dispatch = trackMcpDispatch(report);
         // Each attempt has its own dispatch record: a request the server ended its session without handling is sent once more (`pool.use`).
@@ -628,8 +629,9 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
           checkCurrent();
           return result;
         } catch (error) {
-          // A connection closed because the person disabled, disconnected or removed it, or a grant was withdrawn, says so (C-09).
-          const withdrawn = refusalNow(() => { authority.check(); local?.check(); });
+          // A connection closed because the person disabled, disconnected or removed it, or its session was withdrawn (a deleted project,
+          // an uninstalled plugin, a revoked grant), says so (C-09), never as a server or OAuth failure.
+          const withdrawn = refusalNow(() => { authority.check(); local?.check(); }) ?? (error instanceof McpSessionWithdrawn ? error.refusal : undefined);
           if (!dispatch.dispatched()) throw withdrawn ?? error;
           if (withdrawn) throw new ActionError("actions.outcome_unknown", "MCP 已派发但没有可靠结果，请先核对实际结果", { details: { cause: withdrawn.code } });
           const handled = safeError(error, dispatch.refusal());
@@ -702,18 +704,52 @@ export const { startMcpConnection, completeMcpAuthorization, inspectMcpConnectio
 
 /**
  * Whose server session an action call shares (`McpSessionOwner`): its project, and as principal the plugin installation that made it, the
- * plugin that handed it in (`delegated_by`), the external MCP client, or else the person (their assistant and their own workflows with them).
+ * plugin that handed it in together with whom it handed in for (`delegated_by` and `delegated_audience`: an external MCP client relayed
+ * through a plugin never shares the person's session through the same plugin), the external MCP client, or else the person (their assistant
+ * and their own workflows with them).
  */
-export function mcpSessionOwner(caller: Pick<ActionCallContext, "project_id" | "audience" | "actor_id" | "calling_install_id" | "delegated_by">): McpSessionOwner {
-  const principal = caller.calling_install_id ? `install:${caller.calling_install_id}`
-    : caller.delegated_by ? `delegated:${caller.delegated_by}`
-    : caller.audience === "mcp" ? `mcp:${caller.actor_id}` : MCP_PERSON_PRINCIPAL;
-  return { project: caller.project_id, principal };
+export function mcpSessionOwner(caller: Pick<ActionCallContext, "project_id" | "audience" | "actor_id" | "calling_install_id" | "calling_plugin_uuid" | "delegated_by" | "delegated_audience">): McpSessionOwner {
+  const direct = (audience: ActionCallContext["audience"] | undefined) => audience === "mcp" ? `mcp:${caller.actor_id}` : MCP_PERSON_PRINCIPAL;
+  if (caller.calling_install_id) return { project: caller.project_id, principal: `install:${caller.calling_install_id}`, ...(caller.calling_plugin_uuid && { plugin: caller.calling_plugin_uuid }) };
+  if (caller.delegated_by) return { project: caller.project_id, principal: `delegated:${caller.delegated_by}:${direct(caller.delegated_audience)}`, plugin: caller.delegated_by };
+  return { project: caller.project_id, principal: direct(caller.audience) };
 }
-/** An uninstalled installation's sessions close now: in the project it left, or in every project when it left the Home (C-09). */
-export function closeInstallationMcpSessions(home: string, record: { install_id: string; plugin_id: string }, projectId: string | null): Promise<void> {
-  const principals = new Set([`install:${record.install_id}`, `delegated:${record.plugin_id}`]);
-  return withdrawMcpSessions(home, owner => principals.has(owner.principal) && (projectId === null || owner.project === projectId));
+/**
+ * An uninstalled or reinstalled installation's sessions close now (C-09), in every project: since batch 109 one installation is the Home's
+ * and an uninstall from any project takes it off everywhere. Its own calls and the calls it relayed (`delegated:`) close; nobody else's.
+ */
+export function closeInstallationMcpSessions(home: string, record: { install_id: string; plugin_id: string }): Promise<void> {
+  const delegated = `delegated:${record.plugin_id}:`;
+  return withdrawMcpSessions(home, owner => owner.principal === `install:${record.install_id}` || owner.principal.startsWith(delegated),
+    new ActionError("actions.plugin_unavailable", "插件已卸载"));
 }
 /** A deleted project's sessions close now. */
-export const closeProjectMcpSessions = (home: string, projectId: string): Promise<void> => withdrawMcpSessions(home, owner => owner.project === projectId);
+export const closeProjectMcpSessions = (home: string, projectId: string): Promise<void> =>
+  withdrawMcpSessions(home, owner => owner.project === projectId, new ActionError("actions.unavailable", "所在项目已删除"));
+
+/** Whether a revoked grant's capability is one an MCP connection's call relies on: the external MCP permission, a connector action, or an MCP tool. */
+const reachesMcpSessions = (capability: string) => capability === EXTERNAL_MCP_PERMISSION
+  || capability.startsWith(`action:${CONNECTOR_MCP_CAPABILITY_PREFIX}`) || capability.startsWith("mcp-tool:");
+
+/**
+ * The open sessions a revocation in the unified permission service stops (C-09), or none when its capability is not one an MCP call relies
+ * on. Its scope narrows to the project (`partition:<id>`) or covers every project (`home`); its subject names whose sessions: a plugin's
+ * (`plugin:<uuid>`: its installations' and what it handed in), an external MCP client's (`mcp_client:<id>`), one MCP server's
+ * (`mcp:<connection>`: whoever uses it), or else the person's (the person, the assistant, a task, a workflow).
+ */
+export function mcpSessionsRevokedBy(event: PermissionRevokedEvent): ((session: McpSessionView) => boolean) | undefined {
+  if (!reachesMcpSessions(event.capability)) return undefined;
+  const project = event.scopeKey === "home" ? undefined : event.scopeKey.slice("partition:".length);
+  const subject = event.subjectKey, named = (prefix: string) => subject.startsWith(prefix) ? subject.slice(prefix.length) : undefined;
+  const plugin = named("plugin:"), client = named("mcp_client:"), server = named("mcp:");
+  const whose = plugin !== undefined ? (session: McpSessionView) => session.plugin === plugin
+    : client !== undefined ? (session: McpSessionView) => session.principal === `mcp:${client}`
+    : server !== undefined ? (session: McpSessionView) => session.id === server
+    : (session: McpSessionView) => session.principal === MCP_PERSON_PRINCIPAL;
+  return session => (project === undefined || session.project === project) && whose(session);
+}
+/** Closes the sessions a revocation stops, now; the calls on them report the revocation (`actions.forbidden`). */
+export function closeRevokedMcpSessions(home: string, event: PermissionRevokedEvent, withdraw = withdrawMcpSessions): Promise<void> {
+  const match = mcpSessionsRevokedBy(event);
+  return match ? withdraw(home, match, new ActionError("actions.forbidden", "授权已撤销")) : Promise.resolve();
+}

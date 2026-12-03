@@ -80,7 +80,7 @@ export function forgetInstallationRecords(scope: SandboxOwnerFilesScope, record:
   reconcileSkillSettings(scope.home.directory, settingsScope, record.install_id, null);
   forgetInstallationOriginalFiles(scope.home.directory, record.plugin_id, record.install_id, scope.project_id ?? null);
   forgetInstallationConnections(scope.home.directory, record.install_id, scope.project_id ? { kind: "project", project_id: scope.project_id } : { kind: "home" }, holders);
-  void closeInstallationMcpSessions(scope.home.directory, record, scope.project_id ?? null); // Its open MCP sessions close now (C-09).
+  void closeInstallationMcpSessions(scope.home.directory, record); // Its open MCP sessions close now, in every project (C-09).
   forgetInstallationPlatformRecords(scope.home.directory, record.install_id, scope.project_id, { dataGoes: false, installedElsewhere: true });
   if (dataGoes) void forgetRetainedInstallationRecords(scope.home.directory, scope.project_id, record, holders)
     .catch(error => hostLog.warn("plugins", "attachments_not_removed", error));

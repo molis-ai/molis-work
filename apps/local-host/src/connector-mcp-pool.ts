@@ -1,3 +1,4 @@
+import type { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { ResourceListChangedNotificationSchema, ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { connectorHomeKey, onConnectorResourcesClose, subscribeConnectorChanges } from "./connector-lifecycle.js";
@@ -45,9 +46,22 @@ export interface PooledMcpConnection {
 
 /**
  * Who shares one server session: the project the call is made in (null outside any) and the principal making it. Principals are a person
- * (the person, their assistant and their own workflows), one plugin installation, or one external MCP client (`mcpSessionPrincipal`).
+ * (the person, their assistant and their own workflows), one plugin installation, a plugin handing in one original caller's call, or one
+ * external MCP client (`mcpSessionOwner`). `plugin` is the plugin's UUID when a plugin made or handed in the call: what a revocation or an
+ * uninstall names; it is not part of the key (the principal already says it).
  */
-export interface McpSessionOwner { project: string | null; principal: string }
+export interface McpSessionOwner { project: string | null; principal: string; plugin?: string }
+
+/** An open session as `withdraw` matches it: its owner and the connection it is on. */
+export interface McpSessionView extends McpSessionOwner { readonly id: string }
+
+/**
+ * An operation stopped because its session was withdrawn (a deleted project, an uninstalled plugin, a revoked grant): `refusal` is the
+ * Host's own refusal that says why, never the transport's "connection closed".
+ */
+export class McpSessionWithdrawn extends Error {
+  constructor(readonly refusal: ActionError) { super("MCP session withdrawn"); }
+}
 
 /** Which pooled connection an operation runs on. */
 export interface McpPoolTarget extends McpSessionOwner { home: string; id: string; fingerprint: string }
@@ -69,6 +83,8 @@ interface Entry extends McpSessionOwner {
   turn: Promise<void>;
   cancelIdle?: () => void;
   closed?: Promise<void>;
+  /** Why `withdraw` closed it, for the operation it stopped and any queued behind it. */
+  withdrawal?: ActionError;
 }
 
 const IDLE: McpOperationControl = Object.freeze({});
@@ -102,8 +118,9 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
     homes.delete(home);
   }
 
-  function retire(entry: Entry): Promise<void> {
+  function retire(entry: Entry, withdrawal?: ActionError): Promise<void> {
     if (entry.closed) return entry.closed;
+    entry.withdrawal = withdrawal;
     const key = keyOf(entry.home, entry.id, entry);
     if (entries.get(key) === entry) entries.delete(key);
     entry.cancelIdle?.();
@@ -117,16 +134,19 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
   /** Closes every open connection of this connection id in the Home, whatever project and principal it was opened for. */
   async function close(home: string, id: string): Promise<void> {
     const name = connectorHomeKey(home);
-    await Promise.all([...entries.values()].filter(entry => entry.home === name && entry.id === id).map(retire));
+    await Promise.all([...entries.values()].filter(entry => entry.home === name && entry.id === id).map(entry => retire(entry)));
   }
   async function closeHome(home: string): Promise<void> {
     const name = connectorHomeKey(home);
-    await Promise.all([...entries.values()].filter(entry => entry.home === name).map(retire));
+    await Promise.all([...entries.values()].filter(entry => entry.home === name).map(entry => retire(entry)));
   }
-  /** Closes the Home's connections whose owner matches, now: one in use fails its operation, as when the connection is disabled. */
-  async function withdraw(home: string, match: (owner: McpSessionOwner) => boolean): Promise<void> {
+  /**
+   * Closes the Home's connections whose owner matches, now. The operation on one, and any queued behind it, stops with
+   * `McpSessionWithdrawn` carrying `reason`, so the caller reports that refusal (not dispatched) or an unknown outcome caused by it.
+   */
+  async function withdraw(home: string, match: (session: McpSessionView) => boolean, reason: ActionError): Promise<void> {
     const name = connectorHomeKey(home);
-    await Promise.all([...entries.values()].filter(entry => entry.home === name && match(entry)).map(retire));
+    await Promise.all([...entries.values()].filter(entry => entry.home === name && match(entry)).map(entry => retire(entry, reason)));
   }
   onConnectorResourcesClose(closeHome);
 
@@ -169,7 +189,7 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
     keep: (error: unknown) => boolean, resend: () => boolean): Promise<T> {
     const first = { ended: false };
     try { return await useOnce(target, control(), open, run, keep, first); }
-    catch (error) { if (!first.ended || !resend()) throw error; }
+    catch (error) { if (!first.ended || error instanceof McpSessionWithdrawn || !resend()) throw error; }
     return useOnce(target, control(), open, run, keep, { ended: false });
   }
 
@@ -183,7 +203,7 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
       entry = undefined;
     }
     if (!entry) {
-      entry = { home: name, id: target.id, project: target.project, principal: target.principal, fingerprint: target.fingerprint, binding: { control: IDLE }, busy: 0, turn: Promise.resolve() };
+      entry = { home: name, id: target.id, project: target.project, principal: target.principal, plugin: target.plugin, fingerprint: target.fingerprint, binding: { control: IDLE }, busy: 0, turn: Promise.resolve() };
       entries.set(key, entry);
       watchHome(name);
     }
@@ -197,7 +217,7 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
     try {
       await before;
       control.signal?.throwIfAborted();
-      if (current.closed) throw new Error("MCP connection closed");
+      if (current.closed) throw current.withdrawal ? new McpSessionWithdrawn(current.withdrawal) : new Error("MCP connection closed");
       current.binding.control = control;
       const reused = Boolean(current.opened);
       current.opened ??= open(current.binding).then(opened => {
@@ -207,13 +227,14 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
       });
       const opened = await current.opened;
       control.signal?.throwIfAborted();
-      if (current.closed) throw new Error("MCP connection closed");
+      if (current.closed) throw current.withdrawal ? new McpSessionWithdrawn(current.withdrawal) : new Error("MCP connection closed");
       if (reused) await opened.prepare?.();
       return await run(current.pooled!);
     } catch (error) {
       outcome.ended = current.connection?.ended?.(error) === true;
       if (outcome.ended || !current.pooled || current.closed || !keep(error)) await retire(current);
-      throw error;
+      // A withdrawal while it ran surfaces as the transport closing under it: say why it was closed instead.
+      throw current.withdrawal && !(error instanceof McpSessionWithdrawn) ? new McpSessionWithdrawn(current.withdrawal) : error;
     } finally {
       current.busy--;
       if (!current.closed) current.binding.control = IDLE;

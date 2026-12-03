@@ -29,20 +29,27 @@ export class McpProcessGroupTransport implements Transport {
   onerror?: (error: Error) => void;
   onmessage?: (message: JSONRPCMessage) => void;
   readonly stderr = new PassThrough();
+  /** The direct child while it runs: what messages are written to. */
   private child?: ChildProcess;
+  /**
+   * The child this transport started, until `close`: kept after the child itself exits, because on POSIX what it started may still run in
+   * its group and closing must still end them.
+   */
+  private started?: ChildProcess;
   private readonly buffer = new ReadBuffer();
 
   constructor(private readonly parameters: StdioServerParameters) {}
 
   /** The direct child's pid (the group's id on POSIX), once started. */
-  get pid(): number | null { return this.child?.pid ?? null; }
+  get pid(): number | null { return this.started?.pid ?? null; }
 
   start(): Promise<void> {
-    if (this.child) throw new Error("MCP stdio transport already started");
+    if (this.started) throw new Error("MCP stdio transport already started");
     return new Promise((resolve, reject) => {
       const child = spawn(this.parameters.command, this.parameters.args ?? [], { env: { ...getDefaultEnvironment(), ...this.parameters.env },
         cwd: this.parameters.cwd, stdio: ["pipe", "pipe", "pipe"], shell: false, detached: groups, windowsHide: true });
       this.child = child;
+      this.started = child;
       child.on("error", error => { reject(error); this.onerror?.(error); });
       child.on("spawn", () => resolve());
       child.on("close", () => {
@@ -71,8 +78,9 @@ export class McpProcessGroupTransport implements Transport {
   }
 
   async close(): Promise<void> {
-    const child = this.child;
+    const child = this.started;
     this.child = undefined;
+    this.started = undefined;
     this.buffer.clear();
     const pid = child?.pid;
     if (!child || pid === undefined) return;

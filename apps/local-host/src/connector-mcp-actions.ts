@@ -1,7 +1,7 @@
 import path from "node:path";
 import { hostLog } from "./host-log.js";
 import { ActionError, type ActionDefinition, type ActionHandlerBinding, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { callMcpConnectionTool, mcpSessionOwner, readMcpConnectionResource, withdrawMcpSessions } from "./connector-mcp.js";
+import { callMcpConnectionTool, closeRevokedMcpSessions, mcpSessionOwner, readMcpConnectionResource, withdrawMcpSessions } from "./connector-mcp.js";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { withConnectorConnections } from "./connector-connection-store.js";
 import { CONNECTOR_MCP_CAPABILITY_PREFIX, createMcpVersionBook, createRegistrationSet, EXTERNAL_MCP_PERMISSION, mcpIdPart, mcpInputContract, mcpInputFingerprint, mcpToolAnnotations, mcpToolDescription, mcpToolEffect, readJsonFile, writeJsonFile, type McpToolAnnotations } from "./mcp-tool-actions.js";
@@ -52,10 +52,10 @@ export const connectorMcpResourceCapabilityId = (connectionId: string) => `${CON
  * tool against the server's current list first.
  */
 export function createConnectorMcpDirectory(options: { localHost: MolisWorkLocalHost; homeDirectory: string; call?: typeof callMcpConnectionTool; read?: typeof readMcpConnectionResource;
-  /** The Home's permission service: a grant the person revokes closes the Home's open MCP sessions at once (C-09); the next call opens anew. */
+  /** The Home's permission service: a grant the person revokes closes the open MCP sessions it covered at once (C-09); the next call opens anew. */
   permissions?: Pick<UnifiedPermissionService, "onRevoked">; withdraw?: typeof withdrawMcpSessions }) {
   const call = options.call ?? callMcpConnectionTool, read = options.read ?? readMcpConnectionResource, withdrawSessions = options.withdraw ?? withdrawMcpSessions;
-  const stopRevocations = options.permissions?.onRevoked(() => { void withdrawSessions(options.homeDirectory, () => true); });
+  const stopRevocations = options.permissions?.onRevoked(event => { void closeRevokedMcpSessions(options.homeDirectory, event, withdrawSessions); });
   const seenFile = path.join(options.homeDirectory, CONNECTOR_MCP_SEEN_PATH);
   const versions = createMcpVersionBook(path.join(options.homeDirectory, VERSIONS_PATH));
   /** Per connection: its registrations (one per tool, so an unchanged tool is never re-registered), and the exact reference of each, for callers that know the tool by name. */

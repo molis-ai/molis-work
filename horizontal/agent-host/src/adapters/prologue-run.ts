@@ -527,6 +527,8 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   const surfaceHost = deps.surfaces();
   const end = type === "completed" || type === "failed" ? type : "stopped";
   if (type === "cancelled" || type === "tripped") onAborted();
+  // Asked before the round's controls go: a round stopped, or whose caller is no longer current, writes no more (C-09).
+  const current = end !== "stopped" && (() => { try { state.activeRuns.get(started.run.ref.id)?.assertAuthority(); return true; } catch { return false; } })();
   actionController.abort(); state.actionControllers.delete(started.run.ref.id); state.dispatchChecks.delete(started.run.ref.id); state.activeRuns.delete(started.run.ref.id);
   deps.options.reviewQueue?.permissions.releaseRun(started.run.ref.id);
   state.childAdmissions.delete(started.run.ref.id);
@@ -534,8 +536,9 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   deps.workGraphs.ended(started.run.ref, type);
   if (state.liveSessions.get(session.ref.id) === started.run.ref.id) {
     state.liveSessions.delete(session.ref.id);
-    // Whoever queued behind this conversation waits on its project cell, which goes once nothing else is in hand.
-    if (at.projectDirectory) void deps.conversationBoards.project.ended(session.ref.id).catch(() => undefined);
+    // Whoever queued behind this conversation waits on its project cell, which goes once nothing else is in hand. A round
+    // stopped or withdrawn leaves that cell as it was: what it had in hand waits for the person's next step (S-18, C-09).
+    if (at.projectDirectory && current) void deps.conversationBoards.project.ended(session.ref.id).catch(() => undefined);
   }
   // The side panel stops saying the Assistant is using the page the moment its round is over, and this run's app approvals are dropped.
   void surface.release(end).catch(() => undefined);

@@ -42,10 +42,14 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
       if (closed || observation.closed || observation.invalid) throw agentErrors.memory_read_changed("实际来源会话在本次准备后已改变，旧来源不能继续提交");
     }, dispose() { observation.closed = true; observers.delete(observation); } };
   };
-  // `start` marks a run start's frame; `refused` is set once that start's own authority said no. From then on one write
-  // still lands without asking again: the SDK's own bookkeeping of that refusal on the step's board (`refusalOnly`) —
-  // leaving the claim held would let a recovery run the work by itself (C-09). Everything else meets the refusal again.
-  const calls = new AsyncLocalStorage<{ control: AgentMemoryExecutionControl; active: boolean; accepted: boolean; memory?: true; start?: true; refused?: true }>();
+  // `start` marks a run start's frame; `refused` is set once that start's own authority said no. From then on only the SDK's
+  // own bookkeeping of that refusal on the step's board still lands without asking again (`refusalOnly`; the third C-09
+  // exception the user set on 2026-12-03): the attempt this start opened (`opened`) settled refused, its step back to
+  // waiting, the continuation it claimed given back — each once (`kept`), on that one step. Leaving the claim held would
+  // let a recovery run the work by itself. Everything else meets the refusal again.
+  type Frame = { control: AgentMemoryExecutionControl; active: boolean; accepted: boolean; memory?: true; start?: true; refused?: true;
+    opened?: Set<string>; kept?: { row: string; moves: Set<string> } };
+  const calls = new AsyncLocalStorage<Frame>();
   const BOARDS = "taskboards";
   const boardsOnly = (kinds: readonly string[]) => kinds.length > 0 && kinds.every(kind => kind.slice(kind.lastIndexOf("~") + 1) === BOARDS);
   const refusedBoards = (kinds: readonly string[]) => calls.getStore()?.refused === true && boardsOnly(kinds);
@@ -53,12 +57,14 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
   const json = (bytes: Uint8Array): unknown => JSON.parse(new TextDecoder().decode(bytes));
   const without = (value: Row, ...keys: string[]) => Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
   /**
-   * The refused start's bookkeeping, and nothing more (SECURITY-INVARIANTS C-09): one board batch — its head and the one
+   * The refused start's bookkeeping, and nothing more (SECURITY-INVARIANTS S-18, C-09): a board batch — its head and the one
    * step's cell — over exactly the stored rows (same versions, same metadata), where the head only counts one version on
-   * and the step changes only by the SDK's refusal moves: its open attempt settled `refused` with a code, the step left
-   * `waiting` instead of `running`, the continuation it claimed given back `eligible` (at least one of them). No text, no new step, no other row.
+   * and the step changes only by the SDK's refusal moves: the attempt this start opened settled `refused` with a code, the
+   * step left `waiting` instead of `running`, the continuation it claimed given back `eligible` (at least one of them).
+   * Only on the step whose attempt this start opened, once that attempt stands refused, and each move once for the
+   * whole refusal. No text, no new step, no other row.
    */
-  const refusalOnly = async (inputs: readonly StorageCommitInput[]): Promise<boolean> => {
+  const refusalOnly = async (frame: Frame, inputs: readonly StorageCommitInput[]): Promise<boolean> => {
     if (inputs.length !== 2 || !boardsOnly(inputs.map(input => input.kind))) return false;
     const rows: Array<{ was: Row; now: Row }> = [];
     for (const input of inputs) {
@@ -79,7 +85,8 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
     const settled = (before: unknown, after: unknown) => {
       if (!Array.isArray(before) || !Array.isArray(after) || before.length !== after.length) return false;
       const changed = before.flatMap((one: Row, at) => isDeepStrictEqual(one, after[at]) ? [] : [[one, after[at] as Row] as const]);
-      return changed.length === 1 && changed.every(([one, next]) => (one.state === "dispatching" || one.state === "running") && next.state === "refused"
+      return changed.length === 1 && changed.every(([one, next]) => frame.opened?.has(one.id as string) === true
+        && (one.state === "dispatching" || one.state === "running") && next.state === "refused"
         && typeof next.settledAtMs === "number" && isDeepStrictEqual(without(next, "state", "settledAtMs", "reason"), without(one, "state", "settledAtMs", "reason"))
         && (next.reason === undefined || isDeepStrictEqual(Object.keys(next.reason as Row), ["code"]) && typeof (next.reason as Row).code === "string"));
     };
@@ -88,10 +95,38 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
       return one?.state === "claimed" && typeof one.revision === "number"
         && isDeepStrictEqual(after, { ...without(one, "claim", "reason"), revision: one.revision + 1, state: "eligible" });
     };
-    // At least one refusal move really happens: a batch that only moves the version on is not bookkeeping, and is refused.
-    if (["attempts", "state", "continuation"].every(key => isDeepStrictEqual(was[key], now[key]))) return false;
-    return moved("attempts", settled) && moved("state", (before, after) => before === "running" && after === "waiting") && moved("continuation", givenBack)
+    // Only the step whose attempt this start opened, once that attempt stands refused, and none of this start's attempts still live.
+    const own = ((now.attempts as Row[] | undefined) ?? []).filter(one => frame.opened?.has(one.id as string));
+    if (!own.some(one => one.state === "refused") || own.some(one => one.state === "dispatching" || one.state === "running")) return false;
+    const where = `${inputs[1]!.kind}/${inputs[1]!.id}`;
+    if (frame.kept !== undefined && frame.kept.row !== where) return false;
+    // At least one refusal move really happens, and none twice: a batch that only moves the version on, or repeats a move
+    // already written for this refusal, is not bookkeeping, and is refused.
+    const moves = ["attempts", "state", "continuation"].filter(key => !isDeepStrictEqual(was[key], now[key]));
+    if (moves.length === 0 || moves.some(key => frame.kept?.moves.has(key))) return false;
+    const fits = moved("attempts", settled) && moved("state", (before, after) => before === "running" && after === "waiting") && moved("continuation", givenBack)
       && isDeepStrictEqual(without(now, "attempts", "state", "continuation", "changedAt"), without(was, "attempts", "state", "continuation", "changedAt"));
+    if (!fits) return false;
+    frame.kept ??= { row: where, moves: new Set() };
+    for (const key of moves) frame.kept.moves.add(key);
+    return true;
+  };
+  /** The attempts a start's own board writes open (new on a step, dispatching or running), so its refusal can name them. */
+  const opening = async (inputs: readonly StorageCommitInput[]): Promise<string[]> => {
+    const ids: string[] = [];
+    for (const input of inputs) {
+      if (!boardsOnly([input.kind]) || input.secureBody === undefined) continue;
+      const now = json(input.secureBody) as Row | null;
+      const attempts = (now?.kind === "cell" ? (now.node as Row | undefined)?.attempts : undefined) as Row[] | undefined;
+      if (!Array.isArray(attempts)) continue;
+      const record = await host.storage.get(input);
+      const was = record && !record.tombstoned && record.hasSecureBody ? json(await host.storage.readSecure(input)) as Row | null : null;
+      const before = new Set((((was?.node as Row | undefined)?.attempts as Row[] | undefined) ?? []).map(one => one.id));
+      for (const one of attempts) {
+        if (typeof one.id === "string" && !before.has(one.id) && (one.state === "dispatching" || one.state === "running")) ids.push(one.id);
+      }
+    }
+    return ids;
   };
   let memoryWrites = 0, writingMemory = 0;
   const isMemoryKind = (kind: string) => kind === "memories" || kind === "memory-candidates";
@@ -161,14 +196,22 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
     const frame = calls.getStore();
     if (!frame?.active) return write();
     return (async () => {
-      if (!(frame.refused && inputs !== undefined && await refusalOnly(inputs))) { await beforeEffect(); assertCurrent(); }
-      return write();
+      if (frame.refused && inputs !== undefined && await refusalOnly(frame, inputs)) return write();
+      await beforeEffect();
+      assertCurrent();
+      const opened = frame.start && inputs !== undefined ? await opening(inputs) : [];
+      const written = await write();
+      if (opened.length > 0) {
+        frame.opened ??= new Set();
+        for (const id of opened) frame.opened.add(id);
+      }
+      return written;
     })();
   };
   const storage: NodeHost["storage"] = {
     ...(host.storage.observations === undefined ? {} : { observations: host.storage.observations.bind(host.storage) }),
     get: input => host.storage.get(input), list: input => host.storage.list(input), readSecure: input => host.storage.readSecure(input),
-    commit: input => commitApp(() => host.storage.commit(input)),
+    commit: input => commitApp(() => host.storage.commit(input), [input]),
     commitBatch: inputs => commitApp(() => host.storage.commitBatch(inputs), inputs),
     ...(host.storage.commitGuarded === undefined ? {} : {
       commitGuarded: (inputs, check) => commitApp(() => host.storage.commitGuarded!(inputs, check)),
@@ -200,7 +243,7 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
       const inherited = calls.getStore();
       return inherited?.active && inherited.memory ? call(inherited.control, work) : work();
     }
-    const frame = { control: { beforeEffect: () => execution.beforeStart?.(), assert_current: () => execution.assertBeforeStart?.() }, active: true, accepted: false, start: true as const };
+    const frame: Frame = { control: { beforeEffect: () => execution.beforeStart?.(), assert_current: () => execution.assertBeforeStart?.() }, active: true, accepted: false, start: true };
     return calls.run(frame, work);
   };
   const bindStart = (execution: AgentStartExecution) => {

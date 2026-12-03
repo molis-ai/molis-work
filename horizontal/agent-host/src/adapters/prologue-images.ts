@@ -31,7 +31,10 @@ export function createPrologueImageIntake(runtime: Runtime, storageRoot: string 
         for (const left of await readdir(where)) if (INTAKE_FILE.test(left)) await rm(path.join(where, left), { force: true });
         const canonical = await realpath(where);
         return { path: canonical, ref: (await runtime.workspace.authorize({ path: canonical })).ref };
-      })().catch((error: unknown) => { intakeRoot = undefined; throw error; }));
+      })().catch((error: unknown) => {
+        intakeRoot = undefined;
+        throw error;
+      }));
       const file = `${randomUUID()}.img`;
       await writeFile(path.join(dir.path, file), input.bytes, { mode: 0o600 });
       try {

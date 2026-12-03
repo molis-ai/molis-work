@@ -577,8 +577,8 @@ test("rejects a Module importing a Horizontal Service, an App or a Plugin", () =
 
 test("rejects a Plugin importing an App, a Horizontal Service or a Module, except the listed Shelf import", () => {
   const { app, modulePackage, nativePlugin, integration, horizontal, sdk, kernel } = layerPackages();
-  // `server` (identity, devices, continuity and the chat domain) is a business package, so it counts as a Module here.
-  const serverModule = boundaryPackage("@molis-ai/molis-work-server", "server", "module");
+  // Local collaboration (identity, devices, continuity and the chat domain) is a business package, so it counts as a Module here.
+  const serverModule = boundaryPackage("@molis-ai/molis-work-module-local-collab", "modules/local-collab", "module");
   for (const importerBase of [nativePlugin, integration]) {
     for (const target of [app, modulePackage, horizontal, serverModule]) {
       assert.ok(

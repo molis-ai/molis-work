@@ -12,8 +12,11 @@ import { homeTransaction, type HomeDatabaseResult } from "@molis-ai/molis-work-s
 import { evaluatePermission, spaceSubjectKey, type GrantLookup, type GrantView, type PermissionHost } from "./permission-evaluate.js";
 import { PERMISSIONS_HOME_TABLES } from "./permission-schema.js";
 
-/** How the service reaches its library: `work` runs synchronously on the store's held connection. */
-export type PermissionDatabase = <T>(work: (db: DatabaseSync) => T) => T;
+/** How the service reaches its library: `work` runs synchronously on the store's held connection and never waits (`withHomeDatabase`). */
+export type PermissionDatabase = <T>(work: (db: DatabaseSync) => HomeDatabaseResult<T>) => T;
+
+/** The process warning code a failing `onRevoked` listener is reported with; the revocation itself stands. */
+const REVOKE_LISTENER_FAILED = "MOLIS_PERMISSION_REVOKE_LISTENER_FAILED";
 
 export interface PermissionServiceOptions {
   readonly database: PermissionDatabase;
@@ -105,7 +108,7 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
   options.invalidations?.(() => { loaded = false; });
   options.callEnded?.(callId => { for (const [grantId, once] of onceGrants) if (once.callId === callId) onceGrants.delete(grantId); });
 
-  const withDb = <T>(work: (db: DatabaseSync) => T): T => options.database(db => {
+  const withDb = <T>(work: (db: DatabaseSync) => HomeDatabaseResult<T>): T => options.database<T>(db => {
     load(db);
     return work(db);
   });
@@ -132,15 +135,35 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
     if (slot && !slot.allow && !slot.deny) index.delete(key);
     byId.delete(row.grant_id);
   }
-  function emit(row: Pick<Row, "scope_key" | "subject_key" | "capability" | "grant_id">) {
-    const event: PermissionRevokedEvent = { scopeKey: row.scope_key as PermissionScopeKey, subjectKey: row.subject_key, capability: row.capability, grantId: row.grant_id };
-    for (const listener of [...listeners]) listener(event);
+  /**
+   * Tells every listener about every revoked row. The revocation is already committed, so one listener's failure must not keep the others or
+   * the later rows from hearing it (an in-flight call's abort may be among them, C-09); each failure is reported once all are told.
+   */
+  function emit(rows: readonly Pick<Row, "scope_key" | "subject_key" | "capability" | "grant_id">[]) {
+    const failures: unknown[] = [];
+    for (const row of rows) {
+      const event: PermissionRevokedEvent = { scopeKey: row.scope_key as PermissionScopeKey, subjectKey: row.subject_key, capability: row.capability, grantId: row.grant_id };
+      for (const listener of [...listeners]) {
+        try {
+          listener(event);
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+    }
+    for (const error of failures) {
+      process.emitWarning(`a listener of onRevoked failed: ${error instanceof Error ? error.message : String(error)}`,
+        { code: REVOKE_LISTENER_FAILED, detail: error instanceof Error ? error.stack : undefined });
+    }
   }
-  /** Deletes a stored row; an allow going away is a revocation and is heard at once. */
+  /** The allows the open write takes away; they are told once it commits, never before (a rolled-back revocation revoked nothing). */
+  let revoking: Row[] | undefined;
+  /** Deletes a stored row; an allow going away is a revocation, heard as soon as the write commits. */
   function remove(db: DatabaseSync, row: Row) {
+    if (!revoking) throw new Error("permission_grants is changed only inside a write");
     db.prepare("DELETE FROM permission_grants WHERE grant_id = ?").run(row.grant_id);
     forget(row);
-    if (row.effect === "allow") emit(row);
+    if (row.effect === "allow") revoking.push(row);
   }
   function store(db: DatabaseSync, input: PermissionGrantInput, effect: "allow" | "deny", liftsDeny = PERSON_SOURCES.has(input.source ?? "")): Row {
     if (effect === "allow" && input.subjectKey === SYSTEM_SUBJECT) throw forbidden("C-11", `${input.subjectKey} 不能持有长期授权，只能放行这一次`);
@@ -163,7 +186,26 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
     if (opposite && (effect === "deny" || liftsDeny)) remove(db, opposite);
     return row;
   }
-  const write = <T>(work: (db: DatabaseSync) => HomeDatabaseResult<T>): T => withDb(db => homeTransaction<T>(db, () => work(db), PERMISSIONS_HOME_TABLES.owner));
+  /**
+   * One transaction on the library. The index changes as rows are written, so a write that fails (and rolls back) leaves it read again from
+   * the library on next use: an allow it added is never seen, a row it removed comes back. Revocations are told only after the commit.
+   */
+  const write = <T>(work: (db: DatabaseSync) => HomeDatabaseResult<T>): T => {
+    const revoked: Row[] = [];
+    revoking = revoked;
+    let result: T;
+    try {
+      // A transaction's result is its work's, which the type already holds to anything but a promise (as `withHomeTransaction` does).
+      result = withDb<T>(db => homeTransaction<T>(db, () => work(db), PERMISSIONS_HOME_TABLES.owner) as HomeDatabaseResult<T>);
+    } catch (error) {
+      loaded = false;
+      throw error;
+    } finally {
+      revoking = undefined;
+    }
+    emit(revoked);
+    return result;
+  };
 
   const lookup: GrantLookup = {
     find: (scopeKey, subjectKey, capability) => {
@@ -260,7 +302,7 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
       const once = onceGrants.get(grantId);
       if (once) {
         onceGrants.delete(grantId);
-        emit({ scope_key: once.scopeKey, subject_key: once.subjectKey, capability: once.capability, grant_id: grantId });
+        emit([{ scope_key: once.scopeKey, subject_key: once.subjectKey, capability: once.capability, grant_id: grantId }]);
         return;
       }
       write(db => {

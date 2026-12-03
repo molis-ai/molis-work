@@ -47,6 +47,7 @@ Web 和进程内嵌入式 MCP 通过 `ensureSystemAgentService` 装配 Agent/Git
 | [src/host-surfaces.ts](src/host-surfaces.ts) | 平台自己的框架界面装配（插件创作台，47-1 C）：宿主据此给它页面请求、界面文字、提示词主人与草稿同步，不进插件目录与项目插件成员 |
 | [src/system-agent-service.ts](src/system-agent-service.ts) | Host 拥有的 Agent/Git 装配与原模型、连接引用 |
 | [src/local-host.ts](src/local-host.ts) | Host Client 与调用生命周期 |
+| [src/permission-host.ts](src/permission-host.ts) | 宿主里唯一的统一权限服务（113-3 P3 第一刀）：授权存在 home.db 的 `permission_grants`（经 `withHomeDatabase` 借连接）；启用只读监督器内存里的启用集（项目的取自打开的运行环境，Home 级的取自 `HomePluginHost.surfacePlatform()`），查不到一律按未启用拒（C-09）；路径地板只认已解析的真实路径（C-03）；恢复 Home 释放连接后索引标过期。挂在 `MolisWorkLocalHost.permissions`，只供宿主内部，不交给插件 |
 | [src/project-capabilities.ts](src/project-capabilities.ts) | 能力绑定 |
 | [src/web-server.ts](src/web-server.ts) | Web 请求与 Home 装配 |
 | [src/space-sync-http.ts](src/space-sync-http.ts) | 账号空间的同步设置、冲突及本机/云端历史 HTTP 分发；调用方先核对空间、Origin、控制令牌和修改键，身份与 endpoint 仍由既有个人账号装配提供。只读历史不创建项目或执行业务 |
@@ -411,3 +412,7 @@ Skill草稿采用由Host组合签名安装与Agent definitions结算：Home/Proj
 签名插件数据库升级由 SQLite worker 一次写入库结构、安装版本及批准。提交成功后，Host 在原安装范围发布新版本，再检查本人确认调用是否仍能接收回执。迟到的取消或撤权保留已经提交的版本及可用目录，后续本人可重新读取。QEA-137 覆盖 Home 和项目的真实提交回执与同版重试。
 
 第 102-2 批运行与维护硬化：① 常驻宿主在控制令牌与幂等门之后暴露 `POST /api/internal/home-maintenance`（`src/home-maintenance-gateway.ts`，`S-07`），拒绝浏览器页面会话头（`x-molis-work-page-session`/`sec-fetch-site`），通过 `createOnlineHomeSnapshot` 在 Host 内在线复制整个 Home；CLI 客户端 `requestResidentHomeSnapshot` 发送令牌前先经随机 challenge HMAC `/health?challenge=` 验权，任何拒绝、启动/升级/空间切换中、冒充者或结果未知均不回退离线直开库（回归：`tests/security-invariants-home-backup.test.ts`）。② Web/LaunchAgent/CLI/Desktop 统一经 `selectAvailableHostPort`（`src/host-endpoint.ts`）优先绑定 `4173`、冲突（含 macOS 通配监听）回退 `4174–4199` 并写 `run/endpoint.json`（回归：`tests/host-endpoint.test.ts`）。③ `/health` 新增 O(1) `active_work` 计数（聚合活跃 PTY、Agent Run 与插件后台作业），供桌面端 `⌘Q` 退出前 ≤400 ms 查询。④ `src/project-statement-worker.ts` 改为仅在语句/事务活跃期按需开启 50 ms RSS 采样（零空闲唤醒），并在派发前与每句返回前立即复查 `rssMb`（`S-59`，回归：`tests/security-invariants-sandbox-project-database-limits.test.ts`）。
+
+### Team discussions
+
+The discussion sidebar uses the active personal space’s account lease and cloud endpoint. The owner publishes a project to a team; members select that shared project in their own sidebar. The Host keeps the account token, cached history and pending sends in their respective account scopes. Opening the sidebar starts incremental reads. Hiding it stops the polling loop. A rejected room loses its cached history and retains the author’s unsent text. For the two-Home browser check, see `examples/personal-sync-tools/desktop-im.test.mjs`.

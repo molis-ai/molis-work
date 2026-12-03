@@ -391,7 +391,6 @@ export type ActionAvailability = {
 export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSource {
     readonly subject_state_capture?: import("platform/action-subjects").SubjectStateCapture;
     readonly actor_id: string;
-    readonly principal: CallPrincipal;
     readonly stage_scene_metadata?: StageSceneMetadataAuthority;
     readonly memory_read_mode?: "explicit" | "task";
     readonly memory_operation_id?: string;

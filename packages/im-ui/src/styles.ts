@@ -8,6 +8,12 @@ ${FOLLOW_STYLES}
 ${FIELD_FIT_STYLES}
 ${HIDDEN_SCROLLBAR_STYLES}
 ${SR_ONLY_STYLES}
+.im-app:has([data-cloud-settings]:not([hidden])){display:flex;flex-direction:column}
+.im-app:has([data-cloud-settings]:not([hidden])) .im-conversations{flex:1;min-height:0}
+[data-cloud-settings]{padding:6px 16px;color:var(--im-ink);border-bottom:1px solid var(--line);background:var(--im-bg)}
+[data-cloud-settings] summary{cursor:pointer}
+[data-cloud-settings] label{display:flex;align-items:center;gap:8px;margin-block:6px}
+[data-cloud-settings] select{min-width:0;max-width:100%}
 .im-draft-objects{display:flex;flex-wrap:wrap;gap:6px}
 .im-object-chip{border:1px solid var(--line);background:var(--surface-soft);border-radius:var(--r-tag);padding:4px 8px;max-width:100%;overflow-wrap:anywhere}
 [data-im-object-part]:not(:empty){display:grid;gap:6px;margin-block:6px;min-width:0}

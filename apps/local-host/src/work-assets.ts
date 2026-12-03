@@ -8,7 +8,7 @@ import { LocalProjectDatabase } from "./project-database.js";
 import { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginDataSectionSnapshot } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ImError } from "@molis-ai/molis-work-server";
+import { ImError } from "@molis-ai/molis-work-module-local-collab";
 
 type Asset = Omit<RegisterArtifactVersionInput,"project_id"|"actor_id"|"team_share_authorized"> & {
   owner_actor_id:string;availability:"available"|"unavailable";lifecycle_state:"active"|"archived";source_supersedes_version:number|null;

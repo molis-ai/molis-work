@@ -226,7 +226,7 @@ export function refuseForeignRequest(request: IncomingMessage, response: ServerR
 /**
  * Mutations the control token guards: the API of the host and of a project. A state-changing request anywhere else is
  * refused rather than left to a handler that forgot to ask for the token (S-03). The IM mount (`/im/…`) is the one other
- * place that accepts a POST: it checks Host, Origin, Fetch Metadata and its own session itself (server/src/http.ts).
+ * place that accepts a POST: it checks Host, Origin, Fetch Metadata and its own session itself (modules/local-collab/src/http.ts).
  */
 function isGuardedMutationPath(pathname: string): boolean {
   return pathname.startsWith("/api/") || /^\/projects\/[^/]+\/api(?:\/|$)/.test(pathname);

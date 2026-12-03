@@ -112,7 +112,7 @@ test("RAC-1770: the Goals plugin's ./contract exports the contract with its old 
 // RAC-1771: nothing outside Goals reaches a Goals contract by the old platform paths; the entries, Coding, Feed and the server name the Goals package not at all.
 test("RAC-1771: no source outside Goals names the moved contract's old paths, and the entries, Coding, Feed and the server name no Goals package", () => {
   const OLD = /molis-work-contracts\/modules\/(?:goals|goal-[a-z-]+|governance-collaboration)(?:\.js)?["'`]|contracts\/(?:src|dist)\/modules\/(?:goals|goal-[a-z-]+|governance-collaboration)\b/u;
-  const outside = tracked("apps", "packages", "plugins", "server", "horizontal", "services", "scripts").filter(file => !file.startsWith("plugins/native/goals/") && !file.startsWith("tooling/"));
+  const outside = tracked("apps", "packages", "plugins", "server", "modules/local-collab", "horizontal", "services", "scripts").filter(file => !file.startsWith("plugins/native/goals/") && !file.startsWith("tooling/"));
   assert.ok(outside.length > 1000, "the scan reads the repository's sources");
   assert.deepEqual(outside.filter(file => OLD.test(source(file))), []);
   const named = tracked("apps/cli/src", "apps/mcp/src", "plugins/native/coding/src", "plugins/native/feed/src", "server/src")

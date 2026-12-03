@@ -8,7 +8,8 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import { symlink } from "node:fs/promises";
+import { mkdtemp, readdir, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { LocalMcpServer, createMolisWorkLocalHost, runV1Cli, type MolisWorkLocalHostOptions } from "@molis-ai/molis-work-app-local-host";
@@ -24,7 +25,8 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { ACCOUNT_CONNECT_PATH, createPersonalNativeSession, sendWebHealth, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
+import { existsSync, readFileSync } from "node:fs";
 
 function oneRecord(host: Awaited<ReturnType<typeof residentManagement>>["host"], project: string, id: unknown, capability: string) {
   assert.equal(typeof id, "string"); assert.notEqual(id, FORGED_CALL);
@@ -231,4 +233,77 @@ test("C-05 C-11 W3-07-7-03 a Runtime's MCP connection beside a running resident 
   assert.equal(started, 0, "the resident was not started for a Runtime");
   assert.equal(env.host.callLog!.list(env.project.project_id).length, rows, "no call row");
   assert.deepEqual(await env.facts(), facts, "no fact changed");
+});
+
+// C-02 / C-11 (trusted identity comes from the call's context, never from its input): the management doors take the Home, the resident's
+// address and its control token from their own connection. The same names offered as tool or command arguments, pointing at a decoy Home and
+// a decoy resident, reach nothing: the real resident answers each door's read as the person on this machine.
+test("C-02 C-11 W3-07-7-03 the management doors take the Home, address and token from their connection: ones named in the arguments reach nothing", async t => {
+  const env = await residentManagement(t);
+  const decoyHits: string[] = [];
+  const decoy = createServer((request, response) => { decoyHits.push(request.url ?? ""); response.writeHead(500, { connection: "close" }); response.end("{}"); });
+  await new Promise<void>(done => decoy.listen(0, "127.0.0.1", done));
+  t.after(() => { decoy.closeAllConnections(); decoy.close(); });
+  const decoyOrigin = `http://127.0.0.1:${(decoy.address() as AddressInfo).port}`;
+  const decoyHome = await mkdtemp(join(tmpdir(), "management-decoy-home-"));
+  t.after(() => rm(decoyHome, { recursive: true, force: true }));
+  const forged = { home: decoyHome, home_directory: decoyHome, homeDirectory: decoyHome, home_id: "forged-home", origin: decoyOrigin,
+    action_service_url: decoyOrigin, actionServiceUrl: decoyOrigin, web_url: decoyOrigin, control_token: "x".repeat(env.token.length),
+    controlToken: "x".repeat(env.token.length) };
+  const draft = await proposeChildGoal(managementGoals(env.host.actionClient(env.reference), env.project.project_id), "forged-identity");
+  const fallbackOpened: string[] = [];
+  const fallbackHost = createMolisWorkLocalHost({ onRuntimeOpen: ref => fallbackOpened.push(ref.storage_key) });
+  const ensured: string[][] = [];
+  const context = { runtime_id: "management-identity", stable_work_context_id: "management-identity", host_declares_stable: true };
+  // The installed MCP (it starts the resident first and never prepares a local project) and the embedded one.
+  const installed = new LocalMcpServer(withMolisWorkProjectCatalog, "management", null, { homeDirectory: env.home, runtimeContext: context }, fallbackHost, env.origin,
+    async (home, origin) => { ensured.push([home, origin]); });
+  const embedded = new LocalMcpServer(withMolisWorkProjectCatalog, "management", null, { homeDirectory: env.home, runtimeContext: context }, fallbackHost, env.origin);
+  t.after(async () => { await installed.close(); await embedded.close(); await fallbackHost.close(); });
+  for (const [door, mcp] of [["installed", installed], ["embedded", embedded]] as const) {
+    const reply = await mcp.handleMessage({ id: 1, method: "tools/call", params: { name: "molis_work_v1_review_request",
+      arguments: { database_path: env.project.database_path, project_id: env.project.project_id, ...draft, ...forged } } }) as { result: McpToolResult };
+    assert.notEqual(reply.result.isError, true, `${door}: ${JSON.stringify(reply.result)}`);
+    const read = JSON.parse(reply.result.content.find(block => block.type === "text")!.text) as ReviewRequest;
+    assert.equal((read.reference as { owner: { project_id: string } }).owner.project_id, env.project.project_id, door);
+    oneRecord(env.host, env.project.project_id, reply.result._meta?.["molis-work/callId"], "project.approvals.request.read");
+  }
+  assert.deepEqual(ensured, [[env.home, env.origin]], "the installed door started the connection's resident, not the named one");
+  const lines: string[] = []; const printing = t.mock.method(console, "log", (line: string) => { lines.push(line); });
+  try {
+    await runV1Cli(["review-request", "--db", env.project.database_path, "--json", JSON.stringify({ project_id: env.project.project_id, ...draft, ...forged })],
+      { homeDirectory: env.home, actionServiceUrl: env.origin, localHost: fallbackHost });
+  } finally { printing.mock.restore(); }
+  const viaCli = JSON.parse(lines.at(-1)!) as ReviewRequest;
+  assert.equal((viaCli.reference as { owner: { project_id: string } }).owner.project_id, env.project.project_id, "the command line's read came from the resident");
+  assert.deepEqual(decoyHits, [], "nothing reached the address named in the arguments");
+  assert.deepEqual(await readdir(decoyHome), [], "nothing was read into or written in the Home named in the arguments");
+  assert.deepEqual(fallbackOpened, [], "no door fell back to a project of its own");
+  assertWrittenNowhere(env.home, decoyHome, "the Home the arguments named");
+});
+
+// The installed management MCP hands even a request's validation to the resident before it prepares anything of its own: a database under a
+// folder that was never made is the resident's to answer, and no folder, library or project is made or opened in the MCP's process.
+test("W3-07-7-03 the installed management MCP forwards to the resident before any local preparation: an unknown database is the resident's answer", async t => {
+  const env = await residentManagement(t);
+  let forwarded = 0;
+  env.server.on("request", (request: { url?: string }) => { if (request.url === MANAGEMENT_ROUTE) forwarded += 1; });
+  const fallbackOpened: string[] = [], ensured: string[][] = [];
+  const fallbackHost = createMolisWorkLocalHost({ onRuntimeOpen: ref => fallbackOpened.push(ref.storage_key) });
+  const mcp = new LocalMcpServer(withMolisWorkProjectCatalog, "management", null, { homeDirectory: env.home,
+    runtimeContext: { runtime_id: "management-forward-first", stable_work_context_id: "management-forward-first", host_declares_stable: true } },
+    fallbackHost, env.origin, async (home, origin) => { ensured.push([home, origin]); });
+  t.after(async () => { await mcp.close(); await fallbackHost.close(); });
+  const folder = join(env.home, "never-made"), facts = await env.facts();
+  const reply = await mcp.handleMessage({ id: 1, method: "tools/call", params: { name: "molis_work_v1_review_request",
+    arguments: { database_path: join(folder, "project.db"), project_id: env.project.project_id, ...env.body().input as object } } }) as { result: McpToolResult };
+  assert.equal(reply.result.isError, true, JSON.stringify(reply.result));
+  const code = (JSON.parse(reply.result.content[0]!.text) as { code?: string }).code;
+  // The resident's refusal (that library is not one of this Home's projects), not the MCP's own `mcp.not_found` for a missing file.
+  assert.equal(code, "actions.scope_mismatch");
+  assert.deepEqual(ensured, [[env.home, env.origin]], "the resident was started first");
+  assert.equal(forwarded, 1, "the request went to the resident");
+  assert.equal(existsSync(folder), false, "no folder was made");
+  assert.deepEqual(fallbackOpened, [], "no project was opened in the MCP's process");
+  assert.deepEqual(await env.facts(), facts);
 });

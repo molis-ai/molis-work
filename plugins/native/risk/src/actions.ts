@@ -1,4 +1,4 @@
-import { arraySchema as array, createActionDefinition, nullableSchema, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, createActionDefinition, nullableSchema, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, ACTION_SUBJECT_SCHEMA, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema,
   type ActionReference, type ActionSubject, type ActionSubjectContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -28,7 +28,7 @@ const event = object({ event_id: id, kind: { enum: ["created", "updated", "statu
 const changed = object({ risk });
 
 /** `define<Output>()(…)`: the input type comes from the schema, so no handler below writes an input type of its own. */
-const define = <O>() => <const S extends ActionSchema>(name: string, version: number, title: string, description: string, operation: "query" | "command",
+const define = <O>() => <const S extends ActionSchema>(name: string, version: number, title: string, description: string, operation: ActionShape,
   input: S, output: ActionSchema, extra: { concurrent?: true; result?: true } = {}) => {
   const definition = createActionDefinition<InferActionInput<S>, O>(`risk.${name}`, operation, {
     title, description, audiences: ["user", "agent", "workflow", "mcp", "plugin"], subject_kinds: [RISK_KIND], input_schema: input, output_schema: output,
@@ -51,22 +51,22 @@ export const riskActions = {
     "读一条风险的内容、关联对象和进展时间线（新的在前）。", "query", object({ risk_id: id }), object({ risk, links: array(link), events: array(event) })),
   create: define<{ risk: RiskRecord }>()("create", 1, "记一条风险",
     `在当前项目记一条风险：标题、描述、影响与可能性（high／medium／low），可带应对、负责人（自由文字）和关联对象（最多 ${RISK_LIMITS.links} 个，每一个先经它主人的读取器核对在、调用者读得到）。新风险是「打开」状态。`,
-    "command", object({ ...editable, links: { ...array(subject), maxItems: RISK_LIMITS.links } }, ["title", "statement", "impact", "likelihood"]), changed,
+    "local_write", object({ ...editable, links: { ...array(subject), maxItems: RISK_LIMITS.links } }, ["title", "statement", "impact", "likelihood"]), changed,
     { concurrent: true, result: true }),
   update: define<{ risk: RiskRecord }>()("update", 1, "修改风险",
     "按读到的 revision 改风险的字段，只改给出的；风险刚被别处改过时以 risk.conflict 拒绝，details.current 带当前内容；已关闭的风险以 risk.closed 拒绝，重新打开后再改。",
-    "command", object({ risk_id: id, expected_revision: revision, ...editable }, ["risk_id", "expected_revision"]), changed, { result: true }),
+    "local_write", object({ risk_id: id, expected_revision: revision, ...editable }, ["risk_id", "expected_revision"]), changed, { result: true }),
   setStatus: define<{ risk: RiskRecord; review_left?: { task_id: string | null } }>()("status.set", 1, "改风险状态",
     "按读到的 revision 把风险改成打开、缓解中、已接受或已关闭，可附一句说明记进进展；关闭后这条风险的复查任务一并归档，没归档成的在 review_left 里返回（task_id 为 null 表示读不到它的复查）。",
-    "command", object({ risk_id: id, expected_revision: revision, status, note: text(RISK_LIMITS.note) }, ["risk_id", "expected_revision", "status"]),
+    "local_write", object({ risk_id: id, expected_revision: revision, status, note: text(RISK_LIMITS.note) }, ["risk_id", "expected_revision", "status"]),
     object({ risk, review_left: object({ task_id: nullableSchema(id) }) }, ["risk"]), { concurrent: true, result: true }),
   addLink: define<{ links: RiskLink[] }>()("links.add", 1, "给风险关联对象",
     "把一个对象（Goal、Coding 会话、Feed 消息、成果……，任何有对象读取器的种类）关联到风险；先用它主人的读取器核对它在、调用者读得到，已关联的不重复。",
-    "command", object({ risk_id: id, subject }), object({ links: array(link) }), { concurrent: true }),
+    "local_write", object({ risk_id: id, subject }), object({ links: array(link) }), { concurrent: true }),
   removeLink: define<{ links: RiskLink[] }>()("links.remove", 1, "取消风险的关联",
-    "去掉风险关联的一个对象；本来就没关联的不报错。", "command", object({ risk_id: id, subject }), object({ links: array(link) }), { concurrent: true }),
+    "去掉风险关联的一个对象；本来就没关联的不报错。", "local_write", object({ risk_id: id, subject }), object({ links: array(link) }), { concurrent: true }),
   addNote: define<{ event: RiskEvent }>()("notes.add", 1, "记一笔风险进展",
-    "在风险的进展时间线上记一笔人写的话，原话保存。", "command", object({ risk_id: id, text: text(RISK_LIMITS.note) }), object({ event })),
+    "在风险的进展时间线上记一笔人写的话，原话保存。", "local_write", object({ risk_id: id, text: text(RISK_LIMITS.note) }), object({ event })),
 };
 
 /** What the actions need of the plugin's start: its store for reads and for one transaction per write, and the readers of other kinds. */

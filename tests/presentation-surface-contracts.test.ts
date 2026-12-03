@@ -127,7 +127,7 @@ test("SSC-18 (schema half): the overview action carries the platform's two schem
 
 const search = defineSearchEntriesAction("notes.search.entries", 1, [{ kind: "note", title: "笔记", surface: "notes" }], "笔记", []);
 const command = (capabilityId: string, kinds: string[]) => ({ capability_id: capabilityId, version: 1, operation: "command", action: { title: "笔记操作",
-  description: "改一篇笔记", kind: "operation", scope: "project", effect: "write", permissions: [], subject_kinds: kinds, audiences: ["user"], input_schema: { type: "object" } } });
+  description: "改一篇笔记", kind: "operation", scope: "project", effect: "local_write", permissions: [], subject_kinds: kinds, audiences: ["user"], input_schema: { type: "object" } } });
 const ownValues = definePresentationValuesAction("notes.presentation.values", 1, ["note"], "笔记的显示字段", []);
 const ownOverview = definePresentationOverviewAction("notes.presentation.overview", 1, "笔记概况", []);
 // An overview's start names one of this Manifest's actions with a starting point on its intake (contract-design §2.4): a blank note here.
@@ -348,7 +348,7 @@ test("surfaces.compose@1: a plugin-slot names the plugin and its slot and no oth
   const { compose, correct } = surfaceCompositionActions;
   assert.deepEqual(inspectActionDeclarations([compose, correct], undefined), []);
   assert.deepEqual([compose.operation, compose.action.scheduling, compose.action.audiences, correct.operation, correct.action.audiences, correct.action.effect],
-    ["query", "concurrent", ["user", "plugin"], "command", ["user"], "write"]);
+    ["query", "concurrent", ["user", "plugin"], "command", ["user"], "local_write"]);
   const service = serving(SURFACES_PROVIDER_ID, [compose], [answering(compose, () => description([]))]);
   const ask = (input: unknown, audience: ActionCallContext["audience"] = "user") => service.invoke(context(audience), reference(compose), input);
   await ask(composeRequest({ kind: "plugin-slot", plugin_id: "goals", slot_id: "goals.detail.evidence" }));

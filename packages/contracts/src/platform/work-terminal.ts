@@ -1,6 +1,7 @@
 import { inputSchemaFor } from "./action-input.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
 import type { ActionDefinition, ActionSchema } from "./actions.js";
+import type { EffectClass } from "./effect-class.js";
 import { UI_SUBJECT_CONTEXT_LIMIT, UI_SUBJECT_CONTEXT_PLUGINS, type SubjectContextAnswer } from "./plugin-manifest.js";
 import type { PluginTerminalProgram } from "./plugin-host-services.js";
 import { OWNED_TEXT_REF_SCHEMA } from "./ui-text.js";
@@ -152,7 +153,7 @@ export function defineWorkTerminalPromptAction(
 ): ActionDefinition<WorkTerminalPromptInput, WorkTerminalPromptView> {
   return { capability_id, version, operation: "query", action: {
     title, description: "读取本插件单个对象的只读状态与推进指令，供平台工作终端检查和生成提示词。",
-    kind: "query", scope: "project", audiences: ["user"], permissions, subject_kinds: [kind],
+    kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions, subject_kinds: [kind],
     input_type: WORK_TERMINAL_PROMPT_INPUT_TYPE, output_type: WORK_TERMINAL_PROMPT_OUTPUT_TYPE,
     input_schema: WORK_TERMINAL_PROMPT_SCHEMAS.input, output_schema: WORK_TERMINAL_PROMPT_SCHEMAS.output,
   } };
@@ -165,9 +166,10 @@ export const isWorkTerminalPromptAction = (action: { input_type?: string; output
 function platformTerminalAction<Input, Output>(
   capability_id: string, version: number, operation: "query" | "command", title: string, description: string,
   permissions: string[], input_schema: ActionSchema, output_schema: ActionSchema,
+  effect: EffectClass = operation === "query" ? "read" : "local_write",
 ): ActionDefinition<Input, Output> {
   return { capability_id, version, operation, action: {
-    title, description, kind: operation === "query" ? "query" : "operation", scope: "project", audiences: ["user"],
+    title, description, kind: operation === "query" ? "query" : "operation", effect, scope: "project", audiences: ["user"],
     ...(operation === "command" ? { authorship: "session" as const } : {}), permissions, subject_kinds: [], input_schema, output_schema,
   } };
 }
@@ -201,6 +203,7 @@ export const workTerminalActions = {
     { type: "object", properties: { panel_id: id, key: keySchema, started: { type: "boolean" },
       folder_busy: { type: "object", properties: { text: OWNED_TEXT_REF_SCHEMA, plugin_text: OWNED_TEXT_REF_SCHEMA }, required: ["text", "plugin_text"] } },
       required: ["panel_id", "key", "started"] },
+    "exec",
   ),
   close: platformTerminalAction<WorkTerminalCloseInput, { closed: true }>(
     "work_terminals.close", 1, "command",

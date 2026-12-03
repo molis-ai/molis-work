@@ -1,5 +1,5 @@
-import { createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema } from "@molis-ai/molis-work-plugin-sdk";
-import { FRAGMENT_ANY_OBJECT, PERSONAL_SPACE_PROJECT_ID, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, withActionEffect, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { FRAGMENT_ANY_OBJECT, PERSONAL_SPACE_PROJECT_ID, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TODO_SUBJECT_KIND, type TodoChange, type TodoItem, type TodoStatus, type TodoView } from "./contract.js";
 import { cutCharacters, cutHead, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { isTodoDate, localDate } from "./dates.js";
@@ -83,7 +83,7 @@ export interface TodoListResult {
 type ListInput = { view?: TodoView; query?: string; archived?: boolean; today?: string };
 type Identity = { id: string; expected_revision?: number };
 
-function define<I, O>(name: string, version: number, title: string, description: string, operation: "query" | "command", input: ActionSchema, output: ActionSchema,
+function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema,
   extra: Partial<ActionDefinition["action"]> = {}): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(`todo.${name}`, operation, { title, description, scope: "project",
     audiences: ["user", "agent", "workflow", "mcp"], permissions: [...(operation === "query" ? TODO_READ : TODO_WRITE)], subject_kinds: [TODO_SUBJECT_KIND],
@@ -107,28 +107,28 @@ export const todoActions = {
     object({ today: date, items: array(listed), counts: object(Object.fromEntries(["today", "waiting", "unscheduled", "upcoming", "all", "closed"].map(key => [key, { type: "integer", minimum: 0 }]))) })),
   get: define<{ id: string }, { item: TodoItem; flags: TodoFlag[]; history: TodoChange[]; backlinks: { item_id: string; title: string; relation: string | null }[] }>("items.get", 1, "读取待办", "读取一件待办的全部内容、提示标记、修改记录，以及关联到它的其他待办", "query",
     object({ id }), object({ item, flags: array(flag), history: array(change), backlinks: array(object({ item_id: id, title: text, relation: nullable(relation) })) })),
-  create: define<TodoCreateInput & { status?: TodoStatus }, { item: TodoItem; change_id: string; replayed: boolean }>("items.create", 1, "新建待办", "记下一件要推进的事。日期只写原文或用户明确给出的，不猜；request_id 用于同一次请求的恢复，重试不会重复创建", "command",
+  create: define<TodoCreateInput & { status?: TodoStatus }, { item: TodoItem; change_id: string; replayed: boolean }>("items.create", 1, "新建待办", "记下一件要推进的事。日期只写原文或用户明确给出的，不猜；request_id 用于同一次请求的恢复，重试不会重复创建", "local_write",
     object({ ...fieldInput, status: { ...status, title: "状态" }, sources: { ...array(sourceInput), maxItems: 20, title: "来源与形成原因" }, request_id: { ...id, title: "请求号" } }, ["title"]),
     object({ item, change_id: id, replayed: { type: "boolean" } }), { result_subject: resultSubject, result_view: { summary: "已加入待办", title_pointer: "/item/title" }, undo: undoChange, intake: TODO_INTAKE }),
-  update: define<TodoFields & Identity, { item: TodoItem; change_id: string | null }>("items.update", 1, "修改待办", "只改给出的字段；带上读取时的 expected_revision，别处改过时拒绝而不覆盖", "command",
+  update: define<TodoFields & Identity, { item: TodoItem; change_id: string | null }>("items.update", 1, "修改待办", "只改给出的字段；带上读取时的 expected_revision，别处改过时拒绝而不覆盖", "local_write",
     object({ id, ...expected, ...fieldInput }, ["id"]), changed, { result_subject: resultSubject, result_view: { summary: "已修改待办", title_pointer: "/item/title" }, undo: undoChange }),
-  status: define<Identity & { status: TodoStatus }, { item: TodoItem; change_id: string | null }>("items.status", 1, "改待办状态", "改为待处理、进行中、等待他人、已完成或已取消。只在用户明确要求改状态时调用：“推进”“跟进”“帮我做”不等于改状态，需要时先提议、由用户决定；只在用户确认这件事做完时才标为已完成", "command",
+  status: define<Identity & { status: TodoStatus }, { item: TodoItem; change_id: string | null }>("items.status", 1, "改待办状态", "改为待处理、进行中、等待他人、已完成或已取消。只在用户明确要求改状态时调用：“推进”“跟进”“帮我做”不等于改状态，需要时先提议、由用户决定；只在用户确认这件事做完时才标为已完成", "local_write",
     object({ id, ...expected, status }, ["id", "status"]), changed, { result_subject: resultSubject, result_view: { summary: "已改状态", title_pointer: "/item/title" }, undo: undoChange }),
-  archive: define<Identity & { archived: boolean }, { item: TodoItem; change_id: string | null }>("items.archive", 1, "归档或取回待办", "把已完成或已取消的待办收起，或取回；不改变状态", "command",
+  archive: define<Identity & { archived: boolean }, { item: TodoItem; change_id: string | null }>("items.archive", 1, "归档或取回待办", "把已完成或已取消的待办收起，或取回；不改变状态", "local_write",
     object({ id, ...expected, archived: { type: "boolean" } }, ["id", "archived"]), changed, { result_subject: resultSubject, undo: undoChange }),
-  remove: withActionEffect(define<Identity, { deleted: true; id: string }>("items.delete", 1, "删除待办", "永久删除一件待办及其修改记录，不能撤销", "command",
-    object({ id, ...expected }, ["id"]), object({ deleted: { const: true }, id })), "irreversible"),
-  batch: define<{ ids: string[]; change: TodoBatchChange; expected_revisions?: Record<string, number> }, { items: TodoItem[]; changed_count: number; batch_id: string | null }>("items.batch", 1, "批量处理待办", "对选中的几件待办做同一处理（改状态、改计划或截止日期、推后几天、归档），全部成功或全部不改；只统计实际改动，有改动才返回可一起撤销的 batch_id", "command",
+  remove: define<Identity, { deleted: true; id: string }>("items.delete", 1, "删除待办", "永久删除一件待办及其修改记录，不能撤销", "destructive",
+    object({ id, ...expected }, ["id"]), object({ deleted: { const: true }, id })),
+  batch: define<{ ids: string[]; change: TodoBatchChange; expected_revisions?: Record<string, number> }, { items: TodoItem[]; changed_count: number; batch_id: string | null }>("items.batch", 1, "批量处理待办", "对选中的几件待办做同一处理（改状态、改计划或截止日期、推后几天、归档），全部成功或全部不改；只统计实际改动，有改动才返回可一起撤销的 batch_id", "local_write",
     object({ ids: { ...array(id), minItems: 1, maxItems: 200, uniqueItems: true }, change: batchChange, expected_revisions: { type: "object", additionalProperties: revision } }, ["ids", "change"]),
     object({ items: array(item), changed_count: { type: "integer", minimum: 0 }, batch_id: nullable(id) }), { undo: { capability_id: "todo.changes.revert", version: 1, input: { batch_id: "batch_id" } } }),
-  revert: define<{ change_id?: string; batch_id?: string }, { items: TodoItem[]; removed_ids: string[] }>("changes.revert", 1, "撤销待办修改", "撤销一次修改或一整批修改；之后又被改过就拒绝。撤销新建会去掉那件待办", "command",
+  revert: define<{ change_id?: string; batch_id?: string }, { items: TodoItem[]; removed_ids: string[] }>("changes.revert", 1, "撤销待办修改", "撤销一次修改或一整批修改；之后又被改过就拒绝。撤销新建会去掉那件待办", "local_write",
     { ...object({ change_id: id, batch_id: id }, []), oneOf: [{ required: ["change_id"] }, { required: ["batch_id"] }] }, object({ items: array(item), removed_ids: array(id) })),
-  link: define<Identity & { add?: TodoLinkInput; remove_link_id?: string }, { item: TodoItem; change_id: string }>("items.link", 1, "关联到待办", "给待办加上或去掉一项关联：Goal、材料、另一件待办（依赖、拆分、合并、相关）、成果（草稿或已完成的动作）、助理工作", "command",
+  link: define<Identity & { add?: TodoLinkInput; remove_link_id?: string }, { item: TodoItem; change_id: string }>("items.link", 1, "关联到待办", "给待办加上或去掉一项关联：Goal、材料、另一件待办（依赖、拆分、合并、相关）、成果（草稿或已完成的动作）、助理工作", "local_write",
     { ...object({ id, ...expected, add: linkInput, remove_link_id: id }, ["id"]), oneOf: [{ required: ["add"] }, { required: ["remove_link_id"] }] }, object({ item, change_id: id }),
     { result_subject: resultSubject, undo: undoChange }),
   dueReminders: define<Record<string, never>, { reminders: { item: TodoItem; late: boolean }[] }>("reminders.due", 1, "到了时间的提醒", "列出已到提醒时间、还没点“知道了”、事情还没做完的待办；超过 48 小时的不再补发。late 表示是在没人看时错过的", "query",
     object({}), object({ reminders: array(object({ item, late: { type: "boolean" } })) })),
-  acknowledgeReminder: define<{ id: string; remind_at: string }, { item: TodoItem }>("reminders.acknowledge", 1, "知道了", "这次提醒不再显示；不改变待办本身，也不改提醒时间", "command",
+  acknowledgeReminder: define<{ id: string; remind_at: string }, { item: TodoItem }>("reminders.acknowledge", 1, "知道了", "这次提醒不再显示；不改变待办本身，也不改提醒时间", "local_write",
     object({ id, remind_at: { ...instant, format: "date-time" } }), object({ item }), { result_subject: resultSubject }),
   /**
    * Where a todo lives (specs/archive/work-placement): each partition keeps its own library, so placement carries a todo across (export

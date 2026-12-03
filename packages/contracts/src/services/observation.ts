@@ -538,7 +538,7 @@ export const observationActions = {
     version: 1,
     operation: "command",
     action: { title: "记下工作过程", description: "把界面阶段或插件自己的事实记进本机的工作记录；只记调用方自己的事实，不改任何业务内容",
-      kind: "operation", scope: "home", effect: "write", audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
+      kind: "operation", scope: "home", effect: "local_write", audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
       execution: { max_calls_per_minute: OBSERVATION_LIMITS.reports_per_minute },
       input_schema: inputSchemaFor<ObservationReportInput>()(objectSchema({
         facts: { type: "array", minItems: 1, maxItems: OBSERVATION_LIMITS.facts_per_report, items: FACT_SCHEMA } })),
@@ -630,7 +630,7 @@ export const observationActions = {
     version: 1,
     operation: "command",
     action: { title: "更新工作记录设置", description: "暂停或继续记录、切换用途开关；期限与容量提醒线经 observation.preferences.write 保存",
-      kind: "operation", scope: "home", effect: "write", audiences: ["user"], permissions: [], subject_kinds: [],
+      kind: "operation", scope: "home", effect: "local_write", audiences: ["user"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<ObservationSettingsUpdateInput>()(objectSchema({
         paused: { type: "boolean" },
         uses: objectSchema({
@@ -698,7 +698,7 @@ export const observationActions = {
     version: 1,
     operation: "command",
     action: { title: "执行清理工作记录", description: "按选定范围清理工作记录并回收不再引用的证据快照，记下到期清除缺口，不删除任何原业务内容",
-      kind: "operation", scope: "home", effect: "write", audiences: ["user"], permissions: [], subject_kinds: [],
+      kind: "operation", scope: "home", effect: "destructive", audiences: ["user"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<ObservationCleanupScopeInput>()(CLEANUP_SCOPE_SCHEMA),
       output_schema: objectSchema({
         deleted_records: { type: "integer", minimum: 0 },

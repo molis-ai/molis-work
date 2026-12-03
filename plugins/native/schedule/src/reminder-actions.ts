@@ -7,7 +7,7 @@ import type { ScheduleActionWrite } from "./actions.js";
 /** Schedule owns the declared reminder action provider. */
 export const SCHEDULE_REMINDER_PROVIDER_ID = "schedule.reminders";
 
-const define = <I, O>(capability_id: string, version: number, title: string, description: string, input: Record<string, unknown>, output: Record<string, unknown>): ActionDefinition<I, O> => createActionDefinition<I, O>(capability_id, "command", { title, description, effect: "write", audiences: ["plugin"],
+const define = <I, O>(capability_id: string, version: number, title: string, description: string, input: Record<string, unknown>, output: Record<string, unknown>): ActionDefinition<I, O> => createActionDefinition<I, O>(capability_id, "local_write", { title, description, audiences: ["plugin"],
     permissions: [], subject_kinds: [], execution: { timeout_ms: 10_000, cost: "none" }, input_schema: input, output_schema: output }, version);
 /** Stable ids preserve already-published contracts; Schedule now owns their implementation and declaration. */
 export const reminderActions = {

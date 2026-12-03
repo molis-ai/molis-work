@@ -17,12 +17,12 @@
   },
   // Enable hourly maintenance only after cloud Auth and attachment acceptance.
   "triggers": {"crons": []},
-  "build": {"command": "node build.mjs", "watch_dir": ["src", "../../server/src/sync"]},
+  "build": {"command": "node build.mjs", "watch_dir": ["src", "../../server/src"]},
   "d1_databases": [{
     "binding": "DB",
     "database_name": "molis-work-server-db-test",
     "database_id": "9943da1d-1e39-4c0d-8ae7-3fc1e1cc6260",
-    "migrations_dir": "../../server/migrations/sync"
+    "migrations_dir": "../../server/migrations"
   }],
   "r2_buckets": [{
     "binding": "FILES",

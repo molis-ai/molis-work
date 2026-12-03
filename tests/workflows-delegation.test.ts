@@ -18,7 +18,7 @@ import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixt
 
 /** A step target of the fixture provider: `permissions` are what a caller needs to see it, and the audiences let a workflow, an MCP client and an Agent reach it. */
 function desk(name: string, permissions: string[]): ActionDefinition {
-  return { capability_id: `fixture.desk.${name}`, version: 1, operation: "command", action: { title: `台面 ${name}`, description: "A workflow step target", kind: "operation",
+  return { capability_id: `fixture.desk.${name}`, version: 1, operation: "command", action: { title: `台面 ${name}`, description: "A workflow step target", kind: "operation", effect: "local_write",
     scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions, subject_kinds: [],
     input_schema: { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] },
     output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] } } };

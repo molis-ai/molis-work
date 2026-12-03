@@ -16,9 +16,9 @@ const reference = (id: string) => ({ project_id: id, storage_key: `memory:${id}`
 const shape = { scope: "project" as const, permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "number" } };
 /** A Host action a plugin may consume: offered to plugins, so its availability is asked as the plugin audience. */
 const backend: ActionDefinition<Record<string, never>, number> = { capability_id: "unfamiliar.backend", version: 1, operation: "query",
-  action: { title: "Backend", description: "Answer a number", kind: "query", audiences: ["user", "plugin"], ...shape } };
+  action: { title: "Backend", description: "Answer a number", kind: "query", effect: "read", audiences: ["user", "plugin"], ...shape } };
 const save: ActionDefinition<Record<string, never>, number> = { capability_id: "unfamiliar.save", version: 1, operation: "command",
-  action: { title: "Save", description: "Wait for the backend then write", kind: "operation", audiences: ["user"], ...shape } };
+  action: { title: "Save", description: "Wait for the backend then write", kind: "operation", effect: "local_write", audiences: ["user"], ...shape } };
 
 function offerBackend(host: LocalHost<unknown>, project: ReturnType<typeof reference>, handle: ActionHandlerBinding["handle"]): () => void {
   return host.actionRegistry(project).registerProvider({ provider: { provider_id: "example", title: "Example", kind: "system" }, definitions: [backend],
@@ -114,8 +114,8 @@ test("a plugin query does not discover every action on each read; a command conf
       artifacts: { read: () => { throw new Error("No Artifact reads expected"); }, publish: () => { throw new Error("No Artifact writes expected"); } },
       ui: { register: () => { throw new Error("No UI expected"); }, unregister: () => {} } },
     requireGrant: () => { throw new Error("No grant is declared"); } };
-  const read: ActionDefinition<Record<string, never>, number> = { capability_id: "example.read", version: 1, operation: "query", action: { title: "Read", description: "Read a value", kind: "query", audiences: ["user"], ...shape } };
-  const write: ActionDefinition<Record<string, never>, number> = { capability_id: "example.save", version: 1, operation: "command", action: { title: "Save", description: "Write a value", kind: "operation", audiences: ["user"], ...shape } };
+  const read: ActionDefinition<Record<string, never>, number> = { capability_id: "example.read", version: 1, operation: "query", action: { title: "Read", description: "Read a value", kind: "query", effect: "read", audiences: ["user"], ...shape } };
+  const write: ActionDefinition<Record<string, never>, number> = { capability_id: "example.save", version: 1, operation: "command", action: { title: "Save", description: "Write a value", kind: "operation", effect: "local_write", audiences: ["user"], ...shape } };
   host.actionRegistry(project).registerProvider({ provider: { provider_id: context.install_id, plugin_install_id: context.install_id, title: "Fixture", kind: "plugin" }, definitions: [read, write],
     handlers: [bindOwnerPluginAction(context, read, () => 7), bindOwnerPluginAction(context, write, () => 8)] });
   try {

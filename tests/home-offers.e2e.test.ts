@@ -22,7 +22,7 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
     { offer_id: "unknown.mark-review", title: "标记待核查", action: { capability_id: "unknown.browser.tag", version: 1 } },
   ]);
   const write: ActionDefinition = { capability_id: "unknown.browser.tag", version: 1, operation: "command", action: {
-    title: "标记材料", description: "更新本插件的实际标记", kind: "operation", scope: "project", audiences: ["user"], permissions: ["fixture:write"], subject_kinds: ["inbox_entry"],
+    title: "标记材料", description: "更新本插件的实际标记", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["fixture:write"], subject_kinds: ["inbox_entry"],
     input_schema: { type: "object", properties: { id: { type: "string" }, revision: { type: "integer" }, tag: { type: "string" }, request_id: { type: "string" } }, required: ["id", "revision", "tag", "request_id"] },
     output_schema: { type: "object", properties: { tag: { type: "string" }, revision: { type: "integer" } }, required: ["tag", "revision"] } } };
   let writes = 0;

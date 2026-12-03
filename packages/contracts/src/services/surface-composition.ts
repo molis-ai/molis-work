@@ -294,7 +294,7 @@ export const surfaceCompositionActions = {
     version: 1,
     operation: "command",
     action: { title: "纠正操作面", description: "记住你在这个位置换的形态、移走或固定的东西，下次先照这个排；只影响你自己",
-      kind: "operation", scope: "project", effect: "write", audiences: ["user"], permissions: [], subject_kinds: [],
+      kind: "operation", scope: "project", effect: "local_write", audiences: ["user"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<SurfaceCorrectionInput>()(CORRECTION_SCHEMA),
       output_schema: { type: "object", required: ["corrections_revision"], properties: { corrections_revision: REVISION } } },
   } as ActionDefinition<SurfaceCorrectionInput, SurfaceCorrectionResult>,

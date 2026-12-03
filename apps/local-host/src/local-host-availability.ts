@@ -200,7 +200,7 @@ export class HostAvailability {
     if (caller.project_id) this.options.assertProjectAvailable?.(caller.project_id);
     const definition = this.capabilities.descriptor(capability, caller.project_id);
     if (!definition?.action || !definition.action_provider) return;
-    admitPluginCall(caller, definition.capability_id, definition.action);
+    admitPluginCall(caller, definition.action);
     const availability = this.capabilities.availability(caller, definition);
     if (!availability.available) {
       // Off in this project is the Host's own answer about the project, given before authority as the project's list gives it below

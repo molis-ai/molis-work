@@ -24,7 +24,7 @@ import { runV1Cli } from "@molis-ai/molis-work-app-local-host";
 
 /** A Host action of these tests: offered to the person in a project, taking anything. */
 function hostAction<Input, Output>(capability_id: string, operation: "query" | "command", scheduling?: "concurrent"): ActionDefinition<Input, Output> {
-  return { capability_id, version: 1, operation, action: { title: capability_id, description: "fixture", kind: operation === "query" ? "query" : "operation", scope: "project",
+  return { capability_id, version: 1, operation, action: { title: capability_id, description: "fixture", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project",
     audiences: ["user"], permissions: [], subject_kinds: [], input_schema: {}, ...(scheduling ? { scheduling } : {}) } };
 }
 
@@ -115,7 +115,7 @@ test("closing the Host ends its concurrent reads: close does not wait out a long
 test("no action can be declared as a wait", async () => {
   const host = new LocalHost<{ value: number }>({ instanceId: "transport-wait-host", runtimeFactory: { open: () => ({ value: 0 }), close: () => {} } });
   const declared = Object.assign({ capability_id: "test.transport.declared", version: 1, operation: "query",
-    action: { title: "跟随", description: "等下一轮", kind: "operation", scope: "project", audiences: ["user", "mcp"], permissions: [], subject_kinds: [],
+    action: { title: "跟随", description: "等下一轮", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "mcp"], permissions: [], subject_kinds: [],
       input_schema: { type: "object" }, output_schema: { type: "string" } } } as ActionDefinition<Record<string, never>, string>, { operation: "wait" });
   assert.throws(() => host.registerAction(declared, () => "never"), /operation 与 kind 不一致|operation 必须是 query 或 command/, "an action is a query or a command, never a wait");
   const caller: ActionCallContext = { actor_id: "alice", project_id: "p", audience: "mcp", permissions: [] };

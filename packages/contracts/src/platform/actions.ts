@@ -1,4 +1,6 @@
 import type { ActionSchema } from "./action-schema.js";
+import type { EffectClass } from "./effect-class.js";
+export { EFFECT_CLASSES, type EffectClass } from "./effect-class.js";
 export * from "./action-scene-configuration.js";
 export * from "./action-result.js";
 export * from "./action-input.js";
@@ -300,10 +302,11 @@ export interface ActionMetadata {
   readonly kind: "query" | "judgment" | "operation" | "navigation";
   readonly scope: "home" | "project";
   /**
-   * What calling it does to the world: reads, changes something that can be changed back, or cannot be undone.
-   * Omitted, it is inferred (see `actionEffect`). Irreversible actions are never offered to plugins.
+   * What calling it does to the world, written on every definition (113 W1-d): it reads, writes this Home's own data, starts a process,
+   * sends something out of the Home, or deletes what cannot be got back (`isIrreversible`). Nothing is inferred from the id. An
+   * irreversible action is never offered to plugins. `external` below is a separate mark for display and cost, not this class.
    */
-  readonly effect?: "read" | "write" | "irreversible";
+  readonly effect: EffectClass;
   /** The provider declares that this action sends content outside the Home. */
   readonly external?: true;
   /**
@@ -465,28 +468,15 @@ export type ActionAvailability = { readonly available: true } | {
   readonly kind?: ActionErrorKind;
 };
 
-/**
- * Declare an action's real effect where its id would be misread by `actionEffect` (a "delete_preview" deletes
- * nothing; a trash can be restored). `plugin: false` keeps an existing exclusion from generated plugins explicit.
- */
-export function withActionEffect<D extends ActionDefinition<any, any>>(definition: D, effect: NonNullable<ActionMetadata["effect"]>, plugin?: false): D {
-  return { ...definition, action: { ...definition.action, effect, ...(plugin === false ? { plugin } : {}) } };
-}
-
-const IRREVERSIBLE_ID = /(?:^|[._-])(delete|trash|purge|destroy|erase|wipe|reset|uninstall|remove)(?:$|[._-])/u;
-/** An action's effect as declared, or inferred: queries and navigation read; deleting-like ids cannot be undone; the rest write. */
-export function actionEffect(action: Pick<ActionMetadata, "kind" | "effect">, capabilityId: string): "read" | "write" | "irreversible" {
-  if (action.effect) return action.effect;
-  if (action.kind === "query" || action.kind === "navigation") return "read";
-  return IRREVERSIBLE_ID.test(capabilityId) ? "irreversible" : "write";
-}
+/** C-08: what cannot be taken back once it happened, a send out of the Home or a real deletion. Only these two ask by default. */
+export const isIrreversible = (effect: EffectClass): boolean => effect === "external_send" || effect === "destructive";
 /**
  * Whether an action is offered to a caller of this audience. Generated plugins reach every action already offered to
  * agents unless it cannot be undone or opts out; a plugin still needs the person's install-time grant to call it.
  */
-export function actionReachesAudience(action: Pick<ActionMetadata, "kind" | "effect" | "plugin" | "audiences">, capabilityId: string, audience: ActionAudience): boolean {
-  if (action.audiences.includes(audience)) return audience !== "plugin" || actionEffect(action, capabilityId) !== "irreversible";
-  return audience === "plugin" && action.audiences.includes("agent") && action.plugin !== false && actionEffect(action, capabilityId) !== "irreversible";
+export function actionReachesAudience(action: Pick<ActionMetadata, "effect" | "plugin" | "audiences">, audience: ActionAudience): boolean {
+  if (action.audiences.includes(audience)) return audience !== "plugin" || !isIrreversible(action.effect);
+  return audience === "plugin" && action.audiences.includes("agent") && action.plugin !== false && !isIrreversible(action.effect);
 }
 
 export interface ActionView extends ActionReference {

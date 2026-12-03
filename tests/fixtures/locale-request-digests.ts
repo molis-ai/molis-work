@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { artifactContentDigest, canonicalArtifactJson, normalizeArtifactPayload } from "@molis-ai/molis-work-module-artifacts";
 import { hashFunctionConfig } from "@molis-ai/molis-work-module-judgment-rules";
 import { inboxPagesRequestHash } from "@molis-ai/molis-work-plugin-inbox";
-import { createImDomain, ImError, type ImEvents, type ImIdentity } from "@molis-ai/molis-work-server";
+import { createImDomain, ImError, type ImEvents, type ImIdentity } from "@molis-ai/molis-work-module-local-collab";
 import { createProjectCopyJournal, previewProjectCopy, type ProjectCopySource } from "@molis-ai/molis-work-service-placement";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 

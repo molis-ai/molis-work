@@ -3,6 +3,7 @@
   "owner": "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca",
   "locale": "ja",
   "messages": {
+    "plugin-builder.agent-studio.exec": "プログラム実行",
     "plugin-builder.directory.name": "プラグインスタジオ",
     "plugin-builder.directory.summary": "普段の言葉で自分のプラグインを設計・作成して使えます。",
     "plugin-builder.directory.view-directory": "プラグインスタジオ",

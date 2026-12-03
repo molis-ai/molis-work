@@ -25,7 +25,7 @@ const mac = { skip: process.platform !== "darwin" };
 const IDENTITY: SandboxIdentity = { projectId: "p", installationId: "install-bg", pluginId: "bgprobe", namespace: "installed" };
 const GRANTS: SandboxEffects = { background: ["work", "spin"], storage: ["read", "write"] };
 const op = (id: string, kind: "query" | "command", effects: SandboxEffects, input: SandboxOperationContract["input"] = { type: "string" }): SandboxOperationContract =>
-  ({ id, kind, input, output: { type: "string" }, errors: [], effects, examples: [{ input: input.type === "number" ? 1 : "x", output: "ok" }] });
+  ({ id, kind, ...(kind === "command" ? { effect: "local_write" as const } : {}), input, output: { type: "string" }, errors: [], effects, examples: [{ input: input.type === "number" ? 1 : "x", output: "ok" }] });
 const jobState = { type: 'string', enum: ['running', 'done', 'failed'] } as const;
 const jobSchema: SandboxOperationContract['output'] = { type: 'object', properties: { id: {type:'string'}, state: jobState }, required: ['id','state'] };
 const contract = (operations: SandboxOperationContract[]): SandboxPluginContract => ({ version: 1, pluginId: "bgprobe", revision: "one", entities: [], pages: [], acceptance: [], operations: [
@@ -255,7 +255,7 @@ test('RAC2871 background model effects keep actual per-call operation/service bu
   const directory=await mkdtemp(join(tmpdir(),'background-budgets-')),bundlePath=join(directory,'plugin.mjs');
   await writeFile(bundlePath,"export const operations={work:async(_input,sdk)=>{await sdk.storage.get('probe');return true}};");
   const contractValue:SandboxPluginContract={version:1,pluginId:'bgprobe',revision:'budgets',entities:[],pages:[],acceptance:[],operations:[{
-    id:'work',kind:'command',input:{type:'null'},output:{type:'boolean'},effects:{model:['invoke'],storage:['read']},errors:[],examples:[{input:null,output:true}]}]};
+    id:'work',kind:'command', effect: 'local_write',input:{type:'null'},output:{type:'boolean'},effects:{model:['invoke'],storage:['read']},errors:[],examples:[{input:null,output:true}]}]};
   const recorded:number[]=[],timer=globalThis.setTimeout;
   t.mock.method(globalThis,'setTimeout',function(...args:Parameters<typeof setTimeout>){if(args[1])recorded.push(args[1]);return Reflect.apply(timer,globalThis,args)});
   const lane=createBackgroundLane({contract:contractValue,create:()=>createSandboxRunner({bundlePath,contract:contractValue,identity:IDENTITY,
@@ -286,7 +286,7 @@ test("S-67 RAC-236 the sandbox path reaches the real Host client which refuses o
     privateStorageFor: () => ({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); }, delete: key => values.delete(key), compareAndSet: () => true }),
     home: null,
   });
-  const target: SandboxOperationContract = { id: "work", kind: "command", effects: {}, input: { type: "string" }, output: { type: "string" }, errors: [], examples: [] };
+  const target: SandboxOperationContract = { id: "work", kind: "command", effect: "local_write", effects: {}, input: { type: "string" }, output: { type: "string" }, errors: [], examples: [] };
   const launch: SandboxOperationContract = { ...target, id: "launch", effects: { background: ["work"] } };
   const checks = createBackgroundLane({
     contract: { version: 1, pluginId: probe.id, revision: "one", entities: [], pages: [], acceptance: [], operations: [launch, target] },

@@ -54,14 +54,14 @@ before(() => {
   put("scripts/workspace-packages.mjs", [
     "const entry = (path, name, kind) => ({ path, name, kind });",
     "export const WORKSPACE_PACKAGES = [",
-    '  entry("server", "@fx/server", "module"),', // the chat and identity package is a Module by classification, not by directory
+    '  entry("modules/local-collab", "@fx/server", "module"),', // the chat and identity package is a Module by classification, not by directory
     '  entry("modules/alpha", "@fx/alpha", "module"),',
     '  entry("plugins/native/one", "@fx/plugin-one", "native-plugin"),',
     '  entry("apps/other", "@fx/other", "app"),',
     "];",
     "",
   ].join("\n"));
-  put("server/src/index.ts", "export const serverValue = 1;\n");
+  put("modules/local-collab/src/index.ts", "export const serverValue = 1;\n");
   put("apps/other/src/index.ts", "export class OtherStore {}\n"); // an App is not a Module: its Store is not counted
   // The listed layer exceptions (packages/test-kit/src/boundaries.ts): two App edges and one Plugin → Module edge.
   put("packages/test-kit/src/boundaries.ts", [
@@ -219,9 +219,9 @@ const violations: Scenario[] = [
     put("modules/alpha/src/index.ts", read("modules/alpha/src/index.ts") + 'export * from "./barrel.js";\n');
   }, expect: [/modules\/alpha#export:files\.AlphaRepository 0 → 1/] },
   { name: "a namespace re-export in the server package", mutate: () => {
-    put("server/src/index.ts", read("server/src/index.ts") + 'export * as serverFiles from "./store.js";\n');
-    put("server/src/store.ts", "export class ServerStore {}\n");
-  }, expect: [/server#export:serverFiles\.ServerStore 0 → 1/] },
+    put("modules/local-collab/src/index.ts", read("modules/local-collab/src/index.ts") + 'export * as serverFiles from "./store.js";\n');
+    put("modules/local-collab/src/store.ts", "export class ServerStore {}\n");
+  }, expect: [/modules\/local-collab#export:serverFiles\.ServerStore 0 → 1/] },
 
   // ---- typed capabilities ------------------------------------------------------------------------------------------------
   { name: "a new typed capability descriptor", launder: true, mutate: () => put("packages/contracts/src/platform/app-host.ts", read("packages/contracts/src/platform/app-host.ts") + 'export const another = { capability_id: "c.d.v1", version: 1, operation: "command" } as HostCapabilityDefinition<void, void>;\n'),
@@ -367,10 +367,10 @@ const violations: Scenario[] = [
     expect: [/typed Host capability without-action in apps\/local-host\/src\/fixtures\/extra-capability\.ts 0 → 1/] },
 
   // ---- Module repositories: the packages that the workspace list calls modules -------------------------------------------
-  { name: "the server package exports a Store (it is a Module by classification)", mutate: () => put("server/src/index.ts", read("server/src/index.ts") + "export class ServerShadowStore {}\n"),
-    expect: [/Module entry exposes a Repository: server#export:ServerShadowStore 0 → 1/] },
-  { name: "the server package exports a service with a public repository member", mutate: () => put("server/src/index.ts", read("server/src/index.ts") + "export interface ServerService { readonly repository: object }\n"),
-    expect: [/server#member:ServerService\.repository 0 → 1/] },
+  { name: "the server package exports a Store (it is a Module by classification)", mutate: () => put("modules/local-collab/src/index.ts", read("modules/local-collab/src/index.ts") + "export class ServerShadowStore {}\n"),
+    expect: [/Module entry exposes a Repository: modules\/local-collab#export:ServerShadowStore 0 → 1/] },
+  { name: "the server package exports a service with a public repository member", mutate: () => put("modules/local-collab/src/index.ts", read("modules/local-collab/src/index.ts") + "export interface ServerService { readonly repository: object }\n"),
+    expect: [/modules\/local-collab#member:ServerService\.repository 0 → 1/] },
 
   // ---- layer exceptions (packages/test-kit/src/boundaries.ts) ------------------------------------------------------------
   { name: "a new App → App edge in the allowlist", launder: true, mutate: () => put("packages/test-kit/src/boundaries.ts", read("packages/test-kit/src/boundaries.ts").replace('  "apps/desktop -> apps/local-host",\n', '  "apps/desktop -> apps/local-host",\n  "apps/cli -> apps/mcp",\n')),
@@ -479,7 +479,7 @@ test("things the structure gates do not count", () => {
       "};",
       "",
     ].join("\n"));
-    put("server/src/index.ts", read("server/src/index.ts") + "export class Cache { private readonly repository = 1; }\n"); // not a Store, a private member
+    put("modules/local-collab/src/index.ts", read("modules/local-collab/src/index.ts") + "export class Cache { private readonly repository = 1; }\n"); // not a Store, a private member
     // Call sites that are not registrations: a Schedule job names a capability_id (no operation, no spread), a reference copies an id
     // from another record, a helper whose first parameter is not handed to a registration, a namespace of things that are not Stores.
     put("plugins/native/two/src/not-registrations.ts", [

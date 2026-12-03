@@ -13,7 +13,7 @@ const todo = provider("e09bb1cc-e709-492a-a1f8-b27ed89514c8", "Todo"), pages = p
 const view = (p: ActionView["provider"], capability_id: string, action: Partial<ActionView["action"]> = {}, operation: ActionView["operation"] = "command", available = true): ActionView => ({
   capability_id, version: 1, provider_id: p.provider_id, operation, provider: p,
   availability: available ? { available: true } : { available: false, code: "actions.disabled", reason: `${p.title} 已停用` },
-  action: { title: capability_id, description: capability_id, kind: operation === "query" ? "query" : "operation", scope: "project", audiences: ["user"], permissions: [],
+  action: { title: capability_id, description: capability_id, kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: ["user"], permissions: [],
     subject_kinds: [], input_schema: { type: "object", properties: { text: {}, expected_version: {} } }, ...action },
 } as ActionView);
 const intake = (id: string, over: Record<string, unknown> = {}) => ({ intake_id: id, item_kind: `${id}_item`, title: id, verb: `记成${id}`, describe: `${id} 装什么`, examples: ["一句话"], ...over });
@@ -92,7 +92,7 @@ test("W1-05: places narrow where something is offered, for destinations and for 
 });
 
 test("W1-05: a disabled provider's destination is unavailable, and an irreversible command is never offered", () => {
-  const found = contextualCandidates([view(todo, "todo.items.create", { intake: intake("todo") }, "command", false), view(todo, "todo.items.delete", { intake: intake("gone") })], hand());
+  const found = contextualCandidates([view(todo, "todo.items.create", { intake: intake("todo") }, "command", false), view(todo, "todo.items.delete", { intake: intake("gone"), effect: "destructive" })], hand());
   assert.deepEqual(found.map(item => [item.title, item.available, item.reason]), [["记成todo", false, "Todo 已停用"], ["记成gone", false, "不可撤回的动作不在情境推荐里提供"]]);
 });
 

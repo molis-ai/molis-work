@@ -102,6 +102,9 @@ export interface SandboxOperationExample {
   error?: string;
 }
 
+/** The effect a package's command declares; a query is `read`. */
+export type SandboxCommandEffect = 'local_write' | 'destructive';
+
 interface SandboxOperationFields {
   id: string;
   description?: string;
@@ -111,6 +114,12 @@ interface SandboxOperationFields {
   description_text?: TextRef;
   errors: Array<{ code: string; description: string }>;
   effects: SandboxEffects;
+  /**
+   * What a command does (113 W1-d): `local_write`, or `destructive` when it deletes what the product cannot bring back. Required on every
+   * command of a contract that runs (a read-only proposal may leave it, like its examples) and absent on a query, which reads; nothing is
+   * read from the id. A package runs no programs and sends nothing out by itself.
+   */
+  effect?: SandboxCommandEffect;
   /** Whether the operation sends content outside the Home. Separate from the effects it has permission to use. */
   external?: true;
   /** Offer an otherwise instance-neutral operation only from an instance that runs in a project, never from a Home-scoped one. */

@@ -159,7 +159,7 @@ async function querySubjectState(access: KnowledgeAccess, subject: ActionSubject
 }
 
 const allowedForPlugin = (view: ActionView) =>
-  !(isSubjectReader(view.action) || isSearchEntriesSource(view.action)) || actionReachesAudience(view.action, view.capability_id, "agent");
+  !(isSubjectReader(view.action) || isSearchEntriesSource(view.action)) || actionReachesAudience(view.action, "agent");
 
 function pluginKnowledgeClient(client: HostActionClient): HostActionClient {
   return {

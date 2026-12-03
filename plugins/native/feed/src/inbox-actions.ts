@@ -32,7 +32,7 @@ function read<Input, Output>(capability_id: string, version: number, title: stri
 }
 
 function command<Input, Output>(capability_id: string, version: number, title: string, description: string, input: ActionSchema, output: ActionSchema): ActionDefinition<Input, Output> {
-  return createActionDefinition<Input, Output>(capability_id, "command", { title, description, scheduling: "concurrent",
+  return createActionDefinition<Input, Output>(capability_id, "local_write", { title, description, scheduling: "concurrent",
     audiences: ["user", "workflow"], permissions: ["feed:read", "feed:write", "inbox:write"], subject_kinds: ["feed_item"], input_schema: input, output_schema: output }, version);
 }
 

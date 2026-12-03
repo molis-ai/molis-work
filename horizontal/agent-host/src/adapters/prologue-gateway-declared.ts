@@ -1,5 +1,5 @@
 import type { PackParameterBranches } from "@prologue/sdk";
-import { actionEffect, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentFrozenRole } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 type Gateway = NonNullable<AgentFrozenRole["action_gateway"]>;
@@ -14,7 +14,7 @@ export function mayRunDirect(view: ActionView, permitted: boolean | undefined): 
 }
 
 export function actionReads(view: ActionView): boolean {
-  return view.operation === "query" && actionEffect(view.action, view.capability_id) === "read";
+  return view.operation === "query" && view.action.effect === "read";
 }
 
 /** What read-capability, change-capability and change-reversible take: the exact identity find-capabilities returned, and the input. */

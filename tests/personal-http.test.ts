@@ -704,3 +704,58 @@ test('P1-3 /api/sync/copy/* gates on account.preparing() and cold-starts surface
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test('BLIND-10 C-11 S-web-sessions an expired login keeps its person\'s space open and says so, pauses its sync, and a page without their session never sees it',async t=>{
+  const home=mkdtempSync(join(tmpdir(),'molis-expired-login-'));
+  const request=(input:string,init:RequestInit={})=>globalThis.fetch(input,{...init,headers:{...Object.fromEntries(new Headers(init.headers)),Connection:'close'}});
+  let refused=false;
+  const peer=v2AccountPeer(()=>'native-alice',undefined,()=>refused),upstream=peer.server;
+  const listen=async(server:ReturnType<typeof createServer>)=>{
+    await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const addr=server.address();assert.ok(addr&&typeof addr==='object');return 'http://127.0.0.1:'+addr.port;
+  };
+  const close=async(server:ReturnType<typeof createServer>)=>new Promise<void>(resolve=>server.close(()=>resolve()));
+  await listen(upstream);
+  const names=['MOLIS_WORK_ACCOUNT_CONFIG','MOLIS_WORK_SYNC_LOCAL'],before=names.map(name=>process.env[name]);
+  process.env.MOLIS_WORK_ACCOUNT_CONFIG='';process.env.MOLIS_WORK_SYNC_LOCAL='1';
+  let syncRequests=0;const original=fetch;
+  t.mock.method(globalThis,'fetch',(async(input,init)=>{if(new URL(String(input)).origin!=='http://127.0.0.1:8788')return original(input,init);syncRequests++;return Response.json({});}) as typeof fetch);
+  const controlToken='synthetic-native-control-token-0123456789';
+  const server=createMolisWorkWebServer({homeDirectory:home,controlToken}),origin=await listen(server);let seq=0;
+  process.env.MOLIS_WORK_ACCOUNT_CONFIG=peer.configure(origin);
+  const proof=readFileSync(join(home,NATIVE_SESSION_FILE),'utf8');
+  const native=(path:string,post=false,body:unknown={},extra:Record<string,string>={})=>request(origin+path,{method:post?'POST':'GET',headers:{Origin:origin,[NATIVE_SESSION_HEADER]:proof,
+    'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'expired-test-'+(++seq),...extra},...(post?{body:JSON.stringify(body)}:{})});
+  try {
+    const started=await(await native('/api/personal/login?returnTo=%2F',true)).json();
+    assert.equal((await completeInstallationLogin((path,init)=>native(path,true,JSON.parse(String(init?.body)),Object.fromEntries(new Headers(init?.headers))),started.loginUrl,'native-alice@example.test')).status,200);
+    const signedIn=await(await native('/api/personal/status?attempt='+started.loginAttempt)).json();
+    const attached=await request(origin+'/api/personal/native-attach?ticket='+signedIn.browserSessionTicket,{method:'POST',headers:{Origin:origin,
+      'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'expired-attach'},body:'{}'});
+    const webCookie=attached.headers.get('set-cookie')!.split(';')[0];
+    assert.equal((await native('/api/personal/space?kind=personal',true)).status,200);
+    const spaceId=(await(await request(origin+'/api/spaces',{headers:{Cookie:webCookie}})).json()).current.spaceId;
+    const spaceToken=readFileSync(join(home,'spaces',spaceId,'config/web-control-token'),'utf8').trim();
+    const sync=async()=>(await request(origin+'/api/sync',{headers:{Cookie:webCookie,Origin:origin,'x-molis-work-control-token':spaceToken,'x-molis-sync-space':spaceId}})).json();
+    assert.equal((await sync()).available,true,'sync is there while the login is current');
+    refused=true;
+    const expired=await(await native('/api/personal/status')).json();
+    assert.equal(expired.identity.userId,'native-alice','the person stays');assert.equal(expired.expired,true,'and the page is told the login expired');
+    assert.equal(expired.offline,undefined);assert.equal(expired.accountChanged,undefined);
+    const page=await(await request(origin+'/api/personal/status',{headers:{Cookie:webCookie}})).json();
+    assert.equal(page.identity.userId,'native-alice');assert.equal(page.expired,true);
+    const scopes=await(await request(origin+'/api/spaces',{headers:{Cookie:webCookie}})).json();
+    assert.equal(scopes.current.kind,'personal');assert.equal(scopes.current.ownerUserId,'native-alice','their own page keeps their space');
+    const stranger=await request(origin+'/api/personal/status');
+    assert.equal((await stranger.json()).identity,null,'a page without their session is not given the person');
+    const strangerScopes=await request(origin+'/api/spaces');
+    const seen=strangerScopes.status===200?(await strangerScopes.json()).current:null;
+    assert.notEqual(seen?.ownerUserId,'native-alice','nor their space');
+    const paused=await sync();
+    assert.equal(paused.available,false,'sync waits for the same person to sign in again');assert.equal(typeof paused.reason,'string');
+    assert.equal(syncRequests,0,'and nothing went to the sync service');
+  } finally {
+    await close(server);await close(upstream);
+    names.forEach((name,i)=>{if(before[i]===undefined)delete process.env[name];else process.env[name]=before[i];});
+    rmSync(home,{recursive:true,force:true});
+  }
+});

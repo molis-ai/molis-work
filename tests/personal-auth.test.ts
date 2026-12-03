@@ -55,3 +55,61 @@ test('V2U-04 a committed installation login survives a failed confirmation read'
  assert.equal(f.auth.offlineCached(),true,'the failed read only marks the identity as offline-cached');
  f.auth.suspend();
 });
+
+// BLIND-10: an Auth that refuses this login from now on (its access and refresh answer 401), and a login that can stop at the browser check.
+function expiring(){
+ const f=fixture();let ended=false;const sent:string[]=[];
+ const http:typeof fetch=async(input,init)=>{const path=new URL(String(input)).pathname;sent.push(path);
+  if(ended&&(path==='/api/v2/users/me'||path==='/api/v2/auth/token'))return Response.json({error:{code:'SESSION_EXPIRED'},requestId:'request_expired0'},{status:401});
+  return f.peer.fetch(input,init);};
+ return {...f,auth:new PersonalAuth(config,f.store,http),http,sent,end:()=>{ended=true;},resume:()=>{ended=false;}};
+}
+async function loginAs(auth:PersonalAuth,email:string,attachOnly:boolean){
+ await auth.begin(config.productOrigin+'/account/callback');
+ const tx=await auth.authentication.create({purpose:'LOGIN',method:'EMAIL_PASSWORD'},control);
+ await auth.authentication.submit(tx.handle,{step:'PASSWORD_LOGIN',email,password:'synthetic-fixture-password'},control);
+ await auth.authentication.submit(tx.handle,{step:'COMPLETE'},control);
+ try{await auth.adoptLogin(attachOnly);}finally{auth.finishLogin();}
+}
+test('BLIND-10 C-11 an expired login keeps its person: same identity, generation and lease; only cloud work stops, and a restart still knows them',async()=>{
+ const f=expiring();
+ try{
+  await login(f.auth);const lease=f.auth.accountLease(),generation=f.auth.accountGeneration(),cloud=f.auth.cloudSignal();
+  f.end();
+  assert.equal((await f.auth.currentIdentity())?.userId,'alice');assert.equal(f.auth.expired(),true);
+  assert.equal(f.auth.accountGeneration(),generation,'the space is not switched');
+  assert.equal(lease.signal.aborted,false);lease.assertCurrent();
+  assert.equal(cloud.aborted,true,'cloud work (sync) is told to stop');
+  const sent=f.sent.length;
+  await assert.rejects(lease.accessToken(),{code:'account.login_required'});assert.equal(f.sent.length,sent,'no token request after expiry');
+  const restarted=new PersonalAuth(config,f.store,f.http);
+  try{assert.equal((await restarted.currentIdentity())?.userId,'alice');assert.equal(restarted.expired(),true);assert.equal(restarted.cloudSignal().aborted,true,'cloud work stays stopped after a restart');}
+  finally{restarted.suspend();}
+ }finally{f.auth.suspend();}
+});
+test('BLIND-10 C-11 after expiry another account cannot take this computer from a browser check; the same person renews in place',async()=>{
+ const f=expiring();
+ try{
+  await login(f.auth);const lease=f.auth.accountLease(),generation=f.auth.accountGeneration();
+  f.end();await f.auth.currentIdentity();f.resume();
+  f.setUser('bob');
+  await assert.rejects(loginAs(f.auth,'bob@example.test',true),{code:'account.forbidden'});
+  assert.equal(f.auth.identity()?.userId,'alice');assert.equal(f.auth.expired(),true);assert.equal(f.auth.accountGeneration(),generation);lease.assertCurrent();
+  f.setUser('alice');
+  await loginAs(f.auth,'alice@example.test',true);
+  assert.equal(f.auth.expired(),false,'the same person signing in from the browser takes the login back');
+  assert.equal(f.auth.accountGeneration(),generation,'their pages keep going: no reload');lease.assertCurrent();
+  assert.equal(f.auth.cloudSignal().aborted,false);
+  assert.ok((await lease.accessToken()).length>0,'the kept lease reaches the new login');
+ }finally{f.auth.suspend();}
+});
+test('BLIND-10 C-11 after expiry a full sign-in by another account switches as before: the old lease ends',async()=>{
+ const f=expiring();
+ try{
+  await login(f.auth);const lease=f.auth.accountLease(),generation=f.auth.accountGeneration();
+  f.end();await f.auth.currentIdentity();f.resume();
+  f.setUser('bob');await loginAs(f.auth,'bob@example.test',false);
+  assert.equal(f.auth.identity()?.userId,'bob');assert.equal(f.auth.expired(),false);
+  assert.notEqual(f.auth.accountGeneration(),generation);assert.equal(lease.signal.aborted,true);assert.throws(()=>lease.assertCurrent());
+ }finally{f.auth.suspend();}
+});

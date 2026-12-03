@@ -134,7 +134,7 @@ async function respondPersonalStatus({desktop,session,response,service,setupErro
   const browserSessionTicket=nativeSession&&service?nativeAttachment.issue(service):undefined;
   const completed=!offline&&status.ready&&!!navigation?.complete&&navigation.expires>Date.now()&&url.searchParams.get('attempt')===navigation.id;
   sendLocalWebJson(response,200,{
-    configured:!!service,identity,...(offline?{offline:true}:{}),
+    configured:!!service,identity,...(offline?{offline:true}:{}),...(identity&&service?.expired()?{expired:true}:{}),
     ...(pageBinding?{pageBinding}:{}),accountGeneration:service?.accountGeneration(),loginPending:service?.loginPending()??false,
     preparation:lease?refreshPages.snapshot(lease):null,...status,
     space:(nativeSession??session)?.space??'local',

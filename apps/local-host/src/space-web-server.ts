@@ -170,8 +170,11 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     if(syncStarts.has(id))await syncStarts.get(id);
     const old=syncs.get(id);if(old?.active())return old.service;
     old?.service?.close();syncs.delete(id);
-    const lease=selected.session!.auth.accountLease();
-    const active=()=>{try{lease.assertCurrent();return !stopping&&selection(request).space.spaceId===id;}catch{return false;}};
+    // An expired login keeps its local space open but syncs nothing until the same person signs in again (BLIND-10).
+    const auth=selected.session!.auth;
+    if(auth.expired())return null;
+    const owner=auth.accountLease(),lease={...owner,signal:AbortSignal.any([owner.signal,auth.cloudSignal()])};
+    const active=()=>{try{lease.assertCurrent();return !stopping&&!lease.signal.aborted&&selection(request).space.spaceId===id;}catch{return false;}};
     const start=(async()=>{
       const entry=await surface(selected);attach(entry,request);const core=entry.server;
       const service=await createPersonalSync(selected.directory,selected.space,lease,core.withSyncCatalog??withCatalog,()=>{if(!active())throw new Error('SYNC_ACCOUNT_CHANGED');},core.discoverSync,core.projectSyncLifecycle,core.readSyncCatalog);
@@ -488,6 +491,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
             response,
             url,
             local: selected.space.kind === 'local',
+            expired: () => Boolean(selected.session?.auth.expired()),
             service: () => syncFor(selected, request),
             copy: () => copyContextFor(selected, request, response),
           });

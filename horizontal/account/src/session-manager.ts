@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { AccountCallControl, AccountCredentialReference, AccountEnvelope, AccountEnvironmentConfig, AccountOperationInput, AccountService, AccountView, SessionView } from "@molis-ai/molis-work-contracts/services/account";
+import type { AccountCallControl, AccountCredentialReference, AccountEnvelope, AccountEnvironmentConfig, AccountOperationInput, AccountService, AccountView, SessionView, UserView } from "@molis-ai/molis-work-contracts/services/account";
 import { createAccountService } from "./client.js";
 import { parseAccountEnvironment } from "./config.js";
 import { accountErrors } from "./errors.js";
@@ -61,12 +61,12 @@ class HostAccountSessions implements AccountSessionManager {
     const signal = AbortSignal.any([this.state.controller.signal, this.lifetime.signal, ...(control.signal ? [control.signal] : [])]);
     return { signal, beforeEffect: control.beforeEffect, assertCurrent: () => { checkAccountControl(control); this.state.assertEpoch(epoch); } };
   }
-  private expire(): void { this.state.invalidate(); this.state.write({ state: "EXPIRED" }); }
+  private expire(user: UserView): void { this.state.invalidate(); this.state.write({ state: "EXPIRED", user }); }
   private active(): ActiveAccount {
     const saved = this.state.load();
     if (this.ending || saved.state !== "ACTIVE") throw accountErrors.login_required("Account login is required");
     if (Math.min(Date.parse(saved.tokens.session.idleExpiresAt), Date.parse(saved.tokens.session.absoluteExpiresAt)) <= this.now()) {
-      this.expire(); throw accountErrors.login_required("Account session has expired");
+      this.expire(saved.user); throw accountErrors.login_required("Account session has expired");
     }
     return saved;
   }
@@ -91,7 +91,7 @@ class HostAccountSessions implements AccountSessionManager {
       this.state.assertEpoch(epoch); job.assertParticipant();
       this.state.write({ state: "ACTIVE", user: job.base.user, tokens: job.produced });
     } catch (error) {
-      if (!this.state.closed && this.state.epoch === epoch && code(error) === "account.login_required") this.expire();
+      if (!this.state.closed && this.state.epoch === epoch && code(error) === "account.login_required") this.expire(job.base.user);
       throw error;
     }
   }
@@ -125,6 +125,10 @@ class HostAccountSessions implements AccountSessionManager {
       this.state.write({ state: "ACTIVE", user, tokens: { ...active.tokens, session } });
     return view;
   }
+  localOwner(): UserView | null {
+    const saved = this.state.load();
+    return saved.state === "EMPTY" ? null : structuredClone(saved.user);
+  }
   readSession(control: AccountCallControl): Promise<AccountView> {
     return this.track(async () => {
       checkAccountControl(control); const saved = this.state.load();
@@ -139,7 +143,7 @@ class HostAccountSessions implements AccountSessionManager {
           if (this.state.load().state === "EXPIRED") return { state: "EXPIRED" };
           throw accountErrors.conflict("Current account changed during the operation");
         }
-        if (code(error) === "account.login_required") { this.expire(); return { state: "EXPIRED" }; }
+        if (code(error) === "account.login_required") { this.expire(saved.user); return { state: "EXPIRED" }; }
         if (offline(error)) return { state: "OFFLINE_CACHED", user: saved.user };
         throw error;
       }

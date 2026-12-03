@@ -12,7 +12,8 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { projectReplicationOwner } from "@molis-ai/molis-work-module-projects";
-import { HOST_BUILD_TRUST, PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { ownersOf } from "./fixtures/isolated-host.js";
 import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-github";
 
 /** 项目设置 in the first place's list: from 960px the right end has no project, so this is where a person opens it (POLISH-05 as rewritten, POLISH-71). */
@@ -30,10 +31,10 @@ test("PCSYNC-20 missing plugin hints inspect actual local installations without 
         const { db } = openHomePluginStore(homeDirectory);
         try {
           const repository = new SqlitePluginRuntimeRepository(db);
-          const runtime = new PluginRuntime(repository, undefined, { hostIds: HOST_PLUGIN_IDS, scope: "project" });
-          installed = runtime.install({ definition: { manifest: githubIntegrationManifest, async start() { starts++; throw new Error("inspection must not start plugin code"); }, async stop() {} },
-            // A built-in integration is one of the Host's own plugins (`HOST_PLUGIN_IDS`): only the Host's build installs it.
-            trust: HOST_BUILD_TRUST, grants: [], deployment: "local" }).install;
+          // A built-in integration is one of the Host's own plugins (`HOST_PLUGIN_IDS`): only code the Host's build owns installs it.
+          const integration = { manifest: githubIntegrationManifest, async start() { starts++; throw new Error("inspection must not start plugin code"); }, async stop() {} };
+          const runtime = new PluginRuntime(repository, undefined, { owners: ownersOf([integration], { ids: HOST_PLUGIN_IDS }), scope: "project" });
+          installed = runtime.install({ definition: integration, grants: [], deployment: "local" }).install;
           repository.save({ ...installed, state: "disabled" });
         } finally { db.close(); }
         const fixture = openTestSqlite(join(homeDirectory, "projects", "catalog.db"));

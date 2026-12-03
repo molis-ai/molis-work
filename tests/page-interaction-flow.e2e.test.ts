@@ -226,9 +226,10 @@ test("QEA-143 a plugin's page keeps what was open in it across switches and a re
   await lingguang.waitFor(opened(newId));
   await click("[data-workspace-history=back]");
   await lingguang.waitFor("document.querySelector('[data-work-surface=lingguang]').dataset.expanded === 'false'");
-  const savedSparks = async () => (await browser.web.get<{ sparks: { id: string; body: string; updated_at: string }[] }>(
-    `/projects/${projectId}/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks`,
-  )).sparks;
+  // The list carries each spark's first line only; each saved record is read whole from its own route.
+  const sparksRoute = `/projects/${projectId}/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks`;
+  const savedSparks = async () => Promise.all((await browser.web.get<{ sparks: { id: string }[] }>(sparksRoute)).sparks
+    .map(async ({ id }) => (await browser.web.get<{ spark: { id: string; body: string; updated_at: string } }>(`${sparksRoute}/${encodeURIComponent(id)}`)).spark));
   const before = await savedSparks();
   assert.equal(before.find(spark => spark.id === noteId)?.body, "第一条灵光");
   assert.equal(before.find(spark => spark.id === newId)?.body, "第二条灵光");

@@ -8,7 +8,7 @@
 
 Pages 不读旧库，也不自动迁移：错版的库直接拒绝，开发期旧 Home 直接删除重建。
 
-包名：`@molis-ai/molis-work-plugin-pages`。装配：由宿主的按分区装配（`apps/local-host/src/partition-plugin-host.ts`）在每个启用它的分区（个人空间与项目）各起一个实例（`src/plugin.ts` 的 `createPagesPlugin`，`trust: HOST_BUILD_TRUST`）；库在分区根的 `libraries/pages.db`，表里不再有 `project_id` 列（`PAGES_DATABASE`），经 Runtime 的 `services.database` 读写；成果经 `services.artifacts`、模型经 `services.model`、Goals 与其他插件经 `services.actions`。宿主里不再有 Pages 专用的动作、HTTP 或成果适配文件。
+包名：`@molis-ai/molis-work-plugin-pages`。装配：由宿主的按分区装配（`apps/local-host/src/partition-plugin-host.ts`）在每个启用它的分区（个人空间与项目）各起一个实例（`src/plugin.ts` 的 `createPagesPlugin`，宿主构建拥有的代码）；库在分区根的 `libraries/pages.db`，表里不再有 `project_id` 列（`PAGES_DATABASE`），经 Runtime 的 `services.database` 读写；成果经 `services.artifacts`、模型经 `services.model`、Goals 与其他插件经 `services.actions`。宿主里不再有 Pages 专用的动作、HTTP 或成果适配文件。
 
 导入入口在 Pages 文档列表的「导入」。支持 Notion 的 Markdown & CSV / HTML ZIP 导出包，飞书等工具导出的 DOCX、Markdown，以及通用 HTML、TXT、CSV。先预览、查看转换提示并勾选文档，再导入当前项目的指定文件夹；可继续编辑、自动保存。保留常用文字格式、列表、待办、表格和代码。导入只创建新文档；一次批量写入使用事务，同一请求重试不会覆盖手工编辑或重复创建。
 

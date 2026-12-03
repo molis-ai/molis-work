@@ -11,12 +11,12 @@ import { SANDBOX_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work
 import { newPublisher, signedPackage, type PackageFiles } from "./fixtures/sandbox-package.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-type Installation = { install_id: string; plugin_id: string; version: string; state: string; trust: string; publisher: string };
+type Installation = { install_id: string; plugin_id: string; version: string; state: string; execution: string; publisher: string };
 type CliResult = { code: number; out: { installed: boolean | { plugin_id: string; version: string; publisher_key_id: string } } };
 type Result = { id: string; ok: boolean; status?: string; error?: string; steps: {
   load: { plugin_id: string; version: string; publisher?: string } | null;
-  uninstalled?: { actions: unknown[]; installations: unknown[]; publishers: unknown[] } | null;
-  preview?: { result: CliResult; actions: unknown[]; installations: unknown[]; publishers: unknown[] } | null;
+  uninstalled?: { actions: unknown[]; installations: unknown[] } | null;
+  preview?: { result: CliResult; actions: unknown[]; installations: unknown[] } | null;
   install?: { result: CliResult; record: Installation } | null;
   before?: { initial: unknown; write: unknown } | null; run?: unknown;
   upgrade: { from: string; to: string; preview?: CliResult; result?: CliResult | null; preview_read?: unknown; record?: Installation | null } | null;
@@ -103,7 +103,7 @@ function unsupported(result: Result) {
   assert.ok(Object.values(result.steps).every(step => step === null), JSON.stringify(result));
 }
 
-test("RAC-790 W4-01 signed-package replay uses CLI preview/pin, one write, the same installation's v2 upgrade and a resident Host restart", { timeout: 300_000 }, () => {
+test("RAC-790 W4-01 signed-package replay uses CLI preview/confirm, one write, the same installation's v2 upgrade and a resident Host restart", { timeout: 300_000 }, () => {
   const fixture = signedCorpus();
   try {
     // The real generated packages have their own corpus case; this case exercises the mechanical runner fixture.
@@ -117,10 +117,10 @@ test("RAC-790 W4-01 signed-package replay uses CLI preview/pin, one write, the s
     if (process.platform !== "darwin") { unsupported(result); return; }
     assert.equal(result.ok, true, JSON.stringify(result, null, 2));
     const steps = result.steps;
-    assert.deepEqual(steps.uninstalled, { actions: [], installations: [], publishers: [] });
+    assert.deepEqual(steps.uninstalled, { actions: [], installations: [] });
     assert.equal(steps.preview!.result.code, 0);
     assert.equal(steps.preview!.result.out.installed, false);
-    assert.deepEqual([steps.preview!.actions, steps.preview!.installations, steps.preview!.publishers], [[], [], []]);
+    assert.deepEqual([steps.preview!.actions, steps.preview!.installations], [[], []]);
     assert.equal(steps.install!.result.code, 0);
     assert.deepEqual(steps.install!.result.out.installed, { plugin_id: MECHANICAL_ID, version: "1.0.0", publisher_key_id: fixture.publisher });
     assert.deepEqual(steps.before, { initial: { items: [] }, write: true });
@@ -130,7 +130,7 @@ test("RAC-790 W4-01 signed-package replay uses CLI preview/pin, one write, the s
     assert.ok(rows[0]!.id && Number.isFinite(Date.parse(rows[0]!.created_at)));
     assert.deepEqual([steps.upgrade!.from, steps.upgrade!.to], ["1.0.0", "1.0.1"]);
     const installed = steps.install!.record;
-    assert.deepEqual(installed, { install_id: installed.install_id, plugin_id: MECHANICAL_ID, version: "1.0.0", state: "running", trust: "pinned", publisher: fixture.publisher });
+    assert.deepEqual(installed, { install_id: installed.install_id, plugin_id: MECHANICAL_ID, version: "1.0.0", state: "running", execution: "sandbox", publisher: fixture.publisher });
     assert.ok(installed.install_id);
     assert.deepEqual(steps.upgrade!.record, { ...installed, version: "1.0.1" });
     assert.deepEqual(steps.upgrade!.preview_read, steps.run);

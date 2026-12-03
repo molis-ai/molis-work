@@ -1,5 +1,5 @@
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -60,8 +60,8 @@ test("scene-only plugin receives exact MCP configuration grants through existing
       },
     }] }; } });
   const repository = installRecordsOf(db);
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry: host.actionRegistry(reference), project_id: project.project_id } });
-  const installed = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: [...scene.permissions, ...scene.configuration_permissions] }).install;
+  const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(reference), project_id: project.project_id } });
+  const installed = runtime.install({ definition: plugin, deployment: "local", grants: [...scene.permissions, ...scene.configuration_permissions] }).install;
   const caller = { actor_id: "owner", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["only:run", "only:configure", "judgment:run"] };
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
   let external: LocalMcpServer | undefined;
@@ -69,9 +69,9 @@ test("scene-only plugin receives exact MCP configuration grants through existing
     await runtime.start(installed.install_id);
     const management = sceneConfigurationActions(scene);
     const actions = host.actionClient(reference), scenes = host.sceneClient(reference);
-    const actionRef = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, version: definition.version, provider_id: installed.install_id });
+    const actionRef = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, version: definition.version, provider_id: installed.plugin_id });
     const payload = () => ({ binding_id: "original-slot", expected_revision: current()?.revision ?? null, judgment: judgmentRef });
-    assert.equal((await actions.discover(caller)).filter(view => view.provider.provider_id === installed.install_id).length, 3);
+    assert.equal((await actions.discover(caller)).filter(view => view.provider.provider_id === installed.plugin_id).length, 3);
     await actions.invoke(caller, actionRef(management.enable), payload());
     assert.deepEqual(await scenes.runScene(caller, scene, "original-slot", {}), { saved: true });
     assert.equal((db.prepare("SELECT value FROM fixture_scene_effect").get() as { value: number }).value, 1);
@@ -88,7 +88,7 @@ test("scene-only plugin receives exact MCP configuration grants through existing
       if (response.ok) generations.set(definition.capability_id, (await response.json() as { generation: string }).generation);
     };
     const settings = await (await fetch(`${endpoint}?client_id=runtime:scene-only&project_id=${project.project_id}`)).json();
-    assert.equal(settings.actions.filter((row: { provider: { provider_id: string } }) => row.provider.provider_id === installed.install_id).length, 3);
+    assert.equal(settings.actions.filter((row: { provider: { provider_id: string } }) => row.provider.provider_id === installed.plugin_id).length, 3);
     await grant(management.targets, true, false);
     await grant(management.targets);
     changeMcpClientCredential(home, "runtime:scene-only", "connect");
@@ -128,7 +128,7 @@ test("scene-only plugin receives exact MCP configuration grants through existing
     await assert.rejects(actions.invoke(caller, actionRef(management.disable), { ...payload(), expected_revision: null }), { code: "actions.binding_changed" });
     assert.equal(current()?.revision, revision);
     await runtime.stop(installed.install_id);
-    assert.equal((await actions.discover(caller)).some(view => view.provider.provider_id === installed.install_id), false);
+    assert.equal((await actions.discover(caller)).some(view => view.provider.provider_id === installed.plugin_id), false);
     assert.equal((await call(management.disable, payload())).result.isError, true);
     assert.equal(current()?.revision, revision, "unloading removes generated actions, not original user configuration");
     await runtime.start(installed.install_id);

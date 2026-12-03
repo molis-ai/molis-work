@@ -20,7 +20,7 @@ test("SCS-11: an ordinary signed plugin opens its original form and exact origin
   await go();
   const bundle = presentingPackage("project", [], { editorDialog: true });
   const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
-  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Homepage dialog" });
+  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const writes = () => host.withProject(reference, runtime => {
     // The project's installations are kept in the Home's one install table (batch 109); the project's own reader reads them.
     const installed = pluginInstallRecords(runtime.store.db).list().find(entry => entry.plugin_id === PACKAGE_PLUGIN_ID);

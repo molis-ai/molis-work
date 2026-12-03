@@ -13,7 +13,8 @@ export interface ScheduledOperationView extends ScheduledOperation {
 export interface RecoverScheduledOperationInput {
   operation_id: string; decision: 'resume' | 'retry' | 'skip';
   expected_installation_id: string; expected_generation: string;
-  /** For retry and skip: the due time of the unknown run the person reviewed. It names what the decision is about, not a version. */
+  /** For retry and skip: the due time of the unknown run the person reviewed, when the caller saw one. It names what the decision is about, not a
+   * version; left out, the decision is about the run waiting for review now. */
   occurrence_due_at?: string;
 }
 
@@ -48,7 +49,7 @@ export function createScheduledOperationManagement(options: {
         if (current.occurrences.some(item => item.state === 'running')) throw scheduleErrors.job_invalid('中断结果尚待核对，请稍后刷新');
         const unknown = current.occurrences.find(item => item.state === 'unknown');
         // A late or repeated retry/skip names the run it was about; a later unknown run is a different one and is left for its own review.
-        if (input.decision !== 'resume' && unknown && unknown.dueAt !== input.occurrence_due_at) return current;
+        if (input.decision !== 'resume' && unknown && input.occurrence_due_at !== undefined && unknown.dueAt !== input.occurrence_due_at) return current;
         if (run.state === 'completed') throw scheduleErrors.job_invalid('这条一次性定时操作已经完成，请新建定时');
         if (input.decision === 'resume' && unknown) throw scheduleErrors.job_invalid('结果未知，请明确选择重试或跳过本次');
         if (input.decision !== 'resume' && !unknown) throw scheduleErrors.job_invalid('没有待核对的未知结果，请刷新列表');

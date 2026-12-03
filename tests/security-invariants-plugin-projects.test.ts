@@ -8,7 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { captureHostLog, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { PLUGIN_PROJECTS_EXIST_LIMITS, PLUGIN_PROJECTS_EXIST_PERMISSION, SANDBOX_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -242,7 +242,7 @@ test("S-96 RAC-1065-SIGNED a real package queries projects only while its instal
   const client = served.host.actionClient(kept.reference);
   const preview = await client.invoke(person(kept.project_id), ref(pluginInstallActions.preview), { bundle }) as { preview_id: string; runtime_scope: string };
   assert.equal(preview.runtime_scope, "project");
-  await client.invoke(person(kept.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Projects test publisher" });
+  await client.invoke(person(kept.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const installed = await client.invoke(person(kept.project_id), ref(pluginInstallActions.installed), {}) as { plugins: Array<{ install_id: string; plugin_id: string }> };
   const install = installed.plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID); assert.ok(install);
   const caller = { ...person(kept.project_id), permissions: [] };
@@ -264,7 +264,7 @@ test("S-96 RAC-1065-RESTORE-project a disabled signed package keeps its install 
   const home = await openTestHome(t), project = await home.createProject("projects grant restart");
   const caller = person(project.project_id), client = home.host.actionClient(project.reference);
   const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle: projectsPackage([project.project_id, "unknown"]) }) as { preview_id: string };
-  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Projects restart test publisher" });
+  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const control = (host: MolisWorkLocalHost, action: "disable" | "enable", expected_installation?: SurfaceInstallationRef) =>
     host.actionClient(project.reference).invoke(caller, ref(pluginControlActions[action]), { plugin_id: PACKAGE_PLUGIN_ID, ...(expected_installation ? { expected_installation } : {}) });
   const list = async (host: MolisWorkLocalHost) => {
@@ -314,7 +314,7 @@ test("S-96 RAC-1067 a project instance is given the service by the same rule, an
     let context: PluginStartContext | undefined;
     const definition: PluginDefinition = { manifest: { ...manifestWithout(declare), plugin_uuid: testPluginUuid(`com.example.${name}`), name, publisher: { publisher_id: "example", signature: `fixture-${name}` } },
       async start(value) { context = value; return { kind: "app", actions: [] }; } };
-    const report = await platform.start([{ definition, trust: { level: "host" } }]);
+    const report = await platform.start([{ definition: registerHostCode(definition) }]);
     assert.deepEqual(report.failed, []);
     return { platform, services: () => context!.services!, install: () => platform.runtime.list().find(record => record.plugin_id === definition.manifest.plugin_uuid)! };
   };

@@ -10,7 +10,7 @@ import type {
   PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest, PluginProjectDatabaseTransaction, PluginAttentionWriter,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createInboxContentHandlers, inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import { createEvidenceContentStore, type SecretStore } from "@molis-ai/molis-work-storage";
@@ -188,7 +188,7 @@ async function platform(t: TestContext) {
   // A plugin id is a UUID now, so no id is another's dot-prefix; the two installs stay as strangers sharing one ledger (S-68).
   const child = probe("attnchild", all, ["goal_decision"]);
   const source = probe("attnsource", all, ["source_fault"]);
-  assert.deepEqual((await running.start([main, peer, reader, bare, loose, child, source].map(item => ({ definition: item.definition, trust: { level: "host" as const } })))).running.toSorted(),
+  assert.deepEqual((await running.start([main, peer, reader, bare, loose, child, source].map(item => ({ definition: registerHostCode(item.definition) })))).running.toSorted(),
     [main, peer, reader, bare, loose, child, source].map(item => item.id).toSorted());
   const noted = (short: string, name: string) => store.db.prepare(`SELECT 1 FROM ${short}_notes WHERE text = ?`).get(name) !== undefined;
   const entry = (name: string) => store.db.prepare("SELECT project_id, status, reason FROM attention_entries WHERE subject_id = ?").get(name) as

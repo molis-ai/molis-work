@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from 'node:assert/strict';
 import { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
@@ -19,7 +19,7 @@ import type { PluginDefinition, PluginPackageBundle, PluginProjectStatements } f
 import type { SandboxPluginContract } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import { LocalProjectDatabase } from '@molis-ai/molis-work-app-local-host';
 import { seedDemoBoard, DEMO_PROJECT_ID, runningPluginDirectory } from '@molis-ai/molis-work-app-local-host';
-import { acquireUpgradedHomeOwner, HomeConsentLedger, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, projectedPermissionDeclarations, PluginInstallService, SandboxPackageStore, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions, readMcpToolPreference, releaseProjectPlugins } from '@molis-ai/molis-work-app-local-host';
+import { acquireUpgradedHomeOwner, HomeConsentLedger, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, projectedPermissionDeclarations, SandboxPackageStore, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions, readMcpToolPreference, releaseProjectPlugins } from '@molis-ai/molis-work-app-local-host';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import type { ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { projectInstallation } from './fixtures/signed-package-host.js';
@@ -70,7 +70,7 @@ test('BSH-03 S-59 a real installed project SQL child exits before the Host relea
   const installed = await home.host.withProject(project.reference, ({ store }) =>
     ensureInstalledPlugins({ store, projectId: project.project_id, homeDirectory: home.home, actorId: LOCAL_PERSON_ACTOR_ID }));
   // The project's platform also runs its built-in plugins (47-1 B); the report names this fixture among them.
-  assert.ok((await installed.platform.start([{ definition, trust: { level: 'unsigned' }, grants: permissions }])).running.includes(pluginId));
+  assert.ok((await installed.platform.start([{ definition, grants: permissions }])).running.includes(pluginId));
   assert.ok(capture.statements);
 
   const spawned: { child?: ChildProcess } = {};
@@ -165,9 +165,9 @@ async function publishedFixture(home: string, name: string, lookup = false, secr
   storage.set('plugin-builder:agent-studio:approved:' + pluginId, JSON.stringify(release.permissions));
   // The installation is kept in the Home's one install table; with no catalog for this project, every row there is installed here.
   const install = withInstalls(home, (rows, db) => {
-    const runtime = new PluginRuntime(rows, undefined, { hostIds: ISOLATED_HOST_IDS, permissionDeclarations: projectedPermissionDeclarations });
+    const runtime = new PluginRuntime(rows, undefined, { owners: ISOLATED_OWNERS, permissionDeclarations: projectedPermissionDeclarations });
     // The person switched on what the operations use (BL-701): the platform capabilities.
-    const installed = runtime.install({ trust: release.packaged!.trust, definition: sandboxedPluginDefinition(release, release.permissions, release.packaged!.manifest), deployment: 'local',
+    const installed = runtime.install({ definition: sandboxedPluginDefinition(release, release.permissions, release.packaged!.manifest), deployment: 'local',
       grants: ['storage:private', 'capabilities:call', ...(secretRefs.length ? ['network:request', 'secret:use'] : [])] }).install;
     if (neverInstalled) db.prepare('DELETE FROM plugin_runtime_installs WHERE install_id = ?').run(installed.install_id);
     return installed;
@@ -277,7 +277,7 @@ test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and sched
         actions: { registry: host.actionRegistry(ref), client: host.actionClient(ref), project_id: DEMO_PROJECT_ID } }));
       await installed.lifecycle('install', release, { consent: true });
       const record = installed.records()[0]!;
-      assert.equal(record.publisher_trust, 'pinned', 'PBU-47-9 a plugin the studio made is installed from its signed package, under the publisher the person pinned');
+      assert.deepEqual([record.execution, record.publisher_signature], ['sandbox', release.packaged!.manifest.publisher.signature], 'PBU-47-9 a plugin the studio made is installed from its signed package, under that package\'s publisher');
       assert.ok(record.grants.includes('capabilities:call'), 'installing granted scheduling with the rest');
     }
     await host.inspectActions(caller, ref);
@@ -848,7 +848,7 @@ test('a failing installed plugin is recorded with its own reason at startup, not
   // Installations are kept in the Home's one install table (batch 109-3).
   const installs = openHomePluginStore(home);
   try {
-    const storage = studioStorage(store.db, DEMO_PROJECT_ID), runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(installs.db), undefined, { hostIds: ISOLATED_HOST_IDS, permissionDeclarations: projectedPermissionDeclarations });
+    const storage = studioStorage(store.db, DEMO_PROJECT_ID), runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(installs.db), undefined, { owners: ISOLATED_OWNERS, permissionDeclarations: projectedPermissionDeclarations });
     const publisher = newPublisher();
     const installIdOf = (buildId: string) => 'plugin-install-' + createHash('sha256').update(buildId + '\u0000' + publisher.identity).digest('hex').slice(0, 32);
     // The plugin restored first also sorts first by plugin id, so the Supervisor's sorted failure list starts with it.
@@ -866,7 +866,7 @@ test('a failing installed plugin is recorded with its own reason at startup, not
         design: { id: 'one', catalog: 'actions/1', title: 'Fixture ' + buildId.slice(-3), description: 'F', rationale: 'F', journey: [], contract, parts: [], acceptance: [] },
         nodes: [], manifest: buildManifest(contract), permissions: { storage: ['read'] }, publishedAt: new Date().toISOString() } satisfies AgentRelease, publisher);
       storage.set('plugin-builder:agent-studio:approved:' + pluginId, JSON.stringify(release.permissions));
-      const { install } = runtime.install({ trust: release.packaged!.trust, definition: sandboxedPluginDefinition(release, release.permissions, release.packaged!.manifest), deployment: 'local', grants });
+      const { install } = runtime.install({ definition: sandboxedPluginDefinition(release, release.permissions, release.packaged!.manifest), deployment: 'local', grants });
       assert.equal(install.install_id, installIdOf(buildId), 'the order below is the order of the real installation ids');
       return pluginId;
     };
@@ -997,7 +997,7 @@ async function signedInstallFixture() {
   const confirm = async (bundle: PluginPackageBundle) => {
     const client = host.actionClient(reference);
     const preview = await client.invoke(person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle }) as { preview_id: string };
-    return client.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true, pin_label: 'Test publisher' });
+    return client.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true });
   };
   const control = async () => (await openedByHost(host, reference)).withProject(reference, runtime => ensureInstalledPlugins({ store: runtime.store, projectId: DEMO_PROJECT_ID, homeDirectory: home,
     actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, project_id: DEMO_PROJECT_ID } }));
@@ -1007,14 +1007,12 @@ async function signedInstallFixture() {
     async close() { try { await host.close(); } finally { await rm(home, { recursive: true, force: true }); } } };
 }
 
-test('T2-FIX-02 a failed signed-package install keeps its pin and immutable package, but no installation can run, also after restart', mac, async () => {
+test('T2-FIX-02 a failed signed-package install keeps its immutable package, but no installation can run, also after restart', mac, async () => {
   const h = await signedInstallFixture(), publisher = newPublisher();
   const bundle = signedPackage(publisher, files => { files['plugin.mjs'] = "throw new Error('T2 package startup failed');"; });
   const confirm = () => h.confirm(bundle);
   try {
     await assert.rejects(confirm(), /安装没有完成/);
-    const pins = h.ledger.publishers();
-    assert.equal(pins.length, 1); assert.equal(pins[0]!.key_id, publisher.identity);
     const directories = await readdir(join(h.home, 'plugin-packages'));
     assert.equal(directories.length, 1);
     const saved = join(h.home, 'plugin-packages', directories[0]!, 'bundle.json'), bytes = await readFile(saved);
@@ -1030,7 +1028,6 @@ test('T2-FIX-02 a failed signed-package install keeps its pin and immutable pack
     await absent();
     await h.reopen(); await absent();
     await assert.rejects(confirm(), /安装没有完成/);
-    assert.deepEqual(h.ledger.publishers(), pins, 'retry does not replace the person\'s pin');
     assert.deepEqual(await readdir(join(h.home, 'plugin-packages')), directories, 'retry reuses the immutable package directory');
     assert.deepEqual(await readFile(saved), bytes); await absent();
   } finally { await h.close(); }
@@ -1044,52 +1041,15 @@ test('T2-FIX-05 BL623-02 a rollback returns plugin.state_invalid, and an upgrade
     const records = () => installed.platform.runtime.list().filter(row => row.plugin_id === PACKAGE_PLUGIN_ID);
     const before = records(), approvalKey = 'plugin-builder:agent-studio:approved:' + PACKAGE_PLUGIN_ID;
     assert.equal(before[0]!.state, 'running', 'the package is genuinely installed and started before the refusals');
-    const approval = installed.storage.get(approvalKey), pins = h.ledger.publishers(), bytes = await readFile(release.bundlePath);
+    const approval = installed.storage.get(approvalKey), bytes = await readFile(release.bundlePath);
     // An installation moves to a newer package and nowhere else (PBU-47-9): the lifecycle has no rollback, and a caller that asks for one all the same is refused.
     for (const action of ['upgrade', 'rollback'] as const) {
       await assert.rejects(installed.lifecycle(action as 'upgrade', release, { consent: true }), error => error instanceof ActionError
         && error.code === (action === 'upgrade' ? 'plugin.upgrade_required' : 'plugin.state_invalid'));
       assert.deepEqual(records(), before); assert.equal(installed.storage.get(approvalKey), approval);
-      assert.deepEqual(h.ledger.publishers(), pins); assert.deepEqual(await readFile(release.bundlePath), bytes);
+      assert.deepEqual(await readFile(release.bundlePath), bytes);
       assert.equal(installed.releaseFor(PACKAGE_PLUGIN_ID)?.packaged?.manifest.version, '1.0.0');
     }
-  } finally { await h.close(); }
-});
-
-test('RAC-392 S-87 an installation of a publisher taken back is stopped when the project opens, cannot be enabled, is not read back from its package, and says why', mac, async () => {
-  const h = await signedInstallFixture(), publisher = newPublisher(), bundle = signedPackage(publisher);
-  try {
-    await h.confirm(bundle);
-    const release = h.packages.load(PACKAGE_PLUGIN_ID, publisher.identity, '1.0.0');
-    new PluginInstallService({ ledger: h.ledger, packages: h.packages, installInProject: async () => undefined, installInHome: async () => undefined, installed: async () => [], control: async () => 'disabled' }).revokePublisher(publisher.identity);
-    const stopped = async () => {
-      const installed = await h.control();
-      assert.notEqual(installed.platform.runtime.list().find(row => row.plugin_id === PACKAGE_PLUGIN_ID)?.state, 'running', 'stopped, not left running');
-      assert.notEqual(installed.platform.supervisor.state(PACKAGE_PLUGIN_ID)?.status, 'running', 'the Supervisor does not run it either');
-      await assert.rejects(installed.lifecycle('enable', release, {}), (error: unknown) => error instanceof ActionError && error.code === 'plugin.publisher_revoked');
-      assert.equal(installed.releaseFor(PACKAGE_PLUGIN_ID), undefined, 'a package of a publisher taken back is not read back for a run');
-      assert.match(installed.recoveryErrors.get(PACKAGE_PLUGIN_ID) ?? '', /撤销/, 'the person is told why');
-      assert.equal(h.packages.load(PACKAGE_PLUGIN_ID, publisher.identity, '1.0.0').pluginId, PACKAGE_PLUGIN_ID, 'the kept package and its data are not removed');
-    };
-    await stopped();
-    await h.reopen(); await stopped();
-  } finally { await h.close(); }
-});
-
-test('RAC-392 S-87 a Host restarted right after a publisher was taken back, before any project looked, does not start what it signed, although the package verifies as pinned', mac, async () => {
-  const h = await signedInstallFixture(), publisher = newPublisher(), bundle = signedPackage(publisher);
-  try {
-    await h.confirm(bundle);
-    const running = await h.control();
-    assert.equal(running.platform.runtime.list().find(row => row.plugin_id === PACKAGE_PLUGIN_ID)?.state, 'running', 'it was running when the publisher was taken back');
-    const release = h.packages.load(PACKAGE_PLUGIN_ID, publisher.identity, '1.0.0');
-    new PluginInstallService({ ledger: h.ledger, packages: h.packages, installInProject: async () => undefined, installInHome: async () => undefined, installed: async () => [], control: async () => 'disabled' }).revokePublisher(publisher.identity);
-    // The restart is the first thing that looks: the installation's record still says it runs, and the package on disk still verifies against its pin.
-    const restarted = await h.reopen();
-    assert.notEqual(restarted.platform.runtime.list().find(row => row.plugin_id === PACKAGE_PLUGIN_ID)?.state, 'running', 'not started again');
-    assert.notEqual(restarted.platform.supervisor.state(PACKAGE_PLUGIN_ID)?.status, 'running', 'the Supervisor does not run it either');
-    await assert.rejects(restarted.lifecycle('enable', release, {}), (error: unknown) => error instanceof ActionError && error.code === 'plugin.publisher_revoked');
-    assert.match(restarted.recoveryErrors.get(PACKAGE_PLUGIN_ID) ?? '', /撤销/, 'the person is told why');
   } finally { await h.close(); }
 });
 
@@ -1354,8 +1314,8 @@ for (const [order, gonePluginId, keptPluginId] of [
       design: { id: 'one', catalog: 'actions/1', title: 'Second fixture', description: 'F', rationale: 'F', journey: [], contract, parts: [], acceptance: [] },
       nodes: [], manifest: buildManifest(contract), permissions: { storage: ['read'] }, publishedAt: new Date().toISOString() } satisfies AgentRelease, newPublisher());
     storage.set('plugin-builder:agent-studio:approved:' + pluginId, JSON.stringify(release.permissions));
-    const install = withInstalls(home, rows => new PluginRuntime(rows, undefined, { hostIds: ISOLATED_HOST_IDS, permissionDeclarations: projectedPermissionDeclarations })
-      .install({ trust: release.packaged!.trust, definition: sandboxedPluginDefinition(release, release.permissions, release.packaged!.manifest), deployment: 'local', grants: ['storage:private'] }).install);
+    const install = withInstalls(home, rows => new PluginRuntime(rows, undefined, { owners: ISOLATED_OWNERS, permissionDeclarations: projectedPermissionDeclarations })
+      .install({ definition: sandboxedPluginDefinition(release, release.permissions, release.packaged!.manifest), deployment: 'local', grants: ['storage:private'] }).install);
     second = { pluginId, installId: install.install_id };
   } finally { store.close(); }
   assert.ok(second);

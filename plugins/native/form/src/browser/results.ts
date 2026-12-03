@@ -1,8 +1,8 @@
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FormQuestion, FormSubmissionRecord } from "../contract.js";
 import { make } from "./dom.js";
-import { collectAnswers, missingRequired } from "./fields.js";
-import type { FormPage } from "./page.js";
+import { collectAnswers, missingRequired, questionsDiffer } from "./fields.js";
+import type { FormAnswer, FormPage } from "./page.js";
 import { setBusy, setTab, showNote } from "./status.js";
 import type { Translate } from "./types.js";
 
@@ -118,8 +118,13 @@ export const submitPreview = async (page: FormPage) => {
     await loadResults(page);
     setTab(page, "results");
     showNote(page, uiText.text("form.result.submitted"), false);
-  } catch (error) { showNote(page, (error as Error).message, true); }
-  finally { setBusy(page, false); }
+  } catch (error) {
+    // Answers are checked against the questions as they are now. When that refusal comes from questions changed elsewhere since the
+    // preview was drawn, say so plainly; what was filled in stays on the page.
+    const now = (error as { code?: unknown }).code === "form.invalid"
+      ? await page.request<FormAnswer>("GET", "/" + encodeURIComponent(sel.id)).then(answer => answer.form.questions || [], () => null) : null;
+    showNote(page, now && questionsDiffer(page.previewQuestions, now) ? uiText.text("form.preview.questions-changed") : (error as Error).message, true);
+  } finally { setBusy(page, false); }
 };
 
 /** Answer files picked in 「导入答卷」: what was taken, skipped as already in, or refused, said in one note. */

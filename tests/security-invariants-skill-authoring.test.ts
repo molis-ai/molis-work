@@ -186,7 +186,7 @@ test("SKL-41-2-AU-04 a package of the same id from another publisher is not the 
     // Whose it is comes from the installed record's publisher, compared with this Home's key (not from a version this Home also signed).
     const bundle = signedContentPackage(newPublisher(), { pluginId: SKILL_AUTHORED_PLUGIN_UUIDS.project, skills: [{ id: "foreign", body: "# 别人的\n\n照做。\n" }] });
     const preview = await h.client.invoke(h.person, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
-    await h.client.invoke(h.person, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Someone else" });
+    await h.client.invoke(h.person, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
     const [entry] = await h.mine();
     assert.ok(entry, "the foreign package's Skill is in the catalog");
     assert.equal((await h.source(entry)).mine, false);

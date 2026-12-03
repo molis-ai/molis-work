@@ -165,8 +165,8 @@ test("RAC-2181 a Home plugin with an older uninstalled record is still stopped k
   assert.ok(older.install < current.install, "the older record comes first in the Runtime's order");
   editRecords(home, db => {
     const record = JSON.parse((db.prepare("SELECT record_json FROM plugin_runtime_installs WHERE install_id = ?").get(current.install) as { record_json: string }).record_json);
-    db.prepare("INSERT INTO plugin_runtime_installs (install_id, record_json, publisher_trust) VALUES (?, ?, ?)")
-      .run(older.install, JSON.stringify({ ...record, install_id: older.install, state: "uninstalled", publisher_signature: "home-closetwo-before" }), record.publisher_trust);
+    db.prepare("INSERT INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)")
+      .run(older.install, JSON.stringify({ ...record, install_id: older.install, state: "uninstalled", publisher_signature: "home-closetwo-before" }));
   });
   assert.deepEqual(platform.runtime.list().filter(record => record.plugin_id === two.id).map(record => record.install_id), [older.install, current.install]);
   const stopsOf = recordStops(platform);

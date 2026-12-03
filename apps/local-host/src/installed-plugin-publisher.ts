@@ -2,13 +2,12 @@ import { createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sig
 import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
-import { pluginErrors, type PluginPackageSigner } from '@molis-ai/molis-work-contracts/platform/plugin';
+import type { PluginPackageSigner } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { createLazyFileSecretStore } from '@molis-ai/molis-work-storage';
 import { pluginPublisherIdentity } from '@molis-ai/molis-work-plugin-runtime';
-import { HomeConsentLedger } from './home-plugin-store.js';
 
-/** The Home's one publisher identity is the platform's (47-1 D): its own refusal, and the platform's revoked publisher. */
-const failures = { ...defineErrorCodes('plugin', { publisher_identity_invalid: 'invalid' }), publisher_revoked: pluginErrors.publisher_revoked };
+/** The Home's one publisher identity is the platform's (47-1 D), with its own refusal. */
+const failures = defineErrorCodes('plugin', { publisher_identity_invalid: 'invalid' });
 const REF = 'plugin-builder-publisher:signing-key';
 interface Identity { secret_ref: string; key_id: string; public_key_spki_base64: string }
 interface PublisherControl { beforeEffect(): Promise<void>; assertCurrent(): void }
@@ -52,10 +51,7 @@ async function openPublisherIdentity(home: string, control: PublisherControl, pu
   try { key = createPrivateKey(encoded); } catch { return invalid(); }
   const publicKey = createPublicKey(key), keyId = pluginPublisherIdentity(publicKey), spki = publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
   if (known && (known.key_id !== keyId || known.public_key_spki_base64 !== spki)) return invalid();
-  const assertCurrent = () => {
-    control.assertCurrent();
-    if (new HomeConsentLedger(home).publishers().some(pin => pin.key_id === keyId && pin.revoked_at)) throw failures.publisher_revoked('这个 Home 的发布者已撤销，不能重新生成身份绕过撤销；已有产物保留');
-  };
+  const assertCurrent = () => control.assertCurrent();
   const identity = { key, keyId, spki, assertCurrent };
   if (!publish) return identity;
   assertCurrent();

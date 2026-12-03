@@ -143,8 +143,8 @@ function upgradeHome(request: HomeCall, publish: () => void): void {
 export function upgradeInstalledDatabase(request: DatabaseUpgradeCall, publish: () => void): void {
   const { target, change: { previous, current } } = request;
   if (previous.sync?.collections.length || target.sync?.collections.length) throw storageRefusal();
-  if (current.publisher_trust !== "pinned" || current.plugin_id !== target.plugin_uuid || !target.databases) {
-    throw pluginErrors.upgrade_validation_failed("插件库升级需要验证过的已安装发布者");
+  if (current.execution !== "sandbox" || current.plugin_id !== target.plugin_uuid || !target.databases) {
+    throw pluginErrors.upgrade_validation_failed("插件库升级只给已安装的沙箱插件包");
   }
   if (request.op === "upgrade-project-database" && previous.databases?.project && target.databases.project) upgradeProject(request, publish);
   else if (request.op === "upgrade-home-database" && previous.databases?.home && target.databases.home) upgradeHome(request, publish);

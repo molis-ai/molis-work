@@ -437,7 +437,7 @@ function normalizeAnswers(
 ): Record<string, string> {
   const next: Array<[string, string]> = [];
   const ids = new Set(questions.map(question => question.id));
-  if (Object.keys(answers).some(key => !ids.has(key))) throw formErrors.invalid("答卷含有不存在的题目，请重新读取问卷");
+  if (Object.keys(answers).some(key => !ids.has(key))) throw formErrors.invalid("有的答案对不上问卷现在的题目，问卷可能刚被改过，请重新读取问卷后再提交");
   for (const question of questions) {
     const value = Object.hasOwn(answers, question.id) ? String(answers[question.id] ?? "").trim() : "";
     if (question.required && !value) {

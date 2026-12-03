@@ -19,7 +19,7 @@ import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platfo
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { HomeConsentLedger, MolisWorkLocalHost, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { newPublisher, signedPackage, type PackageFiles } from "./fixtures/sandbox-package.js";
 import { residentManagement } from "./fixtures/resident-management.js";
 import { person, ref, runtimeStore } from "./fixtures/home-sandbox.js";
@@ -44,9 +44,9 @@ test("RAC-792 W4-01 the probe installed from a signed package through the reside
     { env: { ...process.env, MOLIS_WORK_HOME: env.home, MOLIS_WORK_WEB_URL: env.origin }, timeout: 60_000 }).then(
     ok => ({ code: 0, out: json(ok.stdout) }), (error: { code: number; stderr: string }) => ({ code: error.code, out: json(error.stderr) }));
   // Installation records live in the Home's one install store (batch 109-3, #2371), whichever project the plugin is installed in. The store keeps
-  // what lasts (`installed`, its trust and version); whether it runs is the project's, in memory, as the project's own list of installed plugins says.
+  // what lasts (`installed` and its version); whether it runs is the project's, in memory, as the project's own list of installed plugins says.
   const records = async () => existsSync(join(env.home, "plugin-runtime", "plugin-runtime.db")) ? runtimeStore(env.home, db => new SqlitePluginRuntimeRepository(db).list()
-    .filter((item: PluginInstanceRecord) => item.plugin_id === PROBE_ID).map(item => ({ trust: item.publisher_trust, state: item.state, version: item.version }))) : [];
+    .filter((item: PluginInstanceRecord) => item.plugin_id === PROBE_ID).map(item => ({ state: item.state, version: item.version }))) : [];
   const states = async (host: MolisWorkLocalHost = env.host) => ((await host.actionClient(env.reference).invoke(person(env.project.project_id), ref(pluginInstallActions.installed), {})) as
     { plugins: ProjectPluginInstalledView[] }).plugins.filter(plugin => plugin.plugin_id === PROBE_ID).map(plugin => plugin.state);
   const publisher = newPublisher();
@@ -64,13 +64,13 @@ test("RAC-792 W4-01 the probe installed from a signed package through the reside
   const preview = await cli(file);
   assert.equal(preview.code, 0, JSON.stringify(preview.out));
   assert.equal(preview.out.installed, false, "a preview installs nothing");
-  assert.deepEqual([await records(), new HomeConsentLedger(env.home).publishers()], [[], []]);
+  assert.deepEqual(await records(), []);
 
-  const installed = await cli(file, "--confirm", "--pin-as", "Probe publisher");
+  const installed = await cli(file, "--confirm");
   assert.equal(installed.code, 0, JSON.stringify(installed.out));
   assert.deepEqual(installed.out.installed, { plugin_id: PROBE_ID, version: "1.0.0", publisher_key_id: publisher.identity });
-  assert.deepEqual(await records(), [{ trust: "pinned", state: "installed", version: "1.0.0" }],
-    "installed under the pin the person gave, where the built-in half runs with the Host build's trust");
+  assert.deepEqual(await records(), [{ state: "installed", version: "1.0.0" }],
+    "installed as the person confirmed, as any package is");
   assert.deepEqual(await states(), ["running"], "and running in the project it was installed into");
   assert.deepEqual(await discovered(), [`generated.${build}.notes.add`, `generated.${build}.notes.list`]);
   const client = env.host.actionClient(env.reference);
@@ -81,7 +81,7 @@ test("RAC-792 W4-01 the probe installed from a signed package through the reside
   await writeFile(file, JSON.stringify(signedPackage(publisher, readsBeforeAdding, { pluginId: PROBE_ID, version: "1.1.0" })));
   const again = await cli(file, "--confirm");
   assert.equal(again.code, 1, "BL-623: no upgrade of a signed package through the install path");
-  assert.deepEqual(await records(), [{ trust: "pinned", state: "installed", version: "1.0.0" }], "the refused package changed nothing");
+  assert.deepEqual(await records(), [{ state: "installed", version: "1.0.0" }], "the refused package changed nothing");
   assert.deepEqual(await states(), ["running"], "and it still runs");
 
   // The resident Host restarts: the same installation runs again from its kept package, with its data.
@@ -91,7 +91,7 @@ test("RAC-792 W4-01 the probe installed from a signed package through the reside
   restarted.configurePersonalPlanning(env.home, withMolisWorkProjectCatalog);
   try {
     const found = await discovered(restarted);
-    assert.deepEqual(await records(), [{ trust: "pinned", state: "installed", version: "1.0.0" }]);
+    assert.deepEqual(await records(), [{ state: "installed", version: "1.0.0" }]);
     assert.deepEqual(await states(restarted), ["running"]);
     assert.deepEqual(found, [`generated.${build}.notes.add`, `generated.${build}.notes.list`]);
     assert.deepEqual(await restarted.actionClient(env.reference).invoke(caller, action("notes.list"), {}), [{ id: "1", text: "first probe note" }]);

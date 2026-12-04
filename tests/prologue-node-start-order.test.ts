@@ -148,40 +148,41 @@ test("CORE-01 CORE-16: setup failure before startAgentRun cleans up code-intelli
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test("C-09 a round's scope, carrying its task's text, is not written when its caller stops being current while it waits behind another save of its project", async () => {
-  const saves: Record<string, { task: string }>[] = [];
-  let release!: () => void;
-  const held = new Promise<void>(resolve => { release = resolve; });
-  const store = { load: async () => ({}), save: async (_project: string, scopes: Record<string, { task: string }>) => { saves.push(structuredClone(scopes)); if (saves.length === 1) await held; } };
-  const index = { read: async () => ({ owner: { project_id: "p" } }) };
-  // Past the scope only the project cell's sync follows; this Runtime has no boards, so a begin that got that far fails there.
-  const boards = createConversationBoards({ boards: { open: async () => { throw new Error("no boards here"); } } } as never, index as never, store, () => true);
-  const round = (task: string) => ({ run_id: `run-${task}`, task, directory: "/w", paths: [] });
-  const first = boards.project.begin("a", round("first"), () => undefined);
-  let current = true;
-  const second = boards.project.begin("b", round("把周报发给全组"), () => { if (!current) throw new Error("授权已撤回"); });
-  // The second waits behind the first save; its caller is withdrawn meanwhile.
-  await new Promise<void>(resolve => setImmediate(resolve));
-  current = false;
-  release();
-  await assert.rejects(first, /no boards here/);
-  await assert.rejects(second, /授权已撤回/);
-  assert.equal(saves.length, 1, "only the first round's scope was saved");
-  assert.ok(saves.every(scopes => !JSON.stringify(scopes).includes("把周报发给全组")), "the withdrawn round's task text is stored nowhere");
-});
-
-test("C-09 through the round's own start (`attachStartedRound`), a scope carrying the task's text is not written when the caller is withdrawn while the save waits behind another of its project", async () => {
+/**
+ * A project whose conversation scopes save through a store that holds the first save until released, with another round ("a")
+ * already saving first. Past the scope only the project cell's sync follows; this Runtime has no boards, so a begin that got
+ * that far fails there.
+ */
+function heldProject() {
   const saves: Record<string, { task: string }>[] = [];
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   const store = { load: async () => ({}), save: async (_project: string, scopes: Record<string, { task: string }>) => { saves.push(structuredClone(scopes)); if (saves.length === 1) await held; } };
   const boards = createConversationBoards({ boards: { open: async () => { throw new Error("no boards here"); } } } as never, { read: async () => ({ owner: { project_id: "p" } }) } as never, store, () => true);
-  const state = createRoundState();
-  const deps = { state, index: { update: async () => {} }, conversationBoards: boards };
-  // Another round of the project is saving its scope first.
   const first = boards.project.begin("a", { run_id: "run-a", task: "first", directory: "/w", paths: [] }, () => undefined);
+  const storedNowhere = (text: string) => saves.every(scopes => !JSON.stringify(scopes).includes(text));
+  return { saves, release, boards, first, storedNowhere };
+}
+
+test("C-09 a round's scope, carrying its task's text, is not written when its caller stops being current while it waits behind another save of its project", async () => {
+  const project = heldProject();
   let current = true;
-  const input = { session_id: "b", task: "把周报发给全组", assertBeforeDispatch() { if (!current) throw new Error("授权已撤回"); } };
+  const second = project.boards.project.begin("b", { run_id: "run-b", task: "把周报发给全组", directory: "/w", paths: [] }, () => { if (!current) throw new Error("授权已撤回"); });
+  // The second waits behind the first save; its caller is withdrawn meanwhile.
+  await new Promise<void>(resolve => setImmediate(resolve));
+  current = false;
+  project.release();
+  await assert.rejects(project.first, /no boards here/);
+  await assert.rejects(second, /授权已撤回/);
+  assert.equal(project.saves.length, 1, "only the first round's scope was saved");
+  assert.ok(project.storedNowhere("把周报发给全组"), "the withdrawn round's task text is stored nowhere");
+});
+
+test("C-09 through the round's own start (`attachStartedRound`), a scope carrying the task's text is not written when the caller is withdrawn while the save waits behind another of its project", async () => {
+  const project = heldProject();
+  const deps = { state: createRoundState(), index: { update: async () => {} }, conversationBoards: project.boards };
+  let current = true, checks = 0;
+  const input = { session_id: "b", task: "把周报发给全组", assertBeforeDispatch() { checks += 1; if (!current) throw new Error("授权已撤回"); } };
   const started = { run: { ref: { kind: "run", id: "run-b", revision: 1 }, state: "running" }, control: { stop() {}, steer: async () => {} }, policy: undefined };
   const at = { started, session: { ref: { kind: "session", id: "b", revision: 1 } }, root: undefined, attemptIndex: 0, actionController: new AbortController(),
     surface: { noteRun() {} }, hasActions: false, projectDirectory: "/w", plan: undefined, stepBoard: undefined, stopping: () => false,
@@ -189,10 +190,13 @@ test("C-09 through the round's own start (`attachStartedRound`), a scope carryin
   const attached = attachStartedRound(deps as never, input as never, at as never);
   await new Promise<void>(resolve => setImmediate(resolve));
   // Still current when it asked to save (so it queued): withdrawn while it waits.
+  assert.ok(checks >= 1, "the round was checked current before it asked to save");
+  const beforeWithdrawal = checks;
   current = false;
-  release();
-  await assert.rejects(first, /no boards here/);
+  project.release();
+  await assert.rejects(project.first, /no boards here/);
   await attached;
-  assert.equal(saves.length, 1, "only the other round's scope was saved");
-  assert.ok(saves.every(scopes => !JSON.stringify(scopes).includes("把周报发给全组")), "the withdrawn round's task text is stored nowhere");
+  assert.equal(checks - beforeWithdrawal, 1, "the queued save asked the caller once more, after the withdrawal");
+  assert.equal(project.saves.length, 1, "only the other round's scope was saved");
+  assert.ok(project.storedNowhere("把周报发给全组"), "the withdrawn round's task text is stored nowhere");
 });

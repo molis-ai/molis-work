@@ -1,15 +1,17 @@
+import { mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   DatasetColumn,
   DatasetColumnInput,
   DatasetColumnType,
+  DatasetEditedCell,
   DatasetRecord,
   DatasetRow,
   DatasetRowInput,
   DatasetSummary,
   DatasetVersionRecord,
 } from "./contract.js";
-import { DATASET_TABLE_BODY_BYTES, datasetSaveBodyBytes } from "./contract.js";
+import { DATASET_TABLE_BODY_BYTES, datasetContent, datasetSaveBodyBytes } from "./contract.js";
 import { datasetErrors } from "./error.js";
 import { DATASET_DATABASE } from "./database.js";
 export { DATASET_DATABASE };
@@ -100,12 +102,18 @@ export class DatasetStore {
     description?: string;
     columns?: readonly DatasetColumnInput[];
     rows?: readonly DatasetRowInput[];
-    expected_version?: number;
+    /** The table version the page or tool read; columns and rows saved with it keep what was added or changed after it. */
+    read_version?: number;
+    /** The columns and rows the person added or changed since that read; without it, every sent one that differs counts. */
+    edited?: readonly string[];
+    /** The cells the person changed since that read: of a row another writer also changed, only these are the person's. */
+    edited_cells?: readonly DatasetEditedCell[];
   }): DatasetRecord {
     const current = this.get(id);
-    assertDatasetVersion(current, patch.expected_version);
-    const columns = patch.columns !== undefined ? normalizeColumns(patch.columns) : current.columns;
-    const rows = normalizeRows(patch.rows !== undefined ? patch.rows : current.rows, columns);
+    const version = current.version + 1;
+    const edited = patch.edited || patch.edited_cells ? new Set([...patch.edited ?? [], ...(patch.edited_cells ?? []).map(cell => cell.row_id)]) : undefined;
+    const columns = patch.columns !== undefined ? mergeColumns(current.columns, patch.columns, patch.read_version, edited, version) : current.columns;
+    const rows = mergeRows(current.rows, patch.rows, columns, patch.read_version, edited, patch.edited_cells, version);
     const next: DatasetRecord = {
       ...current,
       title: patch.title !== undefined ? normalizeTitle(patch.title) : current.title,
@@ -114,7 +122,7 @@ export class DatasetStore {
       columns,
       rows,
       updated_at: new Date().toISOString(),
-      version: current.version + 1,
+      version,
     };
     this.write(next, false);
     return next;
@@ -256,7 +264,8 @@ export class DatasetStore {
 
   saveVersion(id: string, note?: string): DatasetVersionRecord {
     return this.atomically(() => {
-    const snapshot = this.get(id);
+    // A snapshot keeps the table's content: the merge stamps belong to the live table, and a rollback stamps what it puts back.
+    const snapshot = datasetContent(this.get(id));
     const record: DatasetVersionRecord = {
       id: crypto.randomUUID(),
       dataset_id: id,
@@ -426,10 +435,6 @@ function csvRecords(text: string): string[][] {
   return records;
 }
 
-export function assertDatasetVersion(current: DatasetRecord, expectedVersion?: number): void {
-  if (expectedVersion !== undefined && expectedVersion !== current.version) throw datasetErrors.conflict("数据表已被其他窗口修改，请重新读取；当前草稿未覆盖服务器内容");
-}
-
 export function fromRow(row: DatasetRowDb, partition: string): DatasetRecord {
   const pending = row.publication_pending_json ? JSON.parse(row.publication_pending_json) as NonNullable<DatasetRecord["publication_pending"]> : null;
   return {
@@ -453,6 +458,10 @@ function normalizeTitle(value: string): string {
   return value.trim() || "未命名数据表";
 }
 
+const stamp = (key: "added_at_version" | "changed_at_version", value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? { [key]: value as number } : {};
+/** A carried or stored item keeps its stamps; a save restamps through `stampItems`. */
+const stamps = (item: DatasetColumnInput | DatasetRowInput) => ({ ...stamp("added_at_version", item.added_at_version), ...stamp("changed_at_version", item.changed_at_version) });
+
 function normalizeColumns(value: readonly DatasetColumnInput[]): DatasetColumn[] {
   if (!Array.isArray(value)) throw datasetErrors.invalid("列须是列表");
   return value.map((column, index) => ({
@@ -460,7 +469,56 @@ function normalizeColumns(value: readonly DatasetColumnInput[]): DatasetColumn[]
     name: normalizeColumnName(column.name, index),
     type: column.type && COLUMN_TYPES.includes(column.type) ? column.type : "text",
     order: index + 1,
+    ...stamps(column),
   }));
+}
+
+/** Whether two columns define the same thing: position and stamps are not content. */
+function sameColumn(a: DatasetColumn, b: DatasetColumn): boolean {
+  return a.name === b.name && a.type === b.type;
+}
+
+/** Whether two rows hold the same cells; a cell one leaves out is empty. */
+function sameRow(a: DatasetRow, b: DatasetRow): boolean {
+  return [...new Set([...Object.keys(a.cells), ...Object.keys(b.cells)])].every(key => (a.cells[key] ?? "") === (b.cells[key] ?? ""));
+}
+
+/**
+ * A saved column list on the latest table (decision 70): columns added or changed elsewhere after the read stay, a column both
+ * changed takes the person's definition (columns are never copied), and every column is stamped.
+ */
+function mergeColumns(current: readonly DatasetColumn[], input: readonly DatasetColumnInput[], readVersion: number | undefined, edited: ReadonlySet<string> | undefined, version: number): DatasetColumn[] {
+  const body = normalizeColumns(input);
+  const fresh = body.filter((_, index) => !input[index]?.id).map(column => column.id);
+  const merged = mergeUnseenItems({ server: current, body, readVersion, edited: edited && new Set([...edited, ...fresh]), same: sameColumn, bothChanged: "mine" }).items;
+  return stampItems(current, merged.map((column, index) => ({ ...column, order: index + 1 })), version, sameColumn);
+}
+
+/**
+ * The rows a save leaves, cell by cell (decision 70). Saved with the version it read, a row another writer changed since keeps that
+ * writer's cells except the ones the person changed (`edited_cells`; without them, every cell the person sent); a cell both changed is
+ * the person's; rows added elsewhere stay; a cell the save does not carry (a column it had not seen) keeps what is stored. Without a
+ * read version the rows are taken as written. Every row fits the final columns and is stamped.
+ */
+function mergeRows(current: readonly DatasetRow[], input: readonly DatasetRowInput[] | undefined, columns: readonly DatasetColumn[], readVersion: number | undefined,
+  edited: ReadonlySet<string> | undefined, editedCells: readonly DatasetEditedCell[] | undefined, version: number): DatasetRow[] {
+  let rows: readonly DatasetRow[] = current;
+  if (input !== undefined) {
+    if (!Array.isArray(input)) throw datasetErrors.invalid("行须是列表");
+    const body = input.map(row => ({ id: row.id || crypto.randomUUID(), cells: Object.fromEntries(Object.entries(row.cells ?? {}).map(([key, value]) => [key, String(value ?? "")])), ...stamps(row) }));
+    const fresh = body.filter((_, index) => !input[index]?.id).map(row => row.id);
+    const cellsOf = new Map<string, string[]>();
+    for (const cell of editedCells ?? []) cellsOf.set(cell.row_id, [...cellsOf.get(cell.row_id) ?? [], cell.column_id]);
+    const combine = (theirs: DatasetRow, mine: DatasetRow): DatasetRow => {
+      const changed = cellsOf.get(mine.id);
+      const own = changed ? Object.fromEntries(changed.filter(key => key in mine.cells).map(key => [key, mine.cells[key]!])) : mine.cells;
+      return { ...mine, cells: { ...theirs.cells, ...own } };
+    };
+    rows = mergeUnseenItems({ server: current, body, readVersion, edited: edited && new Set([...edited, ...fresh]), same: sameRow, bothChanged: combine }).items;
+  }
+  const stored = readVersion !== undefined || input === undefined ? new Map(current.map(row => [row.id, row])) : null;
+  const fitted = rows.map(row => ({ ...row, cells: Object.fromEntries(columns.map(column => [column.id, String(row.cells[column.id] ?? stored?.get(row.id)?.cells[column.id] ?? "")])) }));
+  return stampItems(current, fitted, version, sameRow);
 }
 
 function normalizeColumnName(value: string, index: number): string {
@@ -472,6 +530,7 @@ function normalizeRows(rows: readonly DatasetRowInput[], columns: readonly Datas
   return rows.map((row) => ({
     id: row.id || crypto.randomUUID(),
     cells: Object.fromEntries(columns.map((column) => [column.id, String(row.cells?.[column.id] ?? "")])),
+    ...stamps(row),
   }));
 }
 

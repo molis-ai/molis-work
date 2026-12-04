@@ -61,6 +61,7 @@ export const FORM_STYLES = `
   }
   .form-question:hover { background: color-mix(in srgb, var(--plugin-tint, var(--ink)) 8%, var(--rail)); }
   .form-question > label { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .form-question-copy { grid-column: 1 / -1; justify-self: start; }
   .form-question-options { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
   .form-option-list { display: flex; flex-direction: column; gap: 8px; width: min(100%, 28rem); }
   .form-option-row { display: flex; align-items: center; gap: 8px; width: 100%; }

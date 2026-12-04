@@ -1,6 +1,6 @@
 import { nextPinnedVersion } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginArtifactClient, PluginDatabase } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PPT_ARTIFACT_SCHEMA_VERSION, PPT_ARTIFACT_TYPE_ID, PPT_SUBJECT_KIND, type PptRecord } from "./contract.js";
+import { PPT_ARTIFACT_SCHEMA_VERSION, PPT_ARTIFACT_TYPE_ID, PPT_SUBJECT_KIND, slideContent, type PptRecord } from "./contract.js";
 import { fromRow } from "./store.js";
 import { pptManifest } from "./manifest.js";
 import { pptErrors } from "./error.js";
@@ -23,7 +23,7 @@ export async function promotePpt(database: PluginDatabase, artifacts: PluginArti
       const changes = { updated_at: new Date().toISOString() };
       const { artifact: pinned } = writer.publish({ artifact_id: artifactId, version,
         artifact_type_id: PPT_ARTIFACT_TYPE_ID, schema_version: PPT_ARTIFACT_SCHEMA_VERSION,
-        content: { kind: "inline", payload: JSON.parse(JSON.stringify({ title, description, color_primary, color_background, color_text, slides })) },
+        content: { kind: "inline", payload: JSON.parse(JSON.stringify({ title, description, color_primary, color_background, color_text, slides: slides.map(slideContent) })) },
         metadata: { presentation_id: id, title }, origin: { kind: "pinned", subject: { kind: PPT_SUBJECT_KIND, id }, revision: String(current.version) },
         title, media_type: "application/json", supersedes_version: version > 1 ? version - 1 : null });
       if (!row.compareAndSet(current.version, changes)) throw pptErrors.conflict("固定成果时演示稿已变化，请重新读取");

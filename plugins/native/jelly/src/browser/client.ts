@@ -3,7 +3,7 @@ import { call, isConflict, messageOf } from "./api.js";
 import { noteName } from "./markdown.js";
 import { blankNote, civil, clockLabel, homeZone, parseClock } from "./util.js";
 import { bindPageEvents } from "./events.js";
-import { period, renderCalendar, renderCategories, renderHeader, renderNotes, renderPanel } from "./views.js";
+import { noteMarks, period, renderCalendar, renderCategories, renderHeader, renderNotes, renderPanel } from "./views.js";
 import type {
   Draft,
   Failure,
@@ -275,6 +275,19 @@ export function mountJelly(host: JellyHost): void {
             : "";
       box.dataset.mwState = editor.saving ? "saving" : editor.dirty ? "unsaved" : "saved";
     }
+    for (const box of view!.querySelectorAll<HTMLElement>("[data-jelly-note-marks]")) {
+      const html = noteMarks(box.closest("[data-jelly-day-note]") ? state.dayNote : state.note);
+      if (box.innerHTML !== html) box.innerHTML = html;
+    }
+  }
+  /** Put a merged text into the open editor in place, keeping the caret where it was as far as the text allows. */
+  function paintNoteText(editor: NoteEditor): void {
+    for (const area of view!.querySelectorAll<HTMLTextAreaElement>("[data-jelly-note-body]")) {
+      if ((area.closest("[data-jelly-day-note]") ? state.dayNote : state.note) !== editor) continue;
+      const { selectionStart, selectionEnd } = area;
+      area.value = editor.body;
+      area.setSelectionRange(Math.min(selectionStart, editor.body.length), Math.min(selectionEnd, editor.body.length));
+    }
   }
   const saves = new WeakMap<NoteEditor, Promise<void>>();
   async function saveNote(editor: NoteEditor): Promise<void> {
@@ -306,21 +319,34 @@ export function mountJelly(host: JellyHost): void {
     paintStatus();
     const body = editor.body;
     const previousDay = editor.note?.day ?? null;
+    // The read the text stands on goes with the save, so a save on an older read merges by line instead of overwriting.
+    const read = editor.base ?? (editor.note ? { revision: editor.note.revision, body: editor.note.body } : null);
     try {
       const { note } = await call<{ note: JellyNote }>(
         host,
         "jelly.note.save",
         editor.note
-          ? { id: editor.note.id, body, day: editor.day, expected_revision: editor.note.revision }
+          ? { id: editor.note.id, body, day: editor.day, read_revision: read!.revision, read_body: read!.body }
           : { body, day: editor.day },
       );
       editor.note = note;
-      if (editor.body !== body) editor.dirty = true;
+      if (editor.body === body) {
+        editor.base = undefined;
+        // Another writer's lines merged in: the editor takes the merged text.
+        if (note.body !== body) {
+          editor.body = note.body;
+          paintNoteText(editor);
+        }
+      } else {
+        editor.dirty = true;
+        // Typed on meanwhile: the next save still stands on what this one sent, so it merges again if this one did.
+        editor.base = note.body === body ? undefined : { revision: read?.revision ?? 0, body };
+      }
       // The same note open in the other editor (the day rail and the notes tab) follows, unless it is being written there too.
       const other = editor === state.dayNote ? state.note : state.dayNote;
       if (other.note?.id === note.id && !other.dirty && !other.saving) {
         if (other === state.dayNote && note.day !== state.selected) Object.assign(other, blankNote(state.selected));
-        else Object.assign(other, { note, body: note.body, day: other === state.dayNote ? state.selected : note.day });
+        else Object.assign(other, { note, body: note.body, base: undefined, day: other === state.dayNote ? state.selected : note.day });
       }
       if (note.day) noteDays.add(note.day);
       if (previousDay && previousDay !== note.day) {
@@ -527,7 +553,7 @@ export function mountJelly(host: JellyHost): void {
     const category = state.categories.find((entry) => entry.id === id);
     if (!category) return;
     try {
-      await call(host, "jelly.category.save", { id, ...patch, expected_revision: category.revision });
+      await call(host, "jelly.category.save", { id, ...patch, read_revision: category.revision, read_name: category.name });
     } catch (error) {
       if (isConflict(error)) toast("jelly.conflict.category");
       else fail(error);

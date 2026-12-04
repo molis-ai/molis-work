@@ -226,7 +226,7 @@ test('W3-07-8-02 PG-006 an installed code package reaches the Goal actions only 
 
 const GRANTS_ID = '341f9f8c-c2a6-422e-bf8a-236c7634b4b2', UNDECLARED_ID = 'c0d5a3b8-6f0e-4c56-9d7a-1b2e3f405162';
 
-test('PG006-01 PG006-03 PG006-05 PW-6 PW-4 S-15 an installed code package reaches a Goal action in its own space as the Host\'s permission service decides, whatever its Manifest consumes or declares; refused once the person denies it, when the action is not open to plugins, or presented as another installation or in another project, and no refusal writes', mac, async t => {
+test('PG006-01 PG006-03 PG006-05 PW-6 PW-4 S-15 an installed code package reaches a Goal action in its own space as the Host permission service decides, whatever its Manifest consumes or declares; refused once the person denies it, when the action is not open to plugins, or presented as another installation or in another project, and no refusal writes', mac, async t => {
   const { host, refs: [reference, otherRef], install } = await hostWith(t, [DEMO_PROJECT_ID, 'other-project']);
   const goal_id = 'GRANTED-GOAL', progress = goalPluginActions.progress;
   for (const [projectRef, projectId] of [[reference!, DEMO_PROJECT_ID], [otherRef!, 'other-project']] as const) {
@@ -278,8 +278,9 @@ test('PG006-01 PG006-03 PG006-05 PW-6 PW-4 S-15 an installed code package reache
   assert.equal((await record(undeclared, input('denied', written[0]!))).refused, 'actions.plugin_permission', 'PW-4 once the person denies it, the call is refused');
   assert.deepEqual(await cursors(), written, 'PG006-01 PW-4 no refusal wrote');
 
-  assert.deepEqual(await record(granted, { ...input('unconsumed'), id: goalPluginActions.state.capability_id }), { actor: '' },
-    'PW-6 a read its Manifest does not consume goes ahead in its own space');
+  const unconsumed = await record(granted, { ...input('unconsumed'), id: goalPluginActions.state.capability_id });
+  assert.equal(unconsumed.refused, undefined, 'PW-6 a read its Manifest does not consume goes ahead in its own space');
+  assert.equal(unconsumed.actor, LOCAL_PERSON_ACTOR_ID, 'PW-6 and reads the Goal: its latest progress, by the person');
   assert.deepEqual(await record(granted, input('own', written[0]!)), { actor: LOCAL_PERSON_ACTOR_ID }, 'PG006-03 PW-6 it goes ahead and names the person who ran it, as a built-in plugin\'s call does');
   const recorded = await cursors();
   assert.deepEqual(recorded, [written[0]! + 1, initial[1]], 'PG006-03 one progress event, in its own project only');

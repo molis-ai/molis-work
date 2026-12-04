@@ -135,7 +135,7 @@ test("S-mcp-session-pool deleting a project ends its MCP programs with what they
   await g.ended([person, other]);
 });
 
-test("S-mcp-session-pool uninstalling a plugin ends the MCP sessions of its own calls and of the calls it relayed in every project, and nobody else's; a call already sent reports the uninstall", async t => {
+test("S-mcp-session-pool uninstalling a plugin ends the MCP sessions of its own calls, of the calls it relayed and of the calls another plugin relayed for it in every project, and nobody else's; a call already sent reports the uninstall", async t => {
   const home = await openTestHome(t), g = await groupedConnection(home);
   const [a, b] = [await createPackageProject(home, "Plugin A"), await createPackageProject(home, "Plugin B")];
   const publisher = newPublisher(), content = signedContentPackage(publisher);
@@ -148,11 +148,13 @@ test("S-mcp-session-pool uninstalling a plugin ends the MCP sessions of its own 
   const at = (project_id: string, extra: Partial<Pick<ActionCallContext, "principal" | "delegated_by">> = {}) => mcpSessionOwner({ project_id, principal: { kind: "assistant" }, ...extra });
   const own = (project_id: string) => at(project_id, { principal: { kind: "plugin", plugin_uuid: relayedBy } });
   const closing = [await g.pidOf(own(a.project_id)), await g.pidOf(own(b.project_id)),
-    await g.pidOf(at(a.project_id, { delegated_by: relayedBy })), await g.pidOf(at(b.project_id, { delegated_by: relayedBy, principal: { kind: "mcp_client", client_id: "client-1" } }))];
+    await g.pidOf(at(a.project_id, { delegated_by: relayedBy })), await g.pidOf(at(b.project_id, { delegated_by: relayedBy, principal: { kind: "mcp_client", client_id: "client-1" } })),
+    // Another plugin relaying for the uninstalled one: the session is kept apart under the relaying plugin, and still closes by its subject field.
+    await g.pidOf(at(a.project_id, { delegated_by: "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d", principal: { kind: "plugin", plugin_uuid: relayedBy } }))];
   const staying = [await g.pidOf(at(a.project_id)), await g.pidOf(at(b.project_id)),
     await g.pidOf(at(a.project_id, { principal: { kind: "plugin", plugin_uuid: "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d" } })),
     await g.pidOf(at(a.project_id, { delegated_by: "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d" }))];
-  assert.equal(new Set([...closing, ...staying]).size, 8, "each plugin, each relay and the person have a session of their own in each project");
+  assert.equal(new Set([...closing, ...staying]).size, 9, "each plugin, each relay and the person have a session of their own in each project");
   const held = g.call(own(a.project_id), "hold");
   await waitFor(() => g.sent().includes("hold"));
   await b.uninstall(relayedBy);
@@ -164,7 +166,7 @@ test("S-mcp-session-pool uninstalling a plugin ends the MCP sessions of its own 
   await g.ended(staying);
 });
 
-test("S-mcp-session-pool revoking an MCP grant ends the sessions of the subject it named in the scope it named, an unrelated revocation ends none, and a call already sent reports the revocation", async t => {
+test("S-mcp-session-pool revoking an MCP grant ends the sessions of the subject it named in the scope it named, the calls a plugin relays for that subject included, an unrelated revocation ends none, and a call already sent reports the revocation and sends nothing more", async t => {
   const home = await openTestHome(t), g = await groupedConnection(home), service = home.host.permissions!.service;
   const [a, b] = [await home.createProject("Project A"), await home.createProject("Project B")];
   const me: PermissionCaller = { principal: { kind: "human", entry: "workbench" }, project_id: null };
@@ -174,26 +176,41 @@ test("S-mcp-session-pool revoking an MCP grant ends the sessions of the subject 
   const at = (project_id: string, extra: Partial<Pick<ActionCallContext, "principal" | "delegated_by">> = {}) => mcpSessionOwner({ project_id, principal: { kind: "assistant" }, ...extra });
   const pluginUuid = "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d";
   const client = (client_id: string): CallPrincipal => ({ kind: "mcp_client", client_id });
-  const [personA, personB, clientA, otherClientA, pluginA] = [await g.pidOf(at(a.project_id)), await g.pidOf(at(b.project_id)),
-    await g.pidOf(at(a.project_id, { principal: client("client-1") })), await g.pidOf(at(a.project_id, { principal: client("client-2") })),
-    await g.pidOf(at(a.project_id, { principal: { kind: "plugin", plugin_uuid: pluginUuid } }))];
-  assert.equal(new Set([personA, personB, clientA, otherClientA, pluginA]).size, 5, "different principals never share a program");
+  const plugin: CallPrincipal = { kind: "plugin", plugin_uuid: pluginUuid }, relayedBy = "8b2e4c6a-1f3d-4e5a-9b7c-0d1e2f3a4b5c";
+  const [personA, personB, clientA, clientB, otherClientA, pluginA] = [await g.pidOf(at(a.project_id)), await g.pidOf(at(b.project_id)),
+    await g.pidOf(at(a.project_id, { principal: client("client-1") })), await g.pidOf(at(b.project_id, { principal: client("client-1") })),
+    await g.pidOf(at(a.project_id, { principal: client("client-2") })), await g.pidOf(at(a.project_id, { principal: plugin }))];
+  // What another plugin relays for the person, for client-1 and for the plugin: each kept apart, each closed with the subject it ran for.
+  const [relayedPersonA, relayedClientA, relayedPluginA] = [await g.pidOf(at(a.project_id, { delegated_by: relayedBy })),
+    await g.pidOf(at(a.project_id, { delegated_by: relayedBy, principal: client("client-1") })), await g.pidOf(at(a.project_id, { delegated_by: relayedBy, principal: plugin }))];
+  assert.equal(new Set([personA, personB, clientA, clientB, otherClientA, pluginA, relayedPersonA, relayedClientA, relayedPluginA]).size, 9,
+    "different principals, and what a plugin relays for each, never share a program");
+  // The person calling under client-1's audience and actor id is still the person: their program, not client-1's, and a revocation of client-1 leaves it.
+  const personAsClient = { ...caller, project_id: b.project_id, audience: "mcp" as const, actor_id: "client-1", principal: { kind: "human", entry: "workbench" } as const };
+  assert.equal(await g.pidOf(mcpSessionOwner(personAsClient)), personB, "the person under a client's actor id shares the person's program");
+  assert.notEqual(personB, clientB, "and not client-1's in the same project");
   await revoked(partition(a), "assistant", "dir:read:notes");
   await revoked({ kind: "home" }, `plugin:${pluginUuid}`, "network:example.com");
-  assert.equal(g.running([personA, personB, clientA, pluginA]), true, "a revocation of something no MCP session uses ends none");
+  assert.equal(g.running([personA, personB, clientA, clientB, pluginA, relayedPersonA, relayedClientA, relayedPluginA]), true, "a revocation of something no MCP session uses ends none");
   const held = g.call(at(a.project_id), "hold");
   await waitFor(() => g.sent().includes("hold"));
   await revoked(partition(a), "assistant", "mcp:external");
   await assert.rejects(held, sentThenClosed("actions.forbidden"));
-  await g.ended([personA]);
-  assert.equal(g.running([personB, clientA, pluginA]), true, "the person's session in another project, a client's and a plugin's keep running");
+  await g.ended([personA, relayedPersonA]);
+  assert.equal(g.running([personB, clientA, clientB, pluginA, relayedClientA, relayedPluginA]), true, "the person's session in another project, a client's and a plugin's keep running");
   await revoked(partition(b), `plugin:${pluginUuid}`, `action:mcp.connector.${g.id}.record`);
-  assert.equal(g.running([pluginA]), true, "a plugin's revocation in project B leaves its session in project A");
+  assert.equal(g.running([pluginA, relayedPluginA]), true, "a plugin's revocation in project B leaves its sessions in project A");
   await revoked({ kind: "home" }, `plugin:${pluginUuid}`, `mcp-tool:${g.id}:record`);
-  await g.ended([pluginA]);
+  await g.ended([pluginA, relayedPluginA]);
+  // A relayed call already sent when client-1 loses its grant: its program ends, the call reports the revocation, and nothing more reaches the server.
+  const relayedHeld = g.call(at(a.project_id, { delegated_by: relayedBy, principal: client("client-1") }), "hold");
+  await waitFor(() => g.sent().filter(text => text === "hold").length === 2);
+  const sentBefore = g.sent();
   await revoked({ kind: "home" }, "mcp_client:client-1", "mcp:external");
-  await g.ended([clientA]);
-  assert.equal(g.running([personB, otherClientA]), true, "revoking one client's grant ends that principal's program, not another client's");
+  await assert.rejects(relayedHeld, sentThenClosed("actions.forbidden"));
+  await g.ended([clientA, clientB, relayedClientA]);
+  assert.deepEqual(g.sent(), sentBefore, "the revoked call sends nothing after the revocation");
+  assert.equal(g.running([personB, otherClientA]), true, "revoking one client's grant ends that principal's programs, relayed ones included, not the person's under its actor id nor another client's");
   g.disable();
   await g.ended([personB, otherClientA]);
 });

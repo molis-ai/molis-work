@@ -82,8 +82,8 @@ interface McpRequestOptions {
   /** The operation only reads: after the server says it ended the session, it may be sent again on a new one even if it was sent. */
   readOnly?: boolean;
 }
-/** The person's own principals (the person, their assistant, their tasks and workflows, the Host itself): one owner (`McpSessionOwner`). */
-export const MCP_PERSON_PRINCIPAL = "person";
+/** The person's own principals (the person, their assistant, their tasks and workflows, the Host itself): one subject (`McpSessionOwner`). */
+export const MCP_PERSON_SUBJECT = "person";
 interface McpToolRequestOptions extends McpRequestOptions {
   expectedInputFingerprint?: string;
   onInspection?(inspection: McpInspection): void;
@@ -621,7 +621,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
         const report = () => { if (!reported) { reported = true; options.onBusinessDispatch?.(); } };
         // A local program's connection must still be enabled and unchanged at each step, as when it was opened.
         const beforeDispatch = local ? async () => { await options.beforeDispatch?.(); local.check(); } : options.beforeDispatch;
-        const target = { home, id, project: options.session?.project ?? null, principal: options.session?.principal ?? MCP_PERSON_PRINCIPAL, plugin: options.session?.plugin,
+        const target = { home, id, project: options.session?.project ?? null, subject: options.session?.subject ?? MCP_PERSON_SUBJECT, delegator: options.session?.delegator,
           fingerprint: fingerprintOf(home, config, identity, revision, Boolean(authority.server.stdio)) };
         let dispatch = trackMcpDispatch(report);
         // Each attempt has its own dispatch record: a request the server ended its session without handling is sent once more (`pool.use`).
@@ -723,26 +723,27 @@ export const { startMcpConnection, completeMcpAuthorization, inspectMcpConnectio
  * A call principal as a session owner: a plugin and an external MCP client by their permission subject key (`plugin:<uuid>`,
  * `mcp_client:<id>`), every other kind is the person's own and shares the person's session (user decision 2026-12-03).
  */
-const ownerKeyOf = (principal: CallPrincipal) =>
-  principal.kind === "plugin" || principal.kind === "mcp_client" ? subjectKeyOf(permissionSubjectOf(principal)) : MCP_PERSON_PRINCIPAL;
+const subjectOf = (principal: CallPrincipal) =>
+  principal.kind === "plugin" || principal.kind === "mcp_client" ? subjectKeyOf(permissionSubjectOf(principal)) : MCP_PERSON_SUBJECT;
 
 /**
- * Whose server session an action call shares (`McpSessionOwner`): its project, and the Host-signed `principal` of the call context, the one
- * source of who is calling (C-05; `audience` and `actor_id` are not read). A call a plugin handed in (`delegated_by`) carries its original
- * caller's principal and keeps a session apart from that caller's direct one: an external MCP client relayed through a plugin never shares
- * the person's session through the same plugin.
+ * Whose server session an action call shares (`McpSessionOwner`): its project, and the subject of the Host-signed `principal` of the call
+ * context, the one source of who is calling (C-05; `audience` and `actor_id` are not read). A call a plugin handed in (`delegated_by`)
+ * carries its original caller's principal and records the plugin as `delegator`: it keeps a session apart from that caller's direct one
+ * (an external MCP client relayed through a plugin never shares the person's session through the same plugin), and closes with either.
  */
 export function mcpSessionOwner(caller: Pick<ActionCallContext, "project_id" | "principal" | "delegated_by">): McpSessionOwner {
-  const principal = ownerKeyOf(caller.principal);
-  if (caller.delegated_by) return { project: caller.project_id, principal: `delegated:${caller.delegated_by}:${principal}`, plugin: caller.delegated_by };
-  return { project: caller.project_id, principal, ...(caller.principal.kind === "plugin" && { plugin: caller.principal.plugin_uuid }) };
+  return { project: caller.project_id, subject: subjectOf(caller.principal), ...(caller.delegated_by && { delegator: caller.delegated_by }) };
 }
+/** A plugin's sessions: its own calls, the calls it handed in for others, and the calls another plugin handed in for it. */
+const pluginSessions = (pluginUuid: string) => (session: McpSessionOwner) =>
+  session.subject === subjectKeyOf({ kind: "plugin", pluginUuid }) || session.delegator === pluginUuid;
 /**
  * An uninstalled or reinstalled plugin's sessions close now (C-09), in every project: since batch 109 one installation is the Home's and an
- * uninstall from any project takes it off everywhere. Its own calls and the calls it relayed (`delegated:`) close; nobody else's.
+ * uninstall from any project takes it off everywhere. Its own calls, the calls it relayed and the calls relayed for it close; nobody else's.
  */
 export function closeInstallationMcpSessions(home: string, record: { plugin_id: string }): Promise<void> {
-  return withdrawMcpSessions(home, owner => owner.plugin === record.plugin_id, new ActionError("actions.plugin_unavailable", "插件已卸载"));
+  return withdrawMcpSessions(home, pluginSessions(record.plugin_id), new ActionError("actions.plugin_unavailable", "插件已卸载"));
 }
 /** A deleted project's sessions close now. */
 export const closeProjectMcpSessions = (home: string, projectId: string): Promise<void> =>
@@ -755,8 +756,9 @@ const reachesMcpSessions = (capability: string) => capability === EXTERNAL_MCP_P
 /**
  * The open sessions a revocation in the unified permission service stops (C-09), or none when its capability is not one an MCP call relies
  * on. Its scope narrows to the project (`partition:<id>`) or covers every project (`home`); its subject names whose sessions: a plugin's
- * (`plugin:<uuid>`: its installations' and what it handed in), an external MCP client's (`mcp_client:<id>`), one MCP server's
- * (`mcp:<connection>`: whoever uses it), or else the person's (the person, the assistant, a task, a workflow).
+ * (`plugin:<uuid>`: as for an uninstall), one MCP server's (`mcp:<connection>`: whoever uses it), an external MCP client's
+ * (`mcp_client:<id>`), or else the person's (the person, the assistant, a task, a workflow); a client's or the person's include the calls a
+ * plugin handed in for them. Matched by the session's fields, never by spelling.
  */
 export function mcpSessionsRevokedBy(event: PermissionRevokedEvent): ((session: McpSessionView) => boolean) | undefined {
   if (!reachesMcpSessions(event.capability)) return undefined;
@@ -764,10 +766,9 @@ export function mcpSessionsRevokedBy(event: PermissionRevokedEvent): ((session: 
   const project = event.scopeKey.startsWith("partition:") ? event.scopeKey.slice("partition:".length) : undefined;
   const subject = event.subjectKey, named = (prefix: string) => subject.startsWith(prefix) ? subject.slice(prefix.length) : undefined;
   const plugin = named("plugin:"), client = named("mcp_client:"), server = named("mcp:");
-  const whose = plugin !== undefined ? (session: McpSessionView) => session.plugin === plugin
-    : client !== undefined ? (session: McpSessionView) => session.principal === subject
+  const whose = plugin !== undefined ? pluginSessions(plugin)
     : server !== undefined ? (session: McpSessionView) => session.id === server
-    : (session: McpSessionView) => session.principal === MCP_PERSON_PRINCIPAL;
+    : (session: McpSessionView) => session.subject === (client !== undefined ? subject : MCP_PERSON_SUBJECT);
   return session => (project === undefined || session.project === project) && whose(session);
 }
 /** Closes the sessions a revocation stops, now; the calls on them report the revocation (`actions.forbidden`). */

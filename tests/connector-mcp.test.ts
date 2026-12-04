@@ -16,7 +16,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { ListToolsRequestSchema, CallToolRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { MCP_PERSON_PRINCIPAL, callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, mcpSessionOwner, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connector-mcp.js";
+import { MCP_PERSON_SUBJECT, callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, mcpSessionOwner, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connector-mcp.js";
 import { ActionError, actionReachesAudience, bindActionClient, isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CallPrincipal, PermissionRevokedEvent, PermissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
@@ -627,7 +627,7 @@ test("D5-01: an HTTP connection opens once for the calls after it, per project, 
     assert.equal(remote.stats().initializationCount, opened + 1, "one initialize serves both calls and the read");
     assert.equal(remote.stats().callCount, 2);
     // Projects stay apart: a call made in a project opens a session of its own there, which that project's later calls share.
-    const inProject = (project: string) => ({ project, principal: MCP_PERSON_PRINCIPAL });
+    const inProject = (project: string) => ({ project, subject: MCP_PERSON_SUBJECT });
     await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "project a" }, { session: inProject("project-a") });
     await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "project b" }, { session: inProject("project-b") });
     await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "project a again" }, { session: inProject("project-a") });
@@ -715,13 +715,14 @@ test("D5-01: a new bearer token opens a new connection, and a connection that fa
   } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
-test("D5-01 S-mcp-session-pool: operations on one pooled connection run one after another; each project and each principal opens its own, and withdrawing one closes only it", async () => {
+test("D5-01 S-mcp-session-pool: operations on one pooled connection run one after another; each project, each subject and each plugin relaying for one opens its own, and withdrawing one closes only it", async () => {
   const opens: string[] = [], closed: string[] = [];
   let running = 0, overlapped = false;
   const pool = createMcpConnectionPool({ idleRelease: () => () => {} });
   const temp = home();
-  const use = (project: string | null, principal = "person") => pool.use({ home: temp, id: "connection", project, principal, fingerprint: "f" }, () => ({}),
-    async () => { opens.push(`${project}/${principal}`); await delay(10); return { client: new Client({ name: "pool-test", version: "1" }), close: async () => { closed.push(`${project}/${principal}`); } }; },
+  const use = (project: string | null, subject = "person", delegator?: string) => pool.use({ home: temp, id: "connection", project, subject, delegator, fingerprint: "f" }, () => ({}),
+    async () => { const key = `${project}/${subject}${delegator ? ` via ${delegator}` : ""}`; opens.push(key); await delay(10);
+      return { client: new Client({ name: "pool-test", version: "1" }), close: async () => { closed.push(key); } }; },
     async () => { running++; overlapped ||= running > 1; await delay(10); running--; return project; }, () => true, () => false);
   try {
     assert.deepEqual(await Promise.all([use("a"), use("a"), use("b")]), ["a", "a", "b"]);
@@ -730,29 +731,33 @@ test("D5-01 S-mcp-session-pool: operations on one pooled connection run one afte
     running = 0; overlapped = false;
     await Promise.all([use("a"), use("a")]);
     assert.equal(overlapped, false, "while two operations on one connection never overlap");
-    await Promise.all([use(null), use(null, "plugin:plugin-one"), use(null, "plugin:plugin-two"), use(null, "mcp_client:client-one")]);
-    assert.deepEqual(opens.filter(key => key.startsWith("null/")).sort(), ["null/mcp_client:client-one", "null/person", "null/plugin:plugin-one", "null/plugin:plugin-two"],
-      "outside any project, the person, each plugin and each MCP client open their own");
-    await pool.withdraw(temp, owner => owner.principal === "plugin:plugin-one", new ActionError("actions.unavailable", "已关闭"));
+    await Promise.all([use(null), use(null, "plugin:plugin-one"), use(null, "plugin:plugin-two"), use(null, "mcp_client:client-one"), use(null, "person", "plugin-two")]);
+    assert.deepEqual(opens.filter(key => key.startsWith("null/")).sort(),
+      ["null/mcp_client:client-one", "null/person", "null/person via plugin-two", "null/plugin:plugin-one", "null/plugin:plugin-two"],
+      "outside any project, the person, each plugin, each MCP client and a plugin relaying for the person open their own");
+    await pool.withdraw(temp, owner => owner.subject === "plugin:plugin-one", new ActionError("actions.unavailable", "已关闭"));
     assert.deepEqual(closed, ["null/plugin:plugin-one"], "withdrawing one plugin closes its session only");
+    await pool.withdraw(temp, owner => owner.delegator === "plugin-two", new ActionError("actions.unavailable", "已关闭"));
+    assert.deepEqual(closed, ["null/plugin:plugin-one", "null/person via plugin-two"], "and matching the relaying plugin's field closes only what it relayed");
     await pool.withdraw(temp, owner => owner.project === "a", new ActionError("actions.unavailable", "已关闭"));
-    assert.deepEqual(closed.sort(), ["a/person", "null/plugin:plugin-one"]);
+    assert.deepEqual(closed.sort(), ["a/person", "null/person via plugin-two", "null/plugin:plugin-one"]);
   } finally { await pool.closeHome(temp); rmSync(temp, { recursive: true, force: true }); }
 });
 
-test("S-mcp-session-pool: a caller's session owner is its project and principal, and the directory closes on a revocation only the sessions of the subject and scope it named", async () => {
+test("S-mcp-session-pool: a caller's session owner is its project, its subject and the plugin relaying for it, and the directory closes on a revocation only the sessions of the subject and scope it named, relayed ones included", async () => {
   const human: CallPrincipal = { kind: "human", entry: "workbench" }, client1: CallPrincipal = { kind: "mcp_client", client_id: "client-1" };
   const owner = (principal: CallPrincipal, extra: { project_id?: string | null; delegated_by?: string } = {}) => mcpSessionOwner({ project_id: null, principal, ...extra });
-  assert.deepEqual(owner(human), { project: null, principal: "person" });
+  assert.deepEqual(owner(human), { project: null, subject: "person" });
   for (const own of [{ kind: "human", entry: "cli" }, { kind: "assistant" }, { kind: "scheduled_task", task_id: "task-1" }, { kind: "workflow", workflow_id: "flow-1" }, { kind: "system" }] satisfies CallPrincipal[])
     assert.deepEqual(owner(own), owner(human), `${own.kind} is the person's own principal, whatever entry it came by (user decision 2026-12-03)`);
-  assert.deepEqual(owner(human, { project_id: "project-a" }), { project: "project-a", principal: "person" });
-  assert.deepEqual(owner({ kind: "plugin", plugin_uuid: "plugin-1" }), { project: null, principal: "plugin:plugin-1", plugin: "plugin-1" });
+  assert.deepEqual(owner(human, { project_id: "project-a" }), { project: "project-a", subject: "person" });
+  assert.deepEqual(owner({ kind: "plugin", plugin_uuid: "plugin-1" }), { project: null, subject: "plugin:plugin-1" });
   assert.notDeepEqual(owner({ kind: "plugin", plugin_uuid: "plugin-2" }), owner({ kind: "plugin", plugin_uuid: "plugin-1" }), "two plugins are two owners");
-  assert.deepEqual(owner(human, { delegated_by: "plugin-1" }), { project: null, principal: "delegated:plugin-1:person", plugin: "plugin-1" });
-  assert.deepEqual(owner(client1, { delegated_by: "plugin-1" }), { project: null, principal: "delegated:plugin-1:mcp_client:client-1", plugin: "plugin-1" },
+  assert.deepEqual(owner(human, { delegated_by: "plugin-1" }), { project: null, subject: "person", delegator: "plugin-1" });
+  assert.notDeepEqual(owner(human, { delegated_by: "plugin-1" }), owner(human), "what a plugin relays for the person keeps a session apart from the person's own");
+  assert.deepEqual(owner(client1, { delegated_by: "plugin-1" }), { project: null, subject: "mcp_client:client-1", delegator: "plugin-1" },
     "an outside client a plugin relays for keeps a session apart from the person's");
-  assert.deepEqual(owner(client1), { project: null, principal: "mcp_client:client-1" });
+  assert.deepEqual(owner(client1), { project: null, subject: "mcp_client:client-1" });
   assert.notDeepEqual(owner({ kind: "mcp_client", client_id: "client-2" }), owner(client1), "two outside clients are two owners");
   // Only the signed principal counts: what the call says its audience and actor are moves no one into another's session.
   const personCalledAsClient = { project_id: null, principal: human, audience: "mcp" as const, actor_id: "client-1" };
@@ -765,29 +770,34 @@ test("S-mcp-session-pool: a caller's session owner is its project and principal,
   const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, permissions: { onRevoked(next) { listener = next; return () => { unsubscribed = true; }; } },
     withdraw: async (target, match, reason) => { withdrawn.push({ home: target, match, code: reason.code }); } });
   const sessions: McpSessionView[] = [
-    { id: "conn", project: "project-a", principal: "person" }, { id: "conn", project: "project-b", principal: "person" },
-    { id: "conn", project: "project-a", principal: "mcp_client:client-1" }, { id: "conn", project: "project-a", principal: "mcp_client:client-2" },
-    { id: "conn", project: "project-a", principal: "plugin:plugin-1", plugin: "plugin-1" },
-    { id: "conn", project: "project-a", principal: "delegated:plugin-1:person", plugin: "plugin-1" }, { id: "other", project: "project-a", principal: "person" }];
+    { id: "conn", project: "project-a", subject: "person" }, { id: "conn", project: "project-b", subject: "person" },
+    { id: "conn", project: "project-a", subject: "mcp_client:client-1" }, { id: "conn", project: "project-a", subject: "mcp_client:client-2" },
+    { id: "conn", project: "project-a", subject: "plugin:plugin-1" },
+    { id: "conn", project: "project-a", subject: "person", delegator: "plugin-1" },
+    { id: "conn", project: "project-a", subject: "mcp_client:client-1", delegator: "plugin-2" },
+    { id: "conn", project: "project-a", subject: "plugin:plugin-1", delegator: "plugin-2" }, { id: "other", project: "project-a", subject: "person" }];
   const closedBy = (event: Omit<PermissionRevokedEvent, "grantId">) => {
     withdrawn.length = 0; listener!({ ...event, grantId: "grant" });
-    return withdrawn.flatMap(entry => sessions.filter(entry.match).map(session => `${session.id}/${session.project}/${session.principal}`));
+    return withdrawn.flatMap(entry => sessions.filter(entry.match).map(session => `${session.id}/${session.project}/${session.subject}${session.delegator ? ` via ${session.delegator}` : ""}`));
   };
   try {
     assert.deepEqual(closedBy({ scopeKey: "home", subjectKey: "assistant", capability: "dir:read:notes" }), [], "a capability no MCP session uses closes nothing");
     assert.equal(withdrawn.length, 0);
-    assert.deepEqual(closedBy({ scopeKey: "partition:project-a", subjectKey: "assistant", capability: "mcp:external" }), ["conn/project-a/person", "other/project-a/person"],
-      "the person's sessions in the project named");
+    assert.deepEqual(closedBy({ scopeKey: "partition:project-a", subjectKey: "assistant", capability: "mcp:external" }), ["conn/project-a/person", "conn/project-a/person via plugin-1", "other/project-a/person"],
+      "the person's sessions in the project named, what a plugin relays for the person included");
     assert.equal(withdrawn[0]?.home, temp); assert.equal(withdrawn[0]?.code, "actions.forbidden");
     assert.deepEqual(closedBy({ scopeKey: "home", subjectKey: "plugin:plugin-1", capability: "action:mcp.connector.conn.echo" }),
-      ["conn/project-a/plugin:plugin-1", "conn/project-a/delegated:plugin-1:person"], "a plugin's own sessions and those it relayed, in every project");
-    assert.deepEqual(closedBy({ scopeKey: "home", subjectKey: "mcp_client:client-1", capability: "mcp-tool:conn:echo" }), ["conn/project-a/mcp_client:client-1"],
-      "the client named, not another client");
+      ["conn/project-a/plugin:plugin-1", "conn/project-a/person via plugin-1", "conn/project-a/plugin:plugin-1 via plugin-2"],
+      "a plugin's own sessions, those it relayed and those another plugin relayed for it, in every project");
+    assert.deepEqual(closedBy({ scopeKey: "home", subjectKey: "plugin:plugin-2", capability: "action:mcp.connector.conn.echo" }),
+      ["conn/project-a/mcp_client:client-1 via plugin-2", "conn/project-a/plugin:plugin-1 via plugin-2"], "a relaying plugin's grant closes what it relayed, whoever for");
+    assert.deepEqual(closedBy({ scopeKey: "home", subjectKey: "mcp_client:client-1", capability: "mcp-tool:conn:echo" }),
+      ["conn/project-a/mcp_client:client-1", "conn/project-a/mcp_client:client-1 via plugin-2"], "the client named, what a plugin relays for it included, not another client");
     assert.deepEqual(closedBy({ scopeKey: "home", subjectKey: "mcp:other", capability: "mcp:external" }), ["other/project-a/person"], "a server's grant closes that connection's sessions");
     // A scope key the event carries but this Host cannot read, as it would arrive from a stored grant record.
     const unreadableScope: PermissionScopeKey = JSON.parse('"space:unknown"');
     assert.deepEqual(closedBy({ scopeKey: unreadableScope, subjectKey: "assistant", capability: "mcp:external" }),
-      ["conn/project-a/person", "conn/project-b/person", "other/project-a/person"], "a scope it cannot read closes the subject's sessions in every project");
+      ["conn/project-a/person", "conn/project-b/person", "conn/project-a/person via plugin-1", "other/project-a/person"], "a scope it cannot read closes the subject's sessions in every project");
     directory.close();
     assert.equal(unsubscribed, true, "and closing the directory stops listening");
   } finally { directory.close(); await localHost.close(); rmSync(temp, { recursive: true, force: true }); }

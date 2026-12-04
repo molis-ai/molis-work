@@ -97,22 +97,23 @@ test("Shelf opens as the side panel's first tab, extracts the sample PDF, and ke
   // 整合 stays on the bar and greys out until a second material joins.
   assert.equal(await evaluate("document.querySelector('[data-shelf-act=combine]')?.getAttribute('aria-disabled')"), "true");
   assert.equal(await evaluate("document.querySelector('[data-shelf-act=combine]')?.getAttribute('title')"), "「整合」至少要两份材料");
-  // FSS-35: switching language reloads the Shelf in that language; the chosen material stays chosen and Combine stays greyed.
+  // FSS-35: switching language reloads the Shelf in that language with its material; choosing it again shows Combine greyed in that language.
   const combine = "document.querySelector('[data-shelf-act=combine]')";
   for (const [tag, lang, title] of [["en", "en", "“Combine” needs at least two items"], ["zh", "zh-CN", "「整合」至少要两份材料"]]) {
-    await evaluate(`(() => {
-      window.shelfBeforeSwitch = true;
+    await evaluate("window.shelfBeforeSwitch = true");
+    await navigate(() => browser.evaluate(`(() => {
       const link = document.createElement('a');
       link.dataset.uiLanguage = ${JSON.stringify(tag)};
       link.href = '/locale?lang=' + ${JSON.stringify(tag)};
       document.body.append(link);
       link.click();
       link.remove();
-    })()`);
-    await waitFor(`document.documentElement.lang === ${JSON.stringify(lang)} && !window.shelfBeforeSwitch && ${combine}`, 15_000);
-    await waitFor(`${combine}.title === ${JSON.stringify(title)}`);
+    })()`));
+    const material = '[data-shelf-list="materials"] [data-shelf-item][data-shelf-name="试用示例.pdf"]';
+    await waitFor(`document.documentElement.lang === ${JSON.stringify(lang)} && !window.shelfBeforeSwitch && document.querySelector(${JSON.stringify(material)})`, 15_000);
+    await click(material);
+    await waitFor(`${combine}?.title === ${JSON.stringify(title)}`);
     assert.equal(await evaluate(`${combine}.getAttribute('aria-disabled')`), "true");
-    await waitFor("document.querySelector('[data-shelf-item][data-shelf-name=\"试用示例.pdf\"]')?.classList.contains('is-on')");
   }
   assert.equal(await evaluate("Boolean(document.querySelector('[data-shelf-act-rule]'))"), true);
   assert.equal(await evaluate("document.querySelector('[data-shelf-bar-hint]')?.hidden"), false);

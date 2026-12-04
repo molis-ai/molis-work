@@ -25,7 +25,10 @@ export function composerDrafts(c: Composer, retained: ComposerRetained): Compose
     c.paint();
     field.dispatchEvent(new CustomEvent("molis-work:composer-draft-restored"));
   };
-  const refused = (now: boolean) => { if (!signal.aborted && c.unsaved !== now) { c.unsaved = now; c.paint(); } };
+  // A box whose draft is kept is not text a page reload would lose (language switch, unsaved-inputs.ts), until its storage refuses.
+  const kept = (yes: boolean) => { field.toggleAttribute("data-draft-kept", yes); };
+  if (local || adapter) kept(true);
+  const refused = (now: boolean) => { if (!signal.aborted && c.unsaved !== now) { c.unsaved = now; kept((local || adapter) !== null && !now); c.paint(); } };
   // Capture the edit before the owner changes the field for another conversation. Leaving the page or mount flushes it too.
   const flush = () => {
     clearTimeout(timer);

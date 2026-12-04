@@ -83,8 +83,8 @@ test("FSS-35 switching language reloads the open Coding session in the new langu
   const route = await browser.evaluate<string>("location.pathname + location.search");
 
   // The person picks Chinese: the page reloads at the same address, the session opens again with its draft, and every date is Chinese.
-  await browser.evaluate(`(() => { window.codingBeforeSwitch = true; const link = document.createElement('a'); link.dataset.uiLanguage = 'zh';
-    link.href = '/locale?lang=zh'; document.body.append(link); link.click(); link.remove(); })()`);
+  await browser.navigate(() => browser.evaluate(`(() => { window.codingBeforeSwitch = true; const link = document.createElement('a'); link.dataset.uiLanguage = 'zh';
+    link.href = '/locale?lang=zh'; document.body.append(link); link.click(); link.remove(); })()`));
   await browser.waitFor("document.documentElement.lang === 'zh-CN' && !window.codingBeforeSwitch", 30_000);
   assert.equal(await browser.evaluate<string>("location.pathname + location.search"), route, "the reload keeps the address");
   await browser.waitFor(CODING_OPEN);

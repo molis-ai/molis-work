@@ -138,7 +138,7 @@ test("FSS-35 another window holding typed text asks in that window and keeps its
   // The person chooses English again from the first window; this time the other window is let go.
   await inOther("answer = true");
   await evaluate(choose("en"));
-  await inOtherUntil(`asked.length === 2 || ${reloadedIn("en")}`, "the other window was not asked again");
+  await inOtherUntil(`window.asked?.length === 2 || ${reloadedIn("en")}`, "the other window was not asked again");
   await inOtherUntil(reloadedIn("en"), "the other window did not reload in English");
   assert.equal(await inOther<string>("location.pathname"), "/settings/appearance");
 });

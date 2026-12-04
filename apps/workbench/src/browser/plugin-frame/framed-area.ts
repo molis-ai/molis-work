@@ -20,7 +20,7 @@ export const FRAMED_AREA_WIDE_FROM = 480;
  * it holds less, about two rows of a list), and the header, the foot and every control outside a scrolling part show whole.
  * Lower than that the area is `cramped`: it does not draw its controls, says the window is too small instead, and no press acts.
  */
-export const FRAMED_AREA_BODY_LEAST = 80;
+const FRAMED_AREA_BODY_LEAST = 80;
 /** How long the area must have stood still, and a control must have held the keyboard focus, before a press acts. */
 export const FRAMED_AREA_STEADY_MS = 500;
 
@@ -42,6 +42,13 @@ export interface FramedAreaOptions {
    * says the window is too small: what it asks about never sits out of sight while its controls still act.
    */
   readonly heights: { readonly narrow: number; readonly wide: number };
+  /**
+   * The area's height is its step and nothing the page says: the room the page reports is not taken at all, and where the
+   * platform's own measure (the frame, the window, the shell's clipping boxes) is lower than the step, the area is `cramped` (it
+   * says the window is too small and no press acts) rather than lowered. For an area whose step is worked out from what the Host
+   * verified (the install sheet: what the package asks), so the page has no say in how much of it shows.
+   */
+  readonly whole?: boolean;
   /** Says when the height the page should give its element changes: a step, or 0 while the frame is too narrow for the area. */
   onHeight(height: number): void;
   /** Geometry stays local. The consumer may drop its view when the area stops showing. */
@@ -86,7 +93,7 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
   const areas = new Set<Entry>();
   const view = root.ownerDocument.defaultView ?? window;
   let scheduled = 0;
-  interface Entry { area: FramedArea; box: FrameBox | null; shown: Rect | null; movedAt: number; height: number; crossed: boolean;
+  interface Entry { area: FramedArea; box: FrameBox | null; shown: Rect | null; movedAt: number; height: number; step: number; crossed: boolean;
     focus: { name: string; at: number } | null; redrawing: boolean; press: { at: number; shown: Rect | null } | null;
     reported: boolean; cramped: boolean; notice: HTMLElement; options: FramedAreaOptions; place(): void }
 
@@ -107,7 +114,8 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     const fits = owner.width >= FRAMED_AREA_MIN_WIDTH;
     const width = box ? Math.min(owner.width, Math.max(FRAMED_AREA_MIN_WIDTH, box.width)) : 0;
     // The step follows the width the area is drawn at, lowered to the room there is here and in the page; without a box the element keeps the height it has.
-    const height = !fits ? 0 : box ? Math.min(width >= FRAMED_AREA_WIDE_FROM ? entry.options.heights.wide : entry.options.heights.narrow, room(owner), box.room ?? Infinity) : entry.height;
+    if (box) entry.step = width >= FRAMED_AREA_WIDE_FROM ? entry.options.heights.wide : entry.options.heights.narrow;
+    const height = !fits ? 0 : box ? Math.min(entry.step, room(owner), entry.options.whole ? Infinity : box.room ?? Infinity) : entry.height;
     if (height !== entry.height) { entry.height = height; entry.options.onHeight(height); }
     if (!box || !fits || !visible() || !scope.visible) { hide(entry); return; }
     if (overFrame(root, owner, holder, surface, { x: Math.min(box.x, owner.width - width), y: box.y, width, height })) holder.hidden = false;
@@ -115,11 +123,13 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
   };
   /**
    * Whether the area as drawn is under its floor: a scrolling part shows less than `FRAMED_AREA_BODY_LEAST` (or less than all it
-   * holds, when that is less), or the header, the foot or a control outside a scrolling part does not lie wholly inside the area.
-   * Measured from what is drawn, never from what the page says, so a page cannot talk its way past it.
+   * holds, when that is less), or the header, the foot or a control outside a scrolling part does not lie wholly inside the area;
+   * for a `whole` area, the platform's measure draws it lower than its step at all. Measured from what is drawn, never from what the page says, so a
+   * page cannot talk its way past it.
    */
   const cramped = (entry: Entry) => {
     const { surface } = entry.area, own = rect(surface.getBoundingClientRect());
+    if (entry.options.whole && own.bottom - own.top < entry.step - .5) return true;
     for (const part of surface.querySelectorAll<HTMLElement>("[data-framed-scroll]"))
       if (part.clientHeight < Math.min(FRAMED_AREA_BODY_LEAST, part.scrollHeight) - .5) return true;
     const fixed = [...surface.querySelectorAll("[data-framed-area-head],[data-framed-area-foot],[data-framed-control]")].filter(part => !part.closest("[data-framed-scroll]"));
@@ -205,7 +215,7 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
       holder.style.cssText = "position:absolute;overflow:hidden;z-index:2";
       surface.style.cssText = "position:absolute;box-sizing:border-box";
       holder.append(surface, notice); root.append(holder);
-      const entry: Entry = { box: null, shown: null, movedAt: performance.now(), height: -1, crossed: false, focus: null, redrawing: false, press: null, reported: false, cramped: false, notice, options, place: () => place(entry),
+      const entry: Entry = { box: null, shown: null, movedAt: performance.now(), height: -1, step: 0, crossed: false, focus: null, redrawing: false, press: null, reported: false, cramped: false, notice, options, place: () => place(entry),
         area: {
           holder, surface,
           get height() { return entry.height; },

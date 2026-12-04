@@ -20,8 +20,13 @@ interface Page {
   evaluate<T = unknown>(expression: string): Promise<T>;
 }
 
-/** Well inside the 500 ms steady time, leaving room for a frame between the guard's measure and the page's own. */
-const INSIDE_MS = 300;
+/**
+ * The framed area's steady time, `FRAMED_AREA_STEADY_MS` in `apps/workbench/src/browser/plugin-frame/framed-area.ts` (a browser module
+ * the tests cannot import). Waits in tests that hinge on it are worked out from this one number.
+ */
+export const STEADY_MS = 500;
+/** Well inside the steady time, leaving room for a frame between the guard's measure and the page's own. */
+const INSIDE_MS = STEADY_MS * 0.6;
 /** A point away from every framed area, where a release clicks nothing. */
 const AWAY = { x: 1, y: 1 };
 

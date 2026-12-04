@@ -4,6 +4,7 @@ import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { httpsImageProvider, pickImageAccountOnCard } from "./fixtures/https-image-provider.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { STEADY_MS } from "./fixtures/steady-press.js";
 
 // The compose form is open over the whole Images page (36A-3: the history is the page behind it), so the services are
 // opened from its own bar; the history's own key is only there while no service is connected and nothing is open.
@@ -170,11 +171,23 @@ async function smallestWindowCard(t: TestContext, forge = false) {
   return { browser, images, account, frame, settled, pressAccount };
 }
 
-test("ASC-71 at the Desktop's smallest window (460×560) the connection card is no taller than the room the frame and the page's own scrolling box show, so an account can be picked on it", { timeout: 90_000 }, async t => {
+test("ASC-71 at the Desktop's smallest window (460×560) the connection card is no taller than the room the frame and the page's own scrolling box show, so an account can be picked on it, with where the key goes in sight however its middle scrolls", { timeout: 90_000 }, async t => {
   const card = await smallestWindowCard(t);
   if (!card) return;
   const place = await card.settled();
   assert.ok(place <= card.frame, `the card fits in the frame (card ${place}, frame ${card.frame})`);
+  // Where the key goes is in the card's fixed header, not its scrolling middle: scrolled to the end, it still shows whole (and were it
+  // cut, the card would be under its floor and take no press, ASC-71 below).
+  const origin = await card.browser.evaluate<{ fixed: boolean; inside: boolean; text: string; sizes: string }>(`(() => {
+    const area = document.querySelector('[data-connection-need-area]'), line = area.querySelector('.connection-need-area__scope'), body = area.querySelector('[data-framed-scroll]');
+    body.scrollTop = body.scrollHeight;
+    const own = area.getBoundingClientRect(), box = line.getBoundingClientRect();
+    const sizes = [area, area.querySelector('[data-framed-area-head]'), body, area.querySelector('[data-framed-area-foot]')].map(part => Math.round(part.getBoundingClientRect().height) + (part === body ? "/" + body.scrollHeight : "")).join(" ");
+    return { fixed: Boolean(line.closest('[data-framed-area-head]')) && !line.closest('[data-framed-scroll]'), inside: box.top >= own.top - .5 && box.bottom <= own.bottom + .5 && box.height > 0, text: line.textContent, sizes };
+  })()`);
+  assert.equal(origin.fixed, true, "where the key goes is in the fixed header");
+  assert.equal(origin.inside, true, `scrolled to the end, it still shows whole (${origin.sizes})`);
+  assert.match(origin.text, /https:\/\/images\.fixture\.example:\d+/u, "it names where the key goes: " + origin.text);
   await pickImageAccountOnCard(card.browser, card.images, card.account);
 });
 
@@ -195,17 +208,24 @@ test("ASC-71 the room a page reports only lowers its connection card: more, zero
   // Zero: no card at all, so nothing to press.
   await forge("0");
   await browser.waitFor("document.querySelector('[data-connection-need-area]')?.parentElement.hidden === true");
-  // Flapping every frame: the card never stands still for a press.
-  await forge("frame => frame % 2 ? 272 : 276");
-  await images.waitFor("document.querySelector('[data-images-connection-need]').getBoundingClientRect().height >= 272");
-  await images.evaluate("document.querySelector('[data-images-connection-need]').scrollIntoView({ block: 'center' })");
-  // Wholly inside the frame first, so the press is judged on the card moving, not on it being partly out of view.
-  await browser.waitFor(`(() => { const area = document.querySelector('[data-connection-need-area]'), box = area.getBoundingClientRect();
-    const frame = area.parentElement.parentElement.querySelector('iframe').getBoundingClientRect();
-    return !area.parentElement.hidden && box.height >= 272 && box.top >= frame.top && box.bottom <= frame.bottom; })()`);
-  await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  // Flapping every frame, above the card's floor and with room to spare in the frame: the card never stands still for a press.
+  // The page gets room below its element first, so its scrolling is not held at the bottom: there a flapping height would move the
+  // card's top every frame and keep its bottom on the frame's edge, and the press would be refused as not wholly shown instead.
+  await images.evaluate("(() => { const element = document.querySelector('[data-images-connection-need]'); element.after(Object.assign(document.createElement('div'), { style: `height:${innerHeight}px` })); element.scrollIntoView({ block: 'start' }); })()");
+  await forge("frame => frame % 2 ? 264 : 268");
+  await images.waitFor("document.querySelector('[data-images-connection-need]').getBoundingClientRect().height >= 264");
+  // Wholly in view first, as the gate measures it (the frame, the window and every clipping box of the shell), with room for the
+  // taller of the two heights, and its top holding still: the press is then judged on the card moving, not on it being partly out of view.
+  const inView = `(() => { const area = document.querySelector('[data-connection-need-area]'), box = area.getBoundingClientRect();
+    if (area.parentElement.hidden) return null;
+    let top = Math.max(0, area.parentElement.parentElement.querySelector('iframe').getBoundingClientRect().top), bottom = Math.min(innerHeight, area.parentElement.parentElement.querySelector('iframe').getBoundingClientRect().bottom);
+    for (let node = area.parentElement.parentElement; node && node !== document.documentElement; node = node.parentElement) {
+      const style = getComputedStyle(node); if (style.overflowY === 'visible' && style.overflowX === 'visible') continue;
+      const clip = node.getBoundingClientRect(); top = Math.max(top, clip.top); bottom = Math.min(bottom, clip.bottom); }
+    return box.height >= 264 && box.top >= top && box.top + 268 <= bottom ? Math.round(box.top) : null; })()`;
+  await browser.waitFor(`(() => { const now = ${inView}; if (now === null || now !== window.__asc71Top) { window.__asc71Top = now; return false; } return true; })()`);
   await card.pressAccount();
-  await browser.evaluate("new Promise(resolve => setTimeout(resolve, 300))");
+  await browser.evaluate(`new Promise(resolve => setTimeout(resolve, ${STEADY_MS * 0.6}))`);
   assert.equal(await browser.evaluate<string>("document.querySelector('[data-connection-need-area]').dataset.stage"), "choose", "a press on a card that keeps moving binds nothing");
   assert.equal(await images.evaluate<boolean>("document.querySelector('[data-images-connection-need]').hidden"), false);
   assert.match(await browser.evaluate<string>("document.querySelector('[data-connection-need-area] [role=status]')?.textContent ?? ''"), /刚移动过/, "the press was refused as moved");
@@ -214,9 +234,10 @@ test("ASC-71 the room a page reports only lowers its connection card: more, zero
   await browser.waitFor("document.querySelector('[data-framed-area-cramped]')?.hidden === false");
   assert.equal(await browser.evaluate<boolean>("document.querySelector('[data-connection-need-area]').inert"), true);
   assert.match(await browser.evaluate<string>("document.querySelector('[data-framed-area-cramped]').textContent"), /窗口太小/);
-  await browser.evaluate("new Promise(resolve => setTimeout(resolve, 700))");
+  // Past the steady time, so the press is refused for the floor and not for the card having just moved.
+  await browser.evaluate(`new Promise(resolve => setTimeout(resolve, ${STEADY_MS + 200}))`);
   await card.pressAccount();
-  await browser.evaluate("new Promise(resolve => setTimeout(resolve, 300))");
+  await browser.evaluate(`new Promise(resolve => setTimeout(resolve, ${STEADY_MS * 0.6}))`);
   assert.equal(await browser.evaluate<string>("document.querySelector('[data-connection-need-area]').dataset.stage"), "choose", "a press on a card under its floor binds nothing");
   // Back to the page's honest room: the card works again.
   await images.evaluate("(() => { window.__forge.room = undefined; })()");

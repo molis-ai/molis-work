@@ -226,7 +226,8 @@ export function pagePackageInstall(
       close();
     }
     const held: { entry: Entry | null } = { entry: null };
-    // The height follows the width and what the package asks, never what a page says (`packageInstallHeight`).
+    // The height follows the width and what the package asks, never what a page says (`packageInstallHeight`, `whole`): where the
+    // window cannot hold it, the sheet says so and takes no press rather than being drawn lower.
     const heights = {
       get narrow() {
         return held.entry ? packageInstallHeight(held.entry, 320) : PACKAGE_INSTALL_HEIGHTS.loading;
@@ -237,7 +238,7 @@ export function pagePackageInstall(
           : PACKAGE_INSTALL_HEIGHTS.loading;
       },
     };
-    const area = areas.open({ heights, onHeight: (height) => send("size", message.id, { height }) });
+    const area = areas.open({ heights, whole: true, onHeight: (height) => send("size", message.id, { height }) });
     if (!area) {
       fail();
       return;

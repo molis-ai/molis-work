@@ -44,6 +44,28 @@ test("W2-18-HOME-LOCALE-01: Home and project Issue controls follow locale while 
   assert.deepEqual(await v.read(record.id), record, "locale switches and opening editors do not write the stored record");
 });
 
+// Printed only when a focus check here fails: each document's focus and blur, focusin, when the Issue frame came and went or got
+// ready, and the side frame's loads, on one clock. Linux CI fails where no local run does; this is what tells the two apart.
+const FOCUS_TRACE = `(() => {
+  const name = location.href === 'about:srcdoc' ? 'child' : window === top ? 'top' : location.pathname.includes('/side/') ? 'side' : 'other:' + location.pathname;
+  let log; try { log = (top.__focusTrace ??= []); } catch { log = (globalThis.__focusTrace ??= []); }
+  const tag = el => !el ? null : el.tagName.toLowerCase() + (el.hasAttribute('data-side-frame') ? '[side]' : el.hasAttribute('data-plugin-frame') ? '[plugin]' : el.dataset.sideTab ? '[tab]' : el.name ? '[' + el.name + ']' : '');
+  const note = (...what) => { try { log.push([Date.now() % 100000, name, ...what]); } catch {} };
+  const where = () => { let up = null; try { up = parent !== window ? tag(parent.document.activeElement) : null; } catch {} return { has: document.hasFocus(), active: tag(document.activeElement), parentActive: up }; };
+  note('start');
+  addEventListener('focus', () => note('window focus', where()));
+  addEventListener('blur', () => note('window blur', where()));
+  addEventListener('message', event => { if (event.data?.type === 'focus') note('focus message'); });
+  document.addEventListener('focusin', event => note('focusin', tag(event.target)), true);
+  document.addEventListener('load', event => { if (event.target.matches?.('iframe')) note('frame load', tag(event.target), where()); }, true);
+  new MutationObserver(records => { for (const record of records) {
+    if (record.type === 'attributes') { const node = record.target; if (record.attributeName === 'data-ui-client-state') note('state ' + node.dataset.uiClientState, where());
+      else if (node.querySelector?.('iframe[data-plugin-frame]') || node.matches?.('iframe[data-plugin-frame]')) note(record.attributeName + ' ' + node.hasAttribute(record.attributeName), tag(node)); continue; }
+    for (const node of record.addedNodes) if (node.matches?.('iframe[data-plugin-frame]') || node.querySelector?.('iframe[data-plugin-frame]')) note('plugin frame added', where());
+    for (const node of record.removedNodes) if (node.matches?.('iframe[data-plugin-frame]') || node.querySelector?.('iframe[data-plugin-frame]')) note('plugin frame removed', where());
+  } }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-ui-client-state', 'hidden', 'inert'] });
+})()`;
+
 // CI once left the top's focus on the side frame while the side document had none, so the Issue frame mounted after it never got the
 // focus (issue-home-locale, #2486 shard 15). A side document loaded again stands for any remount there: the new Issue frame takes the focus
 // back while its side frame is still the top's focus target, and never takes it from anywhere else.
@@ -55,22 +77,30 @@ test("issue-home-locale side focus: a remounted Issue frame takes the focus back
   const remounted = `(()=>{const w=${side}?.contentWindow;return Boolean(w&&!w.__before&&w.document.querySelector('iframe[data-plugin-frame=issues]')?.closest('[data-ui-client-state]')?.dataset.uiClientState==='ready');})()`;
   const reloadSide = async () => { await b.evaluate(`(${side}.contentWindow.__before = true, ${side}.contentWindow.location.reload(), true)`); await b.waitFor(remounted, 20_000); };
   const issueFocused = () => v.ask<boolean>("d.hasFocus() && d.activeElement === $('[data-issue-composer] [name=description]')");
+  await b.command("Page.addScriptToEvaluateOnNewDocument", { source: FOCUS_TRACE }, b.sessionId);
+  const trace = async () => JSON.stringify({ trace: await b.evaluate("window.__focusTrace ?? []"), child: await v.ask("globalThis.__focusTrace ?? []").catch(String) });
+  const composerFocused = async (step: string) => {
+    try { await v.composerFocused(); }
+    catch (error) { throw new Error(`${step}: ${await trace()}`, { cause: error }); }
+  };
   await v.viewport(1440); await v.go(`/projects/${b.projectId}/?desktop=1`);
-  await b.click(issueGlyph); await b.waitFor(sideOpen); await v.composerFocused();
+  await b.click(issueGlyph); await b.waitFor(sideOpen); await composerFocused("first open");
   await reloadSide();
-  await v.composerFocused();
+  await composerFocused("remounted");
   // The person moved on to the titlebar: the remounted frame leaves the focus there.
   const moved = "(window.__moved ??= [...document.querySelectorAll('button')].find(button => !button.closest('[data-side-panel]') && !button.disabled && button.checkVisibility()), window.__moved.focus(), document.activeElement === window.__moved)";
   assert.equal(await b.evaluate(moved), true);
   await reloadSide();
   assert.equal(await issueFocused(), false);
-  assert.equal(await b.evaluate("document.activeElement === window.__moved"), true, "the focus stays where the person put it");
+  const stays = await b.evaluate<boolean>("document.activeElement === window.__moved");
+  assert.equal(stays, true, stays ? undefined : `the focus stays where the person put it: ${await trace()}`);
   // A closed side view hands nothing over either.
-  await b.click(issueGlyph); await b.waitFor(sideOpen); await v.composerFocused();
+  await b.click(issueGlyph); await b.waitFor(sideOpen); await composerFocused("reopened");
   await b.evaluate("dispatchEvent(new KeyboardEvent('keydown', { key: '\\\\', metaKey: true, ctrlKey: true })), true");
   await b.waitFor("document.body.dataset.sideOpen === 'false'");
   await reloadSide();
-  assert.equal(await b.evaluate(`${side}.contentDocument.hasFocus() || document.activeElement === ${side}`), false, "a closed side view does not take the focus");
+  const taken = await b.evaluate<boolean>(`${side}.contentDocument.hasFocus() || document.activeElement === ${side}`);
+  assert.equal(taken, false, taken ? `a closed side view does not take the focus: ${await trace()}` : undefined);
 });
 
 // Issues runs in the personal space since batch 108: its settings link opens the workbench's settings in place, as every partition plugin's does

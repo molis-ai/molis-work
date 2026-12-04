@@ -2,7 +2,7 @@
 
 > 2026-11-13 从 `specs/prologue-context-strategy/spec.md` 并入本目录；正文保留，只改相对链接。
 
-状态：需求已整理（2026-10-21；2026-10-27 用户确定统一机制、按用户/任务/执行状态动态适配，并以真实长任务验证效果；**2026-11-19 / 11-20 [决定 58](../post-anticorruption-roadmap/reference/decisions.md#decision-58) ② 已拍板 KV-Cache 前缀稳定性、持久跨轮压缩检查点、Amp 风格显式 Clean Handoff、Host 事实续接泛化及附件虚拟知识件卸载并补红队护栏，排入 91A／62 实施，当前尚未写码**），其余策略仍待逐项评审，尚未实施本次决定。独立需求；来源、信任、打包和压缩沿用 [context-program](../context-program/spec.md) 与 Prologue `context/` 合同，本 spec 补充取材、保留、压缩、重读与适配要求，不把接口提案或文档检查当作已实现能力。
+状态：需求已整理（2026-10-21；2026-10-27 用户确定统一机制、按用户/任务/执行状态动态适配，并以真实长任务验证效果；**2026-11-19 / 11-20 [决定 58](../post-anticorruption-roadmap/reference/decisions.md#decision-58) ② 已拍板 KV-Cache 前缀稳定性、持久跨轮压缩检查点、Amp 风格显式 Clean Handoff、Host 事实续接泛化及附件虚拟知识件卸载并补红队护栏，排入 91A／62 实施；2026-12-04 [决定 81](../post-anticorruption-roadmap/reference/decisions.md#decision-81) 进一步定案短期工作记忆压缩体系——废除旧 JSON 行号坐标纯摘录与永久 `retained` 锁死，升级为 T0 代码硬锚点＋就地覆写融合自然语言快照＋Cache-Safe 同前缀压缩＋按窗口占比动态留尾＋`beforeCompaction` 预沉淀，当前尚未写码**），其余策略仍待逐项评审，尚未实施本次决定。独立需求；来源、信任、打包和压缩沿用 [context-program](../context-program/spec.md) 与 Prologue `context/` 合同，本 spec 补充取材、保留、压缩、重读与适配要求，不把接口提案或文档检查当作已实现能力。
 
 同系列：[Skill](skill.md) · [Tool](tool.md) · [MCP](mcp.md)。
 
@@ -98,7 +98,7 @@ Context 是这五份里外部对照最薄的一份；下表只列直接影响本
 - 按 §3.1 识别当前保护项与可摘要过程，任务阶段、用户更正和执行状态变化后重新判断；不能只因角色名相同就沿用固定压缩规则。
 - 持续保留目标、有效约束、关键决定、人工修改、已完成效果、结果未知项、依赖与未完成事项。当前步骤需要精确核对的原话、写/命令回执、待批准内容及工具批次边界保留原文与身份，其他历史内容按 §3.2 留存并按需读取。
 - 压缩后必须真实缩短、保留保护项、满足预算；失败/取消不提交。
-- 压缩器只选已提供的原文，不自己编；摘录为空要显式表达。
+- **就地覆写融合与硬锚点分层（2026-12-04 [决定 81](../post-anticorruption-roadmap/reference/decisions.md#decision-81) 覆写早期“只做原文行号坐标摘录”旧口径）**：废除 `prologue-compaction.ts` JSON 坐标摘录与 `compaction-history.ts` 永久 `retained: true` 不可改写棘轮；改为 **T0 代码级硬锚点**（原始任务与附件、运行中 Steer、Host 客观改动与命令回执/阻塞审批/活跃任务板、按窗口占比动态保留的最近对话尾部及 `rereadable: false` 写回执）＋**模型基于 T1 七类/T2 任务侧重就地覆写融合的自然语言工作快照**（分类黑板主骨架＋阶段弧/覆盖演进/新鲜度与因果局部时序＋生命周期覆写与实锤/待验分流），并优先经复用父会话热前缀的 Cache-Safe 同前缀压缩路径生成，回灌时严守 `source: "cross-session"` 不可信数据级与 nonce 防注入（底线 #5）。
 - 恢复使用实际业务结果和当前授权，不因摘要写着“待执行”就重做已生效操作。低预算或较小窗口也不能把关键要求和缺失依据静默丢弃。
 
 ### 3.7 指令冲突检查
@@ -151,7 +151,7 @@ Molis 的 [Agent Host](../../docs/horizontal/agent-host.md) 已有“Prompt 分�
 | PCTX-05 | 可用且确认新鲜的同版本指令/资料能复用，压缩或缓存失效后需要原文时仍可取回；变化时发 `context-source-changed`，下一轮重读，不拿旧摘要代替 | Prologue 单测 + Molis 测试 |
 | PCTX-06 | 新鲜度未知标 unknown，不假装新；旧包可回放 | Prologue 单测 |
 | PCTX-07 | 压缩保留当前连续工作状态及本次需要的精确原话、写/命令回执、待批准、工具批次；历史原文沿记录规则可取，摘要不替代原证据；失败/取消不提交 | Prologue 单测 + live |
-| PCTX-08 | 压缩后真实缩短、保护项仍在；空摘录可表达 | Prologue 回归 |
+| PCTX-08 | 压缩后真实缩短、T0 硬锚点与 `rereadable: false` 仍在、新一轮融合快照原子替换旧快照（无永久 `retained` 棘轮），空/无效产出不破坏原历史 | Prologue 回归 + Agent Host 融合压缩回归 |
 | PCTX-09 | 指令重复/矛盾报告带来源/版本/位置；不自动改规则 | Prologue 单测 |
 | PCTX-10 | 本次要求优先于项目、个人与提供方默认，临时选择不变成永久偏好；阶段、状态或模型条件改变后后续打包采用有效策略，`MAX_COMPOSED_INSTRUCTION_CHARS` 不越过有效预算 | Molis `agent-host` 测试 |
 | PCTX-11 | 用户能查看并纠正当前理解、取材与缺口，详细成本按需展开；无需逐项配 token 才能继续，trace 不泄露正文 | Molis 设置页/工作台测试 |
@@ -182,6 +182,12 @@ Molis 的 [Agent Host](../../docs/horizontal/agent-host.md) 已有“Prompt 分�
 
 - **第 91 批（91A）止血窗口**：修复 Prologue KV-Cache 失效指纹（去 `scope.history.length`）、Anthropic 多断点缓存、清理 Molis 侧 `molis-child-${randomUUID()}` 缓存杀手（保留 Batch 59 `BUSINESS_SUBAGENT_HOST_TOOLS`，改幂等 `ensurePublishedChildRole`）；`prompt_cache` 数据库默认保持 `"off"`，仅已验证模板默认 `"best-effort"` 并放宽 `PA-24`；`runtime:clock` 保持 `developer` 层不搬入 `user` 尾；补齐 `context-remaining` 正确字段与上游流式热路径落盘解耦。
 - **第 62 批窗口二**：Prologue 先落地持久化跨轮压缩检查点（阈值动态窗口 70–80%，保留失败工具轨迹、微压缩阶梯触发与真实 `visibleTokens` 计量），再退役 `history-digest.ts`；引入 Amp 风格显式 Clean Handoff 取代 Coding 永久 `history: "digest"` 锁定；将 Coding 的 Host 事实续接（`codingContinuation`）泛化至个人助理；将 Assistant 上传附件卸载为可按需检索的虚拟知识件（**完整保留 `attachments.forget()` 守 `S-conversation-attachments`**）；记忆常驻层（63A）排入静态 KV-Cache 前缀区。
+
+### 8.3 短期工作记忆上下文压缩校准（2026-12-04 [决定 81](../post-anticorruption-roadmap/reference/decisions.md#decision-81)）
+
+随 [Agent 执行质量总纲 §3.9](../agent-execution-governance/spec.md#39-上下文三层粒度短期工作记忆压缩体系kv-cache-护栏与-116-记忆反填表校准) 细化第 62 / 127 / 116 / 115 / 117 批与上游窗口 B3 的压缩落地形态：
+- **上游 `62-0`（窗口 B3）**：废除 `compaction-history.ts` 永久 `retained: true` 不可改写棘轮改新快照原子替换旧快照；用窗口占比 token 预算（默认 15%–20%）＋完整工具回合边界取代硬编码 `KEEP_RECENT_MESSAGES = 6`（留尾前先微压缩尾部超大只读输出）；新增复用父会话热 KV-Cache 前缀的 Cache-Safe 同前缀压缩路径（冷 `ephemeral` 压缩器退为兜底，产物严守 `source: "cross-session"`＋nonce 防注入）；提供 `beforeCompaction` 预沉淀钩子串起「微压缩 → Pre-Compaction Flush → 融合快照 → `compaction-checkpoint`」。
+- **Work 侧 `127-2` → `62-1A` → `62-4B` → `116-4`**：`127-2` 先把压缩提示词合并进 `horizontal/prompts` 单一英文基础正文＋角色侧重（暂保持兼容防现役坐标单测断裂）；`62-1A` 原子删除 `prologue-compaction.ts` JSON 坐标摘录旧码并同步切换为决定 81 自然语言融合工作快照（T0–T3 分级＋分类黑板主骨架＋3 处局部时序＋生命周期覆写与确定性分流）；`62-4B` 在中性会话底座统一承载供 Coding/助理/插件共用；`116-4` 挂入 `beforeCompaction` 做跨任务长期记忆预沉淀。
 
 ## 9. 参考
 

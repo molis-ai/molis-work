@@ -37,7 +37,7 @@ export async function withInferenceImages<T>(runtime: Runtime, images: readonly 
     await check();
     return await operation(attachments);
   } catch (error) {
-    if (typeof error === "object" && error !== null && "code" in error && error.code === "RESOURCE_LIMIT_EXCEEDED") {
+    if (typeof error === "object" && error !== null && "code" in error && (error.code === "RESOURCE_LIMIT_EXCEEDED" || error.code === "RESOURCE_CAPACITY_FULL")) {
       throw new PrologueInferenceError("agent.inference.image_limit", "图片超出单图 32 MiB、批次或当前共享资源限额，请减少材料后重试");
     }
     throw error;

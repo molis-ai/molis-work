@@ -191,7 +191,7 @@
 1. **两个新种类。** 总览种类加 `background_task`（标题、环状态、是否等你、开始与更新时间、打开位置、结束后是否报给助理）与 `scheduled_run`（标题、到期时间、错过时间、所需条件 `network`/`model`、打开位置）。表里只存数据与平台词表里的值，不存译文；一步一句的说明、可停的命令与待答的决定不进摘要，点进那一行才在它的分区里读全。错过的运行满 7 天算过期、首页说过几条，由 Home 按 `due_at` 与自己记的「上次说到」算，不归插件。
 2. **分区独立库的插件**照旧在自己的库里写 `molis_overview_rows`（6.1）。
 3. **分区主库的插件**（Coding、Schedule、Feed 等，U3 不迁库）写平台在每个分区主库 `molis-work.db` 里建的 `plugin_overview_rows`：与 `molis_overview_rows` 同列，多一列写入方安装 `install_id`，由平台从插件实例的可信身份盖章，插件不能自报、只能改自己那份。插件经 `services.overview.join(tx, rows => …)` 在写业务数据的同一事务里写（与 `services.attention.join` 同一套连接与撤权复核），SDK 的 `overviewRows` 帮手与格式校验两处共用；Manifest 照旧只声明 `overview_projection.kinds`。
-4. **平台只读读取。** 总览索引用只读连接读主库这张表（按安装分开盖章），与读分区主库的「等你 / 通知」（`attention_entries`，R13）同路，休眠分区零唤醒；写入提交后标脏、立即只读刷新；同步写入或恢复时整分区标脏。禁用、卸载、删分区时平台删掉对应行。
+4. **平台只读读取。** 总览索引用只读连接读主库这张表（按安装分开盖章），与读分区主库的「等你 / 通知」（`attention_entries`，R13）同路，休眠分区零唤醒；写入在提交前标脏（与业务写同一事务，回滚则随之回滚）、提交后立即只读刷新；同步写入或恢复时整分区标脏；调度只有存储的 `derivedIndex` 一套（113 第 20 项 S2）。禁用、卸载、删分区时平台删掉对应行并让调度忘掉它们；读不清分区里有哪些安装时什么都不清、库保持标脏。
 5. **主人的宿主服务**（个人助理的跟进、主线的错过运行等，不是插件）不经摘要表，Home 直接问它们，与今天一样。
 
 <a id="overview-readers"></a>
@@ -316,7 +316,7 @@ CREATE TABLE push_operations (            -- 只记已完成的操作（V2：不
 | Diff | 项目一份，无存储 | — | 不变（2） | 无 | 不声明 | 声明对 Git 插件的可选依赖；Git 未启用时降级为文件系统对比或如实提示不可用 | S |
 | Feed | 双实例：项目主库 13 张表 + Home 库 `feed-content` | 主库 | Home 半 3 个动作删除，改平台证据服务 | 13 张表 `project_id`（全插件约 354 处引用）；`companions:["inbox"]` 改 Manifest 依赖声明 | 来源、外发规则 · `credential_ref`、`connection_ref`（per_record 绑定，绝不带）、`signal_id`、判断规则引用 | 证据正文引用账本收归平台（`horizontal/evidence`）；对接 `#2257` 精准唤醒槽位；推过去的来源默认「已暂停」 | L |
 | Inbox | 项目一份，主库 1 张表 + 平台 Attention | 主库 | 不变（18） | `inbox_scene_bindings.project_id` | 不声明（条目归 Attention） | 作为 Feed 的依赖在同一分区；`44B` 修复 `#2231` `platform-sync-catalog.ts` 借用 Inbox 的缺陷 | S |
-| Risk | 项目一份，主库 | 主库 | 不变（16） | `risk_items.project_id` | 风险 · `risk_links` 指向的分区内对象、Schedule 里的复查任务 | — | M |
+| Risk | 项目一份，分区库 `risk.db`（第 113 批搬出主库） | 分区库 | 不变（16） | `risk_items.project_id` | 风险 · `risk_links` 指向的分区内对象、Schedule 里的复查任务 | — | M |
 | Schedule | 项目一份，主库（`scheduler.join`、`notifications.deliver`） | 主库 | 不变（约 22） | 4 张表 `project_id` | 不声明（任务绑安装与调度作业，属执行态） | 唯一 `default_enabled`：空白分区初值开，随时可移除 | M |
 | **Shelf（非插件，已收归平台）** | 原常开 + 双实例插件 | **纯平台 `modules/shelf`（`44B` 完成）** | `system.shelf`（`kind:"system"`，`/api/platform/shelf`） | 删除 `plugins/native/shelf`、`always_on`、`dual_instance`、`PLUGIN_MODULE_IMPORT_ALLOWLIST` | 不声明（全局中转平台部件） | 终审覆写 D1/U9：零插件身份、免重写 ~3,150 行 Rust M5 协议 | `44B` 已收口 |
 | Work Brief | 双实例，Home 共用库，`scope` 枚举 `home\|topic\|personal` | 独立库 | Home 半 `personal.get/refresh` 删除，个人空间里的简报改读总览索引 | `briefs.project_id`、`scope` 枚举、`brief_requests`/`brief_editor_versions` 的 `project_id`、`project_rows` | 简报 · `brief_versions.brief_id`、固定版本的 `artifact_id` | 每个分区的「首页简报」各一份；个人简报 = 个人空间的简报 + 总览索引 | M |

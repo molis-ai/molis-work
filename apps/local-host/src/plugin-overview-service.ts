@@ -4,6 +4,7 @@ import {
   type PluginOverviewRows, type PluginProjectDatabase, type PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { overviewColumns } from "@molis-ai/molis-work-plugin-sdk";
+import type { LibraryTransactionHooks } from "@molis-ai/molis-work-storage";
 import { joinPluginTransaction } from "./plugin-transaction.js";
 
 interface Statement { get(...parameters: unknown[]): unknown; run(...parameters: unknown[]): unknown }
@@ -14,10 +15,12 @@ interface Connection { prepare(sql: string): Statement }
  * the partition's main database. They go into the platform's `plugin_overview_rows` there, on the Host's own connection, inside the plugin's
  * current transaction (`joinPluginTransaction`), so a row changes with the business write it sums up or not at all. The installation column is
  * the platform's stamp from the instance's record; the plugin names neither it nor the partition, reaches only its own rows, and writes only
- * the kinds its Manifest declares. After the commit the partition's overview is read again (`changed`), read-only and waking nothing.
+ * the kinds its Manifest declares. A write joins the overview index (`joined`): the installation is marked before the commit and read again
+ * after it, read-only and waking nothing.
  */
 export function pluginOverviewFor(manifest: PluginManifest, context: Pick<PluginStartContext, "install_id">, database: PluginProjectDatabase | undefined,
-  connection: object | undefined, assertActive: () => void, record: () => PluginInstanceRecord | null, changed: (installId: string) => void): PluginOverviewClient | undefined {
+  connection: object | undefined, assertActive: () => void, record: () => PluginInstanceRecord | null,
+  joined: (hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">) => void): PluginOverviewClient | undefined {
   const kinds = manifest.overview_projection?.kinds ?? [];
   if (!kinds.length || !manifest.databases?.project || manifest.databases.partition || !database || !connection || !("prepare" in connection)) return undefined;
   const db = connection as Connection, declared = new Set<string>(kinds);
@@ -35,12 +38,11 @@ export function pluginOverviewFor(manifest: PluginManifest, context: Pick<Plugin
     return kind as OverviewKind;
   };
   return Object.freeze<PluginOverviewClient>({
-    join: (transaction, write) => joinPluginTransaction(database, transaction, (afterCommit, live) => {
+    join: (transaction, write) => joinPluginTransaction(database, transaction, (afterCommit, live, beforeCommit) => {
       live();
       const install = installation();
-      const notify = () => changed(install);
-      // A savepoint can rewind the queued callback. The transaction owns deduplication as well as rollback.
-      const touch = () => afterCommit(notify, true);
+      // On every changed row: a savepoint can rewind what was registered, and the transaction keeps one copy of each.
+      const touch = () => joined({ beforeCommit, afterCommit });
       const beforeWrite = () => {
         live();
         installation();

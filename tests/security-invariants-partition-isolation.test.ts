@@ -360,8 +360,11 @@ test("UPP-34 S-partition-wake-scope a synchronized write into a dormant partitio
     // Sync writes into A while it is dormant: the platform only marks it, and reads it on the next open.
     writeTasks(home, a, [{ id: "a2", title: "同步来的" }]);
     services.partitionChanged(a);
-    assert.equal(services.overview.refreshDirty(libraries), 1, "only the dirty library is read");
-    assert.deepEqual(services.readOverview(person, libraries, () => ({ readable: [a], grants: [] })).rows.map(row => row.fields.title).sort(), ["同步来的", "第一条"]);
+    const readOne = services.overview.refresh.bind(services.overview), read: string[] = [];
+    services.overview.refresh = library => { read.push(library.partition_id); return readOne(library); };
+    const reopened = services.readOverview(person, libraries, () => ({ readable: [a, b], grants: [] }));
+    assert.deepEqual(read, [a], "only the dirty library is read");
+    assert.deepEqual(reopened.rows.filter(row => row.partition_id === a).map(row => row.fields.title).sort(), ["同步来的", "第一条"]);
     // A rebuild (the index lost, as after a restore) reads every library again, read-only.
     services.close();
     rmSync(join(home, "search"), { recursive: true, force: true });

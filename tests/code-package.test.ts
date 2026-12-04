@@ -12,7 +12,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginManifest, type PluginPackagePayload, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   assertCodeRoots, codePackageDefinition, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
-  codeClientKey, codeClientRequest, installedCodeClient, readCodePackage,
+  codeClientKey, codeClientRequest, installedCodeClient, PLUGIN_STOP_HOOK_MS, readCodePackage,
 } from "@molis-ai/molis-work-app-local-host";
 
 const PLUGIN = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", PUBLISHED_AT = "2026-12-03T00:00:00.000Z";
@@ -126,6 +126,43 @@ test("a stopped instance of a code package is not started again by a call it han
   // Started again by the Runtime, it runs as new.
   const again = await definition.start(context("p1"));
   assert.deepEqual(await action(again, "counter.count")(), { starts: 1, calls: 1, project: "p1" });
+  await definition.stop!(context("p1"));
+});
+
+// A start that takes a while in every worker, and a stop hook that never ends.
+const SLOW = `export default {
+  async start() {
+    await new Promise(resolve => setTimeout(resolve, 300));
+    return { kind: "app", views: [], actions: [{ capability_id: "slow.ok", handle() { return "ok"; } }, { capability_id: "slow.hang", handle() { for (;;) {} } }] };
+  },
+  stop() { return new Promise(() => {}); },
+};\n`;
+const stoppedError = (error: unknown) => error instanceof ActionError && error.code === "extension_host.plugin_stopped";
+
+test("a code package's stop hook that never ends holds up no stop: the Host stops waiting as it does for any plugin's, and ends the worker", async () => {
+  const definition = await installed(SLOW);
+  const contribution = await definition.start(context("p1"));
+  const began = Date.now();
+  await definition.stop!(context("p1"));
+  assert.ok(Date.now() - began < PLUGIN_STOP_HOOK_MS + 2_000, "the stop returns once the Host stops waiting for the hook");
+  assert.throws(() => action(contribution, "slow.ok")(), stoppedError);
+  // Its worker is gone: a worker still running under the instance would refuse the next start of the same partition.
+  const again = await definition.start(context("p1"));
+  assert.equal(await action(again, "slow.ok")(), "ok");
+  await definition.stop!(context("p1"));
+});
+
+test("an instance stopped while its code is being started again stays stopped: the call that started it fails and nothing runs on", async () => {
+  const definition = await installed(SLOW);
+  const contribution = await definition.start(context("p1"));
+  assert.throws(() => action(contribution, "slow.hang")(), (error: unknown) => error instanceof ActionError && error.code === "extension_host.not_answering");
+  // The next call starts the code again; the instance is stopped before that start is done.
+  const restarting = action(contribution, "slow.ok")() as Promise<unknown>;
+  await definition.stop!(context("p1"));
+  await assert.rejects(restarting, stoppedError);
+  assert.throws(() => action(contribution, "slow.ok")(), stoppedError, "a later call is refused, not started again");
+  const again = await definition.start(context("p1"));
+  assert.equal(await action(again, "slow.ok")(), "ok", "no worker of the stopped instance is left under its key");
   await definition.stop!(context("p1"));
 });
 

@@ -6,13 +6,18 @@
  *
  * A worker that ended without being stopped (it kept the Host waiting too long, or crashed) is started again on the next use of the
  * instance: the call that finds it gone loads the code again, starts it with the context it was started with, and runs on the new
- * worker. A call that was running when the worker ended is not repeated: it failed, and said why.
+ * worker. A call that was running when the worker ended is not repeated: it failed, and said why. An instance being stopped, or stopped,
+ * is never started again that way: a load that finishes after the stop began ends its worker and fails.
+ *
+ * Stopping an instance waits for the plugin's own stop hook as long as the Host waits for any plugin's (`PLUGIN_STOP_HOOK_MS`, BL-367),
+ * then ends its worker whatever the hook did: a hook that hangs holds up no stop, uninstall or upgrade.
  */
 import { join } from 'node:path';
 import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginContribution, type PluginDefinition, type PluginStartContext } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { pluginStopped, type ExtensionHost } from './extension-host/extension-host.js';
 import { packageAgentBodies } from './installed-agent-bodies.js';
 import type { InstalledRelease } from './installed-release.js';
+import { awaitPluginStopHook } from './plugin-stop-hook.js';
 
 export interface CodeDefinitionPorts {
   /** The Home's ExtensionHost. */
@@ -49,18 +54,23 @@ export function codePackageDefinition(release: InstalledRelease, ports: CodeDefi
   const held = new WeakMap<Instance, (() => void) | undefined>();
   let host: ExtensionHost | undefined, latest: PluginDefinition | undefined;
 
-  const live = (instance: Instance) => !instance.stopped && !!instance.loaded && !!host?.running(instance.key);
+  // A worker under the key while the code is being started again is the new one, not the one `loaded` came from.
+  const live = (instance: Instance) => !instance.stopped && !instance.restarting && !!instance.loaded && !!host?.running(instance.key);
 
   async function load(instance: Instance): Promise<void> {
+    if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
     host ??= await ports.host();
     const loaded = await host.load(instance.key, entry, about);
     try {
       const contribution = await loaded.start(instance.context);
+      // Stopped while its code was starting again: the worker it started is not kept.
+      if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
       instance.generation += 1;
       instance.loaded = latest = loaded;
       instance.contribution = contribution;
     } catch (error) {
-      if (host.running(instance.key)) host.unload(instance.key);
+      // The worker under this key is this load's, unless the instance was stopped and started anew: that worker is the new instance's.
+      if ((instances.get(instance.key) ?? instance) === instance && host.running(instance.key)) host.unload(instance.key);
       throw error;
     }
   }
@@ -135,7 +145,8 @@ export function codePackageDefinition(release: InstalledRelease, ports: CodeDefi
       instances.delete(instance.key);
       const running = live(instance);
       instance.stopped = true;
-      try { if (running) await instance.loaded!.stop?.(context); }
+      // The worker's own stop hook, waited for as an in-process one is; the worker ends after it, or once the Host stops waiting.
+      try { if (running) await awaitPluginStopHook({ ...instance.loaded!, manifest }, context, context.project_id ? 'project' : 'home', 'host'); }
       finally {
         if (host?.running(instance.key)) host.unload(instance.key);
         held.get(instance)?.();

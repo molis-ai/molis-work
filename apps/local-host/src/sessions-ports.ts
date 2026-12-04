@@ -1,6 +1,5 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { accessSync, constants, statSync } from "node:fs";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -20,6 +19,7 @@ import {
   sessionsErrors,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { localSearchPath, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import {
   identifySessionDirectory,
   identifySessionDirectoryAsync,
@@ -129,23 +129,6 @@ export function assertReadOnlyToolArgv(tool: ExternalToolEntry, argv: readonly s
   }
 }
 
-function findExecutableOnPath(commands: readonly string[], searchPath: string): string | null {
-  for (const name of commands) {
-    if (!name || name.includes("/") || name.includes("\\") || name.includes("\0")) continue;
-    for (const dir of searchPath.split(path.delimiter)) {
-      if (!dir) continue;
-      const candidate = path.join(dir, name);
-      try {
-        accessSync(candidate, constants.X_OK);
-        if (statSync(candidate).isFile()) return candidate;
-      } catch {
-        // Continue PATH scan.
-      }
-    }
-  }
-  return null;
-}
-
 function declaredEnvKeysForTool(tool: ExternalToolEntry): string[] {
   const keys = new Set<string>();
   const collect = (spec: ExternalToolPath | null | undefined): void => {
@@ -192,7 +175,7 @@ async function resolveVerifiedToolBinary(
   const candidates = explicitCommand
     ? [explicitCommand]
     : (tool.detect?.commands?.length ? tool.detect.commands : tool.terminal ? [tool.terminal.command] : []);
-  const found = findExecutableOnPath(candidates, searchPath);
+  const found = candidates.map(name => resolveLocalExecutable(name, searchPath)).find(Boolean);
   if (!found) {
     throw sessionSourceFailure("tool_missing", `本机未找到 ${tool.display_name} 可执行文件`, false);
   }
@@ -283,7 +266,7 @@ function computeCliFingerprint(serviceId: string, parsedIdentity: unknown): stri
 function createHostConnectionsPort(
   homeDirectory: string,
   homeRoot: string,
-  searchPath: string,
+  searchPath: () => Promise<string>,
   sourceEnv: NodeJS.ProcessEnv,
 ): SessionsPorts["connections"] {
   return {
@@ -335,7 +318,8 @@ function createHostConnectionsPort(
       }
 
       const launch = config.installation_id ? managedCliLaunch(homeDirectory, config.installation_id) : undefined;
-      const effectiveSearchPath = launch?.executable ? `${path.dirname(launch.executable)}${path.delimiter}${searchPath}` : searchPath;
+      const hostSearchPath = await searchPath();
+      const effectiveSearchPath = launch?.executable ? `${path.dirname(launch.executable)}${path.delimiter}${hostSearchPath}` : hostSearchPath;
       const effectiveEnv = launch?.environment ? { ...sourceEnv, ...launch.environment } : sourceEnv;
       const { binary, env } = await resolveVerifiedToolBinary(tool, cliSpec.binary, homeRoot, effectiveSearchPath, effectiveEnv, signal);
       const cwd = launch?.cwd ?? homeRoot;
@@ -449,7 +433,14 @@ export function createHostSessionsPorts(
 ): SessionsPorts {
   const homeRoot = path.resolve(options.homeRoot ?? os.homedir());
   const sourceEnv = options.env ?? process.env;
-  const searchPath = options.commandPath ?? sourceEnv.PATH ?? "";
+  // The Host's own PATH, then the Home's search path (the person's login and toolchain directories, read after the login environment), unless
+  // the caller handed in the environment it stands for. A relative entry is never searched (C-06).
+  const searchPath = async (): Promise<string> => {
+    if (options.commandPath !== undefined) return options.commandPath;
+    if (options.env) return sourceEnv.PATH ?? "";
+    const directories = [...(sourceEnv.PATH ?? "").split(path.delimiter), ...(await localSearchPath()).split(path.delimiter)];
+    return [...new Set(directories.filter(directory => path.isAbsolute(directory)))].join(path.delimiter);
+  };
 
   const defaultPorts: SessionsPorts = {
     files: createHostSessionFilesPort(homeRoot, sourceEnv),
@@ -458,16 +449,15 @@ export function createHostSessionsPorts(
         const tool = findTool(entry);
         if (!tool) throw sessionsErrors.source_unsupported(`未知的外部工具：${entry}`);
         assertReadOnlyToolArgv(tool, argv);
-        const { binary, env } = await resolveVerifiedToolBinary(tool, undefined, homeRoot, searchPath, sourceEnv, signal);
+        const { binary, env } = await resolveVerifiedToolBinary(tool, undefined, homeRoot, await searchPath(), sourceEnv, signal);
         return runExecFileCapture(binary, argv, homeRoot, env, signal);
       },
     },
     protocols: createHostCodexProtocolsPort({
       homeRoot,
-      searchPath,
       sourceEnv,
-      resolveBinary: (tool, envWithRoot, signal) =>
-        resolveVerifiedToolBinary(tool, undefined, homeRoot, searchPath, envWithRoot, signal),
+      resolveBinary: async (tool, envWithRoot, signal) =>
+        resolveVerifiedToolBinary(tool, undefined, homeRoot, await searchPath(), envWithRoot, signal),
     }),
     connections: createHostConnectionsPort(homeDirectory, homeRoot, searchPath, sourceEnv),
     projects: {

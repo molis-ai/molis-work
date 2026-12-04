@@ -3,7 +3,7 @@ import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/mo
 import { randomUUID } from "node:crypto";
 import { LINGGUANG_CONVERSATION } from "./prompts.js";
 import { ActionError, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LINGGUANG_BODY_LIMIT, type LingguangSpark } from "./contract.js";
+import type { LingguangSpark, LingguangSparkSummary } from "./contract.js";
 import type { LingguangConversationState, LingguangStores } from "./store.js";
 import { createLingguangSearchHandlers, lingguangSearchActions, revisionOf } from "./search.js";
 import { lingguangErrors } from "./error.js";
@@ -13,10 +13,11 @@ const text = { type: "string" };
 const id = { type: "string", minLength: 1 };
 const ids = { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: id };
 const spark = object({ id, project_id: id, title: text, body: text, source_kind: { const: "manual" }, status: { enum: ["inbox", "discarded"] }, created_at: text, updated_at: text });
+const sparkSummary = object({ id, project_id: id, title: text, summary: text, source_kind: { const: "manual" }, status: { enum: ["inbox", "discarded"] }, created_at: text, updated_at: text });
 const conversation = object({ id, project_id: id, spark_ids: { type: "array", items: id }, created_at: text, updated_at: text });
 const message = object({ id, conversation_id: id, role: { enum: ["user", "assistant", "stub"] }, body: text, created_at: text });
 const conversationState = object({ conversation, sparks: { type: "array", items: spark }, messages: { type: "array", items: message } });
-const fields = { title: { type: "string", maxLength: 80 }, body: { type: "string", maxLength: LINGGUANG_BODY_LIMIT } };
+const fields = { title: { type: "string", maxLength: 80 }, body: { type: "string" } };
 const read = ["lingguang:read"], write = ["lingguang:write"];
 const CONCURRENT = new Set(["conversation.message", "material.read", "source.read"]);
 type MaterialUpload = { file_name: string; data_base64: string };
@@ -47,7 +48,7 @@ const LINGGUANG_INTAKE = { intake_id: "capture", item_kind: "lingguang_spark", t
   start: { title: "记下一点灵感", hint: "还没想清楚，也可以先留下。", title_text: { key: "lingguang.directory.start-title" }, hint_text: { key: "lingguang.directory.start-hint" } } } as const;
 
 export const lingguangActions = {
-  list: define<Record<string, never>, { sparks: LingguangSpark[] }>("list", 1, "灵光列表", "读取当前项目尚未丢弃的全部灵光", "query", object({}), object({ sparks: { type: "array", items: spark } }), read),
+  list: define<Record<string, never>, { sparks: LingguangSparkSummary[] }>("list", 1, "灵光列表", "列出当前项目尚未丢弃的全部灵光：每条只带标题与正文的第一行（summary），正文用 get 读", "query", object({}), object({ sparks: { type: "array", items: sparkSummary } }), read),
   get: define<{ id: string }, { spark: LingguangSpark }>("get", 1, "读取灵光", "读取当前项目的一条灵光，包括已丢弃记录", "query", object({ id }), object({ spark }), read),
   // Noting a spark is taken back by discarding it (kept as a discarded record, not erased), only while it is as it was noted:
   // A replay keeps created_at even after edits, so it cannot bless a later revision for undo.
@@ -86,7 +87,7 @@ export function prepareLingguangFragmentOffers(input: FragmentOffersInput): Frag
   const first = text.split("\n")[0]!.trim();
   const title = [...first].length > 40 ? [...first].slice(0, 39).join("") + "…" : first;
   const from = input.fragment.object.title ? `\n\n出自：${input.fragment.object.title}` : "";
-  const body = cutCharacters(text + from, LINGGUANG_BODY_LIMIT);
+  const body = text + from;
   return [{ offer_id: "capture", title: "记下灵光", action: { capability_id: "lingguang.create", version: 1 },
     input: { title, body, request_id: cutHead(input.request_id, 160) }, summary: `在灵光里记下一条：「${title}」`, editable: ["title", "body"] }];
 }
@@ -151,14 +152,11 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
 }
 
 const reading = (port: unknown): ActionAvailability => port ? { available: true } : { available: false, code: "actions.connection_required", reason: "这里不能读取文件或链接" };
-/** What a spark can hold of a reading: all of it up to the limit, and it says when it is not all. */
+/** What a spark keeps of a reading: all of it, and it says when the reading itself is not all of the source (decision 70). */
 function keptMaterial(read: LingguangHostMaterial): LingguangMaterial {
   const coverage = typeof read.coverage === "string" ? { status: read.coverage, issues: [] as string[] } : { status: read.coverage?.status, issues: read.coverage?.issues ?? [] };
-  const room = LINGGUANG_BODY_LIMIT - 2_000;
-  const kept = cutCharacters(read.text, room), cut = kept.length < read.text.length;
-  const issues = [...coverage.issues, ...(cut ? [`内容较长，只保留了前 ${room} 字`] : [])];
-  return { text: kept, ...(read.title ? { title: cutCharacters(read.title, 200) } : {}), ...(read.file_name ? { file_name: read.file_name } : {}),
-    ...(read.source_url ? { source_url: read.source_url } : {}), ...(coverage.status && coverage.status !== "sufficient" || cut ? { partial: true } : {}), ...(issues.length ? { issues } : {}) };
+  return { text: read.text, ...(read.title ? { title: cutCharacters(read.title, 200) } : {}), ...(read.file_name ? { file_name: read.file_name } : {}),
+    ...(read.source_url ? { source_url: read.source_url } : {}), ...(coverage.status && coverage.status !== "sufficient" ? { partial: true } : {}), ...(coverage.issues.length ? { issues: coverage.issues } : {}) };
 }
 const SPARK_IN_PROMPT = 12_000;
 /** A spark's opening part for the conversation, said so when the rest is left out: up to SPARK_IN_PROMPT UTF-16 units, as the whole prompt is counted, and never half a character. */

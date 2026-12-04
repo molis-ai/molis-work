@@ -5,8 +5,6 @@ import type { Failure, LingguangPage, Reading, Spark } from "./types.js";
 
 const uiText = globalThis.t;
 
-const FILE_LIMIT = 25 * 1024 * 1024;
-
 /** Reading a file or a page into a spark: the progress dialog, the link question and the import. */
 export function installMaterial(page: LingguangPage): void {
   const { el, s, request, api } = page;
@@ -65,7 +63,6 @@ export function installMaterial(page: LingguangPage): void {
     el.fileInput.value = "";
     if (!file) return;
     void (async () => {
-      if (file.size > FILE_LIMIT) throw new Error(uiText.text("lingguang.reading.too-large"));
       const bytes = new Uint8Array(await file.arrayBuffer());
       let binary = "";
       for (let start = 0; start < bytes.length; start += 32768) binary += String.fromCharCode(...bytes.subarray(start, start + 32768));

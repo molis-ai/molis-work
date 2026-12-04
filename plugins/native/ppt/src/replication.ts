@@ -13,7 +13,7 @@ export const pptAggregates:readonly SyncAggregateDefinition[]=[{
     for(const k of ['created_at','updated_at'])check(typeof r[k]==='string'&&Number.isFinite(Date.parse(r[k])));
     for(const k of ['color_primary','color_background','color_text'])check(typeof r[k]==='string'&&/^#[0-9a-f]{6}$/i.test(r[k]));
     check(Number.isSafeInteger(r.artifact_version)&&Number(r.artifact_version)>=0&&Boolean(r.artifact_id)===(Number(r.artifact_version)>0));
-    const slides:unknown=JSON.parse(String(r.slides_json));check(Array.isArray(slides)&&slides.length>0&&slides.length<=40);
+    const slides:unknown=JSON.parse(String(r.slides_json));check(Array.isArray(slides)&&slides.length>0);
     const ids=new Set<string>();
     slides.forEach((s,i)=>{
       check(s&&typeof s==='object'&&!Array.isArray(s)&&Object.keys(s).sort().join(',')==='bullets,id,notes,order,title');

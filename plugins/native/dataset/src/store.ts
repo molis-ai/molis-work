@@ -6,8 +6,10 @@ import type {
   DatasetRecord,
   DatasetRow,
   DatasetRowInput,
+  DatasetSummary,
   DatasetVersionRecord,
 } from "./contract.js";
+import { DATASET_TABLE_BODY_BYTES, datasetSaveBodyBytes } from "./contract.js";
 import { datasetErrors } from "./error.js";
 import { DATASET_DATABASE } from "./database.js";
 export { DATASET_DATABASE };
@@ -56,8 +58,15 @@ export class DatasetStore {
     this.release();
   }
 
-  list(): DatasetRecord[] {
-    return this.rows("SELECT * FROM datasets ORDER BY datetime(updated_at) DESC, title COLLATE NOCASE").map(row => fromRow(row, this.partition));
+  /** Every table, counted in the library: a listing never parses or carries the tables' cells, however many rows they hold. */
+  list(): DatasetSummary[] {
+    return this.rows<Omit<DatasetRowDb, "columns_json" | "rows_json"> & { column_count: number; row_count: number }>(`SELECT id, title, description, status,
+      created_at, updated_at, version, artifact_id, artifact_version, publication_pending_json,
+      json_array_length(columns_json) AS column_count, json_array_length(rows_json) AS row_count
+      FROM datasets ORDER BY datetime(updated_at) DESC, title COLLATE NOCASE`).map(({ column_count, row_count, ...row }) => {
+      const { columns: _columns, rows: _rows, ...summary } = fromRow({ ...row, columns_json: "[]", rows_json: "[]" }, this.partition);
+      return { ...summary, column_count: Number(column_count), row_count: Number(row_count) };
+    });
   }
 
   get(id: string): DatasetRecord {
@@ -100,7 +109,7 @@ export class DatasetStore {
     const next: DatasetRecord = {
       ...current,
       title: patch.title !== undefined ? normalizeTitle(patch.title) : current.title,
-      description: patch.description !== undefined ? normalizeDescription(patch.description) : current.description,
+      description: patch.description !== undefined ? patch.description : current.description,
       status: columns.length > 0 ? "ready" : "draft",
       columns,
       rows,
@@ -180,7 +189,7 @@ export class DatasetStore {
       const parsed = parseCsv(csv);
       if (parsed.columns.length === 0) throw datasetErrors.invalid("收到的内容不是带表头的 CSV");
       if (!sourceKey) {
-        const created = this.create({ title: [...title].slice(0, 80).join("") });
+        const created = this.create({ title });
         return this.update(created.id, { ...parsed, expected_version: created.version });
       }
       const binding = this.db.get(`SELECT dataset_source_bindings.dataset_id FROM dataset_source_bindings
@@ -188,7 +197,7 @@ export class DatasetStore {
         WHERE source_key = ?`, [sourceKey]);
       const existing = binding
         ? this.get(String(binding.dataset_id))
-        : this.create({ title: [...title].slice(0, 80).join("") });
+        : this.create({ title });
       const { columns, rows } = mergeAppendedCsvIntoDataset(existing, parsed);
       const dataset = rows.length === existing.rows.length && columns.length === existing.columns.length
         ? existing
@@ -225,7 +234,6 @@ export class DatasetStore {
   generateColumn(id: string, prompt: string, expectedVersion?: number): DatasetRecord {
     const current = this.get(id);
     const name = prompt.trim() || `列 ${current.columns.length + 1}`;
-    if ([...name].length > 80) throw datasetErrors.invalid("列名须为 1 到 80 个字");
     const column: DatasetColumn = {
       id: crypto.randomUUID(),
       name,
@@ -238,7 +246,13 @@ export class DatasetStore {
   importCsv(id: string, csv: string, expectedVersion?: number): DatasetRecord {
     const parsed = parseCsv(csv);
     if (parsed.columns.length === 0) throw datasetErrors.invalid("CSV 至少要有表头");
-    return this.update(id, { columns: parsed.columns, rows: parsed.rows, expected_version: expectedVersion });
+    const current = this.get(id);
+    assertDatasetVersion(current, expectedVersion);
+    const columns = normalizeColumns(parsed.columns);
+    const rows = normalizeRows(parsed.rows, columns);
+    // Measured as the page will save it, against the save route's own bound: a table that could not be saved is not imported.
+    if (datasetSaveBodyBytes({ ...current, columns, rows }) > DATASET_TABLE_BODY_BYTES) throw datasetErrors.too_large("导入后的数据表超过保存上限");
+    return this.update(id, { columns, rows, expected_version: expectedVersion });
   }
 
   saveVersion(id: string, note?: string, expectedVersion?: number): DatasetVersionRecord {
@@ -248,7 +262,7 @@ export class DatasetStore {
     const record: DatasetVersionRecord = {
       id: crypto.randomUUID(),
       dataset_id: id,
-      note: [...(note ?? "").trim()].slice(0, 80).join(""),
+      note: (note ?? "").trim(),
       snapshot,
       created_at: new Date().toISOString(),
     };
@@ -283,9 +297,9 @@ export class DatasetStore {
     });
   }
 
-  /** The one cast from the SQL rows to this store's row shape: the columns are the schema's. */
-  private rows(sql: string, parameters?: readonly DatasetSqlValue[]): DatasetRowDb[] {
-    return this.db.all(sql, parameters) as unknown as DatasetRowDb[];
+  /** The one cast from the SQL rows to this store's row shapes: the columns are the schema's (or a listing's counts of them). */
+  private rows<Row = DatasetRowDb>(sql: string, parameters?: readonly DatasetSqlValue[]): Row[] {
+    return this.db.all(sql, parameters) as unknown as Row[];
   }
 
   private write(record: DatasetRecord, insert: boolean): void {
@@ -340,7 +354,6 @@ function mergeAppendedCsvIntoDataset(existing: DatasetRecord, parsed: { columns:
     for (const [incomingId, targetId] of targetByIncomingId) cells[targetId] = row.cells[incomingId] ?? "";
     rows.push({ id: row.id, cells });
   }
-  if (rows.length > 2000) throw datasetErrors.invalid("追加后总行数超过 2000 行上限");
   return { columns, rows };
 }
 
@@ -440,19 +453,11 @@ export function fromRow(row: DatasetRowDb, partition: string): DatasetRecord {
 }
 
 function normalizeTitle(value: string): string {
-  const title = value.trim() || "未命名数据表";
-  if ([...title].length > 80) throw datasetErrors.invalid("标题须为 1 到 80 个字");
-  return title;
-}
-
-function normalizeDescription(value: string): string {
-  if ([...value].length > 2000) throw datasetErrors.invalid("说明须为 0 到 2000 个字");
-  return value;
+  return value.trim() || "未命名数据表";
 }
 
 function normalizeColumns(value: readonly DatasetColumnInput[]): DatasetColumn[] {
   if (!Array.isArray(value)) throw datasetErrors.invalid("列须是列表");
-  if (value.length > 40) throw datasetErrors.invalid("最多 40 列");
   return value.map((column, index) => ({
     id: column.id || crypto.randomUUID(),
     name: normalizeColumnName(column.name, index),
@@ -462,14 +467,11 @@ function normalizeColumns(value: readonly DatasetColumnInput[]): DatasetColumn[]
 }
 
 function normalizeColumnName(value: string, index: number): string {
-  const name = String(value ?? "").trim() || `列 ${index + 1}`;
-  if ([...name].length > 80) throw datasetErrors.invalid("列名最多 80 个字，请保留原 CSV 并缩短表头后再导入");
-  return name;
+  return String(value ?? "").trim() || `列 ${index + 1}`;
 }
 
 function normalizeRows(rows: readonly DatasetRowInput[], columns: readonly DatasetColumn[]): DatasetRow[] {
   if (!Array.isArray(rows)) throw datasetErrors.invalid("行须是列表");
-  if (rows.length > 2000) throw datasetErrors.invalid("最多 2000 行");
   return rows.map((row) => ({
     id: row.id || crypto.randomUUID(),
     cells: Object.fromEntries(columns.map((column) => [column.id, String(row.cells?.[column.id] ?? "")])),
@@ -493,6 +495,6 @@ function carriedDataset(record: PlacementRecord): { title: string; description: 
     normalizeRows(snapshot.rows, normalizeColumns(snapshot.columns));
     return { id: row.id, note: row.note, snapshot, created_at: row.created_at };
   });
-  return { title: normalizeTitle(title), description: normalizeDescription(description), columns: parse(columns_json) as DatasetColumnInput[],
+  return { title: normalizeTitle(title), description, columns: parse(columns_json) as DatasetColumnInput[],
     rows: parse(rows_json) as DatasetRowInput[], created_at, updated_at, version: version as number, versions: saved };
 }

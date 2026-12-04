@@ -9,8 +9,6 @@ interface Document extends Folder {
   artifact_id: string; artifact_version: number;
 }
 interface Payload { folders: Folder[]; documents: Document[] }
-const MAX_RECORDS = 1000;
-const MAX_BYTES = 16 * 1024 * 1024;
 const PORTABLE_URL = /^(https?:\/\/|mailto:|#|data:image\/(png|jpeg|gif|webp);base64,)/i;
 const CONTROL_OR_SPACE = /[\u0000-\u001f\u007f\s\\]/u;
 
@@ -18,10 +16,8 @@ export function parsePayload(input: unknown, projectId?: string): Payload {
   let encoded: string;
   try { encoded = JSON.stringify(input); } catch { invalid("快照不是 JSON 数据"); }
   if (!encoded) invalid("缺少快照内容");
-  if (Buffer.byteLength(encoded, "utf8") > MAX_BYTES) throw syncError("limit", "快照过大");
   const object = record(JSON.parse(encoded), ["folders", "documents"]);
-  if (!Array.isArray(object.folders) || !Array.isArray(object.documents)
-    || object.folders.length > MAX_RECORDS || object.documents.length > MAX_RECORDS) invalid("快照集合不合法");
+  if (!Array.isArray(object.folders) || !Array.isArray(object.documents)) invalid("快照集合不合法");
   const base = (row: Record<string, unknown>, titleLimit: number): Folder => ({ id: text(row.id, 80), title: text(row.title, titleLimit),
     created_at: date(row.created_at), updated_at: date(row.updated_at) });
   const folders = object.folders.map(value => base(record(value, ["id", "title", "created_at", "updated_at"]), 40));

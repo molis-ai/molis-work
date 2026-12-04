@@ -5,16 +5,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
-import { countFile, countNonTsOldNames, countPackedStatements, countPartitionPathScans, countPartitionProjectIdSql, countPlatformPluginNames, findStringAssertMatchers, pluginIdsOf, SOURCE_COUNT_RULES } from "../scripts/gates/source-counts.mjs";
+import { countFile, countPartitionPathScans, countPartitionProjectIdSql, countPlatformPluginNames, findStringAssertMatchers, pluginIdsOf, SOURCE_COUNT_RULES } from "../scripts/gates/source-counts.mjs";
 import { countZeroDualTrack, zeroDualTrackRetiredProblems } from "../scripts/gates/zero-dual-track.mjs";
 
-// specs/archive/repository-anti-corruption §4.13/§4.16 (W1-04): per-file counts of the old names (goalboard, board_id) and of empty
-// catch blocks inside browser programs written as string and template literals, which may only fall. The definitions are
-// written in scripts/gates/source-counts.mjs. (The empty catch blocks and `as unknown as` casts of real TypeScript code are
-// counted by the static checks since W1-09; tests/health-gates-lint.test.ts holds their definitions and mutations.) Here
-// each rule is mutation-verified on a scratch repository, in the style of tests/health-gates-merge-base.test.ts: one
-// violation added on a branch makes `--base main` fail, and `--update` (the laundering move) neither hides it nor is
-// accepted when it is given the merge-base. And what the definitions leave out is shown to pass.
+// Per-file source counts (scripts/gates/source-counts.mjs): plugin names in the platform, partition scans, zero dual track
+// and the timing curves. Each rule is mutation-verified on a scratch repository, in the style of
+// tests/health-gates-merge-base.test.ts: one violation added on a branch makes `--base main` fail, and `--update` (the
+// laundering move) neither hides it nor is accepted when it is given the merge-base. And what the definitions leave out is
+// shown to pass. Batch 113-2 deleted the number locks that guarded only form (old names, empty catches and `*_SCRIPT`
+// constants in browser programs, direct ellipsis cuts, raw fetch, packed statements) together with their cases here.
 const script = fileURLToPath(new URL("../scripts/check-health-gates.mjs", import.meta.url));
 let repo = "";
 
@@ -30,39 +29,9 @@ const gate = (...args: string[]) => {
 };
 
 // The definitions, one snippet each. Everything the header of source-counts.mjs says is counted, and what it says is not.
-type Counts = { emptyCatchesInScripts?: number; oldNames?: number; scriptConstants?: number; directEllipsisCuts?: number; curveLiterals?: number };
+type Counts = { curveLiterals?: number };
 // The fourth element says whether the snippet is a source file (default: a test file).
 const definitions: Array<[string, string, Counts, boolean?]> = [
-  ["an empty catch inside a template-literal browser script", "export const SCRIPT = `try { f(); } catch (e) {}\\n`;", { emptyCatchesInScripts: 1 }, true],
-  ["an empty catch in the part of a template after an interpolation", "export const SCRIPT = `${a} try { f(); } catch {} ${b}`;", { emptyCatchesInScripts: 1 }, true],
-  ["an empty catch in a string literal", "export const SCRIPT = 'try{f()}catch(_){}';", { emptyCatchesInScripts: 1 }, true],
-  ["a commented catch in a template literal", "export const SCRIPT = `try { f(); } catch (e) { /* offline */ }`;", {}, true],
-  ["real code and a script in one file: only the script is counted here", "try { f(); } catch {}\nexport const SCRIPT = `try { g(); } catch {}`;", { emptyCatchesInScripts: 1 }, true],
-  ["the old product name in any case", "const a = 'GoalBoard'; const b = 'goalboard-v1-demo'; const c = process.env.GOALBOARD_HOME;", { oldNames: 3 }, true],
-  ["retired PG-097 platform names", "const a = process.env.MOLIS_JELLY_WHISPER_HELPER; const b = resolveFeedSecurityDirectory();", { oldNames: 2 }, true],
-  ["retired CPK-08 capability-pack symbols", "const a = 'molis-coding-method'; const b = 'agent.skills.discover'; const c = 'agent.skills.install'; type D = AgentSkillLibrary | AgentRoleSkillsDeclaration | AgentSkillsCapability; const e = UNREGISTERED_MODEL_CALLS;", { oldNames: 7 }, true],
-  ["retired WMD-13 Files plugin id in ordinary source", "export const id = 'io.molis.work.files';", { oldNames: 1 }, true],
-  ["board_id in its spellings", "const a = x.board_id; const b = boardId; const c = existing_board_id; const d = listBoardId; const e = BOARD_ID; const f = boardIds;", { oldNames: 6 }, true],
-  ["names that merely contain board", "const a = dashboard_id; const b = dashboardId; const c = keyboardId; const d = boardIdentity; const e = DASHBOARD_ID; const f = KEYBOARD_IDS;", {}, true],
-  ["BOARD_ID as the tail of an upper-case name", "const a = CONFLICTING_BOARD_ID; const b = BOARD_IDS;", { oldNames: 2 }, true],
-  ["goal-board (the kanban class) and GOAL_BOARDS_SCHEMA_SQL are neither of the two counted spellings", "const css = '.goal-board-switch'; export const GOAL_BOARDS_SCHEMA_SQL = 1;", {}, true],
-  ["old names are not read in tests", "const a = 'goalboard'; const b = board_id;", {}, false],
-  ["a catch in a string is not a script in a test file (a fixture)", "export const fixture = 'try { f(); } catch {}';", {}, false],
-  // W4-04: browser programs kept as text in *_SCRIPT constants.
-  ["*_SCRIPT constants written as a template, a string, a joined or a wrapped literal", "export const A_SCRIPT = `go();`; const B_SCRIPT = 'go();'; const C_SCRIPT = \"a\" + `b${x}`; const D_SCRIPT = (`go();`) as const;", { scriptConstants: 4 }, true],
-  ["a *_SCRIPT read from a bundle, built by a call, or a name without the suffix is not text here", "export const A_SCRIPT = readFileSync(new URL('./a.js', import.meta.url), 'utf8').trim(); const B_SCRIPT = build(); const SCRIPT = `go();`; const A_SCRIPTS = `go();`;", {}, true],
-  ["*_SCRIPT constants are not read in tests", "export const A_SCRIPT = `go();`;", {}, false],
-  ["BSH-10 direct ellipsis concatenation and template suffixes", 'const a = text.slice(0, 12) + "…"; const b = `${(text["slice"](0, 12))} ... tail`;', { directEllipsisCuts: 2 }, true],
-  ["BSH-10 parenthesized ellipsis after a direct slice", 'const a = text.slice(0, 3) + (("…"));', { directEllipsisCuts: 1 }, true],
-  ["BSH-10 leading template ellipsis after a direct slice", 'const a = text.slice(0, 3) + ` … ${n}`;', { directEllipsisCuts: 1 }, true],
-  ["BSH-10 computed and non-leading ellipses stay outside the direct check", [
-    'const a = text.slice(0, 3) + (suffix);',
-    'const b = text.slice(0, 3) + `${n}…`;',
-    'const c = text.slice(0, 3) + `prefix ${n}…`;',
-    'const d = text.slice(0, 3).trim() + ("…");',
-  ].join("\n"), {}, true],
-  ["BSH-10 ordinary slices, other suffixes, chained calls and quoted source", 'const a = text.slice(0, 12); const b = a + "…"; const c = `${text.slice(0, 12)} words`; const d = text.slice(0, 12).trim() + "…"; const sample = \'text.slice(0, 2) + "…"\';', {}, true],
-  ["BSH-10 direct ellipsis in a test fixture is outside the source gate", 'const a = text.slice(0, 12) + "…";', {}, false],
   ["POLISH-33 a curve written out with its numbers, in code, in a style and in a comment", 'const ease = "cubic-bezier(.16, 1, .3, 1)"; const css = `a { transition: opacity 1s cubic-bezier( 0.2,1,.4,1); }`; // cubic-bezier(-.1, 0, 1, 1)', { curveLiterals: 3 }, true],
   ["POLISH-33 the token, the resolver that writes the function from the baseline and a keyword are not literals", 'const css = `a { transition: opacity 1s var(--ease-quint); }`; const made = `cubic-bezier(${numbers.join(", ")})`; const word = "ease-out";', {}, true],
   ["POLISH-33 a curve in a test is outside the source gate", 'const ease = "cubic-bezier(.16, 1, .3, 1)";', {}, false],
@@ -70,7 +39,7 @@ const definitions: Array<[string, string, Counts, boolean?]> = [
 for (const [name, text, expected, inSource] of definitions) {
   test(`definition: ${name}`, () => {
     const found = countFile("snippet.ts", text, { inSource: inSource ?? false });
-    assert.deepEqual(found, { emptyCatchesInScripts: 0, oldNames: 0, scriptConstants: 0, directEllipsisCuts: 0, curveLiterals: 0, ...expected });
+    assert.deepEqual(found, { curveLiterals: 0, ...expected });
   });
 }
 
@@ -169,22 +138,11 @@ before(() => {
   gitAt(repo, "init", "-q", "-b", "main");
   put("tooling/gates/limits.json", JSON.stringify({ file: 400, classLines: 300, classMethods: 25, functionLines: 150, vendoredPrologueSdk: 2 }, null, 2) + "\n");
   put("packages/alpha/src/index.ts", "export const alpha = 1;\n");
-  // One of everything already exists in the base, so growth in a file that has a record is tested as well as in a new file.
-  put("packages/alpha/src/script.ts", "export const SCRIPT = `try { send(); } catch (e) {}`;\n");
-  put("packages/alpha/src/named.ts", "export const old = 'GoalBoard';\n");
-  put("packages/alpha/src/kept.ts", "export const KEPT_SCRIPT = `keep();`;\n");
-  put("packages/alpha/src/ellipses.ts", 'export const a = (s: string) => s.slice(0, 10) + "…";\n');
-  put("packages/alpha/src/packed.ts", "export const p1 = 1; export const p2 = 2;\n");
+  // A plugin name already exists in the base, so growth in a file that has a record is tested as well as in a new file.
   put("plugins/native/demo/package.json", "{\"name\":\"@molis-ai/molis-work-plugin-demo\"}\n");
   put("packages/alpha/src/plugin-named.ts", "export const id = 'io.molis.work.demo';\n");
   // Since batch 109-3 a plugin's SQL has no project_id at all (absolute), so the base has none.
   put("plugins/native/demo/src/store.ts", "export const read = 'SELECT * FROM items WHERE id = ?';\n");
-  // Not violations: look-alike names (and code the static checks, not these counts, look at).
-  put("packages/alpha/src/clean.ts", [
-    "export const a = () => { try { run(); } catch { /* the file may not exist yet */ } };",
-    "export const b = () => { try { run(); } catch (error) { console.warn(error); } };",
-    "export const c = (v: object) => v as unknown;", "export const d = (v: object) => v as any as string;",
-    "export const e = { dashboard_id: 1, dashboardId: 2, 'goal-board': 3 };", "declare const run: () => void;", ""].join("\n"));
   put("specs/demo/spec.md", "# Demo\n\n状态：进行中\n");
   gitAt(repo, "add", "-A");
   assert.equal(gate("--update").code, 0);
@@ -202,50 +160,12 @@ const branch = (name: string, mutate: () => void) => {
 
 type Scenario = { name: string; mutate: () => void; expect: RegExp[] };
 const violations: Scenario[] = [
-  { name: "an empty catch in a browser script", mutate: () => put("packages/alpha/src/script.ts", read("packages/alpha/src/script.ts") + "export const OTHER = `try { go(); } catch (_) {}`;\n"),
-    expect: [/empty catch blocks in a browser script in packages\/alpha\/src\/script\.ts 1 → 2/] },
-  { name: "an empty catch in a browser script of a new file", mutate: () => put("packages/alpha/src/script2.ts", "export const S = `try { go(); } catch {}`;\n"),
-    expect: [/empty catch blocks in a browser script in packages\/alpha\/src\/script2\.ts 0 → 1/] },
-  { name: "the old product name in new code", mutate: () => put("packages/alpha/src/goalboard-home.ts", "export const home = process.env.GOALBOARD_HOME;\n"), expect: [/uses of an old name \(goalboard, board_id\) in packages\/alpha\/src\/goalboard-home\.ts 0 → 1/] },
-  { name: "the old product name once more in a file that has it", mutate: () => put("packages/alpha/src/named.ts", read("packages/alpha/src/named.ts") + "export const more = 'goalboard';\n"), expect: [/in packages\/alpha\/src\/named\.ts 1 → 2/] },
-  { name: "board_id in new code", mutate: () => put("packages/alpha/src/row.ts", "export interface Row { board_id: string }\n"), expect: [/in packages\/alpha\/src\/row\.ts 0 → 1/] },
-  { name: "boardId as a parameter name", mutate: () => put("packages/alpha/src/param.ts", "export const f = (boardId: string) => boardId;\n"), expect: [/in packages\/alpha\/src\/param\.ts 0 → 2/] },
-  { name: "a browser program kept as text in a new file", mutate: () => put("packages/alpha/src/page.ts", "export const PAGE_SCRIPT = `render();`;\n"),
-    expect: [/browser programs kept as text in a \*_SCRIPT constant in packages\/alpha\/src\/page\.ts 0 → 1/] },
-  { name: "a second browser program kept as text in a file that has one", mutate: () => put("packages/alpha/src/kept.ts", read("packages/alpha/src/kept.ts") + "export const MORE_SCRIPT = 'more();';\n"),
-    expect: [/browser programs kept as text in a \*_SCRIPT constant in packages\/alpha\/src\/kept\.ts 1 → 2/] },
-  { name: "BSH-10 a new direct ellipsis cut", mutate: () => put("packages/alpha/src/new-cut.ts", 'export const cut = (s: string) => s.slice(0, 4) + "...";\n'),
-    expect: [/direct ellipsis cuts in packages\/alpha\/src\/new-cut\.ts 0 → 1/] },
-  { name: "BSH-10 a second direct ellipsis cut in a file with one", mutate: () => put("packages/alpha/src/ellipses.ts", read("packages/alpha/src/ellipses.ts") + "export const b = (s: string) => `${s.slice(0, 8)}…`;\n"),
-    expect: [/direct ellipsis cuts in packages\/alpha\/src\/ellipses\.ts 1 → 2/] },
-  { name: "BSH-10 parenthesized ellipsis in a new file", mutate: () => put("packages/alpha/src/parenthesized-cut.ts", 'export const cut = (s: string) => s.slice(0, 3) + ("…");\n'),
-    expect: [/direct ellipsis cuts in packages\/alpha\/src\/parenthesized-cut\.ts 0 → 1/] },
-  { name: "BSH-10 leading template ellipsis in a file with one", mutate: () => put("packages/alpha/src/ellipses.ts", read("packages/alpha/src/ellipses.ts") + 'export const b = (s: string, n: number) => s.slice(0, 3) + `… ${n}`;\n'),
-    expect: [/direct ellipsis cuts in packages\/alpha\/src\/ellipses\.ts 1 → 2/] },
-  { name: "BoardId as the tail of a longer name", mutate: () => put("packages/alpha/src/tail.ts", "export type ExistingBoardId = string;\n"), expect: [/in packages\/alpha\/src\/tail\.ts 0 → 1/] },
   { name: "44B G1 a plugin named in a new platform file", mutate: () => put("packages/alpha/src/wiring.ts", "export const page = '.demo-row';\n"),
     expect: [/plugin names in a platform source in packages\/alpha\/src\/wiring\.ts 0 → 1/] },
   { name: "44B G1 a plugin named once more in a platform file that names it", mutate: () => put("packages/alpha/src/plugin-named.ts", read("packages/alpha/src/plugin-named.ts") + "export const short = \"demo\";\n"),
     expect: [/plugin names in a platform source in packages\/alpha\/src\/plugin-named\.ts 1 → 2/] },
   { name: "UPP G3 a platform loop that lists projects/ in a new file", mutate: () => put("packages/alpha/src/walk.ts", "export const walk = (home: string) => readdirSync(join(home, \"projects\"));\n"),
     expect: [/platform loops over partitions that list projects\/ or iterate listProjects\(\) in packages\/alpha\/src\/walk\.ts 0 → 1/] },
-  { name: "Batch 100-2 packed sibling statements in a new file", mutate: () => put("packages/alpha/src/new-packed.ts", "export function f() { const a = 1; return a; }\n"), expect: [/multiple sibling statements on one line in packages\/alpha\/src\/new-packed\.ts 0 → 1/] },
-  { name: "Batch 100-2 another packed sibling statement in an existing file", mutate: () => put("packages/alpha/src/packed.ts", read("packages/alpha/src/packed.ts") + "export const p3 = 3; export const p4 = 4;\n"), expect: [/multiple sibling statements on one line in packages\/alpha\/src\/packed\.ts 1 → 2/] },
-  { name: "PG-097 retired name in Rust source", mutate: () => put("apps/desktop/adapters/tauri/src/probe.rs", 'const ENV: &str = "MOLIS_JELLY_WHISPER";\n'), expect: [/uses of an old name \(goalboard, board_id\) in apps\/desktop\/adapters\/tauri\/src\/probe\.rs 0 → 1/] },
-  { name: "PG-097 retired name in Swift source", mutate: () => put("apps/local-host/native/materials/Probe.swift", 'let dir = "resolveFeedSecurityDirectory"\n'), expect: [/in apps\/local-host\/native\/materials\/Probe\.swift 0 → 1/] },
-  { name: "PG-097 GoalBoard backflow in shell installer", mutate: () => put("scripts/install-macos-app.sh", 'APP="GoalBoard.app"\n'), expect: [/in scripts\/install-macos-app\.sh 0 → 1/] },
-  { name: "PG-097 retired name in workflow YAML and Makefile", mutate: () => {
-    put(".github/workflows/probe.yml", "env:\n  MOLIS_JELLY_MODE: on\n");
-    put("Makefile", "all:\n\techo resolveFeedSecurityDirectory\n");
-  }, expect: [/in \.github\/workflows\/probe\.yml 0 → 1/, /in Makefile 0 → 1/] },
-  { name: "CPK-08 deleted symbol and skill-selection.ts backflow", mutate: () => {
-    put("packages/alpha/src/cpk.ts", "export const name = 'molis-coding-method';\n");
-    put("packages/alpha/src/skill-selection.ts", "export const pick = 1;\n");
-  }, expect: [/in packages\/alpha\/src\/cpk\.ts 0 → 1/, /in packages\/alpha\/src\/skill-selection\.ts 0 → 1/] },
-  { name: "WMD-13 retired Files plugin id and directory backflow", mutate: () => {
-    put("apps/workbench/src/files-ref.ts", "export const id = 'io.molis.work.files';\n");
-    put("plugins/native/files/package.json", '{"name":"@molis-ai/molis-work-plugin-files"}\n');
-  }, expect: [/in apps\/workbench\/src\/files-ref\.ts 0 → 1/, /in plugins\/native\/files\/package\.json 0 → 1/] },
 ];
 
 for (const scenario of violations) {
@@ -309,92 +229,38 @@ test("UAD-G2 UAD-G3 a retired dual-track name and a project_id in a plugin's SQL
 test("what the definitions leave out passes against the merge-base", () => {
   branch("allowed", () => {
     put("packages/alpha/src/ok.ts", [
-      "declare const run: () => void;",
-      "declare const value: object;",
-      "export const a = () => { try { run(); } catch { /* the file may not exist yet */ } };",
-      "export const b = () => { try { run(); } catch (error) { throw new Error(String(error)); } };",
-      "export const c = () => Promise.resolve().catch(() => {});",
-      "export const d = value as unknown;",
-      "export const e = value as any as string;",
-      "export const f = { dashboard_id: 1, dashboardId: 2, keyboardId: 3, 'goal-board': 4, GOAL_BOARDS_SCHEMA_SQL: 5 };",
-      "export const text = 'value as unknown as string';",
-      "export const cut = (s: string) => s.slice(0, 4);",
-      "export const loop = () => { for (let i = 0; i < 3; i++) run(); };",
-      "// try { run(); } catch {}",
+      "export const css = `a { transition: opacity 1s var(--ease-quint); }`;",
+      "export const made = (numbers: number[]) => `cubic-bezier(${numbers.join(\", \")})`;",
+      "export const rows = (home: string) => home;",
       "",
     ].join("\n"));
-    // Old names and packed statements are not read in tests.
-    put("tests/refuses.test.ts", "export const refused = ['goalboard', 'board_id', 'GoalBoard']; const x = 1; const y = 2;\n");
-    put("tests/fixtures/refuses.ts", "export const refused = ['goalboard', 'board_id'];\n");
+    // Tests are not read by the source counts.
+    put("tests/refuses.test.ts", "export const refused = ['io.molis.work.demo', 'cubic-bezier(.16, 1, .3, 1)', 'dual_instance'];\n");
   });
   const run = gate("--base", "main");
   assert.equal(run.code, 0, run.out);
   assert.doesNotMatch(run.out, /Lower than/, "nothing went down either");
 });
 
-test("WMD-13 and PG-097 definition: retired io.molis.work.files and non-TS helpers behave as documented", () => {
-  assert.equal(countFile("apps/local-host/src/host-plugin-ids.ts", 'export const IDS = new Set(["io.molis.work.files"]);\n', { inSource: true }).oldNames, 1);
-  assert.equal(countFile("packages/design-system/src/primitives/catalog-skill-selection.ts", "export const ok = 1;\n", { inSource: true }).oldNames, 0);
-  assert.equal(countFile("packages/design-system/src/primitives/catalog-skill-selection.mts", "export const ok = 1;\n", { inSource: true }).oldNames, 0);
-  assert.equal(countFile("packages/alpha/src/skill-selection.ts", "export const bad = 1;\n", { inSource: true }).oldNames, 1);
-  assert.equal(countFile("packages/alpha/src/skill-selection.mts", "export const bad = 1;\n", { inSource: true }).oldNames, 1);
-  // Leading word boundaries prevent false matches on prefixed identifiers while still catching quoted literals.
-  assert.equal(countFile("packages/alpha/src/quoted.ts", 'const a = "io.molis.work.files"; const b = "agent.skills.discover"; const c = \'agent.skills.install\';\n', { inSource: true }).oldNames, 3);
-  assert.equal(countFile("packages/alpha/src/prefixed.ts", 'const a = "studio.molis.work.files"; const b = "my_agent.skills.discover"; const c = "xagent.skills.install";\n', { inSource: true }).oldNames, 0);
-  assert.equal(countNonTsOldNames("apps/desktop/adapters/tauri/src/main.rs", "const OLD: &str = \"GoalBoard\";\n"), 1);
-  assert.equal(countNonTsOldNames("packages/alpha/src/contest/run.sh", "echo GoalBoard\n"), 1);
-  assert.equal(countNonTsOldNames("packages/alpha/src/distribution/Makefile", "all:\n\techo MOLIS_JELLY_X\n"), 1);
-  assert.equal(countNonTsOldNames("pnpm-lock.yaml", "goalboard MOLIS_JELLY_X\n"), 0);
-  assert.equal(countNonTsOldNames("docs/history.yaml", "goalboard MOLIS_JELLY_X\n"), 0);
-  assert.equal(countNonTsOldNames("specs/demo/sample.yml", "goalboard MOLIS_JELLY_X\n"), 0);
-  // Nested tests/test/dist/node_modules directories are excluded at any depth.
-  assert.equal(countNonTsOldNames("tests/fixture.sh", "echo GoalBoard\n"), 0);
-  assert.equal(countNonTsOldNames("packages/alpha/tests/fixture.rs", "const X: &str = \"GoalBoard\";\n"), 0);
-  assert.equal(countNonTsOldNames("packages/alpha/test/fixture.sh", "echo MOLIS_JELLY_X\n"), 0);
-  assert.equal(countNonTsOldNames("apps/local-host/dist/bundle.sh", "echo GoalBoard\n"), 0);
-  assert.equal(countNonTsOldNames("packages/alpha/node_modules/dep/Makefile", "all:\n\techo GoalBoard\n"), 0);
-  assert.equal(countNonTsOldNames("plugins/native/files/src/index.ts", "export const x = 1;\n"), 1);
-});
-
-test("Batch 100-2 definition: packedStatements counts sibling statements on the same line across blocks", () => {
-  assert.equal(countPackedStatements("a.ts", "const a = 1;\nconst b = 2;\n"), 0);
-  assert.equal(countPackedStatements("b.ts", "const a = 1; const b = 2;\n"), 1);
-  assert.equal(countPackedStatements("c.ts", "function f(x: number) { if (x) { return 1; } return 2; }\n"), 1);
-  assert.equal(countPackedStatements("d.ts", "function f(x: number) {\n  try { return x; } catch { return 0; }\n}\n"), 0);
-  assert.equal(countPackedStatements("e.ts", "function f(x: number) {\n  switch (x) {\n    case 1: const a = 1; return a;\n    default: return 0;\n  }\n}\n"), 1);
-  assert.equal(countPackedStatements("f.ts", "for (let i = 0; i < 10; i++) {\n  console.log(i);\n}\n"), 0);
-});
-
 test("changes that lower the counts, or only move them, pass against the merge-base", () => {
   branch("tidy", () => {
-    git("mv", "packages/alpha/src/script.ts", "packages/alpha/src/script-renamed.ts"); // a moved file keeps its record
-    put("packages/alpha/src/script-renamed.ts", "export const SCRIPT = `try { send(); } catch (e) { console.warn(e); }`;\n"); // one fewer
-    put("packages/alpha/src/named.ts", "export const old = 'Molis Work';\n"); // one fewer
-    put("packages/alpha/src/ellipses.ts", "export const a = (s: string) => s;\n");
-    // The program moves into TypeScript that a bundle is built from; the constant reads the bundle.
-    put("packages/alpha/package.json", JSON.stringify({ name: "@test/alpha", scripts: { build: "tsc && esbuild src/browser/kept.ts --bundle --outfile=dist/kept-client.js" } }));
-    put("packages/alpha/src/browser/kept.ts", "declare const keep: () => void;\nkeep();\n");
-    put("packages/alpha/src/kept.ts", "import { readFileSync } from 'node:fs';\nexport const KEPT_SCRIPT = readFileSync(new URL('./kept-client.js', import.meta.url), 'utf8');\n");
+    git("mv", "packages/alpha/src/plugin-named.ts", "packages/alpha/src/plugin-renamed.ts"); // a moved file keeps its record
+    put("packages/alpha/src/plugin-renamed.ts", "export const id = 'io.molis.work.other';\n"); // one fewer
   });
   const run = gate("--base", "main");
   assert.equal(run.code, 0, run.out);
-  assert.match(run.out, /Lower than the merge-base: emptyCatchesInScripts, oldNames, scriptConstants/);
-  assert.match(run.out, /Lower than the merge-base: [^\n]*directEllipsisCuts/);
+  assert.match(run.out, /Lower than the merge-base: [^\n]*platformPluginNames/);
   assert.equal(gate("--update", "--base", "main").code, 0, "lowering the baseline with the merge-base given is accepted");
 });
 
 test("the report lists each count per file, next to the merge-base's", () => {
   git("checkout", "-q", "-f", "main");
   const text = gate("--report", "--base", "main").out;
-  assert.match(text, /Empty catch blocks \(browser scripts in string and template literals\): 1 in 1 files/);
-  assert.match(text, /Old names \(goalboard, board_id\) in sources: 1 in 1 files/);
+  assert.match(text, /Plugin names in platform sources \(G1\): 1 in 1 files/);
   const report = gate("--report", "--json", "--base", "main");
   assert.equal(report.code, 0, report.out);
   const json = JSON.parse(report.stdout);
-  assert.deepEqual(json.head.emptyCatchesInScripts, { "packages/alpha/src/script.ts": 1 });
-  assert.deepEqual(json.head.oldNames, { "packages/alpha/src/named.ts": 1 });
-  assert.deepEqual(json.head.scriptConstants, { "packages/alpha/src/kept.ts": 1 });
-  assert.deepEqual(json.head.directEllipsisCuts, { "packages/alpha/src/ellipses.ts": 1 });
+  assert.deepEqual(json.head.platformPluginNames, { "packages/alpha/src/plugin-named.ts": 1 });
   assert.deepEqual(json.head, json.base);
 });
 

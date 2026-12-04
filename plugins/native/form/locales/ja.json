@@ -73,12 +73,6 @@
     "form.fill.open-hint": "パソコンをそのまま渡して回答してもらえる全画面の入力ページです",
     "form.fill.submit": "送信",
     "form.fill.title": "入力ページ",
-    "form.fill.too-long": {
-      "plural_arg": "count",
-      "forms": {
-        "other": "回答は {count} 文字以内にしてください：{title}"
-      }
-    },
     "form.fixed.again": "もう一つ固定バージョンを保存",
     "form.fixed.done-note": "質問セット 第 {version} 版 · この場所の成果物に保存されています（回答は含まれません）",
     "form.fixed.hint": "質問セットを変更されない版としてこの場所の成果物に保存します（回答は含まれません）",
@@ -101,6 +95,7 @@
     "form.import.rejected-detail": "{count} 件はインポートされませんでした：{items}",
     "form.import.rejected-item": "{name}（{reason}）",
     "form.import.skipped": "取り込み済みの {count} 件をスキップしました",
+    "form.import.too-large": "選んだ回答ファイルは合わせると大きすぎて、インポートできませんでした。何回かに分けて、少しずつインポートしてください。",
     "form.list.collecting": "収集中",
     "form.list.failed-hint": "少し待ってからもう一度お試しください",
     "form.list.failed-title": "一覧を読み込めませんでした",

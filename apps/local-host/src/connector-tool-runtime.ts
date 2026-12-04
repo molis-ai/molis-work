@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { existsSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { cliExecutable } from "./connector-tool-executable.js";
+import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { exactToolVersion } from "./connector-tool-source.js";
 import { extractRuntimeArchive, managedToolDirectory, runtimeReleaseBytes } from "./connector-tool-download.js";
 import { runToolInstallProcess, toolInstallErrors, type ToolInstallControl } from "./connector-tool-process.js";
@@ -27,7 +27,7 @@ function npmForNode(node: string): string | undefined {
 
 /** Probe only a discovered executable; a failed version probe permits the official managed fallback. */
 export async function matchingToolRuntime(home: string, binary: string, expected: string, control: ToolInstallControl): Promise<string | undefined> {
-  const installed = cliExecutable(binary);
+  const installed = resolveLocalExecutable(binary, process.env.PATH ?? "");
   if (!installed) return undefined;
   try {
     const version = await runToolInstallProcess(installed, ["--version"], { ...control, cwd: home, env: baseEnvironment, stage: "检查已有运行时", timeout: 10_000 });
@@ -69,7 +69,7 @@ export async function ensureManagedNode(home: string, version: string, control: 
 }
 
 export async function ensureManagedUv(home: string, control: ToolInstallControl): Promise<string> {
-  const installed = cliExecutable("uv");
+  const installed = resolveLocalExecutable("uv", process.env.PATH ?? "");
   if (installed) {
     const version = await runToolInstallProcess(installed, ["--version"], { ...control, cwd: home, env: baseEnvironment, stage: "检查 uv", timeout: 10_000 });
     const match = /^uv (\d+)\.(\d+)\.(\d+)/u.exec(version);

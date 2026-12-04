@@ -19,7 +19,7 @@ export interface LocalWebPlatform {
   withCatalog: LocalWebCatalogRunner;
   openCatalog?(options: MolisWorkProjectCatalogOptions): Promise<MolisWorkProjectCatalog>;
   desktopRenderer: WorkbenchRendererPorts["desktop"];
-  cliAvailability(): Record<string, boolean>;
+  cliAvailability(): Promise<Record<string, boolean>>;
   isDesktopShellRequest(request: IncomingMessage, url: URL): boolean;
   nativeDesktopBootstrapScript: string;
   ptyClientFilePath(): string;

@@ -97,7 +97,6 @@
     "lingguang.reading.partial": "一部のみ読み込めました。元の内容をご確認ください",
     "lingguang.reading.stopped": "読み込みを停止しました",
     "lingguang.reading.title": "内容を読み込む",
-    "lingguang.reading.too-large": "ファイルサイズは 25 MB までです",
     "lingguang.save.failed": "保存できませんでした",
     "lingguang.save.retry": "もう一度保存",
     "lingguang.save.saved": "保存済み",

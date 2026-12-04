@@ -85,11 +85,15 @@ test("a workflow step runs any registered action — even one the Host never hea
     const run = (await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id })).instance;
     const afterTicket = (await actions.invoke(w.continue, { id: run.instance_id })).instance;
     assert.deepEqual(tickets, [{ title: "工单：导出失败", detail: "客户的周报导出一直失败。", priority: "high" }]);
-    assert.equal(afterTicket.steps[1]!.result_truncated, true);
-    assert.equal((afterTicket.steps[1]!.result as { truncated: boolean }).truncated, true);
+    // B-1: a step keeps the whole result it was given, however long (no 20 KB cut-off); the next step and the run page read all of it.
+    assert.deepEqual(afterTicket.steps[1]!.result, { ticket_id: 1, note: "工单正文".repeat(1500), trace: "内部诊断".repeat(6000) });
     assert.deepEqual(afterTicket.steps[1]!.result_presentation, { summary: "工单已创建", text: "工单正文".repeat(1000), text_truncated: true, link: { label: "打开工单", href: `/projects/${PROJECT}/?openPlugin=tickets&openItem=1` } });
     const reopened = openWorkflowsStore(home, PROJECT);
-    try { assert.deepEqual(reopened.instance(run.instance_id).steps[1]!.result_presentation, afterTicket.steps[1]!.result_presentation); } finally { reopened.close(); }
+    try {
+      const stored = reopened.instance(run.instance_id).steps[1]!;
+      assert.deepEqual(stored.result_presentation, afterTicket.steps[1]!.result_presentation);
+      assert.deepEqual(stored.result, afterTicket.steps[1]!.result, "and the store keeps it whole");
+    } finally { reopened.close(); }
     const done = (await actions.invoke(w.continue, { id: run.instance_id })).instance;
     assert.equal(done.status, "done");
     const tasks = (await actions.invoke(scheduleActions.list, {})).tasks;

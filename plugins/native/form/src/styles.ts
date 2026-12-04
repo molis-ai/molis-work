@@ -176,6 +176,8 @@ export const FORM_STYLES = `
   .form-fill-sheet h1 { margin: 0; font-size: 24px; font-weight: 600; }
   .form-fill-kicker { margin: 0; color: var(--muted); font-size: 12px; }
   .form-fill-lede { margin: 0; color: var(--muted); }
+  /* A title, description or question of any length wraps inside the sheet instead of widening it. */
+  .form-fill-sheet h1, .form-fill-lede, .form-fill-fields .form-field > :first-child { overflow-wrap: anywhere; min-width: 0; }
   .form-fill-fields { display: grid; gap: 16px; }
   .form-fill-error { margin: 0; color: var(--red); min-height: 1.2em; }
   .form-fill-actions { display: flex; justify-content: space-between; gap: 8px; }

@@ -53,8 +53,8 @@ export const SUBAGENT_DEFAULT_TURNS = 20;
 /** The Prologue runtime on the Node host, with the Host's limits, posture and the rules every round runs under. */
 /**
  * The Runtime is given the effects layer's own host and guard, never the Node host underneath: a refused start's board
- * write is judged in `runtimeHost` (S-18), so a Runtime on the bare host would let it through. Taking the effects
- * whole keeps the bare host out of reach here.
+ * write is judged in `runtimeHost` (S-18), so a Runtime on the bare host would let it through. `RuntimeHost` is a type
+ * only `prologueEffects` makes, so passing the bare host here does not compile.
  */
 export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: Pick<PrologueEffects, "runtimeHost" | "storageGuard">, runScheduled: (task: QueuedTask) => Promise<void>, surfaceHost: () => PrologueSurfaces | undefined, dispatchChecks: DispatchChecks, conditionCheckers: ConditionCheckers, memoryAccess: ReturnType<typeof createPrologueMemoryAuthority>, modelRequests: RoundState["modelRequests"], starts: ContinuationStarts,
   boardAccess: NonNullable<Parameters<typeof createRuntime>[0]["boardAccess"]>, sessionsReach: (from: ExactRef<"session">, to: ExactRef<"session">) => boolean) {

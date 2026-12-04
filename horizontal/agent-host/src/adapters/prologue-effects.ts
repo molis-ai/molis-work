@@ -8,6 +8,11 @@ import type { AgentSessionWriteObservation, AgentMemoryCapability, AgentMemoryEx
 
 type StorageCommitInput = Parameters<NodeHost["storage"]["commit"]>[0];
 
+/** Marks the host whose storage judges a start's board writes; only `prologueEffects` makes one, so the bare Node host is not one. */
+const JUDGED: unique symbol = Symbol("judged runtime host");
+/** The Node host as the Runtime must be given it: its storage settles a refused start's board writes (S-18). */
+export type RuntimeHost = NodeHost & { readonly [JUDGED]: true };
+
 export interface PrologueEffects {
   /** For Work's own writes (the session index, boards, plugin operations): each is checked here, whole. */
   readonly host: NodeHost;
@@ -15,7 +20,7 @@ export interface PrologueEffects {
    * For the Runtime: `storageGuard` checks its writes, and this host only settles what the guard cannot see, the rows of a
    * start's board writes (which attempts it opened, and once it is refused whether a write is only its bookkeeping).
    */
-  readonly runtimeHost: NodeHost;
+  readonly runtimeHost: RuntimeHost;
   /** First-class SDK `ScopedStorage` guard observing logical unprefixed kinds (`sessions`, `memories`, `memory-candidates`). */
   readonly storageGuard: StorageGuard;
   call<T>(control: AgentMemoryExecutionControl, work: () => Promise<T>): Promise<T>;
@@ -334,7 +339,7 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
     };
     const value: unknown = Reflect.get(object, key); return typeof value === "function" ? value.bind(object) : value;
   } });
-  return { observeSessionWrites, close() { closed = true; for (const observation of observers) observation.closed = true; observers.clear(); }, host: { ...host, storage }, runtimeHost: { ...host, storage: runtimeStorage }, storageGuard, call, memory, start, bindStart, session, beforeEffect, assertCurrent, observeMemoryWrites, accepted: () => calls.getStore()?.accepted ?? false,
+  return { observeSessionWrites, close() { closed = true; for (const observation of observers) observation.closed = true; observers.clear(); }, host: { ...host, storage }, runtimeHost: { ...host, storage: runtimeStorage, [JUDGED]: true }, storageGuard, call, memory, start, bindStart, session, beforeEffect, assertCurrent, observeMemoryWrites, accepted: () => calls.getStore()?.accepted ?? false,
     accept() { const frame = calls.getStore(); if (frame) { frame.accepted = true; frame.active = false; } },
     detach: <T>(work: () => T) => calls.exit(work), bind: (memory: AgentMemoryCapability, control: AgentMemoryExecutionControl) => wrap(memory, control) };
 }

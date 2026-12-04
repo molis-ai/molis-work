@@ -169,3 +169,30 @@ test("C-09 a round's scope, carrying its task's text, is not written when its ca
   assert.equal(saves.length, 1, "only the first round's scope was saved");
   assert.ok(saves.every(scopes => !JSON.stringify(scopes).includes("把周报发给全组")), "the withdrawn round's task text is stored nowhere");
 });
+
+test("C-09 through the round's own start (`attachStartedRound`), a scope carrying the task's text is not written when the caller is withdrawn while the save waits behind another of its project", async () => {
+  const saves: Record<string, { task: string }>[] = [];
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const store = { load: async () => ({}), save: async (_project: string, scopes: Record<string, { task: string }>) => { saves.push(structuredClone(scopes)); if (saves.length === 1) await held; } };
+  const boards = createConversationBoards({ boards: { open: async () => { throw new Error("no boards here"); } } } as never, { read: async () => ({ owner: { project_id: "p" } }) } as never, store, () => true);
+  const state = createRoundState();
+  const deps = { state, index: { update: async () => {} }, conversationBoards: boards };
+  // Another round of the project is saving its scope first.
+  const first = boards.project.begin("a", { run_id: "run-a", task: "first", directory: "/w", paths: [] }, () => undefined);
+  let current = true;
+  const input = { session_id: "b", task: "把周报发给全组", assertBeforeDispatch() { if (!current) throw new Error("授权已撤回"); } };
+  const started = { run: { ref: { kind: "run", id: "run-b", revision: 1 }, state: "running" }, control: { stop() {}, steer: async () => {} }, policy: undefined };
+  const at = { started, session: { ref: { kind: "session", id: "b", revision: 1 } }, root: undefined, attemptIndex: 0, actionController: new AbortController(),
+    surface: { noteRun() {} }, hasActions: false, projectDirectory: "/w", plan: undefined, stepBoard: undefined, stopping: () => false,
+    appliedPolicies: new Map(), exactPermissions: new Map() };
+  const attached = attachStartedRound(deps as never, input as never, at as never);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  // Still current when it asked to save (so it queued): withdrawn while it waits.
+  current = false;
+  release();
+  await assert.rejects(first, /no boards here/);
+  await attached;
+  assert.equal(saves.length, 1, "only the other round's scope was saved");
+  assert.ok(saves.every(scopes => !JSON.stringify(scopes).includes("把周报发给全组")), "the withdrawn round's task text is stored nowhere");
+});

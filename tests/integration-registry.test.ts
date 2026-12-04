@@ -39,6 +39,8 @@ test("D5-07 a service named twice inside the one package stops the Host as it st
   assert.deepEqual(disjoint("account", { github: 1 }, { gmail: 2 }), { github: 1, gmail: 2 });
   assert.throws(() => disjoint("account", { github: 1 }, { gmail: 2 }, { github: 3 }), /declare the account of github twice/);
   assert.throws(() => disjoint("mark", { feishu: "a" }, { feishu: "b" }), /declare the mark of feishu twice/);
+  // Only disjoint() freezes what it returns, so an object spread put back in its place (which would let a later service silently win) fails here.
+  assert.ok(Object.isFrozen(drivers.accounts) && Object.isFrozen(drivers.marks), "the package's accounts and marks are disjoint()'s");
 });
 
 // GitHub, Gmail and RSS keep their own plugin identities inside the one package, so one service does not import another's code

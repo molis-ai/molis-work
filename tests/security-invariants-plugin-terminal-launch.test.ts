@@ -664,9 +664,10 @@ test("RAC-2564 S-103 a terminal's Molis Work variables come only from its caller
   assert.deepEqual(Object.keys(env).filter(key => key.startsWith("MOLIS_WORK_")), ["MOLIS_WORK_HOME"]);
 });
 
-// C-06's one block list (horizontal/runtime-host/src/local-executable.ts), one row per name: a terminal's caller (a plugin, the assistant)
-// cannot hand it a variable that makes an interpreter or loader run named code as soon as it starts. The person's own login environment is
-// theirs and carries them as they set them (user decision 2026-12-03).
+// C-06's list (`@molis-ai/molis-work-contracts/platform/local-process`), both groups, one row per name: a terminal's caller (a plugin, the
+// assistant) cannot hand it a variable that makes an interpreter or loader run named code as soon as it starts (`launch`) or points a
+// toolchain at another configuration, home or wrapper (`redirect`). The person's own login environment is theirs and carries them as they
+// set them (user decision 2026-12-03).
 const TERMINAL_STARTUP_CODE = ["LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH", "LUA_INIT", "LUA_INIT_5_4", "NODE_OPTIONS",
   "ELECTRON_RUN_AS_NODE", "BASH_ENV", "ENV", "ZDOTDIR", "GCONV_PATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "PERL5OPT", "RUBYOPT",
   "PYTHONSTARTUP", "DOTNET_STARTUP_HOOKS", "CORECLR_ENABLE_PROFILING", "COR_ENABLE_PROFILING", "PHPRC", "PHP_INI_SCAN_DIR", "NPM_CONFIG_SCRIPT_SHELL",
@@ -674,7 +675,10 @@ const TERMINAL_STARTUP_CODE = ["LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIB
   "NPM_CONFIG_GIT", "NPM_CONFIG_NODE_GYP", "SHELLOPTS", "PS4", "BASH_FUNC_ls%%", "JAVA_OPTS", "GRADLE_OPTS", "MAVEN_OPTS", "MAVEN_DEBUG_OPTS", "MAVEN_ARGS",
   "OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES", "PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "PYTHONWARNINGS", "PYTHONPYCACHEPREFIX", "RUBYLIB",
   "DOTNET_ROOT", "NODE_REPL_EXTERNAL_MODULE", "PNPM_CONFIG_SCRIPT_SHELL", "pnpm_config_script_shell", "PNPM_CONFIG_NODE_OPTIONS", "pnpm_config_node-options",
-  "PNPM_CONFIG_PNPMFILE", "pnpm_config_global_pnpmfile", "PNPM_CONFIG_NPM_PATH"];
+  "PNPM_CONFIG_PNPMFILE", "pnpm_config_global_pnpmfile", "PNPM_CONFIG_NPM_PATH", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_COUNT",
+  "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_PARAMETERS", "GIT_EXEC_PATH", "RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER",
+  "CARGO_BUILD_RUSTC_WRAPPER", "CARGO_HOME", "COREPACK_HOME", "COREPACK_NPM_REGISTRY", "YARN_YARN_PATH", "YARN_RC_FILENAME", "GOFLAGS", "GOENV",
+  "GOTOOLCHAIN", "GRADLE_USER_HOME", "PROMPT_COMMAND"];
 // A terminal's clean table, which keeps what the Host application itself runs in out of terminals, from the login environment and the caller
 // alike: one or more per key and prefix.
 const TERMINAL_EXCLUDED = ["CI", "CONTINUOUS_INTEGRATION", "XPC_SERVICE_NAME", "__CFBundleIdentifier", "VSCODE_GIT_IPC_HANDLE", "VSCODE_INSPECTOR_OPTIONS",

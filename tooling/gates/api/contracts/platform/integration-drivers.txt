@@ -259,9 +259,9 @@ export interface PublicFeedDriver<Transport = unknown, Routes = unknown> {
 }
 
 export interface RepositoryDriver {
-    read(home: string, request: RepositoryReadRequest, options?: {
-        signal?: AbortSignal;
-        git?: RepositoryGit;
+    read(home: string, request: RepositoryReadRequest, options: {
+        readonly signal?: AbortSignal;
+        readonly git: RepositoryGit;
     }): Promise<RepositoryReadResult>;
 }
 

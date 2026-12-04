@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+
 /**
  * Which Chrome-family browser on this machine the side panel drives (specs/archive/side-panel D03). Only browsers that speak
  * CDP qualify; none is bundled. `MOLIS_WORK_BROWSER_PATH` names one explicitly (tests, unusual installs).
@@ -45,10 +47,10 @@ export function locateBrowser(env: NodeJS.ProcessEnv = process.env, platform: No
     }
     return null;
   }
-  const dirs = (env.PATH ?? "").split(path.delimiter).filter(Boolean);
-  for (const command of LINUX) for (const dir of dirs) {
-    const candidate = path.join(dir, command);
-    if (executable(candidate)) return { path: candidate, name: command };
+  // Only absolute `PATH` entries are searched (C-06): a relative one would resolve against whatever the Host's working directory is.
+  for (const command of LINUX) {
+    const found = resolveLocalExecutable(command, env.PATH ?? "");
+    if (found) return { path: found, name: command };
   }
   return null;
 }

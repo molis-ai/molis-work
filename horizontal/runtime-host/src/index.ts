@@ -10,4 +10,4 @@ export {
   type PtySpawnRequest,
   type PtySpawnResult,
 } from "./adapters/terminal-pty.js";
-export { inheritableEnvironment, isStartupCodeVariable, resolveLocalExecutable } from "./local-executable.js";
+export { LOCAL_SEARCH_PATH_SYNTAX, resolveLocalExecutable } from "./local-executable.js";

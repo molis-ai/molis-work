@@ -56,6 +56,8 @@ export interface VcsProcessRequest {
   readonly env: Readonly<Record<string, string>>;
   readonly stdin?: string;
   readonly timeout_ms: number;
+  /** Bytes of standard output and error together before the run is stopped; `VCS_OUTPUT_LIMIT` when not given. */
+  readonly output_limit?: number;
   readonly signal?: AbortSignal;
   /** `probe`: the platform's own read (version, top level, remotes, filters, object format); `run`: what the plugin asked for. */
   readonly purpose: "probe" | "run";
@@ -116,7 +118,7 @@ export interface VcsInstallOptions {
 
 // ── Process and environment ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** `child_process.spawn` without a shell: output capped at 8 MiB, SIGTERM at the deadline or on the signal, SIGKILL after a grace. */
+/** `child_process.spawn` without a shell: output capped (`output_limit`, 8 MiB by default), SIGTERM at the deadline or on the signal, SIGKILL after a grace. */
 export const spawnVcsProcess: VcsProcessPort = request => new Promise((resolve, reject) => {
   let settled = false;
   const settle = (done: () => void) => { if (!settled) {
@@ -142,9 +144,10 @@ export const spawnVcsProcess: VcsProcessPort = request => new Promise((resolve, 
   if (request.signal?.aborted) onAbort();
   const out: Buffer[] = [], err: Buffer[] = [];
   let size = 0;
+  const limit = request.output_limit ?? VCS_OUTPUT_LIMIT;
   const collect = (into: Buffer[]) => (chunk: Buffer) => {
     size += chunk.length;
-    if (size > VCS_OUTPUT_LIMIT) stop("size"); else into.push(chunk);
+    if (size > limit) stop("size"); else into.push(chunk);
   };
   child.stdout.on("data", collect(out));
   child.stderr.on("data", collect(err));
@@ -152,7 +155,7 @@ export const spawnVcsProcess: VcsProcessPort = request => new Promise((resolve, 
   child.on("error", error => settle(() => reject((error as NodeJS.ErrnoException).code === "ENOENT" ? vcsErrors.unavailable("这台电脑找不到这个程序") : error)));
   child.on("close", exitCode => settle(() => {
     if (stopped === "timeout") return reject(vcsErrors.timeout("运行超时，已停止"));
-    if (stopped === "size") return reject(vcsErrors.output_too_large("输出超过 8 MiB，已停止"));
+    if (stopped === "size") return reject(vcsErrors.output_too_large("输出超过上限，已停止"));
     if (stopped === "cancelled") return reject(vcsErrors.cancelled("调用已取消，已停止"));
     resolve({ exit_code: exitCode ?? -1, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8") });
   }));
@@ -174,7 +177,8 @@ const KEPT_GIT_VARIABLES = new Set(["GIT_SSH_COMMAND", "GIT_ASKPASS", "GIT_CONFI
 export function vcsEnvironment(base: NodeJS.ProcessEnv, input: { readonly ceiling: string; readonly configuration: readonly (readonly [string, string])[]; readonly indexFile?: string }): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(inheritableEnvironment(base, LOCAL_SEARCH_PATH_SYNTAX))) {
-    if (key === "GH_REPO" || key === "GH_HOST" || (key.startsWith("GIT_") && !KEPT_GIT_VARIABLES.has(key))) continue;
+    const upper = key.toUpperCase();
+    if (upper === "GH_REPO" || upper === "GH_HOST" || (upper.startsWith("GIT_") && !KEPT_GIT_VARIABLES.has(upper))) continue;
     env[key] = value;
   }
   Object.assign(env, {

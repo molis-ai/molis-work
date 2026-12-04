@@ -22,6 +22,8 @@ import { assertSandboxDeclarations } from "@molis-ai/molis-work-plugin-sandbox";
 
 const exec = promisify(execFile);
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+/** A hooks directory the host's own environment names through `GIT_CONFIG_COUNT`/`KEY_0`/`VALUE_0`: no run may inherit it. */
+const INHERITED_HOOKS = "/tmp/molis-inherited-hooks";
 const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
 const git = async (cwd: string, ...args: string[]) => (await exec("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", ...args], { cwd, env: cleanEnv })).stdout;
 const gitWithIndex = (cwd: string, index: string, input: string, ...args: string[]) => new Promise<void>((resolve, reject) => {
@@ -89,7 +91,7 @@ function fixture(): Promise<Fixture> {
     const state = { active: true, granted: true, revoked: false, open: true, before: async () => {} };
     const install = createVcsInstall({
       plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "install-1", project_id: "p1", programs: ["git", "gh"], directories, process: processPort, tempRoot: temp,
-      environment: { ...cleanEnv, GIT_DIR: elsewhere, GIT_WORK_TREE: elsewhere, GIT_CONFIG_PARAMETERS: "'core.hooksPath'='/tmp'", GIT_CONFIG_GLOBAL: path.join(root, "person.gitconfig"), GIT_CONFIG_SYSTEM: path.join(root, "person-system.gitconfig"), GIT_CONFIG_NOSYSTEM: "1", GH_REPO: "someone/else", GH_HOST: "example.invalid", GIT_SSH_COMMAND: "ssh -o BatchMode=yes" },
+      environment: { ...cleanEnv, GIT_DIR: elsewhere, GIT_WORK_TREE: elsewhere, Git_Work_Tree: elsewhere, GIT_CONFIG_PARAMETERS: "'core.hooksPath'='/tmp'", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.hooksPath", GIT_CONFIG_VALUE_0: INHERITED_HOOKS, GIT_CONFIG_GLOBAL: path.join(root, "person.gitconfig"), GIT_CONFIG_SYSTEM: path.join(root, "person-system.gitconfig"), GIT_CONFIG_NOSYSTEM: "1", GH_REPO: "someone/else", GH_HOST: "example.invalid", GIT_SSH_COMMAND: "ssh -o BatchMode=yes" },
       assertInstall: () => {
         if (!state.active) throw new ActionError("vcs.not_given", "stopped");
         if (!state.granted) throw new ActionError("vcs.not_given", "vcs:run withdrawn");
@@ -313,6 +315,9 @@ test("S-git-plugin-command-scope ⑧ S-53 signature placeholders, a plugin's own
   await refused(f, () => f.read.run({ program: "git", args: ["log", "-1", "--format=%H %G?"], directory: dir }), "vcs.format_refused", "%G");
   await refused(f, () => f.read.run({ program: "git", args: ["for-each-ref", "--format=%(signature)", "refs/heads"], directory: dir }), "vcs.format_refused", "%(signature");
   await refused(f, () => f.read.run({ program: "git", args: ["-c", "alias.st=!sh", "status"], directory: dir }), "vcs.option_refused", "-c before the subcommand");
+  // Keeping the person's configuration files (decision 96) does not let a plugin name configuration through an environment variable either.
+  await refused(f, () => f.read.run({ program: "git", args: ["--config-env=core.hooksPath=HOME", "status"], directory: dir }), "vcs.option_refused", "--config-env before the subcommand");
+  await refused(f, () => f.read.run({ program: "git", args: ["--config-env", "core.hooksPath=HOME", "status"], directory: dir }), "vcs.option_refused", "--config-env as its own word");
   await refused(f, () => f.read.run({ program: "git", args: ["config", "--get", "alias.st"], directory: dir }), "vcs.config_refused", "alias.*");
   await refused(f, () => f.writer().run({ program: "git", args: ["config", "--local", "core.hooksPath", "hooks"], directory: dir }), "vcs.config_refused", "core.hooksPath");
   // A configured content filter that would leave a mark when it ran.
@@ -333,8 +338,10 @@ test("S-git-plugin-command-scope ⑧ S-53 signature placeholders, a plugin's own
   assert.ok(ran.argv.includes("--no-ext-diff") && ran.argv.includes("--no-textconv"), "external diff and textconv are off for a read");
   // The environment is the platform's: inherited GIT_* and GH_REPO/GH_HOST gone, this machine's credential helper kept, the fixed ones set.
   // The global and system configuration files the person's login environment names are theirs and kept (decision 96: their identity,
-  // credential helper and safe.directory); GIT_CONFIG_NOSYSTEM and GIT_CONFIG_PARAMETERS are not and are cleared.
-  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_NOSYSTEM", "GH_REPO", "GH_HOST"]) assert.equal(ran.env[key], undefined, key);
+  // credential helper and safe.directory); GIT_CONFIG_NOSYSTEM and GIT_CONFIG_PARAMETERS are not and are cleared, whatever the case of the name (Windows reads `Git_Work_Tree` as `GIT_WORK_TREE`).
+  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_NOSYSTEM", "GH_REPO", "GH_HOST", "Git_Work_Tree"]) assert.equal(ran.env[key], undefined, key);
+  // The inherited GIT_CONFIG_COUNT/KEY_0/VALUE_0 are cleared: the count and pairs are only the platform's presets.
+  assert.ok(!Object.values(ran.env).includes(INHERITED_HOOKS), "the inherited core.hooksPath is not passed on");
   assert.equal(ran.env.GIT_CONFIG_GLOBAL, path.join(f.root, "person.gitconfig"));
   assert.equal(ran.env.GIT_CONFIG_SYSTEM, path.join(f.root, "person-system.gitconfig"));
   assert.equal(ran.env.GIT_SSH_COMMAND, "ssh -o BatchMode=yes");
@@ -348,6 +355,7 @@ test("S-git-plugin-command-scope ⑧ S-53 signature placeholders, a plugin's own
   await git(f.out, "add", "identity.txt");
   const committed = await f.writer().run({ program: "git", args: ["commit", "-F", "-"], directory: dir, stdin: "identity" });
   assert.equal(committed.exit_code, 0, committed.stderr);
+  assert.ok(!Object.values(f.requests.at(-1)!.env).includes(INHERITED_HOOKS), "a write does not inherit core.hooksPath either");
   const author = await f.read.run({ program: "git", args: ["log", "-1", "--format=%ae"], directory: dir });
   assert.equal(author.stdout.trim(), "person@example.invalid");
 });

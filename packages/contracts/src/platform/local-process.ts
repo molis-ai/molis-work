@@ -2,6 +2,7 @@
  * What a local program the Host starts may inherit, and which variables a caller may not hand it: C-06's list, written once. The places
  * that start a program (terminals, local and declared stdio MCP servers, command-line connectors, external-session CLIs, version control,
  * language servers, the browser) all ask it. It has no dependencies and no effects; finding a program on disk stays with `horizontal/runtime-host`.
+ * The lists are the platform's judgment and change as C-06 tightens: not a stable promise to plugins (a change is recorded in CONTRACT-CHANGES).
  *
  * Two groups, one judgment each (`startupCodeGroup`):
  *

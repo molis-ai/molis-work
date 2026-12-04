@@ -164,6 +164,9 @@ export function createSourcePullPort(options: SourcePullPortOptions): PluginSour
   };
 }
 
+/** One `git show` of a file in the snapshot may be this large: what the driver read with before the Host started its Git. */
+const REPOSITORY_OUTPUT_LIMIT = 16 * 1024 * 1024;
+
 /**
  * The Git program a repository driver runs, started by the Host the way version control starts it (C-06): no shell, found on the absolute entries
  * of `PATH`, the platform's environment (`vcsEnvironment`: the Host's own variables and the start-up code group gone, the person's
@@ -171,7 +174,8 @@ export function createSourcePullPort(options: SourcePullPortOptions): PluginSour
  */
 const hostRepositoryGit: ResearchGit = async (directory, args) => {
   const result = await spawnVcsProcess({ program: GIT, argv: ["-C", directory, ...args], cwd: directory, purpose: "probe",
-    env: vcsEnvironment(process.env, { ceiling: path.dirname(directory), configuration: [] }), timeout_ms: VCS_WRITE_TIMEOUT_MS });
+    env: vcsEnvironment(process.env, { ceiling: path.dirname(directory), configuration: [] }), timeout_ms: VCS_WRITE_TIMEOUT_MS,
+    output_limit: REPOSITORY_OUTPUT_LIMIT });
   if (result.exit_code !== 0) throw new Error(`git ${args[0] ?? ""} failed (${result.exit_code}): ${result.stderr.trim()}`);
   return result.stdout;
 };

@@ -302,33 +302,14 @@ SDK 导出的 `PLUGIN_ROUTE_STREAM_LIMITS` 固定进度上限：单行 65,536 UT
 
 ## 插件版本升级
 
-代码包的库与自带插件一样在 Manifest 的 `databases` 声明（开发前阶段一律固定 v1、不写升级段），升级规则见下文，与自带插件同一套。
+本节只写现行事实；终态（不设插件版本号、升级即装新 UUID 插件、可选 `supersedes` 迁移）随 `113-5` ⑦ 整节重写，见 [elements.md · 升级与可选迁移](../../skills/molis-plugin-dev/elements.md#版本升级)。
 
+- **随 Host 发布的插件**：启动时安装记录跟随这个构建的清单（版本更高、更低或同版本内容不同都一样），保留 `install_id` 与数据，不写 `upgrade_compatibility`（[发布策略](../releases/POLICY.md)第 7 节）。它们的库开发前阶段固定 v1、不写升级段。
+- **装进来的代码包换版**：新包的 `version` 要高于已装的，且新清单 `upgrade_compatibility` 列出已装的版本，否则拒（`plugin.upgrade_required`，`apps/local-host/src/package-upgrade.ts`）。`compatible_from_versions` 表示新代码直接用已有数据；`migratable_from_versions` 要求包的代码导出 `validateUpgrade({ from, context })`，换版前在单独的 worker 里只读检查已有数据能否接着用，抛错就不换（`apps/local-host/src/installed-code-definition.ts`）。换版由用户在确认单上确认；新版多要的权限在确认单上标「新」，同意换版即给出。
+- **装进来的代码包没有库升级段**：新版代码包不改已装库的结构，任何结构变化在动手前就拒（S-installed-database-upgrade UPG-04/UPG-09）。库名、库版本与 `schema` 三项都要和已装的一字不差，已有数据原样带到新版（UPG-02）。
+- **作者要改库结构时**：现在不支持在原插件上改。新版只能沿用同一份库结构；确实要换结构，只能用新的 `plugin_uuid` 作为另一个插件安装，旧插件和它的库原样留着，旧数据不会自动带过去（平台的 `supersedes` 迁移工具还没有提供）。
 
-插件发布新版本时，递增 Manifest `version`。`upgrade_compatibility` 只接受精确的 SemVer 来源版本；较高目标版本的来源必须早于目标版本，每个来源版本只能列在以下一项：
-
-```json
-{
-  "upgrade_compatibility": {
-    "compatible_from_versions": ["1.2.0"],
-    "migratable_from_versions": ["1.1.0"]
-  }
-}
-```
-
-`compatible_from_versions` 表示新实现能直接使用该版本的私人数据和既有 grant。为同一版本修正文档时，也可精确声明兼容当前已安装版本；这只允许插件继续运行，不改变已保存的 Manifest 指纹，也不会产生市场升级候选。重新打开项目可以用已声明兼容的新实现恢复旧安装，但不会改写已安装版本；市场会列出更高版本的升级候选，只有用户点「升级」才提交新版本。内置插件是例外（随 Host 发布，是宿主构建拥有的代码：`HOST_CODE_OWNERS` 认出的定义对象）：启动时安装记录改成这个构建的清单，版本更高、更低或同版本摘要不同都一样，保留 `install_id` 与私有数据，也不进市场候选，所以不写 `upgrade_compatibility`（[发布策略](../releases/POLICY.md)第 7 节）；本节其余关于启动不改写安装记录、市场确认升级和发行物恢复的说明，都针对宿主构建不拥有的插件。
-
-Runtime 管理的首方 Native 工厂会保存为单文件发行物，写入当前项目已有 SQLite 的 `plugin_runtime_release_artifacts` 表，身份由插件 ID、发布者签名、版本和 Manifest 指纹确定。内置插件（宿主构建拥有的代码）启动时跟随当前构建，不从这张表恢复旧版：当前构建的发行物照旧写入，但恢复只对宿主构建不拥有的条目生效，此外只有 Schedule 提醒读这张表，按安装记录的版本与摘要取插件显示名。宿主构建不拥有的条目在 Host 重启时，不兼容的新版候选不会顶替旧实现；Runtime 会加载已安装版本的发行物，或加载一份明确兼容该已安装版本的留存实现。兼容实现恢复时安装记录仍保持原版本。首次安装、明确兼容的新版实现首次运行，以及用户点击「升级」前都会归档对应代码；保存的是可执行代码，不属于 `storage:private`，也不会创建独立代码目录。
-
-`install_id` 是稳定的数据命名空间，重装可沿用保留的数据；持久任务还必须绑定 Runtime 的 `installation_generation`。后者在确认重装时更新，重启、停用/启用和版本升级保持不变。Host 直接读安装记录的 `installation_generation`，不从任务输入接受安装世代。Schedule 提醒与定时操作都按此规则隔离：世代不符的记录保留，不自动投递或执行，等重装后确认归属。
-
-`migratable_from_versions` 表示发布者允许从列出的旧版本手动升级，但不能据此直接启动新实现。目标 `PluginDefinition` 必须实现 `validateUpgrade({ from, context })`：在切换前只读检查 `storage:private` 数据能否被目标实现处理。校验上下文只提供只读的 `get` 和必要身份，不暴露其他 Host 服务。签名沙箱包以只读 `validateUpgrade` 查询声明同一项预检；该查询仅供升级入口使用。通过后，Host 按目标版本执行连续 SQL 升级段并核对结构。换版和 SQL 升级在同一个提交点保存；提交前失败时，旧安装版本、grant 与数据得以保留，失败的库对应插件显示暂不可用。提交后无法激活时保留新库和新安装版本，现有卡片显示 `plugin.upgrade_activation_failed` 对应的原因。
-
-无论升级方式，目标 Manifest 都必须保留旧安装的全部 grant 声明；升级不会另外询问授权（新版本多要的权限在升级单上标「新」，同意升级即给出）、改变签名身份或创建新私人库。常规启动不会把新 Manifest 写成已安装版本；未声明支持的来源版本可在市场显示为不可升级，不会在项目启动时被静默替换。显式升级目标必须高于当前版本。项目包在当前项目升级，声明 Home 作用域的签名包在 Home Runtime 升级。
-
-Native 作者必须让实现代码变化对应到新的 Manifest 版本或 Manifest 指纹；相同的版本和指纹表示同一发行物。不要把未声明兼容关系的新版代码依赖于启动时替换旧安装。发行物表现在只为 Runtime 管理的、宿主构建不拥有的 Native 插件恢复旧版；全部内置插件均已走 Plugin Runtime（第 44B 批起构建期组合已清零），启动时跟随当前构建，不靠发行物表恢复。Native Plugin 与 Host 在同一进程运行，版本归档不构成 JavaScript 沙箱。
-
-Plugin Builder 将每次发布保存为独立版本记录。发布新版只产生候选，不会启动新版本；作者需要明确选择直接兼容，或要求升级时校验数据。库页会显示 Runtime 实际安装版本和最新发布，用户选择「升级」后才调用同一套 Runtime 校验与回滚流程。Host 重启后按安装记录恢复对应的 Builder 发布版本；不要用 Builder 的最新发布覆盖尚未确认升级的版本。
+`install_id` 是稳定的数据命名空间，重装可沿用保留的数据；持久任务还必须绑定 Runtime 的 `installation_generation`。后者在确认重装时更新，重启、停用/启用和换版保持不变。Host 直接读安装记录的 `installation_generation`，不从任务输入接受安装世代。Schedule 提醒与定时操作都按此规则隔离：世代不符的记录保留，不自动投递或执行，等重装后确认归属。
 
 ## 统一动作与消费场景
 

@@ -11,6 +11,9 @@ import {DatabaseSync} from 'node:sqlite';
 import {ensureStorageSpace,personalStorageSpace,type AggregateReplicaContext} from '@molis-ai/molis-work-storage';
 import type {SyncEvent,SyncReplicaAdapter} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import {FormStore} from '@molis-ai/molis-work-plugin-form';
+import { DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
+import { FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
+import { PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
 
 
 
@@ -48,7 +51,7 @@ test('Form transfers captured questions, idempotent submissions and tombstones; 
 
 test('Form SQL writers share the durable sync journal across connections and restart',t=>{
   const f=fixture(t),a=f.open(openFormStore,0),b=f.open(openFormStore,1);
-  const writer=f.open(home=>new DatabaseSync(partitionLibraryFile(home,'project','form')),0);
+  const writer=f.open(home=>new DatabaseSync(partitionLibraryFile(home,'project', FORM_PLUGIN_ID)),0);
   const store=new FormStore({
     get:(sql,params=[])=>writer.prepare(sql).get(...params),
     all:(sql,params=[])=>writer.prepare(sql).all(...params),
@@ -82,7 +85,7 @@ test('PPT preserves slides, notes and colors; both sides survive conflicts and r
   a.update(d.id,{title:'设备 A'});b.update(d.id,{title:'设备 B'});f.send(ra,rb);
   assert.equal(rb.counts().conflicts,1);assert.equal(b.get(d.id).title,'设备 B');
   const again=f.open(openPptStore,1).replica(f.context);assert.equal(again.counts().conflicts,1);again.resolve(again.conflicts()[0]!.key,'remote');assert.equal(b.get(d.id).title,'设备 A');assert.equal(again.next(),null);
-  const db=new DatabaseSync(partitionLibraryFile(f.homes[1]!,'project','ppt'));try{const backup=db.prepare('SELECT local_json FROM '+b.namespace+'_replica_resolutions').get()!;assert.match(String(backup.local_json),/设备 B/);}finally{db.close();}
+  const db=new DatabaseSync(partitionLibraryFile(f.homes[1]!,'project', PPT_PLUGIN_ID));try{const backup=db.prepare('SELECT local_json FROM '+b.namespace+'_replica_resolutions').get()!;assert.match(String(backup.local_json),/设备 B/);}finally{db.close();}
 });
 
 test('Lingguang restores completed conversation turns, ordering and workflow idempotency without generating replies',t=>{
@@ -110,10 +113,10 @@ function storedPublication(file: string, table: "datasets" | "presentations", id
 test('Publication is never transferred or overwritten, and missing fixed artifacts wait then retry',t=>{
   const f=fixture(t),a=f.open(openPptStore,0),b=f.open(openPptStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
   const p=a.create({});
-  storedPublication(partitionLibraryFile(f.homes[0]!,'project','ppt'), 'presentations', p.id, { revision: p.version });assert.throws(()=>ra.next(),/发布/);
-  storedPublication(partitionLibraryFile(f.homes[0]!,'project','ppt'), 'presentations', p.id, { artifact: 'ppt-'+p.id });f.ready(false);f.send(ra,rb);assert.equal(rb.conflicts()[0]?.waiting,true);assert.throws(()=>b.get(p.id),/找不到/);
+  storedPublication(partitionLibraryFile(f.homes[0]!,'project', PPT_PLUGIN_ID), 'presentations', p.id, { revision: p.version });assert.throws(()=>ra.next(),/发布/);
+  storedPublication(partitionLibraryFile(f.homes[0]!,'project', PPT_PLUGIN_ID), 'presentations', p.id, { artifact: 'ppt-'+p.id });f.ready(false);f.send(ra,rb);assert.equal(rb.conflicts()[0]?.waiting,true);assert.throws(()=>b.get(p.id),/找不到/);
   f.ready(true);rb.retryWaiting!();assert.equal(b.get(p.id).artifact_version,1);assert.equal(rb.counts().conflicts,0);
-  storedPublication(partitionLibraryFile(f.homes[1]!,'project','ppt'), 'presentations', p.id, { revision: b.get(p.id).version });a.update(p.id,{title:'远端改动'});f.send(ra,rb);assert.equal(rb.counts().conflicts,1);assert.throws(()=>rb.resolve(rb.conflicts()[0]!.key,'remote'),/发布/);assert.ok(b.get(p.id).publication_pending);
+  storedPublication(partitionLibraryFile(f.homes[1]!,'project', PPT_PLUGIN_ID), 'presentations', p.id, { revision: b.get(p.id).version });a.update(p.id,{title:'远端改动'});f.send(ra,rb);assert.equal(rb.counts().conflicts,1);assert.throws(()=>rb.resolve(rb.conflicts()[0]!.key,'remote'),/发布/);assert.ok(b.get(p.id).publication_pending);
 });
 
 test('Invalid fields, wrong space, cross-project collisions and oversized payloads do not partially apply',t=>{
@@ -125,7 +128,7 @@ test('Invalid fields, wrong space, cross-project collisions and oversized payloa
   assert.throws(()=>b.replica({...f.context,spaceId:'other'}),/空间/);
   // The library is one partition's: once bound to another, an asset keyed to this one is refused before anything is written.
   const conflicted=rb.conflicts()[0]!.key;
-  const db=new DatabaseSync(partitionLibraryFile(f.homes[1]!,'project','ppt'));try{const context=(db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE 'sync\\_%\\_context' ESCAPE '\\'").get() as {name:string}).name;db.prepare(`UPDATE ${context} SET project_id='another-project' WHERE id=1`).run();}finally{db.close();}
+  const db=new DatabaseSync(partitionLibraryFile(f.homes[1]!,'project', PPT_PLUGIN_ID));try{const context=(db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE 'sync\\_%\\_context' ESCAPE '\\'").get() as {name:string}).name;db.prepare(`UPDATE ${context} SET project_id='another-project' WHERE id=1`).run();}finally{db.close();}
   assert.throws(()=>rb.resolve(conflicted,'remote'),/其他分区/);
 });
 
@@ -134,11 +137,11 @@ test('SLIM-08: fields this version does not know are ignored on apply, kept out 
   const unknown=(value:unknown)=>{const v=structuredClone(value) as TestEnvelope&{extra?:unknown};v.record.secret='oops';v.extra={from:'newer'};return v;};
   const p=a.create({title:'fresh'}),m=ra.next()!,revision=f.nextRevision();ra.receive({...m,revision});rb.receive({...m,revision,value:unknown(m.value)});
   assert.equal(rb.counts().conflicts,0);assert.equal(b.get(p.id).title,'fresh');
-  const db=new DatabaseSync(partitionLibraryFile(f.homes[1]!,'project','ppt'));try{const columns=(db.prepare('PRAGMA table_info(presentations)').all() as {name:string}[]).map(c=>c.name);assert.ok(columns.includes('title'));assert.ok(!columns.includes('secret'));}finally{db.close();}
+  const db=new DatabaseSync(partitionLibraryFile(f.homes[1]!,'project', PPT_PLUGIN_ID));try{const columns=(db.prepare('PRAGMA table_info(presentations)').all() as {name:string}[]).map(c=>c.name);assert.ok(columns.includes('title'));assert.ok(!columns.includes('secret'));}finally{db.close();}
   b.update(p.id,{title:'本机改动'});const up=rb.next()!;assert.doesNotMatch(JSON.stringify(up.value),/secret|oops|newer/);
   const held={...up,operationId:crypto.randomUUID(),revision:f.nextRevision(),value:unknown(structuredClone(up.value))};(held.value as TestEnvelope).record.title='远端改动';
   a.update(p.id,{title:'设备 A'});ra.receive(held);assert.equal(ra.counts().conflicts,1);
-  const stored=(sql:string)=>{const db=new DatabaseSync(partitionLibraryFile(f.homes[0]!,'project','ppt'));try{return JSON.stringify(db.prepare(sql.replace('$',a.namespace)).all());}finally{db.close();}};
+  const stored=(sql:string)=>{const db=new DatabaseSync(partitionLibraryFile(f.homes[0]!,'project', PPT_PLUGIN_ID));try{return JSON.stringify(db.prepare(sql.replace('$',a.namespace)).all());}finally{db.close();}};
   assert.match(stored('SELECT event FROM $_replica_conflicts'),/远端改动/);assert.doesNotMatch(stored('SELECT event FROM $_replica_conflicts'),/secret|oops|newer/);
   ra.resolve(ra.conflicts()[0]!.key,'remote');assert.equal(a.get(p.id).title,'远端改动');const resolution=stored('SELECT remote_json FROM $_replica_resolutions');assert.match(resolution,/远端改动/);assert.doesNotMatch(resolution,/secret|oops|newer/);
 });
@@ -176,13 +179,13 @@ test('Remote deletion and recreation cannot reset a target editor version',t=>{
 test('Owner rollback rolls back child and root sync journal entries together',t=>{
   const f=fixture(t),a=f.open(openFormStore,0),b=f.open(openFormStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
   const form=a.create({});f.send(ra,rb);
-  const db=new DatabaseSync(partitionLibraryFile(f.homes[0]!,'project','form'));try{db.exec('BEGIN');db.prepare('UPDATE forms SET title=? WHERE id=?').run('never commit',form.id);db.exec('ROLLBACK');}finally{db.close();}
+  const db=new DatabaseSync(partitionLibraryFile(f.homes[0]!,'project', FORM_PLUGIN_ID));try{db.exec('BEGIN');db.prepare('UPDATE forms SET title=? WHERE id=?').run('never commit',form.id);db.exec('ROLLBACK');}finally{db.close();}
   assert.equal(ra.next(),null);assert.notEqual(a.get(form.id).title,'never commit');
 });
 
 test('Dataset historical publication status is preserved as history, never resumed on the target',t=>{
   const f=fixture(t),a=f.open(openDatasetStore,0),b=f.open(openDatasetStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
-  const d=a.create({}),file=partitionLibraryFile(f.homes[0]!,'project','dataset');
+  const d=a.create({}),file=partitionLibraryFile(f.homes[0]!,'project', DATASET_PLUGIN_ID);
   storedPublication(file, 'datasets', d.id, { revision: d.version });const saved=a.saveVersion(d.id,'发布时快照');
   storedPublication(file, 'datasets', d.id, { artifact: 'dataset-'+d.id });f.send(ra,rb);
   assert.deepEqual(b.listVersions(d.id)[0],saved);assert.equal(b.get(d.id).publication_pending,undefined);

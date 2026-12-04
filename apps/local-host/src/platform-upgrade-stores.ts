@@ -3,6 +3,7 @@ import { basename, dirname, join, relative } from "node:path";
 import { readdirSync } from "node:fs";
 import { APPEARANCE_STATE_FILE, APPEARANCE_STATE_PATH, UI_LOCALE_FILE } from "@molis-ai/molis-work-service-appearance";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginLibraryPath } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { pluginProjectTablesVersion } from "@molis-ai/molis-work-plugin-runtime";
 import {
   CATALOG_VERSION_ACCESS, catalogOwner, entryAt, openHomeSqliteFile, openSqliteConnection, readDatabaseSpace, readUpgradeStore, SECRET_STORE_FILE,
@@ -63,14 +64,24 @@ export function upgradePluginLibraryFile(file: string, manifest: PluginManifest)
   finally { db.close(); }
 }
 
+/** A shipped plugin's library in the Home (`databases.home`), at `libraries/<plugin_uuid>.db`, upgraded by the plugin's checks (§2.4). */
+function homeLibraryDescriptor(manifest: PluginManifest): HomeUpgradeDescriptor {
+  const library = pluginSyncDatabaseDeclaration(manifest, manifest.databases!.home!);
+  return {
+    owner: manifest.plugin_uuid, block: { kind: "plugin", plugin_id: manifest.plugin_uuid }, pattern: pluginLibraryPath(manifest.plugin_uuid),
+    baseline: { version: library.version, schema: library.schema, ...library.upgrades ? { upgrades: library.upgrades } : {} },
+    open: file => openHomeSqliteFile(file), upgrade: file => upgradePluginLibraryFile(file, manifest),
+  };
+}
+
 /**
  * A plugin's own library in each partition (`databases.partition`, batch 107): one unit per partition that has the file, at
- * `<partition>/libraries/<store>.db`, upgraded by the plugin's checks the way a Home library is. A partition where the plugin never
+ * `<partition>/libraries/<plugin_uuid>.db`, upgraded by the plugin's checks the way a Home library is. A partition where the plugin never
  * opened has no file and nothing to upgrade; a too-new catalog lists no partition, and reports itself.
  */
 export function partitionLibraryDescriptor(manifest: PluginManifest): HomeUpgradeDescriptor {
   const declared = manifest.databases!.partition!, library = pluginSyncDatabaseDeclaration(manifest, declared);
-  const file = join("libraries", `${declared.store_name}.db`);
+  const file = pluginLibraryPath(manifest.plugin_uuid);
   return {
     owner: manifest.plugin_uuid, block: { kind: "plugin", plugin_id: manifest.plugin_uuid }, pattern: `${PARTITION_PATTERN}/${file}`,
     paths: home => projectDatabases(home).map(main => join(dirname(main), file)).filter(path => entryAt(join(home, path))),
@@ -103,12 +114,7 @@ const HOME_BLOCK: UpgradeBlock = { kind: "home" };
 
 function libraryDescriptor(store: HomeStore): HomeUpgradeDescriptor {
   const { baseline } = store.library!, name = store.library!.file ?? `${store.path}.db`;
-  const pattern = join(store.path, name);
-  const plugin = shippedParts().map(entry => entry.manifest)
-    .find(manifest => manifest.plugin_uuid === store.owner && manifest.databases?.home?.store_name === store.path);
-  const block: UpgradeBlock = plugin ? { kind: "plugin", plugin_id: plugin.plugin_uuid } : PLATFORM_LIBRARY_BLOCKS[store.path] ?? HOME_BLOCK;
-  return { owner: store.owner, block, pattern, baseline, open: file => openHomeSqliteFile(file),
-    ...(plugin ? { upgrade: (file: string) => upgradePluginLibraryFile(file, plugin) } : {}) };
+  return { owner: store.owner, block: PLATFORM_LIBRARY_BLOCKS[store.path] ?? HOME_BLOCK, pattern: join(store.path, name), baseline, open: file => openHomeSqliteFile(file) };
 }
 
 /** The SQLite files a plugin's tables are in: their pattern, the files behind it, and the version they must be at before the tables are touched. */
@@ -121,11 +127,11 @@ export interface PluginTablesLibrary {
 const PROJECT_LIBRARIES: PluginTablesLibrary = { pattern: PROJECT_LIBRARY, paths: projectDatabases, version: PROJECT_DATABASE_BASELINE.version };
 
 /**
- * A plugin's tables in every project's library (§2.4), one unit per plugin and file at `<file>#<store>`, after the file's own. Their version
+ * A plugin's tables in every project's library (§2.4), one unit per plugin and file at `<file>#<plugin_uuid>`, after the file's own. Their version
  * is read from the ledger inside the file, and only from a file this build can read; they are upgraded only in a file at this build's version.
  */
 export function pluginTablesDescriptor(manifest: PluginManifest, library: PluginTablesLibrary = PROJECT_LIBRARIES): HomeUpgradeDescriptor {
-  const declaration = manifest.databases!.project!, store = `#${declaration.store_name}`;
+  const declaration = manifest.databases!.project!, store = `#${manifest.plugin_uuid}`;
   return {
     owner: manifest.plugin_uuid, block: { kind: "plugin", plugin_id: manifest.plugin_uuid }, pattern: library.pattern + store, paths: home => library.paths(home).map(file => file + store),
     tables: {
@@ -188,6 +194,7 @@ export function platformUpgradeDescriptors(): readonly HomeUpgradeDescriptor[] {
     { owner: "apps/local-host", block: { kind: "project" }, pattern: PROJECT_LIBRARY, baseline: PROJECT_DATABASE_BASELINE, open: file => openSqliteConnection(file), paths: projectDatabases },
     ...projectDatabasePlugins().map(manifest => pluginTablesDescriptor(manifest)),
     ...homeStores().stores.filter(store => store.library !== undefined).map(libraryDescriptor),
+    ...shippedParts().map(entry => entry.manifest).filter(manifest => manifest.databases?.home).map(homeLibraryDescriptor),
     ...shippedParts().map(entry => entry.manifest).filter(manifest => manifest.databases?.partition).map(partitionLibraryDescriptor),
     ...platformFiles(),
   ];

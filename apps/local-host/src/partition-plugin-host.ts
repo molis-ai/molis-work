@@ -244,7 +244,7 @@ export class PartitionPluginHost {
   constructor(readonly home: string, private readonly startInstance: StartInstance) {
     this.assembly = new PartitionPluginAssembly<PartitionPluginInstance>({
       home,
-      library: pluginId => this.entries.get(pluginId)?.definition.manifest.databases?.partition?.store_name ?? null,
+      partitioned: pluginId => this.entries.get(pluginId)?.definition.manifest.databases?.partition !== undefined,
       members: async partitionId => (await this.members(partitionId)).members,
       installation: pluginId => {
         const entry = this.entries.get(pluginId);

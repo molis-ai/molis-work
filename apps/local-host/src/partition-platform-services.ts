@@ -104,7 +104,7 @@ export function partitionOverviewLibraries(home: string, partitions: readonly { 
     let libraryFile: string;
     try {
       // Through the scope's link check, as the instance itself opens it: a library that resolves into another partition is not this one's to stamp.
-      libraryFile = assertOwnPartitionFile(home, partition.partition_id, scope.assertOwnPath(scope.libraryPath(declaration.store_name)));
+      libraryFile = assertOwnPartitionFile(home, partition.partition_id, scope.assertOwnPath(scope.libraryPath()));
     } catch (error) {
       if (error instanceof ActionError && error.code === "actions.forbidden") return [];
       throw error;

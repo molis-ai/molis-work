@@ -112,8 +112,8 @@ export class HomePluginExecutor implements PluginExecutor {
       const library = homeLibraryFor(definition, this.options.database(definition), record);
 
       if (library) {
-        const open = () => openPluginDatabase(this.options.home, library.declaration, authorize, context, manifest);
-        database = library.installed ? openInstalledPluginLibrary(this.options.home, library.installed, library.declaration, home.stores, open) : open();
+        const open = () => openPluginDatabase(this.options.home, library.plugin_uuid, library.declaration, authorize, context, manifest);
+        database = library.installed ? openInstalledPluginLibrary(this.options.home, library.installed, library.declaration, open) : open();
       }
       // Every plugin's files, shipped or installed, are in its own folder of the Home, `<Home>/plugin-files/<plugin_uuid>/` (S-64): the same client
       // over the same port, given by the Manifest's `owner_files`.
@@ -212,7 +212,7 @@ export class HomePluginExecutor implements PluginExecutor {
       forgetPluginImageBindings(this.options.home, record.plugin_id);
       // An installed plugin's own library goes too, only the one the ledger and its verified Manifest agree on (BL-915 A).
       const manifest = new PluginPackageStore(this.options.home).installedManifest(record), declared = manifest?.databases?.home;
-      const kept = removeInstalledPluginLibrary(this.options.home, record, manifest && declared ? pluginSyncDatabaseDeclaration(manifest, declared) : undefined, pluginHomeFor(this.options.home).stores);
+      const kept = removeInstalledPluginLibrary(this.options.home, record, manifest && declared ? pluginSyncDatabaseDeclaration(manifest, declared) : undefined);
       if (kept) noteRetained(null, record.install_id, { kind: "home_library", reason: kept.reason });
     }
     // Its work records in every project, and the content of the calls it answered or made, go with its data (observation-collection §6).

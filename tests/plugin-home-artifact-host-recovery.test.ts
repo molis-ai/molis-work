@@ -11,8 +11,8 @@ import { fileURLToPath } from "node:url";
 import { acquireUpgradedHomeOwner, createHomeSnapshot, homeUpgradeDescriptors, LocalProjectDatabase, molisWorkHostProjectReference, MolisWorkLocalHost, pluginSyncNamespace, restoreHomeSnapshot, runHomeUpgrade, runV1Cli, upgradeFingerprint } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
-import { DATASET_DATABASE, datasetActions } from "@molis-ai/molis-work-plugin-dataset";
-import { formManifest } from "@molis-ai/molis-work-plugin-form";
+import { DATASET_DATABASE, datasetActions, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
+import { formManifest, FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 import type { FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
 import { isLocalHostHttpError } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { bindDatabaseSpace, ensureStorageSpace, openSqliteConnection, sqliteErrorName } from "@molis-ai/molis-work-storage";
@@ -246,7 +246,7 @@ test("BSH-03 · Host startup rolls back a live pair before resuming the same unf
   await home.close();
   await home.host.close();
 
-  const file = selected.database_path, libraryFile = partitionLibraryFile(home.home, selected.project_id, "dataset");
+  const file = selected.database_path, libraryFile = partitionLibraryFile(home.home, selected.project_id, DATASET_PLUGIN_ID);
   const addPadding = (path: string, replication: string) => {
     const db = openSqliteConnection(path, { fileMustExist: true });
     try {
@@ -339,7 +339,7 @@ test("BSH-03 · cold Host opens the registered pair and retries the same pin aft
       return project;
     } finally { catalog.close(); }
   })();
-  const file = realpathSync(project.database_path), libraryFile = partitionLibraryFile(home, project.project_id, "form");
+  const file = realpathSync(project.database_path), libraryFile = partitionLibraryFile(home, project.project_id, FORM_PLUGIN_ID);
   assert.deepEqual([...readFileSync(file).subarray(18, 20)], [2, 2], "the registered project starts in WAL");
   assert.equal(existsSync(libraryFile), false, "the registered Form library is still unopened");
 

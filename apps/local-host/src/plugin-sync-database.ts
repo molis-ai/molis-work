@@ -85,7 +85,7 @@ export function pluginSyncBusinessTables(declaration: PluginDatabaseDeclaration)
 
 /** Normal plugin SQL never receives the technical tables, including through a guessed name. */
 export function pluginSyncBusinessRecord(manifest: PluginManifest, declaration: PluginDatabaseDeclaration): PluginProjectDatabaseRecord {
-  return { plugin_id: manifest.plugin_uuid, publisher_signature: manifest.publisher.signature, store_name: declaration.store_name,
+  return { plugin_id: manifest.plugin_uuid, publisher_signature: manifest.publisher.signature,
     version: declaration.version, created_at: '', objects: [...pluginSyncBusinessTables(declaration).keys()] };
 }
 

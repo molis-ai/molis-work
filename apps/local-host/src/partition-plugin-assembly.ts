@@ -3,14 +3,14 @@ import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
-import { applySqliteBaseline, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, ownerFilesBase } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 
 type LibraryConnection = ReturnType<typeof openHomeSqliteFile>;
 
 // The one assembly (specs/unified-partition-plugins §4.2 第 2 条, batch 106): an instance per (plugin, partition), started when its partition
 // is opened, a due entry fires, a push or a synchronized write arrives, and stopped again when idle, so the number of running instances follows
 // the partitions in use, not the number of projects. Each instance is handed its own partition's files and nothing else (S-partition-isolation):
-// its libraries under `<partition root>/libraries/`, its plugin files under `<partition root>/plugin-files/<install>/`. Which plugins a partition
+// its library at `<partition root>/libraries/<plugin_uuid>.db`, its plugin files under `<partition root>/plugin-files/<plugin_uuid>/`. Which plugins a partition
 // runs is `partition_plugins` (`partitions.plugins.set@1`); which are installed is the Home's one install table (`plugin-runtime.db`).
 //
 // Since batch 109 it is the only plugin assembly (`partition-plugin-host.ts` builds one for each Home). Its start/stop unit is an instance:
@@ -40,10 +40,8 @@ export interface PartitionPluginScope {
   readonly install_id: string;
   /** The partition's root, resolved (`partitionRoot`). */
   readonly root: string;
-  /** `<partition root>/libraries/<store>.db` (U2). */
-  libraryPath(storeName: string): string;
-  /** `<partition root>/plugin-files/<install>/`. */
-  ownerFilesRoot(): string;
+  /** `<partition root>/libraries/<plugin_uuid>.db` (U2): named by the plugin's UUID alone, so no two plugins share one. */
+  libraryPath(): string;
   /** Refuses a path that is not under this partition's root once links are resolved: another partition's library or files among them. */
   assertOwnPath(candidate: string): string;
 }
@@ -55,11 +53,8 @@ export interface PartitionPluginHandle {
 
 export interface PartitionPluginAssemblyOptions<Handle extends PartitionPluginHandle = PartitionPluginHandle> {
   readonly home: string;
-  /**
-   * The library name the plugin declares in `databases.partition`, or null when it is not assembled per partition. Two plugins enabled in one
-   * partition may not declare the same name: the file is `<partition root>/libraries/<name>.db`, so one would open the other's data.
-   */
-  library(pluginId: string): string | null;
+  /** Whether the plugin declares `databases.partition`, so it runs as its own instance per partition; its library is named by its UUID. */
+  partitioned(pluginId: string): boolean;
   /** The plugins enabled in this partition, as `partition_plugins` holds them now. */
   members(partitionId: string): Promise<readonly string[]> | readonly string[];
   /** The plugin's installation in the Home's one install table, or null when it is not installed. */
@@ -133,13 +128,11 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
 
   /**
    * The instance of this plugin in this partition, started if it is not running. Refused when the plugin is not assembled per partition, is not
-   * installed, or is not enabled in this partition: a partition never runs a plugin it did not choose. Refused too when another plugin enabled
-   * here declares the same library name (S-partition-isolation).
+   * installed, or is not enabled in this partition: a partition never runs a plugin it did not choose.
    */
   async acquire(pluginId: string, partitionId: string, reason: PartitionWakeReason): Promise<PartitionPluginLease> {
     if (pluginId === PARTITION_MAIN_GROUP) return this.acquireGroup(partitionId, reason);
-    const library = this.options.library(pluginId);
-    if (library === null) throw new ActionError("actions.plugin_unavailable", "这个插件还不按分区运行");
+    if (!this.options.partitioned(pluginId)) throw new ActionError("actions.plugin_unavailable", "这个插件还不按分区运行");
     const record = this.options.installation(pluginId);
     if (!record) throw new ActionError("actions.plugin_unavailable", "这个插件没有安装");
     const key = keyOf(pluginId, partitionId);
@@ -149,9 +142,6 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
       const seen = this.stops;
       const members = await this.options.members(partitionId);
       if (!members.includes(pluginId)) throw new ActionError("actions.plugin_unavailable", "这个插件没有在这里启用");
-      if (members.some(other => other !== pluginId && this.options.library(other) === library)) {
-        throw new ActionError("actions.forbidden", "这里启用的另一个插件申报了同名的库，两个都不打开，免得一个读到另一个的数据");
-      }
       // The instance being stopped finishes stopping first, so two instances of one pair never run at once.
       const stopping = this.stopping.get(key);
       if (stopping) await stopping.catch(() => {});
@@ -302,7 +292,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
 
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
 
-/** The scope of one (plugin, partition) instance: every path is derived from `partitionRoot`, never from the plugin. */
+/** The scope of one (plugin, partition) instance: every path is derived from `partitionRoot` and the plugin's UUID, never named by the plugin. */
 export function partitionPluginScope(home: string, partitionId: string, pluginId: string, installId: string): PartitionPluginScope {
   if (!SEGMENT.test(installId)) throw new ActionError("actions.plugin_unavailable", "安装 ID 不是一个普通的目录名");
   const root = partitionRoot(realpathSync(home), partitionId);
@@ -315,27 +305,20 @@ export function partitionPluginScope(home: string, partitionId: string, pluginId
   };
   return Object.freeze({
     partition_id: partitionId, plugin_id: pluginId, install_id: installId, root,
-    libraryPath: (storeName: string) => partitionLibraryPath(root, storeName),
-    ownerFilesRoot: () => ownerFilesBase(root, installId),
+    libraryPath: () => pluginLibraryFile(root, pluginId),
     assertOwnPath: inside,
   });
-}
-
-/** `<partition root>/libraries/<store>.db` (U2): the one place a partition's own library's path is made, from a partition root `partitionRoot` gave. */
-export function partitionLibraryPath(root: string, storeName: string): string {
-  if (!/^[a-z][a-z0-9-]*$/u.test(storeName)) throw new ActionError("actions.plugin_unavailable", "插件库名称必须是可信的单个目录名");
-  return path.join(root, "libraries", `${storeName}.db`);
 }
 
 /**
  * An uninstalled plugin's library in every partition it ran in (`databases.partition`), when the person chose not to keep its data: the file and
  * its WAL/SHM. A partition root or `libraries` directory that is a link is skipped, so nothing outside the Home's partitions is removed.
  */
-export function discardPartitionLibraries(home: string, storeName: string): void {
+export function discardPartitionLibraries(home: string, pluginUuid: string): void {
   for (const root of partitionRootsOnDisk(realpathSync(home))) {
     const libraries = path.join(root, "libraries");
     try { if (lstatSync(root).isSymbolicLink() || lstatSync(libraries).isSymbolicLink()) continue; } catch { continue; }
-    const file = partitionLibraryPath(root, storeName);
+    const file = pluginLibraryFile(root, pluginUuid);
     for (const suffix of ["", "-wal", "-shm"]) rmSync(file + suffix, { force: true });
   }
 }
@@ -359,12 +342,12 @@ function resolveExisting(candidate: string): string {
 }
 
 /**
- * Opens one of an instance's own libraries, `<partition root>/libraries/<store>.db`, with its declaration's one current schema (U2): a writer and a
+ * Opens an instance's own library, `<partition root>/libraries/<plugin_uuid>.db`, with its declaration's one current schema (U2): a writer and a
  * read-only reader, bound to the Home's storage space. The path is the scope's, checked again after the directory exists, so a link swapped in under
  * the partition root cannot lead the library elsewhere.
  */
 export function openPartitionPluginLibrary(scope: PartitionPluginScope, home: string, declaration: PluginDatabaseDeclaration): { writer: LibraryConnection; reader: LibraryConnection; close(): void } {
-  const file = scope.libraryPath(declaration.store_name);
+  const file = scope.libraryPath();
   // Checked before the directory is made (a link swapped in must not have it made elsewhere) and again after.
   scope.assertOwnPath(path.dirname(file));
   mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });

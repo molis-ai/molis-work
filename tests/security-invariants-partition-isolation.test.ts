@@ -25,7 +25,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
 import { person as runtimePerson, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
-import { DATASET_ACTION_PERMISSIONS, datasetActions } from "@molis-ai/molis-work-plugin-dataset";
+import { DATASET_ACTION_PERMISSIONS, datasetActions, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import { jellyActions, jellyManifest } from "@molis-ai/molis-work-plugin-jelly";
 import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { TODO_ACTION_PERMISSIONS, todoActions, todoManifest } from "@molis-ai/molis-work-plugin-todo";
@@ -197,7 +197,7 @@ test("UPP-06 S-31 S-partition-isolation the project platform gives a plugin with
   const a = await f.project("分区 A", ["dataset"]), b = await f.project("分区 B", ["dataset"]);
   const caller = runtimePerson(DATASET_ACTION_PERMISSIONS, a.project_id), inA = f.host.actionClient(a.reference);
   await inA.invoke(caller, datasetActions.create, { title: "A 的表" });
-  const aLibrary = partitionLibraryFile(f.home, a.project_id, "dataset"), bLibrary = partitionLibraryFile(f.home, b.project_id, "dataset");
+  const aLibrary = partitionLibraryFile(f.home, a.project_id, DATASET_PLUGIN_ID), bLibrary = partitionLibraryFile(f.home, b.project_id, DATASET_PLUGIN_ID);
   assert.equal(existsSync(aLibrary), true, "A's table is in A's own library");
   const before = existsSync(bLibrary);
   await assert.rejects(inA.invoke({ ...caller, project_id: b.project_id }, datasetActions.create, { title: "写进 B" }), { code: "actions.scope_mismatch" },
@@ -208,7 +208,7 @@ test("UPP-06 S-31 S-partition-isolation the project platform gives a plugin with
   assert.equal(existsSync(bLibrary), before, "B's library was not made by A's call");
   if (before) assert.deepEqual((await f.host.actionClient(b.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, b.project_id), datasetActions.list, {}) as { datasets: unknown[] }).datasets, [], "and holds nothing of A's");
   assert.equal(existsSync(join(f.home, "dataset")), false, "nor a library in the Home");
-  assert.equal(existsSync(partitionLibraryFile(f.home, PERSONAL_SPACE_PROJECT_ID, "dataset")), false, "nor in the personal space");
+  assert.equal(existsSync(partitionLibraryFile(f.home, PERSONAL_SPACE_PROJECT_ID, DATASET_PLUGIN_ID)), false, "nor in the personal space");
 });
 
 test("UPP-06 S-18 S-52 deleting a project stops its plugin's instance and removes the partition library; a write begun before the deletion is refused and makes no library again", async t => {
@@ -223,7 +223,7 @@ test("UPP-06 S-18 S-52 deleting a project stops its plugin's instance and remove
   const client = f.host.actionClient(gone.reference), caller = runtimePerson(DATASET_ACTION_PERMISSIONS, gone.project_id);
   const { dataset } = await client.invoke(caller, datasetActions.create, {}) as { dataset: { id: string } };
   await f.host.actionClient(kept.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, kept.project_id), datasetActions.create, { title: "留下" });
-  const library = partitionLibraryFile(f.home, gone.project_id, "dataset");
+  const library = partitionLibraryFile(f.home, gone.project_id, DATASET_PLUGIN_ID);
   assert.equal(existsSync(library), true);
   const refused = assert.rejects(client.invoke(caller, datasetActions.generateAi, { id: dataset.id, prompt: "计划截止日期" }), (error: { code?: string; name?: string }) =>
     error.name === "AbortError" || /^(?:actions\.(?:cancelled|missing|host_closed)|host\.project_closing)$/u.test(error.code ?? ""));
@@ -233,7 +233,7 @@ test("UPP-06 S-18 S-52 deleting a project stops its plugin's instance and remove
   assert.equal(((await response.json()) as { deletion: { cleanup_state: string } }).deletion.cleanup_state, "complete");
   await refused;
   for (const suffix of ["", "-journal", "-wal", "-shm"]) assert.equal(existsSync(library + suffix), false, `the deleted project's library${suffix} is gone and the call begun before made none again`);
-  assert.equal(existsSync(partitionLibraryFile(f.home, kept.project_id, "dataset")), true, "the other project's library stays");
+  assert.equal(existsSync(partitionLibraryFile(f.home, kept.project_id, DATASET_PLUGIN_ID)), true, "the other project's library stays");
 });
 
 test("UPP-06 S-partition-isolation the per-partition starter runs the plugin on its own partition's library, with the Home's one install table", async () => withPartitions(async (home, a, b) => {

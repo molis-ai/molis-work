@@ -210,9 +210,8 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       return stageProjectDatabaseDiscard(store.db, previous, schema(packages.installedManifest(previous)), schema(next), projectPluginSchemaInspector, store.path);
     },
     discardPartitionLibraries(record) {
-      // The store name comes from the verified Manifest the installation was made from; with its kept package gone, nothing is removed.
-      const declaration = packages.installedManifest(record)?.databases?.partition;
-      if (declaration) discardPartitionLibraries(homeDirectory, declaration.store_name);
+      // Only when the verified Manifest the installation was made from declares one; the file is named for the install record's UUID.
+      if (packages.installedManifest(record)?.databases?.partition) discardPartitionLibraries(homeDirectory, record.plugin_id);
     },
     async forget(pluginId, installId) {
       declared.release(pluginId);

@@ -6,6 +6,7 @@ import { dirname } from "node:path";
 import { openPagesStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { pagesIn } from "./fixtures/pages-runtime.js";
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 
 type Deletion = { deletion: { cleanup_state: string; cleanup_error: string | null; replayed?: boolean; owner_steps: Array<{ owner_id: string; state: string }> }; replayed?: boolean };
 const stepOf = (result: Deletion) => result.deletion.owner_steps.find(step => step.owner_id === "pages");
@@ -26,7 +27,7 @@ async function twoProjects(t: Parameters<typeof serveHomeRuntime>[0]) {
     } finally { store.close(); }
   }
   const held = (projectId: string) => {
-    if (!existsSync(partitionLibraryFile(gone.home, projectId, "pages"))) return { documents: 0, folders: 0, receipts: 0 };
+    if (!existsSync(partitionLibraryFile(gone.home, projectId, PAGES_PLUGIN_ID))) return { documents: 0, folders: 0, receipts: 0 };
     const reader = openPagesStore(gone.home, projectId);
     try { return { documents: reader.list().length, folders: reader.listFolders().length, receipts: reader.generations().length }; }
     finally { reader.close(); }
@@ -56,7 +57,7 @@ test("W5-01-PAGES-07 deleting a project clears its Pages from the library, leave
 // Batch 107: Pages' library is in the project's own folder, which the deletion moves aside before any owner step runs, so the step
 // has no file of its own left to fail on; the same deletion asked again is the receipt replayed.
 test("W5-01-PAGES-07 the Pages step goes with the project's folder, and asking for the same deletion again replays it complete", { timeout: 60_000 }, async t => {
-  const f = await twoProjects(t), goneId = f.gone.project.project_id, library = partitionLibraryFile(f.gone.home, goneId, "pages");
+  const f = await twoProjects(t), goneId = f.gone.project.project_id, library = partitionLibraryFile(f.gone.home, goneId, PAGES_PLUGIN_ID);
   assert.equal(existsSync(library), true);
   const first = await (await f.remove(goneId, "pages-delete-retry")).json() as Deletion;
   assert.equal(first.deletion.cleanup_state, "complete");

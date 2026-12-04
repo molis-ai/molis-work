@@ -41,8 +41,6 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
   // A partition library that changes version moves in every partition that has one at the Runtime's commit point (ruling (a): the executor's
   // `commitDatabaseUpgrade`), all or nothing. The package's instances in the other partitions hold their libraries open, so they stop first, and
   // start again afterwards: on the new version when the switch went through, on the earlier one when it was refused.
-  const previousPartition = previousManifest?.databases?.partition, nextPartition = next.manifest.databases?.partition;
-  if (previousPartition && nextPartition && previousPartition.store_name !== nextPartition.store_name) throw pluginErrors.upgrade_validation_failed('新版本换了插件库，不能直接升级');
   // The switch is the Home's one installation's, whichever partition asks for it (batch 109-3): with or without a library to move, the package's
   // instances in the other partitions stop first and follow it afterwards, so none of them keeps offering the earlier version.
   await c.beforeInstallationChange?.(pluginId);

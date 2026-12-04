@@ -8,21 +8,15 @@ interface PluginDatabaseEntry {
   readonly definition: PluginDefinition;
 }
 
-/** A plugin library's name: one directory of the Home. */
-export const PLUGIN_LIBRARY_NAME = /^[a-z][a-z0-9-]*$/u;
-
 /**
  * What the Host's own start list says about libraries, checked before anything on the list starts (a mistake in the Host's
  * composition, not in a plugin): the list is refused whole, and no library is made.
  *
- * The library is the plugin's own declaration (`databases.home` in its Manifest), but only a plugin on the Host's start list is
- * given it, and only if the Home's store registry (`home-stores.ts`, W4-11) holds that library as this plugin's own at the same
- * baseline: so `uninstall --purge-user-data` reaches it, and a library another owner registered (the Host's, a module's, another
- * plugin's) or any other entry of the Home (`config`, `agent-runtime`, another plugin's store, ...) is refused. It is the same service as the
- * Home-level instances have (`openPluginDatabase`). Installed code packages (their library is their partition's) and platforms that reach no Home cannot be given one.
+ * The library is the plugin's own declaration (`databases.home` in its Manifest), at `<Home>/libraries/<plugin_uuid>.db` like every plugin
+ * library, so `uninstall --purge-user-data` reaches it with the rest of `libraries/` and no other plugin can name it. Installed code packages
+ * (their library is their partition's) and platforms that reach no Home cannot be given one, and the permissions it uses must be declared.
  */
 export function assertDatabaseEntries(entries: readonly PluginDatabaseEntry[], home: PluginPlatformHome | null): void {
-  const taken = new Set<string>();
   for (const { definition } of entries) {
     const rawDatabase = definition.manifest.databases?.home;
     const database = rawDatabase && pluginSyncDatabaseDeclaration(definition.manifest, rawDatabase);
@@ -30,17 +24,6 @@ export function assertDatabaseEntries(entries: readonly PluginDatabaseEntry[], h
     const id = definition.manifest.plugin_uuid;
     if (definition.execution === "sandbox") throw pluginErrors.declaration_invalid(`装好的代码包 ${id} 不能声明 Home 库：它的库放在安装它的分区里`);
     if (home === null) throw new Error(`插件 ${id} 声明了 Home 库，但这个插件平台没有 Home`);
-    const name = database.store_name;
-    if (!PLUGIN_LIBRARY_NAME.test(name)) throw new Error(`库名 ${JSON.stringify(name)} 必须是一个目录名（小写字母开头，只含小写字母、数字和连字符）`);
-    const store = home.stores.get(name);
-    if (!store) throw new Error(`库 ${name} 没有登记在 Home 的存储登记里（home-stores.ts）：先登记，uninstall --purge-user-data 才清得到`);
-    if (!store.library) throw new Error(`Home 里的 ${name} 归 ${store.owner}，不是库`);
-    if (store.owner !== id) throw new Error(`库 ${name} 登记的主人是 ${store.owner}，插件 ${id} 不能用`);
-    if (store.library.baseline.version !== database.version || store.library.baseline.schema !== database.schema) {
-      throw new Error(`插件 ${id} 声明的库 ${name} 与登记的基线不同`);
-    }
-    if (taken.has(name)) throw new Error(`库 ${name} 被同一份启动名单里的两个插件声明，库归属重复`);
-    taken.add(name);
     const declared = new Set(definition.manifest.permissions.map(item => item.permission));
     for (const permission of ["storage:private", database.read_permission, database.write_permission]) {
       if (!declared.has(permission)) throw new Error(`插件 ${id} 的数据库权限 ${permission} 未在清单声明`);
@@ -48,27 +31,29 @@ export function assertDatabaseEntries(entries: readonly PluginDatabaseEntry[], h
   }
 }
 
-/** What a running definition is given: the library its Manifest declares, and, for a plugin the Host did not ship, the install record's owner. */
+/** What a running definition is given: the library its Manifest declares, named for `plugin_uuid`, and, for a plugin the Host did not ship, the install record's owner. */
 export interface HomeLibraryGrant {
   readonly declaration: HomePluginDatabaseDeclaration;
-  /** Set for an installed plugin: its library is made and checked through the ledger (`openInstalledPluginLibrary`), not the registry. */
+  /** The UUID the library file is named for: the install record's for an installed plugin, the shipped Manifest's otherwise. */
+  readonly plugin_uuid: string;
+  /** Set for an installed plugin: its library is made and checked through the ledger (`openInstalledPluginLibrary`). */
   readonly installed?: InstalledLibraryOwner;
 }
 
 /**
  * The library a running definition is given, `given` being what the Host's start list holds for it (`pluginEntryIdentity`) and `record`
- * its install record. None when its Manifest declares none. A plugin on the list gets the library the registry holds as its own. One
- * that is not on it, run by the Host (not sandboxed), gets its declared library under the ledger, with the publisher the install
- * record fixed at install time (`openInstalledPluginLibrary`). An installed code package (`execution: "sandbox"`) gets the same, always
- * under its install record, even when a start list names a binding for its id.
+ * its install record. None when its Manifest declares none. A plugin on the list gets its declared library. One that is not on it, run by
+ * the Host (not sandboxed), gets its declared library under the ledger, named for the UUID its install record holds
+ * (`openInstalledPluginLibrary`). An installed code package (`execution: "sandbox"`) gets the same, always under its install record, even
+ * when a start list names a binding for its id.
  */
 export function homeLibraryFor(definition: PluginDefinition, given: HomePluginDatabaseDeclaration | undefined, record: PluginInstanceRecord | null): HomeLibraryGrant | undefined {
   const declared = definition.manifest.databases?.home, id = definition.manifest.plugin_uuid;
   if (declared === undefined) return undefined;
   // Sandbox definitions use the installed owner even when a start list gives an unrelated native binding.
-  if (given !== undefined && definition.execution !== "sandbox") return { declaration: pluginSyncDatabaseDeclaration(definition.manifest, given) };
+  if (given !== undefined && definition.execution !== "sandbox") return { declaration: pluginSyncDatabaseDeclaration(definition.manifest, given), plugin_uuid: id };
   if (record === null || record.plugin_id !== id) {
-    throw pluginErrors.declaration_invalid(`插件 ${id} 声明了 Home 库 ${declared.store_name}，但没有它的安装记录：库的发布者取自安装记录`);
+    throw pluginErrors.declaration_invalid(`插件 ${id} 声明了 Home 库，但没有它的安装记录：库的归属取自安装记录`);
   }
-  return { declaration: pluginSyncDatabaseDeclaration(definition.manifest, declared), installed: { plugin_id: record.plugin_id, publisher_signature: record.publisher_signature } };
+  return { declaration: pluginSyncDatabaseDeclaration(definition.manifest, declared), plugin_uuid: record.plugin_id, installed: { plugin_id: record.plugin_id } };
 }

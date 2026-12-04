@@ -32,6 +32,7 @@ export { derivedIndex, type DerivedIndex, type DerivedIndexOptions, type Derived
 export { runLibraryTransaction, type AfterCommit, type LibraryCommitConnection, type LibraryTransactionHooks, type LibraryTransactionOptions, type LibraryTransactionResult } from "./library-commit.js";
 export {
   createLibraryPool,
+  openLibraryFile,
   openPartitionLibrary,
   pluginLibraryFile,
   type LibraryLease,

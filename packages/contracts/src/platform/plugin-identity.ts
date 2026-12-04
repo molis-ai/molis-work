@@ -22,9 +22,12 @@ export function pluginSubjectKey(uuid: PluginUuid): `plugin:${string}` {
   return `plugin:${uuid}`;
 }
 
-/** Where a plugin's own library lives inside a partition, relative to the partition's folder. The storage line and sync share this one spelling. */
+/** The folder every plugin library sits in, directly under its root (a partition, or the Home for a Home-level plugin). */
+export const PLUGIN_LIBRARIES_DIRECTORY = "libraries";
+
+/** Where a plugin's own library lives, relative to its root (a partition's folder, or the Home). The storage line and sync share this one spelling. */
 export function pluginLibraryPath(uuid: PluginUuid): `libraries/${string}.db` {
-  return `libraries/${uuid}.db`;
+  return `${PLUGIN_LIBRARIES_DIRECTORY}/${uuid}.db`;
 }
 
 /**

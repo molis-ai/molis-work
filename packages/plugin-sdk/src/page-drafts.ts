@@ -151,13 +151,15 @@ export function formDraft(drafts: UiPageDrafts | DraftStore, key: string, root: 
     void writing.then(() => { if (latest === writing) { kept = true; mark(); } }, () => { if (latest === writing) { kept = false; mark(); } });
     return writing;
   };
-  const save = () => {
+  // `at` is when the words were written: putting a draft back keeps its time, so a later reload still says when they were typed.
+  const keep = (at: string) => {
     const fields = current();
     const value = fields.map(differs).includes(true)
-      ? { at: new Date().toISOString(), fields: Object.fromEntries(fields.map(field => [field.name, field.value])) }
+      ? { at, fields: Object.fromEntries(fields.map(field => [field.name, field.value])) }
       : null;
     if (value || entry.value !== null) void write(value).catch(() => {});
   };
+  const save = () => keep(new Date().toISOString());
   const edited = (event: Event) => {
     if (restoring || !current().some(field => field === event.target)) return;
     mark();
@@ -173,8 +175,8 @@ export function formDraft(drafts: UiPageDrafts | DraftStore, key: string, root: 
       const back: DraftField[] = [];
       for (const field of current()) {
         const value = saved.fields[field.name];
-        // Only a field still as the page drew it takes the draft: what the person typed since is theirs.
-        if (typeof value !== "string" || field.value !== field.defaultValue || value === field.value) continue;
+        // Only a field the person has not changed takes the draft: what they typed since is theirs, even drawn again as its default.
+        if (typeof value !== "string" || differs(field) || value === field.value) continue;
         field.value = value;
         back.push(field);
       }
@@ -184,7 +186,8 @@ export function formDraft(drafts: UiPageDrafts | DraftStore, key: string, root: 
       finally { restoring = false; }
       say(saved.at);
       mark();
-      save();
+      const fields = current(), same = fields.every(field => field.value === (saved.fields[field.name] ?? first.get(field.name)));
+      if (same) keep(saved.at); else save();
       return true;
     },
     get note() { return note; },

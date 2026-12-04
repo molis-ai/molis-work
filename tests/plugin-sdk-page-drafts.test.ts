@@ -156,3 +156,23 @@ test("a form the page draws again keeps its draft: fields are found afresh, put 
   assert.equal(back.note, "");
   assert.equal(storage.saved.has("note:r6"), false);
 });
+
+test("putting a draft back keeps when it was written, and never overwrites words typed while it was on its way", async (t) => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
+  const storage = drafts(), written = "2026-01-01T00:00:00.000Z", note = () => new Form([new Field("INPUT", "text", "note")]);
+  storage.saved.set("note:r7", JSON.stringify({ at: written, fields: { note: "kept words" } }));
+  const page = new Form();
+  page.redraw(note());
+  assert.equal(await formDraft(storage, "note:r7", asForm(page), { form: "form" }).restore(), true);
+  await settled();
+  assert.equal(JSON.parse(storage.saved.get("note:r7")!).at, written, "a reload after putting it back still says when it was typed");
+
+  // A page that draws what was typed as the field's default, while the kept draft is still being read.
+  const typing = new Form();
+  typing.redraw(note());
+  const pending = formDraft(storage, "note:r7", asForm(typing), { form: "form" }).restore();
+  typing.type(typing.inner!.fields[0]!, "new words");
+  typing.redraw(new Form([new Field("INPUT", "text", "note", "new words")]));
+  assert.equal(await pending, false);
+  assert.equal(typing.inner!.fields[0]!.value, "new words");
+});

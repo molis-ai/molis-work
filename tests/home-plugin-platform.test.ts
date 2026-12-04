@@ -277,8 +277,8 @@ test("AVC-7 kept installation records are frozen, a closed connection refuses, a
   const second = openHomePluginStore(home);
   new SqlitePluginRuntimeRepository(second.db).save(record("install-b", []));
   first.db.close();
-  assert.throws(() => listed(), "a closed connection refuses a listing");
-  assert.throws(() => inListingPass(() => rows.get("install-a")), "and one record's read");
+  assert.throws(() => listed(), Error, "a closed connection refuses a listing");
+  assert.throws(() => inListingPass(() => rows.get("install-a")), Error, "and one record's read");
   const reopened = pluginInstallRecords(second.db);
   assert.deepEqual(inListingPass(() => reopened.list()).map(row => row.install_id).sort(), ["install-a", "install-b"], "a connection opened again reads afresh");
   second.db.close();

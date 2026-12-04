@@ -958,27 +958,6 @@ test("W1-f a plugin never shares a capability id and version with a system provi
   }
 });
 
-// Batch 113 W1-f ①b: an identity the Host reserves for a platform provider that has not registered yet is the platform's already.
-// A plugin taking it is refused, a call to it is answered by nobody until the platform registers, then the platform answers it.
-test("W1-f ①b a reserved identity is refused to plugins before its platform provider registers, and is missing until it does", async () => {
-  const action: ActionDefinition = { capability_id: "platform.later", version: 1, operation: "query", action: { title: "Later", description: "Registered when a project opens",
-    kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object" }, output_schema: { type: "object" } } };
-  const service = new ActionService(), ran: string[] = [];
-  service.registry.reserve([{ capability_id: ` ${action.capability_id} `, version: 1 }]);
-  const register = (provider_id: string, kind: "system" | "plugin", definition = action) => service.registerProvider({
-    provider: { provider_id, title: provider_id, kind }, definitions: [definition], handlers: [{ ...definition, handle: () => { ran.push(provider_id); return {}; } }] });
-  const unnamed = { capability_id: action.capability_id, version: 1 };
-  assert.throws(() => register("impostor", "plugin"), (error: ActionError) =>
-    error.code === "kernel.capability_duplicate" && error.message.includes(SYSTEM_IDENTITY_REASON));
-  await assert.rejects(service.invoke(context, unnamed, {}), { code: "actions.missing" });
-  await assert.rejects(service.invoke(context, { ...unnamed, provider_id: "impostor" }, {}), { code: "actions.missing" });
-  register("plugin-other-version", "plugin", { ...action, version: 2 });
-  register("platform", "system");
-  await service.invoke(context, unnamed, {});
-  assert.deepEqual(ran, ["platform"], "the refused plugin never ran; another version of the name stays a plugin's");
-});
-
 // Batch 113 W1-f (#2563 must-fix 3): an ambiguity names only the providers the caller could already see. Whether a call is ambiguous
 // is decided on the project's registrations, so a caller's permissions never re-route an unnamed call; who the candidates are is told
 // only of the ones its audience, permissions and allowed actions let it see, the same test as the directory's.

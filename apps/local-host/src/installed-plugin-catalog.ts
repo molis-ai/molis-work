@@ -25,6 +25,8 @@ export const CATALOG_VERSION = "actions/1";
 export const PLATFORM_PROVIDER_ID = 'plugin-platform';
 /** The id plugins call the model by: every partition's instance registers it under its own project (batch 109-3: the Home runs no package's code). */
 export const MODEL_GENERATE_ID = 'model.generate';
+/** What `registerPlatformCapabilities` registers, reserved from the Host's start (`PROJECT_PLATFORM_ACTIONS`). */
+export const PLATFORM_CAPABILITY_ACTIONS = [{ capability_id: MODEL_GENERATE_ID, version: 1 }] as const;
 export const isPlatformProvider = (providerId: string): boolean => providerId === PLATFORM_PROVIDER_ID;
 /** The project's action service; `inspect` is the host's metadata-only directory (it prepares the project's plugins first). */
 export interface ProjectActions { registry: ActionRegistryPort; client: ActionClient; /** `null` for the Home's (BL-628): its actions are the Home's, not a project's. */ project_id: string | null; inspect?(caller: ActionCallContext): Promise<readonly ActionView[]> | readonly ActionView[] }
@@ -58,7 +60,7 @@ export function registerPlatformCapabilities(actions: ProjectActions, implementa
     return { ...createActionDefinition(registeredId, effect, {
       ...(scheduling ? { scheduling } : {}), execution: known.execution, title: known.title, description: known.description, scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [],
       input_schema: known.input as unknown as ActionSchema, output_schema: known.output as unknown as ActionSchema,
-    }, 1), provider_id: providerId };
+    }, PLATFORM_CAPABILITY_ACTIONS[0].version), provider_id: providerId };
   };
   const definitions = [define('read', 'concurrent')];
   const handlers: ActionHandlerBinding[] = [

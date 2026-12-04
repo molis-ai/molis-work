@@ -116,7 +116,9 @@ function log(stderr: string, directory: string, event: string, area: string, err
 // module has run breaks only the entries that reach that module first (batch 113 W1-f ①b broke `im-server` this way). The material workers
 // start their one job as they load and answer it first; with no job given that answer is a refusal, and only the load is checked here.
 // The ExtensionHost is its own process, bundled on its own (`apps/local-host` build); its relay and per-plugin worker start from the data
-// their owner hands them and are loaded by the ExtensionHost tests, which start them for real.
+// their owner hands them and are loaded by the ExtensionHost tests, which start them for real: `tests/code-package.test.ts` has no darwin
+// skip, runs on Linux too, imports `ExtensionHost` by package name (so `dist/extension-host/host-relay.js`) and starts
+// `dist/extension-host-process/extension-host.js` with node, whose code packages then load `dist/extension-host-process/worker.js`.
 const processEntries = [
   cliEntry, webEntry, join(root, "dist/mcp/server.js"),
   ...["index", "im-server", "upgrade-maintenance-worker",

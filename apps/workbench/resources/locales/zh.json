@@ -287,6 +287,7 @@
     "common.control.save": "保存",
     "common.control.undo": "撤销",
     "common.file-picker.add-file": "添加本机文件",
+    "common.framed-area.window-too-small": "窗口太小，放不下这里的内容。把窗口拉大一点再操作。",
     "common.generated.action-done": "已{action}",
     "common.generated.action-done-new-input": "已{action}；新输入还未提交",
     "common.generated.action-undone": "已取消{action}",

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { httpsImageProvider, pickImageAccountOnCard } from "./fixtures/https-image-provider.js";
@@ -96,22 +96,45 @@ test("图片完整HTTPS链路：配置、本地生成、刷新、下载、失败
 });
 
 
-test("ASC-71 at the Desktop's smallest window (460×560) the connection card is no taller than the room the frame and the page's own scrolling box show, so an account can be picked on it", { timeout: 90_000 }, async t => {
+/**
+ * Images at the Desktop's smallest window (apps/desktop/src-tauri/tauri.conf.json: minWidth 460, minHeight 560) with the connection
+ * card open on a fresh connection. The pane under the shell's bars is lower than the card's narrow step. `forge` is installed in the
+ * page before the card opens: what a hostile page can do, rewriting the `room` of every layout it reports and reporting again each
+ * frame (`window.__forge.room`, a value or a function of the frame count; `undefined` stops).
+ */
+async function smallestWindowCard(t: TestContext, forge = false) {
   const provider = await httpsImageProvider(t, async (request, response) => {
     for await (const _chunk of request) { /* not called: only the account is picked */ }
     response.writeHead(500); response.end();
   });
   const browser = await openGoalBrowser(t, true);
-  if (!browser) return;
+  if (!browser) return null;
   const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
   const account = imageAccount(homeDirectory);
-  const { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, "images");
-  // apps/desktop/src-tauri/tauri.conf.json: minWidth 460, minHeight 560. The pane under the shell's bars is lower than the card's narrow step.
+  const images = await pluginFrameBrowser(t, browser, "images");
+  const { evaluate, waitFor, click } = images;
   await command("Emulation.setDeviceMetricsOverride", { width: 460, height: 560, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId, 20_000));
   await browser.waitFor("document.querySelector('[data-plugin-strip] [data-plugin-id=images]')");
   await browser.click('[data-plugin-strip] [data-plugin-id="images"]');
   await waitFor("document.querySelector('[data-images-new]')");
+  if (forge) await evaluate(`(() => {
+    const send = MessagePort.prototype.postMessage, forge = window.__forge = { room: undefined, port: null, last: null, frame: 0 };
+    const rewrite = message => {
+      const room = typeof forge.room === "function" ? forge.room(forge.frame) : forge.room;
+      return forge.room === undefined || !message.box ? message : { ...message, box: { ...message.box, room } };
+    };
+    MessagePort.prototype.postMessage = function (message, ...rest) {
+      if (message?.type === "connection-need-layout") { forge.port = this; forge.last = message; message = rewrite(message); }
+      return send.call(this, message, ...rest);
+    };
+    const each = () => {
+      forge.frame++;
+      if (forge.port && forge.last) send.call(forge.port, rewrite(forge.last));
+      requestAnimationFrame(each);
+    };
+    requestAnimationFrame(each);
+  })()`);
   await click('[data-images-new]');
   await click(SERVICES);
   await click('[data-images-preset="custom"]');
@@ -125,12 +148,78 @@ test("ASC-71 at the Desktop's smallest window (460×560) the connection card is 
   await browser.waitFor("document.querySelector('[data-connection-need-area]')?.dataset.stage === 'choose'");
   // The host gives the page's element its height by message; the card is then drawn over that element at the same height.
   await waitFor("(document.querySelector('[data-images-connection-need]:not([hidden])')?.getBoundingClientRect().height ?? 0) > 0");
-  const place = await evaluate<number>("document.querySelector('[data-images-connection-need]').getBoundingClientRect().height");
-  await browser.waitFor(`document.querySelector('[data-connection-need-area]')?.getBoundingClientRect().height === ${place}`);
   const frame = await browser.evaluate<number>("document.querySelector('[data-connection-need-area]').parentElement.parentElement.querySelector('iframe').getBoundingClientRect().height");
   assert.ok(frame < 432, `the window is low enough that the narrow step would not fit (frame ${frame})`);
-  assert.ok(place <= frame, `the card fits in the frame (card ${place}, frame ${frame})`);
-  await pickImageAccountOnCard(browser, { evaluate, waitFor }, account);
+  /** The card's height once it has followed what the page reported: the page's element and the card agree. */
+  const settled = async () => {
+    await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+    const place = await evaluate<number>("document.querySelector('[data-images-connection-need]').getBoundingClientRect().height");
+    await browser.waitFor(`(document.querySelector('[data-connection-need-area]')?.getBoundingClientRect().height ?? 0) === ${place}`);
+    return place;
+  };
+  /** A real press at the centre of the card's control for `account`, whatever lies over it there. */
+  const pressAccount = async () => {
+    // Scrolled wholly into the card's list first, as a person would, so the press is judged on the card standing still or not.
+    const point = await browser.evaluate<{ x: number; y: number }>(`(() => { const control = document.querySelector('[data-connection-need-area] [data-framed-control="use:${account}"]');
+      control.scrollIntoView({ block: "nearest", inline: "nearest" }); const box = control.getBoundingClientRect();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+    await command("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y }, sessionId);
+    await command("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", clickCount: 1 }, sessionId);
+    await command("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 }, sessionId);
+  };
+  return { browser, images, account, frame, settled, pressAccount };
+}
+
+test("ASC-71 at the Desktop's smallest window (460×560) the connection card is no taller than the room the frame and the page's own scrolling box show, so an account can be picked on it", { timeout: 90_000 }, async t => {
+  const card = await smallestWindowCard(t);
+  if (!card) return;
+  const place = await card.settled();
+  assert.ok(place <= card.frame, `the card fits in the frame (card ${place}, frame ${card.frame})`);
+  await pickImageAccountOnCard(card.browser, card.images, card.account);
+});
+
+test("ASC-71 the room a page reports only lowers its connection card: more, zero, nonsense and a flapping room do not let a press through, and under the floor the card says the window is too small", { timeout: 120_000 }, async t => {
+  const card = await smallestWindowCard(t, true);
+  if (!card) return;
+  const { browser, images } = card;
+  const forge = (room: string) => images.evaluate(`(() => { window.__forge.room = ${room}; })()`);
+  const honest = await card.settled();
+  // Ignored: the card is as tall as the platform's own measure (the frame, the window, the shell's clipping boxes), never taller.
+  await forge("1e9");
+  const measured = await card.settled();
+  assert.ok(measured >= honest && measured <= card.frame && measured <= 432, `a larger room is not taken (honest ${honest}, forged ${measured}, frame ${card.frame})`);
+  for (const nonsense of ["-5", "NaN", '"300"', "null", "{}"]) {
+    await forge(nonsense);
+    assert.equal(await card.settled(), measured, `a room of ${nonsense} is ignored`);
+  }
+  // Zero: no card at all, so nothing to press.
+  await forge("0");
+  await browser.waitFor("document.querySelector('[data-connection-need-area]')?.parentElement.hidden === true");
+  // Flapping every frame: the card never stands still for a press.
+  await forge("frame => frame % 2 ? 272 : 276");
+  await images.waitFor("document.querySelector('[data-images-connection-need]').getBoundingClientRect().height >= 272");
+  await images.evaluate("document.querySelector('[data-images-connection-need]').scrollIntoView({ block: 'center' })");
+  await browser.waitFor("(() => { const area = document.querySelector('[data-connection-need-area]'); return !area.parentElement.hidden && area.getBoundingClientRect().height >= 272; })()");
+  await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  await card.pressAccount();
+  await browser.evaluate("new Promise(resolve => setTimeout(resolve, 300))");
+  assert.equal(await browser.evaluate<string>("document.querySelector('[data-connection-need-area]').dataset.stage"), "choose", "a press on a card that keeps moving binds nothing");
+  assert.equal(await images.evaluate<boolean>("document.querySelector('[data-images-connection-need]').hidden"), false);
+  assert.match(await browser.evaluate<string>("document.querySelector('[data-connection-need-area] [role=status]')?.textContent ?? ''"), /刚移动过/, "the press was refused as moved");
+  // Under the floor: the card's controls are not drawn and take no press; one line says the window is too small.
+  await forge("120");
+  await browser.waitFor("document.querySelector('[data-framed-area-cramped]')?.hidden === false");
+  assert.equal(await browser.evaluate<boolean>("document.querySelector('[data-connection-need-area]').inert"), true);
+  assert.match(await browser.evaluate<string>("document.querySelector('[data-framed-area-cramped]').textContent"), /窗口太小/);
+  await browser.evaluate("new Promise(resolve => setTimeout(resolve, 700))");
+  await card.pressAccount();
+  await browser.evaluate("new Promise(resolve => setTimeout(resolve, 300))");
+  assert.equal(await browser.evaluate<string>("document.querySelector('[data-connection-need-area]').dataset.stage"), "choose", "a press on a card under its floor binds nothing");
+  // Back to the page's honest room: the card works again.
+  await images.evaluate("(() => { window.__forge.room = undefined; })()");
+  await images.evaluate("(() => { const forge = window.__forge; forge.port.postMessage(forge.last); })()");
+  await browser.waitFor("document.querySelector('[data-framed-area-cramped]')?.hidden === true");
+  await pickImageAccountOnCard(browser, images, card.account);
 });
 
 test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; retry confirms one job and one provider call", { timeout: 90_000 }, async t => {

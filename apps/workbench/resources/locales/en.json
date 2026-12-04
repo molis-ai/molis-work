@@ -4614,6 +4614,7 @@
     "workbench.personal-account.status-unavailable": "Could not read the account status.",
     "workbench.personal-account.switching-accounts-please-wait": "Switching accounts. Please wait.",
     "workbench.personal-account.there-unsaved-edits-running-tasks-cancel-return-save": "There are unsaved edits or running tasks. Cancel to return and save, or continue to discard unsaved edits and stop tasks. Switch accounts?",
+    "workbench.personal-account.some-text-not-saved-yet-lost-leave": "Some text hasn’t finished saving and will be lost when you leave this account. Continue anyway?",
     "workbench.personal-account.window-closed": "The sign-in window closed",
     "workbench.personal-account.window-not-responding": "A page did not respond. You have not signed out or switched accounts. Check your other windows and try again.",
     "workbench.picker.add": "Add",

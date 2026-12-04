@@ -4268,6 +4268,7 @@
     "workbench.personal-account.status-unavailable": "暂时无法读取账号状态。",
     "workbench.personal-account.switching-accounts-please-wait": "账号正在切换，请稍候",
     "workbench.personal-account.there-unsaved-edits-running-tasks-cancel-return-save": "还有未保存的修改或运行中的任务。取消可返回原页面保存；继续将放弃未保存的修改并停止任务。继续切换账号？",
+    "workbench.personal-account.some-text-not-saved-yet-lost-leave": "有的字还没存好，离开当前账号后会丢。仍要继续吗？",
     "workbench.personal-account.window-closed": "登录窗口已关闭",
     "workbench.personal-account.window-not-responding": "有页面没响应，没有退出或切换账号。请检查其他窗口后再试。",
     "workbench.picker.add": "添加",

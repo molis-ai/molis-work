@@ -6,9 +6,18 @@ import { flushTypedDrafts } from './page-drafts.js';
  * How long a preparation waits for drafts to be saved: the one deadline for handed saves (`molis-work:draft-flush` waitUntil) and for
  * views that do not answer, set by the top document only (a nested carrier is one of its pages). Past it the preparation ends as
  * `'late'`: the language switch, the account switch and sign-out each ask the person once before going on without that text
- * (user decision 102, 2026-12-04); results that come later are ignored.
+ * (user decision 102, 2026-12-04); results that come later are ignored. Leaving the account (`invalidate`) waits for its browser copies
+ * to be deleted no longer than the same deadline.
  */
 const DRAFT_SAVE_DEADLINE_MS = 10000;
+/** `work`, or `'late'` once the deadline passes first; only the top document waits with a deadline. */
+async function byDeadline<T>(work: Promise<T>): Promise<T | 'late'> {
+  if (window.parent !== window) return await work;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<'late'>(resolve => { deadline = setTimeout(() => resolve('late'), DRAFT_SAVE_DEADLINE_MS); });
+  try { return await Promise.race([work, late]); }
+  finally { clearTimeout(deadline); }
+}
 /** Why the page is prepared: the account changes, or the page loads again in the same account (a language change). */
 export type TransitionPurpose = 'account' | 'reload';
 interface AccountTransition {
@@ -74,12 +83,8 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
       lock(purpose);
       const saved = Promise.all([handed, ...[...pages.values()].map(page => page.flush(purpose))])
         .then(([, ...edited]) => edited.some(value => value === true));
-      if (window.parent !== window) return await saved;
       // A save that never settles, or a view that never answers, cannot hold the page forever.
-      let deadline: ReturnType<typeof setTimeout> | undefined;
-      const late = new Promise<'late'>(resolve => { deadline = setTimeout(() => resolve('late'), DRAFT_SAVE_DEADLINE_MS); });
-      try { return await Promise.race([saved, late]); }
-      finally { clearTimeout(deadline); }
+      return await byDeadline(saved);
     },
     resume() {
       if (invalidated) return; preparing = false; for (const page of pages.values()) page.resume();
@@ -95,7 +100,9 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
         disposal = Promise.all([...pages.values()].map(async page => page.dispose())).then(() => {});
         pages.clear();
       }
-      return Promise.all([cleanup, disposal]).then(() => {});
+      // A cache write that never settles, or a view that never closes, cannot keep the page from leaving: past the same deadline it
+      // goes on, and the copies not yet deleted are the tombstone's to clear on the next page (account-cache.ts).
+      return byDeadline(Promise.all([cleanup, disposal])).then(() => {});
     },
   };
 }

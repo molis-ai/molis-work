@@ -2,7 +2,7 @@ import { cutCharacters, exceedsCharacters } from "@molis-ai/molis-work-plugin-sd
 import { ActionError, sameCarriedRecord, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import type { TodoBatch, TodoBatchMaterial, TodoCandidate, TodoItem, TodoSource } from "./contract.js";
-import { TODO_ORGANIZE_MATERIAL_CHARS, TODO_SUBJECT_KIND } from "./contract.js";
+import { TODO_SUBJECT_KIND } from "./contract.js";
 import { isTodoDate, isTodoTime } from "./dates.js";
 import { todoErrors } from "./error.js";
 import { materialReadText, normalizeForMatch, type TodoCandidateDraft, type TodoOrganizeMaterial } from "./organize-model.js";
@@ -133,7 +133,7 @@ export class TodoOrganizer {
       index: index + 1, title: cutCharacters(material.title, 200) || `材料 ${index + 1}`, subject: material.subject ?? null, open: material.open ?? null,
       received_at: material.received_at ?? null,
       read: material.read === "failed" ? "failed" : material.read === "truncated" || materialReadText(material.text) !== material.text ? "truncated" : "read",
-      note: material.note ?? (materialReadText(material.text) !== material.text ? `只读了前 ${TODO_ORGANIZE_MATERIAL_CHARS} 字` : ""),
+      note: material.note ?? "", failure: material.failure ?? null,
       source_key: materialSourceKey(material),
     }));
     const visibleItems = new Map(this.store.list(access).map(item => [item.id, item]));

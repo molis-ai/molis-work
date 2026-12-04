@@ -1,9 +1,10 @@
-import type { TodoBatch, TodoCandidate } from "../contract.js";
+import type { TodoBatch, TodoCandidate, TodoMaterialFailure } from "../contract.js";
 import { make } from "./dom.js";
 import { actionFor, applyLabel, choiceFor } from "./review-choices.js";
 import type { CandidateChoice, TodoPage } from "./types.js";
 
 const uiText = globalThis.t;
+const NOT_ORGANIZED: Record<TodoMaterialFailure, string> = { quota: "todo.review.not-organized-quota", permission: "todo.review.not-organized-permission", other: "todo.review.not-organized-other" };
 
 type CandidateKind = TodoCandidate["kind"];
 type FieldName = "title" | "due_date" | "due_time" | "planned_date" | "notes";
@@ -140,7 +141,8 @@ export function renderBatchSection(page: TodoPage, batch: TodoBatch): HTMLElemen
   const read = make("details", "todo-batch-materials");
   read.append(make("summary", "", uiText.text("todo.review.read-count", { count: batch.materials.length })));
   for (const material of batch.materials) {
-    read.append(make("p", "todo-muted", material.title + (material.read === "read" ? "" : material.read === "failed" ? uiText.text("todo.review.not-read") : uiText.text("todo.review.partly-read"))));
+    read.append(make("p", "todo-muted", material.title + (material.read === "read" ? "" : material.read === "truncated" ? uiText.text("todo.review.partly-read")
+      : uiText.text(material.failure ? NOT_ORGANIZED[material.failure] : "todo.review.not-read"))));
   }
   section.append(read);
   for (const candidate of batch.candidates) section.append(renderCandidate(page, batch, candidate));

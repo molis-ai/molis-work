@@ -292,9 +292,12 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
         assert.equal(translated.text, "Actual candidate");
         assert.equal((await bound.invoke(actions.list, {})).documents.length, 1, "a candidate is returned, not saved as a document");
       } else {
-        const rejection = assert.rejects(pending, mode === "missing" ? { code: "actions.connection_required" }
-          : mode === "failure" ? { code: "plugin.model_failed", message: "模型请求失败，请重试" } : mode === "empty" ? /模型没有返回文字/
-          : mode === "cancel" ? { name: "AbortError" } : mode === "delete" ? { code: "pages.not_found" } : { code: "pages.conflict" });
+        // A document edited or deleted while the model writes still returns the paid candidate (decision 70); nothing is written.
+        const outcome = mode === "edit" || mode === "delete"
+          ? pending.then(result => assert.deepEqual(result, { text: "Actual candidate", command: "rewrite", style: undefined }))
+          : assert.rejects(pending, mode === "missing" ? { code: "actions.connection_required" }
+            : mode === "failure" ? { code: "plugin.model_failed", message: "模型请求失败，请重试" } : mode === "empty" ? /模型没有返回文字/
+            : { name: "AbortError" });
         if (!["missing", "failure", "empty"].includes(mode)) {
           await entered;
           if (mode === "cancel") controller.abort();
@@ -309,7 +312,7 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
           }
           release();
         }
-        await rejection;
+        await outcome;
         assert.equal((await bound.invoke(actions.list, {})).documents.length, mode === "delete" ? 0 : 1);
       }
       if (mode !== "delete") {

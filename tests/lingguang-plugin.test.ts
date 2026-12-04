@@ -18,7 +18,7 @@ import {
 } from "./workbench-renderer-fixture.js";
 
 import { serveLingguang } from "./fixtures/lingguang-runtime.js";
-import type { LingguangSpark } from "@molis-ai/molis-work-plugin-lingguang/contract";
+import type { LingguangSpark, LingguangSparkSummary } from "@molis-ai/molis-work-plugin-lingguang/contract";
 import type { LingguangConversationState } from "@molis-ai/molis-work-plugin-lingguang";
 import { BUILTIN_PLUGIN_IDS, builtinMarketDirectory } from "@molis-ai/molis-work-app-local-host";
 import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
@@ -38,8 +38,11 @@ test("PRR-10 material.read reports each extraction progress once", { timeout: 12
 test("PRR-11 each Lingguang route has its own body limit", () => {
   const limits = Object.fromEntries((lingguangManifest.routes ?? []).map(route => [route.route_id, route.max_body_bytes]));
   assert.equal(limits["lingguang.material_read"], 36_000_000);
+  // A spark keeps what a reading gave it (B2 L1): saving one takes the reading's bound, a bound of its own all the same.
+  const sparkWrites = ["lingguang.create", "lingguang.update"];
+  for (const route of sparkWrites) assert.equal(limits[route], limits["lingguang.material_read"], `${route} keeps what a reading returns`);
   for (const [route, bytes] of Object.entries(limits)) {
-    if (bytes === undefined || route === "lingguang.material_read") continue;
+    if (bytes === undefined || route === "lingguang.material_read" || sparkWrites.includes(route)) continue;
     assert.ok(bytes <= 1_000_000, `${route} accepts ${bytes} bytes`);
   }
 });
@@ -205,9 +208,10 @@ test("RAC-31 RAC-32 快记、重开还在；项目隔离；丢掉后离开列表
   assert.equal((await f.http<{ sparks: LingguangSpark[] }>("")).sparks.length, 3, "identity comes from the Runtime instance");
   assert.deepEqual(await f.http("/discard", { ids: [third.id, second.id] }), { ok: true });
   await f.host.closeProject(f.project.reference);
-  const kept = await f.http<{ sparks: LingguangSpark[] }>("");
+  const kept = await f.http<{ sparks: LingguangSparkSummary[] }>("");
   assert.equal(kept.sparks.length, 1);
-  assert.equal(kept.sparks[0]?.body, "下午三点，灰尘在亮里转。");
+  assert.equal(kept.sparks[0]?.summary, "下午三点，灰尘在亮里转。");
+  assert.equal("body" in kept.sparks[0]!, false, "a list row carries the first line, not the body");
   const reopened = openLingguangStore(f.home, f.project.project_id), other = openLingguangStore(f.home, "other");
   try { assert.deepEqual(reopened.list(), kept.sparks); assert.deepEqual(other.list(), [], "another partition's library has none of them"); } finally { reopened.close(); other.close(); }
 });

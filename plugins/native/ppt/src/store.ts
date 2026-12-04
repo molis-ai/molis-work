@@ -245,7 +245,6 @@ function normalizeColor(value: string): string {
 function normalizeSlides(value: readonly PptSlideInput[]): PptSlide[] {
   if (!Array.isArray(value)) throw pptErrors.invalid("幻灯片须是列表");
   if (value.length === 0) throw pptErrors.invalid("至少保留一页");
-  if (value.length > 40) throw pptErrors.invalid("最多 40 页");
   const identities = value.map(slide => slide.id).filter(Boolean);
   if (new Set(identities).size !== identities.length) throw pptErrors.invalid("幻灯片标识不能重复");
   return value.map((slide, index) => ({

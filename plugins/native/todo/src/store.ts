@@ -13,7 +13,6 @@ import type { TodoAccess, TodoBatchChange, TodoFields } from "./store-types.js";
 export { todoRequestKey } from "./store-types.js";
 export type { TodoAccess, TodoBatchChange, TodoCreateInput, TodoFields, TodoLinkInput, TodoSql, TodoSqlValue } from "./store-types.js";
 
-const MAX_BATCH = 200;
 
 /** Where the actions read and write: reads run on their own; a write waits for the call's authority and is one transaction. */
 export interface TodoStores {
@@ -28,14 +27,14 @@ export function ownTodoStores(withStore: <T>(run: (store: TodoStore) => T) => T)
 
 export class TodoStore extends TodoStoreWrites {
   /**
-   * Reminders whose time has come and that the person has not acknowledged, for todos still open. A reminder
-   * older than the stale window is not delivered late; `late` marks one that passed while nobody was looking.
+   * Reminders whose time has come and that the person has not acknowledged, for todos still open, however long ago;
+   * `late` marks one that passed while nobody was looking.
    */
-  dueReminders(access: TodoAccess, now: Date = this.now(), staleHours = 48): { item: TodoItem; late: boolean }[] {
+  dueReminders(access: TodoAccess, now: Date = this.now()): { item: TodoItem; late: boolean }[] {
     const at = now.getTime();
     return this.pendingReminders(access)
       .map(item => ({ item, time: Date.parse(item.remind_at!) }))
-      .filter(entry => entry.time <= at && entry.time >= at - staleHours * 3_600_000)
+      .filter(entry => entry.time <= at)
       .sort((a, b) => a.time - b.time)
       .map(entry => ({ item: entry.item, late: entry.time < at - 30 * 60_000 }));
   }
@@ -57,7 +56,6 @@ export class TodoStore extends TodoStoreWrites {
   batch(ids: readonly string[], change: TodoBatchChange, expected: Readonly<Record<string, number>> | undefined, access: TodoAccess): { items: TodoItem[]; changed_count: number; batch_id: string | null } {
     const unique = [...new Set(ids)];
     if (!unique.length) throw invalid("先选中要处理的待办");
-    if (unique.length > MAX_BATCH) throw invalid(`一次最多处理 ${MAX_BATCH} 件`);
     const batchId = crypto.randomUUID();
     const items: TodoItem[] = [];
     let changed = 0;

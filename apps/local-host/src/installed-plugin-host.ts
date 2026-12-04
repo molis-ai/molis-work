@@ -170,7 +170,8 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const takenOut = new Set<string>();
   // An installation one refresh is starting here: another refresh that reaches it meanwhile (a membership `set`, beside a read that prepared
   // this partition first) waits for that start instead of passing it by, so no refresh returns while one it would have started is still coming
-  // up (P1-10). `startingFrom` holds the starts the current call is itself inside, so a refresh reached from within one never waits on itself.
+  // up (P1-10). `startingFrom` holds the starts the current call is itself inside: a refresh reached from within a start waits on none, its own
+  // or another's, so two starts whose nested refreshes reach each other's start cannot wait on each other. Only the outermost refresh waits.
   const startingHere = new Map<string, Promise<void>>();
   const startingFrom = new AsyncLocalStorage<ReadonlySet<string>>();
   const own = <T extends { plugin_id: string } | null | undefined>(row: T): T => {
@@ -340,7 +341,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         if (installing.has(pluginId) || suspended.has(pluginId)) continue;
         const inFlight = startingHere.get(pluginId);
         if (inFlight) {
-          if (!startingFrom.getStore()?.has(pluginId)) await inFlight;
+          if (!startingFrom.getStore()?.size) await inFlight;
           continue;
         }
         // The supervisor answers `null` for a plugin it never started here: only one it knows (running, stopped or failed) is already here. One

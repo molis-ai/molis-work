@@ -58,39 +58,40 @@ test("S-99 Goals takes the person only from the source owner's delegation: anoth
     const stopSameName = await host.withProject(reference, () => host.actionRegistry(reference).registerProvider({
       provider: { provider_id: THIRD_PARTY, plugin_id: THIRD_PARTY, title: "同名转为目标", kind: "plugin", project_id: PROJECT },
       definitions: [promote], handlers: [{ ...promote, handle: () => { throw new Error("the same-named promotion is never run here"); } }] }));
-    assert.deepEqual((await client.discover(person)).filter(view => view.capability_id === promote.capability_id && view.version === promote.version)
-      .map(view => view.provider.provider_id).sort(), [FEED_PLUGIN_ID, THIRD_PARTY].sort(), "the same-named promotion coexists with Feed's");
-    const { direct_person_entry: _entered, ...notEntered } = PROMOTE;
-    const cases: Array<[string, ActionCallContext]> = [["feed", handedInBy(FEED_PLUGIN_ID, PROMOTE)], ["workflows", handedInBy(WORKFLOWS_PLUGIN_ID, PROMOTE)],
-      ["third party", handedInBy(THIRD_PARTY)],
-      // B27-DELEGATE-02 B27-DELEGATE-03: Feed's name without the proof, Feed's other action, the promotion not entered by the person, another
-      // version or provider: none is the person (before BL-803 the first one was).
-      ["feed, no action", handedInBy(FEED_PLUGIN_ID)], ["feed, other action", handedInBy(FEED_PLUGIN_ID, { ...PROMOTE, capability_id: "feed.items.dismiss" })],
-      ["feed, not entered", handedInBy(FEED_PLUGIN_ID, notEntered)], ["feed, other version", handedInBy(FEED_PLUGIN_ID, { ...PROMOTE, version: 2 })],
-      ["feed, other provider", handedInBy(FEED_PLUGIN_ID, { ...PROMOTE, provider_id: THIRD_PARTY })],
-      ["third party's same-named promotion", handedInBy(THIRD_PARTY, { ...PROMOTE, provider_id: THIRD_PARTY })]];
-    for (const [name, caller] of cases) {
-      const named = await create(caller, `named-${name}`, "feed");
-      const other = await create(caller, `other-${name}`, "onboarding");
-      const plain = await create(caller, `plain-${name}`);
-      const { goal } = await client.invoke(person, goalsActions.create, intent(`target-${name}`)) as { goal: { goal_id: string } };
-      await client.invoke(caller, goalsActions.inputsConfirm, confirm(goal.goal_id));
-      const state = await host.withProject(reference, runtime => goalApplicationOf(runtime).goalInputs.list().find(receipt => receipt.goal_id === goal.goal_id)?.state);
-      outcomes.push([name, named, other, plain, state]);
-    }
-    assert.deepEqual(outcomes, [
-      // Feed owns the `feed` channel and the `feed_item` input; a delegation that names no channel, or another one, is not the person.
-      ["feed", "feed", REFUSED, "runtime", "confirmed"],
-      ["workflows", REFUSED, REFUSED, "runtime", "proposed"],
-      ["third party", REFUSED, REFUSED, "runtime", "proposed"],
-      ["feed, no action", REFUSED, REFUSED, "runtime", "proposed"],
-      ["feed, other action", REFUSED, REFUSED, "runtime", "proposed"],
-      ["feed, not entered", REFUSED, REFUSED, "runtime", "proposed"],
-      ["feed, other version", REFUSED, REFUSED, "runtime", "proposed"],
-      ["feed, other provider", REFUSED, REFUSED, "runtime", "proposed"],
-      ["third party's same-named promotion", REFUSED, REFUSED, "runtime", "proposed"],
-    ]);
-    stopSameName();
+    try {
+      assert.deepEqual((await client.discover(person)).filter(view => view.capability_id === promote.capability_id && view.version === promote.version)
+        .map(view => view.provider.provider_id).sort(), [FEED_PLUGIN_ID, THIRD_PARTY].sort(), "the same-named promotion coexists with Feed's");
+      const { direct_person_entry: _entered, ...notEntered } = PROMOTE;
+      const cases: Array<[string, ActionCallContext]> = [["feed", handedInBy(FEED_PLUGIN_ID, PROMOTE)], ["workflows", handedInBy(WORKFLOWS_PLUGIN_ID, PROMOTE)],
+        ["third party", handedInBy(THIRD_PARTY)],
+        // B27-DELEGATE-02 B27-DELEGATE-03: Feed's name without the proof, Feed's other action, the promotion not entered by the person, another
+        // version or provider: none is the person (before BL-803 the first one was).
+        ["feed, no action", handedInBy(FEED_PLUGIN_ID)], ["feed, other action", handedInBy(FEED_PLUGIN_ID, { ...PROMOTE, capability_id: "feed.items.dismiss" })],
+        ["feed, not entered", handedInBy(FEED_PLUGIN_ID, notEntered)], ["feed, other version", handedInBy(FEED_PLUGIN_ID, { ...PROMOTE, version: 2 })],
+        ["feed, other provider", handedInBy(FEED_PLUGIN_ID, { ...PROMOTE, provider_id: THIRD_PARTY })],
+        ["third party's same-named promotion", handedInBy(THIRD_PARTY, { ...PROMOTE, provider_id: THIRD_PARTY })]];
+      for (const [name, caller] of cases) {
+        const named = await create(caller, `named-${name}`, "feed");
+        const other = await create(caller, `other-${name}`, "onboarding");
+        const plain = await create(caller, `plain-${name}`);
+        const { goal } = await client.invoke(person, goalsActions.create, intent(`target-${name}`)) as { goal: { goal_id: string } };
+        await client.invoke(caller, goalsActions.inputsConfirm, confirm(goal.goal_id));
+        const state = await host.withProject(reference, runtime => goalApplicationOf(runtime).goalInputs.list().find(receipt => receipt.goal_id === goal.goal_id)?.state);
+        outcomes.push([name, named, other, plain, state]);
+      }
+      assert.deepEqual(outcomes, [
+        // Feed owns the `feed` channel and the `feed_item` input; a delegation that names no channel, or another one, is not the person.
+        ["feed", "feed", REFUSED, "runtime", "confirmed"],
+        ["workflows", REFUSED, REFUSED, "runtime", "proposed"],
+        ["third party", REFUSED, REFUSED, "runtime", "proposed"],
+        ["feed, no action", REFUSED, REFUSED, "runtime", "proposed"],
+        ["feed, other action", REFUSED, REFUSED, "runtime", "proposed"],
+        ["feed, not entered", REFUSED, REFUSED, "runtime", "proposed"],
+        ["feed, other version", REFUSED, REFUSED, "runtime", "proposed"],
+        ["feed, other provider", REFUSED, REFUSED, "runtime", "proposed"],
+        ["third party's same-named promotion", REFUSED, REFUSED, "runtime", "proposed"],
+      ]);
+    } finally { stopSameName(); }
     // The person's own call still names any channel, and an unnamed one is theirs.
     assert.equal(await create(person, "person-onboarding", "onboarding"), "onboarding");
     assert.equal(await create(person, "person-plain"), "web");

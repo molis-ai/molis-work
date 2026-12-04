@@ -15,10 +15,15 @@ const start = sse("message_start", { message: { id: "m", type: "message", role: 
   + sse("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
 const reply = (text: string) => start + sse("content_block_delta", { index: 0, delta: { type: "text_delta", text } }) + sse("content_block_stop", { index: 0 })
   + sse("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } }) + sse("message_stop", {});
+/** One reply that is only an ask-user call. */
+const asks = (input: object) => sse("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } })
+  + sse("content_block_start", { index: 0, content_block: { type: "tool_use", id: "call-ask", name: "ask-user", input: {} } })
+  + sse("content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(input) } }) + sse("content_block_stop", { index: 0 })
+  + sse("message_delta", { delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 10 } }) + sse("message_stop", {});
 
 // specs/ai-input-receipts §4.1, §4.2, §7, D3 (stage 1d): on the real Coding page, a round under way offers the three send modes,
 // a supplement shows as sending, the same words sent again after a lost answer go under the same key, and Esc in the composer no longer stops the round.
-test("RC-10/RC-11/RC-13/RC-16: Coding sends a supplement with its mode, sends a lost supplement again under the same key, and Esc does not stop the round", { timeout: 180_000 }, async t => {
+test("RC-10/RC-11/RC-13/RC-16/RCPT-332: Coding sends a supplement with its mode, sends a lost supplement again under the same key, Esc does not stop the round, and the tray opens a receipt", { timeout: 180_000 }, async t => {
   const { withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop");
   const { runWithMolisWorkHome, resetSecretStoreCache } = await import("@molis-ai/molis-work-storage");
   const prior = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file";
@@ -118,10 +123,15 @@ test("RC-10/RC-11/RC-13/RC-16: Coding sends a supplement with its mode, sends a 
   assert.equal(await b.evaluate<string>(`document.querySelector('${CODING_SEND}').textContent.trim()`), "打断并改向", "send says the mode it sends in");
 
   // The first answer is lost on the way: the bubble says so and sends the same supplement again.
-  await evaluate(`(() => { window.__steers = []; let failed = false; const original = window.fetch; window.fetch = async (...args) => {
+  // The input id the runtime gave the supplement is kept from its answer: the model is never shown it, so the fixture hands it over.
+  await evaluate(`(() => { window.__steers = []; window.__steerIds = []; let failed = false; const original = window.fetch; window.fetch = async (...args) => {
     const body = args[1] && typeof args[1].body === 'string' ? args[1].body : '';
-    if (body.includes('"kind":"steer"')) { window.__steers.push(JSON.parse(body)); if (!failed) { failed = true; throw new TypeError('Failed to fetch'); } }
-    return original(...args); }; })()`);
+    if (!body.includes('"kind":"steer"')) return original(...args);
+    window.__steers.push(JSON.parse(body)); if (!failed) { failed = true; throw new TypeError('Failed to fetch'); }
+    const response = await original(...args);
+    const answer = await response.clone().json().catch(() => null), receipt = answer?.receipt ?? answer?.data?.receipt;
+    if (receipt?.input_id) window.__steerIds.push(receipt.input_id);
+    return response; }; })()`);
   await barFill(`${CODING_COMPOSER} .mw-composer__input`, "别看旧接口了，改用 /v2/login");
   await b.click(`${CODING_COMPOSER} [data-composer-send]`);
   const lost = `${coding} .coding-turn.is-sending[data-lost="1"]`;
@@ -144,15 +154,40 @@ test("RC-10/RC-11/RC-13/RC-16: Coding sends a supplement with its mode, sends a 
   // Interrupting dropped the reply under way; the round goes on with the person's words, and its record shows them with a receipt.
   for (let i = 0; i < 600 && bodies.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 50));
   assert.match(JSON.stringify(bodies[1]?.messages ?? ""), /v2\/login/u);
-  assert.equal(continued.length, 1); continued[0]!.end(reply("好的，改按新接口做。"));
+  // The reply that read the supplement asks the person about it (ask-user `about`), so the round's ledger keeps it open.
+  const [steerId] = await evaluate<string[]>("window.__steerIds");
+  assert.ok(steerId, "the supplement's answer (receipt.input_id) names its input");
+  assert.equal(continued.length, 1); continued[0]!.end(asks({ why: "确认改用新接口。", about: steerId, questions: [{ prompt: "旧接口要一起删掉吗？", options: [{ label: "删掉" }, { label: "先留着" }] }] }));
   await waitFor(`[...document.querySelectorAll('${coding} .coding-turn[data-kind=user]')].some(node => node.textContent.includes('/v2/login') && node.querySelector('.mw-receipt')) && !document.querySelector('${coding} .coding-turn.is-sending')`, 20_000);
   // RC-16: the page marks the reply it showed being written as dropped; the runtime's record does not (a Prologue need).
   assert.equal(await evaluate<boolean>(`[...document.querySelectorAll('${coding} .coding-turn.is-dropped')].some(node => node.textContent.includes('正在看登录流程') && node.textContent.includes('这段回复已丢掉（你打断了它）'))`), true);
   await shot("coding-send-receipt.png");
 
+  // RCPT-332: while the question about it waits, the supplement is in the tray; pressing it opens its receipt and moves focus there.
+  const tray = `${coding} .mw-tray`, asking = `${tray} ul[aria-label="为它问的问题还没回答"]`;
+  await waitFor(`[...(document.querySelector(${JSON.stringify(asking)})?.children ?? [])].some(item => item.textContent.startsWith('别看旧接口了'))`, 20_000);
+  const login = `[...document.querySelectorAll('${coding} .coding-turn[data-kind=user]')].find(node => node.textContent.includes('/v2/login')).querySelector('.mw-receipt')`;
+  assert.equal(await evaluate<boolean>(`${login}.open`), false, "the receipt starts closed");
+  const trayOpen = (open: boolean) => waitFor(`document.querySelector(${JSON.stringify(tray)})?.open === ${open}`, 10_000);
+  await trayOpen(false);
+  await click(`${tray} summary`);
+  await trayOpen(true);
+  await click(`${asking} li button.mw-btn--link`);
+  await waitFor(`${login}.open && document.activeElement === ${login}.querySelector('summary')`, 10_000);
+  // Closed again, so the tray is as the round left it for the steps below.
+  await click(`${tray} summary`);
+  await trayOpen(false);
+  // Answered, the question no longer holds the supplement open and the round goes on.
+  const card = `${coding} [data-coding-question][data-ix-question]`;
+  await click(`${card} [data-ix-field="q0"] [data-ix-option="0"]`);
+  await click(`${card} [data-ix-action="answer"]`);
+  await waitFor(`!document.querySelector(${JSON.stringify(card)}) && !document.querySelector(${JSON.stringify(asking)})`, 20_000);
+  await waitFor(`[...document.querySelectorAll('${coding} .coding-turn')].some(node => node.dataset.kind !== 'user' && node.textContent.includes('好的，改按新接口做。'))`, 20_000);
+  await b.waitFor(`!document.querySelector('${CODING_COMPOSER} [data-composer-stop]')`, 20_000);
+
   // RC-18, D38: once the round ends, what waits for the next one is in the shared tray at the end of the conversation,
   // with what the round's ledger leaves open (RCPT-331); the old strip is gone.
-  const tray = `${coding} .mw-tray`, waiting = `${tray} ul[aria-label="排着，下一轮开始时带上"]`;
+  const waiting = `${tray} ul[aria-label="排着，下一轮开始时带上"]`;
   const listed = (list: string) => evaluate<string[]>(`[...(document.querySelector(${JSON.stringify(list)})?.children ?? [])].map(item => item.textContent)`);
   await waitFor(`document.querySelector(${JSON.stringify(waiting)})?.children.length === 1`, 20_000);
   assert.equal(await evaluate<boolean>(`!document.querySelector('${coding} .coding-queued-inputs')`), true, "D38 one list only");
@@ -160,7 +195,7 @@ test("RC-10/RC-11/RC-13/RC-16: Coding sends a supplement with its mode, sends a 
   assert.equal(await evaluate<boolean>(`(() => { let next = document.querySelector(${JSON.stringify(tray)}).nextElementSibling; while (next) { if (next.matches('.coding-turn')) return false; next = next.nextElementSibling; } return true; })()`), true, "after every turn of the round");
   await click(`${tray} summary`);
   assert.deepEqual(await listed(waiting), ["下一轮顺便看注册接口撤回"]);
-  // A supplement the round read, with no question about it waiting, is not open: the ledger holds nothing more for it.
+  // A supplement the round read, its question answered, is not open: the ledger holds nothing more for it.
   assert.equal(await evaluate<boolean>(`[...document.querySelectorAll('${tray} li')].some(node => node.textContent.startsWith('别看旧接口了'))`), false, "RCPT-331 only what the ledger leaves open");
   await shot("coding-queued-inputs.png");
 

@@ -22,6 +22,36 @@ const rawCommandArg = "'原始命令 <raw> & text'\r\n", rawPath = "src/原文�
 const diffBefore = "同一行\r\n旧行 <raw>\r\n结束", diffAfter = "同一行\r\nnew 行 &\r\n结束";
 const neighborTitle = "原始操作建议 <ready>", neighbor = '[data-ix-step-id^="card:"][data-ix-step-id$=":run"]';
 
+function isConversationDisplayRead(expected: string, url: URL, method: string, body: unknown): boolean {
+  return url.href === expected && method === "POST" && typeof body === "string" && /^[\t\r\n ]*\{[\t\r\n ]*\}[\t\r\n ]*$/u.test(body);
+}
+
+test("assistant display audit only treats the active work's empty POST as a read", () => {
+  const expected = "https://work.example/projects/one/api/assistant/works/current/surfaces";
+  assert.equal(isConversationDisplayRead(expected, new URL(expected), "POST", "{}"), true);
+  assert.equal(isConversationDisplayRead(expected, new URL(expected), "POST", "{ \n }"), true);
+  for (const [label, href, method, body] of [
+    ["origin", expected.replace("work.example", "other.example"), "POST", "{}"],
+    ["project", expected.replace("/one/", "/two/"), "POST", "{}"],
+    ["work", expected.replace("/current/", "/other/"), "POST", "{}"],
+    ["action path", `${expected}/click`, "POST", "{}"],
+    ["query", `${expected}?expanded=true`, "POST", "{}"],
+    ["empty query", `${expected}?`, "POST", "{}"],
+    ["fragment", `${expected}#display`, "POST", "{}"],
+    ["method", expected, "PUT", "{}"],
+    ["missing body", expected, "POST", undefined],
+    ["null", expected, "POST", "null"],
+    ["array", expected, "POST", "[]"],
+    ["JSON string", expected, "POST", '"{}"'],
+    ["malformed JSON", expected, "POST", "{ } {}"],
+    ["click", expected, "POST", '{"click":{}}'],
+    ["offer", expected, "POST", '{"offer":{}}'],
+    ["correct", expected, "POST", '{"correct":{}}'],
+    ["recovery", expected, "POST", '{"recovery":null}'],
+    ["expanded", expected, "POST", '{"expanded":true}'],
+  ] as const) assert.equal(isConversationDisplayRead(expected, new URL(href), method, body), false, label);
+});
+
 async function buttonAxName(browser: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>, selector: string) {
   const { command, sessionId } = browser;
   const { root } = await command<{ root: { nodeId: number } }>("DOM.getDocument", {}, sessionId);
@@ -83,12 +113,29 @@ test("with the side pane out of sight, the top line offers 去确认, then 继�
     }));
   };
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { prepareHome }); if (!browser) return;
-  const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId, homeDirectory } = browser;
+  const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId, homeDirectory, on } = browser;
   const { stop, queue } = attachReviewDocuments(browser); t.after(stop);
 
   await command("Emulation.setDeviceMetricsOverride", { width: 520, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent(`/projects/${projectId}/`)}` }, sessionId));
+  const worksPath = `/projects/${projectId}/api/assistant/works/`;
+  const surfaceRequests = new Map<unknown, { url: string; method: string; body?: string; at: number; status?: number; mimeType?: string }>();
+  t.after(on("Network.requestWillBeSent", ({ request, requestId, wallTime }, session) => {
+    if (session !== sessionId) return;
+    const { url, method, postData: body } = request as { url: string; method: string; postData?: string };
+    const path = new URL(url).pathname;
+    if (path.startsWith(worksPath) && path.endsWith("/surfaces")) surfaceRequests.set(requestId, { url, method, body, at: Number(wallTime) * 1_000 });
+  }));
+  t.after(on("Network.responseReceived", ({ requestId, response }, session) => {
+    const request = surfaceRequests.get(requestId);
+    if (!request || session !== sessionId) return;
+    const { status, mimeType } = response as { status: number; mimeType: string };
+    request.status = status;
+    request.mimeType = mimeType;
+  }));
+  t.after(() => t.diagnostic(`conversation surfaces (epoch ms): ${JSON.stringify({ requests: [...surfaceRequests.values()] })}`));
+  await command("Network.enable", {}, sessionId);
   const say = async (text: string) => {
     await click("[data-assistant-composer] .mw-composer__input");
     await command("Input.insertText", { text }, sessionId);
@@ -146,6 +193,18 @@ test("with the side pane out of sight, the top line offers 去确认, then 继�
   await click('[data-assistant-next-row] [data-ix-steps-more]');
   await waitFor(`document.querySelector(${JSON.stringify(neighbor)})?.querySelector('[data-ix-step-label]')?.textContent === ${JSON.stringify(neighborTitle)}`);
   assert.equal(await evaluate("[...document.querySelectorAll('[data-card] dt, [data-card] label')].some(node => node.textContent === '要做什么')"), true);
+  // The open conversation's memory link identifies the work independently of the requests under audit.
+  const memory = new URL(await evaluate<string>("document.querySelector('a[data-assistant-memory]').href"));
+  assert.equal(memory.origin, origin);
+  assert.equal(memory.pathname, `/projects/${projectId}/settings/memory`);
+  assert.equal(memory.searchParams.get("memory_session_kind"), "assistant");
+  const workId = memory.searchParams.get("memory_session_id");
+  assert.ok(workId);
+  const displayUrl = new URL(`${worksPath}${encodeURIComponent(workId)}/surfaces`, origin).href;
+  const displayReads = () => [...surfaceRequests.values()].filter(request => isConversationDisplayRead(displayUrl, new URL(request.url), request.method, request.body));
+  // Finish the conversation's initial object read in Chinese; each page loaded again below reads the same JSON object surface.
+  await waitFor(`performance.getEntriesByType('resource').some(entry => entry.name === ${JSON.stringify(displayUrl)} && entry.responseStatus === 200)`);
+  assert.ok(displayReads().some(read => read.status === 200 && read.mimeType === "application/json"), "opening the active conversation reads its JSON object surface in the original language");
   const originalReview = await evaluate<{ summary: string; arguments: string[] }>(`(() => { const card = document.querySelector('[data-review]'); card.querySelector('.assistant-exact').open = true;
     return { summary: card.querySelector('.assistant-card-title').textContent, arguments: [...card.querySelectorAll('.assistant-exact pre')].map(node => node.textContent) }; })()`);
   assert.equal(JSON.parse(originalReview.arguments[0]!).title, "整理周报");
@@ -217,6 +276,11 @@ test("with the side pane out of sight, the top line offers 去确认, then 继�
   const writes = await evaluate<string[]>("reviewWrites");
   assert.equal(writes.length, 1);
   assert.ok(writes[0]?.endsWith(`/cards/${cardId}/dismiss`));
+  for (const read of displayReads()) {
+    if (read.status === undefined) continue; // The client can cancel a read when a newer projection starts.
+    assert.equal(read.status, 200, read.url);
+    assert.equal(read.mimeType, "application/json", read.url);
+  }
   await evaluate(`${draftBox}.value = ''`);
   await click("[data-assistant-more]"); await click("[data-assistant-new]");
   await say("写一份周报草稿");

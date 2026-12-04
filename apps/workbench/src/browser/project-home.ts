@@ -43,6 +43,8 @@ interface HomeHost {
 }
 type ClickResult = { kind: "stage" | "settings" } | { kind: "peek"; row: SurfaceHomeRowDisplay }
   | { kind: "invoked"; stage?: unknown; retry_open?: HomeControl["target"] } | { kind: "enabled" };
+type PeekOpener = { element: HTMLElement; row?: string; group?: string };
+const peekTitle = '.mw-presentation__row-title[aria-haspopup="dialog"]';
 
 export { reconcileSurfaceRows };
 export { createPositionViews } from "./project-position.js";
@@ -195,7 +197,7 @@ export function mountHome(host: HomeHost) {
       ? host.offerApi(path, method, body, inspecting.signal) : Promise.reject(new DOMException("View closed", "AbortError")),
     refresh: async () => sync() });
   let display: SurfaceHomeDisplay | null = null, reading: AbortController | null = null, clicking: AbortController | null = null;
-  let restoreFocus: HTMLElement | null = null, shown = false, needsRead = true, receipt: HomeControl | null = null;
+  let peekOpener: PeekOpener | null = null, shown = false, needsRead = true, receipt: HomeControl | null = null;
   /** Whether the person opened every row of 「自你上次来」 during this visit. */
   let showAll = false;
   const holder = window.frameElement;
@@ -310,6 +312,8 @@ export function mountHome(host: HomeHost) {
     const control = key === "open-result" ? receipt : controls.get(key) ?? peekControls.get(key);
     if (!control) return;
     if (isPlacementControl(control.target.kind)) { placement.open(key, focus); return; }
+    const row = focus.matches(peekTitle) ? focus.closest<HTMLElement>("[data-home-row-peek]") : null;
+    const opener = { element: focus, row: row?.dataset.homeRowPeek, group: row?.closest<HTMLElement>("[data-home-group]")?.dataset.homeGroup };
     const navigate = host.navigationFrom(root);
     const request = clicking = new AbortController();
     focus.setAttribute("aria-busy", "true");
@@ -317,7 +321,7 @@ export function mountHome(host: HomeHost) {
       const result = await host.read<ClickResult>("/click", control, request.signal);
       if (request.signal.aborted || clicking !== request || !visible()) return;
       if (result.kind === "peek" && display) {
-        restoreFocus = focus;
+        peekOpener = opener;
         inspecting?.abort(); inspecting = new AbortController();
         inspected = result.row;
         peekContent.innerHTML = renderHomePeek(display, result.row, peekControls);
@@ -352,9 +356,32 @@ export function mountHome(host: HomeHost) {
   }
 
   bindHomeControls(root, peek, act, closePeek, () => {
-    closePeek(); peekContent.replaceChildren();
-    if (visible()) restoreFocus?.focus({ preventScroll: true });
-    restoreFocus = null;
+    if (peek.open) return;
+    closePeek();
+    const opener = peekOpener;
+    if (!opener) return;
+    const doc = root.ownerDocument;
+    const focusOpener = () => {
+      if (!visible() || peek.open) return;
+      const target = root.contains(opener.element) && opener.element.checkVisibility() ? opener.element
+        : opener.group && opener.row ? groups.querySelector<HTMLElement>(
+          `[data-home-group="${CSS.escape(opener.group)}"] [data-home-row-peek="${CSS.escape(opener.row)}"] ${peekTitle}`) : null;
+      if (target?.checkVisibility()) target.focus({ preventScroll: true });
+    };
+    // The native close event can precede the dialog leaving the top layer.
+    const exit = peek.getAnimations().filter(motion => "transitionProperty" in motion
+      && (motion.transitionProperty === "overlay" || motion.transitionProperty === "display"));
+    if (!exit.length) {
+      peekOpener = null;
+      focusOpener();
+      return;
+    }
+    const active = doc.activeElement;
+    void Promise.allSettled(exit.map(motion => motion.finished)).then(() => {
+      if (peekOpener !== opener || peek.open) return;
+      peekOpener = null;
+      if (doc.activeElement === active || doc.activeElement === doc.body) focusOpener();
+    });
   }, corrections.handle);
 
   /** The visit ends: when it ended is kept for 「自你上次来」, and the page is taken off. */

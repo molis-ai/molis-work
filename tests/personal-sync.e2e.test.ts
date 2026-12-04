@@ -29,6 +29,9 @@ test('PCSYNC-27 sync progress distinguishes unfinished work from a past successf
     assert.equal(await b.evaluate('document.documentElement.scrollWidth<=innerWidth'),true);
     const shot=await b.command<{data:string}>('Page.captureScreenshot',{format:'png'},b.sessionId);await writeFile('.impeccable/qa/review/sync-progress-'+width+'-'+theme+'.png',Buffer.from(shot.data,'base64'));
   }
+  await b.evaluate("window.syncRow=document.querySelector('[data-sync-fields] input');document.querySelector('[data-sync-history] details').open=true;document.querySelector('[data-sync-reload]').click()");
+  await b.waitFor("!document.querySelector('[data-sync-reload]').disabled");
+  assert.equal(await b.evaluate("document.querySelector('[data-sync-fields] input')===window.syncRow && document.querySelector('[data-sync-history] details').open"),true);
   await b.evaluate("window.syncSpace='other-space';window.syncProgress={selected:1,pending:0,conflicts:0,waiting:0,failures:0,unavailable:0,complete:true}");
   await b.click('[data-sync-reload]');await b.waitFor("document.querySelector('[data-sync-status]').dataset.syncComplete==='true'");
   assert.ok((await b.evaluate<string>("document.querySelector('[data-sync-status]').textContent")).includes('所选内容已同步至上次检查'));

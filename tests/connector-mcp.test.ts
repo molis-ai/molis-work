@@ -849,6 +849,19 @@ test("S-mcp-session-pool S-43: a call a plugin hands in through its action direc
     { id: started.connectionId, project: project.project_id, subject: `plugin:${asker.id}`, delegator: relay.id },
   ]);
   assert.equal(remote.stats().callCount, 2);
+  // Revocations in the permission service close them (C-09): the relaying plugin's closes both, the person's and the asking plugin's each its own.
+  const service = local.host.permissions!.service, me: Parameters<typeof service.revoke>[0] = { principal: { kind: "human", entry: "workbench" }, project_id: null };
+  const revoke = async (subjectKey: string) => service.revoke(me, (await service.recordGrant(me, { scope: { kind: "partition", partitionId: project.project_id }, subjectKey,
+    capability: "mcp:external", origin: "explicit_grant" })).grantId);
+  const both = async () => { await client.invoke(person, relay.action, {}); await client.invoke(person, asker.action, {}); assert.equal((await sessions()).length, 2); };
+  await revoke(`plugin:${relay.id}`);
+  assert.deepEqual(await sessions(), [], "revoking the relaying plugin closes every session it relayed");
+  await both();
+  await revoke("assistant");
+  assert.deepEqual(await sessions(), [{ id: started.connectionId, project: project.project_id, subject: `plugin:${asker.id}`, delegator: relay.id }],
+    "revoking the person closes what was relayed for them, and leaves what was relayed for the other plugin");
+  await revoke(`plugin:${asker.id}`);
+  assert.deepEqual(await sessions(), [], "revoking the asking plugin closes what was relayed for it");
 });
 
 test("S-mcp-session-pool: a caller's session owner is its project, its subject and the plugin relaying for it, and the directory closes on a revocation only the sessions of the subject and scope it named, relayed ones included", async () => {

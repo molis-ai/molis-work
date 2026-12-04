@@ -106,6 +106,24 @@ export const FUNCTIONS_CLIENT_EVENTS_PART = `  const getRule = async (id) => (aw
     } catch (error) { if (sel?.id === rec.id) showNote(error, true); }
     finally { deleteBtn.disabled = false; }
   });
+  /** A rule a plugin declared stays as declared; a person who wants it different saves a rule of their own from it, under a key not yet taken. */
+  copyBtn.addEventListener("click", async () => {
+    if (!sel) return;
+    const rec = sel;
+    const taken = new Set(records.map((item) => item.function_key));
+    let key = rec.function_key + "_mine";
+    for (let n = 2; taken.has(key); n += 1) key = rec.function_key + "_mine_" + n;
+    const body = recreateBody(rec);
+    body.definition.name = globalThis.t.text("workbench.client-events.own-copy-name", { name: rec.name });
+    body.definition.function_key = key;
+    copyBtn.disabled = true;
+    try {
+      const payload = await req("POST", "/api/functions", body);
+      await loadList();
+      remember(payload.function);
+    } catch (error) { if (sel?.id === rec.id) showNote(error, true); }
+    finally { copyBtn.disabled = false; }
+  });
   addCrit.addEventListener("click", () => {
     if (!sel) return;
     if (prim(sel) === "score") addScoreRow("");

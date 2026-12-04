@@ -2552,6 +2552,7 @@
     "workbench.client-records.changes-waiting-save": "有更改，等待保存…",
     "workbench.client-records.choice": "选择",
     "workbench.client-records.choice-picks-one-results-such-follow-up-save": "结果选择：从你定义的结果中选出一个，例如跟进、保存或忽略。",
+    "workbench.client-records.in-use-not-saved-until-filled": "正在使用中：还没填完，先不保存，生效的仍是上次保存的内容",
     "workbench.client-records.not-saved-fix-issue-retry": "未保存 · 请修正后重试",
     "workbench.client-records.publish-first-version": "发布 v1",
     "workbench.client-records.rating": "评分",
@@ -7132,6 +7133,7 @@
     "workbench.ui.function-setup-steps": "函数设置步骤",
     "workbench.ui.judgment-instructions": "判断说明",
     "workbench.ui.judgment-rule": "判断规则",
+    "workbench.ui.judgment-rules": "判断规则",
     "workbench.ui.judgment-subjects": "判断对象",
     "workbench.ui.latest-version-loaded": "已载入最新版",
     "workbench.ui.leave-empty-show-all-actions-use-filters-suggestions": "不选时显示该用途的全部动作；选择对象只筛选建议动作，不会自动读取数据。",
@@ -9523,6 +9525,10 @@
     "workbench.settings-memory.disabled-reason.unused": "90 天没有用到",
     "workbench.settings-memory.disabled-reason.basis-gone": "依据不在",
     "workbench.ui.delete-rule": "删除规则",
+    "workbench.ui.save-own-copy": "另存一条自己的",
+    "workbench.client-records.plugin-rule-read-only": "这条规则由插件提供，不能直接改",
+    "workbench.client-records.plugin-rule-save-own-copy": "想改的话，可以另存一条自己的再改。",
+    "workbench.client-events.own-copy-name": "{name}（我的）",
     "workbench.ui.function-key-hint": "供 AI 和程序识别的内部代号，已自动生成。改动后，按旧代号调用的地方会找不到这条规则。",
     "workbench.ui.where-used": "用在哪里",
     "workbench.ui.rule-deleted": "规则已删除",
@@ -9531,6 +9537,6 @@
     "workbench.client-records.rule-was-deleted": "这条规则已被删除",
     "workbench.client-events.rule-deleted-name": "「{name}」已删除，用到它的地方会显示这条规则已删除。",
     "workbench.client-render.not-in-effect-yet": "已保存。写好判断说明，并给每个选项写上说明，这条规则就会生效。",
-    "workbench.client-render.not-tried-yet": "已保存并生效。还没按现在的写法试跑过，可以先拿一段真实内容试一次。"
+    "workbench.client-render.not-tried-yet": "已保存并生效。现在的写法还没试跑过，可以拿一段真实内容试一次。"
   }
 }

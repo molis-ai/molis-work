@@ -14,7 +14,7 @@ export function renderFunctionsWorkbench(_model: FunctionsUiModel): string {
   return `<section class="functions-system-editor plugin-stage-shell" data-functions="workbench" data-expanded="false">
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-functions="directory">
       <header class="plugin-stage-chrome functions-stage-chrome">
-        <h1>${uiText("workbench.ui.judgment-rule")}</h1>
+        <h1>${uiText("workbench.ui.judgment-rules")}</h1>
         <button class="mw-btn mw-btn--ghost tree-create" type="button" data-functions-new>${icon("plus")}<span>${uiText("workbench.ui.new-judgment")}</span></button>
       </header>
       <p class="functions-note" data-functions-list-note role="status" hidden></p>
@@ -30,6 +30,7 @@ export function renderFunctionsWorkbench(_model: FunctionsUiModel): string {
       <div class="plugin-stage-detail-bar">
         <button class="plugin-stage-back" type="button" data-functions-back aria-label="${uiText("workbench.ui.back")}" title="${uiText("workbench.ui.back")}">${icon("chevron-right")}</button>
         <h1 data-functions-editor-title>${uiText("workbench.ui.evaluation")}</h1>
+        <button class="mw-btn mw-btn--secondary" type="button" data-functions-copy hidden>${uiText("workbench.ui.save-own-copy")}</button>
         <button class="mw-btn mw-btn--ghost" type="button" data-functions-delete data-stage-danger hidden>${uiText("workbench.ui.delete-rule")}</button>
       </div>
       <form class="functions-editor" data-functions-editor>
@@ -83,8 +84,8 @@ export function renderFunctionsWorkbench(_model: FunctionsUiModel): string {
             <section class="functions-try">
               <label class="functions-field">${uiText("workbench.ui.test-input")}<textarea class="mw-input" data-functions-preview-input rows="5" placeholder="${uiText("workbench.ui.paste-message-material-real-scenario-check-judgment")}"></textarea></label>
               <div class="functions-actions"><button class="mw-btn mw-btn--secondary" type="button" data-functions-preview>${uiText("workbench.ui.preview")}</button><button class="mw-btn mw-btn--ghost" type="button" data-functions-save-sample>${uiText("workbench.ui.save-sample")}</button></div>
-              <details class="functions-details"><summary>${uiText("workbench.ui.saved-samples")}</summary><div data-functions-samples></div></details>
               <p class="functions-hint" data-functions-trial-hint hidden></p>
+              <details class="functions-details"><summary>${uiText("workbench.ui.saved-samples")}</summary><div data-functions-samples></div></details>
               <div class="functions-preview" data-functions-last-preview hidden aria-live="polite"></div>
             </section>
             <section class="functions-release"><h3>${uiText("workbench.ui.where-used")}</h3><div data-functions-release-facts></div><div class="functions-usages" data-functions-usages></div></section>

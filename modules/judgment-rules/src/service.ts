@@ -107,12 +107,23 @@ export class FunctionsService {
     return this.store.createFrom(input);
   }
 
+  /** The rule `createFrom` would write, checked but not written. */
+  planCreateFrom(input: RuleContent): JudgmentRuleRecord {
+    return this.store.planCreateFrom(input);
+  }
+
   createChoice(input?: { name?: string; function_key?: string }): JudgmentRuleRecord {
     return this.store.createChoice(input);
   }
 
-  update(id: string, patch: JudgmentRuleDraftPatch): JudgmentRuleRecord {
-    return this.store.update(id, patch);
+  /** The rule as a save of `patch` would leave it, without writing (`next` is `current` when nothing changes). */
+  planUpdate(id: string, patch: JudgmentRuleDraftPatch): { current: JudgmentRuleRecord; next: JudgmentRuleRecord } {
+    return this.store.planUpdate(id, patch);
+  }
+
+  /** Saves a change; `check` sees the stored and the saved rule inside the write and refuses by throwing. */
+  update(id: string, patch: JudgmentRuleDraftPatch, check?: (current: JudgmentRuleRecord, next: JudgmentRuleRecord) => void): JudgmentRuleRecord {
+    return this.store.update(id, patch, check);
   }
 
   addSample(id: string, input: { label?: string; input: string }): JudgmentRuleRecord {

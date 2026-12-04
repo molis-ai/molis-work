@@ -77,7 +77,8 @@ async function serve(handle: (request: IncomingMessage, response: ServerResponse
 
 /** The status each Functions code answered through `functionsRouteErrorResponse` on the merge-base, by reason. The changes: provider_unauthorized was 401; D-16 removed stale_preview, published_immutable, preview_required and draft_stale. */
 const FUNCTIONS_STATUS: Readonly<Record<string, number>> = {
-  invalid: 400, key_conflict: 400,
+  invalid: 400, key_conflict: 400, declared_fixed: 400, in_use_incomplete: 400,
+  edit_not_allowed: 403,
   not_found: 404, sample_not_found: 404,
   conflict: 409, version_conflict: 409, provider_not_configured: 409,
   // FI-2 (#1283): a plugin declaring a default rule whose key another plugin holds; it came after the mapper, as a conflict.

@@ -2,7 +2,9 @@
  * Functions workbench, part of FUNCTIONS_CLIENT_FACTORY_SCRIPT joined in place: the editor, the list, loading and saving of rules.
  * A rule is live once saved (D-16): there is no draft, version or lock, and a save is not checked against an earlier read.
  */
-export const FUNCTIONS_CLIENT_RECORDS_PART = `  const fillEditor = (rec) => {
+export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last filled from, or saved to, the selected rule: a save sends only what differs from it, so an edit made elsewhere to another field stays. */
+  let savedBody = null;
+  const fillEditor = (rec) => {
     const switching = sel?.id !== rec.id;
     sel = rec;
     if (switching) {
@@ -12,7 +14,8 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  const fillEditor = (rec) => {
       setStep("look");
       paletteFind.value = "";
     }
-    saveStatus.textContent = globalThis.t.text("workbench.client-records.saves-automatically");
+    const fixed = Boolean(rec.declared_by);
+    saveStatus.textContent = globalThis.t.text(fixed ? "workbench.client-records.plugin-rule-read-only" : "workbench.client-records.saves-automatically");
     bench.querySelector("[data-functions-kind-description]").textContent = prim(rec) === "noul"
       ? globalThis.t.text("workbench.client-records.yes-no-returns-probability-statement-such-whether-material")
       : prim(rec) === "score" ? globalThis.t.text("workbench.client-records.rating-returns-score-scale-such-urgency")
@@ -23,7 +26,11 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  const fillEditor = (rec) => {
     nameInput.value = rec.name;
     keyInput.value = rec.function_key;
     promptInput.value = rec.instructions;
-    deleteBtn.hidden = false;
+    nameInput.disabled = fixed;
+    keyInput.disabled = fixed;
+    promptInput.disabled = fixed;
+    deleteBtn.hidden = fixed;
+    copyBtn.hidden = !fixed;
     if (switching) sampleText.value = rec.last_preview?.input || "";
     renderRoute(rec);
     renderCriteria(rec);
@@ -31,12 +38,13 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  const fillEditor = (rec) => {
     renderPreview(rec);
     renderReleaseFacts(rec);
     void paintUses(rec);
-    showNote("", false);
+    showNote(fixed ? globalThis.t.text("workbench.client-records.plugin-rule-save-own-copy") : "", false);
     list.querySelectorAll("[data-function-id]").forEach((row) => {
       const on = row.dataset.functionId === rec.id;
       row.classList.toggle("is-selected", on);
       row.setAttribute("aria-selected", String(on));
     });
+    savedBody = draftBody();
   };
   const closeEditor = () => {
     sel = null;
@@ -141,7 +149,8 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  const fillEditor = (rec) => {
     clearTimeout(saveTick); saveTick = 0;
     const rec = sel, revision = editRevision;
     if (!rec) return rec;
-    const body = draftBody();
+    const form = draftBody();
+    const body = Object.fromEntries(Object.entries(form).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(savedBody?.[field])));
     const prev = savingById.get(rec.id) || null;
     const operation = (async () => {
       if (prev) await prev.catch(() => null);
@@ -163,6 +172,7 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  const fillEditor = (rec) => {
       rememberRecord(saved);
       if (sel?.id !== savingId) return saved;
       sel = saved;
+      savedBody = { ...savedBody, ...body };
       if (revision === editRevision) dirty = false;
       saveStatus.textContent = dirty ? globalThis.t.text("workbench.client-records.changes-waiting-save") : globalThis.t.text("workbench.client-records.saved");
       titleEl.textContent = sel.name;
@@ -171,7 +181,7 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  const fillEditor = (rec) => {
       return sel;
     } catch (error) {
       if (sel?.id === savingId) {
-        saveStatus.textContent = globalThis.t.text("workbench.client-records.not-saved-fix-issue-retry");
+        saveStatus.textContent = globalThis.t.text(error?.code === "functions.in_use_incomplete" ? "workbench.client-records.in-use-not-saved-until-filled" : "workbench.client-records.not-saved-fix-issue-retry");
         await loadList({ preserveForm: true }).catch(() => {});
       }
       throw error;
@@ -186,7 +196,8 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  const fillEditor = (rec) => {
     clearTimeout(saveTick);
     saveTick = setTimeout(() => {
       void saveDraft().catch((error) => {
-        if (sel?.id === savingId) showNote(error, true);
+        // An unfinished edit to a rule in use is said in the save status; the last saved rule stays in effect.
+        if (sel?.id === savingId && error?.code !== "functions.in_use_incomplete") showNote(error, true);
       });
     }, 280);
   };

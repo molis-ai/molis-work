@@ -13,5 +13,5 @@ export type { FunctionsServiceOptions, TypeSafeProvider, TypeSafeEvaluateResult 
 export { createTypeSafeProvider, type TypeSafeExecution, readAnswer, TYPESAFE_SYSTEMONE_URL } from "./provider.js";
 
 export { FUNCTIONS_PROVIDER_ID, functionsActions, publishedFunctionAction, publishedFunctionReference, publishedFunctionKey, functionsActionProvider, publishedFunctionProvider } from "./actions.js";
-export type { FunctionsActionPorts } from "./actions.js";
+export type { FunctionsActionPorts, JudgmentRuleSaveCheck } from "./actions.js";
 export { functionAuthoringActions, functionContextActions } from "./authoring-actions.js";

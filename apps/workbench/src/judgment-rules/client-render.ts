@@ -29,8 +29,8 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
   };
   const paintPalette = (rec) => {
     paletteEl.replaceChildren();
-    if (paletteInfo) paletteInfo.hidden = prim(rec) !== "choice";
-    if (prim(rec) !== "choice") return;
+    if (paletteInfo) paletteInfo.hidden = prim(rec) !== "choice" || Boolean(rec.declared_by);
+    if (prim(rec) !== "choice" || rec.declared_by) return;
     const dst = destKey() || rec.scene_id || "";
     const kinds = readKinds();
     const used = new Set(readKeys());
@@ -123,6 +123,7 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
         select.append(missing);
       }
       select.value = current;
+      select.disabled = Boolean(rec.declared_by);
       line.append(title, select);
       mapEl.append(line);
     });
@@ -153,6 +154,9 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
         : [{ key: "yes", description: "" }, { key: "no", description: "" }];
       rows.forEach((row) => addChoice(row.key, row.description || ""));
     }
+    const fixed = Boolean(rec.declared_by);
+    critEl.querySelectorAll("input, textarea, button").forEach((node) => { node.disabled = fixed; });
+    addCrit.disabled = fixed;
     paintPalette(rec);
     renderMap(rec);
     syncHint(rec.scene_id || "", hints(rec.scene_id || "", readKinds()));
@@ -193,7 +197,7 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
       const dest = destOf(id, ref);
       const related = dest && dest.subject_kinds && dest.subject_kinds.some((item) => kindSet.has(item));
       node.classList.toggle("is-related", Boolean(related && !on));
-      node.disabled = dest?.availability?.available === false || (kind === "score" && dest && dest.kind === "event");
+      node.disabled = Boolean(rec.declared_by) || dest?.availability?.available === false || (kind === "score" && dest && dest.kind === "event");
     });
     if (choiceOnlyHint) choiceOnlyHint.hidden = kind !== "score";
     destinationHint.textContent = destOf(dst)?.availability?.available === false ? (destOf(dst).availability.reason) : dst === "agent.mcp"
@@ -203,6 +207,7 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
     bench.querySelectorAll("[data-functions-source]").forEach((node) => {
       const kindId = node.dataset.functionsSource;
       node.checked = kindSet.has(kindId);
+      node.disabled = Boolean(rec.declared_by);
       const dest = destOf(dst);
       node.closest(".functions-chip")?.classList.toggle("is-related", Boolean(dest?.subject_kinds?.includes(kindId)));
     });

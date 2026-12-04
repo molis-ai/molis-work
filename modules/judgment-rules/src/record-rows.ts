@@ -15,7 +15,7 @@ import {
 import { isDeepStrictEqual } from "node:util";
 import { hashFunctionConfig } from "./hash.js";
 import { isRecord, readFields } from "@molis-ai/molis-work-plugin-sdk";
-import { assertFunctionKey, functionsErrors, isPinnedJevModel } from "./keys.js";
+import { assertFunctionKey, declarerOf, functionsErrors, isPinnedJevModel } from "./keys.js";
 import {
   assertPrimitive, assertSceneReference, defaultCriteria, normalizeActionMap, normalizeCriteria, normalizeDraftInstructions, normalizeName,
   normalizeSceneId, normalizeSceneMap, normalizeSubjectKinds,
@@ -169,6 +169,7 @@ export function buildRecord(input: {
     }),
     last_preview: input.last_preview,
     samples: input.samples,
+    declared_by: declarerOf(input.id, input.function_key),
     created_at: input.created_at,
     updated_at: input.updated_at,
   };

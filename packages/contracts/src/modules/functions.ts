@@ -86,6 +86,11 @@ interface JudgmentRuleRecordBase {
   readonly config_hash: string;
   readonly last_preview: JudgmentRulePreviewRecord | null;
   readonly samples: readonly JudgmentRuleSample[];
+  /**
+   * The plugin (or the Host's own provider) that declared this rule for its scene; null for a rule someone wrote. A declared rule is kept
+   * as declared: it is neither changed nor deleted (`functions.declared_fixed`), and a person who wants it different saves a rule of their own.
+   */
+  readonly declared_by: string | null;
   readonly created_at: string;
   readonly updated_at: string;
 }

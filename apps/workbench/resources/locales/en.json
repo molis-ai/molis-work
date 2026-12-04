@@ -2710,6 +2710,7 @@
     "workbench.client-records.changes-waiting-save": "Changes waiting to save…",
     "workbench.client-records.choice": "Choice",
     "workbench.client-records.choice-picks-one-results-such-follow-up-save": "Choice: picks one of your results, such as follow up, save or ignore.",
+    "workbench.client-records.in-use-not-saved-until-filled": "In use: not saved until every part is filled in. The last saved version stays in effect.",
     "workbench.client-records.not-saved-fix-issue-retry": "Not saved · fix the issue and retry",
     "workbench.client-records.publish-first-version": "Publish v1",
     "workbench.client-records.rating": "Rating",
@@ -7681,6 +7682,7 @@
     "workbench.ui.function-setup-steps": "Function setup steps",
     "workbench.ui.judgment-instructions": "Judgment instructions",
     "workbench.ui.judgment-rule": "Judgment rule",
+    "workbench.ui.judgment-rules": "Judgment rules",
     "workbench.ui.judgment-subjects": "Judgment subjects",
     "workbench.ui.latest-version-loaded": "Latest version loaded",
     "workbench.ui.leave-empty-show-all-actions-use-filters-suggestions": "Leave empty to show all actions for this use. This filters suggestions; it does not read data.",
@@ -10323,6 +10325,10 @@
     "workbench.settings-memory.disabled-reason.unused": "Not used in 90 days",
     "workbench.settings-memory.disabled-reason.basis-gone": "Basis gone",
     "workbench.ui.delete-rule": "Delete rule",
+    "workbench.ui.save-own-copy": "Save my own copy",
+    "workbench.client-records.plugin-rule-read-only": "Provided by a plugin, so it cannot be changed here",
+    "workbench.client-records.plugin-rule-save-own-copy": "To change it, save a copy of your own and edit that.",
+    "workbench.client-events.own-copy-name": "{name} (mine)",
     "workbench.ui.function-key-hint": "Identifier used by AI and integrations, generated automatically. If you change it, anything still calling the old one can no longer find this rule.",
     "workbench.ui.where-used": "Where it is used",
     "workbench.ui.rule-deleted": "Rule deleted",
@@ -10331,6 +10337,6 @@
     "workbench.client-records.rule-was-deleted": "This rule was deleted",
     "workbench.client-events.rule-deleted-name": "“{name}” was deleted. Places that used it will show that it was deleted.",
     "workbench.client-render.not-in-effect-yet": "Saved. This rule takes effect once it has instructions and every option has a description.",
-    "workbench.client-render.not-tried-yet": "Saved and in effect. It has not been tried as written yet. You can test it on a real example first."
+    "workbench.client-render.not-tried-yet": "Saved and in effect. This wording hasn’t been previewed yet — run a preview on a real example to check it."
   }
 }

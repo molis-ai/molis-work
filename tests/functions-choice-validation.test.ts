@@ -28,7 +28,7 @@ test("W2-18-FUNCTION-CHOICE-01 raw out-of-enum answers cannot save a preview or 
     const record = service.get(draft.id), exact = publishedFunctionProvider(record, {
       credentialAvailable: () => true, read: op => op(service), run: op => op(service),
     });
-    const general = functionsActionProvider({ credentialAvailable: () => true, read: op => op(service), run: op => op(service) });
+    const general = functionsActionProvider({ credentialAvailable: () => true, read: op => op(service), run: op => op(service), mayEdit: () => true });
     const actions = new ActionService();
     const dispose = actions.registerProvider({ ...general, definitions: [...general.definitions, ...exact.definitions], handlers: [...general.handlers, ...exact.handlers] });
     try {

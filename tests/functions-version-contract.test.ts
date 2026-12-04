@@ -27,7 +27,9 @@ async function fixture(t: TestContext, name: string, evaluate?: (record: Judgmen
     return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; } };
   const rules: FunctionsService = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider });
   const service = new ActionService();
-  service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true }));
+  // Who may change a saved rule is the Host's permission service (`hostJudgmentRuleEditPermission`, tested in functions-authoring-actions);
+  // these tests are about what each audience is offered, so every caller here is one the person allowed.
+  service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true, mayEdit: () => true }));
   t.after(async () => { rules.close(); await rm(home, { recursive: true, force: true }); });
   const invoke = async (action: ActionDefinition, input: unknown, audience: Audience = "user", actor?: string, project?: string | null, permissions?: string[]) =>
     (await service.invoke(caller(audience, actor, project, permissions), action, input) as { function: JudgmentRuleRecord }).function;
@@ -78,7 +80,7 @@ test("D-16 an assistant round and every ungranted caller are refused each editin
   assert.equal(trials(), 0);
 });
 
-test("D-16 every caller saves without a version and the last save wins; a stray version field is not part of the contract", async t => {
+test("D-16 every caller allowed to edit saves without a version and the last save wins; a stray version field is not part of the contract", async t => {
   const { rules, invoke, rule, trials } = await fixture(t, "save");
   const record = rule();
   for (const audience of [...AI, "user", "workflow", "plugin"] as const) {

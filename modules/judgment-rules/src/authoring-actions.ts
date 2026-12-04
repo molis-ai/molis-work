@@ -2,8 +2,10 @@ import { createActionDefinition, objectSchema, type ActionShape } from "@molis-a
 import { ACTION_REFERENCE_SCHEMA, ACTION_SCENE_TARGETS_SCHEMA } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionExecutionContext, ActionDefinition, ActionHandlerBinding, ActionSchema, ActionSceneTarget, ActionSceneUsage } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord, JudgmentRuleDraftPatch, JudgmentRuleRecord, JudgmentRulePrimitive, JudgmentRuleAuthoringCatalog } from "@molis-ai/molis-work-contracts/modules/functions";
-import type { FunctionsActionPorts } from "./actions.js";
+import type { FunctionsActionPorts, JudgmentRuleSaveCheck } from "./actions.js";
+import { isReadyToEvaluate } from "./record-rules.js";
 import { functionsErrors } from "./errors.js";
+import { isDeepStrictEqual } from "node:util";
 
 const text = { type: "string" };
 const id = { type: "string", minLength: 1 };
@@ -75,26 +77,56 @@ export const functionContextActions = {
   }),
 } as const;
 
+/** The scene fields a save pins, when `checkSave` resolved the scene the rule names. */
+const pinned = (checked: JudgmentRuleSaveCheck | undefined) => checked?.scene
+  ? { scene_id: checked.scene.scene_id, scene_version: checked.scene.version, scene_provider_id: checked.scene.provider_id } : {};
+
+/** What `checkSave` judged: a save whose result differs here was not the one checked. */
+const checkedPart = (record: JudgmentRuleRecord) => [record.scene_id, record.criteria, record.scene_map, record.subject_kinds, isReadyToEvaluate(record)];
+
+/**
+ * Read again inside the write: another save that landed while this one was checked means this one was not checked as it would land; and
+ * for a rule a scene binding uses, a save that would leave it unable to evaluate is refused, so the last saved content stays in effect.
+ */
+const stillChecked = (checked: JudgmentRuleRecord, inUse: boolean) => (current: JudgmentRuleRecord, next: JudgmentRuleRecord): void => {
+  if (!isDeepStrictEqual(checkedPart(checked), checkedPart(next))) throw functionsErrors.conflict("规则刚被别处改过，请刷新后再保存");
+  if (inUse && isReadyToEvaluate(current) && !isReadyToEvaluate(next)) throw functionsErrors.in_use_incomplete("这条规则正在使用中，还没填完，先不保存");
+};
+
 export function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHandlerBinding[] {
   const bind = <I, O>(definition: ActionDefinition<I, O>, run: (input: I, caller: ActionExecutionContext) => O | Promise<O>, availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding => ({
     ...definition, handle: (caller, value) => run(value as I, caller), ...(availability ? { availability } : {}),
   });
+  const mayEdit = (id: string, caller: ActionExecutionContext) => {
+    if (!ports.mayEdit(id, caller)) throw functionsErrors.edit_not_allowed("没有修改这条判断规则的许可，这次没有改动");
+  };
   return [
     bind(functionAuthoringActions.list, () => ports.read(service => ({ functions: service.list() }))),
     bind(functionAuthoringActions.get, args => ports.read(service => ({ function: service.get(args.id) }))),
-    bind(functionAuthoringActions.create, ({ definition, samples, ...fresh }) => ports.read(service => {
+    bind(functionAuthoringActions.create, async ({ definition, samples, ...fresh }, caller) => {
       if (definition === undefined) {
         if (samples !== undefined) throw functionsErrors.invalid("samples 只随 definition 一起带");
-        return { function: service.create(fresh) };
+        return ports.read(service => ({ function: service.create(fresh) }));
       }
       if (Object.keys(fresh).length) throw functionsErrors.invalid("带 definition 时，名称、key 和类型都写在 definition 里");
-      return { function: service.createFrom({ definition, samples }) };
-    })),
-    bind(functionAuthoringActions.update, args => ports.read(service => ({ function: service.update(args.id, args.patch) }))),
+      const next = ports.read(service => service.planCreateFrom({ definition, samples }));
+      const checked = await ports.checkSave?.(null, next, caller);
+      await caller.beforeEffect();
+      return ports.read(service => ({ function: service.createFrom({ definition: { ...definition, ...pinned(checked) }, samples }) }));
+    }),
+    bind(functionAuthoringActions.update, async (args, caller) => {
+      mayEdit(args.id, caller);
+      const { current, next } = ports.read(service => service.planUpdate(args.id, args.patch));
+      if (next === current) return { function: current };
+      const checked = await ports.checkSave?.(current, next, caller);
+      await caller.beforeEffect();
+      return ports.read(service => ({ function: service.update(args.id, { ...args.patch, ...pinned(checked) }, checked && stillChecked(next, checked.in_use)) }));
+    }),
     bind(functionAuthoringActions.preview, (args, caller) => ports.run(async service => ({ function: await service.preview(args.id, args.input, caller.signal, caller.beforeEffect) })),
       () => ports.credentialAvailable() ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先连接判断服务" }),
-    bind(functionAuthoringActions.delete, args => ports.read(service => ({ function: service.delete(args.id) }))),
-    bind(functionAuthoringActions.addSample, args => ports.read(service => ({ function: service.addSample(args.id, { input: args.input, label: args.label }) }))),
-    bind(functionAuthoringActions.removeSample, args => ports.read(service => ({ function: service.removeSample(args.id, args.sample_id) }))),
+    bind(functionAuthoringActions.delete, (args, caller) => { mayEdit(args.id, caller); return ports.read(service => ({ function: service.delete(args.id) })); }),
+    bind(functionAuthoringActions.addSample, (args, caller) => { mayEdit(args.id, caller);
+      return ports.read(service => ({ function: service.addSample(args.id, { input: args.input, label: args.label }) })); }),
+    bind(functionAuthoringActions.removeSample, (args, caller) => { mayEdit(args.id, caller); return ports.read(service => ({ function: service.removeSample(args.id, args.sample_id) })); }),
   ];
 }

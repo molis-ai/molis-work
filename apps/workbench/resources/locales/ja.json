@@ -2512,6 +2512,7 @@
     "workbench.client-records.changes-waiting-save": "変更あり（保存待ち）…",
     "workbench.client-records.choice": "選択",
     "workbench.client-records.choice-picks-one-results-such-follow-up-save": "選択：フォローアップ・保存・無視など、定義した候補から1つを選びます。",
+    "workbench.client-records.in-use-not-saved-until-filled": "使用中のため、入力が終わるまで保存しません。前回保存した内容が引き続き有効です。",
     "workbench.client-records.not-saved-fix-issue-retry": "未保存 · 問題を修正して再試行してください",
     "workbench.client-records.publish-first-version": "v1を公開",
     "workbench.client-records.rating": "評価",
@@ -6967,6 +6968,7 @@
     "workbench.ui.function-setup-steps": "ルール設定ステップ",
     "workbench.ui.judgment-instructions": "判定の説明",
     "workbench.ui.judgment-rule": "判定ルール",
+    "workbench.ui.judgment-rules": "判定ルール",
     "workbench.ui.judgment-subjects": "判定対象",
     "workbench.ui.latest-version-loaded": "最新版を読み込みました",
     "workbench.ui.leave-empty-show-all-actions-use-filters-suggestions": "未選択時は全アクション表示。対象選択は提案の絞り込みのみでデータを自動読取りしません。",
@@ -9343,6 +9345,10 @@
     "workbench.settings-memory.disabled-reason.unused": "90 日間使われていません",
     "workbench.settings-memory.disabled-reason.basis-gone": "根拠がありません",
     "workbench.ui.delete-rule": "ルールを削除",
+    "workbench.ui.save-own-copy": "自分用に複製",
+    "workbench.client-records.plugin-rule-read-only": "プラグインが用意したルールのため、ここでは変更できません",
+    "workbench.client-records.plugin-rule-save-own-copy": "変更したい場合は、自分用に複製してから編集できます。",
+    "workbench.client-events.own-copy-name": "{name}（自分用）",
     "workbench.ui.function-key-hint": "AIや連携機能が参照する内部識別子で、自動生成されます。変更すると、古い識別子で呼び出している箇所からはこのルールが見つからなくなります。",
     "workbench.ui.where-used": "使われている場所",
     "workbench.ui.rule-deleted": "ルールを削除しました",
@@ -9351,6 +9357,6 @@
     "workbench.client-records.rule-was-deleted": "このルールは削除されました",
     "workbench.client-events.rule-deleted-name": "「{name}」を削除しました。使っていた場所には削除済みと表示されます。",
     "workbench.client-render.not-in-effect-yet": "保存しました。判断の説明と、各選択肢の説明を書くと、このルールが有効になります。",
-    "workbench.client-render.not-tried-yet": "保存済みで、すでに有効です。今の内容ではまだ試していません。実際の内容で一度試せます。"
+    "workbench.client-render.not-tried-yet": "保存済みで、すでに有効です。今の書き方ではまだ試していません。実際の内容で一度試せます。"
   }
 }

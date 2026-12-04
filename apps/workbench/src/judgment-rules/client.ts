@@ -17,6 +17,7 @@ export const FUNCTIONS_CLIENT_FACTORY_SCRIPT = `(host) => {
   const workspace = bench.querySelector("[data-functions-stage-workspace]");
   const titleEl = bench.querySelector("[data-functions-editor-title]");
   const deleteBtn = bench.querySelector("[data-functions-delete]");
+  const copyBtn = bench.querySelector("[data-functions-copy]");
   const form = bench.querySelector("[data-functions-editor]");
   const nameInput = bench.querySelector("[data-functions-name]");
   const keyInput = bench.querySelector("[data-functions-key]");

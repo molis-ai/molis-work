@@ -3,24 +3,113 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { bindActionClient, type ActionCallContext, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, type ActionCallContext, type ActionSceneBinding, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRuleRecord, TypeSafeProvider } from "@molis-ai/molis-work-contracts/modules/functions";
-import { withConnectorConnections, LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, hostEnabledPlugins, hostJudgmentRuleEditPermission, withConnectorConnections, LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { capability, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { functionAuthoringActions as authoring, functionContextActions, functionsActions, publishedFunctionAction, createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ConnectorConnectionStore } from "@molis-ai/molis-work-service-connector-host";
 import { functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
-import { functionsConnectionSnapshot } from "../apps/local-host/dist/judgment-rules-host.js";
+import { functionsConnectionSnapshot, withFunctionsService, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";
 
 const owner: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:manage", "functions:invoke"] };
 
-// D-16: a saved rule is in effect, so whether it fits a scene is checked where it is used (choosing it for a scene, binding it), not
-// when it is saved. A rule written for a scene that is missing, offline or a different version is kept as written; the place that would
-// use it refuses it with the scene's own answer.
-test("D-16 scene compatibility is checked where a rule is used: saving keeps what was written, binding refuses what does not fit", async () => {
-  const home = await mkdtemp(join(tmpdir(), "rule-scene-use-"));
+test("a rule changed while its save was being checked does not save the unchecked edit", async () => {
+  const home = await mkdtemp(join(tmpdir(), "rule-save-race-"));
+  let enter!: () => void, release!: () => void, held = false;
+  const entered = new Promise<void>(resolve => { enter = resolve; });
+  const released = new Promise<void>(resolve => { release = resolve; });
+  const options = { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
+    async evaluate(_key, record) { return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
+  } satisfies TypeSafeProvider };
+  const service = new ActionService();
+  service.registerProvider(functionsActionProvider({ read: operation => withFunctionsService(home, operation, options),
+    run: operation => withFunctionsServiceAsync(home, operation, options), credentialAvailable: () => true, mayEdit: () => true,
+    checkSave: async () => { if (!held) return { in_use: false }; held = false; enter(); await released; return { in_use: false }; },
+  }));
+  const actions = bindActionClient(service, () => owner);
+  try {
+    const { function: rule } = await actions.invoke(authoring.create, { primitive: "noul" });
+    await actions.invoke(authoring.update, { id: rule.id, patch: { instructions: "Original", criteria: { true_description: "Yes", false_description: "No" } } });
+    held = true;
+    const saving = actions.invoke(authoring.update, { id: rule.id, patch: { criteria: { true_description: "Checked", false_description: "No" } } });
+    const rejected = assert.rejects(saving, { code: "functions.conflict" });
+    await entered;
+    // Object restrictions do not change what the rule says, but do change whether it fits a scene.
+    await actions.invoke(authoring.update, { id: rule.id, patch: { subject_kinds: ["unchecked-new-kind"] } });
+    release(); await rejected;
+    const kept = (await actions.invoke(authoring.get, { id: rule.id })).function;
+    assert.deepEqual(kept.subject_kinds, ["unchecked-new-kind"]); assert.deepEqual(kept.criteria, { true_description: "Yes", false_description: "No" });
+  } finally { release(); await rm(home, { recursive: true, force: true }); }
+});
+
+// M0 (coordinator ruling 2026-12-04): changing or deleting a saved rule asks the Host's one permission service for
+// `asset:edit:judgment-rule:<id>`. The person passes; any other caller, holding `functions:manage` or not, needs the person's grant for that
+// rule, and a grant the person revokes is heard at the very next save (C-09). Creating a rule and trying one out are not asked.
+test("D-16 M0 a saved rule is changed or deleted by the person, or by a caller the person allowed; a revoked grant refuses the next save", async t => {
+  const home = await mkdtemp(join(tmpdir(), "rule-edit-permission-"));
+  const plugin = "0c4b7a52-3a51-4f0b-9a3e-1d9f1b6b7c11", enabled = [plugin];
+  const { service: permissions, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] },
+    homePlugins: () => ({ surfacePlatform: () => ({ supervisor: { enabledPluginIds: () => enabled } }) }) as never }));
+  const rules = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
+    async evaluate(_key, record) { return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
+  } });
+  t.after(async () => { rules.close(); close(); await rm(home, { recursive: true, force: true }); });
+  const service = new ActionService();
+  service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true,
+    mayEdit: hostJudgmentRuleEditPermission(permissions) }));
+  const as = (caller: ActionCallContext) => bindActionClient(service, () => caller);
+  const granted = { ...owner, actor_id: "caller" };
+  const others: Record<string, ActionCallContext> = {
+    plugin: { ...granted, audience: "plugin", principal: { kind: "plugin", plugin_uuid: plugin } },
+    assistant: { ...granted, audience: "agent", principal: { kind: "assistant" } },
+    mcp: { ...granted, audience: "mcp", principal: { kind: "mcp_client", client_id: "outside" } },
+    workflow: { ...granted, audience: "workflow", principal: { kind: "workflow", workflow_id: "nightly" } },
+    "handed in for the person": { ...owner, audience: "plugin", delegated_by: plugin },
+  };
+  const person = as(owner);
+  const { function: rule } = await person.invoke(authoring.create, { primitive: "noul" });
+  const kept = (await person.invoke(authoring.addSample, { id: rule.id, input: "Kept" })).function;
+  for (const [name, caller] of Object.entries(others)) {
+    const edits = [[authoring.update, { id: rule.id, patch: { name: "Changed" } }], [authoring.addSample, { id: rule.id, input: "More" }],
+      [authoring.removeSample, { id: rule.id, sample_id: kept.samples[0]!.id }], [authoring.delete, { id: rule.id }]] as const;
+    for (const [action, input] of edits) {
+      if (!action.action.audiences.includes(caller.audience)) continue;
+      // A workflow never runs a delete at all; that earlier refusal is the workflow test's in this file.
+      if (caller.audience === "workflow" && action.action.effect === "destructive") continue;
+      await assert.rejects(as(caller).invoke(action, input as never), { code: "functions.edit_not_allowed" }, `${name} ${action.capability_id}`);
+    }
+  }
+  assert.deepEqual(rules.get(rule.id), kept, "nothing changed");
+  // Another caller still creates its own rule under `functions:manage` alone.
+  const { function: theirs } = await as(others.plugin!).invoke(authoring.create, { primitive: "noul" });
+  // The person allows the plugin this one rule; it saves, and the person's other rules stay theirs.
+  const me: PermissionCaller = { principal: owner.principal, project_id: null };
+  const grant = await permissions.recordGrant(me, { scope: { kind: "home" }, subjectKey: `plugin:${plugin}`,
+    capability: capability.assetEdit("judgment-rule", rule.id), origin: "explicit_grant" });
+  assert.equal((await as(others.plugin!).invoke(authoring.update, { id: rule.id, patch: { name: "Allowed" } })).function.name, "Allowed");
+  await assert.rejects(as(others.plugin!).invoke(authoring.update, { id: theirs.id, patch: { name: "Not this one" } }), { code: "functions.edit_not_allowed" });
+  await assert.rejects(as(others.assistant!).invoke(authoring.update, { id: rule.id, patch: { name: "Not the assistant" } }), { code: "functions.edit_not_allowed" });
+  // Disabling the plugin, then revoking the grant, each refuses its next save with nothing written (C-09).
+  enabled.length = 0;
+  await assert.rejects(as(others.plugin!).invoke(authoring.update, { id: rule.id, patch: { name: "Disabled" } }), { code: "functions.edit_not_allowed" });
+  enabled.push(plugin);
+  await permissions.revoke(me, grant.grantId);
+  await assert.rejects(as(others.plugin!).invoke(authoring.update, { id: rule.id, patch: { name: "Revoked" } }), { code: "functions.edit_not_allowed" });
+  assert.equal(rules.get(rule.id).name, "Allowed");
+  // A Host without a permission service refuses everyone, the person included.
+  assert.equal(hostJudgmentRuleEditPermission(undefined)(rule.id, owner), false);
+  assert.equal((await person.invoke(authoring.delete, { id: rule.id })).function.id, rule.id);
+});
+
+// D-16: a saved rule is in effect, so the scene it names is checked when it is saved, as publication checked it before: a scene that is
+// missing, offline or ambiguous refuses the save, and the save pins the one scene version and provider it checked. Whether the rule fits
+// is answered where it is used (binding); once a binding uses it, a save that would no longer fit or no longer evaluate is refused.
+test("D-16 saving checks and pins the rule's scene; a rule in use keeps fitting it", async () => {
+  const home = await mkdtemp(join(tmpdir(), "rule-scene-save-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home, functions: { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
     async evaluate(_key, record) { return { primitive: "noul", noul: .9, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
   } } });
@@ -30,29 +119,46 @@ test("D-16 scene compatibility is checked where a rule is used: saving keeps wha
     scope: "home", permissions: [], subject_kinds: ["note"], result_type: "molis.behavior-recommendation.v1",
     input_schema: { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"] },
     result_schema: { type: "object", properties: { suggested_behavior_ids: { type: "array", items: { enum: ["ack", "later"] } } }, required: ["suggested_behavior_ids"] } };
+  let available = true;
+  const stored: ActionSceneBinding[] = [];
   const register = (definition: ActionSceneDefinition, id = providerId) => host.actionRegistry().registerProvider({ provider: { provider_id: id, title: "Review", kind: "system" },
-    definitions: [], handlers: [], scenes: [definition], scene_handlers: [{ ...definition, bindings: () => [], bind: () => {}, consume: () => ({}) }] });
+    definitions: [], handlers: [], scenes: [definition], scene_handlers: [{ ...definition, bindings: () => stored.filter(row => row.scene_version === definition.version),
+      bind: (_context, binding) => { stored.push(binding); }, consume: () => ({}) }],
+    availability: () => available ? { available: true } : { available: false, code: "example.offline", reason: "Review unavailable" } });
   const bind = (rule: JudgmentRuleRecord, version: number) => host.sceneClient().bind(owner, { binding_id: `bind-${rule.id}-${version}`, scene_id: scene.scene_id,
     scene_version: version, project_id: null, title: "Review", function: { ...publishedFunctionAction(rule), provider_id: "system.functions" }, enabled: true });
+  const review = { instructions: "Review", scene_id: scene.scene_id, criteria: { true_description: "Accept", false_description: "Later" }, scene_map: { true: "ack", false: "later" } };
+  const get = async (id: string) => (await actions.invoke(authoring.get, { id })).function;
   try {
-    // Written for a scene no one offers yet, and for the wrong kind of object: saved as written, in effect, callable on its own.
     const { function: created } = await actions.invoke(authoring.create, { primitive: "noul", name: "Review" });
-    const unfit = (await actions.invoke(authoring.update, { id: created.id, patch: { instructions: "Review", scene_id: scene.scene_id, scene_version: 1,
-      scene_provider_id: providerId, subject_kinds: ["wrong"], criteria: { true_description: "Accept", false_description: "Later" }, scene_map: { true: "ack", false: "later" } } })).function;
-    assert.deepEqual(unfit.subject_kinds, ["wrong"]);
-    assert.equal((await actions.invoke(publishedFunctionAction(unfit), { content: "A note" })).status, "ok");
+    await assert.rejects(actions.invoke(authoring.update, { id: created.id, patch: { ...review, subject_kinds: ["wrong"] } }), { code: "actions.scene_missing" });
+    assert.equal((await get(created.id)).scene_id, null, "a refused save keeps the last saved rule");
     const remove = register(scene);
+    available = false;
+    await assert.rejects(actions.invoke(authoring.update, { id: created.id, patch: { ...review, subject_kinds: ["wrong"] } }), { code: "example.offline" });
+    available = true;
+    // Saved for the wrong kind of object: kept as written and in effect; the place that would use it refuses it.
+    const unfit = (await actions.invoke(authoring.update, { id: created.id, patch: { ...review, subject_kinds: ["wrong"] } })).function;
+    assert.equal(unfit.scene_version, 1); assert.equal(unfit.scene_provider_id, providerId, "the save pins the sole scene it checked");
+    assert.equal((await actions.invoke(publishedFunctionAction(unfit), { content: "A note" })).status, "ok");
     await assert.rejects(bind(unfit, 1), { code: "actions.scene_incompatible" });
     const fit = (await actions.invoke(authoring.update, { id: created.id, patch: { subject_kinds: ["note"] } })).function;
     await bind(fit, 1);
-    // A mapping to a behaviour the scene does not accept is saved, and refused where it would be used.
+    // In use: a save that would no longer fit, or no longer evaluate, is refused and the last saved rule stays in effect.
+    await assert.rejects(actions.invoke(authoring.update, { id: created.id, patch: { subject_kinds: ["wrong"] } }), { code: "actions.scene_incompatible" });
+    await assert.rejects(actions.invoke(authoring.update, { id: created.id, patch: { scene_map: { true: "not-accepted", false: "later" } } }), { code: "actions.scene_incompatible" });
+    await assert.rejects(actions.invoke(authoring.update, { id: created.id, patch: { instructions: "" } }), { code: "functions.in_use_incomplete" });
+    assert.deepEqual(await get(created.id), fit);
+    assert.equal((await actions.invoke(authoring.update, { id: created.id, patch: { name: "Renamed in use" } })).function.name, "Renamed in use");
+    // Not in use: a mapping to a behaviour the scene does not accept is saved, and refused where it would be used.
     const { function: other } = await actions.invoke(authoring.create, { primitive: "noul", name: "Other" });
-    const unaccepted = (await actions.invoke(authoring.update, { id: other.id, patch: { instructions: "Review", scene_id: scene.scene_id, scene_version: 1,
-      scene_provider_id: providerId, subject_kinds: ["note"], criteria: { true_description: "Accept", false_description: "Later" }, scene_map: { true: "not-accepted", false: "later" } } })).function;
+    const unaccepted = (await actions.invoke(authoring.update, { id: other.id, patch: { ...review, subject_kinds: ["note"], scene_map: { true: "not-accepted", false: "later" } } })).function;
     assert.equal(unaccepted.scene_map.true, "not-accepted");
     await assert.rejects(bind(unaccepted, 1), { code: "actions.scene_incompatible" });
 
     const removeSecond = register({ ...scene, version: 2, recommendation_labels: { ack: "Version two approval", later: "Version two deferral" } });
+    const { function: unpinned } = await actions.invoke(authoring.create, { primitive: "noul", name: "By id only" });
+    await assert.rejects(actions.invoke(authoring.update, { id: unpinned.id, patch: { ...review, subject_kinds: ["note"] } }), { code: "actions.scene_ambiguous" });
     const catalog = (await actions.invoke(functionContextActions.catalog, {})).catalog;
     // Both versions are listed under one scene id, so a selection by id alone matches two destinations and the page (see
     // tests/functions-plugin.test.ts) suggests nothing; a pinned version and provider match one, whose first suggestion is its own label.
@@ -64,8 +170,8 @@ test("D-16 scene compatibility is checked where a rule is used: saving keeps wha
     assert.equal(labelled(1).find(row => row.option_id === "ack")?.title, "ack", "version one declares no label");
     const { function: pinned } = await actions.invoke(authoring.create, { primitive: "noul", name: "Pinned version" });
     await assert.rejects(actions.invoke(authoring.update, { id: pinned.id, patch: { scene_id: scene.scene_id, scene_version: 2 } }), { code: "functions.invalid" });
-    const exact = (await actions.invoke(authoring.update, { id: pinned.id, patch: { instructions: "Review", scene_id: scene.scene_id, scene_version: 2, scene_provider_id: providerId,
-      subject_kinds: ["note"], criteria: { true_description: "Accept", false_description: "Later" }, scene_map: { true: "ack", false: "later" } } })).function;
+    await assert.rejects(actions.invoke(authoring.update, { id: pinned.id, patch: { ...review, scene_version: 2, scene_provider_id: "wrong-provider", subject_kinds: ["note"] } }), { code: "actions.scene_missing" });
+    const exact = (await actions.invoke(authoring.update, { id: pinned.id, patch: { ...review, scene_version: 2, scene_provider_id: providerId, subject_kinds: ["note"] } })).function;
     assert.deepEqual(publishedFunctionAction(exact).action.result_scene, { scene_id: scene.scene_id, version: 2, provider_id: providerId });
     let compatible = await host.sceneClient().discoverScenes(owner, publishedFunctionAction(exact));
     assert.equal(compatible.find(row => row.definition.version === 1)?.compatible, false);
@@ -77,6 +183,8 @@ test("D-16 scene compatibility is checked where a rule is used: saving keeps wha
     assert.equal(compatible.find(row => row.definition.version === 2)?.compatible, false, "a matching schema does not redirect an authored provider reference");
     const standalone = await actions.invoke(publishedFunctionAction(exact), { content: "Still callable without its consumer" });
     assert.equal(standalone.status, "ok");
+    // Saving a pinned rule again does not look its scene up again: an edit that leaves the scene alone saves while the scene is away.
+    assert.equal((await actions.invoke(authoring.update, { id: exact.id, patch: { name: "Renamed while away" } })).function.scene_version, 2);
     removeReplacement(); remove();
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -197,7 +305,7 @@ test("D0289 one fresh Host snapshot serves zero, one or many published usage row
   let snapshots = 0, available = true;
   const service = new ActionService();
   service.registerProvider(functionsActionProvider({
-    read: operation => operation(rules), run: operation => operation(rules),
+    read: operation => operation(rules), run: operation => operation(rules), mayEdit: () => true,
     credentialAvailable: () => { assert.fail("a usage row must reuse the Host snapshot"); },
     connectionStatus: () => { snapshots++; return { connection_id: "account-a", available }; },
   }));

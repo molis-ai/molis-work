@@ -104,8 +104,10 @@ test("ASC-10 ASC-13 ASC-21: Functions reports its actual selected account and in
     const row = store.createToken({ serviceId: "typesafe", displayName: "Judgment account", token: "fixture-functions-usage-key" });
     store.bind({ scopeId: "home", pluginId: "functions", slotId: "typesafe", serviceId: "typesafe", connectionId: row.connection_id }); return row;
   });
-  const { function: draft } = await client.invoke(caller, functionAuthoringActions.create, { primitive: "choice", name: "Use this account", function_key: "usage_choice" });
-  await client.invoke(caller, functionAuthoringActions.update, { id: draft.id, patch: { instructions: "Pick yes", criteria: [{ key: "yes", description: "Yes" }, { key: "no", description: "No" }], scene_id: AGENT_MCP_DESTINATION_ID } });
+  // The person writes the rule (D-16 M0: only they, or a caller they allowed, change a saved rule); the assistant reads and invokes it.
+  const person: ActionCallContext = { ...caller, actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" } };
+  const { function: draft } = await client.invoke(person, functionAuthoringActions.create, { primitive: "choice", name: "Use this account", function_key: "usage_choice" });
+  await client.invoke(person, functionAuthoringActions.update, { id: draft.id, patch: { instructions: "Pick yes", criteria: [{ key: "yes", description: "Yes" }, { key: "no", description: "No" }], scene_id: AGENT_MCP_DESTINATION_ID } });
   await client.invoke(caller, functionAuthoringActions.preview, { id: draft.id, input: "Yes" });
   const result = await read(client, account.connection_id), usage = result.usages.find(usage => usage.usage_id === "usage_choice")!;
   assert.equal(usage.actions[0]?.available, true); assert.equal(calls, 1, "listing does not evaluate");

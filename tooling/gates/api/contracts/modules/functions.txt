@@ -280,6 +280,7 @@ interface JudgmentRuleRecordBase {
     readonly config_hash: string;
     readonly last_preview: JudgmentRulePreviewRecord | null;
     readonly samples: readonly JudgmentRuleSample[];
+    readonly declared_by: string | null;
     readonly created_at: string;
     readonly updated_at: string;
 }

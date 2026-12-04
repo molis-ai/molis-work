@@ -102,24 +102,32 @@ export class FunctionsStore {
    */
   createFrom(input: RuleContent): JudgmentRuleRecord {
     return this.immediate(() => {
-      const now = new Date().toISOString();
-      const given = input.definition;
-      const definition = readRuleDefinition(given && typeof given === "object" && !Array.isArray(given) ? { ...given, created_at: now } : given);
-      const samples = readSamples(input.samples);
-      if (this.getByKey(definition.function_key)) throw functionsErrors.key_conflict("函数 key 已被占用");
-      const record = buildRecord({ ...definition, id: crypto.randomUUID(), updated_at: now, last_preview: null, samples });
+      const record = this.planCreateFrom(input);
       insert(this.db, record);
       return record;
     });
+  }
+
+  /** The rule `createFrom` would write, without writing it: what a caller checks before saving it. */
+  planCreateFrom(input: RuleContent): JudgmentRuleRecord {
+    const now = new Date().toISOString();
+    const given = input.definition;
+    const definition = readRuleDefinition(given && typeof given === "object" && !Array.isArray(given) ? { ...given, created_at: now } : given);
+    const samples = readSamples(input.samples);
+    if (this.getByKey(definition.function_key)) throw functionsErrors.key_conflict("函数 key 已被占用");
+    return buildRecord({ ...definition, id: crypto.randomUUID(), updated_at: now, last_preview: null, samples });
   }
 
   createChoice(input: { name?: string; function_key?: string } = {}): JudgmentRuleRecord {
     return this.create({ ...input, primitive: "choice" });
   }
 
-  /** Saves a change to a rule; it is live once saved (D-16). The last save wins: a person editing alone is never refused over a version. */
-  update(id: string, patch: JudgmentRuleDraftPatch): JudgmentRuleRecord {
-    const current = this.require(id);
+  /**
+   * The rule as a save of `patch` would leave it, without writing: what a caller checks before saving (the scene it names, whether a rule
+   * in use stays complete). `next` is `current` itself when the save changes nothing.
+   */
+  planUpdate(id: string, patch: JudgmentRuleDraftPatch): { current: JudgmentRuleRecord; next: JudgmentRuleRecord } {
+    const current = this.requireOwn(id);
     const name = patch.name === undefined ? current.name : normalizeName(patch.name);
     const function_key = patch.function_key === undefined
       ? current.function_key
@@ -150,30 +158,45 @@ export class FunctionsStore {
       { name, function_key, instructions, criteria, scene_id, scene_version, scene_provider_id, subject_kinds, scene_map, action_map },
       { name: current.name, function_key: current.function_key, instructions: current.instructions, criteria: current.criteria, scene_id: current.scene_id, scene_version: current.scene_version ?? null,
         scene_provider_id: current.scene_provider_id ?? null, subject_kinds: current.subject_kinds, scene_map: current.scene_map, action_map: current.action_map ?? {} },
-    )) return current;
-    const now = laterThan(current.updated_at);
-    this.db.prepare(`
-      UPDATE functions
-      SET name = ?, function_key = ?, instructions = ?, criteria_json = ?, scene_id = ?, scene_version = ?, scene_provider_id = ?, subject_kinds_json = ?,
-          scene_map_json = ?, action_map_json = ?, config_hash = ?, last_preview_json = ?, updated_at = ?
-      WHERE id = ?
-    `).run(
-      name,
-      function_key,
-      instructions,
-      JSON.stringify(criteria),
-      scene_id,
-      scene_version,
-      scene_provider_id,
-      JSON.stringify(subject_kinds),
-      JSON.stringify(scene_map),
-      JSON.stringify(action_map),
-      config_hash,
-      last_preview ? JSON.stringify(last_preview) : null,
-      now,
-      id,
-    );
-    return this.require(id);
+    )) return { current, next: current };
+    // `criteria` was normalized for `current.primitive`, so the record keeps its primitive's criteria shape.
+    const next = { ...current, name, function_key, instructions, criteria, scene_id, scene_version, scene_provider_id, subject_kinds, scene_map, action_map,
+      config_hash, last_preview, updated_at: laterThan(current.updated_at) } as JudgmentRuleRecord;
+    return { current, next };
+  }
+
+  /**
+   * Saves a change to a rule; it is live once saved (D-16). The last save wins: a person editing alone is never refused over a version.
+   * `check` sees the rule as stored and as it would be saved, inside the write's transaction, and refuses by throwing.
+   */
+  update(id: string, patch: JudgmentRuleDraftPatch, check?: (current: JudgmentRuleRecord, next: JudgmentRuleRecord) => void): JudgmentRuleRecord {
+    return this.immediate(() => {
+      const { current, next } = this.planUpdate(id, patch);
+      if (next === current) return current;
+      check?.(current, next);
+      this.db.prepare(`
+        UPDATE functions
+        SET name = ?, function_key = ?, instructions = ?, criteria_json = ?, scene_id = ?, scene_version = ?, scene_provider_id = ?, subject_kinds_json = ?,
+            scene_map_json = ?, action_map_json = ?, config_hash = ?, last_preview_json = ?, updated_at = ?
+        WHERE id = ?
+      `).run(
+        next.name,
+        next.function_key,
+        next.instructions,
+        JSON.stringify(next.criteria),
+        next.scene_id,
+        next.scene_version ?? null,
+        next.scene_provider_id ?? null,
+        JSON.stringify(next.subject_kinds),
+        JSON.stringify(next.scene_map),
+        JSON.stringify(next.action_map ?? {}),
+        next.config_hash,
+        next.last_preview ? JSON.stringify(next.last_preview) : null,
+        next.updated_at,
+        id,
+      );
+      return this.require(id);
+    });
   }
 
   /**
@@ -219,7 +242,7 @@ export class FunctionsStore {
    */
   delete(id: string): JudgmentRuleRecord {
     return this.immediate(() => {
-      const current = this.require(id);
+      const current = this.requireOwn(id);
       this.db.prepare("DELETE FROM functions WHERE id = ?").run(id);
       return current;
     });
@@ -228,6 +251,13 @@ export class FunctionsStore {
   require(id: string): JudgmentRuleRecord {
     const record = this.get(id);
     if (!record) throw functionsErrors.not_found("函数不存在");
+    return record;
+  }
+
+  /** A rule someone wrote, which can be changed or deleted; a rule a plugin declared for its scene stays as declared. */
+  private requireOwn(id: string): JudgmentRuleRecord {
+    const record = this.require(id);
+    if (record.declared_by !== null) throw functionsErrors.declared_fixed("插件提供的规则不能直接改，可以另存一条自己的");
     return record;
   }
 

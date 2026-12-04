@@ -101,7 +101,7 @@ for (const operation of ["preview", "invoke", "published"] as const) {
     } satisfies TypeSafeProvider };
     const service = new ActionService();
     const ports = { read: <T>(op: Parameters<typeof withFunctionsService<T>>[1]) => withFunctionsService(home, op, options),
-      run: <T>(op: Parameters<typeof withFunctionsServiceAsync<T>>[1]) => withFunctionsServiceAsync(home, op, options), credentialAvailable: () => true };
+      run: <T>(op: Parameters<typeof withFunctionsServiceAsync<T>>[1]) => withFunctionsServiceAsync(home, op, options), credentialAvailable: () => true, mayEdit: () => true };
     let dispose = service.registerProvider(functionsActionProvider(ports));
     const actions = bindActionClient(service, () => owner);
     try {

@@ -11,6 +11,12 @@ export const functionsErrors = defineErrorCodes("functions", {
   key_conflict: "invalid",
   /** A plugin declared a default rule under a key another plugin already declared; its registration is refused. */
   rule_key_taken: "conflict",
+  /** A rule a plugin declared for its scene is kept as declared: it is not changed or deleted; a person saves a rule of their own instead. */
+  declared_fixed: "invalid",
+  /** A scene binding uses the rule and this save would leave it unable to evaluate; the last saved content stays in effect. */
+  in_use_incomplete: "invalid",
+  /** Only the person changes or deletes a saved rule, and anyone they allowed; this caller was not allowed, so nothing changed. */
+  edit_not_allowed: "forbidden",
   not_found: "not_found",
   /** The rule is there; the sample the caller named is not. A page treats this differently: the rule did not go away. */
   sample_not_found: "not_found",

@@ -1,6 +1,6 @@
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { defineConnectorUsagesAction } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { ACTION_REFERENCE_SCHEMA, type ActionDefinition, type ActionProviderRegistration, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_REFERENCE_SCHEMA, type ActionDefinition, type ActionProviderRegistration, type ActionCallContext, type ActionReference, type ActionSceneReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_MCP_DESTINATION_ID, FUNCTIONS_PROVIDER_ID, PUBLISHED_FUNCTION_PREFIX, publishedFunctionKey, type JudgmentRuleRecord, JudgmentRuleSummary, JudgmentRuleDescribe, JudgmentRuleInvokeResult } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { FunctionsService } from "./service.js";
 import { functionAuthoringActions, functionAuthoringHandlers } from "./authoring-actions.js";
@@ -75,16 +75,35 @@ export function publishedFunctionAction(record: JudgmentRuleRecord): ActionDefin
 
 }
 
+/** What `checkSave` found: the scene to pin the rule to, when it named one not yet pinned, and whether a scene binding uses the rule. */
+export interface JudgmentRuleSaveCheck {
+  readonly scene?: ActionSceneReference;
+  readonly in_use: boolean;
+}
+
 export interface FunctionsActionPorts {
   credentialAvailable(): boolean;
   /** A fresh Host snapshot shared by every row of one connection-usage query. */
   connectionStatus?(): { connection_id: string | null; available: boolean };
   validateRecommendations?(record: JudgmentRuleRecord, caller: ActionCallContext): Promise<void>;
+  /**
+   * Run before a rule is saved, on the rule as stored (`null` for a new one) and as it would be saved; refuses by throwing. What
+   * publishing checked moved here with D-16: the scene a rule names exists, the caller may see it and it is not ambiguous, and the
+   * answer pins that scene's version and provider. It also says whether a scene binding uses the rule, so a save that would leave a
+   * rule in use unable to evaluate is refused and the last saved content stays in effect.
+   */
+  checkSave?(current: JudgmentRuleRecord | null, next: JudgmentRuleRecord, caller: ActionCallContext): Promise<JudgmentRuleSaveCheck>;
+  /**
+   * Whether this caller may change or delete the saved rule `id` (its content or samples). Answered by the Host's one permission
+   * service (`asset:edit:judgment-rule:<id>`), never decided here: the person may, anyone else only on a grant. A rule is created
+   * under `functions:manage` alone; trying a rule out changes nothing in it and is not asked.
+   */
+  mayEdit(id: string, caller: ActionCallContext): boolean;
   read<T>(operation: (service: FunctionsService) => T): T;
   run<T>(operation: (service: FunctionsService) => Promise<T>): Promise<T>;
 }
 const provider = { provider_id: FUNCTIONS_PROVIDER_ID, title: "判断规则", kind: "system" as const };
-const credentialAvailability = (ports: FunctionsActionPorts) => ports.credentialAvailable()
+const credentialAvailability = (ports: Pick<FunctionsActionPorts, "credentialAvailable">) => ports.credentialAvailable()
   ? { available: true as const } : { available: false as const, code: "actions.connection_required", reason: "请先连接判断服务" };
 
 export function functionsActionProvider(ports: FunctionsActionPorts): ActionProviderRegistration {
@@ -110,7 +129,7 @@ export function functionsActionProvider(ports: FunctionsActionPorts): ActionProv
   ] };
 }
 
-export function publishedFunctionProvider(record: JudgmentRuleRecord, ports: FunctionsActionPorts): ActionProviderRegistration {
+export function publishedFunctionProvider(record: JudgmentRuleRecord, ports: Pick<FunctionsActionPorts, "credentialAvailable" | "run" | "validateRecommendations">): ActionProviderRegistration {
   const definition = publishedFunctionAction(record);
   return { provider, definitions: [definition], handlers: [{ ...definition,
     availability: () => credentialAvailability(ports),

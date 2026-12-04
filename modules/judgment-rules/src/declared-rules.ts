@@ -4,6 +4,7 @@ import type { ActionSceneBinding, ActionSceneDefaultRule } from "@molis-ai/molis
 import { publishedFunctionKey } from "./actions.js";
 import { functionsErrors } from "./errors.js";
 import { hashFunctionConfig } from "./hash.js";
+import { declaredRuleId, declaredRuleIdPrefix, declarerOf } from "./keys.js";
 
 /** A scene's declared rule with the scene it is for: what the Host passes when a scene is registered. */
 export interface DeclaredSceneRule {
@@ -22,16 +23,6 @@ export interface DeclaredRuleSubject {
   readonly recommendation_source?: "subject-offers";
   readonly subject_kinds: readonly string[];
   readonly option_keys: readonly string[];
-}
-
-const DECLARED_ID_PREFIX = "declared:";
-
-/** The id of the row a declarer's rule is written under: it names the declarer, so the library records who declared a rule without a column of its own. */
-export const declaredRuleId = (declarer: string, functionKey: string): string => `${DECLARED_ID_PREFIX}${declarer}:${functionKey}`;
-
-/** Who declared the rule a row holds; null for a rule nobody declared (the person's own, or one written before rules were declared). */
-function declarerOf(id: string, functionKey: string): string | null {
-  return id.startsWith(DECLARED_ID_PREFIX) && id.endsWith(`:${functionKey}`) ? id.slice(DECLARED_ID_PREFIX.length, id.length - functionKey.length - 1) : null;
 }
 
 /**
@@ -97,7 +88,7 @@ export interface ForgottenDeclaredRules {
  * touched, nor are the judgments already made (they are history, and go with their project).
  */
 export function forgetDeclaredRules(db: DatabaseSync, declarer: string, projectId: string | null, keepRules = false): ForgottenDeclaredRules {
-  const keys = new Set((db.prepare("SELECT id, function_key FROM functions WHERE substr(id, 1, ?) = ?").all(DECLARED_ID_PREFIX.length, DECLARED_ID_PREFIX) as Array<{ id: string; function_key: string }>)
+  const keys = new Set((db.prepare("SELECT id, function_key FROM functions WHERE substr(id, 1, ?) = ?").all(declaredRuleIdPrefix.length, declaredRuleIdPrefix) as Array<{ id: string; function_key: string }>)
     .filter(row => declarerOf(row.id, row.function_key) === declarer).map(row => row.function_key));
   if (!keys.size) return { removed: [], kept: [], bindings: 0 };
   const bindings = (db.prepare("SELECT scene_id, project_id, action_binding_json FROM function_scene_bindings").all() as Array<{ scene_id: string; project_id: string; action_binding_json: string }>)

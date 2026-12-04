@@ -1,6 +1,7 @@
 import { ActionError, actionReachesAudience, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { CapabilityRegistry } from "./capability-registry.js";
+import { callerSees } from "./action-execution-context.js";
 
 /** Registered declarations, without handler access, availability evaluation or execution authority. */
 export type RegisteredActionMetadata = Omit<ActionView, "availability">;
@@ -48,7 +49,7 @@ export function registeredOneActionMetadata(
   reference: ActionReference,
   also?: (definition: ActionDefinition, provider: ActionProvider) => boolean,
 ): RegisteredActionMetadata | undefined {
-  const descriptor = registry.descriptor(reference, context.project_id), provider = descriptor?.action_provider;
+  const descriptor = registry.descriptor(reference, context.project_id, callerSees(context)), provider = descriptor?.action_provider;
   if (!descriptor?.action || !provider || !context.actor_id || (provider.project_id && provider.project_id !== context.project_id)
     || !homePageAllows(descriptor, context)
     || !actionReachesAudience(descriptor.action, context.audience)

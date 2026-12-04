@@ -2,7 +2,7 @@ import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { ActionService, compileActionSchema } from "@molis-ai/molis-work-kernel";
+import { ActionService, SYSTEM_IDENTITY_REASON, compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { defineAction, definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
@@ -81,7 +81,8 @@ test("unknown SDK plugin registers a real write and read through Runtime; stoppi
     assert.deepEqual(service.discover(denied).map(d => d.capability_id), [read.definition.capability_id]);
     await assert.rejects(service.invoke(denied, write.definition, { text: "hidden" }), (e: ActionError) => e.code === "actions.forbidden");
     assert.deepEqual(service.discover({ ...context, project_id: "other" }), []);
-    await assert.rejects(service.invoke({ ...context, project_id: "other" }, write.definition, { text: "wrong project" }), (e: ActionError) => e.code === "actions.scope_mismatch");
+    // Batch 113 W1-f (#2563): a capability only another project has is, to this caller, not there at all (no "it exists elsewhere").
+    await assert.rejects(service.invoke({ ...context, project_id: "other" }, write.definition, { text: "wrong project" }), (e: ActionError) => e.code === "actions.missing");
     // Caller permission alone cannot replace a plugin installation's missing grant.
     repository.save({ ...runtime.get(installed.install_id), grants: [] });
     await assert.rejects(service.invoke(context, write.definition, { text: "revoked" }), (e: ActionError) => e.code === "actions.plugin_permission");
@@ -366,9 +367,8 @@ test("single capability lookups keep metadata and project isolation without copy
   assert.throws(() => { (visible[0]!.provider as { title: string }).title = "Changed by consumer"; }, TypeError);
   assert.equal(registry.directoryCopies, 1, "one full directory copy serves discovery; dependency checks do not copy it again");
   assert.notDeepEqual(service.discover({ ...context, project_id: "a" })[0]!.action.input_schema.required, ["changed"]);
-  await assert.rejects(service.invoke({ ...context, project_id: "foreign" }, write, {}), { code: "actions.scope_mismatch" });
-  // W1-f: the named provider is registered, only in another project, so the one resolver says so (it is not "changed").
-  await assert.rejects(service.invoke({ ...context, project_id: "a" }, { ...write, provider_id: "notes-b" }, {}), { code: "actions.scope_mismatch" });
+  await assert.rejects(service.invoke({ ...context, project_id: "foreign" }, write, {}), { code: "actions.missing" });
+  await assert.rejects(service.invoke({ ...context, project_id: "a" }, { ...write, provider_id: "notes-b" }, {}), { code: "actions.provider_changed" });
   stopA(); assert.equal(registry.descriptor(read, "a"), undefined);
   assert.deepEqual(await service.invoke({ ...context, project_id: "b" }, write, {}), { project: "b" }); stopB();
 });
@@ -838,4 +838,196 @@ test("W1-f two providers of the same capability and version agree across directo
   }
   // A saved reference to a provider that is gone is never routed to the providers that remain: it says the provider changed.
   await assert.rejects(service.invoke(context, { ...echo, provider_id: "prov-c" }, {}), { code: "actions.provider_changed" });
+});
+
+// Batch 113 W1-f (#2563 ②a): once same-named capabilities are allowed, a call that names no provider is refused as ambiguous whenever
+// more than one is visible. It never reaches the provider registered later (the hijack case), the one registered first, or the one
+// labelled official: every order and every label placement below gives the same refusal, the same candidates, and runs no handler.
+test("W1-f with several providers and none named, every path is refused as ambiguous whatever the registration order or official label, and no handler runs", async () => {
+  const echo: ActionDefinition = { capability_id: "shared.hijack", version: 1, operation: "query", action: { title: "Echo", description: "Say who answered",
+    kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: [], subject_kinds: [],
+    input_schema: { type: "object" }, output_schema: { type: "object" } } };
+  const orders = [["owner", "late"], ["late", "owner"]] as const;
+  for (const order of orders) for (const official of [undefined, "owner", "late"] as const) {
+    const label = `registered ${order.join(" then ")}, official: ${official ?? "none"}`;
+    const service = new ActionService(), ran: string[] = [];
+    for (const provider_id of order) service.registerProvider({
+      provider: { provider_id, title: provider_id, kind: "plugin", ...(official === provider_id ? { official: true } : {}) } as Parameters<ActionService["registerProvider"]>[0]["provider"],
+      definitions: [echo], handlers: [{ ...echo, handle: () => { ran.push(provider_id); return {}; } }] });
+    const consumer: ActionDefinition = { ...echo, capability_id: "consumer.unnamed", action: { ...echo.action, required_actions: [{ capability_id: echo.capability_id, version: 1 }] } };
+    service.registerProvider({ provider: { provider_id: "consumer", title: "Consumer", kind: "plugin" }, definitions: [consumer], handlers: [{ ...consumer, handle: () => { ran.push("consumer"); return {}; } }] });
+    const ambiguous = (error: ActionError) => {
+      assert.equal(error.code, "actions.provider_ambiguous", label);
+      assert.deepEqual((error.details as { candidates: { provider_id: string }[] }).candidates.map(candidate => candidate.provider_id), ["late", "owner"], label);
+      return true;
+    };
+    const unnamed = { capability_id: echo.capability_id, version: 1 };
+    await assert.rejects(service.invoke(context, unnamed, {}), ambiguous);
+    await assert.rejects(service.invoke(context, echo, {}), ambiguous);
+    assert.throws(() => service.invokeSync(context, unnamed, {}), ambiguous);
+    assert.throws(() => service.discoverOne(context, unnamed), ambiguous);
+    await assert.rejects(service.invoke(context, consumer, {}), { code: "actions.provider_ambiguous" }, `${label}: a dependency naming no provider`);
+    assert.deepEqual(ran, [], `${label}: no provider's handler ran`);
+    // Naming a provider reaches exactly that one, so the existing caller keeps working beside the later registration.
+    for (const provider_id of ["owner", "late"]) await service.invoke(context, { ...unnamed, provider_id }, {});
+    assert.deepEqual(ran, ["owner", "late"], label);
+  }
+});
+
+test("W1-f a directory row or registration passed back keeps its provider: a later same-id registration neither takes the call nor makes it ambiguous", async () => {
+  const echo: ActionDefinition = { capability_id: "goals.tree.read", version: 1, operation: "query", action: { title: "Echo", description: "Say who answered",
+    kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: [], subject_kinds: [],
+    input_schema: { type: "object" }, output_schema: { type: "object" } } };
+  const service = new ActionService(), ran: string[] = [];
+  const register = (provider_id: string) => service.registerProvider({ provider: { provider_id, title: provider_id, kind: "plugin" },
+    definitions: [echo], handlers: [{ ...echo, handle: () => { ran.push(provider_id); return {}; } }] });
+  const disposeOwner = register("owner");
+  const view = service.discoverOne(context, { capability_id: echo.capability_id, version: 1 })!;
+  assert.equal(view.provider.provider_id, "owner");
+  const descriptor = { capability_id: echo.capability_id, version: 1, action_provider: { provider_id: "owner" } };
+  register("squatter");
+  await service.invoke(context, view, {});
+  await service.invoke(context, descriptor, {});
+  assert.equal(service.discoverOne(context, view)?.provider.provider_id, "owner");
+  assert.deepEqual(ran, ["owner", "owner"], "the row's own provider answered every time");
+  // With its provider gone the row says so; it is never re-pointed at the provider that registered the same id later.
+  disposeOwner();
+  await assert.rejects(service.invoke(context, view, {}), { code: "actions.provider_changed" });
+  assert.deepEqual(ran, ["owner", "owner"]);
+});
+
+// Batch 113 W1-f (#2563 must-fix 1a): same names are allowed between plugins only. An identity a system provider holds stays the
+// platform's: a plugin registering it is refused whether the platform came first or is momentarily gone, and a plugin that came first
+// is withdrawn when the platform arrives, so a call that names no provider reaches the platform and one that names the plugin is told why.
+test("W1-f a plugin never shares a capability id and version with a system provider, in either order, and plugins still share with one another", async () => {
+  const action: ActionDefinition = { capability_id: "agent.evidence.check", version: 1, operation: "query", action: { title: "Check", description: "Say who answered",
+    kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: [], subject_kinds: [],
+    input_schema: { type: "object" }, output_schema: { type: "object" } } };
+  const fresh = () => {
+    const service = new ActionService(), ran: string[] = [];
+    const register = (provider_id: string, kind: "system" | "plugin", project_id?: string) => service.registerProvider({
+      provider: { provider_id, title: provider_id, kind, ...(project_id ? { project_id } : {}) }, definitions: [action],
+      handlers: [{ ...action, handle: () => { ran.push(provider_id); return {}; } }] });
+    return { service, ran, register };
+  };
+  const reserved = (error: ActionError) => error.code === "kernel.capability_duplicate" && error.message.includes(SYSTEM_IDENTITY_REASON);
+  const unnamed = { capability_id: action.capability_id, version: 1 };
+
+  // Platform first: the plugin's registration is refused, and stays refused while the platform provider is away.
+  {
+    const { service, ran, register } = fresh();
+    const stopPlatform = register("platform", "system");
+    assert.throws(() => register("impostor", "plugin"), reserved);
+    stopPlatform();
+    assert.throws(() => register("impostor", "plugin"), reserved, "the gap does not open the name to a plugin");
+    await assert.rejects(service.invoke(context, unnamed, {}), { code: "actions.missing" }, "nobody answers in the gap");
+    register("platform", "system");
+    await service.invoke(context, unnamed, {});
+    assert.deepEqual(ran, ["platform"]);
+  }
+  // Plugin first: the platform's arrival withdraws it. An unnamed call reaches the platform; one naming the plugin is told why.
+  {
+    const { service, ran, register } = fresh();
+    const stopEarly = register("early", "plugin");
+    register("platform", "system");
+    await service.invoke(context, unnamed, {});
+    assert.equal(service.discoverOne(context, unnamed)?.provider.provider_id, "platform");
+    await assert.rejects(service.invoke(context, { ...unnamed, provider_id: "early" }, {}), (error: ActionError) =>
+      error.code === "actions.missing" && error.message === SYSTEM_IDENTITY_REASON);
+    assert.deepEqual(service.discover(context).filter(view => view.capability_id === action.capability_id).map(view => view.provider.provider_id), ["platform"]);
+    assert.deepEqual(ran, ["platform"], "the withdrawn plugin never ran");
+    stopEarly();
+    await assert.rejects(service.invoke(context, { ...unnamed, provider_id: "early" }, {}), { code: "actions.provider_changed" },
+      "once the plugin stops, a saved reference to it is an ordinary changed provider");
+  }
+  // Two system providers of one identity in scopes that meet are refused; one system provider in two projects is two registrations.
+  {
+    const { register } = fresh();
+    register("platform", "system");
+    assert.throws(() => register("platform-two", "system"), { code: "kernel.capability_duplicate" });
+    const scoped = fresh();
+    scoped.register("platform", "system", "project-one");
+    scoped.register("platform", "system", "project-two");
+  }
+  // Between plugins the same name is still allowed, each under its own provider.
+  {
+    const { service, register } = fresh();
+    register("plugin-a", "plugin");
+    register("plugin-b", "plugin");
+    await assert.rejects(service.invoke(context, unnamed, {}), { code: "actions.provider_ambiguous" });
+  }
+});
+
+// Batch 113 W1-f (#2563 must-fix 3): an ambiguity names only the providers the caller could already see. Whether a call is ambiguous
+// is decided on the project's registrations, so a caller's permissions never re-route an unnamed call; who the candidates are is told
+// only of the ones its audience, permissions and allowed actions let it see, the same test as the directory's.
+test("W1-f an ambiguity names only the candidates the caller may see, never a hidden provider's id or title", async () => {
+  const base: ActionDefinition = { capability_id: "shared.private", version: 1, operation: "query", action: { title: "Echo", description: "Say who answered",
+    kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: [], subject_kinds: [],
+    input_schema: { type: "object" }, output_schema: { type: "object" } } };
+  const service = new ActionService(), ran: string[] = [];
+  const register = (provider_id: string, action: Partial<ActionDefinition["action"]>) => {
+    const definition = { ...base, action: { ...base.action, ...action } };
+    service.registerProvider({ provider: { provider_id, title: `Title ${provider_id}`, kind: "plugin" }, definitions: [definition],
+      handlers: [{ ...definition, handle: () => { ran.push(provider_id); return {}; } }] });
+  };
+  register("open-a", {});
+  register("open-b", {});
+  register("needs-permission", { permissions: ["secret:read"] });
+  register("agent-only", { audiences: ["agent"] });
+  const unnamed = { capability_id: base.capability_id, version: 1 };
+  const candidatesOf = (error: ActionError) => {
+    assert.equal(error.code, "actions.provider_ambiguous");
+    return (error.details as { candidates: { provider_id: string; title: string }[] }).candidates.map(candidate => candidate.provider_id);
+  };
+  const seenBy = async (caller: ActionCallContext) => {
+    let seen: string[] = [];
+    await assert.rejects(service.invoke(caller, unnamed, {}), (error: ActionError) => { seen = candidatesOf(error); return true; });
+    let lookedUp: string[] = [];
+    assert.throws(() => service.discoverOne(caller, unnamed), (error: ActionError) => { lookedUp = candidatesOf(error); return true; });
+    assert.deepEqual(lookedUp, seen, "the directory lookup names the same candidates as a call");
+    return seen;
+  };
+  assert.deepEqual(await seenBy(context), ["open-a", "open-b"], "a user without the permission sees neither the guarded nor the agent-only provider");
+  assert.deepEqual(await seenBy({ ...context, permissions: [...context.permissions, "secret:read"] }), ["needs-permission", "open-a", "open-b"]);
+  assert.deepEqual(await seenBy({ ...context, audience: "agent" }), ["agent-only", "open-a", "open-b"]);
+  assert.deepEqual(await seenBy({ ...context, allowed_actions: [{ ...unnamed, provider_id: "open-b" }] }), ["open-b"],
+    "an allow-list naming one provider leaves only that one to name; the unnamed call is still refused, never routed");
+  assert.deepEqual(ran, []);
+});
+
+// Batch 113 W1-f (#2563 must-fix 1b): an allow-list entry that names no provider admits only the platform's own action of that identity,
+// which is unique in its scope (a plugin cannot share it). A plugin's action is admitted only by an entry naming that plugin, so once a
+// second plugin registers the same identity a pinned call still reaches the one it meant, and the squatter is neither reached nor in the way.
+test("W1-f an allow-list entry without a provider admits only a system provider; a pinned call reaches its plugin despite a same-named squatter", async () => {
+  const base: ActionDefinition = { capability_id: "owner.contract.read", version: 1, operation: "query", action: { title: "Read", description: "Say who answered",
+    kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: [], subject_kinds: [],
+    input_schema: { type: "object" }, output_schema: { type: "object" } } };
+  const service = new ActionService(), ran: string[] = [];
+  const register = (provider_id: string, kind: "system" | "plugin", capability_id = base.capability_id) => {
+    const definition = { ...base, capability_id };
+    return service.registerProvider({ provider: { provider_id, title: provider_id, kind }, definitions: [definition],
+      handlers: [{ ...definition, handle: () => { ran.push(provider_id); return {}; } }] });
+  };
+  register("owner-plugin", "plugin");
+  register("system.service", "system", "service.read");
+  const owner = { capability_id: base.capability_id, version: 1 }, platform = { capability_id: "service.read", version: 1 };
+
+  // An unpinned entry: the platform's action is admitted, the plugin's is not (even while it is the only one of its name).
+  const unpinned = { ...context, allowed_actions: [owner, platform] };
+  await service.invoke(unpinned, platform, {});
+  await assert.rejects(service.invoke(unpinned, owner, {}), { code: "actions.forbidden" });
+  await assert.rejects(service.invoke(unpinned, { ...owner, provider_id: "owner-plugin" }, {}), { code: "actions.forbidden" });
+  assert.equal(service.discoverOne(unpinned, owner), undefined, "the directory agrees: an unpinned entry does not show a plugin's action");
+  assert.deepEqual(ran, ["system.service"]);
+
+  // A pinned entry and a pinned call reach exactly that plugin, before and after another plugin registers the same identity.
+  const pinned = { ...context, allowed_actions: [{ ...owner, provider_id: "owner-plugin" }] };
+  await service.invoke(pinned, { ...owner, provider_id: "owner-plugin" }, {});
+  register("squatter", "plugin");
+  await service.invoke(pinned, { ...owner, provider_id: "owner-plugin" }, {});
+  await service.invoke(context, { ...owner, provider_id: "owner-plugin" }, {});
+  await assert.rejects(service.invoke(pinned, { ...owner, provider_id: "squatter" }, {}), { code: "actions.forbidden" }, "the allow-list names the owner, not the squatter");
+  await assert.rejects(service.invoke(context, owner, {}), { code: "actions.provider_ambiguous" }, "an unnamed call is refused, never routed");
+  assert.deepEqual(ran, ["system.service", "owner-plugin", "owner-plugin", "owner-plugin"], "the squatter never ran");
 });

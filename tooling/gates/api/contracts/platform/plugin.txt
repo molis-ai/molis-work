@@ -9224,6 +9224,12 @@ export declare function parseItemPartReference(value: unknown): {
 
 export declare function pinActionSubject(client: ActionClient, caller: ActionExecutionContext, subject: ActionSubject): Promise<ArtifactPinResult>;
 
+export declare function pinProvider<T extends Readonly<Record<string, ActionReference>>>(actions: T, provider_id: string): {
+    readonly [K in keyof T]: T[K] & {
+        readonly provider_id: string;
+    };
+};
+
 export declare function pinnableSubjectKinds(client: ActionClient, caller: ActionCallContext): Promise<string[]>;
 
 export declare const placementRelationType: (role: PlacementRelationRole, side: "input" | "output") => string;

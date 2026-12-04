@@ -8,7 +8,7 @@ import type {
   LocalHostProjectReference,
   LocalHostStatus,
 } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ActionService, CapabilityRegistry, refuseCall, providerReplaced, referenceError, registeredActionMetadata, registeredOneActionMetadata, resolutionAvailability, resolveAction, type CallReports, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
+import { ActionService, CapabilityRegistry, callerSees, refuseCall, providerReplaced, referenceError, registeredActionMetadata, registeredOneActionMetadata, resolutionAvailability, resolveAction, type CallReports, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import { ActionError, requireSynchronous, type SyncActionClient, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference,
   type ActionProviderRegistration, type ActionView, type ActionSceneDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -299,7 +299,7 @@ export class LocalHost<Runtime> {
           caller.signal?.throwIfAborted();
           this.assertRunning();
         } catch (error) { return refuseCall(this.reports, bound, capability, error); }
-        const resolution = resolveAction(this.capabilities, bound, capability);
+        const resolution = resolveAction(this.capabilities, bound, capability, callerSees(bound));
         if (resolution.kind !== "found") return refuseCall(this.reports, bound, capability, referenceError(this.capabilities, bound, capability, resolution));
         const descriptor = resolution.descriptor;
         return this.line.enqueue(project, descriptor, () => {

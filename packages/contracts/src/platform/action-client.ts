@@ -27,6 +27,16 @@ export interface BoundActionClient {
   invoke<Input, Output>(definition: ActionDefinition<Input, Output>, input: Input, control?: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "page_context" | "locale" | "assert_authority_current" | "retainBackgroundAuthority" | "query_only" | "assert_memory_sources_current">, transport?: ActionInvokeTransport): Promise<Output>;
 }
 
+/**
+ * `actions` with each one pinned to `provider_id`. A caller that means one provider's action names it (batch 113 W1-f): plugins may
+ * share an action identity, and a reference without a provider is ambiguous once two do, so a platform call pinned here is neither
+ * taken by a same-named action nor stopped by the ambiguity. The owner's contract keeps its constants provider-free; the provider
+ * is the one its registration names, and the caller adds it.
+ */
+export function pinProvider<T extends Readonly<Record<string, ActionReference>>>(actions: T, provider_id: string): { readonly [K in keyof T]: T[K] & { readonly provider_id: string } } {
+  return Object.fromEntries(Object.entries(actions).map(([key, action]) => [key, { ...action, provider_id }])) as { readonly [K in keyof T]: T[K] & { readonly provider_id: string } };
+}
+
 const matchesActionReference = (view: ActionView, reference: ActionReference): boolean =>
   view.capability_id === reference.capability_id && view.version === reference.version
   && (!reference.provider_id || view.provider.provider_id === reference.provider_id);

@@ -2,7 +2,7 @@ import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/pl
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inDirectoryPass } from "./directory-pass.js";
 import { freezeActionDeclaration } from "./action-schema.js";
-import { requireResolvedAction, resolveAction } from "./action-resolution.js";
+import { requireResolvedAction, resolveAction, SYSTEM_IDENTITY_REASON, type ActionCandidateFilter, type ActionResolutionReference } from "./action-resolution.js";
 
 export type CapabilityHandler<Context, Input, Output> = (
   context: Context,
@@ -54,6 +54,13 @@ export class CapabilityRegistry<Context> {
   private readonly entries = new Map<string, RegisteredCapability<Context>>();
   /** The registrations of one identity and version, of every provider and scope: what `resolveAction` chooses among. */
   private readonly byIdentity = new Map<string, HostCapabilityDescriptor[]>();
+  /**
+   * Identities a system provider has registered, kept after it stops: the platform's actions are never shared with a plugin, so a
+   * plugin cannot take one over while the platform's provider is briefly gone (a reload) and receive the platform's calls.
+   */
+  private readonly systemIdentities = new Set<string>();
+  /** Plugin registrations withdrawn when a system provider took their identity, until their own provider stops (`withdrawn`). */
+  private readonly withdrawals = new Map<string, HostCapabilityDescriptor[]>();
   /** Registration order sorted once per change: every capability call looks something up here. */
   private ordered: HostCapabilityDescriptor[] | null = null;
   private registryGeneration = 0;
@@ -70,14 +77,24 @@ export class CapabilityRegistry<Context> {
   ): () => void {
     const descriptor = freezeActionDeclaration(normalizedDescriptor(definition));
     const key = capabilityKey(descriptor);
-    // Only the same provider's same version may not overlap: a Home registration covers every project, so it overlaps each of them.
-    const identity = identityKey(descriptor), siblings = this.byIdentity.get(identity) ?? [];
-    const overlapping = siblings.some(current =>
-      current.action_provider?.provider_id === descriptor.action_provider?.provider_id
-      && (!current.action_provider?.project_id || !descriptor.action_provider?.project_id
-        || current.action_provider.project_id === descriptor.action_provider.project_id));
-    if (overlapping) {
+    // Plugins may share a name and version with one another, each under its own provider; a Home registration covers every
+    // project, so it overlaps each of them. A system provider's identity is the platform's alone, whichever registered first.
+    const identity = identityKey(descriptor), system = descriptor.action_provider?.kind === "system";
+    const providerId = descriptor.action_provider?.provider_id;
+    let siblings = this.byIdentity.get(identity) ?? [];
+    const overlaps = (current: HostCapabilityDescriptor) => !current.action_provider?.project_id || !descriptor.action_provider?.project_id
+      || current.action_provider.project_id === descriptor.action_provider.project_id;
+    // The same provider twice, or two system providers, in scopes that meet: refused, as before W1-f.
+    if (siblings.some(current => overlaps(current) && (current.action_provider?.provider_id === providerId || (system && current.action_provider?.kind === "system")))) {
       throw kernelErrors.capability_duplicate(`Capability 已注册: ${key}`);
+    }
+    if (!system && this.systemIdentities.has(identity)) {
+      throw kernelErrors.capability_duplicate(`${SYSTEM_IDENTITY_REASON}: ${descriptor.capability_id}@${descriptor.version}`);
+    }
+    if (system) {
+      for (const taken of siblings) if (taken.action_provider?.kind !== "system") this.withdraw(taken);
+      siblings = this.byIdentity.get(identity) ?? [];
+      this.systemIdentities.add(identity);
     }
     const token = Symbol(key);
     this.ordered = null;
@@ -91,14 +108,31 @@ export class CapabilityRegistry<Context> {
     this.byIdentity.set(identity, [...siblings, descriptor]);
     return () => {
       const current = this.entries.get(key);
-      if (current?.token === token) {
-        this.entries.delete(key);
-        const rest = (this.byIdentity.get(identity) ?? []).filter(registered => registered !== descriptor);
-        if (rest.length) this.byIdentity.set(identity, rest); else this.byIdentity.delete(identity);
-        this.ordered = null;
-        this.registryGeneration += 1;
-      }
+      if (current?.token === token) this.remove(key, descriptor);
+      const withdrawn = this.withdrawals.get(identity)?.filter(registered => registered !== descriptor);
+      if (withdrawn?.length) this.withdrawals.set(identity, withdrawn); else this.withdrawals.delete(identity);
     };
+  }
+
+  private remove(key: string, descriptor: HostCapabilityDescriptor): void {
+    const identity = identityKey(descriptor);
+    this.entries.delete(key);
+    const rest = (this.byIdentity.get(identity) ?? []).filter(registered => registered !== descriptor);
+    if (rest.length) this.byIdentity.set(identity, rest); else this.byIdentity.delete(identity);
+    this.ordered = null;
+    this.registryGeneration += 1;
+  }
+
+  /** A plugin's registration of an identity a system provider now holds: removed, and kept to tell a caller that names it why. */
+  private withdraw(descriptor: HostCapabilityDescriptor): void {
+    this.remove(capabilityKey(descriptor), descriptor);
+    const identity = identityKey(descriptor);
+    this.withdrawals.set(identity, [...(this.withdrawals.get(identity) ?? []), descriptor]);
+  }
+
+  /** Registrations of this identity withdrawn because a system provider holds it (`resolveAction`'s refusal reads it). */
+  withdrawn(reference: { readonly capability_id: string; readonly version: number }): readonly HostCapabilityDescriptor[] {
+    return this.withdrawals.get(identityKey(reference)) ?? [];
   }
 
   /**
@@ -121,13 +155,11 @@ export class CapabilityRegistry<Context> {
   /**
    * The one registration a reference means where the caller can see it (`resolveAction`): its provider is the reference's
    * `provider_id`, or the `action_provider` of a descriptor passed back. Nothing visible is `undefined`; several providers and no
-   * provider named is the visible `actions.provider_ambiguous`, never a first pick. The descriptor is frozen, as in `descriptors`.
+   * provider named is the visible `actions.provider_ambiguous`, never a first pick, naming only the candidates `seen` lets the caller
+   * see (`callerSees`). The descriptor is frozen, as in `descriptors`.
    */
-  descriptor(reference: { readonly capability_id: string; readonly version: number; readonly provider_id?: string; readonly action_provider?: { readonly provider_id: string } },
-    projectId?: string | null): HostCapabilityDescriptor | undefined {
-    const providerId = reference.provider_id ?? reference.action_provider?.provider_id;
-    const resolution = resolveAction(this, { project_id: projectId ?? null },
-      { capability_id: reference.capability_id, version: reference.version, ...(providerId === undefined ? {} : { provider_id: providerId }) });
+  descriptor(reference: ActionResolutionReference, projectId?: string | null, seen?: ActionCandidateFilter): HostCapabilityDescriptor | undefined {
+    const resolution = resolveAction(this, { project_id: projectId ?? null }, reference, seen);
     return resolution.kind === "refused" ? undefined : requireResolvedAction(resolution);
   }
 

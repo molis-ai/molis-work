@@ -162,12 +162,13 @@ test("createActionMcpPorts with known uses O(1) discoverOne on standard names, r
   assert.deepEqual(await customAliasPorts.tools, [], "listing still succeeds");
 });
 
+// Two plugins (a platform identity cannot be shared, see action-service.test.ts W1-f reservation).
 test("W1-f: two providers' same-named actions list as two tools named with their provider; other tools keep their names and tools/list succeeds", async () => {
   const service = new ActionService();
   const other: ActionDefinition = { ...definition, capability_id: "test:other" };
   const ran: string[] = [];
   for (const [provider_id, title] of [["words-b", "Words B"], ["words-a", "Words A"]] as const) {
-    service.registerProvider({ provider: { provider_id, title, kind: "system" }, definitions: provider_id === "words-a" ? [definition, other] : [definition],
+    service.registerProvider({ provider: { provider_id, title, kind: "plugin" }, definitions: provider_id === "words-a" ? [definition, other] : [definition],
       handlers: [{ ...definition, handle: () => { ran.push(provider_id); return [provider_id]; } },
         ...(provider_id === "words-a" ? [{ ...other, handle: () => ["other"] }] : [])] });
   }

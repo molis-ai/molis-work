@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { assertReadOnlyEffects, captureActionRegistration, visibleAction } from "./action-execution-context.js";
+import { assertReadOnlyEffects, callerSees, captureActionRegistration, visibleAction } from "./action-execution-context.js";
 import { actionDirectoryLookup, actionKey } from "./action-directory-lookup.js";
 import { assertSceneHandler, consumeScene, protectSceneReads, runSceneEffect } from "./action-scene-execution.js";
 import { inDirectoryPass, outsideDirectoryPass, rememberInDirectoryPass } from "./directory-pass.js";
@@ -164,7 +164,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
         const owner = accepts && accepts.length ? { ...provider, adopts: accepts } : provider;
         const registeredDefinition = definitionForRegistration(definition, owner, handler.observation_source);
         const execute = registerActionExecution({ registeredDefinition, handler, validateInput, validateOutput,
-          registry: this.registry, resolve: (context, ref) => this.registry.descriptor(ref, context.project_id), availability, effects: this.effects });
+          registry: this.registry, resolve: (context, ref) => this.registry.descriptor(ref, context.project_id, callerSees(context)), availability, effects: this.effects });
         disposers.push(this.registry.register(registeredDefinition, execute,
           { availability, metadataAvailability: context => availability(context, true), synchronous: handler.execution === "sync" }));
       }
@@ -219,7 +219,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
 
   /** Resolve one visible dependency without projecting unrelated registrations. */
   discoverOne(context: ActionCallContext, reference: ActionReference): ActionView | undefined {
-    const descriptor = this.registry.descriptor(reference, context.project_id), provider = descriptor?.action_provider;
+    const descriptor = this.registry.descriptor(reference, context.project_id, callerSees(context)), provider = descriptor?.action_provider;
     if (!descriptor?.action || !provider || !visibleAction(descriptor as ActionDefinition, provider, context)) return undefined;
     return { capability_id: descriptor.capability_id, version: descriptor.version, operation: descriptor.operation,
       provider, action: descriptor.action, availability: this.registry.availability(context, descriptor) };
@@ -232,7 +232,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
 
   /** Host-only: pin one reviewed proposal without discovering the rest of the directory or invoking its handler. */
   prepareReview(context: ActionCallContext, offered: ActionView, input: unknown) {
-    const saved = captureActionRegistration(this.registry, ref => this.registry.descriptor(ref, context.project_id),
+    const saved = captureActionRegistration(this.registry, ref => this.registry.descriptor(ref, context.project_id, callerSees(context)),
       { capability_id: offered.capability_id, version: offered.version, provider_id: offered.provider.provider_id }, context);
     if (saved.definition.operation !== offered.operation || !isDeepStrictEqual(saved.definition.action, offered.action)) throw new ActionError("actions.definition_changed", "审查的能力合同已经变化");
     assertReadOnlyEffects(context, offered); assertCallerProvenance(offered.action, context);
@@ -242,7 +242,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
 
   /** Pin a related registration without constructing business input for it, e.g. the undo of a reversible action. */
   holdReviewRegistration(context: ActionCallContext, reference: ExactActionReference) {
-    const saved = captureActionRegistration(this.registry, ref => this.registry.descriptor(ref, context.project_id), reference, context);
+    const saved = captureActionRegistration(this.registry, ref => this.registry.descriptor(ref, context.project_id, callerSees(context)), reference, context);
     return this.registrationReviewControl(context, saved);
   }
 
@@ -639,7 +639,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
   }
 
   private resolve(context: ActionCallContext, reference: ActionReference): ActionResolution {
-    return resolveAction(this.registry, context, reference);
+    return resolveAction(this.registry, context, reference, callerSees(context));
   }
 
 

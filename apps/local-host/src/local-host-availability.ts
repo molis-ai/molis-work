@@ -1,6 +1,6 @@
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ActionSelection, ActionService, CapabilityRegistry, RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
-import { actionDirectoryLookup, judgmentRecommendationKeys, sampleRetainedActionDirectory, subjectOfferChoices, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
+import { actionDirectoryLookup, callerSees, judgmentRecommendationKeys, sampleRetainedActionDirectory, subjectOfferChoices, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ActionSceneUsage, type ActionSceneView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentReadCheckGeneration } from "@molis-ai/molis-work-plugin-runtime";
 import { admitPluginCall } from "./plugin-callers.js";
@@ -196,7 +196,7 @@ export class HostAvailability {
   /** Throws the reason when the Host's policy, or what the action needs, says the call cannot go ahead now. */
   async check(caller: ActionCallContext, capability: ActionReference): Promise<void> {
     if (caller.project_id) this.options.assertProjectAvailable?.(caller.project_id);
-    const definition = this.capabilities.descriptor(capability, caller.project_id);
+    const definition = this.capabilities.descriptor(capability, caller.project_id, callerSees(caller));
     if (!definition?.action || !definition.action_provider) return;
     admitPluginCall(caller, definition.action);
     const availability = this.capabilities.availability(caller, definition);

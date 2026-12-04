@@ -58,7 +58,10 @@ export function roundGateway(
       // Extension tools are part of this pack's identity (the catalog allows one registration per name and `prepare` compares content).
       hasExtensionTools, reviews, pinnedRevisions);
   const gateway = gatewayForRun && { ...gatewayForRun, declare: gatewayTools?.declare };
-  if (gateway) state.gatewayRuns.set(input.session_id, gateway);
+  if (gateway) {
+    state.gatewayRuns.set(input.session_id, gateway);
+    if (gatewayTools) { state.gatewayKnown.set(input.session_id, gatewayTools.known); state.gatewayOffered.set(input.session_id, gatewayTools.offered); }
+  }
   let hookId: string | undefined;
   let preparedExtensions: PreparedRoundExtension | undefined;
   try {
@@ -74,7 +77,7 @@ export function roundGateway(
             ? actionWorkVerdict(work) : workToolVerdict(work, context);
           if (verdict?.kind === "deny") return verdict;
           await mcp?.prepare(context.origin, context.toolName, context.input);
-          const problem = gateway ? await gatewayProblem(gateway, context.toolName, context.input, { calls: reviews, origin: context.origin }) : null;
+          const problem = gateway ? await gatewayProblem(gateway, context.toolName, context.input, gatewayTools?.known, gatewayTools?.offered, { calls: reviews, origin: context.origin }) : null;
           if (problem) return { kind: "deny" as const, why: problem };
           if (actionTools && "prepareReview" in actionTools) await actionTools.prepareReview(context.origin, context.toolName, context.input);
           return verdict ?? { kind: "allow" as const };

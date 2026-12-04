@@ -16,33 +16,60 @@ export interface ActionCandidate {
 export type ActionResolution =
   | { readonly kind: "found"; readonly descriptor: HostCapabilityDescriptor }
   | { readonly kind: "ambiguous"; readonly candidates: readonly ActionCandidate[] }
-  | { readonly kind: "refused"; readonly code: "actions.missing" | "actions.scope_mismatch"; readonly reason: string };
+  | { readonly kind: "refused"; readonly code: "actions.missing"; readonly reason: string };
 
 export interface ActionResolutionSource {
   /** Every registration with this exact identity and version, in any project. */
   candidates(reference: { readonly capability_id: string; readonly version: number }): readonly HostCapabilityDescriptor[];
+  /** Registrations withdrawn because a system provider holds their identity (`CapabilityRegistry`), for saying so to a caller that names them. */
+  withdrawn?(reference: { readonly capability_id: string; readonly version: number }): readonly HostCapabilityDescriptor[];
 }
+
+/** Why a registration a caller named is gone when a system provider took its identity: the platform's actions are never shared. */
+export const SYSTEM_IDENTITY_REASON = "这个能力的名称与版本属于平台，插件登记的同名能力已停用";
 
 export interface ActionResolutionReference {
   readonly capability_id: string;
   readonly version: number;
   readonly provider_id?: string;
+  /** A directory row passed back (`ActionView`) names its provider here. */
+  readonly provider?: { readonly provider_id?: string };
+  /** A registration passed back (`HostCapabilityDescriptor`) names its provider here. */
+  readonly action_provider?: { readonly provider_id?: string };
+}
+
+/**
+ * The provider a reference names: its own `provider_id`, or the provider of the directory row or registration a caller passes back.
+ * A caller that found one provider's action and hands that row back means that provider, so another provider registering the same
+ * id later neither takes the call over nor makes it ambiguous.
+ */
+export function referencedProviderId(reference: ActionResolutionReference): string | undefined {
+  return reference.provider_id ?? reference.provider?.provider_id ?? reference.action_provider?.provider_id;
 }
 
 const visibleIn = (descriptor: HostCapabilityDescriptor, projectId: string | null | undefined) =>
   !descriptor.action_provider?.project_id || descriptor.action_provider.project_id === projectId;
 
+/** Which registrations a caller may see (`callerSees`): an ambiguity names only these, never a provider hidden from the caller. */
+export type ActionCandidateFilter = (descriptor: HostCapabilityDescriptor) => boolean;
+
+/**
+ * Whether a reference names one registration is decided on what the caller's project has registered, so a caller's permissions never
+ * re-route a call that names no provider. Who the candidates are is told only of those `seen` lets the caller see: an ambiguity is
+ * never a way to learn another provider's id or title.
+ */
 export function resolveAction(registry: ActionResolutionSource, context: { readonly project_id?: string | null },
-  reference: ActionResolutionReference): ActionResolution {
+  reference: ActionResolutionReference, seen?: ActionCandidateFilter): ActionResolution {
   const all = registry.candidates(reference);
-  const named = reference.provider_id === undefined ? all : all.filter(descriptor => descriptor.action_provider?.provider_id === reference.provider_id);
+  const providerId = referencedProviderId(reference);
+  const named = providerId === undefined ? all : all.filter(descriptor => descriptor.action_provider?.provider_id === providerId);
   const visible = named.filter(descriptor => visibleIn(descriptor, context.project_id));
   if (visible.length === 1) return { kind: "found", descriptor: visible[0]! };
-  if (!visible.length) {
-    return named.length ? { kind: "refused", code: "actions.scope_mismatch", reason: "能力属于其他项目" }
-      : { kind: "refused", code: "actions.missing", reason: "能力未注册或版本已失效" };
-  }
-  return { kind: "ambiguous", candidates: sortedCandidates(visible.map(descriptor => actionCandidate(descriptor.action_provider, descriptor.action?.description))) };
+  // A registration only another project can see is, for this caller, not there: the same code, text and path as one that
+  // exists nowhere, so no answer tells a caller what another project has registered.
+  if (!visible.length) return { kind: "refused", code: "actions.missing", reason: "能力未注册或版本已失效" };
+  return { kind: "ambiguous", candidates: sortedCandidates((seen ? visible.filter(seen) : visible)
+    .map(descriptor => actionCandidate(descriptor.action_provider, descriptor.action?.description))) };
 }
 
 /** One provider as a candidate: its identity, plugin and name, and what its action says it does. */
@@ -81,13 +108,18 @@ export function resolutionError(resolution: Exclude<ActionResolution, { kind: "f
  */
 export function providerReplaced(registry: ActionResolutionSource, context: { readonly project_id?: string | null },
   reference: ActionResolutionReference, resolution: ActionResolution): boolean {
-  return resolution.kind === "refused" && resolution.code === "actions.missing" && reference.provider_id !== undefined
+  return resolution.kind === "refused" && resolution.code === "actions.missing" && referencedProviderId(reference) !== undefined
     && resolveAction(registry, context, { capability_id: reference.capability_id, version: reference.version }).kind !== "refused";
 }
 
 /** Why a reference resolves to no registration a caller may run: the provider changed, or the resolution's own reason. */
 export function referenceError(registry: ActionResolutionSource, context: { readonly project_id?: string | null },
   reference: ActionResolutionReference, resolution: Exclude<ActionResolution, { kind: "found" }>): ActionError {
+  const providerId = referencedProviderId(reference);
+  if (resolution.kind === "refused" && providerId !== undefined && registry.withdrawn?.(reference)
+    .some(descriptor => descriptor.action_provider?.provider_id === providerId && visibleIn(descriptor, context.project_id))) {
+    return new ActionError("actions.missing", SYSTEM_IDENTITY_REASON);
+  }
   return providerReplaced(registry, context, reference, resolution)
     ? new ActionError("actions.provider_changed", "能力提供方已变化，原引用不能自动替换") : resolutionError(resolution);
 }

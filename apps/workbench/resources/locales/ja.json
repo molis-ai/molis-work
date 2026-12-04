@@ -4115,6 +4115,7 @@
     "workbench.personal-account.status-unavailable": "アカウント状態を読み取れませんでした。",
     "workbench.personal-account.switching-accounts-please-wait": "アカウントを切り替えています。少々お待ちください。",
     "workbench.personal-account.there-unsaved-edits-running-tasks-cancel-return-save": "未保存の変更または実行中タスクがあります。「キャンセル」で戻って保存、「続行」で変更を破棄しタスクを停止します。切り替えますか？",
+    "workbench.personal-account.some-text-not-saved-yet-lost-leave": "まだ保存が終わっていない文字があります。このアカウントを離れると失われます。続けますか？",
     "workbench.personal-account.window-closed": "サインインウィンドウが閉じられました",
     "workbench.personal-account.window-not-responding": "応答のないページがあるためサインアウト・切替を中止しました。他ウィンドウを確認して再試行してください。",
     "workbench.picker.add": "追加",

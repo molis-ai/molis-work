@@ -145,20 +145,18 @@ test("FSS-35 ASR-04 words typed into a view's input within the typing pause are 
   const releaseOn = (side: { evaluate(expression: string): Promise<unknown> }, name: string) => side.evaluate(`window.${name}Released = false;
     document.addEventListener('molis-work:draft-flush', () => queueMicrotask(() => { window.${name}Release(); window.${name}Released = true; }), {once: true})`);
   await releaseOn(browser, "shellOwnSave");
-  assert.equal(await prepared("'reload'"),true,"a view whose input's save never settles is reported as not kept at the deadline");
+  assert.equal(await prepared("'reload'"),"late","a view whose input's save never settles is reported as not kept at the deadline");
   assert.equal(await browser.evaluate("window.shellOwnSaveReleased"),true,"the shell's own save was released, so only the view's save held on");
   await releaseOn(child, "frameOwnSave");
-  assert.equal(await prepared("'reload'"),true,"a shell input whose save never settles is reported as not kept at the deadline");
+  assert.equal(await prepared("'reload'"),"late","a shell input whose save never settles is reported as not kept at the deadline");
   assert.equal(await child.evaluate("window.frameOwnSaveReleased"),true,"the view's own save was released, so only the shell's save held on");
   // A view that never answers: one of its draft writes never lands, so it cannot answer the flush.
   await browser.evaluate("window.heldCacheOpen = caches.open; caches.open = () => new Promise(() => {})");
   await child.evaluate("void testPageDrafts.write('never-lands', 'held').catch(() => {})");
-  // A reload then asks whether to go on without that text; an account change is refused as a draft that could not be saved, so the
-  // person stays on the current account and can try again (ASR-04).
-  const unsaved = "failed: " + await browser.evaluate<string>("globalThis.t.text('common.parent.draft-could-not-be-saved-return-page-try')");
-  for (const [purpose, expected] of [["'reload'", true], ["'account'", unsaved]] as const) {
+  // The caller then asks the person once before going on without that text (language-switch-reload, personal-menu ASR-04).
+  for (const purpose of ["'reload'", "'account'"]) {
     await releaseOn(browser, "shellOwnSave");await releaseOn(child, "frameOwnSave");
-    assert.equal(await prepared(purpose),expected,`a view that does not answer cannot hold the ${purpose} switch past the deadline`);
+    assert.equal(await prepared(purpose),"late",`a view that does not answer cannot hold the ${purpose} switch past the deadline`);
     assert.deepEqual(await Promise.all([browser.evaluate("window.shellOwnSaveReleased"), child.evaluate("window.frameOwnSaveReleased")]),[true,true],
       "both own saves were released, so only the silent view reached the deadline");
   }

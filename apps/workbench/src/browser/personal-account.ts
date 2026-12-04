@@ -49,7 +49,8 @@ function observeAccountNavigation(cohort: Pick<ReturnType<typeof accountCohort>,
 
 async function prepareAccountChange(notice: HTMLElement, signal?: AbortSignal): Promise<boolean> {
   requiredElement(notice, '[data-account-transition-message]').textContent = uiText.text('workbench.personal-account.switching-accounts-please-wait');
-  await transition.prepare();
+  // Past the page's deadline some text has not finished saving (account-transition.ts): the person is asked once (user decision 102).
+  const late = await transition.prepare() === 'late';
   signal?.throwIfAborted();
   const unsaved = [...document.querySelectorAll('[data-assistant-context]')].some(node => {
     try { return JSON.parse(node.getAttribute('data-assistant-context') ?? '{}').unsaved === true; } catch { return false; }
@@ -57,7 +58,9 @@ async function prepareAccountChange(notice: HTMLElement, signal?: AbortSignal): 
   const drafts = window.parent === window && await transition.hasDrafts();
   signal?.throwIfAborted();
   const tasks = [...document.querySelectorAll('[data-background-tasks-count]')].some(node => Number(node.textContent) > 0);
-  if ((unsaved || drafts || tasks) && !confirm(uiText.text('workbench.personal-account.there-unsaved-edits-running-tasks-cancel-return-save'))) { transition.resume(); return false; }
+  const ask = unsaved || drafts || tasks ? 'workbench.personal-account.there-unsaved-edits-running-tasks-cancel-return-save'
+    : late ? 'workbench.personal-account.some-text-not-saved-yet-lost-leave' : null;
+  if (ask && !confirm(uiText.text(ask))) { transition.resume(); return false; }
   return true;
 }
 

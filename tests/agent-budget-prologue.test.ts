@@ -27,14 +27,17 @@ for (const mode of ["output", "thinking", "total", "turns", "duration"] as const
   // on how loaded the machine is (CI run 47217721069 spent them before it could send anything: requests 0≠1). Until then
   // the Runtime's monotonic clock stands still and a timer armed for the whole budget waits; once the request is in flight
   // both run on real time from there, so the budget still has to stop a model call that hangs.
-  let release: (() => void) | undefined;
+  // `intercepted` says the budget's timer and clock really were held until then, so an SDK that stops reading them through these
+  // globals fails here instead of passing quietly on an idle machine; `sentAtMs` is when the 1.5 s for stopping it starts.
+  let release: (() => void) | undefined, intercepted: boolean | undefined, sentAtMs: number | undefined;
   if (mode === "duration") {
     const realNow = performance.now.bind(performance), realSetTimeout = globalThis.setTimeout, realClearTimeout = globalThis.clearTimeout;
     const frozenAt = realNow(); let sentAt: number | undefined;
     t.mock.method(performance, "now", () => sentAt === undefined ? frozenAt : frozenAt + (realNow() - sentAt));
     const held = new Map<object, { run: () => void; timer?: ReturnType<typeof setTimeout>; cleared: boolean }>();
     t.mock.method(globalThis, "setTimeout", ((callback: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
-      if (sentAt !== undefined || ms !== 100) return realSetTimeout(callback, ms, ...args);
+      // The SDK arms it for ceil(deadline − now), which on fractional clock readings is 100 or 101.
+      if (sentAt !== undefined || ms === undefined || ms < 100 || ms > 101) return realSetTimeout(callback, ms, ...args);
       const handle = { ref: () => handle, unref: () => handle, hasRef: () => true, refresh: () => handle };
       held.set(handle, { run: () => callback(...args), cleared: false });
       return handle;
@@ -45,7 +48,8 @@ for (const mode of ["output", "thinking", "total", "turns", "duration"] as const
       entry.cleared = true; if (entry.timer) realClearTimeout(entry.timer);
     }) as typeof clearTimeout);
     release = () => {
-      sentAt = realNow();
+      intercepted = held.size > 0 && performance.now() === frozenAt;
+      sentAt = realNow(); sentAtMs = Date.now();
       for (const entry of held.values()) if (!entry.cleared) entry.timer = realSetTimeout(entry.run, 100);
     };
   }
@@ -65,7 +69,6 @@ for (const mode of ["output", "thinking", "total", "turns", "duration"] as const
     const owner = { project_id: "board", plugin_id: "fixture", install_id: "install", actor_id: "owner", directory: { canonical_path: home, realpath_verified: true } };
     const session = await adapter.createSession({ ...owner, title: "Budget" });
     const budget: AgentRunBudget = mode === "duration" ? { max_duration_ms: 100 } : mode === "total" ? { max_total_tokens: 1, max_turns: 5 } : mode === "turns" ? { max_turns: 1 } : { max_output_tokens: 7, max_turns: 1 };
-    const started = Date.now();
     const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Read the original file", budget,
       role: { role_id: "reader", version: 1, execution: "read-only", prompts: [], host_tools: ["read-file"] } });
     const view = await new Promise<AgentRunView>((resolve, reject) => {
@@ -76,7 +79,7 @@ for (const mode of ["output", "thinking", "total", "turns", "duration"] as const
     assert.deepEqual(handle.frozen.budget, budget);
     assert.equal(requests.length, 1, "an exhausted budget cannot dispatch another request");
     if (mode === "output" || mode === "thinking") { assert.equal(requests[0].max_tokens, 7); assert.equal(view.phase, "completed"); assert.equal(view.usage.tokens.output, 7); if (mode === "thinking") assert.deepEqual(requests[0].thinking, { type: "adaptive" }); }
-    else if (mode === "duration") { assert.equal(aborted, true); assert.equal(view.phase, "failed"); assert.ok(Date.now() - started < 1_500); }
+    else if (mode === "duration") { assert.equal(aborted, true); assert.equal(view.phase, "failed"); assert.equal(intercepted, true, "the budget's timer was held until the first request"); assert.ok(Date.now() - sentAtMs! < 1_500); }
     else { assert.ok(view.stop_reason && /budget|turn|token/i.test(view.stop_reason), JSON.stringify(view)); }
   } finally { await adapter.close(); await rm(home, { recursive: true, force: true }); }
 });

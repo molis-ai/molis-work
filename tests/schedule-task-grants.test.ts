@@ -74,7 +74,7 @@ test("PWA-148 日程 is Jelly's calendar and Schedule's reminders: notes, and ot
 test("PWA-148 the reminders query returns this project's reminders only, never another plugin's scheduled operation or its input", async () => {
   const job = (job_id: string, extra: Record<string, unknown> = {}) => ({ job_id, plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", capability_id: "todo.reminders.wake",
     object_ref: `secret-ref-${job_id}`, title: `title-${job_id}`, next_due_at: "2026-11-06T09:00:00.000Z", enabled: true, created_at: "c", updated_at: "u", ...extra });
-  const reminder = { text: "交周报", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", plugin_title: "待办", needs_confirmation: false,
+  const reminder = { text: "交周报", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", plugin_title: "待办", needs_confirmation: false, skipped: false,
     installation: { installation_id: "inst-secret", generation: "g", title: "待办", version: "1", publisher: "p" } };
   const unused = () => { throw new Error("unused"); };
   const ports: ScheduleActionPorts = { listJobs: () => [job("j-reminder", { reminder }), job("j-wakeup")] as never, listTasks: () => [],
@@ -84,7 +84,7 @@ test("PWA-148 the reminders query returns this project's reminders only, never a
   const call = (project_id: string) => handler.handle({ actor_id: "agent", project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["schedule:read"] } as never, {});
   const output = await call("p1");
   assert.deepEqual(output, { reminders: [{ job_id: "j-reminder", text: "交周报", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", plugin_title: "待办",
-    next_due_at: "2026-11-06T09:00:00.000Z", enabled: true, needs_confirmation: false }] });
+    next_due_at: "2026-11-06T09:00:00.000Z", enabled: true, needs_confirmation: false, skipped: false }] });
   for (const leak of ["operation-input-secret", "secret-ref", "inst-secret", "j-wakeup", "todo.reminders.wake"]) assert.ok(!JSON.stringify(output).includes(leak), `${leak} stays out`);
   await assert.rejects(Promise.resolve().then(() => call("p2")), { code: "actions.scope_mismatch" }, "another project's reminders are not read");
 });

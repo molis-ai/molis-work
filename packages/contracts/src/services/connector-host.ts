@@ -1,5 +1,6 @@
 import type { ConnectorAuthKind, ConnectorDirectoryGroupId, ConnectorCapability, ConnectorSetupLink, ConnectorMethodKind } from "../platform/plugin-integrations.js";
 import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
+import type { PluginConnectionDescription, PluginConnectionRequest, PluginConnectionResponse } from "../platform/plugin-connections.js";
 import { defineErrorCodes } from "../platform/action-errors.js";
 import type { ContractDescriptor } from "../platform/package.js";
 export type { ConnectorCheckObservation, ConnectorCallObservation, ConnectorObservations, ConnectorConnectionStatus } from "./connector-status.js";
@@ -69,6 +70,21 @@ export interface ConnectorCallControl {
   beforeEffect(): Promise<void>;
   /** Synchronous check after the last wait and immediately before dispatch or persistence. */
   current(): void;
+  /**
+   * The account the person chose for this source, for this call only. Present on a source's pull (its check gets it with N9); absent elsewhere.
+   * Requests go out with the account's credential (never handed to the integration) and only GET/HEAD, only to the service's own
+   * origins, only public addresses. The functions stop working when the call ends.
+   */
+  readonly account?: SourceAccountClient;
+}
+
+/**
+ * Read-only requests through the account behind one source call. No slot, no record key, no connection id, no credential, and no signal
+ * of the integration's own: the call's signal ends every request (an integration in the ExtensionHost could not hand one across anyway).
+ */
+export interface SourceAccountClient {
+  request(request: Omit<PluginConnectionRequest, "record_key" | "signal">): Promise<PluginConnectionResponse>;
+  describe(): Promise<PluginConnectionDescription>;
 }
 
 export interface ConnectorDriver {

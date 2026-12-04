@@ -482,6 +482,16 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **宿主：** 舞台数据读取（`local-web-actions.ts` 的 `stageReadAuthority`）原来按 `consumes`、角色名单与委托主体名单放行别家动作，改为以页面所属插件的身份问统一权限服务（同 0a 的 `actionPermission`）；自己的动作照旧放行。
   - **对调用方：** 插件作者删掉 Manifest 里的 `capabilities.consumes` 即可；调别家动作不需要任何名单，能不能调只看统一权限服务。仓内所有 Manifest、示例、Skill 与文档同 PR 删净。不新增错误码。
   - **快照：** `pnpm api:update` 重生 `contracts/platform/plugin-manifest.txt` 与 SDK 的快照。
+- **2026-12-04 第 113 批 C7：来源的拉取拿到本人选的账号 `ConnectorCallControl.account`，安装确认单带回集成包的来源**（S-95、S-104；统筹 12-04 裁定账号放在每次调用的 `control` 上、自带与外装同一个对象）：只新增可选成员、恢复 X-2a 暂撤的告知，开发前阶段不留兼容。
+  - **`contracts/services/connector-host`：** `ConnectorCallControl` 加可选 `account?: SourceAccountClient`；新接口 `SourceAccountClient { request(Omit<PluginConnectionRequest, "record_key" | "signal">), describe() }`。只在来源的拉取（`poll`）上给，来源检查（`health`）在 N9 才给。只许 GET、HEAD；没有槽名、记录键、连接 ID 与令牌，调用结束后函数不再可用。
+  - **`contracts/platform/plugin-integrations`：** `connection_services[].origins` 的说明改为「已装集成包、平台请求表没有的服务」才算数，跟着安装记录走（不再写发布者）。形状不变。
+  - **`contracts/platform/plugin-integrations`：** `IntegrationBinding` 加必填 `has_account: boolean`；新类型 `IntegrationSourceBinding`（宿主内部用的 binding，带连接 ID 与凭据引用）。已装集成包（有声明者）的 `createProvider` 收到的 binding 里 `connection_id`、`credential_ref` 都是 `null`，只凭 `has_account` 知道来源有没有账号；自带驱动暂时照拿这两个值，归 N9 删（安全评审 M1，统筹 12-04）。
+  - **`plugin-runtime`：** 新导出 `createSourceAccountClient(port, call)` 与类型 `SourceAccountPort`，每个请求前跑这次调用的 `current()`、`beforeEffect()`；新导出 `assertSourceAccountMethod(method)`（只许 GET、HEAD，别的报 `plugin.connections_read_only`），客户端与宿主侧 `sourceAccountRequests` 共用这一条规则。
+  - **`plugin-sdk` 的 `connectionDeclarationProblems`：** 加第四个参数 `integrates`（默认 `false`）：声明了来源类（`kind: "source"`）集成的 Manifest 可以只写 `connections:use` 不写槽，别的集成类型照旧要写；别的插件照旧要写槽。
+  - **`apps/local-host`：** 新导出 `sourceAccountRequests` 与类型 `SourceAccountCall`（宿主内部与测试用）。
+  - **安装预览：** 安装预览恢复 `origins` 字段（每项 `service_id`、`title`、`origins`，只列平台请求表没有的服务；X-2a 暂撤），设置页确认单加回一组「会带着你连接的账号访问这些地址」（三语词条 `workbench.settings-plugins.addresses-reached-with-your-account`），每个服务一个有边界的容器：服务名一行、每个来源等宽各占一行，不显示服务 ID。换版时每项多一个可选 `added`：相对已装版本新增的来源，确认单在这些来源后标「新增」（三语词条 `workbench.settings-plugins.origin-new`）；本人确认前它们收不到请求。
+  - **对调用方：** 仓内调用方同批改完；插件作者写 `control.account?.request(...)` 即可，不写的不受影响。自带驱动的 `ConnectorSourceAccount.credential()` 留到 N9 删。不新增错误码。
+  - **快照：** `pnpm api:update` 重生 `tooling/gates/api/contracts/services/connector-host.txt`。
 - **2026-12-04 第 113 批 U 线（#2577）：切换界面语言改为整页重新加载，删原地重绘的合同**（[瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) §5.9 第 93 条）
   - **删了什么：** `plugin-sdk/ui` 的 `redrawInPlace`、`takeWordsInPlace`；`contracts/platform/dom-events` 的 DOM 事件 `molis-work:language-changed` 与 `PAGE_STATE_OWNERS["document-language"]`；`contracts/platform/ui-text` 的 `UiTextProvider.produced?`；`design-system` 的 `./produced-text` 子路径（只服务原地换字，仓内无其他调用方）。
   - **对调用方：** 调用那两个 SDK 函数的插件编译失败，删掉调用即可（页面换语言后整页重新加载，按新语言从头画）；监听 `molis-work:language-changed` 的代码不再收到事件，无害，可删。不写兼容。仓内调用方同批删净。

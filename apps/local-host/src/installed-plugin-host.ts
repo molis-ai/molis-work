@@ -430,7 +430,9 @@ function integrationAttachments(home: string, partitionId: string, contribution:
       const forget = () => { if (attached.get(pluginId) === token) { if (prior) attached.set(pluginId, prior); else attached.delete(pluginId); } };
       try {
         const registry = await homeIntegrationRegistry(home);
-        if (!await registry.attach(manifest, record.install_id, () => contribution(pluginId), live, release.packaged.localePacks, partitionId)) forget();
+        // What the installation holds is read from its record on every use, so a grant the person takes back stops the next request (C-09).
+        const granted = (permission: string) => live() && (recordFor(pluginId)?.grants.includes(permission) ?? false);
+        if (!await registry.attach(manifest, record.install_id, () => contribution(pluginId), live, release.packaged.localePacks, partitionId, granted)) forget();
       } catch (error) {
         forget();
         throw error;

@@ -293,7 +293,8 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...backgroundDeclarationProblems(parsed.background, declaredPermissions, parsed.actions));
   problems.push(...retiredDeclarationProblems(parsed));
   problems.push(...demoSeedDeclarationProblems(parsed.demo_seed, parsed.actions));
-  problems.push(...connectionDeclarationProblems(parsed.connections, declaredPermissions));
+  problems.push(...connectionDeclarationProblems(parsed.connections, declaredPermissions, undefined,
+    Array.isArray(parsed.integrations) && parsed.integrations.some(item => isRecord(item) && item.kind === "source")));
   problems.push(...integrationDeclarationProblems(parsed));
   problems.push(...attentionDeclarationProblems(parsed.attention, declaredPermissions));
   problems.push(...readGroupDeclarationProblems(parsed.read_groups, parsed.actions));

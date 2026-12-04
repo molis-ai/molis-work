@@ -17,9 +17,14 @@ export function parseConnectionSlots(value: unknown, used: readonly string[]): P
   return value as PluginConnectionsDeclaration | undefined;
 }
 
-export function connectionDeclarationProblems(value: unknown, permissions: ReadonlySet<string>, used?: readonly string[]): string[] {
+/**
+ * `integrates`: the Manifest declares an integration of kind `source`. Then `connections:use` may stand without slots: it is what lets its sources use the
+ * account the person picked for them (`ConnectorCallControl.account`, S-95, C7), and that account is chosen on the source, not in a slot.
+ * No other integration kind is handed an account, so a Manifest whose integrations are all of another kind still has to name its slots.
+ */
+export function connectionDeclarationProblems(value: unknown, permissions: ReadonlySet<string>, used?: readonly string[], integrates = false): string[] {
   const declaresPermission = permissions.has(PLUGIN_CONNECTIONS_PERMISSION);
-  if (value === undefined) return declaresPermission ? [`声明了 ${PLUGIN_CONNECTIONS_PERMISSION} 就要在 connections.slots 里写明用哪些账号`] : [];
+  if (value === undefined) return declaresPermission && !integrates ? [`声明了 ${PLUGIN_CONNECTIONS_PERMISSION} 就要在 connections.slots 里写明用哪些账号`] : [];
   if (!isRecord(value)) return ["connections 必须为对象"];
   const extra = Object.keys(value).filter(field => field !== "slots");
   if (extra.length > 0) return [`connections 不认这些字段：${extra.join("、")}`];

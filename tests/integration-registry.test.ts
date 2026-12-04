@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import type { IntegrationProviderPort, PluginDefinition, PluginManifest, PluginPackagePayload, PluginStartContext, PluginIntegrationContribution } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
   IntegrationBinding,
+  IntegrationSourceBinding,
   PluginConnectionServiceDeclaration,
   PluginIntegrationDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
@@ -215,7 +216,7 @@ function fixturePlugin(
   });
 }
 
-const binding = (sourceId: string, extra: Partial<IntegrationBinding> = {}): IntegrationBinding =>
+const binding = (sourceId: string, extra: Partial<IntegrationSourceBinding> = {}): IntegrationSourceBinding =>
   ({ source_id: sourceId, connection_id: `connection-${sourceId}`, credential_ref: `secret:fixture:${sourceId}`, config: {}, ...extra });
 
 const holderOf = (pluginId: string, serviceId: string) => fixturePlugin(pluginId, [service(serviceId)], [{ integration_id: serviceId, kind: "source", service_id: serviceId }]);
@@ -407,7 +408,9 @@ test("RAC-519 a registered plugin gets no connection service and its binding hol
   const { context, binding: given } = seen[0]!;
   assert.equal(context.services?.connections, undefined, "owning a card does not open the connections service");
   assert.throws(() => context.requireGrant("connections:use"), { code: "plugin.grant_denied" });
-  assert.deepEqual(Object.keys(given).sort(), ["config", "connection_id", "credential_ref", "source_id"]);
+  // A driver of the Host's build still reads the two references until N9 (`handedBinding`); an installed package gets neither (S-95 C7).
+  assert.deepEqual(Object.keys(given).sort(), ["config", "connection_id", "credential_ref", "has_account", "source_id"]);
+  assert.equal(given.has_account, true);
   assert.equal(given.connection_id, "connection-mine");
   assert.equal(given.credential_ref, "secret:fixture:mine");
   assert.ok(!JSON.stringify(given).includes("service_id"), "the binding is not looked up by service");

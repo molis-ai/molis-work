@@ -1,4 +1,3 @@
-import { unassignedFeedAttention } from "./fixtures/feed-ledger.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { callAttention } from "@molis-ai/molis-work-plugin-feed";
+import { callAttention, feedOwnedAttention } from "@molis-ai/molis-work-plugin-feed";
 
 import { AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
 import { fromProjectConnection, FeedModule, type FeedModuleOptions } from "@molis-ai/molis-work-plugin-feed/store";
@@ -37,7 +36,7 @@ function feedModules(store: LocalProjectDatabase): {
     exists: (_projectId, subjectType, subjectId) =>
       subjectType === "feed_item" && feed.query.exists(subjectId),
   });
-  feed = new FeedModule(fromProjectConnection(store.db), unassignedFeedAttention(attention), {
+  feed = new FeedModule(fromProjectConnection(store.db), feedOwnedAttention(attention), {
     ledger: feedLedger(createContextLedger(store.db, { authorize: (access) => access.scope.kind === "personal" })),
   });
   return { attention, feed };

@@ -1,6 +1,6 @@
 {
   "note": "Recorded per-file TypeScript diagnostics for tooling/types/tsconfig.tests.json (Batch 100-2). May only shrink; update with `node scripts/gates/test-typecheck.mjs --update --base origin/main`.",
-  "total": 3638,
+  "total": 3635,
   "files": {
     "apps/workbench/src/browser/characters/action-client.ts": 8,
     "scripts/memory-evaluation/baseline.mts": 2,
@@ -243,7 +243,7 @@
     "tests/fixtures/coding-surface.ts": 1,
     "tests/fixtures/creative-pin-authority.ts": 6,
     "tests/fixtures/declared-rules.ts": 1,
-    "tests/fixtures/feed-assembly.ts": 2,
+    "tests/fixtures/feed-assembly.ts": 1,
     "tests/fixtures/goal-application.ts": 1,
     "tests/fixtures/goal-browser.ts": 2,
     "tests/fixtures/home-context-host.ts": 3,
@@ -368,7 +368,7 @@
     "tests/immersive-workbench.e2e.test.ts": 2,
     "tests/inbox-action-scenes.test.ts": 2,
     "tests/inbox-native-plugin.test.ts": 10,
-    "tests/inbox-plugin.test.ts": 9,
+    "tests/inbox-plugin.test.ts": 8,
     "tests/inbox-prepared-pages.test.ts": 1,
     "tests/installed-plugin-execution.test.ts": 5,
     "tests/installed-plugin-host.test.ts": 6,

@@ -31,6 +31,8 @@ import {jellyManifest} from '@molis-ai/molis-work-plugin-jelly';
 import {todoManifest} from '@molis-ai/molis-work-plugin-todo';
 import {scheduleManifest} from '@molis-ai/molis-work-plugin-schedule';
 import {feedManifest,FeedOutRuleStore} from '@molis-ai/molis-work-plugin-feed';
+import {GOALS_PLUGIN_ID, goalsActions} from '@molis-ai/molis-work-plugin-goals';
+import { person } from './fixtures/home-runtime.js';
 import {SourcesModule,fromProjectConnection} from '@molis-ai/molis-work-plugin-feed/store';
 import {openCharacters} from '@molis-ai/molis-work-module-characters';
 import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
@@ -121,9 +123,9 @@ function appearanceClient(home: string, actor: string) {
   return { client, close() { close(); owner.close(); } };
 }
 
-async function platformConfigPair(t: TestContext) {
+async function platformConfigPair(t: TestContext, plugins: readonly string[] = []) {
   // Attention is a platform registration even when Inbox is not running on either Home.
-  const pair = await syncOwnerPair(t, []);
+  const pair = await syncOwnerPair(t, plugins);
   const { source, owner } = pair;
   const withProject = <T>(side: typeof source, run: (db: LocalProjectDatabase['db'], projectId: string) => T): T => {
     const project = side.project();
@@ -145,7 +147,7 @@ async function platformConfigPair(t: TestContext) {
   await pin(2, '0');
   withProject(source, (db, projectId) => {
     const attention = new AttentionModule(db, { exists: () => true });
-    const { entry } = attention.commands.create({ project_id: projectId, entry_id: 'persisted-attention', subject_type: 'goal',
+    const { entry } = attention.commands.create({ project_id: projectId, entry_id: 'persisted-attention', owner_plugin_uuid: GOALS_PLUGIN_ID, subject_type: 'goal',
       subject_id: 'saved-goal', reason: 'manual' });
     attention.commands.setStatus(projectId, entry.entry_id, 'done', entry.revision);
   });
@@ -320,13 +322,14 @@ test('AC-M1-06 local space, another account, and a revoked account cannot read o
 });
 
 test('AP-04 synced attention_entries invalidate and refresh ATTENTION_OVERVIEW_SOURCE in search.db', { timeout: 60_000 }, async t => {
-  const { source, target, owner, space } = await platformConfigPair(t);
+  // The entry's owner is installed on both Homes: an owner's entries are read only while it is (batch 113 item 20).
+  const { source, target, owner, space } = await platformConfigPair(t, ['goals']);
   const sourceProject = source.project(), targetProject = target.project();
-  // Create an open attention entry on source so attentionOverviewRows projects it after sync arrives.
+  // Create an open attention entry on source so the merged reader projects it after sync arrives.
   const sourceStore = new LocalProjectDatabase(sourceProject.database_path);
   try {
     new AttentionModule(sourceStore.db, { exists: () => true }).commands.create({
-      project_id: sourceProject.project_id, entry_id: 'synced-open-attention', subject_type: 'goal', subject_id: 'open-goal', reason: 'manual',
+      project_id: sourceProject.project_id, entry_id: 'synced-open-attention', owner_plugin_uuid: GOALS_PLUGIN_ID, subject_type: 'goal_decision', subject_id: 'open-goal', reason: 'goal_decision',
     });
   } finally {
     sourceStore.close();
@@ -340,6 +343,8 @@ test('AP-04 synced attention_entries invalidate and refresh ATTENTION_OVERVIEW_S
   const event = origin.withReplica(replica => replica.next());
   assert.ok(event, 'source has an attention mutation ready to sync');
 
+  // Starting Goals there installs it: the reader reads an owner's entries from its installation, never from the entry's word.
+  await bindActionClient(target.actions(), () => ({ ...person(['goals:read'], targetProject.project_id), actor_id: owner })).invoke(goalsActions.list, {});
   const index = openOverviewIndex({ homeDirectory: target.home, partitionRoot });
   const attentionRowIds = () => index.rows({ partitions: [targetProject.project_id], kinds: ['notification'], limit: 50 })
     .filter(row => row.install_id === ATTENTION_OVERVIEW_SOURCE).map(row => row.row_id);
@@ -360,7 +365,8 @@ test('AP-04 synced attention_entries invalidate and refresh ATTENTION_OVERVIEW_S
     assert.deepEqual(attentionRowIds(), []);
     // Receiving synced attention_entries triggers partitionChanged(target.home, projectId, ATTENTION_OVERVIEW_SOURCE), refreshing the cached overview rows.
     destination.withReplica(replica => replica.receive({ ...event, revision: 1 }));
-    assert.ok(attentionRowIds().includes('synced-open-attention'),
+    // A row is named by its owner and the entry: entry ids are unique only within one owner (batch 113 item 20).
+    assert.ok(attentionRowIds().includes(`${GOALS_PLUGIN_ID}:synced-open-attention`),
       'synced open attention_entries must invalidate and refresh ATTENTION_OVERVIEW_SOURCE in search.db');
   } finally {
     index.close();

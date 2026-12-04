@@ -8,6 +8,8 @@ export declare const ATTENTION_CONTENT_REPLICA_ID = "attention_content";
 
 export declare const ATTENTION_NAME_PATTERN = "^[a-z][a-z0-9_]{0,63}$";
 
+export declare const ATTENTION_STATUS_TRANSITIONS: Readonly<Record<AttentionStatus, readonly AttentionStatus[]>>;
+
 export interface AttentionApi {
     readonly query: AttentionQuery;
     readonly commands: AttentionCommands;
@@ -22,13 +24,31 @@ export interface AttentionCommands {
         created: boolean;
     };
     setStatus(projectId: string, entryId: string, status: AttentionStatus, expectedRevision?: number): AttentionEntryRecord;
-    deleteSubject(projectId: string, subjectType: AttentionSubjectType, subjectId: string, ownerPluginId?: string | null): number;
+    deleteSubject(projectId: string, subjectType: AttentionSubjectType, subjectId: string, ownerPluginUuid: string): number;
 }
 
-export interface AttentionEntryRecord {
+export interface AttentionEntryRecord extends AttentionOwnedEntry {
+    project_id: string;
+    owner_plugin_uuid: string;
+}
+
+export interface AttentionEvent {
+    event_id: string;
     project_id: string;
     entry_id: string;
-    owner_plugin_id: string | null;
+    owner_plugin_uuid: string;
+    type: `attention_entry.${"created" | AttentionStatus | "deleted"}`;
+    subject_type: AttentionSubjectType;
+    subject_id: string;
+    at: string;
+}
+
+export interface AttentionEvents {
+    list(projectId: string, entryId?: string): AttentionEvent[];
+}
+
+export interface AttentionOwnedEntry {
+    entry_id: string;
     subject_type: AttentionSubjectType;
     subject_id: string;
     reason: AttentionReason;
@@ -40,39 +60,16 @@ export interface AttentionEntryRecord {
     completed_at: string | null;
 }
 
-export interface AttentionEvent {
-    event_id: string;
-    project_id: string;
-    entry_id: string;
-    owner_plugin_id: string | null;
-    type: `attention_entry.${"created" | AttentionStatus | "deleted"}`;
-    subject_type: AttentionSubjectType;
-    subject_id: string;
-    at: string;
-}
-
-export interface AttentionEvents {
-    list(projectId: string, entryId?: string): AttentionEvent[];
-}
-
 export interface AttentionQuery {
     list(projectId: string): AttentionEntryRecord[];
     get(projectId: string, entryId: string): AttentionEntryRecord;
-    listWaiting(projectId: string, declared: AttentionWaitingDeclarations): AttentionEntryRecord[];
-    getWaiting(projectId: string, entryId: string, declared: AttentionWaitingDeclarations): AttentionEntryRecord;
-    findActiveForSubject(projectId: string, subjectType: AttentionSubjectType, subjectId: string, ownerPluginId?: string | null): AttentionEntryRecord | null;
-    findForSubject(projectId: string, subjectType: AttentionSubjectType, subjectId: string, ownerPluginId?: string | null): AttentionEntryRecord[];
+    findActiveForSubject(projectId: string, subjectType: AttentionSubjectType, subjectId: string, ownerPluginUuid: string): AttentionEntryRecord | null;
+    findForSubject(projectId: string, subjectType: AttentionSubjectType, subjectId: string, ownerPluginUuid: string): AttentionEntryRecord[];
 }
 
 export type AttentionReason = string;
 
 export type AttentionStatus = "open" | "in_progress" | "done" | "dismissed";
-
-export interface AttentionSubjectDeclarations {
-    objectKind(ownerPluginId: string, subjectType: AttentionSubjectType): string | undefined;
-    subjectType(ownerPluginId: string, objectKind: string): AttentionSubjectType | undefined;
-    category(ownerPluginId: string, subjectType: AttentionSubjectType, reason: AttentionReason): AttentionCategory | undefined;
-}
 
 export interface AttentionSubjectResolver {
     exists(projectId: string, subjectType: AttentionSubjectType, subjectId: string): boolean;
@@ -89,11 +86,9 @@ export interface AttentionSurfaceEntry {
     entered_at: string;
 }
 
-export type AttentionWaitingDeclarations = ReadonlyMap<string, ReadonlySet<AttentionSubjectType>>;
-
 export interface CreateAttentionEntryInput {
     project_id: string;
-    owner_plugin_id?: string | null;
+    owner_plugin_uuid: string;
     subject_type: AttentionSubjectType;
     subject_id: string;
     reason: AttentionReason;

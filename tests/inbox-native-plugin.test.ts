@@ -72,6 +72,9 @@ function model(overrides: Partial<InboxUiModel> = {}): InboxUiModel {
   };
 }
 
+/** The owner the entries below stand for (an entry always has one). */
+const FEED_OWNER = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
+
 test("Workbench registers the Inbox UI Contribution through the generic UI Host", () => {
   const host = new UiHost();
   host.register(inboxUiContribution);
@@ -337,7 +340,7 @@ test("Inbox projection keeps references and ranks active entries first", () => {
     {
       project_id: "p1",
       entry_id: "done-1",
-      owner_plugin_id: null,
+      owner_plugin_uuid: FEED_OWNER,
       subject_type: "feed_item",
       subject_id: "item-1",
       reason: "manual",
@@ -351,7 +354,7 @@ test("Inbox projection keeps references and ranks active entries first", () => {
     {
       project_id: "p1",
       entry_id: "open-1",
-      owner_plugin_id: null,
+      owner_plugin_uuid: FEED_OWNER,
       subject_type: "feed_item",
       subject_id: "item-1",
       reason: "source_rule",
@@ -394,7 +397,7 @@ test("Inbox declares its page routes in the Manifest, the Runtime matches them, 
 
 
 test("RAC-2511 RAC-2514 Inbox stage retains missing subjects and filters their recommendations without swallowing failures", async t => {
-  const record = (id: string, subject_type: AttentionEntryRecord["subject_type"]): AttentionEntryRecord => ({ entry_id: id, owner_plugin_id: null, project_id: "owner-stage", subject_type,
+  const record = (id: string, subject_type: AttentionEntryRecord["subject_type"]): AttentionEntryRecord => ({ entry_id: id, owner_plugin_uuid: FEED_OWNER, project_id: "owner-stage", subject_type,
     subject_id: id + "-subject", reason: subject_type === "source_fault" ? "source_fault" : subject_type === "goal_decision" ? "goal_decision" : "manual", status: "open", revision: 1, detail: {},
     created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", completed_at: null });
   const records = [record("present", "feed_item"), record("missing-item", "feed_item"), record("missing-source", "source_fault"), record("missing-goal", "goal_decision")];

@@ -7,10 +7,11 @@ import { EVIDENCE_STORE, openEvidenceLedger } from "@molis-ai/molis-work-service
 import { PERSON_SETTINGS_STORE, openPersonSettings, type PersonSettingsInstallation } from "@molis-ai/molis-work-service-person-settings";
 import { OverviewService, overviewReach, type OverviewGrant, type OverviewLibrary } from "@molis-ai/molis-work-service-search";
 import {
-  createEvidenceContentStore, createLazyFileSecretStore, derivedIndex, homeSqlitePath, openHomeSqliteFile, openOverviewIndex, runWithMolisWorkHome, TEXT_SEARCH_STORE,
+  createEvidenceContentStore, createLazyFileSecretStore, derivedIndex, homeSqlitePath, openHomeSqliteFile, openOverviewIndex, openSqliteConnection, runWithMolisWorkHome, TEXT_SEARCH_STORE,
   type DerivedIndex, type LibraryTransactionHooks,
 } from "@molis-ai/molis-work-storage";
-import { attentionOverviewRows } from "@molis-ai/molis-work-module-attention-resumption";
+import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
+import { attentionOverviewNotificationRows } from "./attention-reader.js";
 import { partitionPluginScope, type PartitionPluginLease } from "./partition-plugin-assembly.js";
 import { hostLog } from "./host-log.js";
 import { liveObservation } from "./observation-live.js";
@@ -123,7 +124,7 @@ export function mainOverviewLibrary(home: string, partitionId: string, installId
 
 /**
  * The stamp of the platform's own "waiting on you" rows in the overview (R13, batch 108): not a plugin, so no installation; one library per
- * partition, read from the partition's main database by the attention module's projection (`attentionOverviewRows`).
+ * partition, read through the one merged Attention reader (`attentionOverviewNotificationRows`): each owner's entries with the person's handling.
  */
 export const ATTENTION_OVERVIEW_SOURCE = "system.attention";
 
@@ -135,8 +136,12 @@ export function attentionOverviewLibrary(home: string, partitionId: string): Ove
     path: file, kinds: ["notification"], table: "attention" };
 }
 
-/** Reads one attention library on a read-only connection; a main database not written yet holds nothing, a symlink or unreadable library stays dirty. */
-function readAttentionLibrary(home: string, library: OverviewLibrary): ReturnType<typeof attentionOverviewRows> | null {
+/**
+ * Reads one partition's "waiting on you" rows: its main database (the person's handling, the installations, the legacy shared entries)
+ * on a read-only connection, and each owner's own library through the reader. A main database not written yet holds nothing; a symlink,
+ * an unreadable library or an owner that could not be read stays dirty.
+ */
+function readAttentionLibrary(home: string, library: OverviewLibrary): Array<Readonly<Record<string, string | null>>> | null {
   try {
     assertOwnPartitionFile(home, library.partition_id, library.path);
   } catch {
@@ -149,13 +154,14 @@ function readAttentionLibrary(home: string, library: OverviewLibrary): ReturnTyp
     return (error as NodeJS.ErrnoException | null)?.code === "ENOENT" ? [] : null;
   }
   if (stat.isSymbolicLink() || !stat.isFile()) return null;
-  let db: ReturnType<typeof openHomeSqliteFile>;
-  try { db = openHomeSqliteFile(library.path, { readOnly: true }); } catch { return null; }
-  try { return attentionOverviewRows(db); } catch { return null; } finally { db.close(); }
+  // A connection that knows its file: the reader finds the partition's Home, and the Home's installations, from it.
+  let db: ReturnType<typeof openSqliteConnection>;
+  try { db = openSqliteConnection(library.path, { readonly: true }); } catch { return null; }
+  try { return attentionOverviewNotificationRows(db, home, library.partition_id); } catch { return null; } finally { db.close(); }
 }
 
-/** Clears one main-database plugin's rows from `<partition>/molis-work.db`'s `plugin_overview_rows` without creating the database or following symlinks. */
-export function forgetPartitionMainOverviewRows(home: string, partitionId: string, installId: string): void {
+/** Runs `work` on a partition's main database when it is there and a plain file; a cleanup never creates it nor follows a link. Best effort. */
+function onPartitionMainDatabase(home: string, partitionId: string, work: (db: ReturnType<typeof openHomeSqliteFile>) => void): void {
   let file: string;
   try {
     const realHome = realpathSync(home);
@@ -174,13 +180,28 @@ export function forgetPartitionMainOverviewRows(home: string, partitionId: strin
   try { db = openHomeSqliteFile(file); } catch { return; }
   try {
     db.exec("PRAGMA busy_timeout = 5000;");
-    const table = db.prepare("SELECT 1 AS found FROM sqlite_schema WHERE type = 'table' AND name = ?").get(OVERVIEW_MAIN_TABLE);
-    if (table) forgetMainOverviewRows(db, installId);
+    work(db);
   } catch {
-    // Best-effort cleanup when the database is unavailable or mid-deletion; overview index already removed the rows.
+    // Best-effort cleanup when the database is unavailable or mid-deletion.
   } finally {
     db.close();
   }
+}
+
+const hasTable = (db: ReturnType<typeof openHomeSqliteFile>, table: string) =>
+  db.prepare("SELECT 1 AS found FROM sqlite_schema WHERE type = 'table' AND name = ?").get(table) !== undefined;
+
+/** The person's handling of an owner's entries in one partition goes when the owner's data goes there (batch 113 item 20). */
+export function forgetPartitionAttentionHandling(home: string, partitionId: string, ownerPluginUuid: string): void {
+  onPartitionMainDatabase(home, partitionId, db => {
+    if (hasTable(db, "attention_dispositions")) new AttentionDispositions(db).forgetOwner(ownerPluginUuid);
+  });
+}
+
+/** Clears one main-database plugin's rows from `<partition>/molis-work.db`'s `plugin_overview_rows` without creating the database or following symlinks. */
+export function forgetPartitionMainOverviewRows(home: string, partitionId: string, installId: string): void {
+  // The overview index already removed the rows; this clears the platform's table behind it.
+  onPartitionMainDatabase(home, partitionId, db => { if (hasTable(db, OVERVIEW_MAIN_TABLE)) forgetMainOverviewRows(db, installId); });
 }
 
 export interface PartitionPlatformServicesOptions {

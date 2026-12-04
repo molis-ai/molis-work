@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import { attentionErrors, type AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { ContextEdge } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { PluginArtifactClient, PluginAttentionClient, PluginContextLedgerClient, PluginProjectDatabase, PluginProjectDatabaseTransaction, PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assembleFeedApplication, createFeedRuntimePorts, FEED_PLUGIN_ID, FEED_PROJECT_DATABASE } from "@molis-ai/molis-work-plugin-feed";
@@ -49,33 +49,34 @@ function world() {
   };
 
   let serial = 0;
+  // The platform writes a joined owner's entries under that owner's installation: the writer names no owner, and the fake stamps Feed's.
   const attention = standIn<PluginAttentionClient>({
-    list: () => entries(),
-    get: (entryId: string) => entries().find(entry => entry.entry_id === entryId) ?? assert.fail("no such entry"),
+    list: () => ({ items: entries(), next_cursor: null }),
+    get: (ref: { owner_plugin_uuid: string; entry_id: string }) =>
+      entries().find(entry => entry.owner_plugin_uuid === ref.owner_plugin_uuid && entry.entry_id === ref.entry_id) ?? (() => { throw attentionErrors.entry_not_found("no such entry"); })(),
     findActiveForSubject: () => null,
-    findForSubject: (subject: { owner_plugin_id: string; subject_type: string; subject_id: string }) =>
-      entries().filter(entry => entry.owner_plugin_id === subject.owner_plugin_id && entry.subject_type === subject.subject_type && entry.subject_id === subject.subject_id),
-    events: () => [],
+    findForSubject: (subject: { owner_plugin_uuid: string; subject_type: string; subject_id: string }) =>
+      entries().filter(entry => entry.owner_plugin_uuid === subject.owner_plugin_uuid && entry.subject_type === subject.subject_type && entry.subject_id === subject.subject_id),
     join: (joined: PluginProjectDatabaseTransaction, write: (writer: unknown) => unknown) => write({
-      create: (input: { owner_plugin_id: string; subject_type: Entry["subject_type"]; subject_id: string; reason: Entry["reason"]; detail?: Entry["detail"]; entry_id?: string }) => {
+      create: (input: { subject_type: Entry["subject_type"]; subject_id: string; reason: Entry["reason"]; detail?: Entry["detail"]; entry_id?: string }) => {
         if (fail.attention) throw new Error("the Inbox refused the entry");
-        const same = entries().find(entry => entry.owner_plugin_id === input.owner_plugin_id && entry.subject_type === input.subject_type
+        const same = entries().find(entry => entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === input.subject_type
           && entry.subject_id === input.subject_id && entry.reason === input.reason && (entry.status === "open" || entry.status === "in_progress"));
         if (same) return { entry: same, created: false };
-        const entry: Entry = { project_id: PROJECT, entry_id: input.entry_id ?? `entry-${++serial}`, owner_plugin_id: input.owner_plugin_id, subject_type: input.subject_type,
+        const entry: Entry = { project_id: PROJECT, entry_id: input.entry_id ?? `entry-${++serial}`, owner_plugin_uuid: FEED_PLUGIN_ID, subject_type: input.subject_type,
           subject_id: input.subject_id, reason: input.reason, status: "open", detail: input.detail ?? {}, revision: 1, created_at: AT, updated_at: AT, completed_at: null };
         joined.run("INSERT INTO fake_entries (entry_id, body) VALUES (?, ?)", [entry.entry_id, JSON.stringify(entry)]);
         return { entry, created: true };
       },
       setStatus: (entryId: string, status: Entry["status"], revision?: number) => {
-        const current = attention.get(entryId);
+        const current = attention.get({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: entryId });
         assert.ok(revision === undefined || revision === current.revision, "the revision Feed read");
         const next = { ...current, status, revision: current.revision + 1 };
         joined.run("UPDATE fake_entries SET body = ? WHERE entry_id = ?", [JSON.stringify(next), entryId]);
         return next;
       },
-      deleteSubject: (subject: { owner_plugin_id: string; subject_type: string; subject_id: string }) => {
-        const doomed = attention.findForSubject(subject);
+      deleteSubject: (subjectType: Entry["subject_type"], subjectId: string) => {
+        const doomed = attention.findForSubject({ owner_plugin_uuid: FEED_PLUGIN_ID, subject_type: subjectType, subject_id: subjectId });
         for (const entry of doomed) joined.run("DELETE FROM fake_entries WHERE entry_id = ?", [entry.entry_id]);
         return doomed.length;
       },
@@ -119,7 +120,7 @@ test("RAC-506 an item and its Inbox entry are written in the transaction Feed is
   assert.equal(w.count(FEED_ITEMS), 1);
   const [entry] = w.entries();
   assert.equal(w.entries().length, 1);
-  assert.deepEqual([entry!.owner_plugin_id, entry!.subject_type, entry!.subject_id, entry!.reason], [FEED_PLUGIN_ID, "feed_item", first.item.item_id, "source_rule"], "the entry is Feed's, for the item written beside it");
+  assert.deepEqual([entry!.owner_plugin_uuid, entry!.subject_type, entry!.subject_id, entry!.reason], [FEED_PLUGIN_ID, "feed_item", first.item.item_id, "source_rule"], "the entry is Feed's, for the item written beside it");
   assert.deepEqual(w.created, [entry!.entry_id], "and the application is told an entry was created, once");
 
   w.fail.attention = true;
@@ -154,22 +155,21 @@ test("RAC-506 Feed lists and finds the entries it owns, and not another plugin's
   const w = world();
   w.transact(() => w.ports.within(w.transaction, ACTOR, () => w.app.ingestItem(ingestInput("a"))));
   const [own] = w.entries();
-  const foreign: Entry = { ...own!, entry_id: "entry-goals", owner_plugin_id: GOALS, subject_type: "goal_decision", subject_id: "goal-1", reason: "goal_decision" };
+  const foreign: Entry = { ...own!, entry_id: "entry-goals", owner_plugin_uuid: GOALS, subject_type: "goal_decision", subject_id: "goal-1", reason: "goal_decision" };
   w.transaction.run("INSERT INTO fake_entries (entry_id, body) VALUES (?, ?)", [foreign.entry_id, JSON.stringify(foreign)]);
   assert.deepEqual(w.app.listInboxEntries(PROJECT).map(entry => entry.entry_id), [own!.entry_id]);
   assert.equal(w.app.getInboxEntry(PROJECT, own!.entry_id).entry_id, own!.entry_id);
   assert.throws(() => w.app.getInboxEntry(PROJECT, "entry-goals"), { code: "feed.entry_not_found" });
 });
 
-test("RAC-506 the Inbox port acts for this project and for Feed's own entries only", () => {
+test("RAC-506 the Inbox port acts for this project only; the entries it names are Feed's, as it names no owner", () => {
   const w = world(), attention = w.ports.attention({} as never);
   const create = (input: object) => attention.commands.create({ project_id: PROJECT, subject_type: "feed_item", subject_id: "item", reason: "manual", ...input });
   assert.throws(() => create({ project_id: "another-project" }), { code: "actions.forbidden" });
-  assert.throws(() => create({ owner_plugin_id: GOALS }), { code: "actions.forbidden" });
   assert.throws(() => attention.query.list("another-project"), { code: "actions.forbidden" });
   assert.throws(() => attention.query.get("another-project", "entry"), { code: "actions.forbidden" });
-  assert.throws(() => attention.query.findForSubject(PROJECT, "feed_item", "item", GOALS), { code: "actions.forbidden" });
-  assert.throws(() => attention.commands.deleteSubject(PROJECT, "feed_item", "item", GOALS), { code: "actions.forbidden" });
+  assert.throws(() => attention.query.findForSubject("another-project", "feed_item", "item"), { code: "actions.forbidden" });
+  assert.throws(() => attention.commands.deleteSubject("another-project", "feed_item", "item"), { code: "actions.forbidden" });
   assert.throws(() => attention.commands.setStatus("another-project", "entry", "done"), { code: "actions.forbidden" });
   assert.equal(w.entries().length, 0);
 });

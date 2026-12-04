@@ -371,5 +371,9 @@ export { syncAggregateDeclaration, parseSyncTracking, parseSyncAggregates } from
 export { syncSection, syncSectionsDeclaration, syncSectionsTracking } from './sync-sections.js';
 
 export { readLocalizedMarkdown } from "./localized-markdown.js";
+export {
+  ATTENTION_DETAIL_MAX_BYTES, ATTENTION_ID_MAX_LENGTH, assertAttentionDetail, assertAttentionTransition, attentionDeclares, attentionDetailProblem,
+  attentionEntries, attentionSyncBindings, checkAttentionEntry, isAttentionId, type AttentionEntriesWriter, type AttentionEntryCheck,
+} from "./attention-entries.js";
 export { checkOverviewRow, overviewRows, overviewEventWindowEnd, overviewColumns, type OverviewRowCheck, type OverviewRowsWriter } from "./overview-rows.js";
 export { partitionDeclarationProblems, type PartitionDeclarationFields } from "./partition-declarations.js";

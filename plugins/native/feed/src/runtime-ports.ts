@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { AttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import type { AttentionEntryRecord, AttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
-  PluginArtifactClient, PluginAttentionClient, PluginAttentionEntryInput, PluginAttentionWriter, PluginContextLedgerClient, PluginContextLedgerWriter,
+  PluginArtifactClient, PluginAttentionClient, PluginAttentionEntriesWriter, PluginAttentionEntryInput, PluginContextLedgerClient, PluginContextLedgerWriter,
   PluginProjectDatabase, PluginProjectDatabaseTransaction,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { FeedAssemblyPorts } from "./application-assembly.js";
@@ -53,18 +53,33 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
   const inProject = (projectId: string): void => {
     if (projectId !== services.projectId) throw new ActionError("actions.forbidden", "调用不属于这个项目");
   };
-  /** Feed's entries are Feed's: the owner is the installation, and a port asked to act for another owner refuses. */
-  const ownedByFeed = (owner: string | null | undefined): void => {
-    if (owner != null && owner !== FEED_PLUGIN_ID) throw new ActionError("actions.forbidden", "Feed 只能处理自己的 Inbox 事项");
+  const subject = (type: AttentionSubjectType, id: string) => ({ owner_plugin_uuid: FEED_PLUGIN_ID, subject_type: type, subject_id: id });
+  /**
+   * Feed's tables are in the shared project library, so its entries are written into the platform's table inside its own transaction
+   * (`services.attention.join`, deleted with that form by the Goals-move PR of batch 113 item 20).
+   */
+  const writeAttention = <T>(write: (writer: PluginAttentionEntriesWriter<AttentionEntryRecord>) => T): T => {
+    const { join } = services.attention;
+    if (!join) throw new ActionError("actions.execution_failed", "Feed's entries have no shared library to be written in");
+    return join(writing().transaction, write);
   };
-  const subject = (type: AttentionSubjectType, id: string) => ({ owner_plugin_id: FEED_PLUGIN_ID, subject_type: type, subject_id: id });
-  const writeAttention = <T>(write: (writer: PluginAttentionWriter) => T): T => services.attention.join(writing().transaction, write);
+  /** Feed's own entries, read a page at a time; another owner's are that owner's. */
+  const ownEntries = (): AttentionEntryRecord[] => {
+    const entries: AttentionEntryRecord[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = services.attention.list(cursor === undefined ? undefined : { cursor });
+      entries.push(...page.items.filter(entry => entry.owner_plugin_uuid === FEED_PLUGIN_ID));
+      cursor = page.next_cursor ?? undefined;
+    } while (cursor !== undefined);
+    return entries;
+  };
   const writeLedger = <T>(write: (writer: PluginContextLedgerWriter) => T): T => services.contextLedger.join(writing().transaction, write);
   const created = <T extends { entry: { entry_id: string }; created: boolean }>(result: T): T => {
     if (result.created) inboxCreated({ project_id: services.projectId, entry_id: result.entry.entry_id });
     return result;
   };
-  const createEntry = (input: Omit<PluginAttentionEntryInput, "owner_plugin_id">) => created(writeAttention(writer => writer.create({ ...input, owner_plugin_id: FEED_PLUGIN_ID })));
+  const createEntry = (input: PluginAttentionEntryInput) => created(writeAttention(writer => writer.create(input)));
 
   const sql: FeedSql = {
     get: (statement, ...params) => current().get(statement, ...params),
@@ -74,13 +89,13 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
   };
   const attention: FeedAttentionPort = {
     query: {
-      list: projectId => (inProject(projectId), services.attention.list()),
-      get: (projectId, entryId) => (inProject(projectId), services.attention.get(entryId)),
-      findForSubject: (projectId, type, id, owner) => (inProject(projectId), ownedByFeed(owner), services.attention.findForSubject(subject(type, id))),
+      list: projectId => (inProject(projectId), ownEntries()),
+      get: (projectId, entryId) => (inProject(projectId), services.attention.get({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: entryId })),
+      findForSubject: (projectId, type, id) => (inProject(projectId), services.attention.findForSubject(subject(type, id))),
     },
     commands: {
       create: input => {
-        inProject(input.project_id); ownedByFeed(input.owner_plugin_id);
+        inProject(input.project_id);
         return createEntry({ subject_type: input.subject_type, subject_id: input.subject_id, reason: input.reason,
           ...input.detail === undefined ? {} : { detail: input.detail }, ...input.entry_id === undefined ? {} : { entry_id: input.entry_id },
           ...input.at === undefined ? {} : { at: input.at } });
@@ -88,7 +103,7 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
       ensureFeedItem: (projectId, itemId, reason, detail) => (inProject(projectId),
         createEntry({ subject_type: "feed_item", subject_id: itemId, reason, ...detail === undefined ? {} : { detail } })),
       setStatus: (projectId, entryId, status, expectedRevision) => (inProject(projectId), writeAttention(writer => writer.setStatus(entryId, status, expectedRevision))),
-      deleteSubject: (projectId, type, id, owner) => (inProject(projectId), ownedByFeed(owner), writeAttention(writer => writer.deleteSubject(subject(type, id)))),
+      deleteSubject: (projectId, type, id) => (inProject(projectId), writeAttention(writer => writer.deleteSubject(type, id))),
     },
   };
   // A capture is pinned in the commit of the item it captures (`services.artifacts.join`); a platform without `join` gives Feed nowhere to pin it.

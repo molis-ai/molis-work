@@ -3,10 +3,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { createPluginPlatform, homeStores, LocalProjectDatabase, registerHostCode } from "@molis-ai/molis-work-app-local-host";
-import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AttentionWaitingDeclarations, AttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import type { PluginLifecycleState, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { attentionReader, createPluginPlatform, homeStores, LocalProjectDatabase, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import { PLUGIN_ATTENTION_WRITE_PERMISSION, type PluginLifecycleState, type PluginManifest, type PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   AttentionModule,
   assertAttentionEntryShape,
@@ -23,63 +23,135 @@ import { assertPortableConfig, homeStoreRegistry } from "@molis-ai/molis-work-st
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { installDatabaseFor, recordInstallation } from "./fixtures/plugin-installations.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { attentionOwnerPlugin } from "./fixtures/attention-owner-plugin.js";
+import { grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-// PG-094 S12 (specs/archive/repository-anti-corruption/slices/goals-s10-s11-runtime-switch.md §6): the person's Inbox is the unassigned entries and
-// the owned entries whose owner declared their kind (`attention.waiting` in its Manifest). It is the platform that reads the declaration
-// from the installation; Feed names no plugin.
+// Batch 113 item 20: the partition's Attention is read from each owner — every installation that declares `attention.subjects` and holds
+// `attention:write` — and every row is checked again against what its owner declared; the person's Inbox is the kinds an owner declared
+// as `attention.waiting`. The person's handling is the platform's own record (`attention_dispositions`), laid over the owner's row by
+// revision, never by a time the owner wrote. Feed names no plugin and neither does the Inbox.
 
 const PROJECT = "inbox-declarations";
+const FEED_OWNER = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
+const OWNER_A = "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", OWNER_B = "892f2ca9-bc9d-45ba-aad9-4f27b206e77e";
+const UNGRANTED = "5b1d8f43-2c6e-4f1a-9d0b-7e3a6c2f9b18", UNDECLARING = "c3e9a7d2-81f4-4b6c-a5e0-2d7f9b3c4a61";
+const GRANTED = { grants: [PLUGIN_ATTENTION_WRITE_PERMISSION] } as const;
 
 function fixture() {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-inbox-declarations-"));
   const store = new LocalProjectDatabase(join(directory, "project.db"));
   writeProjectRoot(store.db, PROJECT, new Date().toISOString());
   const attention = new AttentionModule(store.db, { exists: () => true }, { eventSink: () => undefined });
-  const entry = (subject_type: AttentionSubjectType, subject_id: string, owner_plugin_id?: string) => attention.commands.create({
-    project_id: PROJECT, subject_type, subject_id, reason: subject_type === "feed_item" ? "manual" : subject_type, ...(owner_plugin_id ? { owner_plugin_id } : {}) }).entry;
-  return { store, attention, entry, close: () => { store.close(); rmSync(directory, { recursive: true, force: true }); } };
+  const entry = (subject_type: AttentionSubjectType, subject_id: string, owner_plugin_uuid: string, reason: string = subject_type) =>
+    attention.commands.create({ project_id: PROJECT, owner_plugin_uuid, subject_type, subject_id, reason }).entry;
+  const install = (manifest: PluginManifest, state: PluginLifecycleState = "running", options: { grants?: readonly string[] } = GRANTED) =>
+    recordInstallation(store.db, manifest, state, options);
+  return { store, attention, entry, install, reader: () => attentionReader(store.db, undefined, PROJECT),
+    close: () => { store.close(); rmSync(directory, { recursive: true, force: true }); } };
 }
 
-const declared = (owners: Record<string, AttentionSubjectType[]>): AttentionWaitingDeclarations =>
-  new Map(Object.entries(owners).map(([owner, kinds]) => [owner, new Set(kinds)]));
-const idsOf = (entries: Array<{ entry_id: string }>) => entries.map(entry => entry.entry_id).sort();
-
-test("RAC-807 the Inbox is the unassigned entries and the owned ones whose owner declared that kind; nothing else", () => {
-  const data = fixture();
-  try {
-    const unassigned = data.entry("feed_item", "item-1");
-    const declaredKind = data.entry("goal_decision", "goal-1", "plugin.a");
-    const undeclaredKind = data.entry("source_fault", "source-1", "plugin.a");
-    const aForeignOwner = data.entry("goal_decision", "goal-1", "plugin.b");
-    const everyone = [unassigned, declaredKind, undeclaredKind, aForeignOwner];
-    const query = data.attention.query;
-
-    assert.deepEqual(idsOf(query.listWaiting(PROJECT, declared({ "plugin.a": ["goal_decision"] }))), idsOf([unassigned, declaredKind]));
-    // An owned kind its owner did not declare is not there, for a list and for a direct read alike.
-    for (const hidden of [undeclaredKind, aForeignOwner]) {
-      assert.throws(() => query.getWaiting(PROJECT, hidden.entry_id, declared({ "plugin.a": ["goal_decision"] })), { code: "attention.entry_not_found" });
-    }
-    assert.equal(query.getWaiting(PROJECT, declaredKind.entry_id, declared({ "plugin.a": ["goal_decision"] })).entry_id, declaredKind.entry_id);
-
-    // Declaring a kind opens the declarer's own rows only: plugin.b declaring goal_decision does not bring plugin.a's, nor the reverse.
-    assert.deepEqual(idsOf(query.listWaiting(PROJECT, declared({ "plugin.b": ["goal_decision"] }))), idsOf([unassigned, aForeignOwner]));
-    assert.deepEqual(idsOf(query.listWaiting(PROJECT, declared({ "plugin.a": ["goal_decision"], "plugin.b": ["goal_decision"] }))), idsOf([unassigned, declaredKind, aForeignOwner]));
-    // A plugin that declared another kind adds none of these.
-    assert.deepEqual(idsOf(query.listWaiting(PROJECT, declared({ "plugin.c": ["goal_decision", "source_fault"] }))), idsOf([unassigned]));
-    // With nothing declared the Inbox is the unassigned entries, and the full list is untouched.
-    assert.deepEqual(idsOf(query.listWaiting(PROJECT, declared({}))), idsOf([unassigned]));
-    assert.deepEqual(idsOf(query.list(PROJECT)), idsOf(everyone));
-  } finally {
-    data.close();
-  }
-});
+const idsOf = (entries: ReadonlyArray<{ entry_id: string }>) => entries.map(entry => entry.entry_id).sort();
+const NOT_FOUND = { code: "attention.entry_not_found" };
 
 /** A type in the owner's own words (batch 44 C8): the kind of object it refers to and the reason it gives. */
 const declaredSubject = (type: string) => ({ type, object_kind: type === "goal_decision" ? "goal" : "source", reasons: [{ id: type }] });
 const manifestOf = (pluginId: string, attention: { subjects: readonly string[]; waiting?: readonly string[] }): PluginManifest =>
   ({ ...goalsManifest, plugin_uuid: pluginId, attention: { ...attention, subjects: attention.subjects.map(declaredSubject) } }) as PluginManifest;
 
-// RAC-808 runs against the Inbox as it runs: the Inbox plugin started by the Plugin Runtime, reading the platform's projection
+test("RAC-807 (a)(b)(c) the merged read is each declaring, granted owner's own entries as it declared them; the Inbox is the kinds it declared waiting", () => {
+  const data = fixture();
+  try {
+    data.install(manifestOf(OWNER_A, { subjects: ["goal_decision", "source_fault"], waiting: ["goal_decision"] }));
+    data.install(manifestOf(OWNER_B, { subjects: ["goal_decision"] }));
+    // (a) One declares but was never granted `attention:write`; one was granted but declares nothing.
+    data.install(manifestOf(UNGRANTED, { subjects: ["goal_decision"], waiting: ["goal_decision"] }), "running", { grants: [] });
+    const { attention: _declared, ...silent } = goalsManifest;
+    data.install({ ...silent, plugin_uuid: UNDECLARING } as PluginManifest);
+    const waiting = data.entry("goal_decision", "goal-1", OWNER_A);
+    const quiet = data.entry("source_fault", "source-1", OWNER_A);
+    const peers = data.entry("goal_decision", "goal-1", OWNER_B);
+    const ungranted = data.entry("goal_decision", "goal-1", UNGRANTED);
+    const undeclaring = data.entry("goal_decision", "goal-1", UNDECLARING);
+    // Rows past any writer's check, as an owner's own library could hold them: (b) a reason it never declared, (c) a kind of object it
+    // never declared, another plugin's.
+    const unreasoned = data.entry("goal_decision", "goal-2", OWNER_A, "made_up");
+    const foreign = data.entry("feed_item", "item-1", OWNER_A);
+
+    const reader = data.reader();
+    assert.deepEqual(reader.owners.map(owner => owner.owner_plugin_uuid), [OWNER_A, OWNER_B].sort(), "only declaring owners holding attention:write");
+    assert.deepEqual(idsOf(reader.page(undefined).items), idsOf([waiting, quiet, peers]));
+    assert.deepEqual(idsOf(reader.page(undefined, reader.waiting).items), idsOf([waiting]), "the Inbox is the kinds the owner declared waiting");
+    assert.equal(reader.getWaiting(waiting.entry_id).entry_id, waiting.entry_id);
+    for (const hidden of [quiet, peers, unreasoned, foreign, ungranted, undeclaring]) assert.throws(() => reader.getWaiting(hidden.entry_id), NOT_FOUND);
+    for (const [owner, row] of [[OWNER_A, unreasoned], [OWNER_A, foreign], [UNGRANTED, ungranted], [UNDECLARING, undeclaring]] as const) {
+      assert.throws(() => reader.get({ owner_plugin_uuid: owner, entry_id: row.entry_id }), NOT_FOUND);
+    }
+    // A reference names its owner: another owner's id under it reaches nothing, and a subject is always one owner's.
+    assert.throws(() => reader.get({ owner_plugin_uuid: OWNER_B, entry_id: waiting.entry_id }), NOT_FOUND);
+    assert.deepEqual(idsOf(reader.findForSubject({ owner_plugin_uuid: OWNER_B, subject_type: "goal_decision", subject_id: "goal-1" })), idsOf([peers]));
+    assert.deepEqual(reader.findForSubject({ owner_plugin_uuid: UNGRANTED, subject_type: "goal_decision", subject_id: "goal-1" }), []);
+  } finally {
+    data.close();
+  }
+});
+
+test("RAC-807 (e) an owner switched off, held or removed shows nothing; a stopped or crashed one is still read", () => {
+  const data = fixture();
+  try {
+    const manifest = manifestOf(OWNER_A, { subjects: ["goal_decision"], waiting: ["goal_decision"] });
+    const row = data.entry("goal_decision", "goal-1", OWNER_A);
+    for (const [state, shown] of [["running", true], ["installed", true], ["crashed", true], ["disabled", false], ["quarantined", false], ["uninstalled", false]] as const) {
+      data.install(manifest, state);
+      const reader = data.reader();
+      assert.deepEqual(idsOf(reader.page(undefined).items), shown ? [row.entry_id] : [], state);
+      if (shown) assert.equal(reader.getWaiting(row.entry_id).entry_id, row.entry_id, state);
+      else assert.throws(() => reader.getWaiting(row.entry_id), NOT_FOUND, state);
+    }
+    // An installation whose build is not in the release archive declares nothing the platform can trust, nor one whose archived build is another.
+    const unarchived = manifestOf("98290e2c-48c6-48da-84b0-c136587762b9", { subjects: ["goal_decision"], waiting: ["goal_decision"] });
+    recordInstallation(data.store.db, unarchived, "running", { archived: false, ...GRANTED });
+    const swapped = manifestOf("86d00d91-0c31-4598-85c7-49d682ab45be", { subjects: ["goal_decision"] });
+    data.install(swapped);
+    new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(data.store.db)).save(createPluginRuntimeReleaseArtifact(
+      { ...swapped, name: "Another build", attention: { subjects: [declaredSubject("goal_decision")], waiting: ["goal_decision"] } } as PluginManifest, "export default {};"));
+    const stranger = data.entry("goal_decision", "goal-1", unarchived.plugin_uuid), swappedRow = data.entry("goal_decision", "goal-1", swapped.plugin_uuid);
+    for (const hidden of [stranger, swappedRow]) assert.throws(() => data.reader().getWaiting(hidden.entry_id), NOT_FOUND);
+  } finally {
+    data.close();
+  }
+});
+
+test("RAC-807 (f) the merged read pages by cursor across owners, as many as there are, with no cap of the platform's", () => {
+  const data = fixture();
+  try {
+    data.install(manifestOf(OWNER_A, { subjects: ["goal_decision"] }));
+    data.install(manifestOf(OWNER_B, { subjects: ["goal_decision"] }));
+    const all = [...Array.from({ length: 7 }, (_, index) => data.entry("goal_decision", `goal-a-${index}`, OWNER_A)),
+      ...Array.from({ length: 5 }, (_, index) => data.entry("goal_decision", `goal-b-${index}`, OWNER_B))];
+    const reader = data.reader();
+    for (const size of [1, 2, 5, 12, 50]) {
+      const seen: string[] = [];
+      let cursor: string | undefined, pages = 0;
+      do {
+        const page = reader.page({ page_size: size, ...cursor === undefined ? {} : { cursor } });
+        assert.ok(page.items.length <= size);
+        seen.push(...page.items.map(entry => entry.entry_id));
+        cursor = page.next_cursor ?? undefined;
+        pages += 1;
+      } while (cursor !== undefined);
+      assert.deepEqual(seen.toSorted(), idsOf(all), `page size ${size}`);
+      assert.equal(new Set(seen).size, seen.length, `no entry twice at page size ${size}`);
+      assert.ok(pages >= Math.ceil(all.length / size), `page size ${size}`);
+    }
+    assert.equal(reader.page(undefined).items.length, all.length, "the default page holds them all here");
+    for (const page_size of [0, -1, 1.5]) assert.throws(() => reader.page({ page_size }), { code: "actions.input_invalid" });
+    for (const cursor of ["not json", "[1,2]", JSON.stringify(["only-one"])]) assert.throws(() => reader.page({ cursor }), { code: "actions.input_invalid" });
+  } finally {
+    data.close();
+  }
+});
+
+// RAC-808 runs against the Inbox as it runs: the Inbox plugin started by the Plugin Runtime, reading the platform's merged read
 // (`services.attention.listWaiting`/`getWaiting`) of the installations recorded in the project. Each read asks the installations again, so an
 // owner stopped after the call was admitted, and even while a status change waited for its last check, has its rows gone from that read.
 async function runtimeInbox(t: TestContext) {
@@ -100,61 +172,55 @@ async function runtimeInbox(t: TestContext) {
   const started = await running.start([{ definition: registerHostCode(createInboxPlugin()) }]);
   assert.deepEqual([...started.running], [inboxManifest.plugin_uuid], JSON.stringify(started));
   const attention = new AttentionModule(store.db, { exists: () => true }, { eventSink: () => undefined });
-  const entry = (subject_type: AttentionSubjectType, subject_id: string, owner_plugin_id?: string) => attention.commands.create({
-    project_id: PROJECT, subject_type, subject_id, reason: subject_type === "feed_item" ? "manual" : subject_type, ...(owner_plugin_id ? { owner_plugin_id } : {}) }).entry;
+  const entry = (subject_type: AttentionSubjectType, subject_id: string, owner_plugin_uuid: string) =>
+    attention.commands.create({ project_id: PROJECT, owner_plugin_uuid, subject_type, subject_id, reason: subject_type }).entry;
   /** A person's call; `atCheck` runs at each time the platform asks whether the call still stands, with how many times it has asked. */
   const caller = (atCheck: (asked: number) => void = () => {}): ActionCallContext => {
     let asked = 0;
     return { actor_id: "owner", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS], assert_authority_current: () => atCheck(++asked) };
   };
-  const listed = async (who = caller()) => idsOf((await actions.client.invoke(who, inboxActions.list, {}) as { entries: Array<{ entry_id: string }> }).entries);
-  const setStatus = (who: ActionCallContext, entryId: string, status: "done" | "open") =>
-    actions.client.invoke(who, inboxActions.setStatus, { entry_id: entryId, status, expected_revision: attention.query.get(PROJECT, entryId).revision });
-  return { store, attention, entry, caller, listed, setStatus, install: (manifest: PluginManifest, state: PluginLifecycleState = "running") => recordInstallation(store.db, manifest, state) };
+  type Listed = { entry_id: string; status: string; revision: number; owner_status: string; handling: { status: string; seen_revision: number; by: string } | null };
+  const entries = async (who = caller()) => (await actions.client.invoke(who, inboxActions.list, {}) as { entries: Listed[] }).entries;
+  const listed = async (who = caller()) => idsOf(await entries(who));
+  const setStatus = async (who: ActionCallContext, entryId: string, status: "done" | "open") =>
+    (await actions.client.invoke(who, inboxActions.setStatus, { entry_id: entryId, status }) as { entry: Listed }).entry;
+  /** What the owner's rows and the person's handling are: what a refused change must leave as it was. */
+  const state = () => ({ entries: store.db.prepare("SELECT * FROM attention_entries ORDER BY entry_id").all(),
+    dispositions: store.db.prepare("SELECT * FROM attention_dispositions ORDER BY owner_plugin_uuid, entry_id").all() });
+  return { store, attention, entry, caller, entries, listed, setStatus, state,
+    install: (manifest: PluginManifest, lifecycle: PluginLifecycleState = "running") => recordInstallation(store.db, manifest, lifecycle, GRANTED) };
 }
 
 test("RAC-808 the Runtime Inbox follows the Manifests of the running installations in the project, and names no plugin of its own", async t => {
   const inbox = await runtimeInbox(t);
-  const unassigned = inbox.entry("feed_item", "item-1");
   const goalsRow = inbox.entry("goal_decision", "goal-1", GOALS_PLUGIN_ID);
-  const otherRow = inbox.entry("goal_decision", "goal-1", "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb");
-  const quietRow = inbox.entry("goal_decision", "goal-1", "892f2ca9-bc9d-45ba-aad9-4f27b206e77e");
+  const otherRow = inbox.entry("goal_decision", "goal-1", OWNER_A);
+  const quietRow = inbox.entry("goal_decision", "goal-1", OWNER_B);
   const hidden = async (row: { entry_id: string }) => {
-    const before = inbox.attention.query.get(PROJECT, row.entry_id);
+    const before = inbox.state();
     await assert.rejects(inbox.setStatus(inbox.caller(), row.entry_id, "done"), { code: "inbox.entry_not_found" });
-    assert.deepEqual(inbox.attention.query.get(PROJECT, row.entry_id), before, "a row the Inbox does not show is not changed through it");
+    assert.deepEqual(inbox.state(), before, "a row the Inbox does not show is not changed through it, nor handled");
   };
 
-  // No installation declares anything yet (the Inbox itself declares no kind of another's): only the unassigned entry.
-  assert.deepEqual(await inbox.listed(), idsOf([unassigned]));
+  // No installation declares anything yet (the Inbox itself declares no kind of another's): nothing.
+  assert.deepEqual(await inbox.listed(), []);
   inbox.install(goalsManifest);
-  assert.deepEqual(await inbox.listed(), idsOf([unassigned, goalsRow]), "the owner's own declaration opens its own row");
+  assert.deepEqual(await inbox.listed(), idsOf([goalsRow]), "the owner's own declaration opens its own row");
   // Plugins that declare the same kind without `waiting` stay their own: Goals' declaration is Goals', and a quiet plugin has none.
-  inbox.install(manifestOf("892f2ca9-bc9d-45ba-aad9-4f27b206e77e", { subjects: ["goal_decision"] }));
-  inbox.install(manifestOf("0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", { subjects: ["goal_decision", "source_fault"], waiting: ["source_fault"] }));
-  assert.deepEqual(await inbox.listed(), idsOf([unassigned, goalsRow]));
+  inbox.install(manifestOf(OWNER_B, { subjects: ["goal_decision"] }));
+  inbox.install(manifestOf(OWNER_A, { subjects: ["goal_decision", "source_fault"], waiting: ["source_fault"] }));
+  assert.deepEqual(await inbox.listed(), idsOf([goalsRow]));
   for (const row of [otherRow, quietRow]) await hidden(row);
 
-  // The declaration holds while the installation runs.
+  // The declaration holds while the installation is not switched off.
   inbox.install(goalsManifest, "disabled");
-  assert.deepEqual(await inbox.listed(), idsOf([unassigned]));
+  assert.deepEqual(await inbox.listed(), []);
   await hidden(goalsRow);
-  // An installation whose build is not in the release archive declares nothing the platform can trust, nor one whose archived build is another.
-  const unarchived = manifestOf("98290e2c-48c6-48da-84b0-c136587762b9", { subjects: ["goal_decision"], waiting: ["goal_decision"] });
-  recordInstallation(inbox.store.db, unarchived, "running", { archived: false });
-  const stranger = inbox.entry("goal_decision", "goal-1", unarchived.plugin_uuid);
-  const swapped = manifestOf("86d00d91-0c31-4598-85c7-49d682ab45be", { subjects: ["goal_decision"] });
-  inbox.install(swapped);
-  new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(inbox.store.db)).save(createPluginRuntimeReleaseArtifact(
-    { ...swapped, name: "Another build", attention: { subjects: [declaredSubject("goal_decision")], waiting: ["goal_decision"] } } as PluginManifest, "export default {};"));
-  const swappedRow = inbox.entry("goal_decision", "goal-1", swapped.plugin_uuid);
-  assert.deepEqual(await inbox.listed(), idsOf([unassigned]));
-  for (const row of [stranger, swappedRow]) await hidden(row);
 });
 
 test("RAC-808 an owner stopped after the Runtime Inbox admitted a call is gone from what that call reads or changes", async t => {
   const inbox = await runtimeInbox(t);
-  const unassigned = inbox.entry("feed_item", "item-1"), goalsRow = inbox.entry("goal_decision", "goal-1", GOALS_PLUGIN_ID);
+  const goalsRow = inbox.entry("goal_decision", "goal-1", GOALS_PLUGIN_ID);
   inbox.install(goalsManifest);
   // At every point a list asks whether the call still stands before its entries are read, Goals stops then: the list that follows does
   // not show its row. The last such point is the platform's read gate (`plugin-attention-service`); the checks after it are the
@@ -164,10 +230,10 @@ test("RAC-808 an owner stopped after the Runtime Inbox admitted a call is gone f
   assert.ok(lastRead >= 1 && probe >= lastRead, `a list asks its caller at least once before it reads (${lastRead} of ${probe})`);
   for (let at = 1; at <= lastRead; at += 1) {
     inbox.install(goalsManifest);
-    assert.deepEqual(await inbox.listed(inbox.caller(asked => { if (asked === at) inbox.install(goalsManifest, "disabled"); })), idsOf([unassigned]), `stopped at check ${at}`);
+    assert.deepEqual(await inbox.listed(inbox.caller(asked => { if (asked === at) inbox.install(goalsManifest, "disabled"); })), [], `stopped at check ${at}`);
   }
-  // A status change admitted while Goals ran, with Goals stopped at any of its later checks, changes nothing: the entry is read again in the
-  // write that would change it. A stop inside that write's own transaction would be part of it, so it is passed over.
+  // A status change admitted while Goals ran, with Goals switched off at any of its later checks, changes nothing: the entry is read again
+  // in the write that would record the handling. A stop inside that write's own transaction would be part of it, so it is passed over.
   inbox.install(goalsManifest);
   let checks = 0;
   await inbox.setStatus(inbox.caller(asked => { checks = asked; }), goalsRow.entry_id, "done");
@@ -176,19 +242,58 @@ test("RAC-808 an owner stopped after the Runtime Inbox admitted a call is gone f
   let refused = 0;
   for (let at = 1; at <= checks; at += 1) {
     inbox.install(goalsManifest);
-    const before = inbox.attention.query.get(PROJECT, goalsRow.entry_id);
+    const before = inbox.state();
     let stopped = false;
     const outcome = await inbox.setStatus(inbox.caller(asked => {
       if (asked !== at || inbox.store.db.inTransaction) return;
       inbox.install(goalsManifest, "disabled"); stopped = true;
     }), goalsRow.entry_id, "done").then(() => null, (error: unknown) => error);
-    if (!stopped) continue;
+    if (!stopped) {
+      await inbox.setStatus(inbox.caller(), goalsRow.entry_id, "open");
+      continue;
+    }
     assert.ok(outcome, `a stop at check ${at} refuses the change`);
     assert.equal((outcome as { code?: string }).code, "inbox.entry_not_found");
-    assert.deepEqual(inbox.attention.query.get(PROJECT, goalsRow.entry_id), before, `nothing changed after a stop at check ${at}`);
+    assert.deepEqual(inbox.state(), before, `nothing changed after a stop at check ${at}`);
     refused += 1;
   }
   assert.ok(refused >= 2, `stops before the read and after the last wait were both reached (${refused})`);
+});
+
+test("S-attention-handling the person's handling holds by revision: a time, a content change or a revision the owner forges does not undo it", async t => {
+  const inbox = await runtimeInbox(t);
+  inbox.install(goalsManifest);
+  const row = inbox.entry("goal_decision", "goal-1", GOALS_PLUGIN_ID);
+  const owned = () => inbox.attention.query.get(PROJECT, row.entry_id);
+  const shown = async () => (await inbox.entries()).find(entry => entry.entry_id === row.entry_id);
+  const forge = (sql: string, ...values: Array<string | number>) => inbox.store.db.prepare(`UPDATE attention_entries SET ${sql} WHERE entry_id = ?`).run(...values, row.entry_id);
+
+  const ownerRow = owned();
+  const handled = await inbox.setStatus(inbox.caller(), row.entry_id, "done");
+  assert.equal(handled.status, "done");
+  assert.equal(handled.owner_status, "open");
+  assert.equal(handled.handling?.status, "done");
+  assert.equal(handled.handling?.seen_revision, 1);
+  assert.deepEqual(owned(), ownerRow, "the person's handling never writes the owner's row");
+
+  // A time from the future, on the row and on its creation: the handling still holds, for the revision did not move.
+  forge("updated_at = ?, created_at = ?", "2999-12-31T23:59:59.000Z", "2999-12-31T23:59:59.000Z");
+  assert.equal((await shown())?.status, "done", "a later updated_at the owner wrote does not undo the person's handling");
+  // The content changed under the same revision: still the person's handling (the drift is logged without content).
+  forge("status = 'in_progress', detail_json = ?", JSON.stringify({ changed: true }));
+  assert.equal((await shown())?.status, "done", "the same revision with other content keeps the person's handling");
+  // A revision put back, or one that is not a revision, does not reopen it either: the first is still at or below what the person saw, the second is dropped.
+  forge("revision = 0");
+  assert.deepEqual(await inbox.listed(), [], "a row with no valid revision is not read at all");
+  forge("revision = 1, status = 'open', detail_json = '{}'");
+  assert.equal((await shown())?.status, "done");
+
+  // The owner's own next revision is its new state, shown over the earlier handling, which stays on record as what was seen.
+  inbox.attention.commands.setStatus(PROJECT, row.entry_id, "in_progress", 1);
+  const next = await shown();
+  assert.equal(next?.status, "in_progress");
+  assert.equal(next?.revision, 2);
+  assert.equal(next?.handling?.seen_revision, 1);
 });
 
 test("RAC-809 a Manifest's attention.waiting lists some of its attention.subjects, each once", () => {
@@ -292,7 +397,7 @@ test("P0-08 local Attention writes and personal sync replication share one valid
     for (const item of cases) {
       const created = data.attention.commands.create({
         project_id: PROJECT,
-        owner_plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51",
+        owner_plugin_uuid: FEED_OWNER,
         subject_type: item.subject_type,
         subject_id: item.subject_id,
         reason: item.reason,
@@ -305,7 +410,7 @@ test("P0-08 local Attention writes and personal sync replication share one valid
     const entries = data.store.db.prepare("SELECT * FROM attention_entries WHERE project_id = ?").all(PROJECT) as Array<Record<string, string | number | null>>;
     const events = data.store.db.prepare("SELECT * FROM attention_events WHERE project_id = ?").all(PROJECT) as Array<Record<string, string | number | null>>;
     const definition = attentionContentReplicationDefinition(assertPortableConfig);
-    assert.doesNotThrow(() => definition.validate({ attention_entries: entries, attention_events: events }, PROJECT));
+    assert.doesNotThrow(() => definition.validate({ attention_entries: entries, attention_events: events, attention_dispositions: [] }, PROJECT));
   } finally {
     data.close();
   }
@@ -316,6 +421,7 @@ test("P0-08 Attention detail anti-abuse bounds match identically between local w
   try {
     const valid = data.attention.commands.create({
       project_id: PROJECT,
+      owner_plugin_uuid: FEED_OWNER,
       subject_type: "feed_item",
       subject_id: "item-base",
       reason: "manual",
@@ -342,6 +448,7 @@ test("P0-08 Attention detail anti-abuse bounds match identically between local w
       assert.throws(
         () => data.attention.commands.create({
           project_id: PROJECT,
+          owner_plugin_uuid: FEED_OWNER,
           subject_type: "feed_item",
           subject_id: `bad-${index}`,
           reason: "manual",
@@ -352,7 +459,7 @@ test("P0-08 Attention detail anti-abuse bounds match identically between local w
       );
       const mutatedEntries = baseEntries.map((row) => ({ ...row, detail_json: JSON.stringify(candidate.detail) }));
       assert.throws(
-        () => definition.validate({ attention_entries: mutatedEntries, attention_events: baseEvents }, PROJECT),
+        () => definition.validate({ attention_entries: mutatedEntries, attention_events: baseEvents, attention_dispositions: [] }, PROJECT),
         { code: "attention.invalid_reference" },
         `sync validation must reject: ${candidate.label}`,
       );
@@ -364,11 +471,110 @@ test("P0-08 Attention detail anti-abuse bounds match identically between local w
     );
     const malformedEntries = baseEntries.map((row) => ({ ...row, detail_json: "{not-valid-json" }));
     assert.throws(
-      () => definition.validate({ attention_entries: malformedEntries, attention_events: baseEvents }, PROJECT),
+      () => definition.validate({ attention_entries: malformedEntries, attention_events: baseEvents, attention_dispositions: [] }, PROJECT),
       { code: "attention.invalid_reference" },
       "malformed detail_json must fail with attention.invalid_reference rather than raw SyntaxError",
     );
   } finally {
     data.close();
   }
+});
+
+// An owner with a library of its own in the partition (`databases.partition`, `ATTENTION_TABLE_SQL` in its schema): its entries are written
+// there by the SDK in its own transaction, read from there by the platform, and the person's handling is the platform's record beside it.
+async function ownLibraryOwner(t: TestContext) {
+  const owner = attentionOwnerPlugin();
+  // Archived as an installed build is: its Manifest is what the platform reads the owner's declaration from.
+  const served = await serveHomeRuntime(t, { pluginFixtures: { project: [{ definition: owner.definition,
+    releaseArtifact: { capture: () => "export {}", restore: () => owner.definition } }] } });
+  const space = await served.project("Own library");
+  await grantPartitionFixture(served.host, space, owner.id, owner.permissions);
+  const client = served.host.actionClient(space.reference), caller = person(owner.permissions, space.project_id);
+  const run = <Input, Output>(action: ActionDefinition<Input, Output>, input: Input) => client.invoke(caller, action, input) as Promise<Output>;
+  const listed = async (input: { waiting?: boolean; page_size?: number; cursor?: string } = {}) => run(owner.list, input);
+  return { ...served, space, owner, run, listed };
+}
+
+test("RAC-807 an owner's own library: what it raises is read from there, the person's handling holds by revision, its next revision shows again", async t => {
+  const f = await ownLibraryOwner(t);
+  const raised = await f.run(f.owner.raise, { subject_id: "review-1" });
+  assert.equal(raised.created, true);
+  await f.run(f.owner.raise, { subject_type: "note", subject_id: "note-1", reason: "note" });
+  const all = await f.listed(), waiting = await f.listed({ waiting: true });
+  assert.deepEqual(all.items.map(entry => [entry.owner_plugin_uuid, entry.subject_type, entry.status]).sort(),
+    [[f.owner.id, "note", "open"], [f.owner.id, "review", "open"]]);
+  assert.deepEqual(waiting.items.map(entry => entry.entry_id), [raised.entry.entry_id], "the Inbox is the kinds it declared waiting");
+
+  const settled = await f.run(f.owner.settle, { owner_plugin_uuid: f.owner.id, entry_id: raised.entry.entry_id, status: "done", seen_revision: 1 });
+  assert.deepEqual([settled.status, settled.owner_status, settled.revision, settled.handling?.seen_revision], ["done", "open", 1, 1]);
+  assert.equal((await f.listed({ waiting: true })).items[0]?.status, "done");
+  // The owner raises it again: its next revision is the state in effect over the earlier handling.
+  assert.equal((await f.run(f.owner.reraise, { entry_id: raised.entry.entry_id, status: "open" })).revision, 2);
+  const again = (await f.listed({ waiting: true })).items[0];
+  assert.deepEqual([again?.status, again?.revision, again?.handling?.seen_revision], ["open", 2, 1]);
+});
+
+/** What the platform reads of the partition's Attention, from outside every owner: the overview's and the Inbox's one read. */
+async function partitionAttention(f: Awaited<ReturnType<typeof ownLibraryOwner>>) {
+  return f.host.withProject(f.space.reference, runtime => {
+    const reader = attentionReader(runtime.store.db, f.home, f.space.project_id);
+    const handled = (runtime.store.db.prepare("SELECT entry_id, status FROM attention_dispositions WHERE owner_plugin_uuid = ? ORDER BY entry_id")
+      .all(f.owner.id) as Array<{ entry_id: string; status: string }>).map(row => [row.entry_id, row.status]);
+    return { entries: reader.page(undefined).items.map(entry => [entry.entry_id, entry.status]), handled };
+  });
+}
+
+test("S-attention-handling an owner's own library: a time, a content change or a revision it forges does not undo the person's handling", async t => {
+  const f = await ownLibraryOwner(t);
+  const { entry } = await f.run(f.owner.raise, { subject_id: "review-1" });
+  const forge = (set: string, ...values: PluginSqlValue[]) => f.run(f.owner.forge, { set, values, entry_id: entry.entry_id });
+  const shown = async () => (await f.listed()).items.find(row => row.entry_id === entry.entry_id);
+  await f.run(f.owner.settle, { owner_plugin_uuid: f.owner.id, entry_id: entry.entry_id, status: "done", seen_revision: 1 });
+
+  assert.equal(await forge("updated_at = ?, created_at = ?", "2999-12-31T23:59:59.000Z", "2999-12-31T23:59:59.000Z"), 1);
+  assert.equal((await shown())?.status, "done", "a later updated_at the owner wrote does not undo the person's handling");
+  await forge("status = 'in_progress', detail_json = ?", JSON.stringify({ changed: true }));
+  assert.equal((await shown())?.status, "done", "the same revision with other content keeps the person's handling");
+  await assert.rejects(forge("revision = 0"), "its table's format refuses a row that is not a revision");
+  assert.equal((await shown())?.revision, 1);
+  // (b) A row of a kind it never declared is not read at all; the declared row reads again once put back.
+  await forge("subject_type = 'undeclared'");
+  assert.equal(await shown(), undefined, "an undeclared kind is dropped");
+  await forge("subject_type = 'review', status = 'open', detail_json = '{}'");
+  assert.equal((await shown())?.status, "done");
+});
+
+test("RAC-807 (a)(e) an owner's own library: without attention:write, switched off or removed it shows nothing, and removing it forgets the person's handling", async t => {
+  const f = await ownLibraryOwner(t);
+  const { entry } = await f.run(f.owner.raise, { subject_id: "review-1" });
+  await f.run(f.owner.settle, { owner_plugin_uuid: f.owner.id, entry_id: entry.entry_id, status: "dismissed", seen_revision: 1 });
+  assert.deepEqual(await partitionAttention(f), { entries: [[entry.entry_id, "dismissed"]], handled: [[entry.entry_id, "dismissed"]] });
+
+  const { platform, install } = await grantPartitionFixture(f.host, f.space, f.owner.id, f.owner.permissions.filter(grant => grant !== PLUGIN_ATTENTION_WRITE_PERMISSION));
+  assert.deepEqual((await partitionAttention(f)).entries, [], "(a) an owner without attention:write is read nowhere");
+  await grantPartitionFixture(f.host, f.space, f.owner.id, f.owner.permissions);
+  assert.deepEqual((await partitionAttention(f)).entries, [[entry.entry_id, "dismissed"]], "granted again, its entries and the handling read again");
+
+  await platform.runtime.stop(install.install_id);
+  assert.equal(platform.runtime.get(install.install_id).state, "disabled");
+  assert.deepEqual(await partitionAttention(f), { entries: [], handled: [[entry.entry_id, "dismissed"]] }, "(e) switched off: nothing shown, the handling kept");
+  // An uninstall that keeps the owner's data keeps the handling with its entries; one that removes the data forgets the handling too.
+  await platform.runtime.uninstall(install.install_id, { retain_private_data: false });
+  assert.deepEqual(await partitionAttention(f), { entries: [], handled: [] }, "(e) removed: nothing shown and the person's handling forgotten");
+});
+
+test("RAC-807 (f) an owner's own library is read a page at a time with no cap of the platform's", async t => {
+  const f = await ownLibraryOwner(t);
+  const raised: string[] = [];
+  for (let index = 0; index < 7; index += 1) raised.push((await f.run(f.owner.raise, { subject_id: `review-${index}` })).entry.entry_id);
+  const seen: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await f.listed({ page_size: 3, ...cursor === undefined ? {} : { cursor } });
+    assert.ok(page.items.length <= 3);
+    seen.push(...page.items.map(entry => entry.entry_id));
+    cursor = page.next_cursor ?? undefined;
+  } while (cursor !== undefined);
+  assert.deepEqual([...seen].sort(), [...raised].sort());
+  assert.equal(new Set(seen).size, seen.length, "no entry on two pages");
 });

@@ -37,7 +37,7 @@ const opened = shape([PROJECT_DATABASE_BASELINE.schema, ...declaring.map(manifes
  * and acceptance subjects too. Since batch 109 (109-1) no plugin table does: a partition's library holds one project, so the plugins'
  * tables (Goals' board, Coding, Feed, Inbox, Risk) carry no `project_id` and point at nothing of the platform's.
  */
-const ROOTED = ["acceptance_subjects", "attention_entries", "events", "guidance_entries", "guidance_revisions", "idempotency_records", "library_artifacts", "process_items",
+const ROOTED = ["acceptance_subjects", "attention_dispositions", "attention_entries", "events", "guidance_entries", "guidance_revisions", "idempotency_records", "library_artifacts", "process_items",
   "project_approval_rules", "project_review_decisions"];
 
 // A project's database (repository-anti-corruption §4.1) has one current schema, made of the platform's and the Modules'
@@ -106,8 +106,8 @@ test("RAC-2361 ATTN-OWNER-07 a noncurrent project with legal namespace-shaped id
     const ahead = PROJECT_DATABASE_BASELINE.version + 1;
     old.exec(`PRAGMA user_version = ${ahead}`);
     old.prepare("INSERT INTO project_root (project_id, created_at) VALUES (?, ?)").run("p", "2026-10-24");
-    old.prepare("INSERT INTO attention_entries (project_id, entry_id, subject_type, subject_id, reason, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run("p", "7dbf91a7-59c1-407d-97e9-67ad0b76db20:entry", "goal_decision", "7dbf91a7-59c1-407d-97e9-67ad0b76db20:goal", "goal_decision", "open", "2026-10-24", "2026-10-24");
+    old.prepare("INSERT INTO attention_entries (project_id, entry_id, owner_plugin_uuid, subject_type, subject_id, reason, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run("p", "7dbf91a7-59c1-407d-97e9-67ad0b76db20:entry", "7dbf91a7-59c1-407d-97e9-67ad0b76db20", "goal_decision", "7dbf91a7-59c1-407d-97e9-67ad0b76db20:goal", "goal_decision", "open", "2026-10-24", "2026-10-24");
     const before = { schema: describeSqliteSchema(old), rows: old.prepare("SELECT * FROM attention_entries").all() };
     old.close();
     const bytes = readFileSync(file);

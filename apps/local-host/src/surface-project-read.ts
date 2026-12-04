@@ -26,7 +26,7 @@ type DiscussionViews = NonNullable<SurfaceComposePorts["discussion"]>["views"];
 type Retention = SurfaceSlotRecord | OfferWindow;
 type PeekOffers = { window: OfferWindow; source?: CaptureOfferSource };
 export type SurfaceProjectContext = ReturnType<typeof openProjectPersonContext> & {
-  client: ActionClient; runtime: MolisWorkProjectRuntime; catalog: ReturnType<typeof surfaceHomeDirectory>; transport: Transport;
+  client: ActionClient; runtime: MolisWorkProjectRuntime; catalog: ReturnType<typeof surfaceHomeDirectory>; transport: Transport; homeDirectory: string;
   retained?: true;
 };
 
@@ -57,7 +57,7 @@ export function projectSurfaceContext(host: LocalHost<MolisWorkProjectRuntime>, 
       const caller = retained ? { ...authority.caller, assert_authority_current: (...args: Parameters<NonNullable<ActionCallContext["assert_authority_current"]>>) => {
         retained.assertCurrent(); requireSynchronous(authority.caller.assert_authority_current?.(...args));
       } } : authority.caller;
-      return use({ ...authority, caller, runtime, catalog, transport, client: host.actionClient(reference), ...(retained ? { retained: true } : {}) });
+      return use({ ...authority, caller, runtime, catalog, transport, homeDirectory, client: host.actionClient(reference), ...(retained ? { retained: true } : {}) });
     }));
   };
 }

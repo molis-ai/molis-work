@@ -24,12 +24,12 @@ const ownerDocument = (html: string, marker: string) => {
 };
 
 test("W3-02-G1-05 Inbox refuses a Goal decision handover without changing the attention fact", async () => {
-  const entry = { entry_id: "decision-1", owner_plugin_id: null, subject_type: "goal_decision" as const, subject_id: "goal-1", reason: "goal_decision" as const,
+  const entry = { entry_id: "decision-1", owner_plugin_uuid: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", subject_type: "goal_decision" as const, subject_id: "goal-1", reason: "goal_decision" as const,
     status: "open" as const, detail: {}, revision: 1, created_at: "2026-10-12T00:00:00Z", updated_at: "2026-10-12T00:00:00Z", completed_at: null };
   const before = structuredClone(entry), effects: string[] = [];
   const unexpected = (): never => { effects.push("unexpected write or Feed access"); throw new Error("a Goal decision has no Feed handover body"); };
-  const handlers = createInboxContentHandlers({ entries: () => [entry], entry: () => entry, items: () => [], sources: () => [],
-    readFeed: async () => unexpected(), receiveFeed: async () => unexpected(), ensure: unexpected, reopen: unexpected, flush: async () => unexpected() });
+  const handlers = createInboxContentHandlers({ entries: () => [entry], entry: () => entry, briefs: async () => ({ items: new Map(), sources: new Map() }),
+    readFeed: async () => unexpected(), receiveFeed: async () => unexpected(), admit: async () => unexpected() });
   const definitions = Object.values(inboxContentActions), service = new ActionService();
   const dispose = service.registerProvider({ provider: { provider_id: inboxManifest.plugin_uuid, plugin_id: inboxManifest.plugin_uuid,
     project_id: "board", title: "Inbox", kind: "plugin" }, definitions,
@@ -173,7 +173,8 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const startedBody = await started.json() as { entry: { status: string; revision: number } };
   assert.equal(startedBody.entry.status, "in_progress");
   // On this machine the last action wins (spec slimming §5.8): no revision is sent, and a caller that still sends one has it dropped.
-  // The later click lands on top of the change made in between, as the next revision; nothing else on the entry is written.
+  // The later click lands on top of the change made in between. The person's handling is the platform's record (batch 113 item 20): the
+  // revision stays the owner's, and nothing on the owner's entry is written.
   const completed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${entryId}/status`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -181,7 +182,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   });
   assert.equal(completed.status, 200);
   const completedBody = await completed.json() as { entry: { status: string; revision: number } };
-  assert.deepEqual([completedBody.entry.status, completedBody.entry.revision], ["done", startedBody.entry.revision + 1]);
+  assert.deepEqual([completedBody.entry.status, completedBody.entry.revision], ["done", startedBody.entry.revision]);
 
   const completedAgain = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${entryId}/status`, {
     method: "POST",

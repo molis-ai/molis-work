@@ -1,30 +1,64 @@
 import type {
-  AttentionCategory, AttentionEntryRecord, AttentionEvent, AttentionReason, AttentionStatus, AttentionSubjectType,
+  AttentionCategory, AttentionEntryRecord, AttentionOwnedEntry, AttentionReason, AttentionStatus, AttentionSubjectType,
 } from "../modules/attention-resumption.js";
 import type { ContextEdge, ContextEdgeInput, ContextEdgeQuery } from "../modules/context-ledger.js";
 import type { PluginDatabaseTransaction } from "./plugin-database.js";
+import type { PluginSyncCollection } from "./plugin-sync.js";
+import type { Page, PageRequest } from "./refresh.js";
 
 /**
  * The project's Attention (the Inbox's entries: a reference to a subject and why it needs the person) and its Context Ledger
- * (the reference edges between objects) as services of the platform (PG-087, PG-094 S9-0b). Their tables are the platform's
- * (`PROJECT_DATABASE_BASELINE`), so a plugin's own `project_database` cannot reach them; these are the way that can. A write joins
- * the plugin's current write transaction like `services.scheduler` does, and every call asks the grants and the original caller again.
+ * (the reference edges between objects) as services of the platform (PG-087, PG-094 S9-0b).
+ *
+ * An Attention entry is its owner's: the owner plugin writes it in its own library (`ATTENTION_TABLE_SQL`, through the SDK's
+ * `attentionEntries(tx)`), in the same transaction as the business write it is about. What the person did with it (done, dismissed,
+ * reopened) is the platform's: `services.attention.setStatus` records it apart from the owner's row, and a read merges the two by revision.
  */
 export const PLUGIN_ATTENTION_READ_PERMISSION = "attention:read";
 export const PLUGIN_ATTENTION_WRITE_PERMISSION = "attention:write";
 export const PLUGIN_CONTEXT_LEDGER_READ_PERMISSION = "context-ledger:read";
 export const PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION = "context-ledger:write";
 
+/** The owner's entries table, in the owner's own library. Its format is the platform's; it names neither project nor owner. */
+export const ATTENTION_ENTRIES_TABLE = "molis_attention_entries";
+/** The id of the platform's sync collection for an owner's entries; only `ATTENTION_SYNC_COLLECTION` may use it. */
+export const ATTENTION_SYNC_COLLECTION_ID = "molis_attention_entries";
+
+/** The owner's entries table; a plugin that declares `attention.subjects` puts it in its library schema, as it does `OVERVIEW_TABLE_SQL`. */
+export const ATTENTION_TABLE_SQL = `CREATE TABLE ${ATTENTION_ENTRIES_TABLE} (
+  entry_id TEXT PRIMARY KEY CHECK (length(entry_id) BETWEEN 1 AND 500),
+  subject_type TEXT NOT NULL,
+  subject_id TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('open', 'in_progress', 'done', 'dismissed')),
+  detail_json TEXT NOT NULL DEFAULT '{}',
+  revision INTEGER NOT NULL CHECK (revision >= 1),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  completed_at TEXT,
+  UNIQUE (subject_type, subject_id, reason)
+);
+CREATE INDEX ${ATTENTION_ENTRIES_TABLE}_status ON ${ATTENTION_ENTRIES_TABLE}(status, entry_id);`;
+
+/**
+ * The collection that carries the owner's entries between devices. An owner with its own library lists it as is in `sync.collections`
+ * and registers `attentionSyncBindings` among its partition sync bindings; the format and the tracking are the platform's.
+ */
+export const ATTENTION_SYNC_COLLECTION: PluginSyncCollection = {
+  id: ATTENTION_SYNC_COLLECTION_ID, title: "Attention", schema_version: 1, database: "partition", requires: [],
+  tracking: [{ table: ATTENTION_ENTRIES_TABLE, key: [{ scope: "projectId" }, { literal: "attention" }, { column: "entry_id" }] }],
+};
+
 /**
  * Which kinds of subject a plugin's own objects are, for Attention (`attention` in the Manifest), in the plugin's own words. Only a
- * plugin that declares a type may add or delete its own entries of it, with one of the reasons it declared for it; different plugins
- * may declare the same type. The owner is recorded separately.
+ * plugin that declares a type may write entries of it, with one of the reasons it declared for it; different plugins may declare the
+ * same type, and each one's entries stay its own.
  */
 export interface PluginAttentionDeclaration {
   readonly subjects: readonly PluginAttentionSubjectDeclaration[];
   /**
-   * Which of `subjects` are the person's Inbox: the entries the plugin writes about them show in the Inbox beside the unassigned ones.
-   * A kind left out stays the plugin's own (read through `services.attention`); declaring a kind never shows another plugin's entries.
+   * Which of `subjects` are the person's Inbox. A kind left out stays the plugin's own (read through `services.attention`);
+   * declaring a kind never shows another plugin's entries.
    */
   readonly waiting?: readonly AttentionSubjectType[];
 }
@@ -42,46 +76,90 @@ export interface PluginAttentionReasonDeclaration {
   readonly attention?: AttentionCategory;
 }
 
-/** A subject to address. A write checks this target against the installation's trusted Manifest, never treating it as caller identity. */
+/** One row of the owner's table, as the owner wrote it. */
+export type PluginAttentionOwnedEntry = AttentionOwnedEntry;
+
+/** One entry: its owner and its id, which is unique only within the owner's library. */
+export interface PluginAttentionEntryReference {
+  readonly owner_plugin_uuid: string;
+  readonly entry_id: string;
+}
+
+/** A subject of one owner. */
 export interface PluginAttentionSubjectReference {
-  readonly owner_plugin_id: string;
+  readonly owner_plugin_uuid: string;
   readonly subject_type: AttentionSubjectType;
   readonly subject_id: string;
 }
 
-export type PluginAttentionEntryRecord = AttentionEntryRecord & { owner_plugin_id: string };
-export type PluginAttentionEvent = AttentionEvent & { owner_plugin_id: string };
+/** What the person did with an entry: the platform records it, from the call's own actor and clock, never from what the owner wrote. */
+export interface AttentionHandling {
+  readonly status: AttentionStatus;
+  /** The entry's revision the person acted on. A later revision of the owner's is a new state, shown again. */
+  readonly seen_revision: number;
+  readonly by: string;
+  readonly at: string;
+}
 
-/** An entry to add; its project and stored owner come from the call and installation. The plugin vouches for the subject's existence. */
-export interface PluginAttentionEntryInput extends PluginAttentionSubjectReference {
+/**
+ * An entry as a read gives it: the owner's row, with the project and owner the platform read it from, and the status in effect.
+ * `status` (and `completed_at`) is the person's handling while the entry's revision is not past `handling.seen_revision`, and the
+ * owner's own otherwise; `owner_status` is what the owner wrote.
+ */
+export interface PluginAttentionEntryRecord extends AttentionEntryRecord {
+  readonly owner_status: AttentionStatus;
+  readonly handling: AttentionHandling | null;
+}
+
+/** A page of entries read owner by owner; an owner whose library could not be read this time is in `unavailable`. */
+export interface AttentionPage<T> extends Page<T> {
+  readonly unavailable?: readonly string[];
+}
+
+/** An entry for the owner to add; its project and owner are where it is written. The plugin vouches for the subject's existence. */
+export interface PluginAttentionEntryInput {
+  readonly subject_type: AttentionSubjectType;
+  readonly subject_id: string;
   readonly reason: AttentionReason;
   readonly detail?: Record<string, unknown>;
   readonly entry_id?: string;
   readonly at?: string;
 }
 
-export interface PluginAttentionWriter {
-  create(input: PluginAttentionEntryInput): { entry: PluginAttentionEntryRecord; created: boolean };
-  /** The global entry id still allows closing/reopening another owner or an unassigned entry; returns its actual owner or null. */
-  setStatus(entryId: string, status: AttentionStatus, expectedRevision?: number): AttentionEntryRecord;
-  deleteSubject(subject: PluginAttentionSubjectReference): number;
+/**
+ * The owner's writes of its own entries, inside its own write transaction. A status the owner sets always makes a new revision, so it
+ * takes effect over the person's earlier handling (an item that came back is shown again).
+ */
+export interface PluginAttentionEntriesWriter<Entry extends PluginAttentionOwnedEntry = PluginAttentionOwnedEntry> {
+  create(input: PluginAttentionEntryInput): { entry: Entry; created: boolean };
+  setStatus(entryId: string, status: AttentionStatus, expectedRevision?: number): Entry;
+  deleteSubject(subjectType: AttentionSubjectType, subjectId: string): number;
 }
 
 /**
- * Reads need attention:read and show every explicitly owned entry in this project, with its recorded owner. Unassigned entries
- * remain accessible through their existing direct owner paths until explicit maintenance assigns them; ids and kinds never infer an owner.
+ * `services.attention`. Reads need `attention:read` and show the entries of every running installation that declares
+ * `attention.subjects` and holds `attention:write`, each read from its owner, a page at a time. `setStatus` is the person's handling:
+ * it needs `attention:write` and a writable concurrent call, runs after `beforeEffect`, and joins no plugin transaction.
  */
 export interface PluginAttentionClient {
-  list(): PluginAttentionEntryRecord[];
-  get(entryId: string): PluginAttentionEntryRecord;
-  /** The person's Inbox: unassigned entries and each running build's explicitly declared inbox kinds, by owner. */
-  listWaiting(): AttentionEntryRecord[];
-  getWaiting(entryId: string): AttentionEntryRecord;
+  list(page?: PageRequest): AttentionPage<PluginAttentionEntryRecord>;
+  get(entry: PluginAttentionEntryReference): PluginAttentionEntryRecord;
+  /** The person's Inbox: the kinds each owner declared in `attention.waiting`. */
+  listWaiting(page?: PageRequest): AttentionPage<PluginAttentionEntryRecord>;
+  /** One entry of the Inbox by its id; an id more than one owner holds is not found. */
+  getWaiting(entryId: string): PluginAttentionEntryRecord;
   findActiveForSubject(subject: PluginAttentionSubjectReference): PluginAttentionEntryRecord | null;
   findForSubject(subject: PluginAttentionSubjectReference): PluginAttentionEntryRecord[];
-  events(entryId?: string): PluginAttentionEvent[];
-  /** Runs `write` inside the plugin's current project transaction (`PluginDatabase.transaction`); the writer is refused once it ends. */
-  join<T>(transaction: PluginDatabaseTransaction, write: (writer: PluginAttentionWriter) => T): T;
+  /**
+   * Records the person's handling of an entry, as of the revision they saw, and returns the entry with the status now in effect: when
+   * the owner has written a later revision meanwhile, that is the one in effect, and the result shows it.
+   */
+  setStatus(entry: PluginAttentionEntryReference, status: AttentionStatus, seenRevision: number): Promise<PluginAttentionEntryRecord>;
+  /**
+   * An owner whose tables are in the shared project library (`databases.project`) writes its entries into the platform's table, inside
+   * its current project transaction. Present only for such an owner; deleted with the shared form by the Goals-move PR (batch 113 item 20).
+   */
+  readonly join?: <T>(transaction: PluginDatabaseTransaction, write: (writer: PluginAttentionEntriesWriter<AttentionEntryRecord>) => T) => T;
 }
 
 export interface PluginContextLedgerWriter {

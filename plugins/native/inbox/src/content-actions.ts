@@ -40,7 +40,7 @@ export const inboxOrigin = (entry: Pick<ContentEntry, "subject_type" | "subject_
   kind: entry.subject_type === "feed_item" ? "feed_item" : entry.subject_type === "goal_decision" ? "goal" : entry.subject_type === "source_fault" ? "source" : entry.subject_type, id: entry.subject_id,
 });
 export const sameInboxEntry = (current: ContentEntry, previous: ContentEntry) => current.revision === previous.revision
-  && current.owner_plugin_id === previous.owner_plugin_id && current.subject_type === previous.subject_type
+  && current.owner_plugin_uuid === previous.owner_plugin_uuid && current.subject_type === previous.subject_type
   && current.subject_id === previous.subject_id && current.status === previous.status;
 
 export function createInboxContentHandlers(ports: InboxContentPorts) {

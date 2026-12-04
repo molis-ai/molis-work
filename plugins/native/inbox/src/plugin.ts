@@ -93,10 +93,22 @@ export function createInboxPlugin(): PluginDefinition {
     const ask = <Output>(reference: ActionReference, input: unknown) => directory.invoke<Output>(reference, input);
     const feedMissing = (error: unknown) => error instanceof ActionError && (error.code === "actions.dependency_missing" || error.code === "actions.plugin_disabled");
     const recordOf = (entry: AttentionEntryRecord): InboxActionEntry => ({ ...entry, project_id: projectId });
+    /** The person's Inbox, every page of it, the latest change first. */
+    const waitingEntries = (): AttentionEntryRecord[] => {
+      const entries: AttentionEntryRecord[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = attention.listWaiting(cursor === undefined ? undefined : { cursor });
+        entries.push(...page.items);
+        cursor = page.next_cursor ?? undefined;
+      } while (cursor !== undefined);
+      return entries.sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.entry_id.localeCompare(b.entry_id));
+    };
     /** The entry as Attention has it; one that is not Inbox's to show is `inbox.entry_not_found`, the code the pages and callers know. */
+    const asInbox = (error: unknown): unknown =>
+      error instanceof ActionError && error.code === "attention.entry_not_found" ? inboxErrors.entry_not_found("Inbox Entry 不存在") : error;
     const entryOf = (entryId: string): AttentionEntryRecord => {
-      try { return attention.getWaiting(entryId); }
-      catch (error) { if (error instanceof ActionError && error.code === "attention.entry_not_found") throw inboxErrors.entry_not_found("Inbox Entry 不存在"); throw error; }
+      try { return attention.getWaiting(entryId); } catch (error) { throw asInbox(error); }
     };
     const bindings = new InboxSceneBindings({ get: (statement, ...parameters) => database.get(statement, parameters as never[]) ?? undefined,
       run: () => { throw new ActionError("actions.execution_failed", "读取绑定不写入"); } });
@@ -155,14 +167,14 @@ export function createInboxPlugin(): PluginDefinition {
       },
     });
     const content: InboxContentPorts = {
-      entries: () => attention.listWaiting(), entry: entryOf, briefs,
+      entries: waitingEntries, entry: entryOf, briefs,
       readSubject: async (subject, caller) => (await resolveActionSubject(subjects, caller, subject)).context,
       readFeed: id => ask<WorkflowPayload>(FEED.read, { item_id: id }),
       receiveFeed: input => ask<WorkflowItemRef>(FEED.receive, input),
       admit: itemId => ask<{ entry_id: string }>(FEED.admit, { item_id: itemId }),
     };
     const actions = [...createInboxActionHandlers({ ...sceneRuntime.ports, ...pages,
-      listEntries: () => attention.listWaiting().map(recordOf),
+      listEntries: () => waitingEntries().map(recordOf),
       stageSubjects: (entries, caller) => {
         // N42–N56: lazily discover once per inbox.stage.read call when non-Feed subjects exist (0 discovers for Feed-only).
         let discovered: readonly ActionView[] | Promise<readonly ActionView[]> | undefined;
@@ -180,11 +192,13 @@ export function createInboxPlugin(): PluginDefinition {
             .catch(error => { if (feedMissing(error)) throw inboxErrors.invalid("Feed 未启用，无法确认这条消息能否重新打开"); throw error; });
           if (!admission.admissible) throw inboxErrors.invalid("请先恢复这条已忽略的 Feed 消息");
         }
-        return recordOf(await database.transaction(() => caller.beforeEffect(), tx => attention.join(tx, writer => {
-          entryOf(entryId);
-          // On this machine the last action wins (spec slimming §5.8): no revision is compared.
-          return writer.setStatus(entryId, status as AttentionStatus);
-        })));
+        await caller.beforeEffect();
+        // The person's handling, recorded by the platform apart from the owner's row, as of the revision they acted on; on this machine the
+        // last action wins (spec slimming §5.8), and a later write of the owner's is a new state, shown again.
+        const current = entryOf(entryId);
+        // An owner switched off since that read has its entries gone from the write too: the same not-found as a read.
+        return recordOf(await attention.setStatus({ owner_plugin_uuid: current.owner_plugin_uuid, entry_id: current.entry_id }, status as AttentionStatus, current.revision)
+          .catch((error: unknown) => { throw asInbox(error); }));
       },
     }), ...createInboxContentHandlers(content), ...createInboxPresentationHandlers(content, sceneRuntime.ports.recommendations)];
     // The page's requests only adapt HTTP to the plugin's own actions, called as the person who made the request (their authority, not Inbox's).

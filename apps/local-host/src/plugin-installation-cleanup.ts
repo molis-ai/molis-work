@@ -13,7 +13,7 @@ import { forgetSandboxImageBindings, hasSandboxImageBindings } from "./sandbox-i
 import { hasSandboxModelChoice } from "./sandbox-model-settings.js";
 import { removeInstallationFiles, type SandboxOwnerFilesScope } from "./plugin-sandbox-owner-files.js";
 import { noteRetained } from "./uninstall-retained.js";
-import { forgetInstallationPlatformRecords, forgetRetainedPlatformRecords } from "./partition-platform-services.js";
+import { forgetInstallationPlatformRecords, forgetPartitionAttentionHandling, forgetRetainedPlatformRecords } from "./partition-platform-services.js";
 
 export interface DiscardCleanupContext {
   /** All scopes whose kept data is being discarded in this confirmation transaction . */
@@ -95,7 +95,11 @@ export function forgetRetainedInstallationRecords(home: string, projectId: strin
   const excludeScopes = options?.excludeScopes?.length ? options.excludeScopes : [scope];
   observationPluginDataCleared(home, record, projectId ?? undefined);
   forgetInstallationRules(home, record, projectId, holders, excludeScopes);
-  if (projectId) forgetInstallJudgmentsIn(home, record.install_id, projectId);
+  if (projectId) {
+    forgetInstallJudgmentsIn(home, record.install_id, projectId);
+    // The person's handling of its Attention entries goes with its entries (batch 113 item 20).
+    forgetPartitionAttentionHandling(home, projectId, record.plugin_id);
+  }
   const installedElsewhere = installedElsewhereExcluding(holders, record.install_id, excludeScopes);
   forgetRetainedPlatformRecords(home, record.install_id, projectId ?? undefined, installedElsewhere);
   return forgetInstallationAttachments(home, record.plugin_id, record.install_id, projectId);

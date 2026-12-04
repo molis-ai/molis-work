@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parsePluginManifest } from '@molis-ai/molis-work-plugin-sdk';
+import { attentionSyncBindings, parsePluginManifest } from '@molis-ai/molis-work-plugin-sdk';
+import { ATTENTION_TABLE_SQL, type PartitionSyncContext, type PluginSyncCollectionDefinition, type PluginSyncCollectionOwner } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { attentionOwnerPlugin } from './fixtures/attention-owner-plugin.js';
 import { LocalProjectDatabase, PLATFORM_PLUGIN_REGISTRATIONS } from '@molis-ai/molis-work-app-local-host';
 import { syncOwnerPair } from './fixtures/runtime-personal-sync.js';
+import { FEED_PLUGIN_ID } from '@molis-ai/molis-work-plugin-feed';
+import { GOALS_PLUGIN_ID } from '@molis-ai/molis-work-plugin-goals';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import {ATTENTION_SCHEMA_SQL,AttentionModule,attentionContentReplicationDefinition} from '@molis-ai/molis-work-module-attention-resumption';
 import {bindDatabaseSpace,personalStorageSpace,createProjectContentReplicaFactory,installProjectReplicaJournal,replicaSchemaSql,type ReplicaDatabase,type ReplicaInputValue,type ReplicaOutputValue} from '@molis-ai/molis-work-storage';
@@ -18,7 +22,7 @@ function fixture(){
  const replica=createProjectContentReplicaFactory([definition],'attention','project_attention')(port,{spaceId:space.spaceId,projectId:'project',title:'Test',authorize(){}});
  return {db,owner,replica,effects:()=>effects};
 }
-const create=(f:ReturnType<typeof fixture>)=>f.owner.commands.create({project_id:'project',entry_id:'entry',subject_type:'feed_item',subject_id:'missing-on-new-device',reason:'manual',detail:{source_id:'saved-source'}}).entry;
+const create=(f:ReturnType<typeof fixture>)=>f.owner.commands.create({project_id:'project',entry_id:'entry',owner_plugin_uuid:FEED_PLUGIN_ID,subject_type:'feed_item',subject_id:'missing-on-new-device',reason:'manual',detail:{source_id:'saved-source'}}).entry;
 
 test('S-132 PCSYNC-14/22 Inbox restores references and fixed history without invoking subject or judgment effects',t=>{
  const a=fixture(),b=fixture();t.after(()=>[a,b].forEach(f=>f.db.close()));const first=create(a);a.owner.commands.setStatus('project',first.entry_id,'done',first.revision);
@@ -59,10 +63,57 @@ test('PSD-01 S-132 two retired plugin declarations are rejected and the platform
     try { return use(new AttentionModule(db.db, { exists: () => true }), project.project_id); }
     finally { db.close(); }
   }
-  const original = withAttention(source, (owner, project_id) => owner.commands.create({ project_id, entry_id: entryId, reason: 'manual', subject_type: 'goal', subject_id: '44c-review' }).entry);
+  const original = withAttention(source, (owner, project_id) => owner.commands.create({ project_id, entry_id: entryId, owner_plugin_uuid: GOALS_PLUGIN_ID, reason: 'manual', subject_type: 'goal', subject_id: '44c-review' }).entry);
   await source.sync.run(); await target.sync.run();
   assert.equal(source.sync.status().error, null); assert.equal(target.sync.status().error, null);
   const copy = withAttention(target, (owner, projectId) => owner.query.get(projectId, entryId));
   assert.equal(copy?.subject_id, original.subject_id);
   assert.equal(copy?.revision, original.revision);
+});
+
+/** One device's copy of an owner's own library, behind the collection the SDK gives the platform for it (batch 113 item 20). */
+function ownerLibraryDevice(spaceId = 'space', projectId = 'project') {
+  const { attention } = attentionOwnerPlugin();
+  const db = openTestSqlite(':memory:');
+  db.exec(ATTENTION_TABLE_SQL);
+  let definition: PluginSyncCollectionDefinition | undefined;
+  const context = { project_id: projectId, sync: { spaceId, assertActive() {} },
+    services: { sync: { collection: (_id: string, owned: PluginSyncCollectionDefinition) => (definition = owned, {}) } } } as PartitionSyncContext;
+  assert.equal(attentionSyncBindings(context, attention).length, 1);
+  const owner: PluginSyncCollectionOwner = definition!.create(db as never, { spaceId, authorize() {}, project() {}, canUploadProject: () => true } as never);
+  const write = (entry: Record<string, unknown>) => db.prepare(`INSERT OR REPLACE INTO molis_attention_entries (entry_id, subject_type, subject_id, reason, status, detail_json, revision, created_at, updated_at, completed_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(...['entry_id', 'subject_type', 'subject_id', 'reason', 'status', 'detail_json', 'revision', 'created_at', 'updated_at', 'completed_at']
+    .map(column => entry[column] as string | number | null));
+  const row = (entryId: string) => db.prepare('SELECT status, revision FROM molis_attention_entries WHERE entry_id = ?').get(entryId) as { status: string; revision: number } | undefined;
+  return { owner, write, row };
+}
+
+test('S-132 an owner\'s own library syncs its entries as written; a received revision never goes back and the same content keeps the local one', () => {
+  const at = '2026-12-04T00:00:00.000Z', key = JSON.stringify(['project', 'attention', 'entry-1']);
+  const entry = { entry_id: 'entry-1', subject_type: 'review', subject_id: 'review-1', reason: 'needs_decision', status: 'open', detail_json: '{}', revision: 1, created_at: at, updated_at: at, completed_at: null };
+  const source = ownerLibraryDevice(), target = ownerLibraryDevice();
+  source.write(entry);
+  target.owner.apply(key, source.owner.read(key));
+  assert.deepEqual(target.row('entry-1'), { status: 'open', revision: 1 });
+  // The same content again keeps the revision the person's handling was recorded against.
+  target.owner.apply(key, source.owner.read(key));
+  assert.equal(target.row('entry-1')?.revision, 1);
+  // The target's owner moved on (revision 3); the source's revision 2 with other content lands past it, never under it.
+  target.write({ ...entry, status: 'in_progress', revision: 3 });
+  source.write({ ...entry, status: 'done', revision: 2, completed_at: at });
+  target.owner.apply(key, source.owner.read(key));
+  assert.deepEqual(target.row('entry-1'), { status: 'done', revision: 4 });
+  // An older revision with the content already there moves nothing back.
+  target.owner.apply(key, source.owner.read(key));
+  assert.equal(target.row('entry-1')?.revision, 4);
+
+  // What a device receives is checked as a written entry: a kind the owner never declared, another space or another partition is refused.
+  const value = source.owner.read(key) as { format: number; spaceId: string; entry: Record<string, unknown> };
+  assert.throws(() => target.owner.apply(key, { ...value, entry: { ...value.entry, subject_type: 'undeclared' } }));
+  assert.throws(() => target.owner.apply(key, { ...value, spaceId: 'another-space' }));
+  assert.throws(() => target.owner.apply(JSON.stringify(['another-project', 'attention', 'entry-1']), value));
+  assert.throws(() => target.owner.apply(key, { ...value, entry: { ...value.entry, revision: 0 } }));
+  assert.deepEqual(target.row('entry-1'), { status: 'done', revision: 4 }, 'a refused value changes nothing');
+  target.owner.apply(key, null);
+  assert.equal(target.row('entry-1'), undefined, 'a removal removes it');
 });

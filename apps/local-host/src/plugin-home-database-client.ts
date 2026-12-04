@@ -15,6 +15,7 @@ import { artifactRowReplication } from "./plugin-artifact-row-sql.js";
 import { openHomePluginDatabaseConnection } from "./plugin-database.js";
 import { openPartitionPluginLibrary, type PartitionPluginScope } from "./partition-plugin-assembly.js";
 import { overviewWriteJoiner, partitionOverviewLibraries } from "./partition-platform-services.js";
+import { attentionChanged } from "./attention-changes.js";
 
 /** A plugin library the Host opened, with the services it gives: the client every call goes through, its sync and its pins, if any. */
 export interface OpenedPluginDatabase {
@@ -65,8 +66,15 @@ export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: s
   // just wrote arms the timer. Its writes through the project's journal (`events`, `idempotency_records`) touch no overview row and do not.
   const overviewChanged = manifest.overview_projection?.kinds.length ? overviewWriteJoiner(realHome, scope.partition_id, scope.install_id,
     () => partitionOverviewLibraries(realHome, [{ partition_id: scope.partition_id, plugins: [{ install_id: scope.install_id, manifest }] }])[0]) : undefined;
+  // An Attention owner's entries are in this library (batch 113 item 20): a committed write says the partition's Attention may have
+  // changed, and the next read reads it again. Saying it for a write that touched no entry costs one read.
+  const attentionOwner = (manifest.attention?.subjects.length ?? 0) > 0;
+  const changed = overviewChanged || attentionOwner ? (hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">) => {
+    overviewChanged?.(hooks);
+    if (attentionOwner) hooks.afterCommit(() => attentionChanged(scope.partition_id));
+  } : undefined;
   return libraryServices({ home: realHome, declaration, business, writer: connections.writer, reader: connections.reader, root, path,
-    partitionId: scope.partition_id, manifest, authorize, instance, close: connections.close, ...(overviewChanged ? { changed: overviewChanged } : {}) });
+    partitionId: scope.partition_id, manifest, authorize, instance, close: connections.close, ...(changed ? { changed } : {}) });
 }
 
 /** A library whose rows record pins joins the partition's main database in one commit: SQLite does that only in rollback-journal mode. */

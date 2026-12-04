@@ -44,7 +44,7 @@ function sceneProbe(short: string, scenePermissions: readonly string[]) {
   const attempt = (tx: PluginProjectDatabaseTransaction, name: string, services: PluginHostServices) => {
     tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]);
     if (state.step === "ledger") services.contextLedger!.join(tx, w => { w.put({ key: `edge-${name}`, type: "probe.refers", source: ref(name), target: ref(`${name}-target`), cause: "测试" }); });
-    else services.attention!.join(tx, w => { w.create({ owner_plugin_id: id, subject_type: "goal_decision", subject_id: name, reason: "goal_decision" }); });
+    else services.attention!.join!(tx, w => { w.create({ subject_type: "goal_decision", subject_id: name, reason: "goal_decision" }); });
   };
   const definition: PluginDefinition = { manifest, async start(context) {
     state.services = context.services;
@@ -64,7 +64,7 @@ function sceneProbe(short: string, scenePermissions: readonly string[]) {
         if (state.step === "no-before") { await database.transaction(async () => {}, tx => { attempt(tx, name, own); }); return {}; }
         if (state.step === "retained") {
           await caller.beforeEffect();
-          await database.transaction(async () => {}, tx => { own.attention!.join(tx, w => { state.retained = () => w.create({ owner_plugin_id: id, subject_type: "goal_decision", subject_id: name, reason: "goal_decision" }); }); });
+          await database.transaction(async () => {}, tx => { own.attention!.join!(tx, w => { state.retained = () => w.create({ subject_type: "goal_decision", subject_id: name, reason: "goal_decision" }); }); });
           return {};
         }
         await database.transaction(caller.beforeEffect, tx => {

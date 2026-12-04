@@ -505,7 +505,7 @@ Inbox 的 `inbox.entry.status@1` 要求目标状态与读取时 revision；当�
 | Inbox | 自身 `inbox_entry` 的状态及 revision 归 Attention 事项壳；详情原件是独立的 Feed 条目、来源或 Goal，沿原 owner 读口核权。在真实详情声明并使用挂载位，不造尚无事实依据的需求匹配或 Coding 交接关系。判断建议与既有结果区保留。 |
 | 对话 | 消费 `AssistantRelations.forWork`、当前 `workObjects` 和 `AssistantMaterial.object` 中的真实引用；result 关系给 `delivery_subjects`。只有对象材料分支换呈现，纯文本、文件、图片、方法及交互卡生命周期仍归原 owner。正文不能创造 subject，同标题多个对象不能任取第一个。 |
 | 项目讨论 | 当前消息只含正文及消息引用，没有业务对象引用字段。拟由 IM 自己保存有界、有序的 `ActionSubject` 引用，内容从原 owner 现读；不借 Assistant 的存储当 IM 事实来源。具体存储及新输入实物确认后再实施。 |
-| 等你 | `AttentionModule.listSurfaceEntries` 是对象来源，持久 owner 原样保留，浏览器不从状态字符串拼清单。新增行放入现有“等你处理”弹层，保留原提醒；独立后台任务标签及停止能力不替换、不冒充 Attention 清单。 |
+| 等你 | Local Host `attentionSurfaceEntries`（`apps/local-host/src/attention-reader.ts`，与 `services.attention`、Inbox 同一读函数，第 113 批第 20 项）是对象来源，条目从各主人的库读、叠上人的处置，主人取自读到条目的安装，浏览器不从状态字符串拼清单。新增行放入现有“等你处理”弹层，保留原提醒；独立后台任务标签及停止能力不替换、不冒充 Attention 清单。 |
 
 跨位置复用首页片实际采用的目录保留、声明投影、显示字段合批和精确导航实现；确需抽取时让首页与新消费者同时使用，不预建无人消费的框架。每次 compose 保留实际 reader、values、声明、scope、安装和 activation，不能事后按 owner 重新发现另一登记。仅补最终显示字段，合批边界沿原合同；文字按[组合服务 §14.6](../surface-composition/spec.md#146-首页取词来源的接线补充2026-11-09公共-c-设计合审通过)绑定实际来源，最终采用第 16 批真实接口。
 

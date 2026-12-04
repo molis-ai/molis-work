@@ -3,6 +3,11 @@
 // say what it means for them in the PR.
 
 export { ARTIFACT_LINK_SUBJECTS_BATCH } from "@molis-ai/molis-work-contracts/platform/actions";
+
+export declare const ATTENTION_DETAIL_MAX_BYTES = 4096;
+
+export declare const ATTENTION_ID_MAX_LENGTH = 500;
+
 export type { ActionAttach } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 
@@ -110,6 +115,18 @@ export type { ArtifactReferrer } from "@molis-ai/molis-work-contracts/platform/a
 export type { ArtifactReferrersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { ArtifactReferrersResult } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
+
+export interface AttentionEntriesWriter {
+    get(sql: string, parameters?: readonly PluginSqlValue[]): unknown;
+    run(sql: string, parameters?: readonly PluginSqlValue[]): unknown;
+}
+
+export type AttentionEntryCheck = {
+    readonly entry: AttentionOwnedEntry;
+} | {
+    readonly problem: string;
+};
+
 export type { BackgroundTask } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { BackgroundTaskCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { BackgroundTaskCommand } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -759,6 +776,10 @@ export declare function assembleWorkTerminalPrompt(input: {
     readonly source_context?: string;
 }): string;
 
+export declare function assertAttentionDetail(detail: unknown): asserts detail is Record<string, unknown>;
+
+export declare function assertAttentionTransition(from: AttentionStatus, to: AttentionStatus): void;
+
 export { assertDueReminderWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export declare function assertManifest(manifest: PluginManifest): void;
@@ -779,6 +800,15 @@ export declare function assertSchema(schema: unknown, fail: SandboxSchemaFailure
 export declare function assertSandboxUpgradeValidator(manifest: Pick<PluginManifest, "upgrade_compatibility">, contract?: SandboxPluginContract): void;
 
 export { assertWorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
+
+export declare function attentionDeclares(declaration: PluginAttentionDeclaration | undefined, subjectType: unknown, reason?: unknown): boolean;
+
+export declare function attentionDetailProblem(detail: unknown): string | null;
+
+export declare function attentionEntries(tx: AttentionEntriesWriter | PluginDatabaseTransaction, declaration: PluginAttentionDeclaration | undefined): PluginAttentionEntriesWriter;
+
+export declare function attentionSyncBindings(context: PartitionSyncContext, declaration: PluginAttentionDeclaration | undefined): PluginSyncBinding[];
+
 export { bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
 export { bindArtifactCompare } from "@molis-ai/molis-work-contracts/platform/actions";
 export { bindArtifactContinue } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -814,6 +844,8 @@ export declare function cardSubject(view: Pick<ActionView, "action" | "operation
     kind: string;
     id: string;
 } | null;
+
+export declare function checkAttentionEntry(row: unknown, declaration: PluginAttentionDeclaration | undefined): AttentionEntryCheck;
 
 export declare function checkOverviewRow(kind: unknown, row: unknown): OverviewRowCheck;
 
@@ -965,6 +997,8 @@ export declare function instantIn(day: string, time: string, zone: string | unde
 
 export { instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 export { isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
+
+export declare function isAttentionId(value: unknown): value is string;
 
 export declare function isCodedFailure(error: unknown): boolean;
 

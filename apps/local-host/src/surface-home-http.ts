@@ -37,8 +37,8 @@ const unknown = (cause: unknown) => new ActionError("actions.outcome_unknown", "
 
 /** One home card click: who clicked in which project and runtime, the request's transport fence, and where the answer goes. */
 interface HomeClick {
-  owner: MolisWorkLocalHost; project: LocalHostProjectReference; runtime: MolisWorkProjectRuntime; caller: ActionCallContext; client: ActionClient;
-  prefix: string; transport: ReturnType<typeof pluginRouteControl>; deliver(value: unknown): void;
+  owner: MolisWorkLocalHost; project: LocalHostProjectReference; runtime: MolisWorkProjectRuntime; homeDirectory: string; caller: ActionCallContext;
+  client: ActionClient; prefix: string; transport: ReturnType<typeof pluginRouteControl>; deliver(value: unknown): void;
 }
 function homeIntent(body: Record<string, unknown>, click: boolean): Intent {
   if (!isRecord(body)) throw invalid();
@@ -127,13 +127,13 @@ async function enableMembership({ owner, project, runtime, transport, deliver }:
 }
 
 async function clickHomeCard(intent: Extract<Intent, { kind: "click" }>, sample: HomeReadSample, click: HomeClick) {
-  const { runtime, caller, client, prefix, transport, deliver } = click;
+  const { runtime, homeDirectory, caller, client, prefix, transport, deliver } = click;
   const object = homeObjectClick(intent.target, intent.owner, sample);
   if (object) {
     const fallback = object.item && assertHomeDisplayReader(sample, object.entry, object.item);
     if (fallback) {
       if (sample.attention?.some(entry => entry.owner_plugin_id === intent.owner && entry.subject.kind === object.subject.kind && entry.subject.id === object.subject.id))
-        attentionPositionGuard(sample, { runtime }, intent.owner, object.subject)();
+        attentionPositionGuard(sample, { runtime, homeDirectory }, intent.owner, object.subject)();
       const stage = openProvedHomeObject(sample.catalog, object.entry, fallback, prefix);
       sample.assertCurrent();
       return deliver(stage);
@@ -231,7 +231,7 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
           const current = () => { requireSynchronous(transport.assert_authority_current?.()); sample.assertCurrent(); };
           const result = await preparePositionPlacement(sample, context, object.item, intent.target.kind, object.revision, { window }, current);
           current(); deliverCurrent(result);
-        } else await clickHomeCard(intent, sample, { owner, project: reference, runtime, caller, client, prefix, transport, deliver: deliverCurrent });
+        } else await clickHomeCard(intent, sample, { owner, project: reference, runtime, homeDirectory: context.homeDirectory, caller, client, prefix, transport, deliver: deliverCurrent });
         return true;
       } finally { deadline?.dispose(); }
     }, window);

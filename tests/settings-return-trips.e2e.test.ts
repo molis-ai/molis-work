@@ -385,25 +385,25 @@ test("DRT-10 going back from the connections page before connecting: back on the
   assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(card)})?.dataset.status`), "done", "the card is not run again");
 });
 
-test("DRT-06 switching the language in settings keeps the trip, its bar and the page's wait", { timeout: 150_000 }, async t => {
+test("DRT-06 switching the language in settings reloads the page; the bar waits in the new language and the page mounted again gets its carry once", { timeout: 150_000 }, async t => {
   const at = await open(t, "single");
   if (!at) return;
-  const { browser, standIn, source, go, went, arrived, trips } = at;
+  const { browser, standIn, source, go, arrived, trips } = at;
   await go(source, { kind: "model" }, CARRY);
   await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'waiting'", 15_000);
-  // The language switch in the appearance settings updates the open document and its waiting return bar.
+  // The language choice in the appearance settings saves and reloads in place (总规范第 93 条); the open trip lives in the tab's
+  // storage, so it comes back like any reload in the settings.
   await browser.evaluate("document.dispatchEvent(new CustomEvent('molis-work:open-settings-path', { detail: { href: location.origin + '/settings/appearance' } }))");
   await browser.waitFor("document.querySelector('a[href^=\"/locale?lang=en\"]')?.checkVisibility()", 15_000);
-  await browser.evaluate("window.originalReturnBar = document.querySelector('[data-settings-return-bar]'); document.querySelector('a[data-ui-language=en]').click()");
+  await browser.navigate(() => browser.evaluate("setTimeout(() => document.querySelector('a[data-ui-language=en]').click())"));
   await browser.waitFor("document.documentElement.lang.startsWith('en') && document.body.dataset.desktopSurface === 'settings'", 20_000);
   await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'waiting'", 15_000);
   await browser.waitFor("document.querySelector('[data-return-bar-title]')?.textContent.startsWith('From ')");
-  assert.equal(await browser.evaluate("window.originalReturnBar === document.querySelector('[data-settings-return-bar]')"), true, "the waiting bar remains mounted");
   await browser.evaluate("document.dispatchEvent(new CustomEvent('molis-work:open-settings-path', { detail: { href: location.origin + '/settings/models' } }))");
   await saveFirstModel(browser, standIn.baseUrl);
   await browser.waitFor("document.body.dataset.desktopSurface !== 'settings'", 20_000);
-  await source.waitFor("window.went !== undefined", 20_000);
-  assert.deepEqual(await went(source), { status: "ready", carry: CARRY }, "the already open page gets the original pending reply");
+  await source.waitFor("window.pageHost?.returns", 20_000);
+  assert.deepEqual(await arrived(source), { status: "ready", carry: CARRY }, "the page mounted again gets the trip it opened");
   assert.equal(await arrived(source), null, "the carried draft is delivered only once");
   assert.equal(await trips(), "");
 });

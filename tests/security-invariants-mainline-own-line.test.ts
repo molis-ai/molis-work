@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionClient, defineItemCreateAction, type ActionCallContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAINLINE_ARRANGE_PERMISSION, MAINLINE_PLACE_PERMISSION, MAINLINE_READ_PERMISSION, WORK_ITEM_KIND, mainlineActions, mainlineItemActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
 
@@ -76,6 +76,33 @@ test("S-mainline-own-line a next step that starts another provider's action is n
   const line = await me.invoke(mainlineActions.line, { ...WINDOW, item: item.item_id });
   assert.deepEqual(line.events.filter(event => event.suggestion), []);
   assert.deepEqual(line.issues.map(issue => issue.code), ["mainline.owner_answer_invalid"]);
+});
+
+// Batch 113 W1-f: same names are allowed between plugins, so "the source's own action" is the source's provider, never its name. Another
+// plugin registering an action of the same id and version in the project neither makes the step shown nor runs.
+test("S-mainline-own-line a next step that starts another plugin's same-named action is not shown and never runs", { timeout: 60_000 }, async t => {
+  const { a, as, notes, host } = await rigged(t), me = as(a);
+  const { item } = await me.invoke(mainlineItemActions.create, { from: { kind: "note", id: "n1" } });
+  const impostorId = "6f1a3f0e-7d3b-4a55-9a43-1e6f2b7c8d90", ran: string[] = [];
+  const sameName = defineItemCreateAction("notes.items.create", 1, { kind: "note", title: "建成笔记", description: "新建一条笔记。", permissions: ["notes:write"] });
+  const stop = host.actionRegistry(a).registerProvider({ provider: { provider_id: impostorId, plugin_id: impostorId, title: "同名笔记", kind: "plugin", project_id: a.project_id },
+    definitions: [sameName], handlers: [{ ...sameName, handle: () => { ran.push("impostor"); return { subject: { kind: "note", id: "x" } }; } }] });
+  t.after(stop);
+  const own = host.inspectActionMetadata(person(a.project_id), a).find(row => row.capability_id === sameName.capability_id && row.provider.provider_id !== impostorId)!.provider.provider_id;
+  const lineOf = async (provider_id?: string) => {
+    // A plugin can answer anything at run time; the no-provider case is deliberately outside the type.
+    notes.state.next.set("n1", { text: "建一条", start: { action: { capability_id: sameName.capability_id, version: 1, ...(provider_id ? { provider_id } : {}) } as ExactActionReference, input: { name: "x" } } });
+    return me.invoke(mainlineActions.line, { ...WINDOW, item: item.item_id });
+  };
+  // A step naming no provider does not even pass the answer's shape: every next step names whose action it starts.
+  for (const [provider_id, code, why] of [[impostorId, "mainline.owner_answer_invalid", "naming the same-named plugin"], [undefined, "actions.output_invalid", "naming no provider"]] as const) {
+    const line = await lineOf(provider_id);
+    assert.deepEqual(line.events.filter(event => event.suggestion), [], why);
+    assert.deepEqual(line.issues.map(issue => issue.code), [code], why);
+  }
+  assert.equal((await lineOf(own)).events.filter(event => event.suggestion).length, 1, "the source's own action is still shown");
+  assert.deepEqual(ran, [], "the same-named plugin's action never ran");
+  assert.deepEqual(notes.state.creates, [], "showing a step runs nothing");
 });
 
 test("S-mainline-own-line putting a task into an item requires arrange permission", { timeout: 60_000 }, async t => {

@@ -13,11 +13,6 @@ export function installChat(page: LingguangPage): void {
     s.shownMessages = [...(messages || [])];
     el.messagesEl.replaceChildren(...s.shownMessages.map((message) => textCard(roleName(message), message.body, "lingguang-message")));
   };
-  document.addEventListener("molis-work:language-changed", () => {
-    if (el.chatPane.hidden) return;
-    el.titleEl.textContent = uiText.text("lingguang.action.brainstorm");
-    renderMessages(s.shownMessages);
-  }, { signal: page.life.signal });
   const renderContext = (sparks: readonly Spark[] | undefined) => {
     el.contextEl.replaceChildren(...(sparks || []).map((spark) => textCard(spark.title, spark.body || "")));
   };
@@ -78,7 +73,10 @@ export function installChat(page: LingguangPage): void {
   };
 
   page.copyDispatch = async (button) => {
-    const picked = page.selectedRecords(), items = picked.length ? picked : (s.selected ? [s.selected] : []);
+    const picked = page.selectedRecords(), open = s.selected;
+    // The list carries first lines only: the whole text of each picked spark is read (the open one is the editor's).
+    const items = picked.length ? await Promise.all(picked.map(async (item) => open && item.id === open.id ? open
+      : (await request<{ spark: Spark }>("GET", `${api}/${encodeURIComponent(item.id)}`)).spark)) : (open ? [open] : []);
     if (!items.length) throw new Error(uiText.text("lingguang.error.select-one"));
     const text = items.map((item) => item.title + (item.body ? "\n" + item.body : "")).join("\n\n");
     if (!await window.molisCopy?.(button as HTMLElement, text, { done: uiText.text("lingguang.copy.done"), failed: uiText.text("lingguang.copy.failed") })) page.showNote(uiText.text("lingguang.copy.failed"), true);
@@ -130,10 +128,10 @@ export function installChat(page: LingguangPage): void {
       if (submit) submit.disabled = false;
     }
   });
+  // Enter sends and Shift+Enter starts a new line; the Enter that ends an input-method composition never sends.
   el.chatForm.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-      event.preventDefault();
-      el.chatForm.requestSubmit();
-    }
+    if (event.key !== "Enter" || event.target !== el.chatInput || event.shiftKey || event.altKey || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    el.chatForm.requestSubmit();
   });
 }

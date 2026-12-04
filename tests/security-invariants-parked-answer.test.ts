@@ -9,6 +9,8 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentHostCapabilities, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { hostQuestionTypes, hostReferenceKinds } from "@molis-ai/molis-work-app-local-host";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 // S-33 (specs/ai-interaction-experience §15.9, BL-156): a round a normal shutdown parked on its question is answered under the
 // authority of the moment the answer is written, never the authority it had when it asked. Revoked, switched off, the wrong
@@ -42,15 +44,15 @@ async function until<T>(read: () => Promise<T | undefined>, what: string): Promi
 async function parked(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), "molis-parked-answer-"));
   const bodies: string[] = [];
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
     bodies.push(await new Request(input, init).text());
     return bodies.length === 1 ? cogniaScriptedResponse({ name: "ask-user", input: ASKED }) : cogniaModelResponse("好的，45 分钟。");
   });
   const known = new Map([["goal g1", "发布清单"]]);
-  const make = () => createPrologueNodeAdapter({ app: { appId: "io.molis.parked-answer-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.parked-answer-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     questionTypes: hostQuestionTypes(), referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue(),
     readReferences: async (_owner, picked) => picked.map(ref => known.has(`${ref.kind} ${ref.id}`) ? { label: known.get(`${ref.kind} ${ref.id}`)! } : null),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   let adapter = await make();
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });

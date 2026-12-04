@@ -1,4 +1,3 @@
-import type { SyncRoundSummary } from '@molis-ai/molis-work-contracts/modules/sync-replication';
 import { parseSpaceSyncPolicy } from './policy.js';
 import { parseSyncQuota } from './quota.js';
 import { syncNamespace } from './namespace.js';
@@ -19,6 +18,5 @@ export function parseSyncRound(value: unknown, spaceId: string) {
       || !Number.isSafeInteger(head.revision) || head.revision < 0) throw invalid();
     heads.set(head.namespace, head.revision);
   }
-  const wire: SyncRoundSummary = { format: 1, policy, quota, heads: [...heads].map(([namespace, revision]) => ({ namespace, revision })) };
-  return { ...wire, heads };
+  return { policy, quota, heads };
 }

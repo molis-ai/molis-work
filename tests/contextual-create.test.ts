@@ -48,8 +48,10 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
     assert.deepEqual([spark.created, spark.draft.basis, spark.subject?.kind], [true, "prepared", "lingguang_spark"]);
     const again = await create("记下灵光", focus("c1"), "req-spark");
     assert.equal(again.subject?.id, spark.subject?.id, "the same request makes it once");
-    const listed = () => invoke<{ sparks: { id: string; body: string; title: string; updated_at: string }[] }>("lingguang.list", {});
-    assert.equal((await listed()).sparks.filter(item => item.body.includes("出自：留存计划")).length, 1);
+    const listed = () => invoke<{ sparks: { id: string; title: string; updated_at: string }[] }>("lingguang.list", {});
+    // The list carries each spark's first line only; the body is read with lingguang.get.
+    const bodies = async () => Promise.all((await listed()).sparks.map(item => invoke<{ spark: { body: string } }>("lingguang.get", { id: item.id }).then(out => out.spark.body)));
+    assert.equal((await bodies()).filter(body => body.includes("出自：留存计划")).length, 1);
 
     // Changed since it was made: 撤销 is refused by the owner and neither discards nor changes it; the token is spent.
     const before = (await listed()).sparks.find(item => item.id === spark.subject!.id)!;

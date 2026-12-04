@@ -53,8 +53,11 @@ export { nativePluginReleaseArtifact, registerHostCode } from "./native-plugin-r
 export { bindDeclaredDefaults } from "./plugin-default-bindings.js";
 export { HOME_DATABASE_TABLES, homeStores } from "./home-stores.js";
 export { createHostPermissions, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins, type HostPermissions, type HostPluginSources } from "./permission-host.js";
+export { hostBoardPermission } from "./board-permission.js";
 export { BROWSER_SITES_FILE, BrowserSiteDecisions } from "./browser/browser-surfaces.js";
 export { ensureHomeUpgraded, pendingUpgradeUnits, runHomeUpgrade, type HomeUpgradeReport } from "./home-upgrade.js";
+export { recoverArmedInstalledHomeUpgrade } from "./installed-home-upgrade-recovery.js";
+export { commitInstalledDatabaseUpgrade } from "./plugin-sandbox-database-upgrade.js";
 export { planHomeUpgrade, runUpgradeMaintenance, upgradeHomesForMaintenance, type HomeUpgradePlan, type UpgradeMaintenanceMessage, type UpgradeMaintenanceOptions } from "./upgrade-maintenance.js";
 export { configuredModelChoices } from "./configured-models.js";
 export { describePluginTablesRefusal, describeUnavailable, diagnosticId, dismissUpgradeNotice, rollbackHrefFor, upgradeNoticeFor, upgradeRefusal, type UnavailableOwner, type UnavailableReason } from "./home-unavailable-owners.js";
@@ -158,7 +161,6 @@ export { withConnectorConnections } from "./connector-connection-store.js";
 export { connectLocalMcp } from "./connector-local-mcp-setup.js";
 export { callMcpConnectionTool, mcpSessionOwner } from "./connector-mcp.js";
 export type { McpSessionOwner } from "./connector-mcp-pool.js";
-export { installManagedConnectorTool, removeManagedConnectorTool } from "./connector-tool-install.js";
 export { retainConnectorSetupsForSession } from "./connector-setup-retain.js";
 export { connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE } from "./connector-management-actions.js";
 export { checkConnectorConnection } from "./connector-check-service.js";
@@ -376,6 +378,7 @@ export { memorySources, type MemorySourceOwner } from "./memory/memory-sources.j
 export { memoryInputSnapshots } from "./memory/memory-source-identity.js";
 export { memoryExtractor } from "./memory/memory-extractor.js";
 export { registerMemoryProjectDeletion } from "./memory/memory-project-deletion.js";
+export { registerAgentSessionsProjectDeletion } from "./agent-sessions-project-deletion.js";
 export { COMPUTER_RECORD_FILE, ComputerRecords } from "./computer/computer-records.js";
 export { handleComputerHttp, type ComputerShelf } from "./computer/computer-http.js";
 export { assistantRelatedAction, assistantRelatedRegistration, type RelatedWorksSource } from "./assistant/assistant-related-action.js";
@@ -438,8 +441,8 @@ export { connectorCliActions } from "./connector-cli-actions.js";
 export { handleProjectRecycleHttp } from "./web-project-recycle.js";
 export { bindSavedHistory } from "./saved-history-host.js";
 
-export { directoryForHome, DIRECTORY_READ_PERMISSION, type DirectoryGrantService } from "./plugin-directory-service.js";
-export { HOST_SERVICE_PERMISSIONS } from "./plugin-service-permissions.js";
+export { directoryForHome, type DirectoryGrantService } from "./plugin-directory-service.js";
+export { DIRECTORY_READ_PERMISSION, HOST_SERVICE_PERMISSIONS } from "./plugin-service-permissions.js";
 export {
   createVcsInstall, createVcsReadClient, createVcsWriteClient, pluginVcsFor, pluginVcsInstall, spawnVcsProcess, vcsEnvironment,
   VCS_GIT_MINIMUM, VCS_OUTPUT_LIMIT, VCS_READ_TIMEOUT_MS, VCS_WRITE_TIMEOUT_MS,

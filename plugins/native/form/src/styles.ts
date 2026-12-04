@@ -61,6 +61,7 @@ export const FORM_STYLES = `
   }
   .form-question:hover { background: color-mix(in srgb, var(--plugin-tint, var(--ink)) 8%, var(--rail)); }
   .form-question > label { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .form-question-copy { grid-column: 1 / -1; justify-self: start; }
   .form-question-options { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
   .form-option-list { display: flex; flex-direction: column; gap: 8px; width: min(100%, 28rem); }
   .form-option-row { display: flex; align-items: center; gap: 8px; width: 100%; }
@@ -176,6 +177,8 @@ export const FORM_STYLES = `
   .form-fill-sheet h1 { margin: 0; font-size: 24px; font-weight: 600; }
   .form-fill-kicker { margin: 0; color: var(--muted); font-size: 12px; }
   .form-fill-lede { margin: 0; color: var(--muted); }
+  /* A title, description or question of any length wraps inside the sheet instead of widening it. */
+  .form-fill-sheet h1, .form-fill-lede, .form-fill-fields .form-field > :first-child { overflow-wrap: anywhere; min-width: 0; }
   .form-fill-fields { display: grid; gap: 16px; }
   .form-fill-error { margin: 0; color: var(--red); min-height: 1.2em; }
   .form-fill-actions { display: flex; justify-content: space-between; gap: 8px; }

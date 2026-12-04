@@ -19,7 +19,8 @@ import {
   sessionsErrors,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
-import { localSearchPath, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { LOCAL_SEARCH_PATH_SYNTAX, localSearchPath, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import {
   identifySessionDirectory,
   identifySessionDirectoryAsync,
@@ -37,7 +38,6 @@ import {
 import { SESSIONS_SUGGEST } from "./agent-definitions/system-prompts.js";
 import { resolveModelPrompt } from "./agent-definitions/instructions.js";
 import { CONNECTOR_CLIS } from "./connector-cli.js";
-import { managedCliLaunch } from "./connector-cli-launch.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
 import { withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
 import { refreshRefused } from "./connector-refresh-refusals.js";
@@ -82,7 +82,6 @@ interface CliProtocolRecord extends ConnectorProtocolConfiguration {
   protocol: "cli";
   fingerprint: string;
   binary: string;
-  installation_id?: string;
 }
 
 export interface HostSessionsOptions {
@@ -152,12 +151,13 @@ function minimalToolEnv(
   sourceEnv: NodeJS.ProcessEnv,
 ): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = { PATH: searchPath, HOME: homeRoot, NO_COLOR: "1" };
+  const inherited = inheritableEnvironment(sourceEnv, LOCAL_SEARCH_PATH_SYNTAX);
   for (const safeKey of ["USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SystemRoot", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"]) {
-    const val = sourceEnv[safeKey];
+    const val = inherited[safeKey];
     if (typeof val === "string" && !val.includes("\0")) out[safeKey] = val;
   }
   for (const toolKey of declaredEnvKeysForTool(tool)) {
-    const val = sourceEnv[toolKey];
+    const val = inherited[toolKey];
     if (typeof val === "string" && !val.includes("\0")) out[toolKey] = val;
   }
   return out;
@@ -317,12 +317,8 @@ function createHostConnectionsPort(
         throw sessionSourceFailure("login_expired", "官方 CLI 连接配置无效", false);
       }
 
-      const launch = config.installation_id ? managedCliLaunch(homeDirectory, config.installation_id) : undefined;
-      const hostSearchPath = await searchPath();
-      const effectiveSearchPath = launch?.executable ? `${path.dirname(launch.executable)}${path.delimiter}${hostSearchPath}` : hostSearchPath;
-      const effectiveEnv = launch?.environment ? { ...sourceEnv, ...launch.environment } : sourceEnv;
-      const { binary, env } = await resolveVerifiedToolBinary(tool, cliSpec.binary, homeRoot, effectiveSearchPath, effectiveEnv, signal);
-      const cwd = launch?.cwd ?? homeRoot;
+      const { binary, env } = await resolveVerifiedToolBinary(tool, cliSpec.binary, homeRoot, await searchPath(), sourceEnv, signal);
+      const cwd = homeRoot;
 
       const verifyIdentityFingerprint = async (): Promise<void> => {
         const currentConn = withConnectorConnections(homeDirectory, store => store.get(connectionId), true);

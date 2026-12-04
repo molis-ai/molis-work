@@ -1,5 +1,5 @@
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
-import { delimiter, isAbsolute } from "node:path";
+import { isAbsolute } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { isJSONRPCErrorResponse, isJSONRPCRequest, isJSONRPCResultResponse, type RequestId } from "@modelcontextprotocol/sdk/types.js";
@@ -9,14 +9,13 @@ import { connectorProtocolSecrets, type ConnectorProtocolConfiguration } from ".
 import { withConnectorConnections } from "./connector-connection-store.js";
 import { McpProcessGroupTransport, startupCodeVariableRefused } from "./connector-mcp-stdio.js";
 import { PRODUCT_VERSION } from "./product-version.js";
-import { isStartupCodeVariable } from "@molis-ai/molis-work-service-runtime-host";
+import { isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 
 export interface LocalMcpLaunch {
   executable: string;
   args: string[];
   cwd: string;
   environment_names: string[];
-  runtime_path?: string[];
 }
 export interface LocalMcpConfiguration extends ConnectorProtocolConfiguration {
   protocol: "mcp";
@@ -24,10 +23,13 @@ export interface LocalMcpConfiguration extends ConnectorProtocolConfiguration {
   mode: "none" | "environment";
   displayName: string;
   launch: LocalMcpLaunch;
-  installation_id?: string;
 }
 const invalid = () => connectorErrors["connector.mcp.configuration"]("本地 MCP 的程序、参数、工作目录或环境变量无效，请重新准备接入");
-// The launch sets PATH itself (from runtime_path), and HOME and SHELL are the person's, so a declaration cannot name them. Variables a
+/** The program is not on this machine: the person installs it themselves (the Host installs nothing) and checks again. */
+const programMissing = () => connectorErrors["connector.mcp.configuration"](
+  "这台电脑上还没有这个程序。请先按它的官方说明自己装好，再回来检查。", { missing: "program" },
+  { key: "workbench.settings-connector-local.error.program-missing" });
+// PATH comes from the launch's base environment, and HOME and SHELL are the person's, so a declaration cannot name them. Variables a
 // runtime acts on at start-up are C-06's one block list (`isStartupCodeVariable`) and are refused by name.
 const platformEnvironment = new Set(["PATH", "HOME", "SHELL"]);
 // On top of that list, a runtime's whole family of names is refused by its prefix, not name by name: a runtime reads options, module paths
@@ -89,12 +91,13 @@ export function validateLocalMcpLaunch(input: LocalMcpLaunch): LocalMcpLaunch {
   const startupCode = input.environment_names.find(isStartupCodeVariable);
   if (startupCode) throw startupCodeVariableRefused(startupCode);
   if (input.environment_names.some(name => runtimeFamilyEnvironment.test(name))) throw invalid();
+  let executable: string;
+  try { executable = realpathSync(input.executable); } catch { throw programMissing(); }
   try {
-    const executable = realpathSync(input.executable), cwd = realpathSync(input.cwd);
+    const cwd = realpathSync(input.cwd);
     if (!statSync(executable).isFile() || !statSync(cwd).isDirectory()) throw invalid();
     accessSync(executable, constants.X_OK);
-    if (input.runtime_path?.some(path => !isAbsolute(path) || realpathSync(path) !== path || !statSync(path).isDirectory())) throw invalid();
-    return { executable, cwd, args: [...input.args], environment_names: [...input.environment_names], ...(input.runtime_path ? { runtime_path: [...input.runtime_path] } : {}) };
+    return { executable, cwd, args: [...input.args], environment_names: [...input.environment_names] };
   } catch { throw invalid(); }
 }
 
@@ -114,8 +117,7 @@ export async function openLocalMcpClient(config: LocalMcpConfiguration, environm
   if (launch.executable !== config.launch.executable || launch.cwd !== config.launch.cwd) throw invalid();
   const values = localMcpEnvironment(launch, environment);
   const client = new Client({ name: "molis-work", version: PRODUCT_VERSION }, { capabilities: {} });
-  const env = { ...values, ...(launch.runtime_path ? { PATH: [...launch.runtime_path, "/usr/bin", "/bin"].join(delimiter) } : {}) };
-  const transport = new McpProcessGroupTransport({ command: launch.executable, args: launch.args, cwd: launch.cwd, env, stderr: "pipe" });
+  const transport = new McpProcessGroupTransport({ command: launch.executable, args: launch.args, cwd: launch.cwd, env: values, stderr: "pipe" });
   watchMcpStdioDispatch(transport, current);
   // Child diagnostics may contain credentials. Drain without logging or returning their bytes.
   transport.stderr?.on("data", () => undefined);

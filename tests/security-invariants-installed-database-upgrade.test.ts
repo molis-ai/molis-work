@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SANDBOX_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -196,6 +196,8 @@ for (const scope of ["project", "partition"] as const) {
     const publisher = newPublisher(), initial = packageAt(publisher, scope, "1.0.0");
     await install(home, project, initial);
     writeDatabase(home, project, scope, initial, "INSERT INTO upgrade_notes (text) VALUES ('kept')");
+    // AVC-6: listings warmed on the old edition keep nothing past the switch (the listing after it, below, offers the new edition's actions).
+    for (let warm = 0; warm < 2; warm += 1) assert.deepEqual(await notes(home, project), [{ id: "1", text: "kept" }]);
 
     const refused = packageAt(publisher, scope, "1.1.0", { allow: false });
     await assert.rejects(install(home, project, refused), /旧私有数据校验失败|拒绝迁移/);
@@ -225,6 +227,7 @@ test("UPG-04 UPG-06 UPG-09 an interrupted SQL worker leaves the old owned schema
   const home = await openTestHome(t), project = await home.createProject("Interrupted upgrade");
   const publisher = newPublisher(), initial = packageAt(publisher, "project", "1.0.0");
   await install(home, project, initial);
+  for (let warm = 0; warm < 2; warm += 1) assert.deepEqual(await notes(home, project), []);
   let interrupted = false;
   watchWorkers(t, { send(worker, message) {
     if (!message.publishUpgrade) return;
@@ -238,6 +241,10 @@ test("UPG-04 UPG-06 UPG-09 an interrupted SQL worker leaves the old owned schema
   // The Home row was written at the commit gate; the tables never committed, so it is put back to the edition they have.
   assert.equal(installRow(home)?.version, "1.0.0");
   assert.equal((await listed(home, project))?.state, "crashed");
+  // AVC-6: the listings warmed before the switch see the row put back, not the edition written at the gate.
+  const offered = (await home.host.actionClient(project.reference).discover({ ...person(project), permissions: ["storage:private"] }))
+    .find((view: ActionView) => view.provider.plugin_id === PACKAGE_PLUGIN_ID && view.capability_id.endsWith(".notes.list"));
+  assert.notEqual(offered?.availability.available, true, "a crashed installation offers nothing");
   await assertUpgradeCard(home, `/projects/${project.project_id}/`);
 });
 

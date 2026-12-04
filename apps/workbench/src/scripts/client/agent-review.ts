@@ -1,22 +1,6 @@
-import { agentReviewRecoveryDocument } from "../../agent-review-recovery.js";
-
 /** Host-owned review actions. Plugins receive a rendering hook, never a decision capability. */
 export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
-  const mounts=new WeakMap(), recoveryViews=new WeakMap(), busy=new Set(), recoveryDrafts=new Map(), feedbackDrafts=new Map();
-  const renderRecovery=(view)=> (${agentReviewRecoveryDocument.toString()})(view,{
-    escape:value=>String(value).replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]),
-    t:globalThis.t,say:globalThis.say,dateArg:(at,style)=>({kind:'date',at,style})
-  });
-  const retitleRecovery=(container,locale)=>{
-    const merge=globalThis.molisWorkRetitleRegion;
-    if(!merge)return;
-    for(const panel of container.querySelectorAll('[data-review-recovery-view]')){
-      const retained=recoveryViews.get(panel);if(!retained || retained.locale===locale)continue;
-      const after=renderRecovery(retained.view);
-      merge(panel.parentElement,retained.html,after);
-      retained.html=after;retained.locale=locale;
-    }
-  };
+  const mounts=new WeakMap(), busy=new Set(), recoveryDrafts=new Map(), feedbackDrafts=new Map();
   const feedbackKey=id=>'molis-review-feedback:'+host.route('/api/agent/reviews')+':'+id;
   const readFeedback=id=>{try{return sessionStorage.getItem(feedbackKey(id)) ?? feedbackDrafts.get(id) ?? '';}catch{return feedbackDrafts.get(id) ?? '';}};
   const saveFeedback=(id,text)=>{feedbackDrafts.set(id,text);try{if(text)sessionStorage.setItem(feedbackKey(id),text);else sessionStorage.removeItem(feedbackKey(id));}catch{/* Ignore sessionStorage write failure for review feedback draft. */}};
@@ -40,11 +24,8 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
     let state=mounts.get(container);
     if(!state) {
       const lifetime=host.mountPluginClient(container);if(!lifetime)return;
-      state={key:'',ticket:0,refs:[],more:0,control,lifetime,reviews:null,locale:null}; mounts.set(container,state);
+      state={key:'',ticket:0,refs:[],more:0,control,lifetime}; mounts.set(container,state);
       lifetime.own(()=>{state.ticket++;if(mounts.get(container)===state)mounts.delete(container);});
-      state.lifetime.listen(document, "molis-work:language-changed", () => {
-        if(current(state,state.control))void show(container,state.refs,state.sessionId,state.workspaceId,state.scope,state.control);
-      });
       state.lifetime.listen(container,'click',event=>{if(!event.target.closest('[data-review-more]'))return;state.more+=50;void show(container,state.refs,state.sessionId,state.workspaceId,state.scope,state.control);});
       state.lifetime.listen(container,'input',event=>{
         if(event.target.matches('[data-agent-review-feedback]')){
@@ -68,7 +49,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
         if(recoveryButton && container.contains(recoveryButton)) {
           const row=recoveryButton.closest('[data-agent-review-item]'), review_id=row.dataset.agentReviewItem;
           if(busy.has(review_id))return;
-          const control=state.control,scopeKey=state.key, locale=document.documentElement.dataset.uiLanguageTag, scope={workspaceId:state.workspaceId,sessionId:state.sessionId};
+          const control=state.control,scopeKey=state.key, scope={workspaceId:state.workspaceId,sessionId:state.sessionId};
           const holder=row.querySelector('[data-review-recovery]');
           busy.add(review_id); recoveryButton.disabled=true;
           try {
@@ -90,10 +71,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
               await host.onDecision?.({...scope,receipt:data.view.receipt,error:null});
               if(!current(state,control))return;await show(container,state.refs,state.sessionId,state.workspaceId,state.scope,state.control);
             } else {
-              const html=locale===document.documentElement.dataset.uiLanguageTag ? data.html : renderRecovery(data.view);
-              holder.innerHTML=html;
-              const panel=holder.querySelector('[data-review-recovery-view]');
-              if(panel)recoveryViews.set(panel,{view:data.view,html,locale:document.documentElement.dataset.uiLanguageTag});
+              holder.innerHTML=data.html;
               const draft=recoveryDrafts.get(review_id);
               const input=holder.querySelector('[data-review-recovery-reason]'),check=holder.querySelector('[data-review-recovery-confirm]');
               if(input && draft)input.value=draft.reason;
@@ -129,23 +107,18 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
       });
     }
     control={...control,requestLifetime:state.lifetime};state.control=control;
-    const key=JSON.stringify([refs,sessionId,workspaceId,scope?.runSession || null]); const ticket=++state.ticket, locale=document.documentElement.dataset.uiLanguageTag;
-    if(state.key!==key){container.replaceChildren();delete container.dataset.reviewHtml;state.key=key;state.more=0;state.reviews=null;state.locale=null;}
+    const key=JSON.stringify([refs,sessionId,workspaceId,scope?.runSession || null]); const ticket=++state.ticket;
+    if(state.key!==key){container.replaceChildren();delete container.dataset.reviewHtml;state.key=key;state.more=0;}
     state.refs=refs;state.sessionId=sessionId;state.workspaceId=workspaceId;state.scope=scope;
     if(!refs.length && !sessionId && !workspaceId && !scope?.runSession) {container.hidden=true;return;}
-    retitleRecovery(container,locale);
     try {
       const query=new URLSearchParams();if(sessionId)query.set('session_id',sessionId);if(workspaceId)query.set('workspace_id',workspaceId);refs.forEach(ref=>query.append('run_id',ref.run_id));
       if(scope?.runSession)query.set('run_session_id',scope.runSession);if(scope?.limit)query.set('limit',String(scope.limit+state.more));
       const data=await read('/api/agent/reviews?'+query,undefined,control);
       if(!current(state,control) || ticket!==state.ticket || key!==state.key) return;
-      if(locale!==document.documentElement.dataset.uiLanguageTag){void show(container,state.refs,state.sessionId,state.workspaceId,state.scope,state.control);return;}
       container.hidden=data.reviews.length===0;
       container.querySelector('[data-review-load-error]')?.remove();
-      const translatedOnly = state.locale !== locale && state.reviews && container.dataset.reviewHtml && globalThis.molisWorkRetitleRegion
-        && JSON.stringify(state.reviews) === JSON.stringify(data.reviews);
-      if(translatedOnly)globalThis.molisWorkRetitleRegion(container,container.dataset.reviewHtml,data.html);
-      else if(container.dataset.reviewHtml!==data.html) {
+      if(container.dataset.reviewHtml!==data.html) {
         const detailKey=item=>{const row=item.closest('[data-agent-review-item]');return JSON.stringify([row?.dataset.agentReviewItem,row?.dataset.agentReviewPhase,item.dataset.reviewDetail]);};
         const details=new Map([...container.querySelectorAll('details[data-review-detail]')].map(item=>[detailKey(item),item.open]));
         const panels=new Map([...container.querySelectorAll('[data-review-recovery-view]')].map(panel=>[panel.closest('[data-agent-review-item]').dataset.agentReviewItem,panel]));
@@ -171,7 +144,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
         }
         if(anchorId && scroller){const next=[...container.querySelectorAll('[data-agent-review-item]')].find(row=>row.dataset.agentReviewItem===anchorId);if(next)scroller.scrollTop+=next.getBoundingClientRect().top-anchorTop;}
       }
-      container.dataset.reviewHtml=data.html;state.reviews=data.reviews;state.locale=locale;
+      container.dataset.reviewHtml=data.html;
       container.querySelectorAll('[data-agent-review-item]').forEach(syncActions);
       // Older settled history is one click away rather than resent on every refresh.
       let more=container.querySelector(':scope > [data-review-more]');

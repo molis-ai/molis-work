@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { readResearchLibrary } from "@molis-ai/molis-work-integration-github";
+import { readResearchLibrary } from "@molis-ai/molis-work-integration-catalog";
 import { generatePagesFromMaterials, ownPagesStores, type PagesStore } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";

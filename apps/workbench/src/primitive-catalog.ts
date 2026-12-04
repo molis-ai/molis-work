@@ -179,11 +179,6 @@ const BAR_SPECIMEN_SCRIPT = `
  * wordmark types again on demand and the caption cycles its words. */
 const SPECIMEN_SCRIPT = `
 (() => {
-  document.addEventListener("molis-work:language-changed", event => {
-    for (const frame of document.querySelectorAll('iframe[src^="/__ui/catalog/"]')) {
-      frame.contentWindow?.molisWorkSelectLocalLanguage?.(event.detail.tag);
-    }
-  });
   document.addEventListener("click", (event) => {
     const copy = event.target.closest("[data-catalog-copy]");
     if (copy) window.molisCopy?.(copy, () => copy.dataset.catalogCopy === "ok" ? "Molis Work" : Promise.reject(new Error("refused")));
@@ -210,14 +205,12 @@ const SPECIMEN_SCRIPT = `
     timer = setInterval(() => { at = Math.min(total, at + 3 + Math.floor(Math.random() * 4)); streams.forEach((box) => window.molisStreamText?.(box, html(at), { reveal: at < total })); if (at >= total) clearInterval(timer); }, 60);
   };
   replay?.addEventListener("click", play);
-  document.addEventListener("molis-work:language-changed", () => { paintElapsed(); if (streams.length) play(); });
   document.querySelector("[data-catalog-stream-slow]")?.addEventListener("change", (event) => streams.forEach((box) => box.toggleAttribute("data-slow", event.target.checked)));
   if (streams.length) play();
   // The media zoom: the button says what it does next, as a preview's own control would.
   const media = document.querySelector("[data-catalog-media]"), button = document.querySelector("[data-catalog-media-zoom]");
   const paintZoom = (state) => { if (button) button.textContent = globalThis.t.text(state === "fit" ? "workbench.primitive-catalog.actual-size" : "workbench.primitive-catalog.fit-window"); };
   const zoom = media && window.molisMediaZoom?.(media, media.querySelector("img"), { onChange: paintZoom });
-  document.addEventListener("molis-work:language-changed", () => { if (zoom) paintZoom(zoom.state()); });
   button?.addEventListener("click", () => { if (zoom) zoom.state() === "fit" ? zoom.actual() : zoom.fit(); });
 })();
 (() => {

@@ -106,21 +106,6 @@ const rowTaskIds = (page: SchedulePage): string[] =>
   [...page.list.querySelectorAll<HTMLElement>("[data-schedule-row][data-schedule-task-id]")].map(row => row.dataset.scheduleTaskId ?? "");
 
 /**
- * The rows were redrawn for new words only: what the tasks read is said again from the last answer. It is asked again when there
- * is none, or when a row's task was not on the list when it was asked (made elsewhere since, so the answer cannot say what it
- * reads). A change made elsewhere to a task already listed is said at the next read.
- */
-export function sayTaskReads(page: SchedulePage): void {
-  const last = page.taskReads;
-  if (!last || rowTaskIds(page).some(taskId => !last.rows.has(taskId))) {
-    void readTaskReads(page);
-    return;
-  }
-  apply(page, last.known, page.ready);
-  for (const [taskId, change] of page.changes) markChanged(page, taskId, change.state);
-}
-
-/**
  * Reads what the tasks may read (the platform's grants, `/grants`) once for the whole page, and, only when a task reads project files,
  * whether the project has a workspace (`/readiness`); then says it on the rows and details. A later read replaces an earlier one
  * that lands after it.

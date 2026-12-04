@@ -1,6 +1,7 @@
 import { ActionError, actionReachesAudience, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { CapabilityRegistry } from "./capability-registry.js";
+import { callerSees } from "./action-execution-context.js";
 
 /** Registered declarations, without handler access, availability evaluation or execution authority. */
 export type RegisteredActionMetadata = Omit<ActionView, "availability">;
@@ -41,18 +42,17 @@ export function registeredActionMetadata(registry: Pick<CapabilityRegistry<Actio
     operation: definition.operation as ActionView["operation"], action: definition.action!, provider: definition.action_provider! }));
 }
 
-/** O(1) metadata lookup for one registered action under the same visibility rules as `registeredActionMetadata`. */
+/** One registered action's metadata through the one resolver (`resolveAction`), under the same visibility rules as `registeredActionMetadata`. */
 export function registeredOneActionMetadata(
   registry: Pick<CapabilityRegistry<ActionCallContext>, "descriptor">,
   context: ActionCallContext,
   reference: ActionReference,
   also?: (definition: ActionDefinition, provider: ActionProvider) => boolean,
 ): RegisteredActionMetadata | undefined {
-  const descriptor = registry.descriptor(reference, context.project_id), provider = descriptor?.action_provider;
+  const descriptor = registry.descriptor(reference, context.project_id, callerSees(context)), provider = descriptor?.action_provider;
   if (!descriptor?.action || !provider || !context.actor_id || (provider.project_id && provider.project_id !== context.project_id)
     || !homePageAllows(descriptor, context)
     || !actionReachesAudience(descriptor.action, context.audience)
-    || (reference.provider_id && provider.provider_id !== reference.provider_id)
     || (also && !also(descriptor as ActionDefinition, provider))) return undefined;
   return { capability_id: descriptor.capability_id, version: descriptor.version,
     operation: descriptor.operation as ActionView["operation"], action: descriptor.action, provider };

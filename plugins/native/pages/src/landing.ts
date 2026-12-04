@@ -2,7 +2,7 @@ import { Fragment, Slice, type Node } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 import { pagesErrors } from "./error.js";
 import { safePagesHref } from "./link.js";
-import { pagesSchema } from "./schema.js";
+import { pagesNodeJSON, pagesSchema } from "./schema.js";
 
 /**
  * Putting what the person has in hand into a document at the place they left in it (specs/context-program §21.8 step 4):
@@ -33,6 +33,11 @@ function sourceLine(source: NonNullable<PagesLandingWrite["source"]>): Node {
 }
 
 /** The document body after the write; refuses positions outside the document or that do not fit the mode. */
+/** The position after the document's last block, where a landing whose positions went stale is put. */
+export function documentEnd(body: unknown): number {
+  try { return pagesSchema.nodeFromJSON(body).content.size; } catch { throw pagesErrors.invalid("文档内容无法读取"); }
+}
+
 export function landPagesText(body: unknown, write: PagesLandingWrite): unknown {
   let doc: Node;
   try { doc = pagesSchema.nodeFromJSON(body); } catch { throw pagesErrors.invalid("文档内容无法读取"); }
@@ -49,5 +54,5 @@ export function landPagesText(body: unknown, write: PagesLandingWrite): unknown 
   } catch {
     throw pagesErrors.invalid("这个位置放不进文字，请换一个位置");
   }
-  return tr.doc.toJSON();
+  return pagesNodeJSON(tr.doc);
 }

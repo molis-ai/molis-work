@@ -66,10 +66,9 @@ export function installCommands(page: LingguangPage): void {
       return;
     }
     if (s.selected && s.selected.id !== id) await page.save();
-    const record = s.records.find((item) => item.id === id);
-    if (!record) return;
+    if (!s.records.some((item) => item.id === id)) return;
     s.picks = new Set([id]);
-    page.fillEditor(record);
+    await page.openRecord(id);
     page.renderList();
   };
 

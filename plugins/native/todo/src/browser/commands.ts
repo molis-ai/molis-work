@@ -10,7 +10,7 @@ const code = (error: unknown) => (error as { code?: string }).code;
 
 /** Applies decisions to a batch of organizing candidates and says what was done. */
 async function decide(page: TodoPage, batch: TodoBatch, decisions: CandidateDecision[], text: string): Promise<void> {
-  const payload = await page.request<ApplyPayload>("POST", `/organize/${encodeURIComponent(batch.batch_id)}/apply`, { expected_revision: batch.revision, decisions });
+  const payload = await page.request<ApplyPayload>("POST", `/organize/${encodeURIComponent(batch.batch_id)}/apply`, { decisions });
   for (const decision of decisions) page.state.choices.delete(decision.candidate_id);
   await page.load();
   page.showNote(text, { undo: payload.results.some((result) => result.item_id) ? { batch_id: payload.change_batch_id } : null });
@@ -48,7 +48,7 @@ const listControls: Command = async (page, button) => {
   }
   if (button.matches("[data-todo-done]")) {
     const item = state.items.find((entry) => entry.id === data.todoDone);
-    if (item) await page.setStatus(item.id, item.status === "done" ? "open" : "done", item.revision);
+    if (item) await page.setStatus(item.id, item.status === "done" ? "open" : "done");
     return true;
   }
   if (button.matches("[data-todo-id]")) { await page.openDetail(data.todoId ?? ""); return true; }
@@ -92,7 +92,7 @@ const reminderControls: Command = async (page, button) => {
   if (!reminder) return false;
   const item = reminder.item;
   if (data.todoReminderAck) { await page.request("POST", `/items/${encodeURIComponent(item.id)}/acknowledge`, { remind_at: item.remind_at }).finally(() => page.loadReminders()); return true; }
-  if (data.todoReminderDone) { await page.setStatus(item.id, "done", item.revision); return true; }
+  if (data.todoReminderDone) { await page.setStatus(item.id, "done"); return true; }
   const remindAt = data.todoReminderLater ? data.todoReminderAt ?? null : null;
   if (data.todoReminderLater) closeMenu(button);
   const payload = await page.post<ItemPayload>(item, "", { remind_at: remindAt });
@@ -146,7 +146,7 @@ const editorControls: Command = async (page, button) => {
   if (!current) return false;
   if (button.matches("[data-todo-status]")) {
     page.closePop();
-    if (data.todoStatus !== current.status) await page.setStatus(current.id, data.todoStatus ?? "open", current.revision);
+    if (data.todoStatus !== current.status) await page.setStatus(current.id, data.todoStatus ?? "open");
     return true;
   }
   if (button.matches("[data-todo-revert]")) {
@@ -199,7 +199,7 @@ const editorControls: Command = async (page, button) => {
       if (state.saving) await state.saving.catch(() => undefined);
       const live = state.selected;
       if (!live) return;
-      try { await page.post(live, "/delete"); } catch (error) { if (code(error) === "todo.conflict") void page.load().catch(() => undefined); throw error; }
+      await page.post(live, "/delete");
     });
     if (!confirmed) return true;
     state.dirtyKeys = new Set();

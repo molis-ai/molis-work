@@ -40,7 +40,8 @@ test("W3-02-G1-02 registry and action dispatch preserve availability kind and re
 test("W3-02-G1-02 SDK owner binding preserves dependency and before-write availability kind", async () => {
   const service = new ActionService();
   let writes = 0;
-  service.registerProvider({ provider: { provider_id: "example", title: "Example", kind: "plugin", plugin_install_id: "install" }, definitions: [action],
+  // The plugin's own registration is its provider's (W1-f: looked up by that provider, so the provider id is the plugin context's).
+  service.registerProvider({ provider: { provider_id: "install", title: "Example", kind: "plugin", plugin_install_id: "install" }, definitions: [action],
     handlers: [{ ...action, availability: () => unavailable, handle: () => { writes++; return null; } }] });
   const bound = bindActionClient(service, () => caller);
   const context: PluginStartContext = { actor_id: "owner", plugin_id: "c21ab03d-e2f2-41be-81b2-e954e7313cfc", install_id: "install", installation_generation: "1", provider_id: "install", version: "1.0.0",

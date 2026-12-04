@@ -1,4 +1,4 @@
-import { activeUiLocale, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Page } from "./page.js";
 
 const SECTION_SHORT_LABELS: readonly (readonly [attr: string, label: () => string])[] = [
@@ -39,7 +39,7 @@ function sectionsOnShow(page: Page, nav: HTMLElement, tools: HTMLElement): HTMLE
 function resultsIndex(page: Page) {
   const { q } = page, { s } = page;
   const nav = q("[data-coding-results-index]"), tools = q("[data-coding-tools]");
-  const sections = sectionsOnShow(page, nav, tools), signature = (activeUiLocale() ?? "") + "|" + sections.map(sectionLabel).join("|");
+  const sections = sectionsOnShow(page, nav, tools), signature = sections.map(sectionLabel).join("|");
   if (signature === s.indexSignature) return;
   s.indexSignature = signature;
   s.indexed = sections;
@@ -55,12 +55,6 @@ function resultsIndex(page: Page) {
     nav.append(chip);
   });
   nav.hidden = sections.length < 2;
-}
-
-/** Forces the results panel's index to rebuild with the active locale's labels. */
-export function refreshResultsIndex(page: Page) {
-  page.s.indexSignature = "";
-  resultsIndex(page);
 }
 
 /** Writes to the index are scheduled, so they never loop back through the observer that schedules them. */

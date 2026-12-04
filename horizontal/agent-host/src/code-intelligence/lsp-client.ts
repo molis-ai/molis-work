@@ -7,6 +7,7 @@
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
+import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 
 /** Where a language server comes from, as the person's configuration names it. */
 export interface LanguageServerSpec {
@@ -49,9 +50,10 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 export function startLanguageServer(spec: LanguageServerSpec, options: { readonly cwd: string; readonly timeoutMs?: number }): LspClient {
   /*
    * A language server is somebody else's process, configured by the person but not trusted with this Home's own secrets:
-   * the platform's `MOLIS_WORK_*` environment never crosses (the same rule the terminal's S-103 applies to its child).
+   * the Host's own variables never cross (`hostChildEnvironment`, S-103); the rest of the person's environment does, as their own
+   * programs see it.
    */
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("MOLIS_WORK_")));
+  const env = hostChildEnvironment(process.env);
   const child = spawn(spec.command, [...(spec.args ?? [])], { cwd: options.cwd, stdio: ["pipe", "pipe", "pipe"], env });
   return connect(child, { ...spec, timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS });
 }

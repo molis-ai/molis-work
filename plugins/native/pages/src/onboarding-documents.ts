@@ -5,7 +5,7 @@ import { ActionError, type InferActionInput } from "@molis-ai/molis-work-contrac
 import {
   ONBOARDING_DOCUMENTS_INPUT_SCHEMA, ONBOARDING_DOCUMENTS_RESULT_SCHEMA, type OnboardingDocumentsInput, type OnboardingDocumentsResult,
 } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
-import { MAX_BODY_CHARS } from "./document.js";
+import { MAX_BODY_CHARS, pagesBodyChars } from "./document.js";
 import { pagesErrors } from "./error.js";
 import { PAGES_SUBJECT_KIND } from "./presentation.js";
 import type { PagesBody } from "./contract.js";
@@ -50,7 +50,7 @@ function bodies(convert: (markdown: string) => PagesBody, text: string): PagesBo
     let body: PagesBody | null = null;
     try { body = convert(part); }
     catch (error) { if ((error as { code?: unknown }).code !== "pages.body_too_large" || part.length < 2) throw error; }
-    if (body && (part.length < 2 || JSON.stringify(body).length <= MAX_BODY_CHARS)) { out.push(body); return; }
+    if (body && (part.length < 2 || pagesBodyChars(body) <= MAX_BODY_CHARS)) { out.push(body); return; }
     const half = cutHead(part, Math.ceil(part.length / 2)).length;
     add(part.slice(0, half)); add(part.slice(half));
   };

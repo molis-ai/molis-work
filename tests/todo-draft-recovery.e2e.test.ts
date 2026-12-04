@@ -5,6 +5,8 @@ import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
+const ORIGINAL_NOTES = "Line one\nLine two\nLine three\nLine four";
+
 test("W2-18-TODO-DRAFT-01: failed save and empty title preserve every field and block navigation or follow-up writes; retry and explicit discard recover", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null);
   if (!browser) return;
@@ -68,27 +70,16 @@ test("W2-18-TODO-DRAFT-01: failed save and empty title preserve every field and 
   await evaluate(`document.querySelector('[data-todo-id="${first!.id}"]').click()`);
   // Closing the detail only hides it and leaves the old values in the fields: wait until the reopen has read the item again.
   await waitFor("!document.querySelector('[data-todo-stage-workspace]').hidden && document.querySelector('[data-todo-field=title]').value === '保留输入'");
+  // Roadmap item 75 (保存合并): was "a stale save is refused (HTTP 409), the input kept and every follow-up write blocked until
+  // the person reloads". Now the line both changed is kept twice: the person's, then the other place's, marked.
   const concurrent = openTodoStore(homeDirectory, undefined, projectId!);
-  try { concurrent.update(first!.id, { notes: "另一入口保存的说明" }, undefined, access); } finally { concurrent.close(); }
+  try { concurrent.update(first!.id, { notes: "另一入口保存的说明" }, access); } finally { concurrent.close(); }
   await evaluate("const notes = document.querySelector('[data-todo-field=notes]'); notes.value = '冲突时保留的输入'; notes.dispatchEvent(new Event('input', { bubbles: true }));");
-  await waitFor("window.todoFailures.includes('409') && document.querySelector('[data-todo-detail-note]').textContent.length > 0", 10_000);
-  for (const operation of ["back", "other", "link", "search"]) {
-    const before = await evaluate<number>("window.todoWrites.length");
-    await evaluate(`(() => {
-      if (${JSON.stringify(operation)} === 'search') { document.querySelector('[data-todo=workbench]').dispatchEvent(new CustomEvent('molis-work:select-item', { detail: { itemId: ${JSON.stringify(second!.id)} } })); return; }
-      if (${JSON.stringify(operation)} === 'link') document.querySelector('[data-todo-pop-open="link"]').click();
-      document.querySelector(${JSON.stringify(operation === "back" ? "[data-todo-back]" : operation === "other" ? `[data-todo-id="${second!.id}"]` : `[data-todo-link-pick="${second!.id}"]`)}).click();
-    })()`);
-    await waitFor(`window.todoWrites.length > ${before} && !document.querySelector('[data-todo-save-status]').textContent.includes('保存中')`);
-    assert.deepEqual(await fields(), ["保留输入", "冲突时保留的输入", "2026-10-30", "11:00"]);
-    if (operation === "link") assert.equal(await evaluate("document.querySelector('[data-todo-pop=link]').hidden"), true, "a refused pick closes the popover, so it does not sit on the recovery message");
-  }
-  const protectedOwner = openTodoStore(homeDirectory, undefined, projectId!);
-  try { const item = protectedOwner.get(first!.id, access); assert.equal(item.notes, "另一入口保存的说明"); assert.deepEqual(item.links, []); } finally { protectedOwner.close(); }
-  await evaluate("document.querySelector('[data-todo-reload]').closest('details').open = true");
-  await click("[data-todo-reload]"); await waitFor("document.querySelector('[data-todo-confirm]').open");
-  await click("[data-todo-confirm] [data-confirm-ok]");
-  await waitFor("document.querySelector('[data-todo-field=notes]').value === '另一入口保存的说明'");
+  const mergedNotes = "冲突时保留的输入\n另一入口保存的说明";
+  await waitFor(`document.querySelector('[data-todo-field=notes]').value === ${JSON.stringify(mergedNotes)} && document.querySelector('[data-todo-save-status]').dataset.mwState === 'saved'`, 10_000);
+  assert.equal(await evaluate("window.todoFailures.includes('409')"), false);
+  const merged = openTodoStore(homeDirectory, undefined, projectId!);
+  try { const item = merged.get(first!.id, access); assert.equal(item.notes, mergedNotes); assert.deepEqual(item.notes_marks, [{ start: 1, text: "另一入口保存的说明" }]); } finally { merged.close(); }
   await evaluate("const title = document.querySelector('[data-todo-field=title]'); title.value = ''; title.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('[data-todo-back]').click()");
   // Said where it is: under the title, whose frame turns red; nothing else on the page is taken away.
   await waitFor("!document.querySelector('[data-todo-title-error]').hidden && document.querySelector('[data-todo-title-error]').textContent.includes('标题不能是空的') && document.querySelector('[data-todo-field=title]').getAttribute('aria-invalid') === 'true'");
@@ -130,7 +121,8 @@ test("W2-18-TODO-DRAFT-01: failed save and empty title preserve every field and 
   await evaluate("window.molisWorkRequest = window.todoRequest");
 });
 
-test("QA-034: two tabs refuse a stale Todo edit, then reload and save without a leftover conflict", { timeout: 240_000 }, async t => {
+// Roadmap item 75 (保存合并): was "two tabs refuse a stale Todo edit, then reload and save without a leftover conflict" (HTTP 409).
+test("QA-034: two tabs merge a stale Todo edit by line; a line both changed is kept twice and marked, the other title kept beside", { timeout: 300_000 }, async t => {
   const b = await openGoalBrowser(t, true, undefined, null);
   assert.ok(b?.projectId);
   const projectId = b.projectId;
@@ -143,7 +135,7 @@ test("QA-034: two tabs refuse a stale Todo edit, then reload and save without a 
   const store = openTodoStore(b.homeDirectory, undefined, b.projectId!);
   const [id, neighbourId] = (() => {
     try {
-      return [store.create({ title: "Two-tab Todo", notes: "Original notes" }, access).item.id,
+      return [store.create({ title: "Two-tab Todo", notes: ORIGINAL_NOTES }, access).item.id,
         store.create({ title: "Another Todo" }, access).item.id];
     } finally { store.close(); }
   })();
@@ -158,16 +150,14 @@ test("QA-034: two tabs refuse a stale Todo edit, then reload and save without a 
   const listNote = "[data-todo-note]";
   const title = "[data-todo-field=title]";
   const notes = "[data-todo-field=notes]";
-  const quick = "[data-todo-quick-input]";
-  const quickDraft = "Keep this quick entry";
   const ownerRoute = `/items/${id}`;
-  const calls: { method: string; route: string }[] = [];
+  const calls: { method: string; route: string; body?: string }[] = [];
   const todoRoute = (url: string) => url.split("/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8")[1];
   t.after(b.on("Network.requestWillBeSent", (event, session) => {
     if (session !== b.sessionId) return;
-    const request = event.request as { url: string; method: string };
+    const request = event.request as { url: string; method: string; postData?: string };
     const route = todoRoute(request.url);
-    if (route) calls.push({ method: request.method, route });
+    if (route) calls.push({ method: request.method, route, body: request.postData });
   }));
   await b.command("Network.enable", {}, b.sessionId);
   const postsAfter = (index: number) => calls.slice(index).filter(call => call.method === "POST").map(call => call.route);
@@ -186,7 +176,6 @@ test("QA-034: two tabs refuse a stale Todo edit, then reload and save without a 
   const watchUnreadable = () => b.evaluate(`window.unreadableTodos = []; document.addEventListener('molis-work:item-unreadable', event => window.unreadableTodos.push(event.detail.itemId));`);
   const valueIs = (selector: string, value: string) => `document.querySelector(${JSON.stringify(selector)})?.value === ${JSON.stringify(value)}`;
   const detailOpen = (value: string) => `!document.querySelector('${detail}')?.hidden && ${valueIs(title, value)}`;
-  const rowShows = (value: string) => `document.querySelector(${JSON.stringify(row)})?.querySelector('.todo-title')?.textContent === ${JSON.stringify(value)}`;
   const noError = (selector: string) => `(() => { const note = document.querySelector('${selector}');
     const message = note.querySelector('[data-todo-note-text], [data-todo-detail-note-text]') ?? note;
     return note.hidden && !note.classList.contains('is-error') && !message.textContent.trim();
@@ -206,21 +195,12 @@ test("QA-034: two tabs refuse a stale Todo edit, then reload and save without a 
     await frame.click(row);
     await frame.waitFor(detailOpen(expectedTitle));
   };
-  const fillQuick = (value: string) => primary.evaluate(`(() => {
-    const input = document.querySelector('${quick}');
-    input.value = ${JSON.stringify(value)}; input.dispatchEvent(new InputEvent('input', { bubbles: true }));
-  })()`);
   const editFields = (frame: typeof primary, values: Record<string, string>) => frame.evaluate(`(() => {
     for (const [name,value] of Object.entries(${JSON.stringify(values)})) {
       const field = document.querySelector('[data-todo-field="' + name + '"]');
       field.value = value; field.dispatchEvent(new InputEvent('input', { bubbles: true }));
     }
   })()`);
-  const askReload = async () => {
-    await primary.click(`${detail} .plugin-stage-more > summary`);
-    await primary.click("[data-todo-reload]");
-    await primary.waitFor("document.querySelector('[data-todo-confirm]')?.open");
-  };
   const shots = new URL("../.impeccable/qa/review/batch27-todo-recovery/", import.meta.url);
   await mkdir(shots, { recursive: true });
   const capture = async (name: string) => {
@@ -229,168 +209,71 @@ test("QA-034: two tabs refuse a stale Todo edit, then reload and save without a 
   };
   const confirm = "[data-todo-confirm]";
   const confirmOk = `${confirm} [data-confirm-ok]`;
-  const confirmCancel = `${confirm} [value="cancel"]`;
-  const failConfirmedRead = async () => {
-    const held = Promise.withResolvers<string>();
-    const off = b.on("Fetch.requestPaused", (event, session) => {
-      if (session === b.sessionId) held.resolve(String(event.requestId));
-    });
-    const failure = "Todo detail could not be read right now";
-    await b.command("Fetch.enable", { patterns: [{ urlPattern: `*api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8${ownerRoute}`, requestStage: "Request" }] }, b.sessionId);
-    const timer = setTimeout(() => held.reject(new Error("Confirmed Todo read did not reach the browser transport")), 10_000);
-    try {
-      const [, requestId] = await Promise.all([primary.click(confirmOk), held.promise]);
-      assert.ok(await primary.evaluate(`(() => {
-        const dialog = document.querySelector('${confirm}');
-        const field = document.querySelector('${title}');
-        const box = field.getBoundingClientRect();
-        field.focus();
-        return dialog.matches(':modal') && dialog.querySelector('form').getAttribute('aria-busy') === 'true'
-          && document.activeElement !== field && document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) !== field;
-      })()`, undefined, "person"), "the pending confirmed read leaves the draft editor inert");
-      await b.command("Fetch.fulfillRequest", { requestId, responseCode: 503,
-        responseHeaders: [{ name: "Content-Type", value: "application/json" }],
-        body: Buffer.from(JSON.stringify({ error: failure, code: "actions.unavailable" })).toString("base64"),
-      }, b.sessionId);
-      await primary.waitFor(`document.querySelector('${confirm}')?.open && !document.querySelector('${confirm} .mw-field__error')?.hidden && document.querySelector('${confirm} .mw-field__error')?.textContent === ${JSON.stringify(failure)}`);
-    } finally {
-      clearTimeout(timer);
-      await b.command("Fetch.disable", {}, b.sessionId);
-      off();
-    }
-  };
   await b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
 
-  for (const locale of ["zh", "en"]) {
+  for (const locale of ["zh", "en", "ja"]) {
     await b.command("Network.setCookie", { name: "molis_work_locale", value: locale, url: b.origin, path: "/" }, b.sessionId);
     for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]] as const) {
       await b.setViewport(width, height);
       for (const theme of ["light", "dark"]) {
         const variant = `${width}-${locale}-${theme}`;
         await t.test(variant, async () => {
-          const extended = variant === "1440-zh-light";
+          // Each journey starts from the same text, written as a whole by the owner.
+          const reset = openTodoStore(b.homeDirectory, undefined, b.projectId!);
+          try { reset.update(id!, { title: "Two-tab Todo", notes: ORIGINAL_NOTES }, access); } finally { reset.close(); }
           const before = read();
           await b.command("Page.bringToFront", {}, b.sessionId);
           await b.evaluate(`localStorage.setItem('molis-work:theme', '${theme}')`);
           await forgetReopenedRecord();
           await b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
-          await openItem(primary, before.title, extended ? async () => {
-            await primary.click(quick);
-            await b.command("Input.insertText", { text: quickDraft }, b.sessionId);
-          } : undefined);
+          await openItem(primary, before.title);
           assert.equal(await b.evaluate("document.documentElement.dataset.resolvedTheme"), theme);
           await other.command("Page.bringToFront");
           await forgetReopenedRecord();
           await other.command("Page.navigate", { url });
           await openItem(secondary, before.title);
           const winner = `Other tab title ${before.revision + 1}`;
-          const winnerNotes = "The other tab kept these notes.";
-          await editFields(secondary, { title: winner, notes: winnerNotes });
+          await editFields(secondary, { title: winner, notes: "Line one\nLine two\nLine three (other tab)\nLine four" });
           await secondary.waitFor(`document.querySelector('[data-todo-editor-heading]')?.textContent === ${JSON.stringify(winner)}`);
-          const winning = read();
-          assert.equal(winning.revision, before.revision + 1);
-          assert.equal(winning.notes, winnerNotes);
+          assert.equal(read().revision, before.revision + 1);
 
+          // The first tab still holds what it read: its save lands on the other tab's and merges by line.
           await b.command("Page.bringToFront", {}, b.sessionId);
-          const draftTitle = "My unsaved title";
-          const draftNotes = "Copy this unsaved draft before reloading.";
-          await waitForSaveRefusal(409, () => editFields(primary, { title: draftTitle, notes: draftNotes }));
-          const conflict = await primary.evaluate<string>(`document.querySelector('${detailNote}').textContent`);
-          assert.match(conflict, locale === "en" ? /changed elsewhere.*What you typed is still here/ : /在别处改过.*你刚输入的还在这里/);
-          assert.deepEqual(read(), winning);
-          // An open item takes the whole Todo page at every width (36A-3), so Back is the available attempt to leave.
-          const abandon = "[data-todo-back]";
-          const navigation = calls.length;
-          await waitForSaveRefusal(409, () => primary.click(abandon));
-          assert.deepEqual(postsAfter(navigation), [ownerRoute]);
-          assert.equal(calls.slice(navigation).some(call => call.route === `/items/${neighbourId}`), false);
-          assert.ok(await primary.evaluate(`${detailOpen(draftTitle)} && ${valueIs(notes, draftNotes)}`), "blocked navigation kept the open draft");
-          assert.ok(await primary.evaluate(`(() => {
-            const note = document.querySelector('${detailNote}'); const box = note.getBoundingClientRect();
-            return box.width > 0 && box.top >= 0 && box.bottom <= innerHeight && note.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
-          })()`), "the draft failure is visible in the actual detail");
-          await capture(`${variant}-conflict`);
-          if (extended) {
-            await watchUnreadable();
-            const select = calls.length;
-            await waitForSaveRefusal(409, () => selectFromHost(neighbourId!));
-            assert.deepEqual(postsAfter(select), [ownerRoute]);
-            assert.equal(calls.slice(select).some(call => call.route === `/items/${neighbourId}`), false);
-            assert.deepEqual(await b.evaluate("window.unreadableTodos"), []);
-
-            // Opening a detail hides the quick form. Deliver its real submit event to test the handler with a draft still open.
-            const create = calls.length;
-            await waitForSaveRefusal(409, () => primary.evaluate("document.querySelector('[data-todo-quick]').requestSubmit()"));
-            await primary.waitFor("document.querySelector('[data-todo=workbench]').getAttribute('aria-busy') === 'false'");
-            assert.deepEqual(postsAfter(create), [ownerRoute], "only the rejected draft write reached the Host");
-            assert.ok(await primary.evaluate(`${valueIs(quick, quickDraft)} && ${detailOpen(draftTitle)} && ${valueIs(notes, draftNotes)}`));
-            assert.deepEqual(read(), winning);
-          }
-          const cancelStart = calls.length;
-          await askReload();
-          await primary.click(confirmCancel);
-          await primary.waitFor("!document.querySelector('[data-todo-confirm]').open");
-          assert.ok(await primary.evaluate(`${detailOpen(draftTitle)} && ${valueIs(notes, draftNotes)} && !document.querySelector('${detailNote}').hidden`));
-          const afterCancel = await primary.evaluate<string>(`document.querySelector('${detailNote}').textContent`);
-          assert.deepEqual(calls.slice(cancelStart), [], "cancel does not read or write the draft");
-          assert.deepEqual(read(), winning);
-
-          await askReload();
-          if (extended) {
-            const failedRead = calls.length;
-            await failConfirmedRead();
-            assert.ok(await primary.evaluate(`${detailOpen(draftTitle)} && ${valueIs(notes, draftNotes)} && document.querySelector('[data-todo-save-status]').dataset.mwState === 'unsaved'`));
-            assert.equal(await primary.evaluate(`JSON.parse(document.querySelector('[data-todo=workbench]').dataset.assistantContext).object.version`), before.revision);
-            assert.deepEqual(postsAfter(failedRead), []);
-            assert.equal(calls.slice(failedRead).filter(call => call.route === ownerRoute).length, 1);
-            assert.deepEqual(read(), winning);
-            await capture(`${variant}-read-failed`);
-            await primary.click(confirmCancel);
-            await primary.waitFor(`!document.querySelector('${confirm}').open`);
-            assert.ok(await primary.evaluate(`${detailOpen(draftTitle)} && ${valueIs(notes, draftNotes)} && ${valueIs(quick, quickDraft)}`));
-            await askReload();
-          }
-          const reloadStart = calls.length;
-          await primary.click(confirmOk);
-          await primary.waitFor(`${detailOpen(winner)} && ${valueIs(notes, winnerNotes)} && ${rowShows(winner)}`);
-          await primary.waitFor(`!document.querySelector('${confirm}').open`);
-          assert.deepEqual(postsAfter(reloadStart), [], "recovery is read-only");
-          assert.deepEqual(calls.slice(reloadStart).filter(call => [ownerRoute, "/items?view=all", "/items?view=unscheduled"].includes(call.route)), [
-            { method: "GET", route: ownerRoute }, { method: "GET", route: "/items?view=all" }, { method: "GET", route: "/items?view=unscheduled" },
-          ]);
-          const afterReload = await primary.evaluate(`({list: ${noError(listNote)}, detail: ${noError(detailNote)}})`);
-          await capture(`${variant}-reloaded`);
-          const corrected = `Corrected title ${winning.revision + 1}`;
-          await editFields(primary, { title: corrected });
-          await primary.waitFor(`document.querySelector('[data-todo-editor-heading]')?.textContent === ${JSON.stringify(corrected)} && document.querySelector('[data-todo-save-status]').dataset.mwState === 'saved'`);
-          await primary.click("[data-todo-back]");
-          await primary.waitFor(`document.querySelector('${detail}').hidden && ${rowShows(corrected)}`);
-          const afterSave = await primary.evaluate(`({list: ${noError(listNote)}, detail: ${noError(detailNote)}})`);
-          await capture(`${variant}-saved-list`);
-          if (extended) {
-            assert.ok(await primary.evaluate(valueIs(quick, quickDraft)));
-            await fillQuick("X".repeat(201));
-            await primary.click("[data-todo-quick-submit]");
-            await primary.waitFor(`document.querySelector('${listNote}')?.classList.contains('is-error') && !document.querySelector('${listNote}').hidden`);
-            assert.ok(await primary.evaluate(valueIs(quick, "X".repeat(201))), "a real create refusal stays in the list and preserves its own input");
-            await fillQuick(quickDraft);
-            const recoveredCreate = calls.length;
-            await primary.click("[data-todo-quick-submit]");
-            await primary.waitFor(`document.querySelector('${listNote}').textContent.includes(${JSON.stringify(quickDraft)}) && !document.querySelector('${listNote}').classList.contains('is-error')`);
-            assert.deepEqual(postsAfter(recoveredCreate), ["/items"]);
-            const owner = openTodoStore(b.homeDirectory, undefined, b.projectId!);
-            try { assert.equal(owner.list(access).filter(item => item.title === quickDraft).length, 1); } finally { owner.close(); }
-            const missing = crypto.randomUUID();
-            await selectFromHost(missing);
-            await b.waitFor(`window.unreadableTodos.includes(${JSON.stringify(missing)})`);
-            await primary.waitFor(`document.querySelector('${listNote}').classList.contains('is-error') && !document.querySelector('${listNote}').hidden`);
-          }
-          await primary.click(row);
-          await primary.waitFor(`${detailOpen(corrected)} && ${valueIs(notes, winnerNotes)}`);
+          const mine = `My title ${before.revision}`;
+          const saveStart = calls.length;
+          await editFields(primary, { title: mine, notes: "Line one (mine)\nLine two\nLine three (mine)\nLine four" });
+          const merged = "Line one (mine)\nLine two\nLine three (mine)\nLine three (other tab)\nLine four";
+          await primary.waitFor(`document.querySelector('[data-todo-save-status]').dataset.mwState === 'saved' && ${valueIs(notes, merged)} && ${valueIs(title, mine)}`);
+          assert.deepEqual(postsAfter(saveStart), [ownerRoute], "one save, no refusal and no retry");
+          // The page's save always says what it read; without it the save would replace the other tab's text as a whole.
+          const sent = JSON.parse(calls.slice(saveStart).find(call => call.method === "POST")!.body!) as Record<string, unknown>;
+          assert.deepEqual([sent.read_revision, sent.read_title, sent.read_notes], [before.revision, before.title, before.notes]);
           const saved = read();
-          assert.deepEqual([saved.title, saved.notes, saved.revision], [corrected, winnerNotes, winning.revision + 1]);
-          assert.deepEqual([afterReload, afterSave], [{ list: true, detail: true }, { list: true, detail: true }], "recovery cleared both surfaces' old conflict state");
-          assert.equal(afterCancel, conflict, "the existing recovery guidance survives the blocked attempt and cancellation");
+          assert.deepEqual([saved.title, saved.other_title, saved.notes, saved.notes_marks], [mine, winner, merged, [{ start: 3, text: "Line three (other tab)\n" }]]);
+          const shown = await primary.evaluate<{ title: string[]; notes: string[]; quiet: boolean; fits: boolean }>(`(() => {
+            const mark = document.querySelector('[data-todo-notes-marks] .mw-note'); const box = mark?.getBoundingClientRect();
+            return {
+              title: [...document.querySelectorAll('[data-todo-title-other] .mw-note')].map(note => note.textContent),
+              notes: [...document.querySelectorAll('[data-todo-notes-marks] .mw-note')].map(note => note.textContent),
+              quiet: ${noError(detailNote)},
+              fits: !!box && box.width > 0 && box.height > 0 && mark.scrollWidth <= mark.clientWidth + 1,
+            };
+          })()`);
+          assert.equal(shown.title.length, 1);
+          assert.ok(shown.title[0]!.includes(winner), "the other tab's title is kept beside the field");
+          assert.equal(shown.notes.length, 1);
+          assert.ok(shown.notes[0]!.includes("Line three (other tab)") && shown.notes[0]!.includes("4"), "the other tab's line is marked where it stands");
+          assert.equal(shown.quiet, true, "a merge is not an error");
+          assert.equal(shown.fits, true, "the mark fits its width");
+          await capture(`${variant}-merged`);
+
+          // Taking out the other tab's line drops its mark at once; writing the title again clears the other title.
+          await editFields(primary, { notes: "Line one (mine)\nLine two\nLine three (mine)\nLine four" });
+          await primary.waitFor("!document.querySelector('[data-todo-notes-marks] .mw-note')");
+          await editFields(primary, { title: `${mine} (final)` });
+          await primary.waitFor(`document.querySelector('[data-todo-save-status]').dataset.mwState === 'saved' && ${valueIs(title, `${mine} (final)`)} && !document.querySelector('[data-todo-title-other] .mw-note')`);
+          const settled = read();
+          assert.deepEqual([settled.title, settled.other_title, settled.notes_marks], [`${mine} (final)`, null, []]);
         });
       }
     }

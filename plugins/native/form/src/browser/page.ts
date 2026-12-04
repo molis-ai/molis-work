@@ -44,7 +44,6 @@ export interface FormPage {
   busy: boolean;
   aiAvailable: boolean;
   aiUnavailableReason: string;
-  previewVersion: number | null;
   previewQuestions: readonly FormQuestion[];
   dirty: boolean;
   submitCall: { fingerprint: string; request_id: string } | null;
@@ -83,7 +82,7 @@ export function formPage(host: FormClientHost, request: FormRequest, bench: HTML
     importInput: one<HTMLInputElement>("[data-form-import-files]"),
     confirmDialog: one<HTMLDialogElement>("[data-form-confirm]"),
     records: [], sel: null, tab: "editor", saveTimer: undefined, editRev: 0, savedRevision: 0, savePromise: null, saveError: null,
-    busy: false, aiAvailable: false, aiUnavailableReason: "", previewVersion: null, previewQuestions: [], dirty: false,
+    busy: false, aiAvailable: false, aiUnavailableReason: "", previewQuestions: [], dirty: false,
     submitCall: null, noteScope: "", resultsSeq: 0, listSeq: 0, draft: null,
   };
 }

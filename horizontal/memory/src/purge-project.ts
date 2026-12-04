@@ -55,7 +55,10 @@ export async function purgeProjectMemories(ports: { backend: MemoryBackendPort |
     const scopeCaller = operations.child(caller, `project-delete:${target.scope}:${target.owner}`);
     try {
       const plan = backend ? await scopePlanFor(backend.withCaller(scopeCaller), ledger, caller, target) : undefined;
-      const decision = await forgetting.prepareProjectScope(scopeCaller, target, plan?.preview.items ?? [], plan?.candidates ?? []);
+      // One table: the SDK scope preview also lists suggestions still waiting; those are accepted as candidates, not memories.
+      const waiting = new Set(plan?.candidates.map(one => one.candidate_id));
+      const decision = await forgetting.prepareProjectScope(scopeCaller, target,
+        (plan?.preview.items ?? []).filter(one => !waiting.has(one.memory_id)), plan?.candidates ?? []);
       accepted.set(scopeCaller.operation_id!, decision?.memories ?? []);
     } catch (error) { forgetting.failed(scopeCaller, error); }
   }
@@ -107,7 +110,7 @@ async function purgeScope(backend: MemoryBackendPort, ledger: MemoryLedgerPort, 
   target: { scope: MemoryScope; owner: string }, forgotten: Set<string>, accepted: readonly { memory_id: string }[]): Promise<void> {
   const plan = await scopePlanFor(backend, ledger, caller, target);
   // A reserved candidate refuses purge until its original decision is explicitly reconciled by the current owner.
-  for (const candidate of plan.candidates) await backend.candidates.purge({ ...target, candidate_id: candidate.candidate_id,
+  for (const candidate of plan.candidates) await backend.remove({ ...target, memory_id: candidate.candidate_id,
     expected_version: candidate.version, operation_id: `${plan.preview.operation_id}:candidate:${candidate.candidate_id}`,
     ...(caller.signal ? { signal: caller.signal } : {}) });
   const result = await backend.clearScope({ ...target, preview: plan.preview, operation_id: plan.preview.operation_id,

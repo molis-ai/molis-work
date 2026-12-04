@@ -11,7 +11,7 @@ import { homeProbe, partitionInstallation, person, serveHomeRuntime } from "./fi
 import { partitionStop } from "./fixtures/partition-stop.js";
 import { NOTICES_KEY, NOTICES_OPEN, PRESS_NOTICES } from "./fixtures/attention-ways.js";
 
-test("FSS-35 FSS-70 PG049-N01 PG049-N02 PG049-N03 saved directory outcomes switch in place as text", { timeout: 120_000 }, async t => {
+test("FSS-35 FSS-70 PG049-N01 PG049-N02 PG049-N03 saved directory outcomes show in the chosen language as text", { timeout: 120_000 }, async t => {
   const probe = homeProbe("directorynotice");
   const plugin = "Notice <b>{origin}</b> $&", folder = "Vault <img> {plugin} $&";
   probe.permissions.push("directory:read");
@@ -75,8 +75,10 @@ test("FSS-35 FSS-70 PG049-N01 PG049-N02 PG049-N03 saved directory outcomes switc
           const settings = await browser.page(targetId);
           await settings.command("Page.navigate", { url: f.origin + "/settings/appearance" });
           await settings.wait("typeof t === 'function' && typeof molisWorkRequest === 'function' && document.querySelector('a[data-ui-language=en]')");
-          await settings.evaluate("document.querySelector('a[data-ui-language=en]').click()");
-          await page.wait("document.documentElement.lang === 'en'");
+          // Choosing English there loads this page again in English (FSS-35); the click runs after evaluate returns, since that tab reloads too.
+          const reloaded = browser.event("Page.loadEventFired");
+          await settings.evaluate("setTimeout(() => document.querySelector('a[data-ui-language=en]').click())");
+          await reloaded;
         } finally { await browser.command("Target.closeTarget", { targetId }); }
       } else await Promise.all([browser.event("Page.loadEventFired"), index === 2 ? page.command("Page.reload")
         : page.command("Page.navigate", { url: f.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(path) })]);
@@ -85,7 +87,7 @@ test("FSS-35 FSS-70 PG049-N01 PG049-N02 PG049-N03 saved directory outcomes switc
       await page.wait(`!document.hidden && document.documentElement?.lang === '${locale === "zh" ? "zh-CN" : "en"}' && Boolean(${NOTICES_KEY})`);
       await page.wait(`${NOTICES_KEY}?.hasAttribute('aria-label')`);
       // These notices keep their existing non-urgent grouping. Exercise its initialized open handler without changing reachability.
-      if (index !== 1) await page.evaluate(PRESS_NOTICES);
+      await page.evaluate(PRESS_NOTICES);
       await page.wait(NOTICES_OPEN);
       await page.wait("document.querySelectorAll('[data-assistant-notices] [data-notice-action=dismiss]').length === 3");
       const rows = await page.evaluate<Array<{ id: string; text: string; open: string; dismiss: string; html: number }>>(`[...document.querySelectorAll('[data-assistant-notices] .assistant-notice')].map(item => ({
@@ -96,12 +98,6 @@ test("FSS-35 FSS-70 PG049-N01 PG049-N02 PG049-N03 saved directory outcomes switc
         html: item.querySelectorAll('b,img').length
       }))`);
       assert.equal(rows.length, 3);
-      if (index === 0) await page.evaluate(`(() => {
-        window.beforeLanguageRow = document.querySelector('[data-assistant-notices] .assistant-notice');
-        beforeLanguageRow.closest('details').open = true;
-      })()`);
-      if (index === 1) assert.equal(await page.evaluate("beforeLanguageRow === document.querySelector('[data-assistant-notices] .assistant-notice') && beforeLanguageRow.closest('details').open"), true,
-        "the open notices are updated in the same elements");
       for (const row of rows) {
         const text = expected.get(row.id)![locale];
         assert.equal(row.text, text);

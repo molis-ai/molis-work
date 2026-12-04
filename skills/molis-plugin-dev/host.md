@@ -56,6 +56,8 @@ Manifest 写完不等于底栏插件切换里有入口：内置插件还要在�
 
 插件要在这台电脑上找命令行工具（例如终端 Agent），在 Manifest 里声明 `local_tools`（PG-112）：`tools` 写工具 id 和文件名（裸名字，不含路径），`directories` 写 `PATH` 之外也找的目录（`~/…` 或绝对路径），人在设置里自己选的路径要问就加 `custom_executables: true`；再声明 `local-tools:read` 权限。得到 `services.localTools`：`find()` 回每个工具的可执行文件路径（找不到是 null），`isExecutable(path)` 只回是或否，`refresh()` 清缓存。宿主只做文件系统查询，**不起进程**；插件包里不读 `process.env`、不 import `child_process`。所有插件经统一的 `UnifiedPermissionService` 按声明与授权获取能力，无内置 vs 外部特权分叉。隔离试用与测试用 `MOLIS_WORK_LOCAL_TOOLS=off` 或 `MOLIS_WORK_LOCAL_TOOLS_PATH=<目录>` 钉死。
 
+插件不自己起进程（`C-06`）：要跑程序时交给宿主的服务——交互终端用下面的 `services.terminal`，版本管理命令用声明 `vcs:run` 得到的版本管理服务，集成驱动读仓库用 `RepositoryDriver.read` 收到的 `git` 端口。宿主按「谁能决定命令与变量」给进程环境：命令与参数平台写死的去掉 Host 自己的 `MOLIS_WORK_*` 与 `*_SECRET`；受插件、助理或调用方影响的再去掉 C-06 名单的 `launch` 组与相对 `PATH` 段，本人自己的 `redirect` 组设置（Git 全局配置、npm/pnpm 配置等）照传；插件给的变量两组都拒。名单与分组见合同 `@molis-ai/molis-work-contracts/platform/local-process`，各启动处见 [本机运行宿主手册](../../docs/horizontal/runtime-host.md)。
+
 ### 启动终端与对象工作终端
 
 1. **对象工作终端（平台统一能力，PEQ-17，所有插件同等可用）**：插件的某类业务对象需要「按对象开、列、关工作终端并生成推进提示」时，不自己写终端动作与路由，在 Manifest 声明 `work_terminals`（指明 `subject_kind` 与提示组装规则），平台经 `system.work-terminal` 与 `/api/work-terminals/<plugin_id>/<subject_kind>/<subject_id>` 提供开、列、关与提示组装，并在每次 `await`、手动撤权（`C-09`）、插件停用/卸载/移除与对象删除时自动结束存活终端进程。
@@ -105,7 +107,7 @@ Agent 会话等平台审批时，任务行用 `held_reviews: { session_id, ids }
 10. **构建**：`pnpm --filter @molis-ai/molis-work-plugin-<id> build`。根目录 `pnpm build` 含 workspace。
 11. **会点名插件名单的测试**：`tests/plugin-declarative-mounting.test.ts`（插件切换/常驻/内置插件名单 `BUILTIN_PLUGIN_IDS`）、`tests/creative-tools-plugins.test.ts` 的市场分类、`tests/uninstall.test.ts` 的 `{home}` 库名、有列表时 `tests/list-silent-refresh.test.ts` 的 factory 表。按需改 `tests/plugin-catalog-companions.test.ts`。
 12. **动作定义**：用 SDK 的 `defineAction` 写一份定义，同一份既进 Manifest 的 `actions`，也绑定运行实例的 `actions` 处理器（`packages/plugin-sdk/README.md`）；注册后自动进共同目录，UI、编排、Agent、MCP 共用它，没有另外的适配。
-13. **快照与预算**：改了动作或场景，在 PR 里写明对固定引用的影响；改了 contracts 子路径或 SDK 的公开 API，跑 `pnpm api:update`；页面静态资源与首屏字节是按需工具：想看时跑 `pnpm page-assets:check` 与 `node scripts/gates/first-screen.mjs --base origin/main`，对照 `tooling/gates/page-asset-budgets.json` 的参考值（`113-2` G2 起不卡 CI，调高上限或把资源移出路由仍先问用户；原 `tooling/gates/page-asset-allowances/` 目录已于第 100 批退役，新增 `.json` 会直接导致 `pnpm health:check` 失败）。
+13. **快照与预算**：改了动作或场景，在 PR 里写明对固定引用的影响；改了 contracts 子路径或 SDK 的公开 API，跑 `pnpm api:update`；页面静态资源与首屏字节是按需工具：想看时跑 `pnpm page-assets:check` 与 `node scripts/gates/first-screen.mjs --base origin/main`，对照 `tooling/gates/page-asset-budgets.json` 的参考值（`113-2` G2 起不卡 CI，调高上限或把资源移出路由在 PR 里写明原因、评审时看；原 `tooling/gates/page-asset-allowances/` 目录已于第 100 批退役，新增 `.json` 会直接导致 `pnpm health:check` 失败）。
 
 导航、设置位置、项目启用由 catalog 和 Manifest 推导；客户端与 i18n 仍需接线。公共动作注册后自动进入 MCP 目录，没有另外的 MCP 适配。
 
@@ -139,7 +141,7 @@ Agent 会话等平台审批时，任务行用 `held_reviews: { session_id, ids }
 1. 先确定业务事件、对象上下文、接受的判断结果，以及结果对产品的实际影响。
 2. 注册 `ActionSceneDefinition`，输入输出 schema 与语义类型要能核对；manifest 场景与运行实例 handler 一一对应。
 3. `bindings` 读取插件的真实配置；`bind` 校验配置写权限并写回原 owner。关闭时保留引用和版本。
-4. 触发方使用同作用域 `ActionSceneClient.runScene`。事件仅带业务参数，可信调用者与项目由组合根绑定。需要读取对象时用 `prepare` 生成函数输入与私有状态。
+4. 触发方使用同作用域 `ActionSceneClient.runScene`。事件仅带业务参数，可信调用者与项目由组合根绑定。插件经 `services.scenes` 调用时平台自动点名本插件，只到自己的场景；别的插件可能登记了同号场景，所以平台代码直接调场景客户端时带上提供方（`runScene` 的 `provider_id`、绑定的 `scene_provider_id`），不点名而有多份时报 `actions.provider_ambiguous`。需要读取对象时用 `prepare` 生成函数输入与私有状态。
 5. `consume` 验证业务对象仍有效后落地；`failed` 可明确记录需人工处理的失败。共同内核在两条路径上都检查绑定、生命周期及授权；建议不自动授予操作权限。
 6. 如果某个入口依赖判断绑定，用 `required_scene` 声明，让 Host 根据真实使用位置计算可用性。其他插件的兼容判断无需增加 ID 分支。
 7. 场景要带出厂的判断规则，写在 `ActionSceneDefinition.default_rule`（`function_key`、`name`、`instructions`、2 至 20 个 `options`、`subject_kinds`；SDK 的场景声明检查在解析 Manifest 时拒绝畸形声明）。场景登记时平台照声明种进判断库，所有插件同一条路，不再有写在 Functions 里的规则。规则键按插件 UUID 命名空间隔离（平台 `system.*` 前缀留给平台服务），消除无意义的命名抢占或信任分级拒绝。卸载（不留数据）时，平台只删本项目里指向该插件规则的场景绑定，用户自己建的规则和别人的规则不动（且不清理 `UnifiedPermissionService` 中该插件已授予的长期权限）。详见 [judgment-rules 手册](../../modules/judgment-rules/README.md)。
@@ -221,8 +223,8 @@ Agent 会话的一步在等（回信、后台命令、别的会话那一步）�
 
 不要在 Native 插件里写 GitHub/Gmail 分支。清单：
 
-1. `plugins/official-integrations/<id>/`，`definePollingIntegrationPlugin`。
-2. Manifest 写 `connection_services`、`integrations`（登记与设置页的卡由它来）；Connector Host / Listener Host 登记 Driver 与 Signal Adapter。
+1. 官方集成只有一个包 `plugins/official-integrations/catalog`（D5-07）：有自己 Manifest 的服务放 `src/services/<id>/`，词放 `providers/<id>/locales/`，`definePollingIntegrationPlugin`；它要宿主做的事并进包的 `src/drivers.ts`，按列出的顺序启动（合同没有 `order` 字段）。外部集成插件仍是各自一个包。
+2. Manifest 只写在代码里（用户第 100 条，不另带 `manifest.json`），写 `connection_services`、`integrations`（登记与设置页的卡由它来）；Connector Host / Listener Host 登记 Driver 与 Signal Adapter。
 3. 设置 UI contribution（账号、whoami）。
 4. 权限：`network:…`、需要凭据时 `secret:…`。
 5. Feed 只消费 Signal/Item；来源任务留在 Feed。

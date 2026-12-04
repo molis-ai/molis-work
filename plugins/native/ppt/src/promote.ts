@@ -1,11 +1,11 @@
 import { nextPinnedVersion } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginArtifactClient, PluginDatabase } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PPT_ARTIFACT_SCHEMA_VERSION, PPT_ARTIFACT_TYPE_ID, PPT_SUBJECT_KIND, type PptRecord } from "./contract.js";
-import { assertPptVersion, fromRow } from "./store.js";
+import { PPT_ARTIFACT_SCHEMA_VERSION, PPT_ARTIFACT_TYPE_ID, PPT_SUBJECT_KIND, slideContent, type PptRecord } from "./contract.js";
+import { fromRow } from "./store.js";
 import { pptManifest } from "./manifest.js";
 import { pptErrors } from "./error.js";
 
-export async function promotePpt(database: PluginDatabase, artifacts: PluginArtifactClient, partition: string, id: string, expectedVersion?: number):
+export async function promotePpt(database: PluginDatabase, artifacts: PluginArtifactClient, partition: string, id: string):
   Promise<{ presentation: PptRecord; artifact: { artifact_id: string; version: number }; recovered: boolean }> {
   if (!database.transactionProjectRow || !artifacts.join) throw pptErrors.unavailable("当前环境不能发出成果");
   const join = artifacts.join;
@@ -13,7 +13,6 @@ export async function promotePpt(database: PluginDatabase, artifacts: PluginArti
     const source = row.read();
     if (!source) throw pptErrors.not_found("找不到这份演示稿");
     const current = fromRow(source as Parameters<typeof fromRow>[0], partition);
-    assertPptVersion(current, expectedVersion);
     const artifactId = "ppt-" + id;
     return join(row, writer => {
       const head = ownLine(() => writer.head(artifactId));
@@ -24,7 +23,7 @@ export async function promotePpt(database: PluginDatabase, artifacts: PluginArti
       const changes = { updated_at: new Date().toISOString() };
       const { artifact: pinned } = writer.publish({ artifact_id: artifactId, version,
         artifact_type_id: PPT_ARTIFACT_TYPE_ID, schema_version: PPT_ARTIFACT_SCHEMA_VERSION,
-        content: { kind: "inline", payload: JSON.parse(JSON.stringify({ title, description, color_primary, color_background, color_text, slides })) },
+        content: { kind: "inline", payload: JSON.parse(JSON.stringify({ title, description, color_primary, color_background, color_text, slides: slides.map(slideContent) })) },
         metadata: { presentation_id: id, title }, origin: { kind: "pinned", subject: { kind: PPT_SUBJECT_KIND, id }, revision: String(current.version) },
         title, media_type: "application/json", supersedes_version: version > 1 ? version - 1 : null });
       if (!row.compareAndSet(current.version, changes)) throw pptErrors.conflict("固定成果时演示稿已变化，请重新读取");

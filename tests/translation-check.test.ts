@@ -145,6 +145,46 @@ test("FSS-53 the build-free gate refuses the same malformed packs as the SDK", (
   ]) assert.ok(read({ ...files, [EN]: raw }).problems.some(problem => problem.includes(code)), code);
 });
 
+// D5-07 (user decision 100): the official integrations are one package whose Manifests are only in code. The gate reads its own words'
+// declaration (`CATALOG_TEXT`), each service's Manifest under `src/services/<id>/`, and the catalog's table, and still refuses a missing
+// pack, two owners of one directory and a declaration without a prefix; a declaration it cannot read, or a service file with no Manifest,
+// is a problem too, as are the retired ui text fields.
+test("D5-07 FSS-53 the one integrations package: own words, each service's Manifest and each table connector own their packs", () => {
+  const ROOT = "plugins/official-integrations/catalog/", OWN = "bbf17499-9103-410e-a91d-7f34b49bffb7", MAIL = "141b6974-4801-4c93-a485-4b4349aa2342";
+  const pack = (directory: string, owner: string, key: string) => Object.fromEntries(["zh", "en"].map(tag => [`${ROOT}${directory}/${tag}.json`, messages(tag, { [key]: tag }, owner)]));
+  const files: Record<string, string> = {
+    [ROOT + "src/fallback-text.ts"]: `const CATALOG_LOCALES = { default: "zh", available: ["zh", "en"], text_prefix: "catalog" } as const;\nexport const CATALOG_TEXT = { owner: "${OWN}", locales: CATALOG_LOCALES } as const;`,
+    [ROOT + "src/services/mail/index.ts"]: `export const mailIntegrationManifest = { plugin_uuid: "${MAIL}", name: "Mail", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "mail" } } };`,
+    [ROOT + "src/index.ts"]: 'export function catalogIntegrationManifest(id) { return { plugin_uuid: id, ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: id } } }; }',
+    [ROOT + "src/catalog.ts"]: 'const CATALOG = [spec("notes", "Notes")];',
+    ...pack("locales", OWN, "catalog.title"), ...pack("providers/mail/locales", MAIL, "mail.title"), ...pack("providers/notes/locales", "notes-owner", "notes.title"),
+  };
+  assert.deepEqual(read(files).problems, []);
+  const without = { ...files };
+  delete without[ROOT + "providers/mail/locales/en.json"];
+  assert.ok(read(without).problems.some(problem => problem.includes(ROOT + "providers/mail/locales/en.json: declared file missing")), "a declared pack that is missing");
+  const twice = read({ ...files, [ROOT + "src/catalog.ts"]: 'const CATALOG = [spec("notes", "Notes"), spec("mail", "Mail")];' }).problems;
+  assert.ok(twice.some(problem => problem === ROOT + "providers/mail/locales: invalid or duplicate connector locale declaration"), twice.join("\n"));
+  const service = read({ ...files, [ROOT + "src/services/mail/index.ts"]: files[ROOT + "src/services/mail/index.ts"].replace(', text_prefix: "mail"', "") }).problems;
+  assert.ok(service.some(problem => problem.includes(ROOT + "providers/mail/locales: declare ui.locales.text_prefix")), service.join("\n"));
+  const own = read({ ...files, [ROOT + "src/fallback-text.ts"]: files[ROOT + "src/fallback-text.ts"].replace(', text_prefix: "catalog"', "") }).problems;
+  assert.ok(own.some(problem => problem.includes(ROOT + "locales: declare ui.locales.text_prefix")), own.join("\n"));
+  // What the gate cannot read is a problem, never a pack it skips.
+  const noText = { ...files };
+  delete noText[ROOT + "src/fallback-text.ts"];
+  for (const tree of [noText, { ...files, [ROOT + "src/fallback-text.ts"]: "export const OTHER_TEXT = {};" }]) {
+    const unread = read(tree).problems;
+    assert.ok(unread.includes(ROOT + "src/fallback-text.ts: cannot read CATALOG_TEXT, the locale declaration of the package's own words"), unread.join("\n"));
+  }
+  const MAIL_INDEX = ROOT + "src/services/mail/index.ts";
+  const noManifest = read({ ...files, [MAIL_INDEX]: 'export const mailIntegrationManifest = { name: "Mail" };' }).problems;
+  assert.ok(noManifest.includes(MAIL_INDEX + ": declares no Manifest (an object with plugin_uuid)"), noManifest.join("\n"));
+  const noLocales = read({ ...files, [MAIL_INDEX]: `export const mailIntegrationManifest = { plugin_uuid: "${MAIL}", ui: { contributions: [], locales: languages() } };` }).problems;
+  assert.ok(noLocales.includes(MAIL_INDEX + ": cannot read ui.locales of the service's Manifest"), noLocales.join("\n"));
+  const retired = read({ ...files, [MAIL_INDEX]: files[MAIL_INDEX].replace("ui: { contributions: []", 'ui: { messages: {}, contributions: []') }).problems;
+  assert.ok(retired.includes(MAIL_INDEX + ": retired ui text fields"), retired.join("\n"));
+});
+
 test("FSS-53 the real working tree has registered packs and no translation violations", () => {
   const result = summarise(scanTree(workingTreeSnapshot(process.cwd())));
   assert.ok(result.packs > 2);

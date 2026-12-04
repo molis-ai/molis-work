@@ -68,7 +68,7 @@ export async function captureMcpOperationSource(home: string, id: string) {
 
 function mcpOperationTarget(config: StoredMcpConfiguration) {
   return [config.serviceId, config.transport, config.mode, config.transport === "stdio"
-    ? [config.launch, config.installation_id ?? null] : [config.endpoint, config.tokenScheme ?? null]];
+    ? config.launch : [config.endpoint, config.tokenScheme ?? null]];
 }
 
 /** Persistent stable pins are checked once before this operation captures its current generation. */

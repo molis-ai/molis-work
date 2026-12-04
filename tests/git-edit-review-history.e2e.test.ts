@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { addProjectInputFolder, setProjectOutputFolder } from "./fixtures/project-directories-http.js";
-import { codingAdd } from "./fixtures/coding-composer.js";
+import { CODING_COMPOSER, CODING_OPEN } from "./fixtures/coding-composer.js";
 import { gitEditor, chooseConflict, edit, decide } from "./fixtures/git-edit-drafts.js";
 import test from "node:test";
 
@@ -45,7 +45,36 @@ test("QEA-78 history refresh and save receipts preserve the chosen result and se
   assert.equal(await frame.evaluate("document.querySelector('[data-git-result-choice]').value"), ids[1]);
   await frame.evaluate("historyMode = 'save'; historyHeld = false");
   await frame.click("[data-git-result-save]"); await frame.waitFor("historyHeld && typeof releaseHistory === 'function'");
-  await frame.click("[data-git-refresh]"); await ctx.show();
+  // The save is still held. Wait for the refresh button to settle, then activate its focused control once.
+  await frame.evaluate(`{
+    let priorButton, priorBox;
+    window.historyRefreshReady = () => {
+      const button = document.querySelector('[data-git-refresh]');
+      if (!button?.checkVisibility() || button.disabled) {
+        priorButton = null;
+        return false;
+      }
+      const box = button.getBoundingClientRect();
+      const stable = priorButton === button && ['x', 'y', 'width', 'height'].every(key => box[key] === priorBox[key]);
+      priorButton = button;
+      priorBox = box;
+      return stable && box.width > 0 && box.height > 0;
+    };
+  }`);
+  await frame.waitFor("historyRefreshReady()");
+  await frame.evaluate(`{
+    const button = document.querySelector('[data-git-refresh]');
+    button.addEventListener('click', event => {
+      window.historyRefreshActivated = event.isTrusted && event.detail === 0 && historyHeld;
+    }, { once: true });
+    button.focus({ preventScroll: true });
+  }`, undefined, "person");
+  await frame.waitFor("document.activeElement.matches('[data-git-refresh]:enabled')");
+  for (const type of ["keyDown", "keyUp"] as const) {
+    await browser.command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, browser.sessionId);
+  }
+  await frame.waitFor("window.historyRefreshActivated === true");
+  await ctx.show();
   await frame.evaluate("releaseHistory()");
   await frame.waitFor("document.querySelector('[data-git-result-status]').textContent.includes('已保存')");
   const readResults = () => browser.web.get<{ results: Array<{ result: { review: { review_id: string } }; saved?: { reference: { artifact_id: string; version: number } } }> }>(`/projects/${browser.projectId}/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/results?workspace_id=${ctx.workspace.workspace_id}`);
@@ -101,7 +130,21 @@ for (const kind of ["index", "conflict"] as const) test(`QEA-78 a late output-di
   await setProjectOutputFolder(browser.web, browser.projectId!, other);
   await browser.reloadPage(); await ctx.show();
   await ctx.startCodingSession();
-  if (await frame.evaluate("document.querySelector('.coding-context').hidden")) await browser.evaluate(codingAdd("context"));
+  const add = `${CODING_COMPOSER} [data-composer-add]`;
+  await browser.waitFor(`${CODING_OPEN} && (() => {
+    const button = document.querySelector(${JSON.stringify(add)});
+    return button?.checkVisibility() && !button.disabled;
+  })()`);
+  if (await frame.evaluate("document.querySelector('.coding-context').hidden")) {
+    await browser.click(add);
+    const commands = `${CODING_COMPOSER} [data-compose-menu]:not([hidden]) [data-composer-command]`;
+    const context = `[...document.querySelectorAll(${JSON.stringify(commands)})]
+      .find(row => row.checkVisibility() && !row.disabled && row.querySelector('.mw-menu__shortcut')?.textContent.trim() === '/context')`;
+    await browser.waitFor(`Boolean(${context})`);
+    const command = await browser.evaluate<string>(`(${context}).dataset.composerCommand`);
+    await browser.click(`${commands}[data-composer-command=${JSON.stringify(command)}]`);
+  }
+  await frame.waitFor("document.querySelector('[data-coding-workspace-open]:enabled')?.checkVisibility()");
   await frame.click("[data-coding-workspace-open]");
   await frame.evaluate(`document.querySelector('[data-coding-workspace-choice]').value = ${JSON.stringify(workspace.workspace_id)}`);
   await frame.click("[data-coding-workspace-form] [type=submit]");

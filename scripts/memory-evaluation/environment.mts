@@ -8,6 +8,7 @@ import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, t
 import { memoryRuntimePolicy, memoryExtractor, prologueMemoryBackend, type HostTextGeneration, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { MEMORY_EVALUATION_CORPUS, type MemoryEvaluationSeed, type MemoryEvaluationCase } from "../../tests/fixtures/memory-evaluation-corpus.js";
+import { sameProjectBoards } from "../../tests/fixtures/board-permission.js";
 import { EVALUATION_ACTOR, evaluationPerson, evaluationOriginals, type EvaluationOriginal } from "./originals.mjs";
 
 export type EvaluationArm = "B0" | "B2";
@@ -38,7 +39,8 @@ function seedScene(seed: MemoryEvaluationSeed): "coding" | "assistant" {
  */
 export async function memoryEvaluationEnvironment(model?: ModelPorts, options: {
   seeds?: readonly MemoryEvaluationSeed[]; homeDirectory?: string; clock?: string;
-  registerFixture?: (endpoint: string) => () => void;
+  /** Source setup's scripted loopback model reports each call here, kept apart from evaluated attempts. */
+  recordFixture?: (request: { endpoint: string; bytes: number }) => void;
 } = {}) {
   if (clockHeld) throw new Error("评测时钟按独立进程隔离；不能在同一进程并发两个 Home");
   let clock = options.clock ?? MEMORY_EVALUATION_CORPUS.clock, alive = false, setup = false;
@@ -74,13 +76,12 @@ export async function memoryEvaluationEnvironment(model?: ModelPorts, options: {
     originals = await evaluationOriginals(home, () => adapter && alive ? { adapter, policy,
       sessionAllowed: async owner => owner.actor_id === EVALUATION_ACTOR && (owner.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8"
         ? owner.install_id === "evaluation-coding-install" : owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID),
-      sourceAllowed: (actor, scope, owner, refs) => memory.sourceAllowed(actor, scope, owner, refs) } : undefined, () => clock, options.registerFixture);
+      sourceAllowed: (actor, scope, owner, refs) => memory.sourceAllowed(actor, scope, owner, refs) } : undefined, () => clock, options.recordFixture);
     const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-    adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
+    adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
       memory: { ...memoryRuntimePolicy(() => policy, memoryExtractor(home, () => generation)), sources: originals.sources,
         promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
-          decide: (caller, request) => memory.promotion.decide(caller, request), undo: {
-            prepare: (caller, request) => memory.promotion.undo.prepare(caller, request), record: (caller, request) => memory.promotion.undo.record(caller, request) } } },
+          decide: (caller, request) => memory.promotion.decide(caller, request)  } },
       memoryUsage: receipt => memory.settleUses(receipt),
       modelConfiguration: async (...args) => setup ? originals!.model : await model?.modelConfiguration(...args) ?? null,
       resolveCredential: ref => setup ? "source-setup-only" : model?.resolveCredential?.(ref) ?? null });

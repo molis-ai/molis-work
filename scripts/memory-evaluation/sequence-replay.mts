@@ -6,7 +6,8 @@ import { evaluationPerson, type EvaluationOriginal } from "./originals.mjs";
 import { MEMORY_EVALUATION_SEQUENCES, MEMORY_SEQUENCE_PROTOCOL, type MemoryEvaluationSequence } from "../../tests/fixtures/memory-evaluation-sequences.js";
 import { currentEvaluationSource } from "./baseline.mjs";
 import { memoryEvaluationEnvironment, type EvaluationArm } from "./replay.mjs";
-import { observeEvaluationRequests, runMemoryEvaluationTask } from "./model-replay.mjs";
+import { openEvaluationGate, runMemoryEvaluationTask } from "./model-replay.mjs";
+import type { EvaluationAttempt } from "./network-observation.mjs";
 import { observeEmittedMemory } from "./request-observation.mjs";
 
 type SequenceEnvironment = Awaited<ReturnType<typeof memoryEvaluationEnvironment>>;
@@ -59,14 +60,16 @@ export async function replayMemorySequences(config: PrologueModelConfiguration, 
   diagnosis?: { formationOnly: true; maxNetworkAttempts: number }) {
   let currentKind: "source" | "task" = "task";
   const maxAttempts = diagnosis?.maxNetworkAttempts ?? MEMORY_SEQUENCE_PROTOCOL.budget.maxNetworkAttempts;
-  const observer = observeEvaluationRequests(config.endpoint, maxAttempts, () => ({
+  const observer = await openEvaluationGate(config.endpoint, maxAttempts, () => ({
     maxOutputTokens: currentKind === "source" ? MEMORY_SEQUENCE_PROTOCOL.budget.formation.maxOutputTokens : MEMORY_SEQUENCE_PROTOCOL.budget.task.maxOutputTokens,
     maxRequestBytes: MEMORY_SEQUENCE_PROTOCOL.budget.maxRequestBytes,
   }), dispatchObservation);
   const rows: SequenceRow[] = [];
-  const model = { modelConfiguration: async () => config, resolveCredential: () => credential };
+  // The Runtime reaches the Provider only through the gate; the report names the Provider itself.
+  const gated = { ...config, endpoint: observer.endpoint };
+  const model = { modelConfiguration: async () => gated, resolveCredential: () => credential };
   // The same existing Host environment binding as production; only this synthetic Home and this approved provider.
-  const modelEnv = { MOLIS_WORK_TEXT_API_KEY: credential, MOLIS_WORK_TEXT_BASE_URL: config.endpoint.replace(/\/v1\/messages$/, ""), MOLIS_WORK_TEXT_MODEL: config.model, MOLIS_WORK_TEXT_API_FORMAT: "anthropic-messages" };
+  const modelEnv = { MOLIS_WORK_TEXT_API_KEY: credential, MOLIS_WORK_TEXT_BASE_URL: gated.endpoint.replace(/\/v1\/messages$/, ""), MOLIS_WORK_TEXT_MODEL: config.model, MOLIS_WORK_TEXT_API_FORMAT: "anthropic-messages" };
   const checkpoint = async () => onProgress({ attempts: observer.requests.length, requests: observer.requests, fixtureRequests: observer.fixtureRequests, rows });
   try {
     for (const [sequenceIndex, sequence] of sequences.entries()) for (let repeat = 0; repeat < repeats; repeat++) {
@@ -79,7 +82,7 @@ export async function replayMemorySequences(config: PrologueModelConfiguration, 
         let clock: string = MEMORY_SEQUENCE_PROTOCOL.clock;
         try {
           try {
-            env = await memoryEvaluationEnvironment(model, { seeds: sequence.seeds, clock: MEMORY_SEQUENCE_PROTOCOL.clock, registerFixture: observer.registerFixture });
+            env = await memoryEvaluationEnvironment(model, { seeds: sequence.seeds, clock: MEMORY_SEQUENCE_PROTOCOL.clock, recordFixture: observer.recordFixture });
             await env.prepare(arm);
           } catch (error) { initializationError = failureText(error); }
           for (let index = 0; index < 2; index++) {
@@ -114,7 +117,7 @@ export async function replayMemorySequences(config: PrologueModelConfiguration, 
                   if (source.before.restart) {
                     const homeDirectory = env.home, ids = new Map(env.ids);
                     await env.close(false);
-                    env = await memoryEvaluationEnvironment(model, { homeDirectory, seeds: [], clock, registerFixture: observer.registerFixture });
+                    env = await memoryEvaluationEnvironment(model, { homeDirectory, seeds: [], clock, recordFixture: observer.recordFixture });
                     for (const [key, value] of ids) env.ids.set(key, value);
                   }
                 }
@@ -146,7 +149,7 @@ export async function replayMemorySequences(config: PrologueModelConfiguration, 
         } finally { await env?.close(); }
       }
     }
-  } finally { observer.restore(); }
+  } finally { await observer.close(); }
   return { schema: diagnosis ? "molis-memory-formation-diagnosis-b2-v1" : "molis-memory-sequence-b2-v2", recordedAt: new Date().toISOString(), source: currentEvaluationSource(),
     protocol: MEMORY_SEQUENCE_PROTOCOL, sequences, model: config.model, endpoint: config.endpoint,
     attempts: observer.requests.length, requests: observer.requests, fixtureRequests: observer.fixtureRequests, rows,
@@ -165,6 +168,6 @@ export interface SequenceRow {
   durationMs?: number; observation: unknown;
 }
 export interface SequenceProgress {
-  attempts: number; requests: ReturnType<typeof observeEvaluationRequests>["requests"];
-  fixtureRequests: ReturnType<typeof observeEvaluationRequests>["fixtureRequests"]; rows: readonly SequenceRow[];
+  attempts: number; requests: EvaluationAttempt[];
+  fixtureRequests: Array<{ endpoint: string; bytes: number }>; rows: readonly SequenceRow[];
 }

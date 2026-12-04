@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { McpProcessGroupTransport, callMcpConnectionTool, connectLocalMcp, connectorLocalActions, connectorManagementActions, connectorProtocolSecrets, mcpSessionOwner, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration, type McpSessionOwner } from "@molis-ai/molis-work-app-local-host";
-import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { CallPrincipal, PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { hostChildEnvironment, inheritableEnvironment, startupCodeGroup } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import { newPublisher } from "./fixtures/sandbox-package.js";
 import { signedContentPackage } from "./fixtures/content-package.js";
@@ -103,6 +104,14 @@ test("S-mcp-session-pool projects never share a pooled local MCP program, the pe
   assert.equal(await g.pidFor(home.host.actionClient(a.reference), inA), first, "calls in one project share its program");
   const other = await g.pidFor(home.host.actionClient(b.reference), inB);
   assert.equal(new Set([person, first, other]).size, 3, "another project, and the Home outside any project, each get a program of their own");
+  // Who shares is read from the signed principal only, never from the audience or actor id a call names.
+  const asClient = (client_id: string, actor_id = caller.actor_id) => {
+    const context: ActionCallContext = { ...caller, audience: "mcp", actor_id, principal: { kind: "mcp_client", client_id } };
+    return g.pidOf(mcpSessionOwner(context));
+  };
+  const client = await asClient("client-1");
+  assert.equal(await asClient("client-1", "another-actor"), client, "one principal keeps its program whatever actor id its calls name");
+  assert.equal(new Set([person, client, await asClient("client-2")]).size, 3, "two principals never share one, even under the same actor id");
   const programs = g.pids("pids.log");
   assert.ok([person, first, other].every(pid => programs.includes(pid)));
   assert.equal(g.pids("helpers.log").length, programs.length, "every program started one of its own");
@@ -127,7 +136,7 @@ test("S-mcp-session-pool deleting a project ends its MCP programs with what they
   await g.ended([person, other]);
 });
 
-test("S-mcp-session-pool uninstalling a plugin ends the MCP sessions of its own calls and of the calls it relayed in every project, and nobody else's; a call already sent reports the uninstall", async t => {
+test("S-mcp-session-pool uninstalling a plugin ends the MCP sessions of its own calls, of the calls it relayed and of the calls another plugin relayed for it in every project, and nobody else's; a call already sent reports the uninstall", async t => {
   const home = await openTestHome(t), g = await groupedConnection(home);
   const [a, b] = [await createPackageProject(home, "Plugin A"), await createPackageProject(home, "Plugin B")];
   const publisher = newPublisher(), content = signedContentPackage(publisher);
@@ -135,16 +144,18 @@ test("S-mcp-session-pool uninstalling a plugin ends the MCP sessions of its own 
   await b.install(content);
   // A relayed call carries the relaying plugin's Manifest `plugin_uuid` as `delegated_by` (plugin-action-delegation.ts); the uninstall
   // closes by the installation record's `plugin_id`: the same value, or the relayed session would outlive the uninstall.
-  const relayedBy = content.payload.manifest.plugin_uuid, record = (await a.overview()).find(row => row.plugin_id === relayedBy)!;
-  const installId = record.install_id;
-  const at = (project_id: string, extra: Partial<ActionCallContext> = {}) => mcpSessionOwner({ project_id, audience: "agent", actor_id: "local-mcp-person", ...extra });
-  const own = (project_id: string) => at(project_id, { calling_install_id: installId, calling_plugin_uuid: relayedBy });
+  const relayedBy = content.payload.manifest.plugin_uuid;
+  assert.ok((await a.overview()).some(row => row.plugin_id === relayedBy), "the installation record carries the Manifest plugin_uuid");
+  const at = (project_id: string, extra: Partial<Pick<ActionCallContext, "principal" | "delegated_by">> = {}) => mcpSessionOwner({ project_id, principal: { kind: "assistant" }, ...extra });
+  const own = (project_id: string) => at(project_id, { principal: { kind: "plugin", plugin_uuid: relayedBy } });
   const closing = [await g.pidOf(own(a.project_id)), await g.pidOf(own(b.project_id)),
-    await g.pidOf(at(a.project_id, { delegated_by: relayedBy, delegated_audience: "agent" })), await g.pidOf(at(b.project_id, { delegated_by: relayedBy, delegated_audience: "mcp", audience: "mcp", actor_id: "client-1" }))];
+    await g.pidOf(at(a.project_id, { delegated_by: relayedBy })), await g.pidOf(at(b.project_id, { delegated_by: relayedBy, principal: { kind: "mcp_client", client_id: "client-1" } })),
+    // Another plugin relaying for the uninstalled one: the session is kept apart under the relaying plugin, and still closes by its subject field.
+    await g.pidOf(at(a.project_id, { delegated_by: "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d", principal: { kind: "plugin", plugin_uuid: relayedBy } }))];
   const staying = [await g.pidOf(at(a.project_id)), await g.pidOf(at(b.project_id)),
-    await g.pidOf(at(a.project_id, { calling_install_id: "another-installation", calling_plugin_uuid: "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d" })),
-    await g.pidOf(at(a.project_id, { delegated_by: "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d", delegated_audience: "agent" }))];
-  assert.equal(new Set([...closing, ...staying]).size, 8, "each plugin, each relay and the person have a session of their own in each project");
+    await g.pidOf(at(a.project_id, { principal: { kind: "plugin", plugin_uuid: "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d" } })),
+    await g.pidOf(at(a.project_id, { delegated_by: "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d" }))];
+  assert.equal(new Set([...closing, ...staying]).size, 9, "each plugin, each relay and the person have a session of their own in each project");
   const held = g.call(own(a.project_id), "hold");
   await waitFor(() => g.sent().includes("hold"));
   await b.uninstall(relayedBy);
@@ -156,37 +167,53 @@ test("S-mcp-session-pool uninstalling a plugin ends the MCP sessions of its own 
   await g.ended(staying);
 });
 
-test("S-mcp-session-pool revoking an MCP grant ends the sessions of the subject it named in the scope it named, an unrelated revocation ends none, and a call already sent reports the revocation", async t => {
+test("S-mcp-session-pool revoking an MCP grant ends the sessions of the subject it named in the scope it named, the calls a plugin relays for that subject included, an unrelated revocation ends none, and a call already sent reports the revocation and sends nothing more", async t => {
   const home = await openTestHome(t), g = await groupedConnection(home), service = home.host.permissions!.service;
   const [a, b] = [await home.createProject("Project A"), await home.createProject("Project B")];
   const me: PermissionCaller = { principal: { kind: "human", entry: "workbench" }, project_id: null };
   const partition = (project: { project_id: string }) => ({ kind: "partition", partitionId: project.project_id }) as const;
   const revoked = async (scope: ReturnType<typeof partition> | { kind: "home" }, subjectKey: string, capability: string) =>
     service.revoke(me, (await service.recordGrant(me, { scope, subjectKey, capability, origin: "explicit_grant" })).grantId);
-  const at = (project_id: string, extra: Partial<ActionCallContext> = {}) => mcpSessionOwner({ project_id, audience: "agent", actor_id: "local-mcp-person", ...extra });
+  const at = (project_id: string, extra: Partial<Pick<ActionCallContext, "principal" | "delegated_by">> = {}) => mcpSessionOwner({ project_id, principal: { kind: "assistant" }, ...extra });
   const pluginUuid = "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d";
-  const [personA, personB, clientA, pluginA] = [await g.pidOf(at(a.project_id)), await g.pidOf(at(b.project_id)),
-    await g.pidOf(at(a.project_id, { audience: "mcp", actor_id: "client-1" })),
-    await g.pidOf(at(a.project_id, { calling_install_id: "an-installation", calling_plugin_uuid: pluginUuid }))];
-  assert.equal(new Set([personA, personB, clientA, pluginA]).size, 4);
+  const client = (client_id: string): CallPrincipal => ({ kind: "mcp_client", client_id });
+  const plugin: CallPrincipal = { kind: "plugin", plugin_uuid: pluginUuid }, relayedBy = "8b2e4c6a-1f3d-4e5a-9b7c-0d1e2f3a4b5c";
+  const [personA, personB, clientA, clientB, otherClientA, pluginA] = [await g.pidOf(at(a.project_id)), await g.pidOf(at(b.project_id)),
+    await g.pidOf(at(a.project_id, { principal: client("client-1") })), await g.pidOf(at(b.project_id, { principal: client("client-1") })),
+    await g.pidOf(at(a.project_id, { principal: client("client-2") })), await g.pidOf(at(a.project_id, { principal: plugin }))];
+  // What another plugin relays for the person, for client-1 and for the plugin: each kept apart, each closed with the subject it ran for.
+  const [relayedPersonA, relayedClientA, relayedPluginA] = [await g.pidOf(at(a.project_id, { delegated_by: relayedBy })),
+    await g.pidOf(at(a.project_id, { delegated_by: relayedBy, principal: client("client-1") })), await g.pidOf(at(a.project_id, { delegated_by: relayedBy, principal: plugin }))];
+  assert.equal(new Set([personA, personB, clientA, clientB, otherClientA, pluginA, relayedPersonA, relayedClientA, relayedPluginA]).size, 9,
+    "different principals, and what a plugin relays for each, never share a program");
+  // The person calling under client-1's audience and actor id is still the person: their program, not client-1's, and a revocation of client-1 leaves it.
+  const personAsClient = { ...caller, project_id: b.project_id, audience: "mcp" as const, actor_id: "client-1", principal: { kind: "human", entry: "workbench" } as const };
+  assert.equal(await g.pidOf(mcpSessionOwner(personAsClient)), personB, "the person under a client's actor id shares the person's program");
+  assert.notEqual(personB, clientB, "and not client-1's in the same project");
   await revoked(partition(a), "assistant", "dir:read:notes");
   await revoked({ kind: "home" }, `plugin:${pluginUuid}`, "network:example.com");
-  assert.equal(g.running([personA, personB, clientA, pluginA]), true, "a revocation of something no MCP session uses ends none");
+  assert.equal(g.running([personA, personB, clientA, clientB, pluginA, relayedPersonA, relayedClientA, relayedPluginA]), true, "a revocation of something no MCP session uses ends none");
   const held = g.call(at(a.project_id), "hold");
   await waitFor(() => g.sent().includes("hold"));
   await revoked(partition(a), "assistant", "mcp:external");
   await assert.rejects(held, sentThenClosed("actions.forbidden"));
-  await g.ended([personA]);
-  assert.equal(g.running([personB, clientA, pluginA]), true, "the person's session in another project, a client's and a plugin's keep running");
+  await g.ended([personA, relayedPersonA]);
+  assert.equal(g.running([personB, clientA, clientB, pluginA, relayedClientA, relayedPluginA]), true, "the person's session in another project, a client's and a plugin's keep running");
   await revoked(partition(b), `plugin:${pluginUuid}`, `action:mcp.connector.${g.id}.record`);
-  assert.equal(g.running([pluginA]), true, "a plugin's revocation in project B leaves its session in project A");
+  assert.equal(g.running([pluginA, relayedPluginA]), true, "a plugin's revocation in project B leaves its sessions in project A");
   await revoked({ kind: "home" }, `plugin:${pluginUuid}`, `mcp-tool:${g.id}:record`);
-  await g.ended([pluginA]);
+  await g.ended([pluginA, relayedPluginA]);
+  // A relayed call already sent when client-1 loses its grant: its program ends, the call reports the revocation, and nothing more reaches the server.
+  const relayedHeld = g.call(at(a.project_id, { delegated_by: relayedBy, principal: client("client-1") }), "hold");
+  await waitFor(() => g.sent().filter(text => text === "hold").length === 2);
+  const sentBefore = g.sent();
   await revoked({ kind: "home" }, "mcp_client:client-1", "mcp:external");
-  await g.ended([clientA]);
-  assert.equal(g.running([personB]), true);
+  await assert.rejects(relayedHeld, sentThenClosed("actions.forbidden"));
+  await g.ended([clientA, clientB, relayedClientA]);
+  assert.deepEqual(g.sent(), sentBefore, "the revoked call sends nothing after the revocation");
+  assert.equal(g.running([personB, otherClientA]), true, "revoking one client's grant ends that principal's programs, relayed ones included, not the person's under its actor id nor another client's");
   g.disable();
-  await g.ended([personB]);
+  await g.ended([personB, otherClientA]);
 });
 
 test("ASC-15 ASC-17 ASC-19: a failed local update preserves the working configuration; stale revisions cannot start a replacement", async t => {
@@ -234,7 +261,12 @@ const STARTUP_CODE_VARIABLES = ["LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "DY
   "NPM_CONFIG_NODE_GYP", "SHELLOPTS", "PS4", "BASH_FUNC_LS", "JAVA_OPTS", "GRADLE_OPTS", "MAVEN_OPTS", "MAVEN_DEBUG_OPTS", "MAVEN_ARGS", "OPENSSL_CONF",
   "OPENSSL_MODULES", "OPENSSL_ENGINES", "PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "RUBYLIB", "PYTHONWARNINGS", "PYTHONPYCACHEPREFIX",
   "DOTNET_ROOT", "NODE_REPL_EXTERNAL_MODULE", "PNPM_CONFIG_SCRIPT_SHELL", "PNPM_CONFIG_NODE_OPTIONS", "PNPM_CONFIG_PNPMFILE", "PNPM_CONFIG_GLOBAL_PNPMFILE",
-  "PNPM_CONFIG_NPM_PATH"];
+  "PNPM_CONFIG_NPM_PATH",
+  // The redirect group (`@molis-ai/molis-work-contracts/platform/local-process`): an inherited one is the person's and is kept, but a launch
+  // may not declare one.
+  "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_PARAMETERS", "GIT_EXEC_PATH",
+  "RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_RUSTC_WRAPPER", "CARGO_HOME", "COREPACK_HOME", "COREPACK_NPM_REGISTRY",
+  "YARN_YARN_PATH", "YARN_RC_FILENAME", "GOFLAGS", "GOENV", "GOTOOLCHAIN", "GRADLE_USER_HOME", "PROMPT_COMMAND"];
 // A runtime family's other names (search paths and settings: JAVA_HOME, NODE_PATH, NPM_CONFIG_REGISTRY…) are not on C-06's list, but a
 // declaration is refused them by family, new names included (the person chose to keep the whole family refused, 2026-12-03). One or more per family.
 const RUNTIME_FAMILY_SETTINGS = ["CLASSPATH", "JAVA_HOME", "JDK_HOME", "PYTHONIOENCODING", "PERL5LIB", "RUBY_YJIT_ENABLE", "NODE_PATH",
@@ -245,7 +277,7 @@ const withVariable = (plan: ReturnType<typeof input>, name: string) => ({ ...pla
   environment: { ...plan.environment, [name]: "--no-warnings" } });
 /** The refusal names the variable, in its details and in what the person reads, and says why. */
 const refusedFor = (name: string) => (error: unknown) => error instanceof ActionError && error.code === "connector.mcp.configuration"
-  && error.details?.variable === name && error.message.includes(name) && /一启动就执行或加载/u.test(error.message);
+  && error.details?.variable === name && error.message.includes(name) && /执行别处的代码或读取别处的设置/u.test(error.message);
 
 test("C-06 S-36 a local launch declaring a name on C-06's list is refused by that name, on launch and on preparing, before any program starts", async t => {
   const home = await openTestHome(t), plan = input(home.home);
@@ -269,6 +301,28 @@ test("C-06 S-36 the official stdio start refuses a name on C-06's list by that n
     assert.equal(transport.pid, null, "no child was started");
     assert.equal(existsSync(marker), false);
   });
+});
+
+// What a started program inherits. A program whose command and arguments the platform fixes (a language server, the npm that installs
+// one, the browser, `open`) loses only the Host's own MOLIS_WORK_* settings and the *_SECRET values it holds; one whose command or added
+// variables a caller decides also loses C-06's launch group and relative PATH entries, and keeps the redirect group, the person's own.
+test("C-06 S-36 an inherited environment loses the Host's own settings and secrets; a caller-decided launch also loses the launch group and relative PATH entries, and keeps the redirect group", () => {
+  const grouped = STARTUP_CODE_VARIABLES.filter(name => startupCodeGroup(name) === null);
+  assert.deepEqual(grouped, [], "every name on the list is in a group");
+  const launch = STARTUP_CODE_VARIABLES.filter(name => startupCodeGroup(name) === "launch");
+  const redirect = STARTUP_CODE_VARIABLES.filter(name => startupCodeGroup(name) === "redirect");
+  assert.ok(launch.includes("NODE_OPTIONS") && redirect.includes("NPM_CONFIG_USERCONFIG") && redirect.includes("GIT_CONFIG_GLOBAL"));
+  const source: Record<string, string> = { HOME: "/person", PATH: "/usr/bin:bin:./tools:/opt/person/bin", MOLIS_WORK_HOME: "/home", molis_work_port: "1",
+    GITHUB_SECRET: "s", api_secret: "s" };
+  for (const name of STARTUP_CODE_VARIABLES) source[name] = `value-of-${name}`;
+  source.npm_config_userconfig = "/person/.npmrc";
+  const fixed = hostChildEnvironment(source);
+  for (const name of ["MOLIS_WORK_HOME", "molis_work_port", "GITHUB_SECRET", "api_secret"]) assert.equal(fixed[name], undefined, name);
+  for (const name of [...STARTUP_CODE_VARIABLES, "HOME", "PATH", "npm_config_userconfig"]) assert.equal(fixed[name], source[name], name);
+  const decided = inheritableEnvironment(source, { delimiter: ":" });
+  for (const name of ["MOLIS_WORK_HOME", "molis_work_port", "GITHUB_SECRET", "api_secret", ...launch]) assert.equal(decided[name], undefined, name);
+  for (const name of [...redirect, "HOME", "npm_config_userconfig"]) assert.equal(decided[name], source[name], name);
+  assert.equal(decided.PATH, "/usr/bin:/opt/person/bin");
 });
 
 test("S-36 a local launch declaring a runtime family's search path or setting is refused, on launch and on preparing, before any program starts", async t => {

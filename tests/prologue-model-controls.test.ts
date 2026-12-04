@@ -4,6 +4,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentReviewQueue, createPrologueNodeAdapter, type PrologueModelConfiguration } from "@molis-ai/molis-work-service-agent-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 /**
  * The person's model controls on a round (specs/prologue-adoption §4.3): a reasoning effort goes out on every model call
@@ -33,14 +35,17 @@ async function fixture(t: import("node:test").TestContext, models: Record<string
   const root = await mkdtemp(join(tmpdir(), "molis-model-controls-"));
   await writeFile(join(root, "notes.md"), "release notes go in CHANGELOG.md\n");
   const requests: Array<{ body: ModelRequestBody; key: string | null; endpoint: string }> = [];
-  t.mock.method(globalThis, "fetch", async (url: string | URL | Request, init: RequestInit) => {
-    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+  // The settings name each model's own endpoint; every one is served by one fake model on 127.0.0.1, and each request
+  // is recorded under the endpoint the settings named.
+  const loopback = await loopbackModel(t, async (url, init) => {
+    const body = JSON.parse(init.body);
     const headers = new Headers(init.headers);
-    requests.push({ body, key: headers.get("x-api-key") ?? headers.get("authorization"), endpoint: url instanceof Request ? url.url : String(url) });
+    requests.push({ body, key: headers.get("x-api-key") ?? headers.get("authorization"), endpoint: `https://${new URL(url).pathname.slice("/route/".length)}` });
     return reply(body, requests.length);
-  });
-  const open = () => createPrologueNodeAdapter({ app: { appId: "io.molis.model-controls-test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
-    modelConfiguration: async selection => models[selection?.model_id ?? "small"] ?? null,
+  }, "/route/");
+  const routed = (configuration: PrologueModelConfiguration | undefined) => configuration && { ...configuration, endpoint: loopback + configuration.endpoint.slice("https://".length) };
+  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.model-controls-test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
+    modelConfiguration: async selection => routed(models[selection?.model_id ?? "small"]) ?? null,
     resolveCredential: ref => `secret-of-${ref}` });
   const adapter = await open();
   const owner = { project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "web-user" };

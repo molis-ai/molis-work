@@ -8,6 +8,7 @@ import { LocalActionGatewayClient, LocalProjectDatabase, MolisWorkLocalHost, ope
 import { createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { parseCsv } from "@molis-ai/molis-work-plugin-dataset";
+import { datasetContent } from "@molis-ai/molis-work-plugin-dataset/contract";
 import { openDatasetStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
 
@@ -66,36 +67,38 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   // A project named in the arguments is dropped before the handler (W1-b): the table is made in the writer's own project, never in B.
   const scoped = (await call(writer, "create", { title: "本项目", project_id: "b" })).dataset;
   assert.ok((await call(reader, "list")).datasets.some((one: { id: string }) => one.id === scoped.id)); assert.deepEqual((await call(other(), "list")).datasets, []);
-  await call(writer, "delete", { id: scoped.id, expected_version: scoped.version });
-  dataset = (await call(writer, "import", { id: dataset.id, expected_version: dataset.version, csv: '姓名,说明\r\n一骏,"first\r\nsecond, ""quote"""' })).dataset;
+  await call(writer, "delete", { id: scoped.id });
+  dataset = (await call(writer, "import", { id: dataset.id, csv: '姓名,说明\r\n一骏,"first\r\nsecond, ""quote"""' })).dataset;
   const csv = (await call(reader, "export", { id: dataset.id })).csv;
   assert.deepEqual(parseCsv(csv).rows.map(row => row.cells), dataset.rows.map((row: { cells: Record<string, string> }) => row.cells));
   const original = dataset;
-  const { version } = await call(writer, "snapshot", { id: dataset.id, note: "原始表", expected_version: dataset.version });
-  dataset = (await call(writer, "columns.add", { id: dataset.id, prompt: "本地列", expected_version: dataset.version })).dataset;
-  dataset = (await call(writer, "columns.ai", { id: dataset.id, prompt: "拟一个日期列名", expected_version: dataset.version })).dataset;
+  const { version } = await call(writer, "snapshot", { id: dataset.id, note: "原始表" });
+  dataset = (await call(writer, "columns.add", { id: dataset.id, prompt: "本地列" })).dataset;
+  dataset = (await call(writer, "columns.ai", { id: dataset.id, prompt: "拟一个日期列名" })).dataset;
   assert.equal(dataset.columns.at(-1).name, "MCP 列名");
-  assert.equal((await answer(writer, "update", { id: dataset.id, title: "过期内容", expected_version: original.version })).isError, true);
-  dataset = (await call(writer, "rollback", { id: dataset.id, version_id: version.id, expected_version: dataset.version })).dataset;
+  // 决定 70: an update that read an earlier version is merged, not refused: the columns added since stay.
+  dataset = (await call(writer, "update", { id: dataset.id, title: "读得早的改动", read_version: original.version })).dataset;
+  assert.deepEqual([dataset.title, dataset.columns.at(-1).name], ["读得早的改动", "MCP 列名"]);
+  dataset = (await call(writer, "rollback", { id: dataset.id, version_id: version.id })).dataset;
   assert.deepEqual(dataset.columns, original.columns); assert.deepEqual(dataset.rows, original.rows);
   assert.equal((await call(reader, "versions", { id: dataset.id })).versions[0].id, version.id);
   const db = openPartitionLibraryDatabase(home, a.project_id, "dataset");
   try {
     const sentinel = (await call(writer, "create", { title: "Constraint fixture" })).dataset;
-    const fixedSentinel = (await call(writer, "promote", { id: sentinel.id, expected_version: sentinel.version })).dataset;
+    const fixedSentinel = (await call(writer, "promote", { id: sentinel.id })).dataset;
     db.exec("CREATE UNIQUE INDEX fail_dataset_mcp_publication ON datasets ((1)) WHERE artifact_version > 0");
-    assert.equal((await answer(writer, "promote", { id: dataset.id, expected_version: dataset.version })).isError, true);
+    assert.equal((await answer(writer, "promote", { id: dataset.id })).isError, true);
     const unchanged = (await call(reader, "get", { id: dataset.id })).dataset;
     assert.deepEqual(unchanged, dataset);
-    dataset = (await call(writer, "update", { id: dataset.id, title: "发布后继续编辑", expected_version: unchanged.version })).dataset;
+    dataset = (await call(writer, "update", { id: dataset.id, title: "发布后继续编辑", read_version: unchanged.version })).dataset;
     db.exec("DROP INDEX fail_dataset_mcp_publication");
-    await call(writer, "delete", { id: fixedSentinel.id, expected_version: fixedSentinel.version });
+    await call(writer, "delete", { id: fixedSentinel.id });
   } finally { db.close(); }
 
   // The Host object is closed and rebuilt in this process; the tools reconnect to it.
   await stop(); await start();
   writer = connect("writer", a.project_id); reader = connect("reader", a.project_id);
-  const recovered = await call(writer, "promote", { id: dataset.id, expected_version: dataset.version });
+  const recovered = await call(writer, "promote", { id: dataset.id });
   assert.equal(recovered.recovered, false); assert.equal(recovered.artifact.version, 1);
   assert.equal(recovered.dataset.title, "发布后继续编辑"); assert.equal(recovered.dataset.publication_pending, undefined);
   const project = new LocalProjectDatabase(a.database_path);
@@ -103,11 +106,11 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
     const library = openProjectVersionStores(project);
     const artifact = library.artifacts.query.getArtifactVersion(a.project_id, recovered.artifact)!;
     assert.equal((artifact.payload as { title: string }).title, "发布后继续编辑");
-    assert.deepEqual((artifact.payload as { rows: unknown[] }).rows, original.rows);
+    assert.deepEqual((artifact.payload as { rows: unknown[] }).rows, datasetContent(original).rows);
     assert.equal(library.artifacts.query.getArtifactVersion(a.project_id, { artifact_id: recovered.artifact.artifact_id, version: 2 }), null);
   } finally { project.close(); }
   const store = openDatasetStore(home, a.project_id);
   try { assert.deepEqual(store.get(dataset.id), recovered.dataset); } finally { store.close(); }
-  await call(writer, "delete", { id: dataset.id, expected_version: recovered.dataset.version });
+  await call(writer, "delete", { id: dataset.id });
   assert.deepEqual((await call(reader, "list")).datasets, []);
 });

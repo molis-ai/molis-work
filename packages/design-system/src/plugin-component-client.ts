@@ -60,12 +60,6 @@ export function createPluginComponentClient(options: PluginComponentClientOption
   const c4 = Object.assign(c3, pcOutput(c3)), c5 = Object.assign(c4, pcQuery(c4)), c6 = Object.assign(c5, pcSubmit(c5)), c7 = Object.assign(c6, pcPart(c6));
   const help = pcHelp(c7);
   const life = pcLifecycle(c7, help);
-  const localeChanged = () => {
-    selectAuthoringWords(state.view);
-    kit.refreshWords(root);
-    help.syncHelp();
-  };
-  document.addEventListener("molis-work:language-changed", localeChanged);
   const openInput = (id: string): boolean => {
     const part = state.parts.get(id);
     if (state.disposed || !part?.form || !part.node.submit || !c7.ready(part.node.submit.operationId)) return false;
@@ -110,9 +104,7 @@ export function createPluginComponentClient(options: PluginComponentClientOption
     row.tabIndex = -1; row.focus({ preventScroll: true }); row.scrollIntoView({ block: "center" });
     return true;
   };
-  return { update, refresh: c7.refresh, openInput, openRecord, destroy() {
-    document.removeEventListener("molis-work:language-changed", localeChanged); life.destroy();
-  } };
+  return { update, refresh: c7.refresh, openInput, openRecord, destroy() { life.destroy(); } };
 }
 function pcLifecycle(c: State & Kit & Rel & Rec & Det & Ctl & Out & Qry & Sub & Prt, help: ReturnType<typeof pcHelp>) {
   const { root, tabs, tabList, composition, selectionVersions, parts, pages, regions, details, make, words, word, bindWord, headingOf, detailEnabled, ready, rowHost, rowLabel, signature, selectPage, showDetail, syncChoices, query, refresh, createPart } = c;

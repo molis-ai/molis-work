@@ -1,10 +1,7 @@
 // The source counts (source-counts.mjs), typed for the tests that import them.
 type Snapshot = { readonly files: readonly string[]; read(file: string): string | null };
-type FileCounts = { emptyCatchesInScripts: number; oldNames: number; scriptConstants: number; directEllipsisCuts: number; curveLiterals: number };
+type FileCounts = { curveLiterals: number };
 
-export declare function countPackedStatements(file: string, text: string): number;
-export declare function oldNamesWantsText(file: string): boolean;
-export declare function countNonTsOldNames(file: string, text: string | null): number;
 export declare function findStringAssertMatchers(file: string, text: string | null): string[];
 export declare function testAssertMatcherProblems(snapshot: Snapshot): string[];
 export declare function countFile(file: string, text: string, options?: { inSource?: boolean }): FileCounts;

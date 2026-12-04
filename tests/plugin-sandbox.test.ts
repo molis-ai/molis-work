@@ -115,6 +115,27 @@ test('SBXN-01 SBXN-02 SBXN-03 Seatbelt runs linked Node and refuses missing or e
   await copyFile(library, copiedLibrary);
   await copyFile(dependency, copiedDependency);
 
+  // Prepare each signed fixture separately before exercising the runner's library checks.
+  const preparationFailures: Error[] = [];
+  for (const [layout, executable] of [['linked', node], ['copied', copiedNode]] as const) {
+    try {
+      await execFile('/usr/bin/codesign', ['--verify', '--strict', executable], { timeout: 5_000 });
+      const started = performance.now();
+      try {
+        // This fixture preparation deadline is separate from the runtime library probe's 3-second limit.
+        const { stdout } = await execFile(executable, ['--version'], { cwd: root, env: {}, timeout: 10_000, killSignal: 'SIGKILL' });
+        assert.equal(stdout.trim(), process.version, `${layout} Node fixture version`);
+      } finally {
+        const elapsed = performance.now() - started;
+        t.diagnostic(`${layout} signed Node first --version: ${elapsed.toFixed(1)} ms`);
+        if (elapsed > 3_000) t.diagnostic(`WARNING: ${layout} signed Node cold start exceeded 3000 ms; first-start latency remains a risk`);
+      }
+    } catch (error) {
+      preparationFailures.push(new Error(`${layout} Node fixture preparation failed`, { cause: error }));
+    }
+  }
+  if (preparationFailures.length) throw new AggregateError(preparationFailures, 'Signed Node fixture preparation failed');
+
   const originalNode = process.execPath;
   try {
     const probe = `import fs from 'node:fs'; export const operations={run:async input=>{

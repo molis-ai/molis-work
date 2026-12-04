@@ -40,18 +40,21 @@ export type PlanCollaborationPort = Omit<AgentCollaborationPort, "revise"> & {
 };
 
 /**
- * Where a confirmed plan's steps are (specs/prologue-adoption §4.6.10, the user's B): on the project's work board, in
- * the block of the session that runs the plan. Their ids carry the plan's prefix (`<block>.p<n>.step-1`), so plans of
- * several sessions, and several plans of one session, share the board without colliding. The views give the plan's own
- * ids back (`step-1`, `user-1`): what the person and the Coding page know.
+ * Where a confirmed plan's steps are (the user's 12-01 plan): cells on the conversation's own board, one per step, with
+ * no plan cell above them. Their ids carry the plan's revision (`plan-2.step-1`), so several plans of one conversation
+ * share its board without colliding. The views give the plan's own ids back (`step-1`, `user-1`): what the person and
+ * the Coding page know.
  */
 export interface PlanPlace {
   readonly ref: ExactRef<"task-board">;
-  /** The session's block: the plan's steps hang under it, and its rounds stand on it. */
-  readonly block: string;
+  /** The plan's revision in the conversation: what its cells' ids carry. */
+  readonly revision: number;
   readonly prefix: string;
   readonly plan: AgentExecutionPlan;
 }
+
+/** The id prefix of a plan revision's cells. */
+export const planPrefix = (revision: number) => `plan-${revision}`;
 
 const ENDED = ["succeeded", "failed", "cancelled"];
 export const fullId = (place: PlanPlace, id: string) => `${place.prefix}.${id}`;
@@ -101,11 +104,10 @@ export function finished(
   reconciledSteps?: ReconciledStepMap,
   unknownStepIds?: ReadonlySet<string>,
 ): boolean {
-  if (board.terminal) return true;
   const nodes = activePlanNodes(board, place);
   const byParent = new Map<string, TaskNode[]>();
   for (const node of nodes) {
-    const pKey = node.parent && node.parent !== place.prefix ? canonicalLocalId(place, node.parent) : undefined;
+    const pKey = node.parent ? canonicalLocalId(place, node.parent) : undefined;
     if (pKey) {
       const list = byParent.get(pKey) ?? [];
       list.push(node);
@@ -125,7 +127,7 @@ export function finished(
   return nodes.every(nodeDone);
 }
 
-/** The plan's version: when one of its own steps last changed. What other sessions do on the board does not move it. */
+/** The plan's version: when one of its own steps last changed. What else happens on the conversation's board does not move it. */
 function planVersion(board: SdkBoard, place: PlanPlace, reconciledSteps?: ReconciledStepMap): number {
   const boardMax = planNodes(board, place).reduce((max, node) => Math.max(max, node.changedAt ?? board.version), 0);
   const reconciledCount = reconciledSteps
@@ -283,7 +285,7 @@ function parseNodeMetrics(
   const origNode = chain[0]!, activeNode = chain.at(-1)!;
   const local = canonicalLocalId(place, origNode.id);
   const confirmed = local ? place.plan.steps.find(step => step.id === local) : undefined;
-  const parentLocal = origNode.parent && origNode.parent !== place.prefix ? canonicalLocalId(place, origNode.parent) : undefined;
+  const parentLocal = origNode.parent ? canonicalLocalId(place, origNode.parent) : undefined;
   const parentId = confirmed?.parent_id ?? parentLocal;
   let storyPoints: AgentStoryPoints | null | undefined = confirmed?.story_points;
   let estimateSource: AgentEstimateSource | undefined = confirmed?.estimate_source ?? (confirmed?.story_points != null ? "agent" : undefined);
@@ -424,7 +426,8 @@ export function shape(
     };
   });
   return {
-    project_id: board.ref.id,
+    taskboard_id: board.ref.id,
+    plan: place.revision,
     version: planVersion(board, place, reconciledSteps),
     terminal: finished(board, place, reconciledSteps, unknownStepIds),
     progress_summary: computeWeightedStepBoardProgress(shapedNodes),
@@ -480,17 +483,17 @@ async function reconcileAmendedStep(options: {
     const rerunId = fullId(place, `rerun--${stepKey}--${seq}`);
     const after = dependents(target.id);
     const holder = target.assignee?.kind === "human" ? target.assignee : (roundSession ?? target.assignee);
-    setBoard(await runtime.boards.addNode({
+    setBoard(await runtime.boards.add({
       ref,
       expectedVersion: runtime.boards.get(ref).version,
-      node: {
+      nodes: [{
         id: rerunId,
         title: title(target, place),
-        parent: target.parent ?? place.prefix,
+        ...(target.parent ? { parent: target.parent } : {}),
         dependsOn: [target.id],
         onFailure: "block-for-human",
         ...(holder ? { assignee: holder } : {}),
-      },
+      }],
     }));
     await report(rerunId, `用户决定重新执行：${note}`);
     for (const nextId of after) await rewire(nextId, replaced(exactNode(nextId).dependsOn, target.id, [rerunId]));
@@ -542,7 +545,7 @@ async function removeStepFromScope(options: {
 /**
  * A person's change to the running plan, made only with SDK board operations: skipped and inserted steps, decisions and
  * moves are recorded as reports on the board, so the graph itself is the record. The person's version is the plan's
- * (what changed in other sessions' blocks does not stop them); each write gives the board's version as it is then, and
+ * (what the AI changed in other cells of the board does not stop them); each write gives the board's version as it is then, and
  * the SDK compares only the steps it touches (P2k).
  */
 export async function amendPlan(
@@ -606,13 +609,13 @@ export async function amendPlan(
       if (amendment.story_points !== undefined && !isValidFibonacciStoryPoints(amendment.story_points)) {
         throw new Error("故事点只能选择正整数斐波那契档位（1、2、3、5、8、13、21、34……）");
       }
-      const parentNode = amendment.parent_id ? node(amendment.parent_id).id : (anchor.parent ?? place.prefix);
+      const parentNode = amendment.parent_id ? node(amendment.parent_id).id : anchor.parent;
       const id = fullId(place, `user-${activePlanNodes(board, place).filter(entry => canonicalLocalId(place, entry.id)!.startsWith("user-")).length + 1}`), after = dependents(anchor.id);
       const holder = amendment.mine ? person : roundSession;
       if (amendment.origin !== undefined && !roundSession) throw new Error("这一轮没有会话记录，新步骤不能指向补充");
       const origins = amendment.origin === undefined ? {} : { origins: [{ session: roundSession!.id, input: amendment.origin }] };
       if (amendment.origin !== undefined) checkOrigin(amendment.origin, ledger());
-      board = await runtime.boards.addNode({ ref, expectedVersion: runtime.boards.get(ref).version, node: { id, title: heading, parent: parentNode, dependsOn: [anchor.id], onFailure: "block-for-human", ...(holder ? { assignee: holder } : {}), ...origins } });
+      board = await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [{ id, title: heading, ...(parentNode ? { parent: parentNode } : {}), dependsOn: [anchor.id], onFailure: "block-for-human", ...(holder ? { assignee: holder } : {}), ...origins }] });
       const estReason = amendment.estimate_reason?.trim() ? `，理由：${text(amendment.estimate_reason, "估算依据", 300)}` : "";
       const pointsSuffix = amendment.story_points !== undefined ? `（估算 ${amendment.story_points} 点${estReason}）` : "";
       await report(id, `用户插入：${heading}${pointsSuffix}；完成条件：${acceptance}${amendment.mine ? "；由用户处理" : ""}`);

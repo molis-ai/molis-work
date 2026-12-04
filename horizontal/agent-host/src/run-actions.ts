@@ -1,7 +1,7 @@
 import { agentErrors } from "./errors.js";
 import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentCallPorts, Call, Register } from "./capability-ports.js";
-import { projectWorkScope } from "./project-work-scope.js";
+import { projectBoardScope } from "./project-board-scope.js";
 import { waitForRunChange } from "./run-wait.js";
 import { registerSubagentActions } from "./subagent-actions.js";
 
@@ -37,26 +37,26 @@ export function registerRunActions<C extends Call>(register: Register<C>, ports:
       if (!port) throw agentErrors.capability_unavailable("当前运行时未接通子代理");
       return port.list(run);
     }),
-    // The project's work and its release, as far as it is the caller's own (project-work-scope.ts); no one else's.
-    register(agentHostCapabilities.readProjectWork, async (context, [runtimeId, probe]) => {
+    // The project's board and giving up a wait, as far as it is the caller's own (project-board-scope.ts); no one else's.
+    register(agentHostCapabilities.readProjectBoard, async (context, [runtimeId, probe]) => {
       const caller = pluginFor(context), adapter = ports.agentHost(context).adapter(runtimeId);
       if (!caller) throw denied();
-      return adapter.projectWork ? projectWorkScope(adapter, runtimeId, ports.projectId(context), caller).read(probe) : { items: [], overlaps: [] };
+      return adapter.projectBoard ? projectBoardScope(adapter, runtimeId, ports.projectId(context), caller).read(probe) : { items: [], overlaps: [] };
     }),
     register(agentHostCapabilities.queueProjectRound, async (context, [runtimeId, input]) => {
       if (input.session.runtime_id !== runtimeId) throw agentErrors.session_unknown("排队请求与会话所在的运行时不一致");
       const view = await readScopedSession(context, input.session), adapter = ports.agentHost(context).adapter(runtimeId);
-      if (!adapter.projectWork) throw agentErrors.capability_unavailable("当前运行时不能安排等待");
+      if (!adapter.projectBoard) throw agentErrors.capability_unavailable("当前运行时不能安排等待");
       await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent();
-      return adapter.projectWork.queue(ports.projectId(context), input, pluginFor(context)?.actor_id ?? view.owner.actor_id);
+      return adapter.projectBoard.queue(ports.projectId(context), input, pluginFor(context)?.actor_id ?? view.owner.actor_id);
     }),
-    register(agentHostCapabilities.releaseProjectRound, async (context, [runtimeId, workId, note]) => {
+    register(agentHostCapabilities.releaseProjectRound, async (context, [runtimeId, waitId, note]) => {
       const caller = pluginFor(context), adapter = ports.agentHost(context).adapter(runtimeId);
       if (!caller) throw denied();
-      if (!adapter.projectWork) throw agentErrors.capability_unavailable("当前运行时不能安排等待");
-      await projectWorkScope(adapter, runtimeId, ports.projectId(context), caller).requireOwn(workId);
+      if (!adapter.projectBoard) throw agentErrors.capability_unavailable("当前运行时不能安排等待");
+      await projectBoardScope(adapter, runtimeId, ports.projectId(context), caller).requireOwn(waitId);
       await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent();
-      await adapter.projectWork.release(ports.projectId(context), workId, caller.actor_id, note);
+      await adapter.projectBoard.release(ports.projectId(context), waitId, caller.actor_id, note);
     }),
     register(agentHostCapabilities.controlRun, async (context, [session, run, control]) => {
       await requireRun(context, session, run);

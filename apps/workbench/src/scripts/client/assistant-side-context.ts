@@ -76,7 +76,6 @@ export const ASSISTANT_SIDE_CONTEXT_FACTORY_SCRIPT = String.raw`({ readText, el,
       paintBlock(node, globalThis.t.text("workbench.assistant-dock.context"), "paperclip", content, changed ? changed + " " + globalThis.t.text("workbench.assistant-side-context.changed") : waiting.length ? waiting.length + " " + globalThis.t.text("workbench.assistant-side-context.send-2") : now.length + before.length ? String(now.length + before.length) : "", changed > 0);
     });
   };
-  if (typeof document !== "undefined") document.addEventListener("molis-work:language-changed", () => { if (block()?.isConnected) paint(); });
   return { paint };
 }`;
 
@@ -143,7 +142,6 @@ export const ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT = String.raw`({ readText
   };
   if (typeof document !== "undefined") {
     document.addEventListener("focusin", (event) => { if (last && side()?.contains(event.target)) surround(last); });
-    document.addEventListener("molis-work:language-changed", () => { if (last && environmentBlock()?.isConnected) paint(last, held && held.id === last.work_id ? held.read : null); });
   }
   return { paint: surround };
 }`;
@@ -165,9 +163,7 @@ export const ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT = String.raw`({ readText, el, p
   const tag = (coverage) => MARK[coverage] ? globalThis.t.text("workbench.assistant-side-context.coverage-mark", { mark: globalThis.t.text(MARK[coverage]) }) : "", marked = (value, coverage) => coverage === "unknown" ? globalThis.t.text("workbench.assistant-side-context.unavailable") : globalThis.t.text("workbench.assistant-side-context.marked-value", { value: number(value), mark: tag(coverage) });
   const row = (label, value, muted) => { const line = el("p", "assistant-usage-row" + (muted ? " is-muted" : "")); line.append(el("span", "", label), el("span", "mw-num", value)); return line; };
   const section = (title, ...rows) => { const part = el("div", "assistant-usage-part"); part.append(el("p", "assistant-block-sub", title), ...rows.filter(Boolean)); return part; };
-  let lastWork = null;
   const paint = (work) => {
-    lastWork = work;
     const node = box(), view = current();
     if (!node) return;
     const usage = work && view && view.usage ? view.usage : null, last = work && view ? view.rounds[view.rounds.length - 1] : null, round = last || null;
@@ -214,6 +210,5 @@ export const ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT = String.raw`({ readText, el, p
     }
     node.replaceChildren(details);
   };
-  if (typeof document !== "undefined") document.addEventListener("molis-work:language-changed", () => { if (box()?.isConnected) paint(lastWork); });
   return { paint };
 }`;

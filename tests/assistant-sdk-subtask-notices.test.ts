@@ -8,6 +8,7 @@ import { AssistantStore, AssistantService, installHostUiText } from "@molis-ai/m
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 installHostUiText();
 
@@ -17,7 +18,7 @@ test("SAI-07/10: original SDK results outside the page window survive notice rec
   t.after(async () => { db.close(); await rm(directory, { recursive: true, force: true }); });
   const owner = { actor_id: "web-user", project_id: "p", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID };
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "25cd9575-4b72-42d2-ad83-fa8a18034e1b", appVersion: "1.0.0" }, storageRoot: join(directory, "sdk"),
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "25cd9575-4b72-42d2-ad83-fa8a18034e1b", appVersion: "1.0.0" }, storageRoot: join(directory, "sdk"),
     reviewQueue: queue, modelConfiguration: async () => null, resolveCredential: () => { throw new Error("notice cannot invoke a model"); } });
   t.after(() => adapter.close()); host.register(adapter);
   const session = await adapter.createSession({ ...owner, title: "Original parent", workspace: "business" });

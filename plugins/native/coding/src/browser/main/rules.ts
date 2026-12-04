@@ -47,7 +47,7 @@ export function drawRulesLabel(page: Page): void {
 }
 
 /** The two groups: the project's own instructions, then the repository's files; the second says why none were read, when none were. */
-export function drawRules(page: Page): void {
+function drawRules(page: Page): void {
   const { readText, q } = page, run = round(page);
   const body = q("[data-coding-rules-body]");
   drawRulesLabel(page);

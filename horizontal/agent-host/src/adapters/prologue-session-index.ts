@@ -5,6 +5,7 @@ import type { PrologueModelConfiguration, PrologueRestoredSession, PrologueRunTi
 import type { PrologueRewindIntent } from "./prologue-checkpoints.js";
 import type { PrologueSubagentRoot } from "./prologue-subagents.js";
 import type { NodeHost } from "./prologue-node-kit.js";
+import { agentErrors } from "../errors.js";
 
 /** The one number the index is written and read at: every writer takes it from here. */
 export const SESSION_INDEX_SCHEMA = 1;
@@ -27,13 +28,12 @@ export interface SessionIndex {
   /** Rooted child sessions may omit this; their frozen intent carries the authorized directory. */
   workspace?: "required" | "none" | "business";
   parent_run?: AgentRunRef;
-  /** The work graph this session works on (an Assistant Work's, or the one a part of it was handed out on): its rounds stand there. */
-  work_graph?: string;
   ref: ExactRef<"session">;
   title: string;
   owner: PrologueRestoredSession["owner"];
   /** Frozen intent and display times only; streamed output stays in the SDK ledger. */
-  attempts: Array<PrologueStartInput["provenance"] & { action_tool_scope?: string; refused?: { code: string; at: string }; step_board?: ExactRef<"task-board">; step_prefix?: string; task: string; subagent_errors?: Record<string, string>; subagent_roots?: PrologueSubagentRoot[]; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
+  attempts: Array<PrologueStartInput["provenance"] & { action_tool_scope?: string; refused?: { code: string; at: string }; /** The revision of the confirmed plan this round admitted or continued: its cells' ids carry it (prologue-plan-steps.ts). */
+    plan_revision?: number; task: string; subagent_errors?: Record<string, string>; subagent_roots?: PrologueSubagentRoot[]; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
     /** The first occurrence owns text; later attempts refer to that immutable input in this same Session. */
     original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
     original_input_ref?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInputRef;
@@ -65,6 +65,20 @@ export interface SessionIndexStore {
   read(id: string): Promise<SessionIndex | undefined>;
   /** Changes the latest index under the session's own queue. */
   update(id: string, change: (index: SessionIndex) => void): Promise<void>;
+  /** The index already loaded in this process, read synchronously (a board rule asks in a synchronous step); not loaded → undefined. */
+  peek(id: string): Pick<SessionIndex, "ref" | "owner" | "title" | "parent_run"> | undefined;
+  /**
+   * Every index a project's sessions keep, children with an index of their own included: a deleted project's are purged.
+   * An index that cannot be read fails the call, unless it still plainly names another project.
+   */
+  ownedBy(projectId: string): Promise<SessionIndex[]>;
+  /** The session was purged: its index goes too. One already gone is fine. */
+  remove(id: string): Promise<void>;
+}
+
+/** Two sessions have one owner: the same project, plugin, installation and person. */
+export function sameSessionOwner(a: SessionIndex["owner"], b: SessionIndex["owner"]): boolean {
+  return a.project_id === b.project_id && a.plugin_id === b.plugin_id && a.install_id === b.install_id && a.actor_id === b.actor_id;
 }
 
 export function createSessionIndexStore(host: NodeHost, appId: string): SessionIndexStore {
@@ -77,6 +91,11 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
       const record = await host.storage.commit({ kind: indexKind, id: value.ref.id,
         expectedVersion: indexes.get(value.ref.id)?.version ?? 0, metadata: { schema: SESSION_INDEX_SCHEMA }, secureBody: bytes });
       indexes.set(value.ref.id, { value: structuredClone(value), version: record.version });
+    } catch (error) {
+      // The local store did not take this write (it was closed under it, or could not complete it): nothing was written, and
+      // the caller hears the Host's own word for it rather than the SDK's.
+      if ((error as { code?: string }).code === "STORAGE_UNAVAILABLE") throw agentErrors.capability_unavailable("本机存储没有完成这次写入，会话记录没有写入");
+      throw error;
     } finally { bytes.fill(0); }
   };
   const read = async (id: string): Promise<SessionIndex | undefined> => {
@@ -119,7 +138,57 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
     try { await next; }
     finally { if (indexUpdates.get(id) === next) indexUpdates.delete(id); }
   };
-  return { save, read, update };
+  const peek = (id: string) => {
+    const held = indexes.get(id)?.value;
+    if (held) return structuredClone({ ref: held.ref, owner: held.owner, title: held.title, ...(held.parent_run ? { parent_run: held.parent_run } : {}) });
+    // A sub-task with nothing for the Host to review has no index of its own: it is its parent's, as the parent's
+    // attempt recorded when the SDK opened it, and it stays a child (no letters, its parent's owner).
+    for (const { value: parent } of indexes.values()) for (const attempt of parent.attempts) {
+      const opening = attempt.child_openings?.find(fact => fact.session.id === id);
+      if (opening) return structuredClone({ ref: opening.session, owner: parent.owner, title: parent.title, parent_run: { session_id: parent.ref.id, run_id: opening.parent_run } });
+    }
+    return undefined;
+  };
+  /** The project an index names, read without the checks `read` makes; undefined when even that cannot be read. */
+  const projectNamedBy = async (id: string): Promise<string | undefined> => {
+    try {
+      const bytes = await host.storage.readSecure({ kind: indexKind, id });
+      try {
+        const project = (JSON.parse(new TextDecoder().decode(bytes)) as { owner?: { project_id?: unknown } } | null)?.owner?.project_id;
+        return typeof project === "string" && project.length > 0 ? project : undefined;
+      } finally { bytes.fill(0); }
+    } catch { return undefined; }
+  };
+  // The store has no index by project, so this reads every index page by page: it runs only when a project is deleted.
+  const ownedBy = async (projectId: string): Promise<SessionIndex[]> => {
+    const owned: SessionIndex[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await host.storage.list({ kind: indexKind, limit: 100, ...(cursor ? { cursor } : {}) });
+      for (const record of page.records) {
+        if (record.tombstoned) continue;
+        let index: SessionIndex | undefined;
+        try { index = await read(record.id); }
+        catch (error) {
+          // One that still plainly names another project is not this one's; any other might be, and a deletion that went on
+          // would leave its conversation behind and say it is cleared.
+          const named = await projectNamedBy(record.id);
+          if (named !== undefined && named !== projectId) continue;
+          throw new Error(`会话记录 ${record.id} 读不出来，不能确定它是不是这个项目的对话；修好或删掉这条记录前，这一步留着`, { cause: error });
+        }
+        if (index?.owner.project_id === projectId) owned.push(index);
+      }
+      cursor = page.cursor;
+    } while (cursor);
+    return owned;
+  };
+  const remove = async (id: string): Promise<void> => {
+    const record = await host.storage.get({ kind: indexKind, id });
+    if (record && !record.tombstoned) await host.storage.remove({ kind: indexKind, id, expectedVersion: record.version });
+    if (record) await host.storage.purge({ kind: indexKind, id });
+    indexes.delete(id);
+  };
+  return { save, read, update, peek, ownedBy, remove };
 }
 
 function validRunTiming(value: unknown): value is PrologueRunTiming {

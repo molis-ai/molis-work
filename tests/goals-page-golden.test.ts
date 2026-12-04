@@ -436,6 +436,10 @@ const pages: Record<string, Draw> = {
 // token. The 16 page-* draws differ in one place only: the composer's send button title loses its ⌘ (`发送（⌘↵）` → `发送（↵）`,
 // `Send (⌘↵)` → `Send (↵)`), -1 character in zh and en; the six settings draws differ only in the hashed `workbench.<lang>.*.js`
 // bundle name, which their records leave out. The 16 were recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
+// Batch 113 Prologue rc.4 swap (#2536): the swap retires the model's own receipt claim (acknowledge-inputs), so the assistant dock's
+// empty `data-assistant-block="agreements"` section and its label go. Putting back only that one line after the `path` section
+// (`aria-label="AI 记下的约定"`, +119 zh; `"What the AI noted as agreed"`, +138 en) reproduced all 16 old page-* hashes and lengths;
+// nothing else moved. The 16 were recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
 const RECORDED = new URL("golden.json", GOLDEN);
 interface Recorded { sha256: string; length: number }
 const recorded: Record<string, Recorded> = record ? {} : JSON.parse(readFileSync(RECORDED, "utf8"));

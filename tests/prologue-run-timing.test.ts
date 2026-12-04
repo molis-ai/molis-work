@@ -43,13 +43,13 @@ for (const scenario of scenarios) for (const persistence of ["delayed", "failed"
     assert.equal(writes.length, 0);
     const waiting = reconcile ? undefined : waitForRunChange(adapter, first.ref, runViewVersion(await adapter.read(first.ref)), 25_000, AbortSignal.timeout(4_000));
     round.emit(phase !== "stopped" ? { type: phase } : persistence === "delayed"
-      ? { type: "tripped", stage: "output", rail: "fixture", why: "保护内容" } : { type: "circuit-tripped", reason: "repeated-calls", count: 3 });
+      ? { type: "tripped", stage: "output", rail: "fixture", why: "保护内容" } : { type: "tripped", stage: "input", rail: "fixture", why: "输入不能处理" });
     await saving.promise;
     const ended = await adapter.read(first.ref);
     assert.equal(ended.phase, scenario, "SDK execution can end while its effect still needs reconciliation");
     if (waiting) assert.equal((await waiting).view.phase, phase, "the in-flight timeline wait wakes on the committed ending");
     assert.ok(ended.ended_at);
-    if (phase === "stopped") { assert.equal(ended.stop_reason_code, "host"); assert.match(ended.stop_reason!, persistence === "delayed" ? /保护内容/ : /重复了 3 次/); }
+    if (phase === "stopped") { assert.equal(ended.stop_reason_code, "host"); assert.match(ended.stop_reason!, persistence === "delayed" ? /保护内容/ : /输入不能处理/); }
     assert.doesNotMatch(ended.stop_reason ?? "", /正在保存显示时间/);
     if (reconcile) {
       await assert.rejects(adapter.start({ ...request, task: "Wait for original effect" }), { code: "agent.session_busy" });

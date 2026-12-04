@@ -1,4 +1,4 @@
-import { activeUiLocale, renderEmpty, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderEmpty, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { errorMessage, el, part } from "./dom.js";
 import { svg } from "./taskboard-format.js";
 import { drawOutlineRow } from "./taskboard-outline.js";
@@ -43,7 +43,7 @@ interface State {
 
 /** What changes the drawing: the graphs, the rounds' phases and executors, the attention items and what is folded. */
 function fingerprint(state: State, data: BoardData): string {
-  return JSON.stringify([activeUiLocale(), state.owner, data.plan, data.taskboard_plans, (data.runs || []).map(run => [run.ref.run_id, run.phase, run.frozen?.character?.title]), data.subagents, data.recovery_required, data.checkpoint_busy, [...state.view.collapsed]]);
+  return JSON.stringify([state.owner, data.plan, data.taskboard_plans, (data.runs || []).map(run => [run.ref.run_id, run.phase, run.frozen?.character?.title]), data.subagents, data.recovery_required, data.checkpoint_busy, [...state.view.collapsed]]);
 }
 
 /** The latest graph in one line: revision, steps done, and who the open steps wait on. */

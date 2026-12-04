@@ -5,16 +5,14 @@ import { codingComposerLabels } from "../../composer-labels.js";
 import { errorMessage } from "../dom.js";
 import { mac } from "../matching.js";
 import { codingCommands } from "./commands.js";
-import { chooseIntent, configurationChanged, drawIntents, refreshState, rememberConfiguration } from "./configuration.js";
+import { chooseIntent, configurationChanged, refreshState, rememberConfiguration } from "./configuration.js";
 import { codingImages } from "./images.js";
 import { unread } from "./composer-state.js";
 import { controls, counts } from "./controls.js";
 import { currentSelection, failedMaterialsOf, selectionMaterialKey } from "./composer.js";
 import type { Page } from "./page.js";
 import { readCurrent } from "./read.js";
-import { retitleMethodControls } from "./methods.js";
 import { api, sessionPath, status } from "./request.js";
-import { drawRules } from "./rules.js";
 import { select, surfaceChanged } from "./select.js";
 import { startFromComposer } from "./mount-submit.js";
 import type { RoundSelection } from "./shapes.js";
@@ -238,16 +236,4 @@ export function mountCodingComposer(page: Page, id: string) {
     notice: () => (images && refs.composer ? images.notice(refs.composer) : null) ?? readOnlyNotice(page),
     submit: (input, _signal, acknowledge) => submit(page, id, input, acknowledge),
   });
-}
-
-/** Keep the mounted input and its draft while the same composer starts using the selected words. */
-export function retitleCodingComposer(page: Page): void {
-  const { readText, refs, s } = page;
-  if (!refs.composerLabels) return;
-  Object.assign(refs.composerLabels, codingComposerLabels(readText, mac()));
-  drawIntents(page, s.state);
-  retitleMethodControls(page);
-  s.composerDrawn = "";
-  controls(page);
-  if (page.q<HTMLDialogElement>("[data-coding-rules-dialog]").open) drawRules(page);
 }

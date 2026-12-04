@@ -43,7 +43,7 @@ test("overview and filtered HTTP pages share the real bounded Action and never f
   const empty = await env.request(`/api/memory/page?input=${encodeURIComponent(JSON.stringify({ scope: "personal", query: "no-matching-body", limit: 1 }))}`);
   const search = await empty.json() as MemoryPageResponse;
   assert.equal(empty.status, 200, JSON.stringify(search)); assert.deepEqual(search.items, []); assert.equal(search.exhausted, false); assert.ok(search.cursor);
-  assert.deepEqual(search.total, { kind: "unknown" }); assert.equal(search.scanned, "unknown"); assert.equal(fullLists, 0);
+  assert.deepEqual(search.total, { kind: "unknown" }); assert.ok(Number.isSafeInteger(search.scanned) && search.scanned > 0, "a search that found nothing still says how many records it looked at"); assert.equal(fullLists, 0);
   const pairs = await env.request("/api/memory/pairs?scope=personal"), pairResult = await pairs.json() as { pairs: Array<{ pair_id: string }> };
   assert.equal(pairs.status, 200, JSON.stringify(pairResult)); assert.deepEqual(pairResult.pairs.map(pair => pair.pair_id), ["actual-pending-pair"]);
   assert.ok(fullLists > 0, "only the explicit pair query retains its existing full-read behavior");

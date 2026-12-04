@@ -54,6 +54,7 @@
     "im-ui.invitation.replacement-unconfirmed": "还没确认更换结果，请重试原操作。",
     "im-ui.invitation.retry-original": "重试原操作",
     "im-ui.invitation.shared-link-retained": "已分享的链接依然有效。出于安全考虑，原链接只在生成时显示一次；更换新链接后，旧链接才会失效。",
+    "im-ui.language.reload-unsaved": "语言已在别的窗口切换。这里有还没保存的输入，重新加载页面后可能会丢失。现在重新加载吗？",
     "im-ui.member.creator": "创建者",
     "im-ui.member.dialog-title": "群成员 · {count}",
     "im-ui.member.insert-name": "插入成员名字",

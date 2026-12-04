@@ -610,7 +610,8 @@ export interface ActionSceneClient {
   usages(context: ActionCallContext, judgment?: ActionReference): Promise<readonly ActionSceneUsage[]>;
   targets(context: ActionCallContext, judgment?: ActionReference, scene?: Pick<ActionSceneTarget, "scene_id" | "scene_version" | "provider_id">): Promise<readonly ActionSceneTarget[]>;
   bind(context: ActionCallContext, binding: ActionSceneBinding, options?: ActionSceneConfigureOptions): Promise<void>;
-  runScene(context: ActionCallContext, scene: { scene_id: string; version: number }, bindingId: string, event: unknown): Promise<unknown>;
+  /** `provider_id` names whose scene this is; without it, the only scene of this identity in scope, or `actions.provider_ambiguous`. */
+  runScene(context: ActionCallContext, scene: { scene_id: string; version: number; provider_id?: string }, bindingId: string, event: unknown): Promise<unknown>;
 }
 
 /** The consuming module owns this record. Catalogs derive usage from this port. */
@@ -618,6 +619,11 @@ export interface ActionSceneBinding {
   readonly binding_id: string;
   readonly scene_id: string;
   readonly scene_version: number;
+  /**
+   * Whose scene this binding is for: different plugins may register scenes of the same id and version. The Kernel names it on every
+   * binding it returns and a caller names it to bind; an owner never stores it, since the owner is that provider.
+   */
+  readonly scene_provider_id?: string;
   readonly project_id: string | null;
   readonly function: ActionReference;
   readonly enabled: boolean;

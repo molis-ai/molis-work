@@ -273,17 +273,13 @@ function wireCatalogPlatformFeedback(): void {
   const autosaveStatus = one<HTMLElement>("[data-fb-autosave-status]");
   const autosaveRetry = one<HTMLButtonElement>("[data-fb-autosave-retry]");
   if (autosaveBox && autosaveInput && window.molisAutosave) {
-    const readAutosaveLabels = () => ({
+    const autosaveLabels = {
       idle: say("workbench.catalog-board.ex.pat-status-synced"),
       dirty: say("workbench.catalog-board.ex.br-autosave-dirty"),
       saving: say("workbench.catalog-board.ex.br-autosave-saving"),
       saved: say("workbench.catalog-board.ex.br-saved"),
       error: say("workbench.catalog-board.ex.br-autosave-error"),
-    });
-    const autosaveLabels = readAutosaveLabels();
-    document.addEventListener("molis-work:language-changed", () => {
-      Object.assign(autosaveLabels, readAutosaveLabels());
-    });
+    };
     const controller = window.molisAutosave(
       autosaveBox,
       () => new Promise<void>((resolve, reject) => {

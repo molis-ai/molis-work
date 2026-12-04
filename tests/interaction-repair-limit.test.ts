@@ -6,17 +6,20 @@ import { join } from "node:path";
 import { hostQuestionTypes, hostReferenceKinds } from "@molis-ai/molis-work-app-local-host";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 // A question the runtime refuses twice ends the round before a third model call (withInteractionRepairLimit). The Host stopped
 // it, not the person, so the round says why, while it is live and after the Host reopens.
 
-// The id breaks the questionnaire's id format, so ask-user refuses it with TOOL_ARGUMENTS_INVALID.
-const MALFORMED = { why: "选一个 YAML 解析库", questions: [{ id: "yaml-lib", type: "text", prompt: "用哪个库" }] };
+// The question carries a field the app does not read, so ask-user refuses it with TOOL_ARGUMENTS_INVALID (any text is a
+// valid id since the SDK's rc.4; an unknown field is still refused, not silently dropped).
+const MALFORMED = { why: "选一个 YAML 解析库", questions: [{ id: "yaml-lib", type: "text", prompt: "用哪个库", placeholder: "js-yaml" }] };
 const owner = { project_id: "repair-limit", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
 const role = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
-const adapterIn = (home: string) => createPrologueNodeAdapter({ app: { appId: "5a7801ff-aa81-4dab-b500-e67ac7548f3e", appVersion: "1.0.0" },
+const adapterIn = (home: string, modelEndpoint: string) => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "5a7801ff-aa81-4dab-b500-e67ac7548f3e", appVersion: "1.0.0" },
   storageRoot: join(home, "sdk"), questionTypes: hostQuestionTypes(), referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue(),
-  modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+  modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
   resolveCredential: () => "fixture-only",
 });
 const REASON = /^要向你提的问题连续两次格式不合格，没能交给你，这一轮先停在这里；已完成的保留，可以说明怎么调整后继续$/;
@@ -25,8 +28,8 @@ test("a question refused twice stops the round, and the round says so live and a
   const home = await mkdtemp(join(tmpdir(), "interaction-repair-limit-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   let requests = 0;
-  t.mock.method(globalThis, "fetch", async () => ++requests <= 2 ? cogniaScriptedResponse({ name: "ask-user", input: MALFORMED }) : cogniaModelResponse("不该有第三次调用。"));
-  const open = () => adapterIn(home);
+  const modelEndpoint = await loopbackModel(t, async () => ++requests <= 2 ? cogniaScriptedResponse({ name: "ask-user", input: MALFORMED }) : cogniaModelResponse("不该有第三次调用。"));
+  const open = () => adapterIn(home, modelEndpoint);
 
   let adapter = await open();
   const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Repair limit" });
@@ -59,11 +62,11 @@ const CORRECTED = { why: "需要定位页面", questions: [{ prompt: "在哪个�
 test("ISSUE-34 a question refused once is told why, its original shape kept, and the corrected one waits for the person", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "interaction-repair-once-"));
   const bodies: Array<{ messages?: unknown }> = [];
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
     bodies.push(JSON.parse(await new Request(input, init).text()) as { messages?: unknown });
     return bodies.length <= 2 ? cogniaScriptedResponse({ name: "ask-user", input: bodies.length === 1 ? UNLABELLED : CORRECTED }) : cogniaModelResponse("不该有第三次调用。");
   });
-  const adapter = await adapterIn(home);
+  const adapter = await adapterIn(home, modelEndpoint);
   // Closed before its storage goes: closing withdraws the waiting question, which writes.
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Repair once" });
@@ -86,7 +89,7 @@ test("ISSUE-34 a question refused once is told why, its original shape kept, and
 test("101-2: round terminal cleanup runs exactly once whether zero or multiple observers subscribe", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "round-ended-once-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  t.mock.method(globalThis, "fetch", async () => cogniaModelResponse("完成。"));
+  const modelEndpoint = await loopbackModel(t, async () => cogniaModelResponse("完成。"));
   const reviewQueue = new AgentReviewQueue();
   const released: string[] = [];
   const origRelease = reviewQueue.permissions.releaseRun.bind(reviewQueue.permissions);
@@ -94,13 +97,13 @@ test("101-2: round terminal cleanup runs exactly once whether zero or multiple o
     released.push(runId);
     return origRelease(runId);
   });
-  const adapter = await createPrologueNodeAdapter({
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
     app: { appId: "56c7825a-efd4-4620-86e3-769e75e5ba4e", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"),
     questionTypes: hostQuestionTypes(),
     referenceKinds: hostReferenceKinds(),
     reviewQueue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",
   });
   t.after(() => adapter.close());

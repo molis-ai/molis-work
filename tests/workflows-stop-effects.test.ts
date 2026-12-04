@@ -62,7 +62,7 @@ test("W2-18-WF-STOP-01: stop reaches Form's final effect after its model wait an
   const local = actions.find(action => action.ref.capability_id === formActions.generate.capability_id)!;
   assert.ok(generate && local);
   const { workflow } = await f.actions.invoke(w.create, { title: "Stop uncommitted Form generation", chain: { stations: [{ plugin: "pages" },
-    { plugin: "action", action: { ref: generate.ref, title: generate.title, mapping: { id: { value: form.id }, prompt: { from: "body" }, expected_version: { value: form.version } } } },
+    { plugin: "action", action: { ref: generate.ref, title: generate.title, mapping: { id: { value: form.id }, prompt: { from: "body" } } } },
     { plugin: "action", action: { ref: local.ref, title: local.title, mapping: { id: { value: later.id }, prompt: { from: "body" } } } }], links: [f.pass, f.pass] } });
   const { instance } = await f.actions.invoke(w.start, { id: workflow.workflow_id, item_id: f.pageId });
   // S-plugin-read-original-caller: the nested call's fence asks the Workflows run, so the stop refuses it as a cancellation; it is not

@@ -16,5 +16,7 @@ export type {
 } from "./boundaries.js";
 
 export { actionViewFor, fakeActionClient, fakeBoundActionClient } from "./action-fakes.js";
+export { loopbackModel } from "./loopback-model.js";
+export type { LoopbackModelAnswer, LoopbackModelRequest } from "./loopback-model.js";
 
 /** F2 created the package boundary; F3 adds the first real, business-neutral capability; the `./browser` subpath adds the Chrome driver and `./local-host-http` the Host HTTP client. */

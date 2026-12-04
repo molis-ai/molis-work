@@ -24,6 +24,11 @@ import type { PrologueWorkDelegation } from "./prologue-work-delegation.js";
  */
 
 export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
+  /**
+   * The Host's answer to the runtime's board rule: may a conversation read or write a board of this project. The Host
+   * answers it with its unified permission check (prologue-conversation-board.ts `access`).
+   */
+  boardPermission: import("./prologue-conversation-board.js").BoardPermission;
   /** App taxonomy and live memory authority; absent means memory is unavailable. */
   memory?: import("./prologue-memory-authority.js").PrologueMemoryOptions;
   /** Host-owned surface; absence keeps all writes unavailable. */
@@ -48,6 +53,8 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
    */
   codeIntelligence?: {
     readonly servers: readonly import("../code-intelligence/index.js").LanguageServerSpec[];
+    /** Finds a server's program, and npm for a download, on this machine (the Host's `resolveLocalExecutable`, C-06). */
+    readonly findProgram: import("../code-intelligence/readiness.js").FindProgram;
     /** Q5: the person's download switch, the registry, and this Home's isolated tools root. */
     readonly downloadsAllowed?: boolean;
     readonly registry?: string;
@@ -131,8 +138,6 @@ export interface RoundState {
   readonly subagentBridgeErrors: Map<string, Record<string, string>>;
   /** Each session's main round running now, for messages that should reach it at once. */
   readonly liveSessions: Map<string, string>;
-  /** Main rounds registered as project work: which item, in which project and directory. */
-  readonly runWork: Map<string, { project: string; id: string; session: ExactRef<"session">; directory: string }>;
   /** Each running round's own pre-dispatch check, asked again before every child it dispatches. */
   readonly dispatchChecks: Map<string, DispatchGuard>;
   /** Runs' first-dispatch bindings; invoked before the SDK freezes the child's first run. */
@@ -149,7 +154,7 @@ export function createRoundState(): RoundState {
     gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(), heldLabels: new Map(), memoryRounds: new Map(), changeRounds: new Map(),
     stopGuards: new Map(), stopHooks: new Set(), roundFacts: new Map(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
     runRefs: new Map(), reviewEffects: new Map(), deadlines: new Map(), commandEvents: new Map(), subagentBridgeErrors: new Map(),
-    liveSessions: new Map(), runWork: new Map(), dispatchChecks: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), modelRequests: new Set(),
+    liveSessions: new Map(), dispatchChecks: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), modelRequests: new Set(),
   };
 }
 
@@ -208,7 +213,7 @@ export async function readResource(runtime: Runtime, ref: ExactRef<"resource">) 
 
 /** Translate the Host vocabulary at the SDK boundary; unknown tools fail before a Run. */
 /** The tools a scenario pack contributes: the round's pack provides them, so they are not in the SDK's system closed set. */
-const PACK_TOOL_NAMES: ReadonlySet<string> = new Set(OFFICIAL_CODING_PACK.tools.map(tool => tool.registration.name));
+const PACK_TOOL_NAMES: ReadonlySet<string> = new Set((OFFICIAL_CODING_PACK.tools ?? []).map(tool => tool.registration.name));
 
 export function prologueToolName(name: string): string {
   const translated = agentTool(name)?.runtime_name;

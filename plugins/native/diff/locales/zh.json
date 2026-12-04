@@ -45,7 +45,6 @@
     "diff.stage.open-materials": "打开资料",
     "diff.stage.reading": "正在读取固定内容…",
     "diff.stage.refresh": "刷新",
-    "diff.stage.refresh-for-language": "请刷新对比以显示当前语言。",
     "diff.stage.retry": "。点「刷新」再试一次。",
     "diff.waiting.change-set": "Coding 准备好一轮变更后，这里会显示",
     "diff.waiting.choose-input": "先选一组对比内容：两个已固定的文件版本、Coding 准备的改动，或 Git 未提交改动",

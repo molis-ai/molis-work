@@ -567,14 +567,14 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **快照：** `contracts/platform/actions`、`contracts/platform/plugin` 重生成（去掉 `actions.mcp_name_conflict`）；kernel、plugin-runtime、mcp 不在快照范围。
 - **2026-12-04 第 113 批 W1-f ①b：平台身份启动预置**（上一条「平台身份不与插件共用」的补口；开发前阶段，原地改、不留兼容）。
   - **kernel：** `CapabilityRegistry` 新增 `reserve(identities)`：把一批 `capability_id@version` 记为平台身份，之后插件登记同名报 `kernel.capability_duplicate`（`SYSTEM_IDENTITY_REASON`），与平台提供方已经登记时同一口径；只预置、不登记，平台登记之前调用报 `actions.missing`，不落到任何插件上。
-  - **宿主：** `LocalHostOptions.reservedSystemActions` 由宿主在构造时交给 `reserve`；项目宿主传 `PROJECT_PLATFORM_ACTIONS`（`apps/local-host/src/project-platform-actions.ts`，由各平台提供方实际登记的定义常量拼成，不另写名单）。原来项目打开前（平台提供方还没懒登记）插件或 Home 实例可以先占同名身份、接走不点名的调用，现在拒绝。
-  - **对调用方：** 插件作者不受影响（本来就不该占平台身份）；平台新增项目级提供方时，把它登记用的定义常量加进 `PROJECT_PLATFORM_ACTIONS`。`tests/security-invariants-platform-identities.test.ts` 的守门用例打开项目并启动已装插件，直接读宿主登记表（`status().capabilities`，不经受众过滤，任何受众都到不了的动作也算）里该项目由 system 提供方登记的身份，逐条核对已在宿主启动时预置；它不覆盖下面两类。
+  - **宿主：** `LocalHostOptions.reservedSystemActions` 由宿主在构造时交给 `reserve`；项目宿主传 `projectPlatformActions()`（`apps/local-host/src/project-platform-actions.ts`，由各平台提供方实际登记的定义常量拼成，不另写名单）。原来项目打开前（平台提供方还没懒登记）插件或 Home 实例可以先占同名身份、接走不点名的调用，现在拒绝。
+  - **对调用方：** 插件作者不受影响（本来就不该占平台身份）；平台新增项目级提供方时，把它登记用的定义常量加进 `projectPlatformActions()`。`tests/security-invariants-platform-identities.test.ts` 的守门用例打开项目并启动已装插件，直接读宿主登记表（`status().capabilities`，不经受众过滤，任何受众都到不了的动作也算）里该项目由 system 提供方登记的身份，逐条核对已在宿主启动时预置；它不覆盖下面两类。
   - **不预置的（如实登记，安全登记 [S-platform-identities](security-invariants/S-platform-identities.md)）：** ① 名字带安装号或运行期才出现的动态身份：外部连接的 MCP 工具、判断规则发布的函数、`sdk.artifacts.<install>.*`（`modules/artifacts/src/plugin-client.ts`），仍按「平台后到时撤下插件那份」处理，按名字空间预置另做设计；② Home 级平台动作：本条不预置，靠「宿主构造时同步登记，早于 Home 插件懒启动」的顺序保证（`apps/local-host/src/project-host.ts` 构造时登记 Home 提供方，Home 插件到 `ready()` 才起）。Home 级名单传同一个 `reservedSystemActions` 随 (B) 或另开小 PR 做，登记在批次页。
   - **快照：** 无（kernel 与 local-host 不在快照范围）。
 - **2026-12-04 第 113 批 (B)：插件之间同号场景并存**（用户决定 94；与上面同名动作同一口径；开发前阶段，原地改、不留兼容）。
   - **kernel：** `ActionService` 的场景键加上提供方：同一 `scene_id@version` 可由不同插件各登记一份；只有同一提供方（或两个系统提供方）重复登记报 `actions.scene_duplicate`。新增 `reserveScenes(identities)`：平台场景的号预置后插件登记同号报 `actions.scene_duplicate`（原因写明属于平台）；平台提供方后到时撤下插件那份，再点名它报 `actions.scene_missing`（同一原因）。场景引用可带 `provider_id`：点名的找那一份；不点名时项目里只有一份就是它，多份时按调用方看得见的场景报 `actions.provider_ambiguous`（候选只列看得见的；一个都看不见报 `actions.scene_missing`）；点名的提供方不在、同号别的场景还在，报 `actions.provider_changed`，从不替换。新增 `requiredScene(context, provider_id, required)`：动作的 `required_scene` 本提供方自己登记了就指自己，否则不点名。
   - **`platform/actions`：** `ActionSceneBinding` 新增可选 `scene_provider_id`（内核在 `usages`、`targets` 的行上标出，`bind` 按它找场景，交给场景主人保存前去掉，主人的行里不存）；`ActionSceneClient.runScene` 的场景参数可带 `provider_id`。
-  - **宿主：** `LocalHostOptions.reservedSystemScenes`，项目宿主传 `PROJECT_PLATFORM_SCENES`（目前即首页 Dock 的场景）。插件的 `services.scenes` 一律以本插件的提供方点名；判断规则编辑器的保存带上行里的 `scene_provider_id`；依赖检查与网页 MCP 设置按「提供方 + 号」区分场景。
+  - **宿主：** `LocalHostOptions.reservedSystemScenes`，项目宿主传 `projectPlatformScenes()`（目前即首页 Dock 的场景）。插件的 `services.scenes` 一律以本插件的提供方点名；判断规则编辑器的保存带上行里的 `scene_provider_id`；依赖检查与网页 MCP 设置按「提供方 + 号」区分场景。
   - **对调用方：** 插件作者不用改代码，`services.scenes` 自动点名自己；平台代码直接调场景客户端、同号场景可能有多份时，把 `usages`/`targets` 行上的 `scene_provider_id` 或 `ActionSceneView.provider.provider_id` 带回去。S-89 改写见 `docs/system/security-invariants/S-89.md`。
   - **快照：** `contracts/platform/actions`、`contracts/platform/plugin` 重生成。
 - **第 113 批 U 线：每页一个读屏播报口 `window.molisAnnounce`**（#2524；`packages/plugin-sdk/src/page-globals.ts`，S-47）。

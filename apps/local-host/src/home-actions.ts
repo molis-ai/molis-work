@@ -126,7 +126,7 @@ export interface HomeSceneServices {
   projectPlugins?: (projectId: string) => Promise<(pluginId: string) => boolean | undefined>;
 }
 
-/** The home provider's scenes, and every action it may register (with the Home's pages and drafts, and its scenes' configuration): reserved from the Host's start (`PROJECT_PLATFORM_ACTIONS`). */
+/** The home provider's scenes, and every action it may register (with the Home's pages and drafts, and its scenes' configuration): reserved from the Host's start (`projectPlatformActions()`). */
 export const HOME_SCENES: readonly ActionSceneDefinition[] = [homeDockScene];
 export const HOME_PROVIDER_DEFINITIONS: readonly ActionDefinition[] = [...Object.values(homeActions), ...Object.values(homePageActions), ...Object.values(draftReferenceActions),
   ...HOME_SCENES.flatMap(scene => Object.values(sceneConfigurationActions(scene)))];

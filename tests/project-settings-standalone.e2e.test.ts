@@ -14,7 +14,7 @@ import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { projectReplicationOwner } from "@molis-ai/molis-work-module-projects";
 import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { ownersOf } from "./fixtures/isolated-host.js";
-import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-github";
+import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 
 /** 项目设置 in the first place's list: from 960px the right end has no project, so this is where a person opens it (POLISH-05 as rewritten, POLISH-71). */
 const PROJECT_SETTINGS = "[data-top-corner-list] [data-directory-open=project-settings]";

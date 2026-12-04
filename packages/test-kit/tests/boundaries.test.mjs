@@ -530,7 +530,7 @@ const layerPackages = () => ({
   modulePackage: boundaryPackage("@molis-ai/molis-work-module-goals", "modules/goals", "module"),
   otherModule: boundaryPackage("@molis-ai/molis-work-module-artifacts", "modules/artifacts", "module"),
   nativePlugin: boundaryPackage("@molis-ai/molis-work-plugin-feed", "plugins/native/feed", "native-plugin"),
-  integration: boundaryPackage("@molis-ai/molis-work-integration-github", "plugins/official-integrations/github", "integration-plugin"),
+  integration: boundaryPackage("@molis-ai/molis-work-integration-catalog", "plugins/official-integrations/catalog", "integration-plugin"),
   horizontal: boundaryPackage("@molis-ai/molis-work-service-scheduler", "horizontal/scheduler", "horizontal"),
   kernel: boundaryPackage("@molis-ai/molis-work-kernel", "packages/kernel", "foundation"),
   sdk: boundaryPackage("@molis-ai/molis-work-plugin-sdk", "packages/plugin-sdk", "foundation"),

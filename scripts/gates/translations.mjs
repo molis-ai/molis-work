@@ -428,11 +428,41 @@ function addConnectorOwner(owners, problems, directory, locales) {
   owners.set(directory, { directory, languages: available, default: fallback, prefix: locales.text_prefix });
 }
 
+// A `ui.locales` written in code (a literal object, or a constant of its own file): its languages and its `text_prefix`.
+function localesIn(snapshot, file, source, node) {
+  node = unwrap(node);
+  const record = node && ts.isIdentifier(node) ? unwrap(constantIn(source, node.text)) : node;
+  if (!record || !ts.isObjectLiteralExpression(record)) return null;
+  const available = unwrap(byKey(record, "available"));
+  return { default: literalText(byKey(record, "default")), available: available && ts.isArrayLiteralExpression(available) ? available.elements.map(literalText) : [],
+    text_prefix: declaredText(snapshot, file, source, byKey(record, "text_prefix")) ?? undefined };
+}
+
+// The official integrations are one package (D5-07; user decision 100: only the Manifest in code is kept). Its own words in `locales/`
+// are declared by `CATALOG_TEXT`; each service that came into it declares its Manifest in `src/services/<id>/index.ts`, its words in
+// `providers/<id>/locales/`; and each connector of the catalog's table has its words in `providers/<id>/locales/`.
 function addOfficialConnectorOwners(snapshot, owners, problems) {
-  for (const file of snapshot.files.filter(file => /^plugins\/official-integrations\/[^/]+\/manifest\.json$/u.test(file))) {
-    const manifest = readJson(snapshot, file, problems);
-    if (manifest?.ui?.messages || manifest?.ui?.translations) problems.push(file + ": retired ui text fields");
-    if (manifest?.ui?.locales) addConnectorOwner(owners, problems, path.posix.dirname(file) + "/locales", manifest.ui.locales);
+  const text = CATALOG_PLUGIN + "src/fallback-text.ts", textSource = snapshot.read(text);
+  if (textSource !== null) {
+    const source = sourceOf(text, textSource), declared = unwrap(constantIn(source, "CATALOG_TEXT"));
+    const locales = declared && ts.isObjectLiteralExpression(declared) ? localesIn(snapshot, text, source, byKey(declared, "locales")) : null;
+    if (locales) addConnectorOwner(owners, problems, CATALOG_PLUGIN + "locales", locales);
+    else problems.push(text + ": cannot read CATALOG_TEXT, the locale declaration of the package's own words");
+  }
+  for (const file of snapshot.files) {
+    const service = new RegExp(`^${CATALOG_PLUGIN}src/services/([^/]+)/index\\.ts$`, "u").exec(file)?.[1];
+    if (!service) continue;
+    const source = sourceOf(file, snapshot.read(file) ?? "");
+    const visit = node => {
+      if (ts.isObjectLiteralExpression(node) && byKey(node, "plugin_uuid")) {
+        const ui = recordAt(node, "ui");
+        if (ui && (byKey(ui, "messages") || byKey(ui, "translations"))) problems.push(file + ": retired ui text fields");
+        const declared = ui && byKey(ui, "locales");
+        if (declared) addConnectorOwner(owners, problems, CATALOG_PLUGIN + "providers/" + service + "/locales", localesIn(snapshot, file, source, declared));
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
   }
   const model = CATALOG_PLUGIN + "src/catalog.ts", factory = CATALOG_PLUGIN + "src/index.ts";
   const factorySource = sourceOf(factory, snapshot.read(factory) ?? "");

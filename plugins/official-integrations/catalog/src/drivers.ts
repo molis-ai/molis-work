@@ -10,6 +10,9 @@ import { CATALOG_LOCAL_MCP_SERVERS } from "./mcp-methods.js";
 import { CATALOG_OAUTH_CALLBACK_ALIASES } from "./oauth-methods.js";
 import { catalogWhoami, createCatalogProvider } from "./provider.js";
 import type { CatalogConnectorSpec } from "./types.js";
+import { githubDrivers } from "./services/github/drivers.js";
+import { gmailDrivers } from "./services/gmail/drivers.js";
+import { rssDrivers } from "./services/rss/drivers.js";
 import { searchCatalogWeb } from "./web-search-read.js";
 
 const byService = <T>(entry: (spec: CatalogConnectorSpec) => T | undefined): Readonly<Record<string, T>> =>
@@ -34,27 +37,42 @@ const webSearch = ({ id: connectorId, web_search }: CatalogConnectorSpec): WebSe
 /** The documents' refusal of a credential, by its own code. */
 const DOCUMENT_REFUSED = externalDocumentErrors.needs_auth("").code;
 
-/** What the catalog declares the Host does for its services (D3 A): its integrations, their accounts, documents and web search, their official CLIs, their local MCP servers and their OAuth return addresses. */
-export const drivers: IntegrationDrivers = Object.freeze({
-  order: 100,
-  integrations: ({ provider, now }) => CATALOG_CONNECTORS.map(({ id: connectorId }) => createCatalogIntegrationPlugin({ connectorId, now,
+/** The catalog's own services, each an integration over the Host's provider. */
+const catalogIntegrations: NonNullable<IntegrationDrivers["integrations"]> = ({ provider, now }) => CATALOG_CONNECTORS.map(({ id: connectorId }) => createCatalogIntegrationPlugin({ connectorId, now,
     providerFor: provider(connectorId, account => createCatalogProvider({ connectorId, ...(account.bound ? {
       authExtras: () => account.context(),
       resolveToken: async (forceRefresh, control) => {
         const credential = await account.credential(control, forceRefresh);
         return credential.ok ? credential.token : null;
       },
-    } : {}) })) })),
-  accounts: byService(account),
+    } : {}) })) }));
+
+/**
+ * What the official integrations declare the Host does for their services (D3 A, D5-07: one package): their integrations, listed RSS,
+ * GitHub, Gmail and then the catalog's own; their accounts, documents and web search; their official CLIs and local MCP servers; their
+ * OAuth return addresses; public-feed pulls, a published research library, and recent mail for onboarding.
+ */
+export const drivers: IntegrationDrivers = Object.freeze({
+  integrations: ports => [
+    ...rssDrivers.integrations(ports),
+    ...githubDrivers.integrations(ports),
+    ...gmailDrivers.integrations(ports),
+    ...catalogIntegrations(ports),
+  ],
+  accounts: { ...githubDrivers.accounts, ...gmailDrivers.accounts, ...byService(account) },
   documents: {
     read: ({ source, url }, ports) => readExternalDocument({ source: source as ExternalDocumentSource, url }, ports),
     refused: error => error instanceof ActionError && error.code === DOCUMENT_REFUSED,
   },
-  marks: { ...CATALOG_MARKS, lark: CATALOG_MARKS.feishu! },
+  marks: { ...githubDrivers.marks, ...gmailDrivers.marks, ...CATALOG_MARKS, lark: CATALOG_MARKS.feishu! },
   web_search: byService(webSearch),
   cli: CATALOG_CLI_DRIVERS,
   cli_release_hosts: CLI_RELEASE_HOSTS,
   cli_release_file_hosts: CLI_RELEASE_FILE_HOSTS,
   local_mcp_servers: CATALOG_LOCAL_MCP_SERVERS,
-  oauth_callback_aliases: CATALOG_OAUTH_CALLBACK_ALIASES,
+  oauth_callback_aliases: [...gmailDrivers.oauth_callback_aliases, ...CATALOG_OAUTH_CALLBACK_ALIASES],
+  public_feed: rssDrivers.public_feed,
+  repository: githubDrivers.repository,
+  mailbox: gmailDrivers.mailbox,
 } satisfies IntegrationDrivers);
+

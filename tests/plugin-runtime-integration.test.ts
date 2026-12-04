@@ -26,7 +26,7 @@ import { ListenerHost } from "@molis-ai/molis-work-plugin-feed/store";
 import {
   createGithubIntegrationPlugin,
   githubIntegrationManifest,
-} from "@molis-ai/molis-work-integration-github";
+} from "@molis-ai/molis-work-integration-catalog";
 import { advanceReadCheckGeneration, currentReadCheckGeneration, MemoryPluginEventsRepository, MemoryPluginRuntimeRepository, MemoryPluginWiringRepository, PluginEventBus, PluginInputGraph, PluginRouteRouter, PluginRuntime, PluginSupervisor, SqlitePluginRuntimeRepository, readPluginRuntimeRecords, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-runtime";
 
 import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";

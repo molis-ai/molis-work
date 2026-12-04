@@ -225,7 +225,7 @@ pnpm package:npm
 pnpm --filter @molis-ai/molis-work-plugin-goals typecheck
 pnpm --filter @molis-ai/molis-work-plugin-goals build
 pnpm --filter @molis-ai/molis-work-plugin-runtime typecheck
-pnpm --filter @molis-ai/molis-work-integration-github typecheck
+pnpm --filter @molis-ai/molis-work-integration-catalog typecheck
 ```
 
 `workspace:check` 只核对 F2 包清单；`boundary:check` 扫描真实 import、依赖方向、Contract 入口、依赖环；`workspace:verify` 是本地与 CI 共用的完整 package 门禁。

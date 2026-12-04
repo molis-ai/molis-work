@@ -223,8 +223,8 @@ Agent 会话的一步在等（回信、后台命令、别的会话那一步）�
 
 不要在 Native 插件里写 GitHub/Gmail 分支。清单：
 
-1. `plugins/official-integrations/<id>/`，`definePollingIntegrationPlugin`。
-2. Manifest 写 `connection_services`、`integrations`（登记与设置页的卡由它来）；Connector Host / Listener Host 登记 Driver 与 Signal Adapter。
+1. 官方集成只有一个包 `plugins/official-integrations/catalog`（D5-07）：有自己 Manifest 的服务放 `src/services/<id>/`，词放 `providers/<id>/locales/`，`definePollingIntegrationPlugin`；它要宿主做的事并进包的 `src/drivers.ts`，按列出的顺序启动（合同没有 `order` 字段）。外部集成插件仍是各自一个包。
+2. Manifest 只写在代码里（用户第 100 条，不另带 `manifest.json`），写 `connection_services`、`integrations`（登记与设置页的卡由它来）；Connector Host / Listener Host 登记 Driver 与 Signal Adapter。
 3. 设置 UI contribution（账号、whoami）。
 4. 权限：`network:…`、需要凭据时 `secret:…`。
 5. Feed 只消费 Signal/Item；来源任务留在 Feed。

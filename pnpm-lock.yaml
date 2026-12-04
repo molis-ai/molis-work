@@ -136,9 +136,6 @@ importers:
       '@molis-ai/molis-work-plugin-runtime':
         specifier: workspace:*
         version: link:packages/plugin-runtime
-      '@molis-ai/molis-work-plugin-sandbox':
-        specifier: workspace:*
-        version: link:packages/plugin-sandbox
       '@molis-ai/molis-work-plugin-schedule':
         specifier: workspace:*
         version: link:plugins/native/schedule
@@ -423,9 +420,6 @@ importers:
       '@molis-ai/molis-work-plugin-runtime':
         specifier: workspace:*
         version: link:../../packages/plugin-runtime
-      '@molis-ai/molis-work-plugin-sandbox':
-        specifier: workspace:*
-        version: link:../../packages/plugin-sandbox
       '@molis-ai/molis-work-plugin-schedule':
         specifier: workspace:*
         version: link:../../plugins/native/schedule
@@ -1090,18 +1084,6 @@ importers:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@molis-ai/molis-work-plugin-sdk':
-        specifier: workspace:*
-        version: link:../plugin-sdk
-
-  packages/plugin-sandbox:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@molis-ai/molis-work-kernel':
-        specifier: workspace:*
-        version: link:../kernel
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk
@@ -1823,7 +1805,7 @@ packages:
     engines: {node: '>= 10'}
 
   '@prologue/sdk@file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz':
-    resolution: {integrity: sha512-2YOL+jfMnuGGaIiUQYY/CGdWdbjw3BFGRSpKBxTOPwlSNxgUV44KptPedSAqIl4ov8IlJLEdmU3SzT7rUmd4EQ==, tarball: file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz}
+    resolution: {integrity: sha512-lN36gBoXggGpzt33T0RZrD5FEbvK89Y9JRPGiETtr4z6JHuhdMe2f5sSw616547NBl712siLmJcJkGHBb1Yi6w==, tarball: file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz}
     version: 0.1.0-rc.4
     peerDependencies:
       '@tauri-apps/api': '>=2.0.0 <3.0.0'

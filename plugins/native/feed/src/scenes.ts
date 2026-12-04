@@ -120,7 +120,9 @@ export function createFeedCaptureTrigger(options: {
     for (const ruleId of event.rule_ids) {
       const usage = usages.find(usage => usage.scene_id === feedCaptureScene.scene_id && usage.scene_version === feedCaptureScene.version && usage.binding_id === feedSceneBindingId(ruleId));
       if (!usage || !usage.availability.available) {
-        if (explicitCaller) throw new ActionError("actions.binding_invalid", usage && !usage.availability.available ? usage.availability.reason : "捕捉规则的判断绑定不可用，请检查配置");
+        if (explicitCaller) throw usage && !usage.availability.available
+          ? new ActionError("actions.binding_invalid", usage.availability.reason, { text_key: usage.availability.text_key, text_args: usage.availability.text_args })
+          : new ActionError("actions.binding_invalid", "捕捉规则的判断绑定不可用，请检查配置");
         continue;
       }
       if (!usage.enabled) continue;

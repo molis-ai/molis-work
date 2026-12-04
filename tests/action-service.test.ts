@@ -251,8 +251,8 @@ test("input contract and semantic type mismatches are excluded from usable judgm
     scenes: [scene], scene_handlers: [consumer(new Map(), () => null)] });
   const view = service.discoverScenes(context, bad)[0]!;
   assert.equal(view.compatible, false);
-  assert.equal(view.reason, "输入对象类型不匹配");
-  await assert.rejects(service.bind(context, binding), (e: ActionError) => e.code === "actions.scene_incompatible");
+  assert.deepEqual(view.mismatch, { code: "input_type" });
+  await assert.rejects(service.bind(context, binding), (e: ActionError) => e.code === "actions.scene_incompatible" && e.text_key === "common.scene-mismatch.input_type");
 });
 
 test("invalid provider output does not reach the scene consumer", async () => {

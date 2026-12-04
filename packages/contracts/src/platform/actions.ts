@@ -475,6 +475,12 @@ export type ActionAvailability = { readonly available: true } | {
   readonly reason: string;
   /** The owner's classification of this refusal; the Kernel and SDK preserve it when raising the failure. */
   readonly kind?: ActionErrorKind;
+  /**
+   * The words for the person, as a key of the owner's (or a shared `common.*` word) and its arguments; `reason` is then only for logs. A
+   * page shows `text_key` through `t()` when there is one, and the Kernel carries both onto the `ActionError` it raises from this refusal.
+   */
+  readonly text_key?: string;
+  readonly text_args?: Readonly<Record<string, string | number>>;
 };
 
 /** C-08: what cannot be taken back once it happened, a send out of the Home or a real deletion. Only these two ask by default. */
@@ -552,13 +558,29 @@ export interface ActionSceneDefinition {
   readonly default_rule?: ActionSceneDefaultRule;
 }
 
+/**
+ * Why a judgment cannot serve a scene, as a code and never as text (batch 113, #2585 follow-up): a page words it through `t()` with the
+ * shared key `common.scene-mismatch.<code>` (`sceneMismatchTextKey`), and `choice` names the subject offer the `choice_*` codes are about.
+ */
+export const ACTION_SCENE_MISMATCHES = [
+  "judgment_missing", "judgment_provider_changed", "not_judgment", "other_scene", "subject_kinds", "input_type", "result_type", "input_schema",
+  "result_schema", "choices_undeclared", "choice_missing", "choice_unavailable", "choice_subjects",
+] as const;
+export type ActionSceneMismatchCode = (typeof ACTION_SCENE_MISMATCHES)[number];
+export interface ActionSceneMismatch {
+  readonly code: ActionSceneMismatchCode;
+  readonly choice?: string;
+}
+export const sceneMismatchTextKey = (mismatch: ActionSceneMismatch): string => `common.scene-mismatch.${mismatch.code}`;
+
 export interface ActionSceneView {
   readonly configuration_availability: ActionAvailability;
   readonly definition: ActionSceneDefinition;
   readonly provider: ActionProvider;
   readonly availability: ActionAvailability;
   readonly compatible: boolean;
-  readonly reason?: string;
+  /** Present exactly when `compatible` is false. */
+  readonly mismatch?: ActionSceneMismatch;
 }
 
 export interface ActionSceneUsage extends ActionSceneBinding {

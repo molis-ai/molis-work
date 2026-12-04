@@ -11,8 +11,12 @@ const ITEM_MAX = 32 * 1024 * 1024;
 const image = (material_id: string) => ({ material_id, title: `${material_id}.png`, media_type: "image/png",
   attachment: { subject: { kind: "conversation_attachment", id: `ca_${"a".repeat(64)}` }, pin: { mode: "current" as const, read_revision: "a".repeat(64) } } });
 
+/** The runtime's two refusals of a picture: the shared pool is full, or the picture is over one resource's size. */
+const POOL_FULL = { code: "RESOURCE_CAPACITY_FULL", message: "Publishing this batch would pass the total resource capacity limit." };
+const TOO_LARGE = { code: "RESOURCE_LIMIT_EXCEEDED", message: "A single resource may not exceed 33554432 bytes." };
+
 /** A runtime that records what it was asked to take in, publish, cancel and revoke. */
-function fakeRuntime(mediaType = "image/png", refuseFrom = Infinity) {
+function fakeRuntime(mediaType = "image/png", refuseFrom = Infinity, refusal = POOL_FULL) {
   const seen = { authorized: [] as string[], published: 0, cancelled: 0, revoked: [] as string[] };
   let next = 0;
   const runtime = {
@@ -20,7 +24,7 @@ function fakeRuntime(mediaType = "image/png", refuseFrom = Infinity) {
     beginIntake: () => ({
       add: async () => ({ mediaType, ref: { id: `res-${++next}`, revision: 1 } }),
       publish: async () => {
-        if (seen.published + 1 >= refuseFrom) throw Object.assign(new Error("Publishing this batch would pass the total resource capacity limit."), { code: "RESOURCE_LIMIT_EXCEEDED" });
+        if (seen.published + 1 >= refuseFrom) throw Object.assign(new Error(refusal.message), { code: refusal.code });
         seen.published += 1;
       },
       cancel: async () => { seen.cancelled += 1; },
@@ -83,11 +87,18 @@ test("BLIND-20 when the runtime takes no more pictures, the round is refused wit
     assert.equal(seen.revoked.length, 7, "the seven taken in are let go");
 
     // A picture larger than one resource may hold is refused for its own size, and the person is told that instead.
-    const small = fakeRuntime("image/png", 1);
+    const small = fakeRuntime("image/png", 1, TOO_LARGE);
     const tight = { images: createPrologueImageIntake(small.runtime as never, join(home, "agent-runtime"), pixel.byteLength - 1) } as never;
     const big = await takeImagesIn(tight, [image("big")], { images: [{ material_id: "big", bytes: pixel }] } as never).then(() => null, (error: unknown) => error);
     assert.equal((big as Refusal).code, "agent.image_over_runtime_size");
     assert.equal((big as Refusal).details.image, "big.png");
+
+    // The pool's earlier words under the earlier code are not the pool being full: a picture within one resource's size
+    // refused that way is passed on as the runtime gave it.
+    const earlier = fakeRuntime("image/png", 1, { code: "RESOURCE_LIMIT_EXCEEDED", message: POOL_FULL.message });
+    const old = await takeImagesIn({ images: createPrologueImageIntake(earlier.runtime as never, join(home, "agent-runtime"), ITEM_MAX) } as never, [image("old")], { images: [{ material_id: "old", bytes: pixel }] } as never).then(() => null, (error: unknown) => error);
+    assert.equal((old as { code?: string }).code, "RESOURCE_LIMIT_EXCEEDED");
+    assert.equal(earlier.seen.cancelled, 1, "the batch is let go");
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 

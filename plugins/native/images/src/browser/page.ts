@@ -9,13 +9,13 @@ const elementsOf = (root: HTMLElement): Elements => {
   return {
     compose: field("compose"), prompt: field("prompt"), size: field("size"), ratio: field("ratio"), generate: field("generate"),
     result: field("result"), dialog: field("dialog"), connectionForm: field("connection-form"), connectionName: field("connection-name"),
-    connectionUrl: field("connection-url"), connectionModel: field("connection-model"), connectionAuth: field("connection-auth"),
+    connectionUrl: field("connection-url"), connectionModel: field("connection-model"),
     serviceMenu: field("service-menu"),
   };
 };
 
 const freshState = (context: string): ImagesState => ({
-  context, conns: [], authConnections: [], jobs: [], cid: "", jobId: "", editingId: "", editingFormat: "openai-images", editingAuth: "",
+  context, conns: [], jobs: [], cid: "", jobId: "", editingId: "", editingFormat: "openai-images",
   pending: null, resumeConnection: null, submitting: false, saving: false, cancelling: false, listSeq: 0, loadSeq: 0, timer: 0,
   listSignature: "", resultSignature: "", viewSignal: undefined,
 });

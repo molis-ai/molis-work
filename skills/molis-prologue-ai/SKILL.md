@@ -7,7 +7,7 @@ description: How to add or change an AI capability in Molis Work — anything th
 
 架构与示例在仓库手册 [`docs/platform/PROLOGUE-AI.md`](../../docs/platform/PROLOGUE-AI.md)（只在源码仓库里，不随安装包发布）：第一部分（第 1–11 节）是接入合同，第二部分（第 12–17 节）是 AI 行为设计与质量。本文是执行清单，单独也够用。插件本身怎么写仍按 [`molis-plugin-dev`](../molis-plugin-dev/SKILL.md)。
 
-生成插件沙箱使用 [generated-ai.md](../molis-plugin-dev/generated-ai.md)：通过 `model.generate` 进入同一 Home Runtime；创作台设计与代码阶段都直接挂载该章。不要给沙箱套 Native 的 `caller.beforeEffect()` 接口。
+生成插件沙箱使用 [generated-ai.md](../molis-plugin-dev/generated-ai.md)：通过 `services.model` 进入同一 Home Runtime；创作台设计与代码阶段都直接挂载该章。不要给沙箱套 Native 的 `caller.beforeEffect()` 接口。
 
 ## 什么时候读
 

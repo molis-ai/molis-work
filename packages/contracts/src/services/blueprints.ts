@@ -9,7 +9,7 @@ import {
 } from "../platform/blueprints.js";
 import { objectSchema } from "../platform/object-schema.js";
 import type { ContractDescriptor } from "../platform/package.js";
-import type { SandboxJson } from "../platform/plugin-sandbox.js";
+import type { JsonValue } from "../platform/json.js";
 import { SETTINGS_CONSEQUENCES, SETTINGS_LAYERS, SETTINGS_SOURCES, type SettingConsequence, type SettingLayer, type SettingSource } from "../platform/settings.js";
 import { LOCALE_TAG, OWNED_TEXT_REF_SCHEMA, TEXT_REF_SCHEMA, type OwnedTextRef, type TextRef } from "../platform/ui-text.js";
 
@@ -73,7 +73,7 @@ export interface BlueprintPackSaveInput { source: DraftSource | { kind: "adoptio
 export interface BlueprintPackSaveResult { preview_id: string }
 
 export type BlueprintCurrentValue =
-  | { state: "present"; value: SandboxJson; origin: BlueprintPartOrigin | null; revision?: AdoptionRevision; setting_source?: SettingSource; value_unavailable?: string }
+  | { state: "present"; value: JsonValue; origin: BlueprintPartOrigin | null; revision?: AdoptionRevision; setting_source?: SettingSource; value_unavailable?: string }
   | { state: "missing" }
   | { state: "unavailable"; reason: string };
 
@@ -82,7 +82,7 @@ export type BlueprintPreviewCandidate =
   | { kind: "bundled"; plugin_id: string; version: string };
 
 const actionableDecisions = ["create", "reuse", "update", "needs_choice", "needs_install"] as const;
-const previewSkipReasons = ["invalid_proposal", "undeclared", "owner_disabled", "sandbox_unsupported", "unsupported", "scope_mismatch", "owner_unavailable", "value_unavailable", "dependency_unmet"] as const;
+const previewSkipReasons = ["invalid_proposal", "undeclared", "owner_disabled", "unsupported", "scope_mismatch", "owner_unavailable", "value_unavailable", "dependency_unmet"] as const;
 type PreviewDecision =
   | { decision: (typeof actionableDecisions)[number] }
   | { decision: "skip"; reason: (typeof previewSkipReasons)[number] };
@@ -126,7 +126,7 @@ export interface BlueprintOwnerReceipt {
   revision: AdoptionRevision;
 }
 
-const skipReasons = ["invalid_proposal", "undeclared", "owner_disabled", "sandbox_unsupported", "not_selected", "dependency_unmet", "unsupported", "scope_mismatch", "owner_unavailable", "value_unavailable", "revision_changed", "reused", "shared", "no_revert"] as const;
+const skipReasons = ["invalid_proposal", "undeclared", "owner_disabled", "not_selected", "dependency_unmet", "unsupported", "scope_mismatch", "owner_unavailable", "value_unavailable", "revision_changed", "reused", "shared", "no_revert"] as const;
 const appliedCurrentStates = ["changed", "owner_unavailable"] as const;
 const pendingCurrentStates = ["owner_unavailable", "owner_replaced"] as const;
 type BlueprintApprovalStep = { page_id: string; version: number; approval_request_id: string };

@@ -9,8 +9,6 @@ import { PLUGIN_LOCAL_TOOLS_LIMITS, PLUGIN_LOCAL_TOOLS_PERMISSION } from "@molis
 import { PLUGIN_VCS_PERMISSION, PLUGIN_VCS_PROGRAMS } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { PLUGIN_REVIEW_DOCUMENT_SHAPES, PLUGIN_REVIEW_PERMISSION_PREFIX } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 
-/** The name a plugin's store goes by, the same rule as a library in the Home. */
-const STORE_NAME = /^[a-z][a-z0-9-]*$/u;
 const LOCAL_TOOLS_FIELDS = new Set(["tools", "directories", "custom_executables"]);
 const LOCAL_TOOL_ID = /^[a-z][a-z0-9-]{0,63}$/u;
 /** A bare file name: no separator, no leading dot, no spaces. */
@@ -19,7 +17,7 @@ const LOCAL_BINARY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 const LOCAL_DIRECTORY = /^(?:~\/|\/)[A-Za-z0-9._\/ -]{1,300}$/u;
 const RUNTIME_FIELDS = new Set(["scope"]);
 const LOCAL_ACCESS_FIELDS = new Set(["files", "network", "reason_text"]);
-const IMAGE_FIELDS = new Set(["store_name", "read_permission", "write_permission", "generate_permission"]);
+const IMAGE_FIELDS = new Set(["read_permission", "write_permission", "generate_permission"]);
 
 export function imageGenerationDeclarationProblems(value: unknown, permissions: ReadonlySet<string>): string[] {
   if (value === undefined) return [];
@@ -27,9 +25,6 @@ export function imageGenerationDeclarationProblems(value: unknown, permissions: 
   const problems: string[] = [];
   const unknown = Object.keys(value).filter(field => !IMAGE_FIELDS.has(field));
   if (unknown.length > 0) problems.push(`image_generation 不认这些字段：${unknown.join("、")}`);
-  if (typeof value.store_name !== "string" || !STORE_NAME.test(value.store_name)) {
-    problems.push("image_generation.store_name 必须是小写字母开头、只含小写字母、数字和连字符的名字");
-  }
   for (const field of ["read_permission", "write_permission", "generate_permission"] as const) {
     const permission = value[field];
     if (typeof permission !== "string" || !permissions.has(permission)) problems.push(`image_generation.${field} 必须是这份 Manifest 在 permissions 里声明的权限`);

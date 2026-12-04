@@ -1,16 +1,11 @@
 import type { GeneratedImage } from "./contract.js";
 import type { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { imagesErrors, isImagesFailure } from "./error.js";
-import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 
 interface ProviderImage { bytes: Buffer; mime: GeneratedImage["mime_type"] }
 export type { PluginImageGenerationRequest as ImageProviderRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginImageGenerationRequest as ImageProviderRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
-
-export function isLocalImageEndpoint(url: string): boolean {
-  return isLoopbackHostname(new URL(url).hostname);
-}
 
 export function normalizeImageBaseUrl(value: string): string {
   const url = safeUrl(value);
@@ -21,8 +16,8 @@ export function normalizeImageBaseUrl(value: string): string {
 function safeUrl(value: string): URL {
   let url: URL;
   try { url = new URL(value); } catch { throw imagesErrors.invalid_url("服务或图片地址无效。"); }
-  if (url.username || url.password || (url.protocol !== "https:" && !(url.protocol === "http:" && isLocalImageEndpoint(url.href)))) {
-    throw imagesErrors.invalid_url("地址必须使用 HTTPS；只有 localhost、127.0.0.1 或 [::1] 可使用 HTTP，且地址不能内嵌凭据。");
+  if (url.username || url.password || url.protocol !== "https:") {
+    throw imagesErrors.invalid_url("地址必须使用 HTTPS，且不能内嵌凭据。");
   }
   return url;
 }

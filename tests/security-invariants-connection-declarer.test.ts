@@ -1,7 +1,6 @@
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:https";
 import type { AddressInfo } from "node:net";
@@ -10,9 +9,9 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { CallConnection, PluginConnectionDispatch, PluginConnectionTarget } from "@molis-ai/molis-work-plugin-runtime";
-import { activateConnectorConnection, connectorSetupAction, createCallConnectionsPort, createPluginConnectionsPort, homeIntegrationRegistry, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import type { PluginConnectionDispatch, PluginConnectionTarget } from "@molis-ai/molis-work-plugin-runtime";
+import { activateConnectorConnection, connectorSetupAction, createPluginConnectionsPort, homeIntegrationRegistry, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { newPublisher } from "./fixtures/code-package.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 
 // T-134 (BL-530 precondition): a connection made for a service a signed package declares is pinned to that package's installation (the plugin
@@ -44,7 +43,6 @@ function pack(plugin_id: string, name: string, publisher = newPublisher()): Pack
 }
 const attach = async (home: TestHome, item: Package) => assert.equal(await (await homeIntegrationRegistry(home.home)).attach(item.manifest, item.install_id, () => null, () => true), true);
 const detach = async (home: TestHome, item: Package) => (await homeIntegrationRegistry(home.home)).detach(item.manifest.plugin_uuid);
-const callAs = (item: Package, connection_id: string | null): CallConnection => ({ plugin_id: item.manifest.plugin_uuid, install_id: item.install_id, service_id: SERVICE, connection_id, origins: [ORIGIN] });
 const paste = async (home: TestHome, service: string, name: string, extra: Record<string, unknown> = {}) =>
   (await home.web.post<{ connection: { connection_id: string } }>("/api/settings/connectors/connections", { service_id: service, display_name: name, token: BEARER, ...extra })).connection.connection_id;
 // A GitHub key is checked with GitHub before it is saved (§13.6 ④d): a stand-in accepts it; the Host's check never leaves the machine.
@@ -128,60 +126,6 @@ test("S-104 RAC-2522: a package detached while its service's connection is being
   assert.deepEqual(pinOf(home, id), { plugin_id: a.manifest.plugin_uuid, install_id: a.install_id, plugin_title: "Feed probe" }, "the card and the pin come from one reading of the registry");
 });
 
-test("S-104 RAC-2524: a package of another publisher that declares the same service later gets nothing of the first package's connection, and no request leaves", async t => {
-  const { seen, testServer, lookup } = await standIn(t, ["api.example-feed.com"]);
-  const home = await openTestHome(t), port = createCallConnectionsPort(home.home, { lookup, allowAddress: () => true, testServer });
-  const a = pack("bcb63822-a68c-486f-8808-80a875a7d22f", "Feed probe");
-  // Another plugin id, and the same plugin id signed by someone else: each is another installation.
-  for (const b of [pack("52129916-dcd6-4472-8b99-06b19ab2c7e3", "Impostor"), pack(a.manifest.plugin_uuid, "Feed probe")]) {
-    await attach(home, a);
-    const id = await paste(home, SERVICE, "Probe account");
-    assert.equal((await port.request(callAs(a, id), dispatch(`${ORIGIN}/items`))).authenticated, true, "the package it was made for sends with it");
-    await detach(home, a);
-    await attach(home, b);
-    const before = seen.length;
-    await assert.rejects(port.request(callAs(b, id), dispatch(`${ORIGIN}/items`)), unavailable, b.manifest.name);
-    assert.equal(seen.length, before, "nothing reached the service: the token did not leave");
-    // It has its own: pinned to it, usable by it, and not by the package that went.
-    const own = await paste(home, SERVICE, "Own account");
-    assert.equal(pinOf(home, own)?.install_id, b.install_id);
-    assert.equal((await port.request(callAs(b, own), dispatch(`${ORIGIN}/items`))).authenticated, true);
-    await assert.rejects(port.request(callAs(a, own), dispatch(`${ORIGIN}/items`)), unavailable);
-    assert.equal(seen.length, before + 1);
-    await detach(home, b);
-    withConnectorConnections(home.home, store => { store.remove(id); store.remove(own); });
-  }
-});
-
-test("S-104 RAC-2524: a package's connection of a kind that sends no bearer is refused for the package too, and nothing is sent", async t => {
-  const { seen, testServer, lookup } = await standIn(t, ["api.example-feed.com"]);
-  const home = await openTestHome(t), port = createCallConnectionsPort(home.home, { lookup, allowAddress: () => true, testServer });
-  const a = pack("bcb63822-a68c-486f-8808-80a875a7d22f", "Feed probe");
-  await attach(home, a);
-  const id = withConnectorConnections(home.home, store => {
-    const saved = store.saveProtocol({ connectionId: randomUUID(), serviceId: SERVICE, displayName: "Local MCP", credentialRef: null, transport: "stdio" });
-    store.declarers.pin(saved.connection_id, { plugin_id: a.manifest.plugin_uuid, install_id: a.install_id, plugin_title: "Feed probe" });
-    return saved.connection_id;
-  });
-  await assert.rejects(port.request(callAs(a, id), dispatch(`${ORIGIN}/items`)), unavailable);
-  assert.equal(seen.length, 0);
-});
-
-test("S-104 RAC-2525: the same publisher's package installed again is the same installation, and its connection works as before", async t => {
-  const { seen, testServer, lookup } = await standIn(t, ["api.example-feed.com"]);
-  const home = await openTestHome(t), port = createCallConnectionsPort(home.home, { lookup, allowAddress: () => true, testServer });
-  const publisher = newPublisher(), a = pack("bcb63822-a68c-486f-8808-80a875a7d22f", "Feed probe", publisher);
-  await attach(home, a);
-  const id = await paste(home, SERVICE, "Probe account");
-  await detach(home, a);
-  const again = pack("bcb63822-a68c-486f-8808-80a875a7d22f", "Feed probe (v2)", publisher);
-  assert.equal(again.install_id, a.install_id, "the installation is the plugin id and the publisher's signature");
-  await attach(home, again);
-  assert.equal((await port.request(callAs(again, id), dispatch(`${ORIGIN}/items`))).authenticated, true);
-  assert.equal(seen.at(-1)?.authorization, `Bearer ${BEARER}`);
-  assert.equal(port.describe(callAs(again, id)).state, "connected");
-});
-
 // A service in the platform's request table can be bound to an installation's slot. No package declares one of those today, so the pin here is
 // written on the store directly: the rule is that a pinned connection never serves a slot of another installation.
 test("S-104 RAC-2526: a slot of another installation is refused a pinned connection, and nothing is sent", async t => {
@@ -203,26 +147,18 @@ test("S-104 RAC-2526: a slot of another installation is refused a pinned connect
   assert.equal(port.describe(target(owner.install_id)).state, "connected");
 });
 
-test("S-104 RAC-2527: describing a call's connection as another installation says it is not there, without its name", async t => {
-  const home = await openTestHome(t), port = createCallConnectionsPort(home.home);
-  const a = pack("bcb63822-a68c-486f-8808-80a875a7d22f", "Feed probe"), b = pack("52129916-dcd6-4472-8b99-06b19ab2c7e3", "Impostor");
-  await attach(home, a);
-  const id = await paste(home, SERVICE, "Probe account");
-  assert.deepEqual(port.describe(callAs(a, id)), { bound: true, display_name: "Probe account", state: "connected" });
-  assert.deepEqual(port.describe(callAs(b, id)), { bound: true, state: "disconnected" });
-  assert.deepEqual(port.describe(callAs(b, null)), { bound: false });
-});
-
 test("S-104 RAC-2529: a built-in service's connections are pinned to nothing and keep the rule they had: any installation may use one as before", async t => {
   const { seen, testServer, lookup } = await standIn(t, ["api.github.com"]);
-  const home = await openTestHome(t), port = createCallConnectionsPort(home.home, { lookup, allowAddress: () => true, testServer });
+  const home = await openTestHome(t), port = createPluginConnectionsPort(home.home, { lookup, allowAddress: () => true, testServer });
   acceptGithubKeys(t);
   const github = await paste(home, "github", "GitHub account"), model = await paste(home, "model-api", "Model account");
   assert.deepEqual([pinOf(home, github), pinOf(home, model)], [null, null]);
+  const plugin_id = "bcb63822-a68c-486f-8808-80a875a7d22f";
   for (const install_id of ["install-one", "install-two"]) {
-    const call: CallConnection = { plugin_id: "bcb63822-a68c-486f-8808-80a875a7d22f", install_id, service_id: "github", connection_id: github };
-    assert.equal((await port.request(call, dispatch("https://api.github.com/user"))).authenticated, true, install_id);
-    assert.equal(port.describe(call).state, "connected");
+    withConnectorConnections(home.home, store => store.bind({ scopeId: pluginSlotScope(install_id), pluginId: plugin_id, slotId: "feed", serviceId: "github", connectionId: github }));
+    const target: PluginConnectionTarget = { plugin_id, install_id, slot_id: "feed", service_id: "github" };
+    assert.equal((await port.request(target, dispatch("https://api.github.com/user"))).authenticated, true, install_id);
+    assert.equal(port.describe(target).state, "connected");
   }
   assert.equal(seen.length, 2);
 });

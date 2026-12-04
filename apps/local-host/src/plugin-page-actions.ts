@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ActionError, bindActionClient, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginActionClient, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { checkedReference } from "./plugin-action-query.js";
@@ -9,20 +9,12 @@ import { routedPluginCaller } from "./plugin-callers.js";
 import { pluginRouteControl } from "./plugin-route-control.js";
 import { declaresActionDelegation } from "./plugin-action-delegation.js";
 import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-service-permissions.js";
-import { withPluginPermissionChecks } from "@molis-ai/molis-work-plugin-runtime";
-import type { installedComponentSubmit } from "./installed-action-registration.js";
 import { activeLocale } from "./web-locale.js";
 
-export type PageActionRequest = ({
+export type PageActionRequest = {
   reference: ActionReference;
   input: unknown;
   mode?: "availability";
-} | {
-  mode: "component_submit";
-  component_id: string;
-  payload: unknown;
-  onEvent?(localName: string): void;
-}) & {
   project_id: string | null;
   signal: AbortSignal;
   assertCurrent(): void;
@@ -37,47 +29,11 @@ type PageActionOptions = {
   actions: PluginActionClient | undefined;
   caller: HostPluginCaller;
   provider: string;
-  submit?: ReturnType<typeof installedComponentSubmit>;
 };
-
-function submitComponent(request: Extract<PageActionRequest, { mode: "component_submit" }>, context: PluginStartContext, options: PageActionOptions) {
-  const submit = options.submit;
-  if (!submit) throw new ActionError("actions.forbidden", "此页面没有已安装的组件提交入口");
-  return withPluginPermissionChecks(context, async () => {
-    await request.beforeEffect();
-    const { reference, operationId, input, uiEvent, ownPermissions, permissions, assertCurrent } = submit(request.component_id, request.payload);
-    const check = (_reference?: ActionReference, needed: readonly string[] = []) => {
-      request.assertCurrent();
-      for (const permission of ownPermissions) context.requireGrant(permission);
-      assertCurrent();
-      if (!needed.every(permission => permissions.includes(permission))) throw new ActionError("actions.provider_changed", "原组件动作的权限已变化");
-    };
-    check();
-    // The installation's own grants and exact capability approvals have both been proved. Only this action can use its exposure policy.
-    // The page is the plugin's script: its principal is the plugin, with the person's audience (113 W1-e).
-    const caller: ActionCallContext = { actor_id: options.caller.actor_id, project_id: request.project_id,
-      audience: "user", principal: { kind: "plugin", plugin_uuid: options.caller.plugin_id }, permissions, allowed_actions: [reference], signal: request.signal, locale: activeLocale() ?? undefined, assert_authority_current: check };
-    const view = await pluginActionView(options.client, caller, reference);
-    const scope = options.caller.project_id;
-    if (view.provider.kind !== "plugin" || view.provider.plugin_id !== context.plugin_id || view.provider.plugin_install_id !== context.install_id
-      || (view.provider.project_id ?? null) !== scope || view.action.scope !== (scope === null ? "home" : "project") || view.action.local_id !== operationId)
-      throw new ActionError("actions.provider_changed", "这项提交不属于原页面的安装");
-    if (!view.availability.available)
-      throw new ActionError(view.availability.code ?? "actions.unavailable", view.availability.reason ?? "组件提交当前不可用", { kind: view.availability.kind });
-    check(reference, view.action.permissions);
-    // The Kernel checks the current registration after its async policy checks and carries this exact page into sandbox effects.
-    const result = await bindActionClient(options.client, () => caller).invoke({ ...reference, operation: view.operation, action: view.action }, input,
-      { beforeEffect: request.beforeEffect, assert_authority_current: request.assertCurrent });
-    check();
-    if (uiEvent) request.onEvent?.(uiEvent);
-    return result;
-  });
-}
 
 /** Resolve public metadata under the installation's grants, then use its existing Runtime action client. */
 export function pluginPageActions(manifest: PluginManifest, context: PluginStartContext, options: PageActionOptions) {
   return async (request: PageActionRequest): Promise<unknown> => {
-    if (request.mode === "component_submit") return submitComponent(request, context, options);
     const reference = checkedReference(request.reference);
     const own = manifest.actions?.find(action => action.capability_id === reference.capability_id && action.version === reference.version);
     if (own && reference.provider_id && reference.provider_id !== options.provider)

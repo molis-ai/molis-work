@@ -50,6 +50,8 @@
 
 ## 7. 平台与架构
 
+[BL-plugin-library-recursive-query](backlog/BL-plugin-library-recursive-query.md) 记把递归查询照拒（S-59）从项目库扩到插件自己的 Home 库与分区库，所有插件同一条。
+
 ### 状态与状态机
 
 

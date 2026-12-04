@@ -75,25 +75,26 @@ test("W3-06-F-02 a plugin consumes Host actions with its real identity in its ow
   assert.equal(calls, before, "the other project's handler never ran");
 });
 
-test("W3-06-F-01 a sandbox-run fixture and one that takes a shipped plugin's identity never start in a project", async t => {
+test("W3-06-F-01 a fixture marked as an installed code package and one that takes a shipped plugin's identity never start in a project", async t => {
   // A fixture under a shipped plugin's identity: the project runs the shipped plugin, never the fixture's code.
   const imposterProbe = homeProbe("imposterprobe", "1.0.0", "project"), builtin = BUILTIN_PLUGIN_CATALOG[0]!;
   const imposter = { ...imposterProbe.definition, manifest: { ...imposterProbe.definition.manifest, plugin_uuid: builtin.manifest.plugin_uuid } };
   const served = await serveHomeRuntime(t, { pluginFixtures: { project: [imposter] } }), space = await served.project("Imposter fixture");
   await Promise.resolve().then(() => served.host.actionClient(space.reference).discover(person([], space.project_id))).catch(() => undefined);
   assert.equal(imposterProbe.contexts.length, 0, "the fixture under a shipped plugin's identity never ran");
-  // A fixture is code the Host runs itself: one marked to run in the sandbox is refused when the project's plugins are assembled, before it starts.
+  // A fixture is code the Host runs itself: one marked `execution: "sandbox"` (an installed code package, which runs in the ExtensionHost,
+  // never in the Host's process) is refused when the project's plugins are assembled, before it starts.
   const probe = homeProbe("boxedprobe", "1.0.0", "project"), home = await mkdtemp(join(tmpdir(), "boxed-fixture-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [{ ...probe.definition, execution: "sandbox" }] } });
   try {
     const withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
     const created = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "Boxed fixture", actor_id: "test-user" }));
     const reference = molisWorkHostProjectReference({ databasePath: created.database_path, projectId: created.project_id });
-    await assert.rejects(async () => await host.actionClient(reference).discover(person([], created.project_id)), /沙箱执行/u);
-    assert.equal(probe.contexts.length, 0, "the sandbox-run fixture never ran in the Host's process");
+    await assert.rejects(async () => await host.actionClient(reference).discover(person([], created.project_id)), /是装进来的代码包；夹具是宿主自己运行的测试插件/u);
+    assert.equal(probe.contexts.length, 0, "the fixture marked as a code package never ran in the Host's process");
   } finally {
     // The Host cannot assemble that project's plugins to release them either; it says so, with the same reason.
-    await host.close().catch((error: unknown) => assert.match(JSON.stringify(error, Object.getOwnPropertyNames(error)) + String((error as AggregateError).errors ?? ""), /沙箱执行|项目插件/u));
+    await host.close().catch((error: unknown) => assert.match(JSON.stringify(error, Object.getOwnPropertyNames(error)) + String((error as AggregateError).errors ?? ""), /是装进来的代码包|项目插件/u));
     await rm(home, { recursive: true, force: true });
   }
 });

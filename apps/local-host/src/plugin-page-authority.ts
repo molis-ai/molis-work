@@ -11,7 +11,6 @@ import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/pl
 import { pluginActivationOpen, pluginRouteMatcher, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
-import type { installedComponentSubmit } from "./installed-action-registration.js";
 import type { PageActionRequest } from "./plugin-page-actions.js";
 import { installedPageRelease, sameInstalledRelease } from "./installed-stage-identity.js";
 import { pageSurfaceSlotState, type SurfaceSlotSource } from "./surface-slot-state.js";
@@ -63,7 +62,6 @@ interface Activation {
   readonly image_generation?: PluginImageGenerationDeclaration;
   assertCurrent(permission?: string): void;
   invoke?(request: PageActionRequest): Promise<unknown>;
-  componentForm?: NonNullable<ReturnType<typeof installedComponentSubmit>>["form"];
   resolveFiles?(paths: readonly string[]): readonly string[];
 }
 interface PageTextSource {
@@ -168,27 +166,6 @@ export class PluginPageAuthority {
       for (const [id, page] of this.pages) if (page.activation === activation) this.close(id);
       for (const [id, grant] of this.texts) if (grant.activation === activation) this.texts.delete(id);
     };
-  }
-
-  /** Prove only a real input form of the original signed activation, without opening a page or parsing a submission. */
-  installedStartForm(pluginId: string, projectId: string | null, actorId: string, release: PageRelease,
-    panel: string, target: { capability_id: string; version: number }) {
-    const matches = [...this.activations].filter(item => item.manifest.plugin_uuid === pluginId && item.project_id === projectId
-      && item.actor_id === actorId && sameInstalledRelease(release, item.release));
-    const activation = matches.length === 1 ? matches[0] : undefined;
-    const form = activation?.componentForm?.(panel, target);
-    if (!activation || !form) return undefined;
-    return { action: form.action, retain: () => {
-      const authority = form.retain();
-      const assertCurrent = () => {
-        if (!this.activations.has(activation)) throw refused();
-        activation.assertCurrent();
-        for (const permission of form.ownPermissions) activation.assertCurrent(permission);
-        authority.assertCurrent();
-      };
-      assertCurrent();
-      return { permissions: authority.permissions, assertCurrent };
-    } };
   }
 
   open(pluginId: string, projectId: string | null, actorId: string, assertScope?: AssertPageScope, selected?: PageSelection): { page_id: string; storage_scope: string } {
@@ -480,7 +457,7 @@ export function pluginPageRequest(request: IncomingMessage) {
     },
     invoke(request: PageActionRequest) {
       authority.check();
-      if (!authority.page.activation.invoke || request.mode === "component_submit" && !authority.page.selection?.release) throw refused();
+      if (!authority.page.activation.invoke) throw refused();
       return authority.page.activation.invoke(request);
     },
     async resolveFiles(paths: readonly string[]) {

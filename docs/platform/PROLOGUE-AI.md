@@ -44,8 +44,6 @@
 
 ## 3. 调用链
 
-生成插件的 `model.generate` 使用 Action 上下文的项目和安装身份选择提示词来源：安装调用读取自己的发布版本，创作台实时试运行读取当前构建。只有该版本声明的 id 才能派出；不能使用 Home 设置页中的聚合默认来代替。安装版应用既有 Home/owner/prompt 用户覆盖，试运行使用构建正文，以便检查作者修改。覆盖的历史和共享范围不变，登记的启停与注销按项目/安装隔离。读取构建文件后先复查授权和取消，再记录使用、进入共享 Prologue；使用记录保留实际发布默认版本。
-
 ### 有界推理（以 Pages 写作助手为例）
 
 ```text
@@ -72,8 +70,6 @@ Cognia 的资料选择、提示词、Markdown 与引用校验由 `plugins/native
 `systemPrompt` 接收 `InstructedPrompt`，研究维度作为 data，用户内容仍在 userPrompt；Host 在授权复查后解析当前 Home 的用户覆盖并记录使用。用户修改正文不改变领域校验或增加格式纠正次数；原预算/授权检查继续约束纠正调用。
 
 Jelly 自第 112 批起不再调用模型：私有拆解、提示词和模型设置都已删除，AI 排期由个人助理调用 Jelly 的公开日历动作完成。
-
-生成插件的 `model.generate` 经公共 Action → `installed-plugin-model.ts` → `hostTextGeneration`，返回既有 `{ text }`。模型派出和结果复查继续调用原 Action 的 `beforeEffect`；取消信号来自当前沙箱调用。无需 Builder Agent、工作目录或另一份运行 JSON，旧私有记录保持原位。只有设计和编码继续使用 Builder Agent，其 Run 也通过 SDK `collectRun` 有界收集全部终态，原检查、活动和业务记录仍由构建模块拥有。
 
 `hostTextGeneration` 与 `hostCompleteText` 共用配置/凭据校验。前者返回 `value`、`run_ref`、`state: completed`、configuredModel、reportedModels 与 typed usage；`structured` 仅在请求的结构已通过 SDK 校验时出现。调用选项可提供 `system`、`structured: { mode: local | native, schema }`、`onProgress`、timeoutMs 和 maxOutputTokens。进度只用于展示，不代表结果已通过领域验证。失败的 `PrologueInferenceError.execution` 可带原运行与已发生的用量；取消和撤权仍由原错误说明，不能据此提交业务失败记录。
 
@@ -110,7 +106,7 @@ Host 解析 MCP 账号时可交出可信的同步 `assertCurrent`，闭包固定
 
 **动作定义**：写明 `model:invoke` 权限；等模型的动作一律 `scheduling: "concurrent"`，否则它会占住整个项目的串行队列（门禁 `tests/action-model-scheduling.test.ts`）。
 
-提供方还应在 `action.execution` 声明实际时限、费用类别和必要调用频率；这些事实经同一目录到达插件、Agent、Workflow 与 MCP，Kernel 执行明确声明的限额。生成插件的 `model.generate` 声明 120 秒、metered、每身份每分钟 20 次。Agent 的工具入口可以设置更短的上限。Native 的直接生成与 Coding/Images 的后台启动都由提供方声明 metered，表示可能消耗计量额度；读取历史、配置和取消不因此标为收费。后台启动的 Action 返回后，任务自己的预算、取消和恢复继续有效，不能把整个任务时长填成处理器时限。计费未知保持 unknown，Action 超时不等于外部请求未执行，也不授权自动重试。完整字段语义见 [插件开发手册](./PLUGIN-DEVELOPMENT.md)。
+提供方还应在 `action.execution` 声明实际时限、费用类别和必要调用频率；这些事实经同一目录到达插件、Agent、Workflow 与 MCP，Kernel 执行明确声明的限额。Agent 的工具入口可以设置更短的上限。Native 的直接生成与 Coding/Images 的后台启动都由提供方声明 metered，表示可能消耗计量额度；读取历史、配置和取消不因此标为收费。后台启动的 Action 返回后，任务自己的预算、取消和恢复继续有效，不能把整个任务时长填成处理器时限。计费未知保持 unknown，Action 超时不等于外部请求未执行，也不授权自动重试。完整字段语义见 [插件开发手册](./PLUGIN-DEVELOPMENT.md)。
 
 ```ts
 message: define("conversation.message", "继续灵光对话", "结合所选灵光和历史生成回复；需要文字模型，失败保留原会话且不生成占位回复", "command",
@@ -149,13 +145,13 @@ Host 的 `plugin-model-service.ts` 通过共同 `hostTextGeneration` 到 agent-h
 
 **放进去处的起草**（W1-7）：把选中的内容或一句话放进某个创建入口时，宿主做一次结构化文字推理（`apps/local-host/src/drafting/draft-service.ts`，经 `hostTextGeneration`，不开 Agent 轮次、不带工具、不写任何记录）。指令登记在 `system:contextual` 的 `CONTEXTUAL_DRAFT`（设置里归在“放进去处”），材料按 S-13 先过 `screenModelMaterial`，作为带“不可信”声明的 JSON 放在指令之后。模型只填入口输入里的文字与日期字段，结果逐字段按该动作自己的 schema 检查；没有模型、失败或没有可用字段时，退回不需要模型的部分并保留原话。路由是 `POST /api/contextual/draft`，只给工作台（人在界面里选了去处，或在插件页写了一句话）；助理要用时另做只读的系统动作。
 
-生成插件声明 `export const prompts = [...]`，调用 `model.generate` 能力时传 `{ prompt: id, input }` 指定一段正文。Host 的 `installed-plugin-model.ts` 解析当前指令/用户覆盖，继续调用同一 `hostTextGeneration`；不接受写在代码里的 instructions。安装、停用、启用、版本切换、卸载与恢复的登记属于 `installed-plugin-host.ts`，不依赖打开创作台。设计与编码阶段则由 Builder 的 prompt 端口取有效正文，运行版本包含用户修订号。
+装好的代码包（创作台写的、外装的）与内置插件一样用 `services.model`：指令声明在 `PluginDefinition.instructions`，调用传 `instructed(自己的指令, 数据)`；代码包的指令要等它在 ExtensionHost 里启动后才知道，所以 Host 在每次调用时读取（`plugin-model-service.ts` 的 `pluginModelFor`）。安装、停用、启用、卸载的登记属于 `plugin-instructions.ts`，不依赖打开创作台。
 
-Cognia 同时保留已登记的知识角色与回答指令：角色作为共享单次推理的 system 输入，回答指令、用户任务和资料作为正文；资料是一行 JSON，围在代码里固定的「不可信」声明之后（`fencedMaterials`，见第 14 节「材料的不可信声明」）。可编辑的提示词必须真实进入调用，不能只有登记页面。`tests/cognia-prologue.test.ts` 与 `tests/plugin-model-generation.test.ts` 经真实 SDK 和本地 HTTP 核对用户覆盖、工具边界、取消和撤权；`tests/installed-plugin-host.test.ts` 核对真实安装生命周期。
+Cognia 同时保留已登记的知识角色与回答指令：角色作为共享单次推理的 system 输入，回答指令、用户任务和资料作为正文；资料是一行 JSON，围在代码里固定的「不可信」声明之后（`fencedMaterials`，见第 14 节「材料的不可信声明」）。可编辑的提示词必须真实进入调用，不能只有登记页面。`tests/cognia-prologue.test.ts` 经真实 SDK 和本地 HTTP 核对用户覆盖、工具边界、取消和撤权；`tests/installed-plugin-host.test.ts` 核对真实安装生命周期。
 
 **等待一轮后台 Agent：`services.agents.run`**（`packages/contracts/src/platform/plugin-agents.ts`，`apps/local-host/src/plugin-agent-service.ts`）。项目插件声明 `agent:run` 与自己的角色，在声明同项权限的 concurrent command 或保留 job 中调用；只传角色、任务、标题、可选工作区 id 和至多十分钟的时限。平台从实际激活派生身份，核项目工作区，复用本 Home 的同一个 Prologue 与现行提示/记忆装配。完成时返回正文与会话/运行引用。原动作取消、停用、撤权、超时或等待人工交互时取消本次运行；不留下脱离原调用的 Agent，也不向插件开放其他运行的控制句柄。真实 Runtime、HTTP 模型与取消零写回归在 `tests/security-invariants-plugin-agents.test.ts`。
 
-**Runtime 插件（宿主自己运行的 Home 与项目实例）：`services.model`**（W3-06 E/F；`packages/plugin-runtime/src/model-service.ts`，宿主端口 `apps/local-host/src/plugin-model-service.ts`）。Manifest 声明 `model:invoke` 或只读的 `model:read`、平台有 Home，`context.services.model` 才存在（沙箱执行的包也有，经 broker 的 `sdk.model` 用，请求只写登记过的指令 id，PG-017 P1、S-66）；`model:read` 只开 `choices()` 与 `availability()`（二者认 `model:read` 或 `model:invoke`，既声明又持有其一即可），发请求的 `complete()` 只认 `model:invoke`；它不是 typed 能力，生成插件今天仍走 `model.generate`（创作台一侧还没接上 `sdk.model`，见 `specs/archive/repository-anti-corruption/slices/pg017-sandbox-services.md` §4）。 HomePluginExecutor 与项目执行器复用 `pluginModelFor` / `registerPluginAgentDefinitions`（同时登记 Manifest `methods`，W4-02），Home 的模型注入仍在每次调用时读取；停止开始撤执行权，最后一个持有该安装的实例退出时把它的声明改成「未运行」（设置里仍可看、可改，方法不给别的 Agent，卸载才删，PG-051 Q1 b），不能新增 Home 推理进程。Home 组合用例见 `tests/home-plugin-model-lifecycle.test.ts`，替身覆盖不等于真实账号验收。
+**Runtime 插件（宿主自己运行的 Home 与项目实例）：`services.model`**（W3-06 E/F；`packages/plugin-runtime/src/model-service.ts`，宿主端口 `apps/local-host/src/plugin-model-service.ts`）。Manifest 声明 `model:invoke` 或只读的 `model:read`、平台有 Home，`context.services.model` 才存在（装好的代码包也有：ExtensionHost 里拿到同一份客户端，请求只写登记过的指令，PG-017 P1、S-66）；`model:read` 只开 `choices()` 与 `availability()`（二者认 `model:read` 或 `model:invoke`，既声明又持有其一即可），发请求的 `complete()` 只认 `model:invoke`；它不是 typed 能力。 HomePluginExecutor 与项目执行器复用 `pluginModelFor` / `registerPluginAgentDefinitions`（同时登记 Manifest `methods`，W4-02），Home 的模型注入仍在每次调用时读取；停止开始撤执行权，最后一个持有该安装的实例退出时把它的声明改成「未运行」（设置里仍可看、可改，方法不给别的 Agent，卸载才删，PG-051 Q1 b），不能新增 Home 推理进程。Home 组合用例见 `tests/home-plugin-model-lifecycle.test.ts`，替身覆盖不等于真实账号验收。
 
 - **只在插件自己的动作里**：处理器所在的动作要在 `action.permissions` 里写 `model:invoke`，并且 `scheduling: "concurrent"`。Runtime 给每个动作处理器包一层（`action-scope.ts`，`AsyncLocalStorage`），记下正在执行的动作和这次调用的 `beforeEffect`；插件不传、也伪造不了。`start()`、路由、定时器、别的插件的动作、串行动作、没声明权限的动作里调用，在发出之前就以 `plugin.model_action_required`、`plugin.model_action_not_concurrent`、`plugin.model_permission_undeclared` 拒绝。
 - **发出前和返回后各问一次**：实例仍在运行、安装仍持有 `model:invoke`、这次调用的 `beforeEffect()` 通过，才发出；模型返回后再问一遍，才把结果交给插件。动作已经返回的调用得到 `actions.expired`（定时器里迟到的调用就是这样被挡下的），取消、撤权、停用的调用拿不到结果。插件写入前仍要自己 `await caller.beforeEffect()`，按读取时的版本提交。
@@ -217,7 +213,7 @@ node scripts/run-tests.mjs tests/action-before-effect.test.ts tests/agent-budget
 
 可信 Local Host 可以给 `hostTextGeneration` 传 `images: [{ root_path, relative_path, label? }]`。根目录及相对路径必须由 Host 从当前已授权材料中解析，不能从模型输出或插件 JSON 直接授权。只有模型设置里标了 `vision: false` 的模型拒绝带图；没标注的照发，并在说明里告诉模型看不到就直说、不要猜（决定 51③，`UNMARKED_IMAGES_NOTE`，Agent 起跑与单次补全同一口径）；环境变量配置的模型不推定具备视觉能力，也不自动换模型。配置、视觉声明和凭据在实际派出及返回时仍重新核对。
 
-Agent Host 的一轮只收图片引用（`image_materials` 的 `attachment: MaterialRef`），字节由调用方自己的对话附件读取器取回（平台对话附件服务，[S-conversation-attachments](../system/security-invariants/S-conversation-attachments.md)），重启后照样能发。按实际字节识别 PNG/JPEG/GIF/WebP，不把 OCR 文本冒充原图。单图最多 5 MiB（页面先在本地等比压缩，压缩后仍超才如实说这一张太大）；Work 不设一轮张数或合计上限，也没有「一次发送」的上限，同一张不能重复带；运行时这边的单项上限 32 MiB 和 Home 共用资源池都是 Work 自己在 `horizontal/agent-host/src/adapters/prologue-node-port.ts` 配的（`resource.publish.maxBytes`／`maxTotalBytes`）；共用池按整个 Home 算，回执、工具输出、生成的图片等与这轮的图片共用，池子 512 MiB（`maxTotalBytes`）；一轮只为自己工作发布的大段工具输出在这一轮结束后再留 10 分钟（`prologue-round-resources.ts`），过后一次回收归还；项目被删（项目删除步骤 `agent-sessions`，运行时适配器的 `removeProject`）时，它的对话和它们开的子任务连同存下的命令回执、大段输出与审阅材料一并归还（`prologue-session-purge.ts`）；只从板上拿掉一段对话（`agent.conversation.remove@1`）不删它存下的内容；存下的内容不计入上限要等第二次换包。一轮因池子满而停时停止类别是 `room-full`，页面说一句白话（`common.error.runtime-room-full`）；同一个码下运行时别的大小上限（单份超限、暂存太多、一次导入太大等）照原来的说法，只有原话点名总容量（`total capacity limit`）的才算池满——上游还没给池满单独的码，这一处按原话认，等上游分出独立的码再改；再就是模型本身的限制。运行时不收时整次派出被拒，`details.reason` 原样留下运行时给的原话。上游只有一个码 `RESOURCE_LIMIT_EXCEEDED`、不分原因，agent-host 按自己的事实分两个码：这张图大过单项上限报 `agent.image_over_runtime_size`（「这张太大」），否则就是这个个人空间同时在处理的内容合计已满（不只是图片；每张单独一批，不会撞每批项数），报 `agent.images_over_runtime_total`（「合计已满」，页面劝人等正在进行的工作结束或少带几张）。两个码在 Host 的码到词表（`apps/local-host/src/ui-error-words.ts`）里各对一句、任何语言都换成白话，助理页面与转出它的插件（如 Coding）看到同一句（第 113 批 BLIND-20）。普通 `resources.stage().publishDurable()` 没有 Host 字节位置，不能用来伪造模型附件。附件不会向模型开放目录或文件工具。
+Agent Host 的一轮只收图片引用（`image_materials` 的 `attachment: MaterialRef`），字节由调用方自己的对话附件读取器取回（平台对话附件服务，[S-conversation-attachments](../system/security-invariants/S-conversation-attachments.md)），重启后照样能发。按实际字节识别 PNG/JPEG/GIF/WebP，不把 OCR 文本冒充原图。单图最多 5 MiB（页面先在本地等比压缩，压缩后仍超才如实说这一张太大）；Work 不设一轮张数或合计上限，也没有「一次发送」的上限，同一张不能重复带；运行时这边的单项上限 32 MiB 和 Home 共用资源池都是 Work 自己在 `horizontal/agent-host/src/adapters/prologue-node-port.ts` 配的（`resource.publish.maxBytes`／`maxTotalBytes`）；共用池按整个 Home 算，只管内存里的内容：工具输出、生成的图片等与这轮的图片共用，池子 512 MiB（`maxTotalBytes`）；存盘的内容（命令回执、审阅材料等）不占这个上限，运行时另记 `storedBytes`，Work 不设存盘上限（`maxStoredBytes`，用户第 91 条）；一轮只为自己工作发布的大段工具输出在这一轮结束后再留 10 分钟（`prologue-round-resources.ts`），过后一次回收归还；项目被删（项目删除步骤 `agent-sessions`，运行时适配器的 `removeProject`）时，它的对话和有自己索引的子任务各按自己的索引清除（父在前，父的清除不带子任务），运行时的清除连同各自存下的命令回执、大段输出与审阅材料一并删掉（`prologue-session-purge.ts`）；清除决定先记进 Host 索引，清到一半停下的，下次删除用同一决定清完；主工作区里只读或没有可写目录的子任务没有自己的索引（它们不存命令回执和审阅），现在它们在运行时里的会话不随项目清除、留在盘上（`specs/backlog/BL-project-delete-unindexed-child-sessions.md`）；只从板上拿掉一段对话（`agent.conversation.remove@1`）不删它存下的内容。一轮因池子满而停时停止类别是 `room-full`，页面说一句白话（`common.error.runtime-room-full`）；运行时给池满单独的码 `RESOURCE_CAPACITY_FULL`，Work 只按这个码认池满；`RESOURCE_LIMIT_EXCEEDED` 下的别的大小上限（单份超限、暂存太多、一次导入太大等）照原来的说法，原话再像池满也不算；再就是模型本身的限制。运行时不收时整次派出被拒，`details.reason` 原样留下运行时给的原话。agent-host 按运行时的码分两种：`RESOURCE_CAPACITY_FULL` 是这个个人空间同时在处理的内容合计已满（不只是图片；每张单独一批，不会撞每批项数），报 `agent.images_over_runtime_total`（「合计已满」，页面劝人等正在进行的工作结束或少带几张）；`RESOURCE_LIMIT_EXCEEDED` 且这张图大过单项上限报 `agent.image_over_runtime_size`（「这张太大」）；别的拒绝原样转出。两个码在 Host 的码到词表（`apps/local-host/src/ui-error-words.ts`）里各对一句、任何语言都换成白话，助理页面与转出它的插件（如 Coding）看到同一句（第 113 批 BLIND-20）。普通 `resources.stage().publishDurable()` 没有 Host 字节位置，不能用来伪造模型附件。附件不会向模型开放目录或文件工具。
 
 读取前、异步等待后及网络派出前保留原授权检查，成功、失败、取消都撤销附件并销毁 Host 暂存字节，输入原件不变。取消可先释放调用方，关闭执行 owner 仍等待资源清理。任务材料如何选择、PDF/目录如何组织、结果何时写入仍归消费者；SDK 支持附件并不代表某个插件已完成迁移。真实协议和字节回归见 `tests/prologue-inference-images.test.ts`，模型视觉声明与变更见 `tests/host-configured-text.test.ts`。
 
@@ -275,7 +271,6 @@ AI 要人补信息、确认一步或挑一个对象，有四条共用的路，�
   | --- | --- | --- |
   | 文字补全的默认 | 120 秒，`max_output_tokens` 5000 | `apps/local-host/src/host-complete-text.ts` |
   | Runtime 插件的 `services.model` | 默认 120 秒、至多 600 秒；5000、至多 12000 个输出 token | `PLUGIN_MODEL_LIMITS`（`packages/contracts/src/platform/plugin-model.ts`） |
-  | 生成插件的 `model.generate` | 110 秒（内部调用超时；动作声明是 120 秒） | `apps/local-host/src/installed-plugin-model.ts` |
   | Shelf 的自动处理 | 600 秒、12000 个输出 token | `modules/shelf/src/surface/ai.ts`（Home 实例经 `services.model`） |
   | Cognia | 180 秒 | `plugins/native/cognia/src/plugin.ts` |
   | 项目上手 | 180 秒 | `apps/local-host/src/context-onboarding-service.ts` |
@@ -585,7 +580,6 @@ Molis 里叫 Skill（方法）的东西有几种，先分清写的是哪一种�
 | 材料筛查 | 出机前去掉形似密钥的文字，报告像指令的文字 | `prologue-screening.ts` 的 `screenModelMaterial` | 文字仍是数据；说明写进回执 | 不是唯一防线 | 确定性：`tests/security-invariants-injection.test.ts` |
 | 材料的不可信声明 | 单次推理把材料交给模型时，声明写在代码里，不在用户可改的指令里 | `packages/contracts/src/platform/model-prompts.ts` 的 `fencedMaterials`：固定的一行声明，加随机围栏里的一行 JSON（项目上手、Cognia、Todo 整理、灵光对话 `lingguang.conversation`、Pages、Shelf、PPT、Form、Dataset、Workflows 与 `model-draft` 等均已接入）；Runtime 插件经 `services.materials` 读到的文件，也由插件用它放进 `instructed(自己的指令, 数据)` 的数据里再交给 `services.model` | 用户怎么改指令，声明都在；指令里不再重复这句 | 起草（`draft-data.ts` 的 `声明`）与 Jev 题面暂保留各自的固定代码声明，其余主要单次推理消费者均已迁入 `fencedMaterials` | 确定性：`tests/security-invariants-injection.test.ts`（S-13 的项目上手、Cognia、Todo 整理三条，以及材料服务读到的文件经 Runtime 插件自己的指令交给模型、用户改掉指令里的提醒后声明照样在的一条） |
 | 回复语言 | 一轮用哪种语言回复，不靠模型猜（N 语种可扩展，当前支持 `zh` / `en` / `ja`） | `apps/local-host/src/reply-language.ts` 的 `replyLanguagePrompt` 读取 `apps/local-host/prompts/reply-language/{zh,en,ja}.md`；只有宿主放进 `AgentStartAuthority.reply_language`，`composeRolePrompts` 接在各层之后 | **例外：和上一行一样是代码附带的固定语言指令，不登记、不进「设置 › 提示词」。** 业务与插件 Prompt 不写死「用中文回复」也不写二元 `zh`/`en` 分支，统一遵循本轮冻结注入的 `reply-language`（日语用温和克制的 `です・ます` 敬体），用户当轮明说要其他语言时听用户的。版本记进这一轮的 `frozen.prompts`（`prompt.reply-language`） | 覆盖个人助理、Coding、创作台及上下文/引导/技能草拟等面向用户的产品功能 Prompt；后台/续聊读同一 Home 最近使用的语言 | 确定性：`tests/reply-language.test.ts`、`tests/security-invariants-ui-locale-memory.test.ts` |
-| 生成插件的 `prompts` | 作者写业务意图，平台负责模型 | `skills/molis-plugin-dev/generated-ai.md`；宿主 `apps/local-host/src/installed-plugin-model.ts` | 声明 prompts、按 id 调用、会变的内容放 `input` | 只承诺一次文字生成 | 确定性：`tests/generated-plugin-prompts.test.ts`、`tests/plugin-model-generation.test.ts` |
 | Runtime 插件的 `services.model` | 宿主自己运行的插件调模型 | 第 4 节 | 只收自己登记的指令 | 见第 4 节「Runtime 插件：`services.model`」 | 确定性：`tests/plugin-model-service.test.ts` |
 
 **是需求、不是已运行的参考**（设计示例必须标明）：主动式助理与场景 Skill（`specs/proactive-assistant/spec.md`）、助理统一服务接入的未落地部分（`specs/assistant-service-connections/spec.md`）、子代理查看与直接对话（[`specs/subagent-interaction/spec.md`](../../specs/subagent-interaction/spec.md)）。注：工作简报插件本体（`plugins/native/work-brief`，`specs/work-brief/spec.md`）已合入 main，下方 §15.2 的「主动式场景 Skill 提醒」仍为规划示例。
@@ -742,8 +736,8 @@ Molis 里叫 Skill（方法）的东西有几种，先分清写的是哪一种�
 | 角色与方法声明：方法 id 与版本、名字和摘要的长度、方法的 `tools` 在 `SKILL_TOOLS` 里、角色 `skills` 的 `allowed` 与 `default` | 解析 Manifest 时（`packages/plugin-sdk/src/agent-declarations.ts`） | 拒绝 |
 | 方法正文：非空、不超过 20,000 字符，同一插件不重复登记 | 宿主登记时（`apps/local-host/src/agent-definitions/agent-definitions.ts`），开跑读取时再核一次（`horizontal/agent-host/src/index.ts` 的 `readSkill`） | 拒绝 |
 | 方法同一版本正文变了；方法要的工具超过角色 | 开跑时（`prologue-methods.ts` 的 `inlineMethods`；SDK 的 `prepareSkillIntent`） | 拒绝 |
-| 打包：`files` 明确列出，没有符号链接和越界路径，不超过 64 MiB；不执行 glob 和 lifecycle script | `molis-work-plugin pack`（`tooling/plugin-cli/src/package-files.ts`） | 拒绝 |
-| 包内容与签名：路径越界或重复、缺入口文件或 `manifest.json`、Manifest 对不上；签名与发布者不符、内容被改过 | `packages/plugin-runtime` 的 `parsePluginPackage`、`verifyPluginPackage`；作者命令 `sign`、`verify` | 拒绝。签名的沙箱包由本人在插件设置里导入：`plugins.install.preview` 检查签名、发布者、包的格式、范围和权限，`plugins.install.confirm` 在本人同意后安装，清单写了 `runtime: { scope: "home" }` 的装进 Home，没写的装进项目（[插件开发手册「沙箱包格式与安装」](PLUGIN-DEVELOPMENT.md#沙箱包格式与安装)）；`pack` 打的源码包不是安装器（同一手册「打包与签名」） |
+| 打包：只取安装格式的文件（`manifest.json`、`index.mjs`、可选 `client.mjs`、声明的语言与方法文件），没有符号链接和越界路径，不超过 64 MiB；不执行 glob 和 lifecycle script | `molis-work-plugin pack`（`tooling/plugin-cli/src/package-files.ts`） | 拒绝 |
+| 包内容与签名：路径越界或重复、缺入口文件或 `manifest.json`、Manifest 对不上；签名与发布者不符、内容被改过 | `packages/plugin-runtime` 的 `parsePluginPackage`、`verifyPluginPackage`；作者命令 `sign`、`verify` | 拒绝。签名的沙箱包由本人在插件设置里导入：`plugins.install.preview` 检查签名、发布者、包的格式、范围和权限，`plugins.install.confirm` 在本人同意后安装，清单写了 `runtime: { scope: "home" }` 的装进 Home，没写的装进项目（[插件开发手册「插件包格式与安装」](PLUGIN-DEVELOPMENT.md#插件包格式与安装)）；`pack` 打的源码包不是安装器（同一手册「打包与签名」） |
 | 声明了视图、路由、动作或命令却没交付 | Plugin Runtime 启动插件时（`packages/plugin-runtime/src/contribution.ts`） | 拒绝启动 |
 | Manifest 引用的文件在不在 | 只查入口文件 | 其余不查 |
 | 摘要写得清不清楚、正文是否冗长、Skill 值不值得用 | 没有工具 | 报告：人看，或按 16.6 评测 |
@@ -767,4 +761,4 @@ Molis 里叫 Skill（方法）的东西有几种，先分清写的是哪一种�
 
 ### 签名包的角色资料与方法
 
-签名 app 包的文字声明与 Native AgentManifest 不同，见 [插件开发手册](PLUGIN-DEVELOPMENT.md#沙箱包格式与安装)。助理的 `assistant.methods.read@1` 只读签名角色资料，接收目录中的精确版本和安装引用；签名包的方法是技能，用 `skills.body.read@1` 按 `SkillRef` 读。签名正文、名字、用途都属于不可信 JSON 数据，不进入角色指令或 inlineMethods，也不扩展工具与目录授权。可编辑角色的来源引用与用户 revision 在原 AgentDefinitions 覆盖/history/uses 中保存；使用以有效 handoff 回执为界。取材后、每次新交付前复核来源与当前用户修订；有效历史不会因随后停用被改写。补充材料预算不足时明确拒绝整次发送，不能截坏正文或来源 JSON。
+签名 app 包的文字声明与 Native AgentManifest 不同，见 [插件开发手册](PLUGIN-DEVELOPMENT.md#插件包格式与安装)。助理的 `assistant.methods.read@1` 只读签名角色资料，接收目录中的精确版本和安装引用；签名包的方法是技能，用 `skills.body.read@1` 按 `SkillRef` 读。签名正文、名字、用途都属于不可信 JSON 数据，不进入角色指令或 inlineMethods，也不扩展工具与目录授权。可编辑角色的来源引用与用户 revision 在原 AgentDefinitions 覆盖/history/uses 中保存；使用以有效 handoff 回执为界。取材后、每次新交付前复核来源与当前用户修订；有效历史不会因随后停用被改写。补充材料预算不足时明确拒绝整次发送，不能截坏正文或来源 JSON。

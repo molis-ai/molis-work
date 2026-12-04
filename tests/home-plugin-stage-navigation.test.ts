@@ -1,13 +1,13 @@
 // @requires-platform darwin
 import assert from "node:assert/strict";
-import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LOCAL_OWNER_PERMISSIONS, MolisWorkLocalHost, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
-import { APPROVED, SECOND_PLUGIN_ID, mac, person, ref } from "./fixtures/home-sandbox.js";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { NOTES_CLIENT, PACKAGE_CODE, PACKAGE_PLUGIN_ID, newPublisher, signedPackage, withActionNamespace, withStage } from "./fixtures/code-package.js";
+import { SECOND_PLUGIN_ID, mac, person, ref } from "./fixtures/home-sandbox.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { projectInstallation } from "./fixtures/signed-package-host.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -20,13 +20,23 @@ import { simulatedPrincipal, UNNAMED_TEST_PLUGIN } from "./fixtures/principals.j
 // Every case here installs a signed package and runs it in the sandbox, which only macOS has (`mac`); what needs no package (the stage markup,
 // the tool bar's entries, the pages nothing registers) is in `home-plugin-stage-pages.test.ts`, which Linux CI runs.
 
+/** The fixture's code, except that it starts once: the start it records in its private storage refuses every later one. */
+const ONCE_ONLY = PACKAGE_CODE.replace("const storage = context.services.storage;", `const storage = context.services.storage;
+    if (storage.get("started") != null) throw new Error("the notes will not start again");
+    storage.set("started", "1");`);
+
 /** A Home with one project, and installs the person confirms into it. A package has one stage view; `glyph` is the icon it picked, if any. */
 async function navHome(t: TestContext) {
   const home = await openTestHome(t);
   const project = await home.createProject("Navigation");
   const client = home.host.actionClient(project.reference);
-  const install = async (pluginId = PACKAGE_PLUGIN_ID, glyph?: string) => {
-    const bundle = signedPackage(newPublisher(), (_files, manifest) => {
+  /** `code`, when given, is the package's code in place of the fixture's. */
+  const install = async (pluginId = PACKAGE_PLUGIN_ID, glyph?: string, code?: string) => {
+    const bundle = signedPackage(newPublisher(), (files, manifest) => {
+      if (code !== undefined) files[PLUGIN_PACKAGE_FILES.entry] = code;
+      withStage(files, manifest);
+      files[PLUGIN_PACKAGE_FILES.client] = NOTES_CLIENT;
+      if (pluginId !== PACKAGE_PLUGIN_ID) withActionNamespace(files, manifest, "fixture.notes-" + pluginId.slice(0, 8));
       if (glyph) (manifest.ui.views![0] as { icon?: string }).icon = glyph;
     }, { pluginId });
     const preview = await client.invoke(person(project.project_id), ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
@@ -104,11 +114,11 @@ test("RAC-2621 a package that has only a stage view has no side tab; its entry o
   await h.install(PACKAGE_PLUGIN_ID, "book");
   await h.install(SECOND_PLUGIN_ID);
   assert.ok(!(await h.page(h.projectPath)).text.includes(`data-side-tab="plugin:${PACKAGE_PLUGIN_ID}`), "no side tab");
-  // The framed page is the common installed-plugin renderer, whose every call goes to the package through the project's route.
+  // The framed page is the package's own page code, which the frame loads from the project's route at the hash it was installed with.
   const framed = await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"));
   assert.equal(framed.status, 200);
-  assert.match(framed.text, /"mode":"installed"/u);
-  assert.ok(framed.text.includes(`"call":"${h.projectPath}api/plugins/${PACKAGE_PLUGIN_ID}/call"`), "calls go through the project's route");
+  assert.match(framed.text, /"mode":"code"/u);
+  assert.ok(framed.text.includes(`"client":"${h.projectPath.slice(0, -1)}/plugins/${PACKAGE_PLUGIN_ID}/client.mjs?v=`), "its page code comes through the project's route");
   // In a project the workbench draws each package's stage, and the entry opens the stage with that id.
   const project = await h.page(h.projectPath);
   const stages = stagesOf(project.text);
@@ -131,7 +141,7 @@ test("RAC-2622 a package switched off leaves the tool bar and has no page; switc
   // A project answers a switched-off package's page with its "not running" refusal (409), never the package's page.
   const off = await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"));
   assert.equal(off.status, 409, "its page is not there");
-  assert.ok(!off.text.includes('"mode":"installed"'));
+  assert.ok(!off.text.includes('"mode":"code"'));
   await h.control(PACKAGE_PLUGIN_ID, "enable");
   assert.ok(entryOf((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID), "back on the tool bar");
   assert.equal((await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"))).status, 200, "and its page opens");
@@ -139,22 +149,20 @@ test("RAC-2622 a package switched off leaves the tool bar and has no page; switc
 
 test("RAC-2623 a package that did not come back stays on the tool bar, and its page says why instead of framing it", mac, async t => {
   const h = await navHome(t);
-  await h.install();
+  // The package's own code starts once and refuses every later start: after the restart the plugin is installed and cannot start.
+  await h.install(PACKAGE_PLUGIN_ID, undefined, ONCE_ONLY);
   const surface = packageSurface((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID);
   assert.ok(surface, "it draws its stage while it runs");
-  // Its approval is gone, as when a project was copied without it: the package is installed and cannot start. The approval is the project's.
   await h.home.close(); await h.home.host.close();
-  const db = new DatabaseSync(h.project.database_path);
-  try { assert.equal(db.prepare("DELETE FROM plugin_private_values WHERE item_key = ?").run(APPROVED + PACKAGE_PLUGIN_ID).changes, 1, "the approval was there"); } finally { db.close(); }
   const host = new MolisWorkLocalHost({ homeDirectory: h.home.home, completeText: null });
   const served = await serveTestHost(null, { home: h.home.home, host });
   try {
-    const reason = /找不到此安装的批准记录/u;
+    const reason = /启动失败，已记录为 crashed/u;
     const project = await h.page(h.projectPath, served.origin);
     const opened = await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"), served.origin);
     assert.equal(opened.status, 200);
     assert.match(opened.text, reason, "the page says why");
-    assert.ok(!opened.text.includes('"mode":"installed"'), "and is not the package's page");
+    assert.ok(!opened.text.includes('"mode":"code"'), "and is not the package's page");
     assert.deepEqual(stagesOf(project.text), [], "no stage is drawn for it in the project");
     assert.ok(directoryEntry(project.text, surface), "it is still in the switcher, under the surface it ran at");
     assert.match(project.text, new RegExp(`<button [^>]*class="immersive-plugin-link[^"]*"[^>]*data-plugin-id="${escaped(surface)}"`, "u"), "with its button");
@@ -200,7 +208,7 @@ test("RAC-2621.1 the first request after a start can be a package's page: the pr
     // Nothing has asked the project to start yet: refreshing the package's page, or opening the window again after a restart, is the first request.
     const opened = await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"), served.origin);
     assert.equal(opened.status, 200);
-    assert.match(opened.text, /"mode":"installed"/u, "the page is the package's");
+    assert.match(opened.text, /"mode":"code"/u, "the page is the package's");
   } finally { await served.close(); await host.close(); }
 });
 
@@ -215,12 +223,12 @@ test("RAC-2621.2 a framed page is the page of a package running in this project 
   // The running package answers, so the marker below is known to be what a framed page carries.
   const running = await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"));
   assert.equal(running.status, 200);
-  assert.match(running.text, /"mode":"installed"/u);
+  assert.match(running.text, /"mode":"code"/u);
   // The keys nothing registers (absent, forged, a built-in's) need no package: `home-plugin-stage-pages.test.ts`.
   // A switched-off package is refused as not running (409); an uninstalled one has no page at all (404).
   for (const [what, key, status] of [["switched off", SECOND_PLUGIN_ID, 409], ["uninstalled", gone, 404]] as const) {
     const framed = await h.page(h.pluginPath(key, "?frame=workbench"));
-    assert.ok(!framed.text.includes('"mode":"installed"'), `${what}: the answer is not an installed package's page`);
+    assert.ok(!framed.text.includes('"mode":"code"'), `${what}: the answer is not an installed package's page`);
     assert.ok(!framed.text.includes("page_id"), `${what}: no page token is given out`);
     assert.equal(framed.status, status, `${what}: there is no such page`);
   }
@@ -246,7 +254,7 @@ test("RAC-2621.3 the framed page carries the project page's policy and a project
       const child = await pluginFrameBrowser(check, { sessionId: page.sessionId, command: browser.command.bind(browser),
         on: browser.on.bind(browser), evaluate: page.evaluate.bind(page) }, stage.surface);
       await page.command("Page.navigate", { url: `${h.home.origin}${h.projectPath}?openSurface=${encodeURIComponent(stage.surface)}` });
-      await child.waitFor("globalThis.__molisPluginReady === true");
+      await child.waitFor("!!document.querySelector('[type=submit]')");
       assert.equal(await child.evaluate(`document.querySelector('[data-field=text]')?.form.querySelector('[type=submit]').textContent.trim()`), "添加");
       const frame = `iframe[data-plugin-frame=${JSON.stringify(stage.surface)}]`;
       assert.deepEqual(await page.evaluate(`(() => {const frame = document.querySelector(${JSON.stringify(frame)});

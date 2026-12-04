@@ -8,7 +8,7 @@ import {
   ActionError, requireSynchronous,
   type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionClient, type ActionDefinition,
   type ActionProvider, type ActionProviderRegistration, type ActionReference, type ActionRegistryPort,
-  type ActionSceneTarget, type ActionSceneConfigureOptions, type ActionSceneBinding, type ActionSceneDefinition, type ActionSceneHandlerBinding, type ActionSceneSelection, type ActionSceneUsage, type ActionView, type ActionSceneView, type EffectClass, type ExactActionReference,
+  type ActionSceneMismatch, type ActionSceneTarget, type ActionSceneConfigureOptions, type ActionSceneBinding, type ActionSceneDefinition, type ActionSceneHandlerBinding, type ActionSceneSelection, type ActionSceneUsage, type ActionView, type ActionSceneView, type EffectClass, type ExactActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor, HostSceneDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { CapabilityRegistry } from "./capability-registry.js";
@@ -17,7 +17,7 @@ import { assertCallerProvenance } from "./action-authorship.js";
 import { assertCurrentAuthority, bindCall, describeCall, settleCall, settleCallSync, type CallContext, type CallInput, type CallReports } from "./action-settlement.js";
 import { actionSchemaAccepts, createActionSchemaCompiler, freezeActionDeclaration, undeclaredFields, validateActionValue, withoutUndeclared, type ActionValidator } from "./action-schema.js";
 import { registerActionExecution, type ActionExecutionEffects } from "./action-registered-execution.js";
-import { subjectOfferCompatibilityReason } from "./subject-offer-choices.js";
+import { sceneMismatchUnavailable, subjectOfferMismatch } from "./subject-offer-choices.js";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
@@ -361,14 +361,14 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     if (!scene || !sceneVisible(scene, context)) return undefined;
     const directory = judgment && scene.definition.recommendation_source === "subject-offers" ? this.discover(context) : undefined;
     const fn = judgment ? (directory ? actionDirectoryLookup(directory)(judgment) : this.discoverForProviderCheck(context, judgment)) : undefined;
-    const reason = judgment ? actionSceneCompatibilityReason(scene.definition, fn, judgment, directory, scene.provider) : undefined;
+    const mismatch = judgment ? actionSceneMismatch(scene.definition, fn, judgment, directory, scene.provider) : undefined;
     return {
       definition: scene.definition,
       provider: scene.provider,
       configuration_availability: scene.configurationAvailability(context),
       availability: scene.availability(context),
-      compatible: !reason,
-      ...(reason ? { reason } : {}),
+      compatible: !mismatch,
+      ...(mismatch ? { mismatch } : {}),
     };
   }
 
@@ -454,10 +454,11 @@ export class ActionService implements ActionClient, ActionRegistryPort {
         // Read only after the first ordinary binding callback, using the original caller's current authority.
         const directory = scene.definition.recommendation_source === "subject-offers" ? known ??= this.discover(context) : undefined;
         const fn = directory ? (first ??= actionDirectoryLookup(directory))(binding.function) : this.discoverForProviderCheck(context, binding.function);
-        const reason = !binding.function.provider_id ? "旧绑定缺少原提供方身份，请重新选择判断规则" : actionSceneCompatibilityReason(scene.definition, fn, binding.function, directory, scene.provider);
+        const mismatch = binding.function.provider_id ? actionSceneMismatch(scene.definition, fn, binding.function, directory, scene.provider) : undefined;
         const state = scene.availability(context);
         const availability = !binding.enabled ? unavailable("actions.binding_disabled", "此使用位置已停用")
-          : !state.available ? state : reason ? unavailable("actions.binding_invalid", reason) : fn!.availability;
+          : !state.available ? state : !binding.function.provider_id ? sceneMismatchUnavailable("actions.binding_invalid", { code: "judgment_provider_changed" })
+            : mismatch ? sceneMismatchUnavailable("actions.binding_invalid", mismatch) : fn!.availability;
         result.push({ ...structuredClone(binding), scene_provider_id: scene.provider.provider_id, availability });
       }
     }
@@ -496,9 +497,9 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       (definition, provider) => metadataVisible(definition, provider, context));
     const fn = metadata ? { ...metadata, availability: this.registry.metadataAvailability(context, target) }
       : directory?.find(value => value.capability_id === reference.capability_id && value.version === reference.version && value.provider.provider_id === reference.provider_id);
-    const reason = actionSceneCompatibilityReason(scene.definition, fn, reference, directory, scene.provider), state = scene.availability(context);
+    const mismatch = actionSceneMismatch(scene.definition, fn, reference, directory, scene.provider), state = scene.availability(context);
     const availability = !binding.enabled ? unavailable("actions.binding_disabled", "此使用位置已停用")
-      : !state.available ? state : reason ? unavailable("actions.binding_invalid", reason) : fn!.availability;
+      : !state.available ? state : mismatch ? sceneMismatchUnavailable("actions.binding_invalid", mismatch) : fn!.availability;
     check();
     return { ...binding, scene_provider_id: scene.provider.provider_id, ...(fn ? { function_title: fn.action.title } : {}), availability };
   }
@@ -533,7 +534,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
           binding: ownBinding(bindings.find(b => b.binding_id === target.binding_id && bindingBelongsTo(b, scene, context)), scene),
           availability: !configurationAvailability.available ? configurationAvailability : !view.availability.available ? view.availability
             : target.activation_availability && !target.activation_availability.available ? target.activation_availability
-              : !(target.activation_permissions ?? []).every(permission => context.permissions.includes(permission)) ? unavailable("actions.forbidden", "缺少启用此位置所需的权限") : !view.compatible ? unavailable("actions.scene_incompatible", view.reason ?? "判断与场景不兼容")
+              : !(target.activation_permissions ?? []).every(permission => context.permissions.includes(permission)) ? unavailable("actions.forbidden", "缺少启用此位置所需的权限") : view.mismatch ? sceneMismatchUnavailable("actions.scene_incompatible", view.mismatch)
               : fn && !fn.availability.available ? fn.availability : { available: true },
         });
       }
@@ -615,7 +616,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     const scene = this.requireScene(context, named);
     const storedBinding = (await scene.handler.bindings(context)).find(b => b.binding_id === bindingId && bindingBelongsTo(b, scene, context));
     if (!storedBinding || !storedBinding.enabled) throw new ActionError("actions.binding_missing", "未找到启用的场景绑定");
-    if (!storedBinding.function.provider_id) throw new ActionError("actions.binding_invalid", "旧绑定缺少原提供方身份，请重新选择判断规则");
+    if (!storedBinding.function.provider_id) assertAvailable(sceneMismatchUnavailable("actions.binding_invalid", { code: "judgment_provider_changed" }));
     const binding = structuredClone(storedBinding);
     this.requireCompatible(context, scene, binding.function);
     const functionDefinition = this.actionDefinition(context, binding.function);
@@ -765,8 +766,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
   private requireCompatible(context: ActionCallContext, scene: RegisteredScene, ref: ActionReference): ActionView {
     const directory = scene.definition.recommendation_source === "subject-offers" ? this.discover(context) : undefined;
     const fn = directory ? actionDirectoryLookup(directory)(ref) : this.discoverForProviderCheck(context, ref);
-    const reason = actionSceneCompatibilityReason(scene.definition, fn, ref, directory, scene.provider);
-    if (reason) throw new ActionError("actions.scene_incompatible", reason);
+    const mismatch = actionSceneMismatch(scene.definition, fn, ref, directory, scene.provider);
+    if (mismatch) assertAvailable(sceneMismatchUnavailable("actions.scene_incompatible", mismatch));
     assertAvailable(fn!.availability);
     return fn!;
   }
@@ -815,8 +816,8 @@ function projectScenes(context: ActionCallContext, declared: readonly { scene: R
   const rows = declared.map(({ scene, metadata }) => ({ scene,
     view: { ...metadata, configuration_availability: scene.configurationAvailability(context), availability: scene.availability(context) } }));
   return (judgment?: ActionReference, fn?: ActionView): ActionSceneView[] => rows.map(({ scene, view }) => {
-    const reason = judgment ? actionSceneCompatibilityReason(scene.definition, fn, judgment, directory, scene.provider) : undefined;
-    return { ...view, compatible: !reason, ...(reason ? { reason } : {}) };
+    const mismatch = judgment ? actionSceneMismatch(scene.definition, fn, judgment, directory, scene.provider) : undefined;
+    return { ...view, compatible: !mismatch, ...(mismatch ? { mismatch } : {}) };
   });
 }
 
@@ -854,18 +855,20 @@ function matchesStageMetadata(caller: ActionCallContext, scene: RegisteredScene,
     && metadata.scenes.some(value => value.scene_id === scene.definition.scene_id && value.version === scene.definition.version)
     && !!binding.function.provider_id && metadata.actions.some(ref => ref.capability_id === binding.function.capability_id && ref.version === binding.function.version && ref.provider_id === binding.function.provider_id);
 }
-export function actionSceneCompatibilityReason(scene: ActionSceneDefinition, fn?: ActionView, reference?: ActionReference, directory: readonly ActionView[] = [], provider?: Pick<ActionProvider, "provider_id">): string | undefined {
-  if (!fn) return "判断能力不存在或不可访问";
-  if (reference?.provider_id && reference.provider_id !== fn.provider.provider_id) return "判断能力的提供方已变化，原引用不能自动替换";
-  if (fn.action.kind !== "judgment") return "此场景需要判断能力";
+/** Why `fn` cannot serve `scene`, as a code a page words through `t()` (`ActionSceneMismatch`); `undefined` when it can. */
+export function actionSceneMismatch(scene: ActionSceneDefinition, fn?: ActionView, reference?: ActionReference, directory: readonly ActionView[] = [], provider?: Pick<ActionProvider, "provider_id">): ActionSceneMismatch | undefined {
+  const mismatch = (code: ActionSceneMismatch["code"]): ActionSceneMismatch => ({ code });
+  if (!fn) return mismatch("judgment_missing");
+  if (reference?.provider_id && reference.provider_id !== fn.provider.provider_id) return mismatch("judgment_provider_changed");
+  if (fn.action.kind !== "judgment") return mismatch("not_judgment");
   const intent = fn.action.result_scene;
-  if (intent && (intent.scene_id !== scene.scene_id || intent.version !== scene.version || intent.provider_id !== provider?.provider_id)) return "此规则仅适用于选定的场景版本和提供方";
-  if (scene.subject_kinds.some(kind => !fn.action.subject_kinds.includes(kind))) return "判断能力未覆盖此场景的所有对象类型";
-  if (fn.action.input_type && fn.action.input_type !== scene.input_type) return "输入对象类型不匹配";
-  if (scene.result_type && scene.result_type !== fn.action.output_type) return "判断结果类型不匹配";
-  if (!actionSchemaAccepts(fn.action.input_schema, scene.input_schema)) return "场景上下文不能满足函数输入";
-  if (!fn.action.output_schema || !actionSchemaAccepts(scene.result_schema, fn.action.output_schema)) return "函数结果不能满足场景合同";
-  if (scene.recommendation_source === "subject-offers") return subjectOfferCompatibilityReason(fn, directory);
+  if (intent && (intent.scene_id !== scene.scene_id || intent.version !== scene.version || intent.provider_id !== provider?.provider_id)) return mismatch("other_scene");
+  if (scene.subject_kinds.some(kind => !fn.action.subject_kinds.includes(kind))) return mismatch("subject_kinds");
+  if (fn.action.input_type && fn.action.input_type !== scene.input_type) return mismatch("input_type");
+  if (scene.result_type && scene.result_type !== fn.action.output_type) return mismatch("result_type");
+  if (!actionSchemaAccepts(fn.action.input_schema, scene.input_schema)) return mismatch("input_schema");
+  if (!fn.action.output_schema || !actionSchemaAccepts(scene.result_schema, fn.action.output_schema)) return mismatch("result_schema");
+  if (scene.recommendation_source === "subject-offers") return subjectOfferMismatch(fn, directory);
   return undefined;
 }
 /**
@@ -882,7 +885,9 @@ function rowCaller(context: ActionCallContext): ActionCallContext {
     : rememberInDirectoryPass(rows, rowCaller, () => assert()) };
   return rows;
 }
-function assertAvailable(value: ActionAvailability): void { if (!value.available) throw new ActionError(value.code, value.reason, { kind: value.kind }); }
+function assertAvailable(value: ActionAvailability): void {
+  if (!value.available) throw new ActionError(value.code, value.reason, { kind: value.kind, ...(value.text_key ? { text_key: value.text_key } : {}), ...(value.text_args ? { text_args: value.text_args } : {}) });
+}
 function unavailable(code: string, reason: string): ActionAvailability { return { available: false, code, reason }; }
 function sceneKey(v: { scene_id: string; version: number }): string { return `${v.scene_id}@${v.version}`; }
 function scopedSceneKey(v: { scene_id: string; version: number }, projectId?: string): string { return JSON.stringify([v.scene_id, v.version, projectId ?? null]); }

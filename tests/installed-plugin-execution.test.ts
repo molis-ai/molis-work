@@ -1,343 +1,391 @@
 // @requires-platform darwin
 import assert from 'node:assert/strict';
-import test from 'node:test';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import test, { type TestContext } from 'node:test';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ActionDefinition, ActionCallContext } from '@molis-ai/molis-work-contracts/platform/actions';
-import type { SandboxEffects, SandboxPluginContract } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
+import { realpathSync } from 'node:fs';
+import { DatabaseSync, StatementSync } from 'node:sqlite';
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionView } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { HostPluginCaller } from '@molis-ai/molis-work-contracts/platform/app-host';
-import type { PluginDatabaseDeclaration, PluginDefinition } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { ActionService } from '@molis-ai/molis-work-kernel';
-import { ArtifactsModule, ProcessItemsModule } from '@molis-ai/molis-work-module-artifacts';
-import { SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
-import { UiHost } from '@molis-ai/molis-work-ui-host';
-import { createPluginPlatform, MolisWorkLocalHost, molisWorkHostProjectReference, DEMO_PROJECT_ID } from '@molis-ai/molis-work-app-local-host';
-import { releaseManifest } from './fixtures/studio-package.js';
-import { createSandboxRunner } from '@molis-ai/molis-work-plugin-sandbox';
+import { OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, PLUGIN_PACKAGE_FILES, type PluginDatabaseDeclaration, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { capability } from '@molis-ai/molis-work-contracts/platform/permissions';
+import { homeSqlitePath } from '@molis-ai/molis-work-storage';
+import type { ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
+import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from '@molis-ai/molis-work-app-local-host';
 import { goalPluginActions } from '@molis-ai/molis-work-plugin-goals/contract';
-import { LocalProjectDatabase } from '@molis-ai/molis-work-app-local-host';
-import { sandboxedPluginDefinition } from '../apps/local-host/dist/installed-plugin-sandbox-definition.js';
-import { exposeInstalledPlugin, exposedActionId } from '../apps/local-host/dist/installed-plugin-exposed-actions.js';
-import { capabilityCatalog, catalogCapabilities } from '../apps/local-host/dist/installed-plugin-catalog.js';
-import { goalApplicationOf, seedBoard } from "./fixtures/goal-application.js";
+import { newPublisher, signedPackage } from './fixtures/code-package.js';
+import { servicesCode } from './fixtures/code-package-services.js';
+import { goalApplicationOf, seedBoard } from './fixtures/goal-application.js';
+import { mac, operationsOf, person, ref } from './fixtures/home-sandbox.js';
+import { projectInstallation } from './fixtures/signed-package-host.js';
 
-const mac = { skip: process.platform !== 'darwin', timeout: 15_000 };
+// Installed code packages (manifest.json + index.mjs) running in the one ExtensionHost of a real Host, reaching other actions only through
+// `context.services.actions.invoke`, as the installation itself, as the Host's permission service decides (113 P 0a).
+
 const gate = () => Promise.withResolvers<void>();
+/** Call the action of one plugin's `views` whose Manifest id ends in `.${name}` (a code package's ids are its Manifest's, `<prefix>.<name>`). */
+const operate = (client: ActionClient, caller: ActionCallContext, views: readonly ActionView[], name: string, input: unknown) => {
+  const view = views.find(item => item.capability_id.endsWith('.' + name));
+  assert.ok(view, `${name} is offered`);
+  return client.invoke(caller, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input);
+};
+type Projects = ReturnType<typeof molisWorkHostProjectReference>[];
 
-for (const mode of ['cancelled', 'revoked', 'withdrawn'] as const) test(`installed plugin ${mode} during nested Action wait cannot write SQLite or external effects; a fresh authorized call recovers`, mac, async t => {
-  const home = await mkdtemp(join(tmpdir(), 'installed-execution-'));
-  const store = new LocalProjectDatabase(join(home, 'project.sqlite'));
-  // the Host's permission service as it answers inside one space (113 P 0a PW-6)
-  const service = new ActionService(undefined, { pluginPermits: () => true }), actions = { registry: service, client: service, project_id: 'p' };
-  const privateStorage = new SqlitePluginPrivateStorage(store.db);
-  const platform = createPluginPlatform({ project_id: 'p', actor_id: 'owner', db: store.db, actions, ui: new UiHost(), home: null,
-    artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
-    privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest), deleteInstallationData: id => privateStorage.deleteInstallationData(id) });
-  const entered = gate(), releaseGate = gate(), finished = gate(), controller = new AbortController();
-  t.signal.addEventListener('abort', () => { controller.abort(); releaseGate.resolve(); }, { once: true });
-  let allowed = true, externalEffects = 0, serviceCalls = 0;
-  const effect: ActionDefinition = { capability_id: 'fixture.wait', version: 1, operation: 'command', action: {
-    title: 'Wait', description: 'An external effect after an asynchronous response', kind: 'operation', effect: "local_write", scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [],
-    input_schema: { type: 'string' }, output_schema: { type: 'string' },
-  } };
-  const withdrawDependency = service.registerProvider({ provider: { provider_id: 'fixture', title: 'Fixture', kind: 'system', project_id: 'p' }, definitions: [effect],
-    handlers: [{ ...effect, handle: async (context, input) => {
-      serviceCalls++;
-      try { entered.resolve(); await releaseGate.promise; await context.beforeEffect(); externalEffects++; return input; }
+/** A Host on a temporary Home with `projects`, each seeded with a Goal board and its project plugins started. */
+async function hostWith(t: TestContext, projects: string[]) {
+  const directory = await mkdtemp(join(tmpdir(), 'installed-execution-'));
+  // The Host makes the Home first: a Home that already holds files is an older one.
+  await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
+  const refs: Projects = projects.map(projectId => {
+    const databasePath = join(directory, `${projectId}.db`);
+    seedBoard(databasePath, projectId);
+    return molisWorkHostProjectReference({ projectId, databasePath });
+  });
+  const host = new MolisWorkLocalHost({ homeDirectory: directory, membersWithoutCatalog: "every shipped plugin", completeText: null });
+  t.after(async () => { try { await host.close(); } finally { await rm(directory, { recursive: true, force: true }); } });
+  for (const [index, reference] of refs.entries()) await host.inspectActions(person(projects[index]!), reference);
+  const install = async (bundle: ReturnType<typeof signedPackage>, index = 0) => {
+    const client = host.actionClient(refs[index]!), caller = person(projects[index]!);
+    const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
+    await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+  };
+  const rows = async (index = 0) => (await host.actionClient(refs[index]!).invoke(person(projects[index]!), ref(pluginInstallActions.installed), {}) as
+    { plugins: ProjectPluginInstalledView[] }).plugins;
+  return { host, refs, install, rows, directory };
+}
+
+interface PackageAction { body: string; operation?: 'query' | 'command'; permissions?: string[]; input_schema?: Record<string, unknown>; scheduling?: 'concurrent' }
+
+/** A signed code package `pluginId` whose actions are `actions` (capability id → handler body, see `servicesCode`), consuming `consumes`. */
+function codePackage(pluginId: string, options: { permissions: string[]; consumes: string[]; actions: Record<string, PackageAction>; databases?: PluginManifest['databases']; overview?: PluginManifest['overview_projection']; scope?: 'home'; code?: string }) {
+  return signedPackage(newPublisher(), (files, manifest) => {
+    files[PLUGIN_PACKAGE_FILES.entry] = servicesCode(Object.fromEntries(Object.entries(options.actions).map(([id, action]) => [id, action.body])), options.code);
+    const common = { scope: 'project', audiences: ['user', 'agent', 'workflow', 'mcp'], subject_kinds: [] } as const;
+    return { ...manifest, name: pluginId.slice(0, 8),
+      permissions: options.permissions.map(permission => ({ permission, reason: 'fixture' })),
+      capabilities: { provides: [], consumes: options.consumes },
+      ...(options.databases ? { databases: options.databases } : {}),
+      ...(options.overview ? { overview_projection: options.overview } : {}),
+      ...(options.scope ? { runtime: { scope: options.scope } } : {}),
+      actions: Object.entries(options.actions).map(([capability_id, action]) => {
+        const operation = action.operation ?? 'command';
+        return { capability_id, version: 1, operation, action: { ...common, title: capability_id, description: 'fixture', kind: operation === 'query' ? 'query' : 'operation',
+          effect: operation === 'query' ? 'read' : 'local_write', permissions: action.permissions ?? ['storage:private'],
+          input_schema: action.input_schema ?? { type: 'object', properties: { text: { type: 'string' } } }, ...(action.scheduling ? { scheduling: action.scheduling } : {}) } };
+      }) } as PluginManifest;
+  }, { pluginId });
+}
+
+/** A provider offered to plugins that holds the call open until released, then asks the call's own `beforeEffect` before its effect. */
+function waitProvider(host: MolisWorkLocalHost, reference: Projects[number]) {
+  const entered = gate(), release = gate(), finished = gate();
+  const state = { serviceCalls: 0, externalEffects: 0, entered, release, finished };
+  // It waits on an outside response, so it declares itself concurrent, as such an action must: it does not hold the project's line.
+  const wait: ActionDefinition = { capability_id: 'fixture.wait', version: 1, operation: 'command', action: {
+    title: 'Wait', description: 'An external effect after an asynchronous response', kind: 'operation', effect: 'local_write', scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [], scheduling: 'concurrent',
+    input_schema: { type: 'string' }, output_schema: { type: 'string' } } };
+  host.actionRegistry(reference).registerProvider({ provider: { provider_id: 'fixture', title: 'Fixture', kind: 'system', project_id: DEMO_PROJECT_ID }, definitions: [wait],
+    handlers: [{ ...wait, handle: async (context, input) => {
+      state.serviceCalls++;
+      try { entered.resolve(); await release.promise; await context.beforeEffect(); state.externalEffects++; return input; }
       finally { finished.resolve(); }
     } }] });
-  const effects = { capabilities: ['fixture.wait'], storage: ['read', 'write'] as Array<'read' | 'write'> };
-  const contract: SandboxPluginContract = { version: 1, pluginId: '90971ba5-9f20-4e30-a7a5-da981ea9e614', revision: 'one', entities: [], pages: [], acceptance: [], operations: [
-    { id: 'save', kind: 'command', effect: 'local_write', input: { type: 'string' }, output: { type: 'string' }, effects, errors: [], examples: [{ input: 'text', output: 'text' }] },
-  ] };
-  const bundlePath = join(home, 'plugin.mjs');
-  await writeFile(bundlePath, `export const operations={save:async(input,sdk)=>{await sdk.capability.call('fixture.wait',input);await sdk.storage.set('saved',input);return input}};`);
-  const release = { buildId: 'control-fixture', pluginId: contract.pluginId, version: 1, bundlePath,
-    design: { title: 'Control', contract, parts: [], acceptance: [] }, nodes: [], prompts: [] } as never;
-  const catalog = () => capabilityCatalog(actions, 'owner');
-  const definition = sandboxedPluginDefinition(release, effects, releaseManifest(release), { capability: catalogCapabilities({ actions, catalog, live: () => true,
-    declaration: () => ({ manifest: definition.manifest }), granted: () => effects.capabilities }), capabilities: catalog });
-  let withdraw = () => {};
-  const firstRouteFinished = gate();
-  let firstRouteBody: unknown;
-  try {
-    // The operation calls a platform capability, so the installation holds that switch (BL-701).
-    const report = await platform.start([{ definition, grants: ['storage:private', 'capabilities:call'] }]);
-    assert.ok(report.running.includes(contract.pluginId), JSON.stringify(report));
-    const installed = platform.runtime.list().find(item => item.plugin_id === contract.pluginId)!, installId = installed.install_id;
-    const register = () => exposeInstalledPlugin(actions, release, async (pluginId, operation, input, context) => {
-      assert.equal(context.actor_id, 'owner', 'the outer actor survives the route adapter');
-      try {
-        const response = await platform.router().dispatch({ method: 'POST', pathname: '/api/plugins/' + pluginId + '/call', actor_id: context.actor_id,
-          execution: context, body: { operation, input } }) ?? { status: 409 };
-        firstRouteBody ??= response.body;
-        return response;
-      } finally { firstRouteFinished.resolve(); }
-    }, undefined, { install_id: installId, installation_generation: installed.installation_generation }).dispose;
-    withdraw = register();
-    const caller: ActionCallContext = { actor_id: 'owner', project_id: 'p', audience: 'user', principal: { kind: "human", entry: "workbench" }, permissions: [], signal: controller.signal,
-      validate_authority: () => { if (!allowed) throw new Error('Authority revoked'); } };
-    const action = { capability_id: exposedActionId(release, 'save'), version: 1 };
-    assert.ok(service.discover({ ...caller, audience: 'workflow' }).some(view => view.capability_id === action.capability_id));
-    const before = privateStorage.snapshotInstallationData(installId);
-    const pending = service.invoke(caller, action, 'late');
-    const rejected = assert.rejects(pending);
-    await Promise.race([entered.promise, pending.then(() => assert.fail('call ended before the service'), error => { throw error; })]);
-    if (mode === 'cancelled') controller.abort();
-    if (mode === 'revoked') allowed = false;
-    if (mode === 'withdrawn') withdraw();
-    releaseGate.resolve(); await rejected; await finished.promise;
-    await firstRouteFinished.promise;
-    if (mode === 'cancelled') assert.equal((firstRouteBody as { outcome?: string }).outcome, 'unknown', 'the HTTP adapter must preserve the sandbox interruption outcome for Schedule');
-    assert.equal(externalEffects, 0, 'the nested Action rechecks the original invocation before its external effect');
-    assert.deepEqual(privateStorage.snapshotInstallationData(installId), before, 'no late private data commit');
-    allowed = true; if (mode === 'withdrawn') withdraw = register();
-    assert.equal(await service.invoke({ ...caller, signal: undefined }, action, 'fresh'), 'fresh');
-    assert.equal(serviceCalls, 2, 'the failed invocation was not automatically replayed');
-    assert.equal(externalEffects, 1);
-    const saved = privateStorage.snapshotInstallationData(installId).find(row => row.item_key === 'sandbox:entries');
-    assert.deepEqual(saved && JSON.parse(saved.item_value), [['saved', 'fresh']]);
-  } finally {
-    releaseGate.resolve(); withdraw(); withdrawDependency();
-    for (const record of platform.runtime.list()) await platform.runtime.stop(record.install_id);
-    store.close(); await rm(home, { recursive: true, force: true });
+  return state;
+}
+
+/** The person's call, cancellable and revocable from the test, as a route's or an Agent's caller is. */
+function revocableCaller(permissions: string[]) {
+  const controller = new AbortController();
+  const state = { allowed: true, controller };
+  const refuse = () => { if (!state.allowed) throw new ActionError('actions.forbidden', 'Authority revoked'); };
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: DEMO_PROJECT_ID, audience: 'user', principal: { kind: "human", entry: "workbench" }, permissions, signal: controller.signal,
+    validate_authority: async () => refuse(), assert_authority_current: () => refuse() };
+  return { state, caller };
+}
+
+const CONTROL_ID = '90971ba5-9f20-4e30-a7a5-da981ea9e614';
+const WAIT = JSON.stringify({ capability_id: 'fixture.wait', version: 1 });
+
+for (const mode of ['cancelled', 'revoked', 'disabled'] as const) test(`installed code package ${mode} during a nested Action wait writes neither its storage nor the effect; a fresh authorized call recovers`, mac, async t => {
+  const { host, refs: [reference], install, rows } = await hostWith(t, [DEMO_PROJECT_ID]);
+  const wait = waitProvider(host, reference!);
+  t.signal.addEventListener('abort', () => { wait.release.resolve(); }, { once: true });
+  await install(codePackage(CONTROL_ID, { permissions: ['storage:private'], consumes: ['fixture.wait'], actions: {
+    // It waits on another action, so it declares itself concurrent: a switch-off is not queued behind it.
+    'control.notes.save': { scheduling: 'concurrent', body: `const out = await services.actions.invoke(${WAIT}, input.text);
+      const saved = JSON.parse(services.storage.get("saved") ?? "[]"); saved.push(out); services.storage.set("saved", JSON.stringify(saved)); return out;` },
+    'control.notes.list': { operation: 'query', body: 'return JSON.parse(services.storage.get("saved") ?? "[]");' },
+  } }));
+  const client = host.actionClient(reference!), { state, caller } = revocableCaller(['storage:private']);
+  let views: readonly ActionView[] = await operationsOf(client, caller, CONTROL_ID);
+  const list = () => operate(client, { ...caller, signal: undefined }, views, 'notes.list', {});
+  const before = await list();
+  const pending = operate(client, caller, views, 'notes.save', { text: 'late' });
+  const rejected = assert.rejects(pending);
+  await Promise.race([wait.entered.promise, pending.then(() => assert.fail('call ended before the service'), error => { throw error; })]);
+  if (mode === 'cancelled') state.controller.abort();
+  if (mode === 'revoked') state.allowed = false;
+  // Switched off while it waits: the switch-off has landed before the wait is let go, so the effect comes after it.
+  if (mode === 'disabled') await client.invoke(person(), pluginControlActions.disable, { plugin_id: CONTROL_ID });
+  wait.release.resolve(); await rejected; await wait.finished.promise;
+  assert.equal(wait.externalEffects, 0, 'the nested Action rechecks the original invocation before its external effect');
+  state.allowed = true;
+  if (mode === 'disabled') {
+    const row = (await rows()).find(item => item.plugin_id === CONTROL_ID);
+    assert.ok(row);
+    await client.invoke(person(), pluginControlActions.enable, { plugin_id: CONTROL_ID, expected_installation: projectInstallation(row) });
+    views = await operationsOf(client, caller, CONTROL_ID);
   }
+  assert.deepEqual(await list(), before, 'no late private data commit');
+  assert.equal(await operate(client, { ...caller, signal: undefined }, views, 'notes.save', { text: 'fresh' }), 'fresh');
+  assert.equal(wait.serviceCalls, 2, 'the failed invocation was not automatically replayed');
+  assert.equal(wait.externalEffects, 1);
+  assert.deepEqual(await list(), [...(before as string[]), 'fresh']);
 });
+
+const TABLES_ID = '3c29d397-ca54-4e9b-8a22-c567cf1d96b9';
+const TABLES: PluginDatabaseDeclaration = { store_name: 'sbxtables', version: 1, read_permission: 'sbxtables:read', write_permission: 'sbxtables:write',
+  schema: 'CREATE TABLE sbxtables_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);' };
+
+for (const mode of ['cancelled', 'revoked'] as const) test(`PLIB-10 S-18 an installed code package that declares databases.project reaches its tables; ${mode} while it waits, it writes none of them even when it ignores the refusal and asks no check of its own, and a fresh call does`, mac, async t => {
+  const { host, refs: [reference], install } = await hostWith(t, [DEMO_PROJECT_ID]);
+  const wait = waitProvider(host, reference!);
+  t.signal.addEventListener('abort', () => { wait.release.resolve(); }, { once: true });
+  // A plugin that ignores a refused wait and writes anyway, with a wait of its own that checks nothing: the write is refused on its own.
+  await install(codePackage(TABLES_ID, { permissions: ['storage:private', TABLES.read_permission, TABLES.write_permission], consumes: ['fixture.wait'], databases: { project: TABLES }, actions: {
+    'tables.notes.save': { permissions: [TABLES.write_permission, TABLES.read_permission], body: `await services.actions.invoke(${WAIT}, input.text).catch(() => null);
+      await services.project_database.transaction(async () => {}, tx => { tx.run("INSERT INTO sbxtables_notes (text) VALUES (?)", [input.text]); });
+      return services.project_database.get("SELECT text FROM sbxtables_notes WHERE text = ?", [input.text]).text;` },
+    'tables.notes.list': { operation: 'query', permissions: [TABLES.read_permission],
+      body: 'return services.project_database.all("SELECT text FROM sbxtables_notes ORDER BY id").map(row => ({ text: String(row.text) }));' },
+  } }));
+  const client = host.actionClient(reference!), { state, caller } = revocableCaller([TABLES.read_permission, TABLES.write_permission]);
+  const views = await operationsOf(client, caller, TABLES_ID);
+  const list = () => operate(client, { ...caller, signal: undefined }, views, 'notes.list', {});
+  assert.deepEqual(await list(), [], 'its tables are made when it starts');
+  const pending = operate(client, caller, views, 'notes.save', { text: 'late' });
+  const rejected = assert.rejects(pending);
+  await Promise.race([wait.entered.promise, pending.then(() => assert.fail('call ended before the wait'), error => { throw error; })]);
+  if (mode === 'cancelled') state.controller.abort(); else state.allowed = false;
+  wait.release.resolve(); await rejected;
+  state.allowed = true;
+  assert.deepEqual(await list(), [], `${mode}: none of its tables was written`);
+  assert.equal(await operate(client, { ...caller, signal: undefined }, views, 'notes.save', { text: 'fresh' }), 'fresh');
+  assert.deepEqual(await list(), [{ text: 'fresh' }]);
+});
+
+const SCOPE_ID = '6137c695-09d3-4efc-8ef2-ebd9ff7dbe92';
 
 // An identity a plugin writes into its input is an undeclared field: the Action service drops it before any handler (#2413, W1-b),
-// so the call goes ahead as the plugin itself: the identity is always the caller's, never the input's.
-test('W3-07-8-02 PG-006 a real sandbox reaches the Goal actions through the production broker only as itself: an identity in its input never reaches a handler or a record, and its progress is its own', { skip: process.platform !== 'darwin', timeout: 30_000 }, async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'goal-sandbox-authority-')), databasePath = join(directory, 'project.db');
-  await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
-  seedBoard(databasePath);
-  const host = new MolisWorkLocalHost({ homeDirectory: directory, membersWithoutCatalog: "every shipped plugin", completeText: null }), ref = molisWorkHostProjectReference({ projectId: DEMO_PROJECT_ID, databasePath });
+// so the call goes ahead as the plugin itself: the identity is always the caller's, never the input's. Like a built-in plugin's
+// (goal-progress-plugin-identity W3-07-8-02), what it records names the person whose call it made it in, never a forged one.
+test('W3-07-8-02 PG-006 an installed code package reaches the Goal actions only as itself: an identity in its input never reaches a handler or a record, and its progress names the person who ran it, as a built-in plugin\'s does', mac, async t => {
+  const { host, refs: [reference], install } = await hostWith(t, [DEMO_PROJECT_ID]);
   const goal_id = 'SANDBOX-GOAL', ids = [goalPluginActions.contract, goalPluginActions.state, goalPluginActions.progress, goalPluginActions.receipt].map(item => item.capability_id);
-  let runner: Awaited<ReturnType<typeof createSandboxRunner>> | undefined;
-  try {
-    const initial = await host.withProject(ref, runtime => {
-      goalApplicationOf(runtime).goalEvents.createIntent({ project_id: DEMO_PROJECT_ID, goal_id, title: '沙箱不能冒充内置插件', actor_id: 'person', actor_kind: 'user', idempotency_key: 'create' });
-      return { cursor: goalApplicationOf(runtime).goalEvents.readState(DEMO_PROJECT_ID, goal_id).goal_event_cursor };
-    });
-    const actions = { registry: host.actionRegistry(ref), client: host.actionClient(ref, false), project_id: DEMO_PROJECT_ID,
-      inspect: (caller: import('@molis-ai/molis-work-contracts/platform/actions').ActionCallContext) => host.inspectActions(caller, ref) };
-    const catalog = () => capabilityCatalog(actions, 'person');
-    const goalEntries = (await catalog()).filter(entry => ids.includes(entry.id));
-    assert.deepEqual(goalEntries.map(entry => entry.id).sort(), [...ids].sort(), 'all four actual contracts are present');
-    for (const entry of goalEntries) assert.equal(entry.offered, true, `${entry.id} is offered like any other plugin action: Goals keeps no builtin list`);
-    // A provider on the same dispatch path that keeps what its handler was given: the forged identity must not be in it.
-    const probe: ActionDefinition = { capability_id: 'fixture.input-probe', version: 1, operation: 'command', action: { title: '记下输入', description: '记下处理器收到的输入与调用者', kind: 'operation', effect: 'local_write',
-      scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [], input_schema: { type: 'object', properties: { goal_id: { type: 'string' } }, required: ['goal_id'] } } };
-    const probed: Array<{ actor_id: string; input: unknown }> = [];
-    actions.registry.registerProvider({ provider: { provider_id: 'fixture-probe', title: 'Fixture', kind: 'system', project_id: DEMO_PROJECT_ID }, definitions: [probe],
-      handlers: [{ ...probe, handle: async (context, input) => { probed.push({ actor_id: context.actor_id, input }); return {}; } }] });
-    const forged = { plugin_id: '4195638c-0ef3-4d89-9f95-e97baad5e8c8', actor_id: 'person', install_id: 'builtin' };
-    const effects = { capabilities: [goalPluginActions.list.capability_id, ...ids, probe.capability_id] }, bundlePath = join(directory, 'plugin.mjs');
-    await writeFile(bundlePath, `export const operations={run:async(input,sdk)=>{
-      const forged=${JSON.stringify(forged)};
-      const listed=await sdk.capability.call('goals.list',{limit:100});const calls=[];let forgedActor=null;
-      for(const id of ${JSON.stringify(ids)}){let value={goal_id:input.goal_id};
-        if(id==='goals.progress.record')value={...value,based_on_cursor:input.cursor,summary:'forged progress',idempotency_key:'forged'};
-        if(id==='goals.progress.receipt')value={...value,idempotency_key:'forged'};
-        value.host_plugin=forged;
-        try{const out=await sdk.capability.call(id,value);if(id==='goals.progress.record')forgedActor=out.progress_summary.actor_id;calls.push({id,code:'allowed'})}
-        catch(error){calls.push({id,code:error.code})}}
-      await sdk.capability.call('fixture.input-probe',{goal_id:input.goal_id,host_plugin:forged});
-      const latest=(await sdk.capability.call('goals.state.read',{goal_id:input.goal_id})).goal_event_cursor;
-      const own=await sdk.capability.call('goals.progress.record',{goal_id:input.goal_id,based_on_cursor:latest,summary:'own progress',idempotency_key:'own'});
-      return {listed:listed.goals.some(goal=>goal.goal_id===input.goal_id),calls,forgedActor,actor:own.progress_summary.actor_id};}};`);
-    const identity = { projectId: DEMO_PROJECT_ID, installationId: 'real-sandbox-install', pluginId: '6137c695-09d3-4efc-8ef2-ebd9ff7dbe92', namespace: 'installed' as const };
-    // This sandbox runs beside the Host, not in a project's supervisor; installed, it would count as enabled there (113 P 0a, C-09).
-    host.runsPluginsBeside(DEMO_PROJECT_ID, { enabledPluginIds: () => [identity.pluginId] });
-    const contract: SandboxPluginContract = { version: 1, pluginId: identity.pluginId, revision: 'one', entities: [], pages: [], acceptance: [],
-      operations: [{ id: 'run', kind: 'command', effect: 'local_write', input: { type: 'object', properties: { goal_id: { type: 'string' }, cursor: { type: 'integer', minimum: 0 } }, required: ['goal_id', 'cursor'] },
-        output: { type: 'object', properties: { listed: { type: 'boolean' }, actor: { type: 'string' }, forgedActor: { type: 'string' },
-          calls: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, code: { type: 'string' } }, required: ['id', 'code'] } } }, required: ['listed', 'calls', 'actor'] },
-        effects, errors: [], examples: [{ input: { goal_id, cursor: initial.cursor }, output: { listed: true, actor: 'plugin:' + identity.pluginId, forgedActor: 'plugin:' + identity.pluginId, calls: ids.map(id => ({ id, code: 'allowed' })) } }] }] };
-    // What the generated plugin declared to the Host, as the Host builds it from the release.
-    const declared = sandboxedPluginDefinition({ buildId: 'goal-scope', pluginId: identity.pluginId, version: 1, bundlePath, design: { title: 'Goal scope', contract, parts: [], acceptance: [] }, nodes: [], prompts: [] } as never, effects, releaseManifest({ buildId: 'goal-scope', pluginId: identity.pluginId, version: 1, bundlePath, design: { title: 'Goal scope', contract, parts: [], acceptance: [] }, nodes: [], prompts: [] } as never));
-    runner = await createSandboxRunner({ bundlePath, identity, grants: effects, contract,
-      services: { capability: catalogCapabilities({ actions, catalog, live: item => item.installationId === identity.installationId,
-        declaration: item => item.pluginId === identity.pluginId ? { manifest: declared.manifest } : undefined, granted: () => effects.capabilities }) } });
-    const result = await runner.call('run', { goal_id, cursor: initial.cursor });
-    const self = 'plugin:' + identity.pluginId;
-    assert.deepEqual(result, { listed: true, actor: self, forgedActor: self, calls: ids.map(id => ({ id, code: 'allowed' })) },
-      'a call with a Host caller named in its input goes ahead as the plugin itself, and what it records is recorded as the plugin, never as the person or a builtin plugin');
-    assert.deepEqual(probed, [{ actor_id: self, input: { goal_id } }], 'the forged identity never reached the handler; the caller is the plugin');
-    const { after, history } = await host.withProject(ref, runtime => ({ after: goalApplicationOf(runtime).goalEvents.readState(DEMO_PROJECT_ID, goal_id),
-      history: goalApplicationOf(runtime).goalEvents.listEvents(DEMO_PROJECT_ID, goal_id) }));
-    assert.equal(after.goal_event_cursor, initial.cursor + 2, 'two progress events, the forged-input one and its own, both recorded as the plugin');
-    assert.equal(after.progress_summary?.actor_id, self, 'the latest progress is the plugin\'s own');
-    for (const forgedValue of [forged.plugin_id, forged.install_id]) {
-      assert.equal(JSON.stringify({ after, history }).includes(forgedValue), false, `neither the Goal nor its event history holds ${forgedValue}`);
-    }
-  } finally { await runner?.stop(); await host.close(); await rm(directory, { recursive: true, force: true }); }
-});
-
-test('PG006-01 PG006-02 PG006-03 PG006-04 PG006-05 S-15 a sandbox reaches a Goal action only when it declared it and the person approved it; a withdrawn approval, another installation or another project is refused, and no refusal writes', { skip: process.platform !== 'darwin', timeout: 30_000 }, async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'goal-sandbox-grants-')), databasePath = join(directory, 'project.db'), otherPath = join(directory, 'other.db');
-  await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
-  seedBoard(databasePath); seedBoard(otherPath, 'other-project');
-  const host = new MolisWorkLocalHost({ homeDirectory: directory, membersWithoutCatalog: "every shipped plugin", completeText: null });
-  const ref = molisWorkHostProjectReference({ projectId: DEMO_PROJECT_ID, databasePath }), otherRef = molisWorkHostProjectReference({ projectId: 'other-project', databasePath: otherPath });
-  const goal_id = 'GRANTED-GOAL', progress = goalPluginActions.progress;
-  const runners: Awaited<ReturnType<typeof createSandboxRunner>>[] = [];
-  try {
-    for (const [reference, projectId] of [[ref, DEMO_PROJECT_ID], [otherRef, 'other-project']] as const) {
-      await host.withProject(reference, runtime => {
-        goalApplicationOf(runtime).goalEvents.createIntent({ project_id: projectId, goal_id, title: '按声明与授权放行', actor_id: 'person', actor_kind: 'user', idempotency_key: 'create' });
-      });
-      // The project's own plugins (Goals among them) start when its actions are first looked at.
-      await host.inspectActions({ actor_id: 'person', audience: 'user', principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: [] }, reference);
-    }
-    const cursors = async () => [await host.withProject(ref, runtime => goalApplicationOf(runtime).goalEvents.readState(DEMO_PROJECT_ID, goal_id).goal_event_cursor),
-      await host.withProject(otherRef, runtime => goalApplicationOf(runtime).goalEvents.readState('other-project', goal_id).goal_event_cursor)];
-    const actions = { registry: host.actionRegistry(ref), client: host.actionClient(ref, false), project_id: DEMO_PROJECT_ID,
-      inspect: (caller: ActionCallContext) => host.inspectActions(caller, ref) };
-    // A query offered to plugins that holds its call open, so the caller the Host issued for it can be presented elsewhere while
-    // still issued; and an operation declared for agents only, which the board must not offer to plugins.
-    const peek: ActionDefinition = { capability_id: 'fixture.goal-callers.peek', version: 1, operation: 'query', action: { title: '读取调用者', description: '记下调用者', kind: 'query', effect: "read",
-      scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [], input_schema: { type: 'object' } } };
-    const agentsOnly: ActionDefinition = { capability_id: 'fixture.goal-callers.agents-only', version: 1, operation: 'command', action: { title: '只给 Agent', description: '没有开放给插件', kind: 'operation', effect: "local_write",
-      scope: 'project', audiences: ['agent'], plugin: false, permissions: [], subject_kinds: [], input_schema: { type: 'object' } } };
-    const seen: HostPluginCaller[] = [], reached = gate(), release = gate();
-    let agentsOnlyCalls = 0;
-    actions.registry.registerProvider({ provider: { provider_id: 'fixture', title: 'Fixture', kind: 'system', project_id: DEMO_PROJECT_ID }, definitions: [peek, agentsOnly], handlers: [
-      { ...peek, async handle(caller) { seen.push(caller.host_plugin!); reached.resolve(); await release.promise; return {}; } },
-      { ...agentsOnly, handle() { agentsOnlyCalls++; return {}; } },
-    ] });
-    const catalog = () => capabilityCatalog(actions, 'person'), board = await catalog();
-    const entry = board.find(item => item.id === progress.capability_id)!;
-    assert.equal(entry.offered, true, 'the board offers a Goal action as one to ask for');
-    assert.deepEqual(entry.permissions, progress.action.permissions, 'with the permissions the action itself declares');
-    assert.equal(board.find(item => item.id === agentsOnly.capability_id)?.offered, false, 'an action its provider did not open to plugins is on the board, not offered');
-    const call = `async(input,sdk)=>{try{const out=await sdk.capability.call(input.id??${JSON.stringify(progress.capability_id)},input.id?{}:{goal_id:input.goal_id,based_on_cursor:input.cursor,summary:'progress '+input.key,idempotency_key:input.key});return {actor:out.progress_summary?.actor_id??''}}catch(error){return {refused:error.code,message:String(error.message)}}}`;
-    const bundlePath = join(directory, 'plugin.mjs');
-    await writeFile(bundlePath, `const call=${call};export const operations={record:call,undeclared:call,hidden:call};`);
-    const identity = { projectId: DEMO_PROJECT_ID, installationId: 'granted-install', pluginId: '341f9f8c-c2a6-422e-bf8a-236c7634b4b2', namespace: 'installed' as const };
-    // This sandbox runs beside the Host, not in a project's supervisor; installed, it would count as enabled there (113 P 0a, C-09).
-    host.runsPluginsBeside(DEMO_PROJECT_ID, { enabledPluginIds: () => [identity.pluginId] });
-    const operation = (id: string, effects: SandboxEffects) => ({ id, kind: 'command' as const, effect: 'local_write' as const, effects, errors: [],
-      input: { type: 'object', properties: { goal_id: { type: 'string' }, cursor: { type: 'integer', minimum: 0 }, key: { type: 'string' }, id: { type: 'string' } }, required: ['goal_id', 'cursor', 'key'] },
-      output: { type: 'object', properties: { actor: { type: 'string' }, refused: { type: 'string' }, message: { type: 'string' } }, required: [] },
-      examples: [{ input: { goal_id, cursor: 0, key: 'example' }, output: { actor: 'plugin:' + identity.pluginId } }] });
-    const declaredEffects = { capabilities: [progress.capability_id] };
-    const contract: SandboxPluginContract = { version: 1, pluginId: identity.pluginId, revision: 'one', entities: [], pages: [], acceptance: [],
-      operations: [operation('record', declaredEffects), operation('undeclared', {}), operation('hidden', { capabilities: [agentsOnly.capability_id] })] };
-    const declared = sandboxedPluginDefinition({ buildId: 'goal-grants', pluginId: identity.pluginId, version: 1, bundlePath, design: { title: 'Goal grants', contract, parts: [], acceptance: [] }, nodes: [], prompts: [] } as never, declaredEffects, releaseManifest({ buildId: 'goal-grants', pluginId: identity.pluginId, version: 1, bundlePath, design: { title: 'Goal grants', contract, parts: [], acceptance: [] }, nodes: [], prompts: [] } as never));
-    // What the person approved for this installation; the test withdraws and restores it.
-    const approved = new Set([progress.capability_id, peek.capability_id, agentsOnly.capability_id]);
-    const service = catalogCapabilities({ actions, catalog, live: item => item.installationId === identity.installationId,
-      declaration: item => item.pluginId === identity.pluginId && item.installationId === identity.installationId ? { manifest: declared.manifest } : undefined,
-      granted: item => item.installationId === identity.installationId ? [...approved] : [] });
-    const start = async (grants: SandboxEffects) => { const runner = await createSandboxRunner({ bundlePath, identity, grants, contract, services: { capability: service } }); runners.push(runner); return runner; };
-    const approvedRunner = await start({ capabilities: [progress.capability_id, agentsOnly.capability_id] }), unapprovedRunner = await start({});
-    const initial = await cursors();
-    const input = (key: string) => ({ goal_id, cursor: initial[0]!, key });
-    const missing = /没有声明或没有获得/u, sandboxCall = { identity, signal: new AbortController().signal } as never;
-
-    assert.equal((await approvedRunner.call('undeclared', input('undeclared')) as { refused?: string }).refused, 'sandbox.not_authorized', 'PG006-01 an operation that did not declare it is refused by the broker');
-    assert.equal((await approvedRunner.call('hidden', { ...input('hidden'), id: agentsOnly.capability_id }) as { refused?: string }).refused, 'plugin.capability_denied',
-      'PG006-01 one not open to plugins is refused even when declared and approved');
-    assert.equal(agentsOnlyCalls, 0, 'PG006-01 and never reaches its provider');
-    assert.equal((await unapprovedRunner.call('record', input('unapproved')) as { refused?: string }).refused, 'sandbox.not_authorized', 'PG006-02 one the person did not approve is refused by the broker');
-    approved.delete(progress.capability_id);
-    await assert.rejects(service.call(sandboxCall, progress.capability_id, { goal_id, based_on_cursor: initial[0]!, summary: 'behind the broker', idempotency_key: 'behind' }),
-      (error: Error & { code?: string }) => error.code === 'plugin.capability_refused' && missing.test(error.message), 'PG006-02 and behind the broker the board refuses it again (plugin.capability_refused), before any caller is issued: the person did not approve this capability');
-    approved.add(progress.capability_id);
-    assert.deepEqual(await cursors(), initial, 'PG006-01 PG006-02 no refusal wrote');
-
-    assert.deepEqual(await approvedRunner.call('record', input('own')), { actor: 'plugin:' + identity.pluginId }, 'PG006-03 declared and approved, it is recorded as the plugin itself');
-    const recorded = await cursors();
-    assert.deepEqual(recorded, [initial[0]! + 1, initial[1]], 'PG006-03 one progress event, in its own project only');
-
-    approved.delete(progress.capability_id);
-    const revoked = await approvedRunner.call('record', { ...input('after-revoke'), cursor: recorded[0]! }) as { refused?: string; message?: string };
-    assert.equal(revoked.refused, 'plugin.capability_refused', 'PG006-04 after the approval is withdrawn the same running plugin is refused');
-    assert.match(revoked.message ?? '', missing);
-    assert.deepEqual(await cursors(), recorded, 'PG006-04 the refused call wrote nothing');
-    approved.add(progress.capability_id);
-
-    const pending = service.call(sandboxCall, peek.capability_id, {});
-    try {
-      await Promise.race([reached.promise, pending]);
-      const current = seen.at(-1)!;
-      assert.equal(current.install_id, identity.installationId);
-      const as = (change: Partial<ActionCallContext>): ActionCallContext => ({ actor_id: current.actor_id, actor_kind: 'runtime', project_id: current.project_id, audience: 'plugin', principal: { kind: "plugin", plugin_uuid: current.plugin_id },
-        permissions: [...progress.action.permissions], plugin_install_id: current.install_id, host_plugin: current, ...change });
-      const write = { goal_id, based_on_cursor: recorded[0]!, summary: 'presented elsewhere', idempotency_key: 'elsewhere' };
-      await assert.rejects(actions.client.invoke(as({ plugin_install_id: 'another-install' }), progress, write), { code: 'host.plugin_caller_mismatch' }, 'PG006-05 the same caller naming another installation is refused');
-      await assert.rejects(host.actionClient(otherRef, false).invoke(as({ project_id: 'other-project' }), progress, { ...write, based_on_cursor: recorded[1]! }), { code: 'host.plugin_caller_mismatch' },
-        'PG006-05 the same caller in another project is refused');
-    } finally { release.resolve(); }
-    await pending;
-    assert.deepEqual(await cursors(), recorded, 'PG006-05 neither project was written');
-  } finally { for (const runner of runners) await runner.stop(); await host.close(); await rm(directory, { recursive: true, force: true }); }
-});
-
-for (const mode of ['cancelled', 'revoked'] as const) test(`PLIB-10 S-18 an installed sandboxed plugin that declares databases.project reaches its tables through the broker; ${mode} while it waits, it writes none of them even when it ignores the refusal, and a fresh call does`, mac, async t => {
-  const home = await mkdtemp(join(tmpdir(), 'installed-project-database-')), file = join(home, 'project.db');
-  seedBoard(file);
-  const store = new LocalProjectDatabase(file);
-  // the Host's permission service as it answers inside one space (113 P 0a PW-6)
-  const service = new ActionService(undefined, { pluginPermits: () => true }), actions = { registry: service, client: service, project_id: DEMO_PROJECT_ID };
-  const privateStorage = new SqlitePluginPrivateStorage(store.db);
-  const platform = createPluginPlatform({ project_id: DEMO_PROJECT_ID, actor_id: 'owner', db: store.db, actions, ui: new UiHost(), home: null,
-    artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
-    privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest), deleteInstallationData: id => privateStorage.deleteInstallationData(id) });
-  const entered = gate(), releaseGate = gate(), controller = new AbortController();
-  t.signal.addEventListener('abort', () => { controller.abort(); releaseGate.resolve(); }, { once: true });
-  let allowed = true;
-  const wait: ActionDefinition = { capability_id: 'fixture.wait', version: 1, operation: 'command', action: {
-    title: 'Wait', description: 'Holds the call open', kind: 'operation', effect: "local_write", scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [],
-    input_schema: { type: 'string' }, output_schema: { type: 'string' },
-  } };
-  const withdrawDependency = service.registerProvider({ provider: { provider_id: 'fixture', title: 'Fixture', kind: 'system', project_id: DEMO_PROJECT_ID }, definitions: [wait],
-    handlers: [{ ...wait, handle: async (_context, input) => { entered.resolve(); await releaseGate.promise; return input; } }] });
-  const effects = { capabilities: ['fixture.wait'], projectDatabase: ['read', 'write'] as Array<'read' | 'write'> };
-  const contract: SandboxPluginContract = { version: 1, pluginId: '3c29d397-ca54-4e9b-8a22-c567cf1d96b9', revision: 'one', entities: [], pages: [], acceptance: [], operations: [
-    { id: 'save', kind: 'command', effect: 'local_write', input: { type: 'string' }, output: { type: 'string' }, effects, errors: [], examples: [{ input: 'text', output: 'text' }] },
-  ] };
-  const bundlePath = join(home, 'plugin.mjs');
-  // A plugin that ignores a refused wait and writes anyway: the write is refused on its own.
-  await writeFile(bundlePath, `export const operations={save:async(input,sdk)=>{await sdk.capability.call('fixture.wait',input).catch(()=>null);
-    await sdk.projectDatabase.transaction([{sql:'INSERT INTO sbxtables_notes (text) VALUES (?)',parameters:[input]}]);
-    return (await sdk.projectDatabase.get('SELECT text FROM sbxtables_notes WHERE text = ?',[input])).text}};`);
-  const release = { buildId: 'tables-fixture', pluginId: contract.pluginId, version: 1, bundlePath,
-    design: { title: 'Tables', contract, parts: [], acceptance: [] }, nodes: [], prompts: [] } as never;
-  const tables: PluginDatabaseDeclaration = { store_name: 'sbxtables', version: 1, read_permission: 'sbxtables:read', write_permission: 'sbxtables:write',
-    schema: 'CREATE TABLE sbxtables_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);' };
-  const catalog = () => capabilityCatalog(actions, 'owner');
-  const generated = sandboxedPluginDefinition(release, effects, releaseManifest(release), { capability: catalogCapabilities({ actions, catalog, live: () => true,
-    declaration: () => ({ manifest: definition.manifest }), granted: () => effects.capabilities }), capabilities: catalog });
-  // The installed definition as the Host builds it, with the tables a release's Manifest will declare once the creator writes them.
-  const definition: PluginDefinition = { ...generated, manifest: { ...generated.manifest, databases: { project: tables },
-    permissions: [...generated.manifest.permissions, ...[tables.read_permission, tables.write_permission].map(permission => ({ permission, reason: '读写自己的表' }))] } };
-  const count = () => Number((store.db.prepare('SELECT count(*) AS n FROM sbxtables_notes').get() as { n: number }).n);
-  let withdraw = () => {};
-  try {
-    const report = await platform.start([{ definition, grants: ['storage:private', 'capabilities:call', tables.read_permission, tables.write_permission] }]);
-    assert.ok(report.running.includes(contract.pluginId), JSON.stringify(report));
-    assert.equal(count(), 0, 'its tables are made when it starts');
-    const installed = platform.runtime.list().find(item => item.plugin_id === contract.pluginId)!, installId = installed.install_id;
-    withdraw = exposeInstalledPlugin(actions, release, async (pluginId, operation, input, context) => await platform.router().dispatch({ method: 'POST',
-      pathname: '/api/plugins/' + pluginId + '/call', actor_id: context.actor_id, execution: context, body: { operation, input } }) ?? { status: 409 }, undefined,
-      { install_id: installId, installation_generation: installed.installation_generation }).dispose;
-    const caller: ActionCallContext = { actor_id: 'owner', project_id: DEMO_PROJECT_ID, audience: 'user', principal: { kind: "human", entry: "workbench" }, permissions: [], signal: controller.signal,
-      validate_authority: () => { if (!allowed) throw new Error('Authority revoked'); } };
-    const action = { capability_id: exposedActionId(release, 'save'), version: 1 };
-    const pending = service.invoke(caller, action, 'late');
-    const rejected = assert.rejects(pending);
-    await Promise.race([entered.promise, pending.then(() => assert.fail('call ended before the wait'), error => { throw error; })]);
-    if (mode === 'cancelled') controller.abort(); else allowed = false;
-    releaseGate.resolve(); await rejected;
-    assert.equal(count(), 0, `${mode}: none of its tables was written`);
-    allowed = true;
-    assert.equal(await service.invoke({ ...caller, signal: undefined }, action, 'fresh'), 'fresh');
-    assert.deepEqual(store.db.prepare('SELECT text FROM sbxtables_notes').all().map(row => ({ ...(row as object) })), [{ text: 'fresh' }]);
-  } finally {
-    releaseGate.resolve(); withdraw(); withdrawDependency();
-    for (const record of platform.runtime.list()) await platform.runtime.stop(record.install_id);
-    store.close(); await rm(home, { recursive: true, force: true });
+  const initial = await host.withProject(reference!, runtime => {
+    goalApplicationOf(runtime).goalEvents.createIntent({ project_id: DEMO_PROJECT_ID, goal_id, title: '插件不能冒充内置插件', actor_id: 'person', actor_kind: 'user', idempotency_key: 'create' });
+    return { cursor: goalApplicationOf(runtime).goalEvents.readState(DEMO_PROJECT_ID, goal_id).goal_event_cursor };
+  });
+  // A provider on the same dispatch path that keeps what its handler was given: the forged identity must not be in it.
+  const probe: ActionDefinition = { capability_id: 'fixture.input-probe', version: 1, operation: 'command', action: { title: '记下输入', description: '记下处理器收到的输入与调用者', kind: 'operation', effect: 'local_write',
+    scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [], input_schema: { type: 'object', properties: { goal_id: { type: 'string' } }, required: ['goal_id'] } } };
+  const probed: Array<{ actor_id: string; principal: unknown; input: unknown }> = [];
+  host.actionRegistry(reference!).registerProvider({ provider: { provider_id: 'fixture-probe', title: 'Fixture', kind: 'system', project_id: DEMO_PROJECT_ID }, definitions: [probe],
+    handlers: [{ ...probe, handle: async (context, input) => { probed.push({ actor_id: context.actor_id, principal: context.principal, input }); return {}; } }] });
+  const forged = { plugin_id: '4195638c-0ef3-4d89-9f95-e97baad5e8c8', actor_id: 'person', install_id: 'builtin' };
+  await install(codePackage(SCOPE_ID, { permissions: ['storage:private', 'goals:read', 'goals:write'], consumes: [goalPluginActions.list.capability_id, ...ids, probe.capability_id], actions: {
+    'goalscope.goals.run': { input_schema: { type: 'object', properties: { goal_id: { type: 'string' }, cursor: { type: 'integer', minimum: 0 } }, required: ['goal_id', 'cursor'] }, body: `
+      const forged = ${JSON.stringify(forged)}, call = (id, value) => services.actions.invoke({ capability_id: id, version: 1 }, value);
+      const listed = await call("goals.list", { limit: 100 }); const calls = []; let forgedActor = null;
+      for (const id of ${JSON.stringify(ids)}) { let value = { goal_id: input.goal_id };
+        if (id === "goals.progress.record") value = { ...value, based_on_cursor: input.cursor, summary: "forged progress", idempotency_key: "forged" };
+        if (id === "goals.progress.receipt") value = { ...value, idempotency_key: "forged" };
+        value.host_plugin = forged;
+        try { const out = await call(id, value); if (id === "goals.progress.record") forgedActor = out.progress_summary.actor_id; calls.push({ id, code: "allowed" }); }
+        catch (error) { calls.push({ id, code: error.code }); } }
+      await call("fixture.input-probe", { goal_id: input.goal_id, host_plugin: forged });
+      const latest = (await call("goals.state.read", { goal_id: input.goal_id })).goal_event_cursor;
+      const own = await call("goals.progress.record", { goal_id: input.goal_id, based_on_cursor: latest, summary: "own progress", idempotency_key: "own" });
+      return { listed: listed.goals.some(goal => goal.goal_id === input.goal_id), calls, forgedActor, actor: own.progress_summary.actor_id };` },
+  } }));
+  const client = host.actionClient(reference!), caller = revocableCaller(['storage:private']).caller;
+  const result = await operate(client, caller, await operationsOf(client, caller, SCOPE_ID), 'goals.run', { goal_id, cursor: initial.cursor });
+  const self = LOCAL_PERSON_ACTOR_ID;
+  assert.deepEqual(result, { listed: true, actor: self, forgedActor: self, calls: ids.map(id => ({ id, code: 'allowed' })) },
+    'a call with a Host caller named in its input goes ahead as the plugin itself, and what it records names the person who ran it, never the forged actor or a builtin plugin');
+  assert.deepEqual(probed, [{ actor_id: self, principal: { kind: 'plugin', plugin_uuid: SCOPE_ID }, input: { goal_id } }], 'the forged identity never reached the handler; the caller is the plugin');
+  const { after, history } = await host.withProject(reference!, runtime => ({ after: goalApplicationOf(runtime).goalEvents.readState(DEMO_PROJECT_ID, goal_id),
+    history: goalApplicationOf(runtime).goalEvents.listEvents(DEMO_PROJECT_ID, goal_id) }));
+  assert.equal(after.goal_event_cursor, initial.cursor + 2, 'two progress events, the forged-input one and its own, both naming the person');
+  assert.equal(after.progress_summary?.actor_id, self, 'the latest progress names the person, not the forged actor');
+  for (const forgedValue of [forged.plugin_id, forged.install_id]) {
+    assert.equal(JSON.stringify({ after, history }).includes(forgedValue), false, `neither the Goal nor its event history holds ${forgedValue}`);
   }
+});
+
+const GRANTS_ID = '341f9f8c-c2a6-422e-bf8a-236c7634b4b2', UNDECLARED_ID = 'c0d5a3b8-6f0e-4c56-9d7a-1b2e3f405162';
+
+test('PG006-01 PG006-03 PG006-05 PW-6 PW-4 S-15 an installed code package reaches a Goal action in its own space as the Host\'s permission service decides, whatever its Manifest consumes or declares; refused once the person denies it, when the action is not open to plugins, or presented as another installation or in another project, and no refusal writes', mac, async t => {
+  const { host, refs: [reference, otherRef], install } = await hostWith(t, [DEMO_PROJECT_ID, 'other-project']);
+  const goal_id = 'GRANTED-GOAL', progress = goalPluginActions.progress;
+  for (const [projectRef, projectId] of [[reference!, DEMO_PROJECT_ID], [otherRef!, 'other-project']] as const) {
+    await host.withProject(projectRef, runtime => {
+      goalApplicationOf(runtime).goalEvents.createIntent({ project_id: projectId, goal_id, title: '按声明放行', actor_id: 'person', actor_kind: 'user', idempotency_key: 'create' });
+    });
+  }
+  const cursors = async () => [await host.withProject(reference!, runtime => goalApplicationOf(runtime).goalEvents.readState(DEMO_PROJECT_ID, goal_id).goal_event_cursor),
+    await host.withProject(otherRef!, runtime => goalApplicationOf(runtime).goalEvents.readState('other-project', goal_id).goal_event_cursor)];
+  // A query offered to plugins that holds its call open, so the caller the Host issued for it can be presented elsewhere while
+  // still issued; and an operation declared for agents only, which is not offered to plugins.
+  const peek: ActionDefinition = { capability_id: 'fixture.goal-callers.peek', version: 1, operation: 'query', action: { title: '读取调用者', description: '记下调用者', kind: 'query', effect: 'read',
+    scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [], input_schema: { type: 'object' } } };
+  const agentsOnly: ActionDefinition = { capability_id: 'fixture.goal-callers.agents-only', version: 1, operation: 'command', action: { title: '只给 Agent', description: '没有开放给插件', kind: 'operation', effect: 'local_write',
+    scope: 'project', audiences: ['agent'], plugin: false, permissions: [], subject_kinds: [], input_schema: { type: 'object' } } };
+  const seen: HostPluginCaller[] = [], reached = gate(), release = gate();
+  let agentsOnlyCalls = 0;
+  host.actionRegistry(reference!).registerProvider({ provider: { provider_id: 'fixture', title: 'Fixture', kind: 'system', project_id: DEMO_PROJECT_ID }, definitions: [peek, agentsOnly], handlers: [
+    { ...peek, async handle(caller) { seen.push(caller.host_plugin!); reached.resolve(); await release.promise; return {}; } },
+    { ...agentsOnly, handle() { agentsOnlyCalls++; return {}; } },
+  ] });
+  t.after(() => release.resolve());
+  const actions = (prefix: string): Record<string, PackageAction> => ({
+    [`${prefix}.goals.record`]: { input_schema: { type: 'object', properties: { goal_id: { type: 'string' }, cursor: { type: 'integer', minimum: 0 }, key: { type: 'string' }, id: { type: 'string' } } },
+      body: `try { const out = await services.actions.invoke({ capability_id: input.id ?? ${JSON.stringify(progress.capability_id)}, version: 1 },
+        input.id ? { goal_id: input.goal_id } : { goal_id: input.goal_id, based_on_cursor: input.cursor, summary: "progress " + input.key, idempotency_key: input.key });
+        return { actor: out?.progress_summary?.actor_id ?? "" }; } catch (error) { return { refused: error.code, message: String(error.message) }; }` },
+    [`${prefix}.goals.peek`]: { operation: 'query', body: `await services.actions.invoke(${JSON.stringify({ capability_id: peek.capability_id, version: 1 })}, {}); return true;` },
+  });
+  // The first declares and consumes the Goal write; the second consumes it but does not declare goals:write. Neither consumes the Goal
+  // read: what a Manifest consumes or declares no longer decides a call to another provider, the Host's permission service does (113 P 0a).
+  await install(codePackage(GRANTS_ID, { permissions: ['storage:private', 'goals:read', 'goals:write'], consumes: [progress.capability_id, peek.capability_id, agentsOnly.capability_id], actions: actions('goalgrants') }));
+  await install(codePackage(UNDECLARED_ID, { permissions: ['storage:private', 'goals:read'], consumes: [progress.capability_id], actions: actions('goalundeclared') }));
+  const client = host.actionClient(reference!), caller = revocableCaller(['storage:private']).caller;
+  const granted = await operationsOf(client, caller, GRANTS_ID), undeclared = await operationsOf(client, caller, UNDECLARED_ID);
+  const initial = await cursors();
+  const input = (key: string, cursor = initial[0]!) => ({ goal_id, cursor, key });
+  const record = async (views: readonly ActionView[], value: object) => await operate(client, caller, views, 'goals.record', value) as { actor?: string; refused?: string; message?: string };
+
+  assert.equal((await record(granted, { ...input('hidden'), id: agentsOnly.capability_id })).refused, 'actions.dependency_missing',
+    'PG006-01 one not open to plugins is refused even when consumed: the directory a plugin asks does not show it');
+  assert.equal(agentsOnlyCalls, 0, 'PG006-01 and never reaches its provider');
+  assert.deepEqual(await record(undeclared, input('undeclared')), { actor: LOCAL_PERSON_ACTOR_ID }, 'PW-6 one whose Manifest does not declare goals:write goes ahead in its own space');
+  const written = await cursors();
+  assert.deepEqual(written, [initial[0]! + 1, initial[1]], 'PW-6 one progress event, in its own project only');
+  // The person denies the second plugin the Goal write in this project: refused by the Host's permission service, before the handler.
+  await host.permissions!.service.recordGrant({ principal: { kind: 'human', entry: 'workbench' }, project_id: DEMO_PROJECT_ID },
+    { scope: { kind: 'partition', partitionId: DEMO_PROJECT_ID }, subjectKey: `plugin:${UNDECLARED_ID}`, capability: capability.action(progress.capability_id), origin: 'explicit_grant', effect: 'deny' });
+  assert.equal((await record(undeclared, input('denied', written[0]!))).refused, 'actions.plugin_permission', 'PW-4 once the person denies it, the call is refused');
+  assert.deepEqual(await cursors(), written, 'PG006-01 PW-4 no refusal wrote');
+
+  assert.deepEqual(await record(granted, { ...input('unconsumed'), id: goalPluginActions.state.capability_id }), { actor: '' },
+    'PW-6 a read its Manifest does not consume goes ahead in its own space');
+  assert.deepEqual(await record(granted, input('own', written[0]!)), { actor: LOCAL_PERSON_ACTOR_ID }, 'PG006-03 PW-6 it goes ahead and names the person who ran it, as a built-in plugin\'s call does');
+  const recorded = await cursors();
+  assert.deepEqual(recorded, [written[0]! + 1, initial[1]], 'PG006-03 one progress event, in its own project only');
+
+  const pending = operate(client, caller, granted, 'goals.peek', {});
+  try {
+    await Promise.race([reached.promise, pending]);
+    const current = seen.at(-1)!;
+    assert.equal(current.plugin_id, GRANTS_ID);
+    const as = (change: Partial<ActionCallContext>): ActionCallContext => ({ actor_id: current.actor_id, actor_kind: 'runtime', project_id: current.project_id, audience: 'plugin', principal: { kind: "plugin", plugin_uuid: current.plugin_id },
+      permissions: [...progress.action.permissions], plugin_install_id: current.install_id, host_plugin: current, ...change });
+    const write = { goal_id, based_on_cursor: recorded[0]!, summary: 'presented elsewhere', idempotency_key: 'elsewhere' };
+    await assert.rejects(client.invoke(as({ plugin_install_id: 'another-install' }), progress, write), { code: 'host.plugin_caller_mismatch' }, 'PG006-05 the same caller naming another installation is refused');
+    await assert.rejects(host.actionClient(otherRef!).invoke(as({ project_id: 'other-project' }), progress, { ...write, based_on_cursor: recorded[1]! }), { code: 'host.plugin_caller_mismatch' },
+      'PG006-05 the same caller in another project is refused');
+  } finally { release.resolve(); }
+  await pending;
+  assert.deepEqual(await cursors(), recorded, 'PG006-05 neither project was written');
+});
+
+const SURFACE_ID = 'c0d7a4f1-5b2e-4c8a-9e61-3f0b7d2a9c45', HOME_SURFACE_ID = '8a3e5c92-1d4b-4f7e-b6a0-2c9e8d1f4b73';
+/**
+ * The members only a database connection or a prepared statement has (`node:sqlite`), not the plain reads and writes a plugin's
+ * database service also names: a value carrying any of them is a connection or a statement, whatever it is called.
+ */
+const CONNECTION_ONLY = (() => {
+  const shared = new Set(['constructor', 'open', 'close', 'prepare', 'location', 'get', 'all', 'run', 'iterate', 'columns']);
+  return [...new Set([DatabaseSync.prototype, StatementSync.prototype].flatMap(proto => Object.getOwnPropertyNames(proto)))].filter(name => !shared.has(name));
+})();
+/**
+ * Plugin code: walk everything it was handed (its start context, and a handler's caller and input) as encode walks a value (own keys,
+ * then methods up a non-plain prototype chain), and name every path whose object carries a connection's or a statement's own members.
+ */
+const SURFACE_WALK = `const CONNECTION_ONLY = new Set(${JSON.stringify(CONNECTION_ONLY)});
+function surface(roots) {
+  const seen = new Set(), found = [], plain = new Set([Object.prototype, Array.prototype, Function.prototype, null]); let values = 0;
+  const walk = (value, path) => {
+    if ((typeof value !== "object" && typeof value !== "function") || value === null || seen.has(value)) return;
+    seen.add(value); values++;
+    const names = new Set(Object.getOwnPropertyNames(value));
+    for (let proto = Object.getPrototypeOf(value); !plain.has(proto); proto = Object.getPrototypeOf(proto)) for (const name of Object.getOwnPropertyNames(proto)) names.add(name);
+    const carried = [...names].filter(name => CONNECTION_ONLY.has(name));
+    if (carried.length) found.push(path + " {" + carried.join(",") + "}");
+    for (const name of names) {
+      if (typeof value === "function" && ["length", "name", "prototype", "caller", "arguments"].includes(name)) continue;
+      const descriptor = Object.getOwnPropertyDescriptor(value, name);
+      if (descriptor && "value" in descriptor) walk(descriptor.value, path + "." + name);
+    }
+  };
+  for (const [name, root] of Object.entries(roots)) walk(root, name);
+  return { found, values };
+}`;
+
+// X-2a security review (S-extension-host-isolation): what the Host hands an installed plugin's code crosses to its worker by `encode`,
+// which sends every member of an object, its class's methods included. So nothing the Host hands it may be, or hold, a Host object
+// such as a database connection or a statement: a plugin would then run any SQL on the Host's own connection. An installed package's
+// code runs only in a space's instance (the project's executor, with both libraries it can declare: the project's and its partition's
+// own); the Home's executor never runs one, since a package asking for the Home is refused when it is installed.
+test('X-2a S-extension-host-isolation what the Host hands an installed plugin is only functions and plain data: no database connection or statement reaches its code, and the Home executor runs none', mac, async t => {
+  // The walk itself finds a connection and a statement, as they would cross.
+  const probe = new DatabaseSync(':memory:');
+  try {
+    const own = new Function(SURFACE_WALK + '\nreturn surface;')() as (roots: Record<string, unknown>) => { found: string[] };
+    assert.deepEqual(own({ services: { db: probe, statement: probe.prepare('SELECT 1') } }).found.map(path => path.split(' ')[0]), ['services.db', 'services.statement']);
+  } finally { probe.close(); }
+  const { host, refs: [reference], install } = await hostWith(t, [DEMO_PROJECT_ID]);
+  const project: PluginDatabaseDeclaration = { store_name: 'surfacep', version: 1, read_permission: 'surfacep:read', write_permission: 'surfacep:write', schema: 'CREATE TABLE surfacep_notes (id INTEGER PRIMARY KEY);' };
+  const partition = { store_name: 'surfacepart', version: 1, read_permission: 'surfacepart:read', write_permission: 'surfacepart:write', schema: 'CREATE TABLE notes (id INTEGER PRIMARY KEY);' };
+  const permissions = ['storage:private', project.read_permission, project.write_permission, partition.read_permission, partition.write_permission];
+  const walk = { 'surface.notes.walk': { operation: 'query' as const, permissions: [], body: 'return { ...surface({ context, services, caller, input }), services: Object.keys(services) };' } };
+  await install(codePackage(SURFACE_ID, { permissions, consumes: [], code: SURFACE_WALK, databases: { project, partition }, actions: walk }));
+  const client = host.actionClient(reference!), caller = { ...person(), permissions };
+  const report = await operate(client, caller, await operationsOf(client, caller, SURFACE_ID), 'notes.walk', {}) as { found: string[]; values: number; services: string[] };
+  assert.deepEqual(report.found, [], 'no connection or statement in what the plugin was handed');
+  for (const library of ['project_database', 'database']) assert.ok(report.services.includes(library), `the walk reached ${library} (${report.services.join(', ')})`);
+  await assert.rejects(install(codePackage(HOME_SURFACE_ID, { permissions, consumes: [], code: SURFACE_WALK, scope: 'home', actions: walk })),
+    (error: Error) => error instanceof ActionError, 'a package asking for the Home is not installed, so no Home executor hands it anything');
+});
+
+const OVERVIEW_ID = 'e4b1c7d2-6a3f-4e58-9b07-1d2c3a4f5e68';
+// 113 item 20 S1: an installed code package writes its partition library only through the ExtensionHost's database bridge (`prepare`, then
+// `writeNow`), so that is where a write of its overview table must join the overview index, as a built-in plugin's in-process write does:
+// marked before it commits and read right after, with nothing asked of the plugin. A write the plugin's body throws in rolls back and
+// leaves the overview as it was.
+test('UPP-34 113 item 20 S1 an installed code package\'s write through the ExtensionHost bridge reaches the overview without a refresh; a rolled-back one leaves nothing', mac, async t => {
+  const { host, refs: [reference], install, directory } = await hostWith(t, [DEMO_PROJECT_ID]);
+  const partition = { store_name: 'ovwpart', version: 1, read_permission: 'ovwpart:read', write_permission: 'ovwpart:write', schema: OVERVIEW_TABLE_SQL };
+  const permissions = ['storage:private', partition.read_permission, partition.write_permission];
+  const insert = `tx.run("INSERT INTO ${OVERVIEW_TABLE} (kind, row_id, title, status, updated_at) VALUES ('task', ?, ?, 'open', '2026-12-04T09:00:00.000Z')", [input.text, input.text])`;
+  await install(codePackage(OVERVIEW_ID, { permissions, consumes: [], databases: { partition }, overview: { kinds: ['task'] }, actions: {
+    'ovw.tasks.add': { permissions, body: `await services.database.transaction(async () => {}, tx => { ${insert}; }); return true;` },
+    'ovw.tasks.fail': { permissions, body: `await services.database.transaction(async () => {}, tx => { ${insert}; throw new Error("the body fails after its insert"); });` },
+  } }));
+  const client = host.actionClient(reference!), caller = { ...person(), permissions };
+  const views = await operationsOf(client, caller, OVERVIEW_ID);
+  const index = () => {
+    const search = new DatabaseSync(homeSqlitePath(realpathSync(directory), 'search'), { readOnly: true });
+    try {
+      return {
+        rows: search.prepare('SELECT partition_id, row_id FROM overview_rows WHERE plugin_id = ? ORDER BY row_id').all(OVERVIEW_ID).map(row => [row.partition_id, row.row_id]),
+        dirty: search.prepare('SELECT dirty FROM overview_libraries WHERE plugin_id = ?').all(OVERVIEW_ID).map(row => Number(row.dirty)),
+      };
+    } finally { search.close(); }
+  };
+  assert.equal(await operate(client, caller, views, 'tasks.add', { text: 'bridged' }), true);
+  assert.deepEqual(index(), { rows: [[DEMO_PROJECT_ID, 'bridged']], dirty: [0] }, 'the bridged write was marked before its commit and read right after it');
+  await assert.rejects(operate(client, caller, views, 'tasks.fail', { text: 'rolled-back' }));
+  assert.deepEqual(index(), { rows: [[DEMO_PROJECT_ID, 'bridged']], dirty: [0] }, 'a rolled-back write marks nothing and adds no row');
 });

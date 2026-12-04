@@ -26,7 +26,7 @@ export async function projectActionLocaleReaders(
     const installedHost = currentInstalledPluginHost(runtime.store, runtime.project_id);
     if (!installedHost) return;
     for (const record of installedHost.records()) {
-      readers.set(record.plugin_id, installedHost.releaseFor(record.plugin_id)?.packaged?.localePacks ?? null);
+      readers.set(record.plugin_id, installedHost.releaseFor(record.plugin_id)?.packaged.localePacks ?? null);
     }
   }).catch(() => undefined);
   return readers;

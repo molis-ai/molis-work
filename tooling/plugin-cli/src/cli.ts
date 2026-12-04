@@ -2,7 +2,6 @@ import { browserSiteDeclarations } from "@molis-ai/molis-work-contracts/platform
 import { validatePluginLocaleFiles, validatePluginManifestFile } from "./validate.js";
 import { createPluginProject } from "./create.js";
 import { packPluginProject } from "./package-files.js";
-import { packSandboxProject, sandboxPackOptions } from "./pack-sandbox.js";
 import { contentPackOptions, packContentProject } from "./pack-content.js";
 import { keyFileSigner, readPublisherIdentity, signPluginPackageFile, verifyPluginPackageFile } from "./package-signing.js";
 import { packBundledContent, packBundledDraft } from "./pack-bundled.js";
@@ -14,7 +13,6 @@ const COMMANDS: readonly { line: string; host?: true }[] = [
   { line: "validate <manifest.json>" },
   { line: "create <directory> <plugin-id> <publisher-id> <binding-signature>" },
   { line: "pack <directory> <output.json>" },
-  { line: "pack-sandbox <directory> <output.json> --name <name> --version <version> --publisher-id <id> --publisher-key-id <fingerprint> [--name-text <JSON>] [--view-title-text <JSON>] [--summary <text>] [--summary-text <JSON>] [--icon <icon>] [--compatible-from <versions>] [--migratable-from <versions>] [--partition-database <JSON> | --project-database <JSON>] [--state-machines <JSON>] [--agent <JSON>] [--methods <JSON>]" },
   { line: "pack-content <skills-directory> <output.json> --plugin-id <id> --name <name> --version <version> --publisher-id <id> --publisher-key-id <fingerprint> [--scope project|home] [--compatible-from <versions>]" },
   { line: "pack-bundled <pack-directory> <output-directory> --publisher-key <private-key.pem>" },
   { line: "pack-bundled <pack-directory> <output-directory> --draft" },
@@ -64,14 +62,6 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
   const arities: Record<string, number> = { validate: 2, create: 5, pack: 3, identity: 2, sign: 4, verify: 3 };
   arities.dev = 5;
   if (args[0] === "install") return runInstall(args.slice(1), output, host);
-  if (args[0] === "pack-sandbox") {
-    try {
-      if (!args[1] || !args[2]) throw new Error('pack-sandbox 需要输入目录与输出文件');
-      const bundle = await packSandboxProject(args[1], args[2], sandboxPackOptions(args.slice(3)));
-      output.stdout(`${JSON.stringify({ packed: true, plugin_id: bundle.payload.manifest.plugin_uuid, output: args[2], signed: false })}\n`);
-      return 0;
-    } catch (error) { output.stderr((error instanceof Error ? error.message : String(error)) + '\n'); return 1; }
-  }
   if (args[0] === "pack-content") {
     try {
       if (!args[1] || !args[2]) throw new Error('pack-content 需要技能目录与输出文件');

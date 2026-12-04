@@ -1,10 +1,14 @@
 import { renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ActionSceneUsage, ActionSceneView, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { sceneMismatchTextKey, type ActionAvailability, type ActionSceneUsage, type ActionSceneView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { SettingsRenderPrimitives } from "./settings-renderer.js";
 import type { WebProjectNavigation } from "./settings-navigation.js";
 import { CAPABILITY_SETTINGS_SECTIONS, listedSettingsSections, type CapabilitySection } from "./platform-settings-registry.js";
 import { renderCallRow, type CallRowView } from "./call-row.js";
+
+/** A refusal shows its own words when it carries a text key (a scene mismatch does); `reason` stays the fallback for plain refusals. */
+const unavailableText = (availability: Extract<ActionAvailability, { available: false }>): string =>
+  availability.text_key ? uiText.text(availability.text_key, availability.text_args) : availability.reason;
 
 export type { CapabilitySection } from "./platform-settings-registry.js";
 export interface CapabilitiesView {
@@ -70,10 +74,10 @@ export function createCapabilitiesRenderer(p: SettingsRenderPrimitives, model: C
     const available = [
       ...action.action.audiences.filter(audience => AUDIENCE[audience]).map(audience => `<li><strong>${uiText(AUDIENCE[audience]!)}</strong></li>`),
       ...(model.offered_in ?? []).map(offer => `<li><strong>${uiText("workbench.capabilities.home-item")} · ${e(offer.title)}</strong><span>${e(offer.provider)}</span></li>`),
-      ...(action.action.kind === "judgment" ? (model.scenes ?? []).map(scene => `<li><strong>${e(sceneName(scene))}</strong>${sceneFrom(scene)}<span>${e(scene.definition.trigger)}</span><span>${!scene.compatible ? e(scene.reason ?? uiText.text("workbench.capabilities.input-output-incompatible")) : !scene.availability.available ? e(scene.availability.reason) : uiText("workbench.capabilities.compatible-contract")}</span></li>`) : []),
+      ...(action.action.kind === "judgment" ? (model.scenes ?? []).map(scene => `<li><strong>${e(sceneName(scene))}</strong>${sceneFrom(scene)}<span>${e(scene.definition.trigger)}</span><span>${scene.mismatch ? e(uiText.text(sceneMismatchTextKey(scene.mismatch), { choice: scene.mismatch.choice ?? "" })) : !scene.availability.available ? e(unavailableText(scene.availability)) : uiText("workbench.capabilities.compatible-contract")}</span></li>`) : []),
     ];
     const used = [
-      ...(model.usages ?? []).map(usage => `<li><strong>${link(usage.title, usage.href)}</strong><span>${uiText(usage.enabled ? "workbench.capabilities.enabled" : "workbench.capabilities.switched-off")}${!usage.availability.available ? ` · ${e(usage.availability.reason)}` : ""}</span></li>`),
+      ...(model.usages ?? []).map(usage => `<li><strong>${link(usage.title, usage.href)}</strong><span>${uiText(usage.enabled ? "workbench.capabilities.enabled" : "workbench.capabilities.switched-off")}${!usage.availability.available ? ` · ${e(unavailableText(usage.availability))}` : ""}</span></li>`),
       ...(model.reported_usages ?? []).map(usage => `<li><strong>${link(usage.title, usage.href)}</strong>${usage.detail ? `<span>${e(usage.detail)}</span>` : ""}<span>${e(usage.reporter)} · ${uiText(usage.enabled ? "workbench.capabilities.enabled" : "workbench.capabilities.switched-off")}</span></li>`),
     ];
     const noScenes = action.action.kind === "judgment" && !model.scenes?.length ? `<p>${uiText("workbench.capabilities.no-consumer-scenes-registered-scope-choose-project-check")}</p>` : "";
@@ -85,7 +89,7 @@ export function createCapabilitiesRenderer(p: SettingsRenderPrimitives, model: C
     const properties = action.action.input_schema.properties as Record<string, Record<string, unknown>> | undefined;
     const required = action.action.input_schema.required as readonly string[] | undefined;
     const schema = (label: string, value: unknown) => `<details class="capability-contract"><summary>${uiText(label)}</summary><pre>${e(JSON.stringify(value, null, 2))}</pre></details>`;
-    return `<article class="capability-detail"><a class="capability-back" href="${href("library", filters)}">${icon("back")}${uiText("workbench.capabilities.back-capabilities")}</a><header><div class="capability-detail-meta">${e(libraryProviderText(action))} · ${uiText(kinds[action.action.kind]!)} ${status(action)}</div><h2${titleId(action, "detail")}>${libraryTitle(action)}</h2><p>${e(libraryDescriptionText(action))}</p></header>${!action.availability.available ? `<p class="capability-unavailable" role="status">${e(action.availability.reason)}</p>` : ""}
+    return `<article class="capability-detail"><a class="capability-back" href="${href("library", filters)}">${icon("back")}${uiText("workbench.capabilities.back-capabilities")}</a><header><div class="capability-detail-meta">${e(libraryProviderText(action))} · ${uiText(kinds[action.action.kind]!)} ${status(action)}</div><h2${titleId(action, "detail")}>${libraryTitle(action)}</h2><p>${e(libraryDescriptionText(action))}</p></header>${!action.availability.available ? `<p class="capability-unavailable" role="status">${e(unavailableText(action.availability))}</p>` : ""}
       <section><h3>${uiText("workbench.capabilities.required-input")}</h3>${properties && Object.keys(properties).length ? `<dl class="capability-fields">${Object.entries(properties).map(([name, field]) => `<div><dt><code>${e(name)}</code><small>${uiText(required?.includes(name) ? "workbench.capabilities.required" : "workbench.capabilities.optional")}</small></dt><dd>${e(typeof (field.description ?? field.title) === "string" ? String(field.description ?? field.title) : field.type ?? uiText.text("workbench.capabilities.structured-input"))}</dd></div>`).join("")}</dl>` : `<p>${uiText("workbench.capabilities.review-input-contract-supply-required-parameters")}</p>`}${schema("workbench.capabilities.view-input-contract", action.action.input_schema)}${action.action.output_schema ? schema("workbench.capabilities.view-result-contract", action.action.output_schema) : `<p>${uiText("workbench.capabilities.capability-does-not-declare-fixed-result-structure")}</p>`}</section>
       ${uses(action)}
       <section><h3>${uiText("workbench.capabilities.call-requirements")}</h3><p>${uiText("workbench.capabilities.scope-2")}${uiText("common.punctuation.label-separator")}${uiText(action.action.scope === "home" ? "workbench.capabilities.everywhere" : "workbench.capabilities.project")}</p><p>${uiText("workbench.capabilities.required-permissions")}${uiText("common.punctuation.label-separator")}${e(action.action.permissions.join(", ") || uiText.text("workbench.capabilities.no-additional-permissions"))}</p><details class="capability-contract"><summary>${uiText("workbench.capabilities.capability-identity")}</summary><p><code>${e(action.capability_id)}@${action.version}</code></p></details></section></article>`;

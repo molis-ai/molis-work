@@ -71,6 +71,7 @@
     "risk.overview.none-open-body": "所有风险都已关闭。",
     "risk.overview.show-closed": "看已关闭的",
     "risk.overview.title": "项目风险",
+    "risk.project-deletion.data": "这里的风险、关联与变更记录",
     "risk.presentation.empty": "没有未关闭的风险",
     "risk.presentation.severity-high": "严重",
     "risk.presentation.severity-low": "轻微",

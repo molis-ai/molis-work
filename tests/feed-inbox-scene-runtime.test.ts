@@ -157,6 +157,11 @@ test("FI-1 RAC-482 Inbox lists a rule only when its capability can run the scene
     assert.doesNotMatch(reason, /…|这句话暂时显示不了|This text cannot be shown right now/u, `${locale}: the summary reason is never the unavailable placeholder`);
     assert.doesNotMatch(reason, /^inbox\./u, `${locale}: the summary reason is never a bare key`);
   }
+  // A scene mismatch names the shared words by key, so the reason follows the language of the read.
+  const mismatched = inboxRuntime({ bound: binding, capabilities: [action(FUNCTION)], usages: [{ ...(usage as object),
+    availability: { available: false, code: "actions.binding_invalid", reason: "scene mismatch: choice_unavailable", text_key: "common.scene-mismatch.choice_unavailable", text_args: { choice: "归档" } } } as never] });
+  assert.equal((await read(mismatched, "zh")).summary.reason, "「归档」现在用不了");
+  assert.equal((await read(mismatched, "en")).summary.reason, "“归档” isn’t available right now");
 });
 
 test("FI-1 RAC-483 Inbox keeps a judgment only while its entry is open and unchanged, and judges only open entries", async () => {

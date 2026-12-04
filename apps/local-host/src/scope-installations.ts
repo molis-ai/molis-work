@@ -13,7 +13,7 @@ import { pluginTextReader, pluginNameWords, type PluginTextReader } from "@molis
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import { directoryWordResolver, registeredInstallationText } from "./ui-text-provider.js";
 import { isPersonalSkillPack } from "./installed-plugin-common.js";
-import { SandboxPackageStore } from "./sandbox-package-store.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
 
 /** One installation a call's scope reaches: the Home's, or the calling project's, with a check that it is still the one read. */
 export interface ScopeInstallation extends InstalledPluginEntry {
@@ -102,7 +102,7 @@ async function collectInstallations(source: ProjectPluginHost, homeRows: Install
   }));
   // A personal Skill pack runs in the partitions, not in the Home's own host (user decision 2026-11-28): a Home-level read takes its verified
   // Manifest from its kept package, so the person's own Skills are offered without a project too.
-  const packages = source.options.homeDirectory ? new SandboxPackageStore(source.options.homeDirectory) : undefined;
+  const packages = source.options.homeDirectory ? new PluginPackageStore(source.options.homeDirectory) : undefined;
   const personal = (record: PluginInstanceRecord) => {
     const manifest = packages?.installedManifest(record);
     return isPersonalSkillPack(manifest) ? manifest : undefined;

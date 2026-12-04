@@ -10,9 +10,12 @@
  * process.
  *
  * Every plugin's worker shares the one ExtensionHost process. Before the plugin's code loads, the worker takes away what would let it
- * reach past its own thread: signals (`process.kill`, which would stop the whole process and every other plugin with it) and starting
- * threads of its own (`Worker`, a thread no silence bound watches). Ending its own thread (`process.exit`) stays: that ends only this
- * plugin, and the Host fails its calls.
+ * reach past its own thread: signals (`process.kill`, which would stop the whole process and every other plugin with it), starting
+ * threads of its own (`Worker`, a thread no silence bound watches), and the process-wide ways to reach another thread: named broadcast
+ * channels (`BroadcastChannel`), posting to a thread by id (`postMessageToThread`) and the process's Web Locks (`navigator.locks`,
+ * `worker_threads.locks`). Ending its own thread (`process.exit`) stays: that ends only this plugin, and the Host fails its calls.
+ * What else a thread could share is per thread already, or refused by the process's permission model (the list and its basis are in
+ * `docs/system/security-invariants/S-extension-host-isolation.md`).
  *
  * Bundled alone into `dist/extension-host-process/worker.js`: nothing but Node's built-ins and the files of this directory.
  */
@@ -54,14 +57,26 @@ try {
   post({ t: "load_failed", error: sendError(error) });
 }
 
-/** Refuse signals and new threads to everything that runs in this worker from now on, however it reaches them. */
+/** Refuse signals, new threads and every way to reach another thread to everything that runs in this worker from now on, however it reaches them. */
 function withholdFromPlugins(): void {
-  // A plain function, not an arrow: `new Worker(...)` must reach the refusal too.
+  // A plain function, not an arrow: `new Worker(...)` and `new BroadcastChannel(...)` must reach the refusal too.
   const refuse = (what: string) => function refused(): never {
     throw Object.assign(new Error(`${what} is not available to plugins`), { code: "ERR_ACCESS_DENIED" });
   };
-  for (const name of ["kill", "_kill"]) Object.defineProperty(process, name, { value: refuse("Sending signals"), writable: false, configurable: false });
-  Object.defineProperty(threads, "Worker", { value: refuse("Starting a thread"), writable: false, configurable: false });
+  const withhold = (owner: object, name: string, value: unknown) => Object.defineProperty(owner, name, { value, writable: false, configurable: false });
+  for (const name of ["kill", "_kill"]) withhold(process, name, refuse("Sending signals"));
+  withhold(threads, "Worker", refuse("Starting a thread"));
+  const broadcast = refuse("Broadcasting to other threads");
+  withhold(threads, "BroadcastChannel", broadcast);
+  withhold(globalThis, "BroadcastChannel", broadcast);
+  withhold(threads, "postMessageToThread", refuse("Posting to another thread"));
+  // The process's lock manager is one for every thread: its stand-in refuses every call. A value, not a getter, so that copying the
+  // built-in's exports below does not trip it; replaced on `Navigator.prototype` too, where the real one's getter lives.
+  const refusedLocks = refuse("The process's locks");
+  const locks = Object.freeze({ request: refusedLocks, query: refusedLocks });
+  withhold(threads, "locks", locks);
+  withhold(Object.getPrototypeOf(globalThis.navigator) as object, "locks", locks);
+  withhold(globalThis.navigator, "locks", locks);
   // `import { Worker } from "node:worker_threads"` reads the built-in's named exports, which are copied once: copy them again.
   syncBuiltinESMExports();
 }

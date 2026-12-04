@@ -157,39 +157,76 @@ test("SEC: C-10 plugins in the one ExtensionHost share no globals", async () => 
 
 test("SEC: C-10 a plugin holding another plugin's live call token reaches none of the Host's functions with it", async () => {
   let calls = 0;
-  const channel = `leak-${plugins}`;
-  // B learns the token its own Host call carries (by watching what it posts), and hands it over while that call is still live.
+  // B learns the token its own Host call carries (by watching what it posts); the test hands it to A while that call is still live.
   const b = await load(`import { parentPort } from "node:worker_threads";
   const post = parentPort.postMessage.bind(parentPort);
   let token;
   parentPort.postMessage = message => { if (message?.t === "call") token = message.token; return post(message); };
   export default {
-    leak(fn) {
+    leak(fn, hand) {
       fn();
-      new BroadcastChannel(${JSON.stringify(channel)}).postMessage(token);
+      hand(token);
       return new Promise(resolve => setTimeout(() => resolve(token), 300));
     },
   };`);
   const a = await load(`import { parentPort } from "node:worker_threads";
   export default {
-    steal() {
-      return new Promise(resolve => {
-        const channel = new BroadcastChannel(${JSON.stringify(channel)});
-        channel.onmessage = ({ data: token }) => {
-          for (const ref of [0, 1, 2, 3, 4, 5]) parentPort.postMessage({ t: "call", id: 900000 + ref, token, ref, args: [] });
-          channel.close();
-          resolve(token);
-        };
-      });
+    steal(token) {
+      for (const ref of [0, 1, 2, 3, 4, 5]) parentPort.postMessage({ t: "call", id: 900000 + ref, token, ref, args: [] });
+      return "sent";
     },
   };`);
-  const stolen = a.definition.steal() as Promise<unknown>;
-  const leaked = b.definition.leak(() => { calls++; }) as Promise<unknown>;
-  const token = await stolen;
+  let token: unknown;
+  const leaked = b.definition.leak(() => { calls++; }, (handed: unknown) => { token = handed; }) as Promise<unknown>;
   assert.equal(typeof token, "string");
+  assert.equal(a.definition.steal(token), "sent");
   assert.equal(await leaked, token, "A held the token of B's call while that call was live");
   await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(calls, 1);
+});
+
+test("SEC: C-10 two plugins, and one plugin's instances in two partitions, have no channel between their threads", async () => {
+  const source = `import threads, { BroadcastChannel as ImportedChannel, postMessageToThread, locks } from "node:worker_threads";
+  import { createRequire } from "node:module";
+  const tryIt = async body => { try { await body(); return "allowed"; } catch (error) { return error.code === "ERR_ACCESS_DENIED" ? "refused" : "failed: " + error.message; } };
+  let heard = 0;
+  process.on("workerMessage", () => { heard++; });
+  export default {
+    threadId() { return threads.threadId; },
+    heard() { return heard; },
+    async probe(other) {
+      const required = createRequire(import.meta.url)("node:worker_threads");
+      const realLocks = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(navigator), "locks");
+      return {
+        broadcast: await tryIt(() => new BroadcastChannel("neighbours").postMessage("hi")),
+        importedBroadcast: await tryIt(() => new ImportedChannel("neighbours").postMessage("hi")),
+        requiredBroadcast: await tryIt(() => new required.BroadcastChannel("neighbours").postMessage("hi")),
+        replaceBroadcast: await tryIt(() => { try { globalThis.BroadcastChannel = class {}; } catch {} new BroadcastChannel("neighbours"); }),
+        postToThread: await tryIt(() => postMessageToThread(other, "hi")),
+        requiredPostToThread: await tryIt(() => required.postMessageToThread(other, "hi")),
+        locks: await tryIt(() => navigator.locks.request("neighbours", { ifAvailable: true }, () => {})),
+        importedLocks: await tryIt(() => locks.query()),
+        lockGetter: realLocks?.get ? "allowed" : await tryIt(() => realLocks.value.query()),
+      };
+    },
+  };`;
+  const refused = {
+    broadcast: "refused", importedBroadcast: "refused", requiredBroadcast: "refused", replaceBroadcast: "refused", postToThread: "refused",
+    requiredPostToThread: "refused", locks: "refused", importedLocks: "refused", lockGetter: "refused",
+  };
+  const a = await load(source);
+  const b = await load(source);
+  // The same plugin running in a second partition: another instance of its code, another worker.
+  const directory = join(home, "plugin-packages", a.plugin);
+  const second = await host.load(`${a.plugin}:second-partition`, join(directory, "index.mjs"), { plugin_uuid: a.plugin, name: `Plugin ${a.plugin.slice(-4)}` }) as Record<string, PluginFn>;
+  try {
+    assert.deepEqual(await a.definition.probe(b.definition.threadId()), refused);
+    assert.deepEqual(await b.definition.probe(a.definition.threadId()), refused);
+    assert.deepEqual(await a.definition.probe(second.threadId()), refused);
+    assert.deepEqual(await second.probe(a.definition.threadId()), refused);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.deepEqual([a.definition.heard(), b.definition.heard(), second.heard()], [0, 0, 0]);
+  } finally { host.unload(`${a.plugin}:second-partition`); }
 });
 
 test("SEC: C-03/C-04/C-06 plugin code reads only code roots, and cannot write, connect or start a program", async () => {

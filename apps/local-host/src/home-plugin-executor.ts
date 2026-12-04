@@ -40,7 +40,8 @@ import { forgetSandboxImageBindings, sandboxImageDeclaration, sandboxImageGenera
 import { withSandboxModelSettings } from "./sandbox-model-settings.js";
 import { pluginLocalToolsFor } from "./plugin-local-tools-service.js";
 import { pluginProjectsFor } from "./plugin-projects-service.js";
-import { DIRECTORY_READ_PERMISSION, directoryForHome, type DirectoryGrantService } from "./plugin-directory-service.js";
+import { directoryForHome, type DirectoryGrantService } from "./plugin-directory-service.js";
+import { DIRECTORY_READ_PERMISSION } from "./plugin-service-permissions.js";
 import { ownerFilesGiven, type PluginOwnerFilesBinding } from "./plugin-owner-files-entries.js";
 import { pluginTerminalFor } from "./plugin-terminal-service.js";
 import { disposeWorkTerminalsForOwner, registerWorkTerminalOwner } from "./work-terminal-service.js";

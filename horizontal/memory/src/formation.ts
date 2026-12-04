@@ -21,7 +21,7 @@ export type FormationSlot = NonNullable<MemoryFormationInput["slots"]>[number];
 /** Pending review context is not formal recall: apply the App's current scene and private namespace boundary. */
 export function formationPending(caller: MemoryCaller, entry: MemoryBackendCandidate): boolean {
   const scene = newMemoryClassification(caller, null).classification!.scenes[0]!;
-  return entry.state === "pending" && !!entry.meta.classification?.scenes.some(value => value === scene || value === "common")
+  return !!entry.meta.classification?.scenes.some(value => value === scene || value === "common")
     && (!entry.meta.namespace || entry.meta.namespace === caller.plugin_id)
     && (!entry.meta.session_ref || entry.meta.session_ref.id === caller.session_id)
     && (entry.meta.expires_at_ms === undefined || entry.meta.expires_at_ms > Date.now());
@@ -65,7 +65,7 @@ export function formationSources(caller: MemoryCaller, snapshot: FormationSnapsh
   const originals = supplied.filter(source => source.speaker.kind === "person" && source.speaker.id === caller.actor_id
     && source.derivation === "original" && Number.isFinite(source.occurred_at_ms));
   const matching = snapshot.pending.filter(({ note, entry }) => note.basis === "explicit" && note.from === "extraction"
-    && entry.state === "pending" && entry.suggested_basis !== "inferred" && entry.sources?.length
+    && entry.suggested_basis !== "inferred" && entry.sources?.length
     && originals.some(source => theirWords(entry.text, [source.text]) !== null));
   const refs: AgentMemorySourceRef[] = [...new Map([...matching.flatMap(({ entry }) => entry.sources ?? []), ...originals]
     .map(source => [source.event_id, { event_id: source.event_id, version: source.version }])).values()];
@@ -97,6 +97,6 @@ export function formedRecord(caller: MemoryCaller, slot: FormationSlot, entry: M
     hold_reason: looksLikeInstruction(entry.text) ?? (basis === "inferred" ? quoted ? "摘自你说的话，需要你认可才会生效" : "只是推断或缺少可核验的原件，需要你认可才会生效"
       : basis === "explicit" ? `${single}只有一份原始表态，需要你认可才会生效`
       : automaticMemoryHold(entry.meta.kind as MemoryKind, basis, place.auto)),
-    supersedes: entry.replacement?.memory_id ?? null, state: entry.state === "promoted" ? "accepted" : entry.state,
-    created_at: new Date(entry.created_at_ms).toISOString(), memory_id: entry.memory_id ?? null };
+    supersedes: entry.replacement?.memory_id ?? null, state: "pending",
+    created_at: new Date(entry.created_at_ms).toISOString(), memory_id: null };
 }

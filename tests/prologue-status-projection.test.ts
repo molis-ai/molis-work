@@ -30,7 +30,7 @@ test("warm status reads the current phase after an asynchronous step board looku
     const directory = { canonical_path: "/tmp/warm-status", realpath_verified: true };
     const session = await adapter.createSession({ ...owner, title: "Warm status", directory });
     await adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader",
-      role: { role_id: "reader", version: 1, execution: "read-only", host_tools: ["board-read", "board-report"], prompts: [] },
+      role: { role_id: "reader", version: 1, execution: "read-only", host_tools: ["board-read", "board-open", "board-report"], prompts: [] },
       execution_plan: plan, text_materials: [{ material_id: "plan", title: plan.title, source_artifact_id: plan.source.artifact_id, source_version: 1, text: JSON.stringify(plan) }],
     });
     const pending = adapter.readSessionStatus(session);

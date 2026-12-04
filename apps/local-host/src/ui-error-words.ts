@@ -52,6 +52,8 @@ const COMMON_ERROR_KEYS = [
   "common.error.upgrade-in-progress",
   "common.error.storage-busy",
   "common.error.storage-no-space",
+  "common.error.storage-unavailable",
+  "common.error.path-protected",
   "common.error.secret-entry-unreadable",
   "common.error.outcome-unknown",
   "common.error.method-not-allowed",
@@ -246,6 +248,11 @@ function statusToErrorKey(status: number): CommonErrorKey {
 function classifyTechnicalMessage(message: string): CommonErrorKey | null {
   const trimmed = message.trim();
   if (!trimmed || trimmed === "能力执行失败") return "common.error.internal";
+
+  // Prologue codes whose meaning is not the model's: checked first, since their messages may quote a timeout or a model failure.
+  if (/\bEFFECT_RECONCILE_REQUIRED\b/u.test(trimmed)) return "common.error.outcome-unknown";
+  if (/\bROOT_PATH_PROTECTED\b/u.test(trimmed)) return "common.error.path-protected";
+  if (/\bSTORAGE_UNAVAILABLE\b/u.test(trimmed)) return "common.error.storage-unavailable";
 
   // Prologue / model codes
   if (/\bMODEL_AUTH\b/u.test(trimmed) || (/\bMODEL_HTTP_ERROR\b/u.test(trimmed) && /\b(?:401|403)\b/u.test(trimmed))) {

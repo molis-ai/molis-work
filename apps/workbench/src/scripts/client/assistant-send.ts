@@ -171,10 +171,10 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
  * waits on a questionnaire whose one text question is among others (the Host marks it `draft_from_composer` with that
  * field), the default is 「写进问卷」 instead: Send writes the words into the card's draft and hands nothing back (R4, D14).
  */
-export const ASSISTANT_RECEIPTS_FACTORY_SCRIPT = String.raw`({ readText, shared, chip, api, work, reload, pact }) => {
+export const ASSISTANT_RECEIPTS_FACTORY_SCRIPT = String.raw`({ readText, shared, chip, api, work, reload }) => {
   const CHOICES = { answer: "workbench.assistant-send.answer-questions-above", draft: "workbench.assistant-send.write-into-form", steer: "workbench.assistant-send.add-turn" };
   const NEXT = { answer: "workbench.assistant-send.switch-to-answer", draft: "workbench.assistant-send.switch-to-draft", steer: "workbench.assistant-send.switch-to-steer" };
-  let asked = "", ask = null, choice = "answer", pacted = null, drawn = "", block = null;
+  let asked = "", ask = null, choice = "answer", drawn = "", block = null;
   const question = (round) => {
     const waiting = round && round.phase === "awaiting-input" ? round.awaiting_input || [] : [];
     return waiting.find((item) => item.from_composer || item.draft_from_composer) || null;
@@ -210,8 +210,8 @@ export const ASSISTANT_RECEIPTS_FACTORY_SCRIPT = String.raw`({ readText, shared,
     /** The question whose draft the next Send fills instead. */
     into: () => !chip.hidden && choice === "draft" ? ask : null,
     /**
-     * After the rounds are drawn: what is still open in the work (the tray; its queue left out when not read), and in the side
-     * pane 「AI 记下的约定」 from the receipts just drawn, redrawn only when it reads differently so focus in it stays.
+     * After the rounds are drawn: what is still open in the work (the tray; its queue left out when not read), then the
+     * work's delivery note.
      */
     after(thread, put, view) {
       const round = view?.rounds.at(-1), tray = round ? shared.tray(thread, view.queued_inputs, round, act(round)) : null;
@@ -225,8 +225,6 @@ export const ASSISTANT_RECEIPTS_FACTORY_SCRIPT = String.raw`({ readText, shared,
         }
       }
       if (block) put(block);
-      const kept = view ? shared.agreements(thread, view.rounds.map((one) => one.run_id)) : null, read = kept ? kept.textContent : "";
-      if (read !== pacted) { pacted = read; pact(kept, kept ? String(kept.querySelectorAll("li").length) : ""); }
     },
   };
 }`;

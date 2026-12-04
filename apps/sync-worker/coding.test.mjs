@@ -9,6 +9,7 @@ import {LocalProjectDatabase,openPluginProjectLibrary} from '@molis-ai/molis-wor
 import {CodingSessionStore,codingManifest} from '@molis-ai/molis-work-plugin-coding';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {createPrologueNodeAdapter,savedAgentHistoryView} from '@molis-ai/molis-work-service-agent-host';
+import {loopbackModel} from '@molis-ai/molis-work-test-kit';
 import {cloudFixture} from './testing.mjs';
 
 test('S-116 PCSYNC-15/22/23 actual Coding sessions and complete saved plans cross Host/Rust/D1/R2 without native authority or echo',async t=>{
@@ -18,7 +19,9 @@ test('S-116 PCSYNC-15/22/23 actual Coding sessions and complete saved plans cros
  for(const [key,value] of Object.entries(env))if(value===undefined)delete process.env[key];else process.env[key]=value;
  t.after(()=>{for(const [key,value] of Object.entries(previous))if(value===undefined)delete process.env[key];else process.env[key]=value;});
  let modelCalls=0;
- t.mock.method(globalThis,'fetch',(url,options)=>String(url).startsWith('https://1.1.1.1/')?Promise.resolve(modelResponse('Real SDK saved reply '+(++modelCalls)+' — 完整原始答复')):cloud.transport(url,options));
+ // The runtime reaches the model through its own transport, so the fake model listens on 127.0.0.1; only sync traffic goes through the cloud fixture.
+ const modelEndpoint=await loopbackModel(t,()=>modelResponse('Real SDK saved reply '+(++modelCalls)+' — 完整原始答复'));
+ t.mock.method(globalThis,'fetch',(url,options)=>cloud.transport(url,options));
  const space=personalStorageSpace('https://auth.example.test','work','alice'),homes=['a','b'].map(id=>join(root,id));homes.forEach(home=>ensureStorageSpace(home,space));
  const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async catalog=>{
   const p=await catalog.createProject({display_name:'Real Coding content',actor_id:'alice'});catalog.addProjectPlugin({project_id:p.project_id,plugin_id:'coding',actor_id:'alice'});return p;
@@ -31,7 +34,7 @@ test('S-116 PCSYNC-15/22/23 actual Coding sessions and complete saved plans cros
   await source.inputs.write(noEffect,id,0,{draft:task,question_drafts:{question:'Full unsent answer '+index}});
  }
  const identity={project_id:project.project_id,plugin_id:codingManifest.plugin_uuid,install_id:'coding-source',actor_id:'web-user'};
- const adapter=await createPrologueNodeAdapter({app:{appId:'io.molis.work',appVersion:'0.0.0'},storageRoot:join(homes[0],'agent-runtime'),modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:'https://1.1.1.1/v1/messages',model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture-only'});
+ const adapter=await createPrologueNodeAdapter({app:{appId:'io.molis.work',appVersion:'0.0.0'},storageRoot:join(homes[0],'agent-runtime'),modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture-only'});
  t.after(()=>adapter.close());
  const runtime=await adapter.createSession({...identity,workspace:'business',title:'Actual saved SDK conversation'});
  await source.setRuntimeSession(noEffect,project.project_id,'saved-session-0',runtime.session_id,'2026-10-19T00:01:00Z');

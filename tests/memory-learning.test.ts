@@ -9,12 +9,14 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import { acquireStorageOwner, initializeMemoryForgetting, openHomeSqliteDatabase, openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_STORE_NAME, AssistantStore, memoryRuntimePolicy, memorySources, memoryExtractor, prologueMemoryBackend, type HostTextGeneration } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { AgentMemoryCandidateEntry, AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemoryFormationResult, AgentMemorySourceSnapshot, AgentRunRef, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemoryFormationResult, AgentMemorySourceSnapshot, AgentRunRef, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { memoryServiceHome, originalMemorySources, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
 import { formationSourceBinding, learnFromQueuedWork, learnFromWork } from "../apps/local-host/dist/memory/memory-learning.js";
 import { MEMORY_EXTRACT } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 function newProjectConvention(prompt: string): string {
   const data = parseFencedMaterials<{
@@ -268,9 +270,8 @@ async function queuedLearning(t: test.TestContext) {
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
   initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   let roundGate: Promise<void> | null = null, modelCalls = 0, alive = true, completeEvidence = false;
-  let duringEffect: () => Promise<void> = async () => {};
   const asked = Promise.withResolvers<void>();
-  t.mock.method(globalThis, "fetch", async () => { asked.resolve(); await roundGate; return cogniaModelResponse("完成。"); });
+  const modelEndpoint = await loopbackModel(t, async () => { asked.resolve(); await roundGate; return cogniaModelResponse("完成。"); });
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME), originals = new AssistantStore(db), ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
   let service: MemoryService, memoryAlive = true, beforeCandidateWrite: (() => void) | undefined;
   let formed = false, afterCandidateRead: (() => Promise<void>) | undefined, afterCandidateCheck: (() => void) | undefined;
@@ -297,7 +298,6 @@ async function queuedLearning(t: test.TestContext) {
       beforeEffect: async () => {
         await control.beforeEffect();
         if (extracted) { const after = afterCandidateCheck; afterCandidateCheck = undefined; after?.(); }
-        await duringEffect();
       },
       assert_current: () => control.assert_current(),
     })) } : {}),
@@ -306,14 +306,13 @@ async function queuedLearning(t: test.TestContext) {
   const observedSources = (sources: ReturnType<typeof memorySources>): ReturnType<typeof memorySources> => ({ ...sources,
     check: async (caller, request) => { if (extracted) { const before = beforeCandidateWrite; beforeCandidateWrite = undefined; before?.(); } return sources.check(caller, request); } });
   const open = async () => {
-    const value = await createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+    const value = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: { ...memoryRuntimePolicy(() => policyOwner, memoryExtractor(home, () => generate)), sources: observedSources(memorySources(home, () => ({ adapter, policy: policyOwner,
         sourceAllowed: (actor, scope, owner, refs) => service.sourceAllowed(actor, scope, owner, refs),
         sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON_ACTOR_ID && owner.project_id === "project-q4"
           && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID,
-      }))), promotion: { policy: "memory.write-gate", version: 1, decide: (caller, request) => service.promotion.decide(caller, request),
-        undo: { prepare: (caller, request) => service.promotion.undo.prepare(caller, request), record: (caller, request) => service.promotion.undo.record(caller, request) } } },
-      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+      }))), promotion: { policy: "memory.write-gate", version: 1, decide: (caller, request) => service.promotion.decide(caller, request) } },
+      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
     const withCaller = value.memory!.withCaller.bind(value.memory!);
     t.mock.method(value.memory!, "withCaller", (caller: Parameters<AgentMemoryCapability["withCaller"]>[0]) => observe(withCaller(caller)));
     memoryAlive = true;
@@ -371,8 +370,7 @@ async function queuedLearning(t: test.TestContext) {
   t.after(async () => { alive = false; memoryAlive = false; await adapter.close(); ledger.close(); storageOwner.release(); db.close(); await rm(home, { recursive: true, force: true }); });
   return { home, originals, service, start, ended, enqueue, settled, empty, attach, outcomes, asked, failures, failed,
     notes: () => ledger.candidates(LOCAL_PERSON_ACTOR_ID),
-    marker: (key: string) => ledger.marker(LOCAL_PERSON_ACTOR_ID, key),
-    allEvidence() { completeEvidence = true; }, duringEffect(fn: typeof duringEffect) { duringEffect = fn; },
+    allEvidence() { completeEvidence = true; },
     get adapter() { return adapter; }, get modelCalls() { return modelCalls; },
     holdRound: (gate: Promise<void>) => { roundGate = gate; }, duringModel: (fn: () => Promise<void>) => { inModel = fn; },
     afterLearning: (fn: () => void) => { afterLearning = fn; },
@@ -518,19 +516,20 @@ for (const revoke of ["archive", "project-owner"] as const) test(`MEM-FORM recei
 
 test("MEM-FORM receipt source check cannot register the old version after a real candidate decision", { timeout: 60_000 }, async t => {
   const fixture = await queuedLearning(t), first = await fixture.start(); await fixture.ended(first.ref);
-  let changed: AgentMemoryCandidateEntry | undefined;
+  let closed: string | undefined;
   fixture.duringReceiptSourceCheck(async () => {
     const bound = fixture.adapter.memory!.withCaller({ ...person, current_scene: "common", purpose: "management" });
     const [pending] = await bound.candidates.list("project", "project-q4"); assert.ok(pending);
-    changed = await bound.candidates.discard({ scope: "project", owner: "project-q4", candidate_id: pending.candidate_id,
+    await bound.candidates.close({ scope: "project", owner: "project-q4", candidate_id: pending.candidate_id,
       expected_version: pending.version, operation_id: "receipt-source-check-decision" });
+    closed = pending.candidate_id;
   });
   fixture.attach(); await fixture.enqueue(first.task);
   assert.equal((await fixture.settled(first.task.key)).state, "failed");
-  assert.ok(changed); assert.equal(changed.state, "discarded"); assert.equal(changed.version, 2);
+  assert.ok(closed);
   assert.deepEqual(fixture.notes(), [], "the old pending version is never saved over the current canonical decision");
-  const [canonical] = await fixture.adapter.memory!.withCaller({ ...person, current_scene: "common", purpose: "management" }).candidates.list("project", "project-q4");
-  assert.deepEqual([canonical?.candidate_id, canonical?.version, canonical?.state], [changed.candidate_id, 2, "discarded"]);
+  assert.deepEqual(await fixture.adapter.memory!.withCaller({ ...person, current_scene: "common", purpose: "management" }).candidates.list("project", "project-q4"), [],
+    "the person's decision stands: the suggestion is no longer pending");
 });
 
 test("MEM-SOURCE-02: old queued text is usable only with matching original identity and full text", { timeout: 60_000 }, async t => {
@@ -650,40 +649,32 @@ test("MEM-V0-A4-L repeated source binding preserves the first business owner's c
 });
 
 
-for (const stage of ["prepare", "record"] as const) test(`MEM-V0-A4-L canonical archive at actual promotion ${stage} authorization preserves only already committed SDK and SQL facts`, { timeout: 60_000 }, async t => {
-  const f = await queuedLearning(t); f.service.savePrefs(person, "project", { preset: "assisted" }); f.allEvidence();
+test("MEM-V0-A4-L canonical archive while an actual promotion waits after the App decided commits nothing new", { timeout: 60_000 }, async t => {
+  const f = await queuedLearning(t); f.service.savePrefs(person, "project", "assisted"); f.allEvidence();
   const first = await f.start(); await f.ended(first.ref); f.attach(); await f.enqueue(first.task);
   assert.equal((await f.settled(first.task.key)).state, "done");
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); t.after(() => release.resolve());
-  let decided = false, prepared = false, afterDecision = 0, blocked = false, callsToRecord = 0, operation = "", sourceCount = 0;
-  const promotion = f.service.promotion, decide = promotion.decide.bind(promotion), prepare = promotion.undo.prepare.bind(promotion.undo), record = promotion.undo.record.bind(promotion.undo);
-  t.mock.method(promotion, "decide", async (caller, request) => { const answer = await decide(caller, request); if (answer === "promote") { decided = true; operation = request.operation_id; sourceCount = request.sources.length; } return answer; });
-  t.mock.method(promotion.undo, "prepare", async (...args) => { await prepare(...args); prepared = true; });
-  t.mock.method(promotion.undo, "record", async (...args) => { callsToRecord++; return record(...args); });
-  f.duringEffect(async () => {
-    const formalCommitted = stage === "record" && prepared && (await f.adapter.memory!.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID,
-      project_id: "project-q4", consumer: "ui", person: true, current_scene: "assistant", purpose: "management" }).list("project", "project-q4")).length === 1;
-    const at = stage === "prepare" ? decided && !prepared && ++afterDecision === 2 : formalCommitted;
-    if (at && !blocked) { blocked = true; entered.resolve(); await release.promise; }
+  let blocked = false, sourceCount = 0;
+  const promotion = f.service.promotion, decide = promotion.decide.bind(promotion);
+  // The SDK commits a promotion in one step once the App's decision returns: the decision is held open, already answered
+  // `promote`, while the original is archived; the commit's own source check then meets the archive.
+  t.mock.method(promotion, "decide", async (caller: Parameters<typeof decide>[0], request: Parameters<typeof decide>[1]) => {
+    const answer = await decide(caller, request);
+    if (answer === "promote" && !blocked) { blocked = true; sourceCount = request.sources.length; entered.resolve(); await release.promise; }
+    return answer;
   });
   const second = await f.start(); await f.ended(second.ref); await f.enqueue(second.task); await entered.promise;
   assert.equal(sourceCount, 2, "the original first Session really participates in the automatic promotion");
   assert.equal((await f.adapter.sessionLifecycle!.archive({ runtime_id: "prologue", session_id: first.ref.session_id })).state, "archived");
   assert.equal(f.originals.get(LOCAL_PERSON_ACTOR_ID, first.work.work_id).archived, false, "the source business bit has deliberately not caught up");
   release.resolve(); assert.equal((await f.settled(second.task.key)).state, "failed");
-  assert.equal(callsToRecord, 0); assert.equal(prepared, stage === "record");
   const read = () => f.adapter.memory!.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", consumer: "ui", person: true, current_scene: "assistant", purpose: "management" });
-  const formal = await read().list("project", "project-q4");
-  assert.equal(formal.length, stage === "record" ? 1 : 0);
-  assert.equal((await read().candidates.list("project", "project-q4")).length, 2, "both candidates predate the archive and remain canonical");
+  assert.deepEqual(await read().list("project", "project-q4"), [], "no formal memory from an archived original");
+  assert.equal((await read().candidates.list("project", "project-q4")).length, 2, "both candidates predate the archive and remain pending");
   assert.equal(f.notes().length, 2, "candidate notes also committed before automatic promotion");
   assert.deepEqual((await f.service.changes(person)), []);
-  const key = `memory-operation:${operation}:promotion-journal`, marker = f.marker(key);
-  assert.equal(marker === null, stage === "prepare");
-  if (stage === "record") assert.equal((marker!.body as { phase: string }).phase, "pending");
   await f.restart();
-  assert.deepEqual((await read().list("project", "project-q4")).map(entry => ({ id: entry.memory_id, version: entry.version })), formal.map(entry => ({ id: entry.memory_id, version: entry.version })));
-  assert.deepEqual(f.marker(key), marker); assert.deepEqual((await f.service.changes(person)), []);
+  assert.deepEqual(await read().list("project", "project-q4"), []); assert.deepEqual((await f.service.changes(person)), []);
 });
 
 test("MEM-FORM BL-1073 the model sees one ID per destination and kind; drafts naming it take the free slots in turn, one past them or one malformed is left out alone (113-6 §5.4), and an empty context is not sent", async t => {

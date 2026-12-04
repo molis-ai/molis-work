@@ -16,6 +16,8 @@ import {createCodingSyncBindings,codingManifest,codingContentReplicationDefiniti
 import {ensureStorageSpace,personalStorageSpace,validateProjectContentReplication} from '@molis-ai/molis-work-storage';
 import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';
 import type {ProjectReplicaRows,SyncEvent} from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 async function fixture(t:TestContext){
  const root=mkdtempSync(join(tmpdir(),'coding-owner-sync-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
@@ -147,8 +149,8 @@ test('S-116 PCSYNC-06 late revocation rolls back imported rows and high-water ma
 // PCSYNC-22/23: real SDK event ledgers, not fabricated session-view metadata.
 test('canonical saved SDK conversations round-trip through the Coding owner with no target execution binding', {timeout:45000},async t=>{
  const f=await fixture(t),p=f.project.project_id,identity={project_id:p,plugin_id:codingManifest.plugin_uuid,install_id:'source-coding',actor_id:'web-user'};
- let calls=0;t.mock.method(globalThis,'fetch',async()=>cogniaModelResponse('Actual SDK reply '+(++calls)+' — 完整中文结尾'));
- const adapter=await createPrologueNodeAdapter({app:{appId:'c1b98244-07c4-4ccb-b3df-d7eeb39157b5',appVersion:'1.0.0'},storageRoot:join(f.root,'sdk'),modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:'https://1.1.1.1/v1/messages',model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture-only'});
+ let calls=0;const modelEndpoint=await loopbackModel(t,async()=>cogniaModelResponse('Actual SDK reply '+(++calls)+' — 完整中文结尾'));
+ const adapter=await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'c1b98244-07c4-4ccb-b3df-d7eeb39157b5',appVersion:'1.0.0'},storageRoot:join(f.root,'sdk'),modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture-only'});
  t.after(()=>adapter.close());const runtime=await adapter.createSession({...identity,workspace:'business',title:'Portable conversation'});
  (await f.stores[0]!.create(noEffect,{project_id:p,session_id:'conversation',title:'Portable conversation',runtime_id:'prologue',at:'2026-10-19T00:00:00Z'}));
  (await f.stores[0]!.setRuntimeSession(noEffect,p,'conversation',runtime.session_id,'2026-10-19T00:00:00Z'));
@@ -167,11 +169,13 @@ test('canonical saved SDK conversations round-trip through the Coding owner with
  const target=f.stores[1]!.get(p,'conversation');assert.equal(target.runtime_session_id,null);assert.equal(target.state,'idle');
  const saved=f.stores[1]!.savedHistory(p,'conversation');assert.equal(saved.length,1);const view=savedAgentHistoryView(saved[0]!);assert.equal(view.runs.length,2);assert.match(JSON.stringify(view),/完整中文结尾/);
  const received=f.replicas[1]!.next();assert.equal(received,null,'archive adoption does not echo or start a new SDK session');
- assert.throws(()=>readSavedAgentHistory(saved[0]!.replace('Actual SDK reply 2','tampered reply')),{code:'agent.history_invalid'});
+ // The SDK export carries no digest (#161/#181): its reader refuses a broken shape, so a run cut before its one terminal event is the damage.
+ const cutTerminal=(json:string)=>{const value=JSON.parse(json) as {runs:Array<{events:unknown[]}>};value.runs.at(-1)!.events.pop();return JSON.stringify(value);};
+ assert.throws(()=>readSavedAgentHistory(cutTerminal(saved[0]!)),{code:'agent.history_invalid'});
  await assert.rejects(()=>adapter.savedHistory.read(runtime.session_id,{...owner,project_id:'foreign'},authorize),{code:'agent.history_scope'});
  await assert.rejects(()=>adapter.savedHistory.read(runtime.session_id,owner,()=>{throw new Error('REVOKED');}),/REVOKED/);
  const before=f.databases[1]!.db.prepare('SELECT archive_json FROM coding_saved_history').get();
- const bad=structuredClone(event),facts=(bad.value as {facts:Record<string,Record<string,import('@molis-ai/molis-work-contracts/platform/sync-transport').ProjectReplicaRow[]>>}).facts.coding_content!.coding_saved_history!;facts[0].archive_json=facts[0].archive_json.replace('Actual SDK reply 2','damaged reply');
+ const bad=structuredClone(event),facts=(bad.value as {facts:Record<string,Record<string,import('@molis-ai/molis-work-contracts/platform/sync-transport').ProjectReplicaRow[]>>}).facts.coding_content!.coding_saved_history!;facts[0].archive_json=cutTerminal(facts[0].archive_json);
  f.replicas[1]!.receive({...bad,operationId:'damaged-history',base:event.revision,revision:event.revision+1});assert.deepEqual(f.databases[1]!.db.prepare('SELECT archive_json FROM coding_saved_history').get(),before);assert.ok(f.replicas[1]!.conflicts().length);
  assert.equal(calls,2,'validation and target reads remain passive');
 });

@@ -1,8 +1,8 @@
 import { isTerminalEventType, type TerminalRunState, type ExactRef, type Runtime } from "@prologue/sdk";
-import type { AgentWorkGraphPort, AgentWorkNode } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentConversationBoardPort, AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentErrors } from "../errors.js";
-import { canTakeUp, eligibleContinuation, readyStep } from "./prologue-collaboration.js";
-import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
+import type { ConversationBoards } from "./prologue-conversation-board.js";
+import type { SessionIndexStore } from "./prologue-session-index.js";
 import { createWorkJobs } from "./prologue-work-jobs.js";
 import { createWorkWaits } from "./prologue-work-waits.js";
 
@@ -10,8 +10,6 @@ type Node = ReturnType<Runtime["boards"]["get"]>["nodes"][number];
 
 /** The work's own step: its rounds stand on it while the work goes on. */
 const ROOT = "work";
-/** Finished parts a work's graph keeps: a work hands out at most a few parts, each with a few follow-ups. */
-const KEEP_FINISHED = 64;
 const ENDED: readonly Node["state"][] = ["succeeded", "failed", "cancelled"];
 /** A step that changed hands or generation (the person ended it, a restart handed it on) is not the round's to end. */
 const NOT_OURS: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_STALE_GENERATION"];
@@ -19,22 +17,13 @@ const boardRef = (id: string) => ({ kind: "task-board", id, revision: 1 }) as Ex
 const codeOf = (error: unknown) => (error as { code?: unknown } | undefined)?.code;
 
 /**
- * A Host work on its own standing graph (specs/prologue-adoption §6.0k): an Assistant Work, the parts it hands to
- * other sessions, and the rounds that stand on them. The work's session holds the root; a part's session holds the
- * part's step. Which graph a session works on is kept in its index; which step a round stands on is the step its
- * session holds there, so neither the work nor the round names a step the graph could disagree with.
+ * A Host work on its session's conversation board (specs/prologue-adoption §6.0k, re-keyed by the user's 12-01 plan): an
+ * Assistant Work, the parts it hands to other sessions, and the rounds that stand on them. The work's session holds the
+ * root cell; a part's session holds the part's cell, and its rounds stand there (a cell held on another conversation's
+ * board, prologue-conversation-board.ts `bindingFor`), so neither the work nor the round names a cell the board could
+ * disagree with.
  */
-export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore) {
-  const admitted = new Map<string, Promise<ExactRef<"task-board">>>();
-  const graph = (key: string) => {
-    let held = admitted.get(key);
-    if (!held) {
-      held = runtime.boards.admit({ nodes: [], idempotencyKey: `molis-work:${key}`, standing: { keepFinished: KEEP_FINISHED } }).then(one => one.ref);
-      admitted.set(key, held);
-      held.catch(() => admitted.delete(key));
-    }
-    return held;
-  };
+export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boards: ConversationBoards) {
   const sessionOf = async (id: string) => {
     const saved = await index.read(id);
     if (!saved) throw agentErrors.session_unknown("这条会话读不到，不能放到工作的任务图上");
@@ -51,10 +40,10 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore) {
       }
       if (!there) {
         try {
-          await runtime.boards.addNode({
+          await runtime.boards.add({
             ref,
             expectedVersion: board.version,
-            node: { id: node.id, title: node.title.slice(0, 120) || "工作", dependsOn: [], ...(node.parent ? { parent: node.parent } : {}), onFailure: "block-for-human", assignee: session },
+            nodes: [{ id: node.id, title: node.title.slice(0, 120) || "工作", dependsOn: [], ...(node.parent ? { parent: node.parent } : {}), onFailure: "block-for-human", assignee: session }],
           });
         } catch (error) {
           if (codeOf(error) !== "TASKBOARD_CONFLICT" || tries >= 2) {
@@ -65,9 +54,8 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore) {
       }
       break;
     }
-    await index.update(session.id, saved => { saved.work_graph = ref.id; });
   };
-  const view = (graph: string, node: Node): AgentWorkNode => {
+  const view = (graph: string, node: Node): AgentBoardCell => {
     const last = node.reports.at(-1), job = jobs.view(graph, node);
     return { node_id: node.id, ...(node.parent ? { parent: node.parent } : {}), title: node.title, state: node.state,
       ...(node.assignee?.kind === "session" ? { session_id: node.assignee.id } : {}),
@@ -76,10 +64,10 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore) {
       ...(node.continuation ? { continuation: { request_key: node.continuation.requestKey, state: node.continuation.state } } : {}),
       ...(job ? { job } : {}) };
   };
-  /** A board is a work's graph when its root is held by a session whose index says it works there. */
+  /** A board is a work's graph when it is a conversation's board whose root cell that conversation holds. */
   const isWorkGraph = async (graph: string) => {
-    const root = runtime.boards.get(boardRef(graph)).nodes.find(node => node.id === ROOT && !node.parent);
-    return root?.assignee?.kind === "session" && (await index.read(root.assignee.id))?.work_graph === graph;
+    const owner = boards.owner(graph), root = runtime.boards.get(boardRef(graph)).nodes.find(node => node.id === ROOT && !node.parent);
+    return owner?.kind === "conversation" && root?.assignee?.kind === "session" && root.assignee.id === owner.session;
   };
   /**
    * End a part's step as the round on it ended, reported by the session that holds it at `generation`. The SDK settles
@@ -116,20 +104,20 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore) {
   };
 
   const waits = createWorkWaits(runtime, ROOT, isWorkGraph), jobs = createWorkJobs(runtime, ROOT, isWorkGraph);
-  const port: AgentWorkGraphPort = {
+  const port: AgentConversationBoardPort = {
     async open(input) {
-      const ref = await graph(input.key);
+      const ref = await boards.open(input.session_id);
       await place(ref, await sessionOf(input.session_id), { id: ROOT, title: input.title });
-      return { graph_id: ref.id };
+      return { taskboard_id: ref.id };
     },
     async add(input) {
-      const ref = boardRef(input.graph_id);
-      const add = async () => place(ref, await sessionOf(input.session_id), { id: input.node_id, title: input.title, parent: input.under ?? ROOT });
+      const ref = boardRef(input.taskboard_id);
+      const add = async () => place(ref, await sessionOf(input.session_id), { id: input.node_id, title: input.title, parent: ROOT });
       if (!input.wait_reason) return add();
       // A step this hand-out adds is ended again when the work cannot wait for it; one that was there already stays as it was.
       const remove = runtime.boards.get(ref).nodes.some(node => node.id === input.node_id) ? undefined
-        : () => port.end({ graph_id: input.graph_id, node_id: input.node_id, note: "没能让这项工作等它，交出撤回" });
-      await waits.handOut(input.graph_id, { node: input.node_id, add, remove }, input.wait_reason);
+        : () => endStep({ taskboard_id: input.taskboard_id, node_id: input.node_id, note: "没能让这项工作等它，交出撤回" });
+      await waits.handOut(input.taskboard_id, { node: input.node_id, add, remove }, input.wait_reason);
     },
     async read(graphId) { return runtime.boards.get(boardRef(graphId)).nodes.map(node => view(graphId, node)); },
     watch(graphId, listener) { return runtime.boards.subscribe(event => { if (event.board === graphId) listener(runtime.boards.get(boardRef(graphId)).nodes.map(node => view(graphId, node))); }); },
@@ -137,37 +125,50 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore) {
     onReady: waits.onReady,
     follow: jobs.follow,
     onJobEnded: jobs.onJobEnded,
+    /** A step nobody ran brought nothing back: the work stops waiting for it before it ends, so its end wakes nothing. */
     async end(input) {
-      const ref = boardRef(input.graph_id), board = runtime.boards.get(ref), node = board.nodes.find(one => one.id === input.node_id);
+      const node = runtime.boards.get(boardRef(input.taskboard_id)).nodes.find(one => one.id === input.node_id);
       if (!node) throw agentErrors.collaboration_unknown("工作的任务图上没有这一步");
-      if (ENDED.includes(node.state) || (input.if_ready && node.state !== "ready")) return;
-      const holder = node.assignee?.kind === "session" ? node.assignee : undefined;
-      await runtime.boards.report({ ref, expectedVersion: board.version, nodeId: node.id, by: undefined, note: input.note.slice(0, 480), atMs: Date.now(), to: "cancelled",
-        ...(input.actor_id ? { human: { kind: "human", id: input.actor_id }, override: true } : holder ? { session: holder } : {}) });
+      if (node.attempts.length) return endStep(input);
+      await waits.withdraw(input.taskboard_id, input.node_id, () => endStep(input));
     },
   };
+  async function endStep(input: Parameters<AgentConversationBoardPort["end"]>[0]): Promise<void> {
+    const ref = boardRef(input.taskboard_id), board = runtime.boards.get(ref), node = board.nodes.find(one => one.id === input.node_id);
+    if (!node) throw agentErrors.collaboration_unknown("工作的任务图上没有这一步");
+    if (ENDED.includes(node.state) || (input.if_ready && node.state !== "ready")) return;
+    const holder = node.assignee?.kind === "session" ? node.assignee : undefined;
+    await runtime.boards.report({ ref, expectedVersion: board.version, nodeId: node.id, by: undefined, note: input.note.slice(0, 480), atMs: Date.now(), to: "cancelled",
+      ...(input.actor_id ? { human: { kind: "human", id: input.actor_id }, override: true } : holder ? { session: holder } : {}) });
+  }
 
   return {
     port,
     failures: () => [...failures],
     /**
-     * Where a round of a session on a work's graph stands: under a continuation's request key when a step of its is ready
-     * to go on (its wait is over), so the round takes it up, unless a refused start spent that key; otherwise the step
-     * it holds there, made ready if it was held for the person.
+     * Where a round of `session` stands: where its conversation board puts it, else, for a work's own session, on the
+     * work's root step, as its rounds stand there while the work goes on (hand-outs and their waits hang on it). A root
+     * held for the person goes back to ready: the person starting a round is their decision, recorded as theirs.
      */
-    async binding(saved: SessionIndex & { work_graph: string }, session: ExactRef<"session">, actor: string): Promise<{ board: string; node: string; requestKey?: string }> {
-      const ready = eligibleContinuation(runtime, session, [boardRef(saved.work_graph)]);
-      if (ready && await canTakeUp(runtime, ready)) return ready;
-      const held = runtime.boards.assignedTo(session).find(entry => entry.ref.id === saved.work_graph)?.nodes.at(-1);
-      if (!held) throw agentErrors.collaboration_unknown("这项工作的任务图上没有这个会话可以接着做的一步");
-      await readyStep(runtime, saved.work_graph, held.id, actor);
-      return { board: saved.work_graph, node: held.id };
+    async binding(session: string, actor: string): Promise<{ board: string; node?: string; requestKey?: string }> {
+      const at = await boards.bindingFor(session);
+      if (at.node || !(await isWorkGraph(at.board))) return at;
+      const ref = boardRef(at.board), step = runtime.boards.get(ref).nodes.find(node => node.id === ROOT && !node.parent);
+      if (!step) return at;
+      // Ending the conversation (archive) cancelled the root; restoring it and starting a round goes on on the same board.
+      if (step.state === "cancelled") await runtime.boards.retry({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: ROOT,
+        human: { kind: "human", id: actor }, note: "你重新开始了这项工作", atMs: Date.now() });
+      else if (ENDED.includes(step.state)) return at;
+      else if (step.state === "blocked") await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: ROOT, by: undefined,
+        human: { kind: "human", id: actor }, override: true, note: "你开始了这项工作的新一轮", atMs: Date.now(), to: "ready" });
+      else if (step.state === "needs-reconciliation") await runtime.boards.transition({ ref, nodeId: ROOT, to: "ready" });
+      return { board: at.board, node: ROOT };
     },
     /** A round on a work's graph ended: a part's step ends the same way; the work's root stays open. */
-    ended(run: ExactRef<"run">, session: ExactRef<"session">, type: TerminalRunState): void {
+    ended(run: ExactRef<"run">, type: TerminalRunState): void {
       const at = runtime.boards.attemptOf(run);
       if (!at || at.node === ROOT) return;
-      void index.read(session.id).then(saved => saved?.work_graph === at.board.id ? endAs(at.board.id, at.node, at.generation, type, `这一轮结束：${type}`) : undefined)
+      void isWorkGraph(at.board.id).then(work => work ? endAs(at.board.id, at.node, at.generation, type, `这一轮结束：${type}`) : undefined)
         .catch(error => { if (!NOT_OURS.includes(codeOf(error))) failed(error, at.board.id, at.node); });
     },
     /**

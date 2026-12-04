@@ -355,7 +355,6 @@ tests/demo-plugin-sample.test.ts
 tests/desktop-shell-bootstrap.test.ts
 tests/diff-plugin.test.ts
 tests/document-import-providers.test.ts
-tests/draft-dialogue-boundaries.test.mjs
 tests/execution-lifetime.test.ts
 tests/form-draft-questions.test.ts
 tests/form-draft-retry.test.ts
@@ -528,3 +527,8 @@ tests/git-worktrees.test.ts
 tests/cli-goals-actions.test.ts
 tests/feed-out-rules.test.ts
 tests/connector-call-control.test.ts
+
+# Goal transport and trusted-review refusals that replaced the boundary scans (113-2, user 12-03): the behavior rejections themselves.
+tests/resident-management-actions.test.ts
+tests/management-door-identity.test.ts
+tests/goal-management-identity.test.ts

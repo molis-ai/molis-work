@@ -55,10 +55,10 @@ const SEEN: Record<AgentCollaborationWait["conditions"][number]["last"]["status"
  * stand. `last` is the body of the round that waited (saved as `last-start:<session>`); `queued` is the round the person
  * queued behind another; `person` means the person chose to go on without it.
  */
-export const wakeBodyOf = (view: CodingWaitView, last: Record<string, unknown>, person = false, queued?: { body: Record<string, unknown>; work_id: string }) => {
+export const wakeBodyOf = (view: CodingWaitView, last: Record<string, unknown>, person = false, queued?: { body: Record<string, unknown> }) => {
   if (view.wait.by === "app") {
     if (!queued) throw codingFailure("coding.server.queued-round-missing");
-    return { ...queued.body, queued_work_id: queued.work_id };
+    return { ...queued.body, queued_wait_id: view.wait.wait_id };
   }
   const what = person ? `你决定不再等${waitingOn(view.wait)}，直接接着做。`
     : view.wait.conditions.map(one => `${one.label}${SEEN[one.last.status]}${one.last.note ? `（${one.last.note}）` : ""}。`).join("\n");

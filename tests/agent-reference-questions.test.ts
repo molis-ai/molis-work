@@ -11,6 +11,8 @@ import type { AgentPendingQuestion, AgentQuestion } from "@molis-ai/molis-work-c
 import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { interactionFields, interactionReferences } from "@molis-ai/molis-work-design-system";
 import { chinesePagePacks, installPageClientText, pageTextForPacks } from "./fixtures/page-text-packs.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 // specs/ai-interaction-experience T2 (AC-28): a reference question names kinds; the person finds objects by name and picks.
 
@@ -82,15 +84,15 @@ const helper = { role_id: "helper", version: 1, workspace: "business" as const, 
 async function rounds(t: TestContext, referenceKindsFor: ReferenceKindsFor | undefined, reply: (body: Body, index: number) => Response, count = 1) {
   const home = await mkdtemp(join(tmpdir(), "agent-reference-kinds-"));
   const bodies: Body[] = [];
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
     const body = JSON.parse(await new Request(input, init).text()) as Body;
     bodies.push(body);
     return reply(body, bodies.length - 1);
   });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "acf86db1-6739-4b65-a50c-49e0d4293f0f", appVersion: "1.0.0" },
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "acf86db1-6739-4b65-a50c-49e0d4293f0f", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"), questionTypes: hostQuestionTypes(), referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue(),
     ...(referenceKindsFor ? { referenceKindsFor } : {}),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",
   });
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
@@ -145,7 +147,7 @@ async function dispatchQuestionChild(t: TestContext, manifest: typeof codingAgen
   const opening = (message: { role?: string; content?: unknown }) => typeof message.content === "string" ? message.content
     : (message.content as Array<{ text?: string }> | undefined ?? []).map(block => block.text ?? "").join("");
   let parent = 0, parentKinds: string[] | undefined;
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
     const body = JSON.parse(await new Request(input, init).text()) as Body & { messages: Array<{ role?: string; content?: unknown }> };
     if (body.messages.some(message => message.role === "user" && opening(message).startsWith("CHILD_ASKS"))) { bodies.push(body); return cogniaModelResponse("问完了"); }
     parent++;
@@ -159,9 +161,9 @@ async function dispatchQuestionChild(t: TestContext, manifest: typeof codingAgen
     return parent === 2 && ref ? cogniaScriptedResponse({ name: "await-subagents", input: { refs: [ref], mode: "all", timeoutMs: 0 } }) : cogniaModelResponse("好");
   });
   const queue = new AgentReviewQueue();
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "b6914130-3f8b-4706-b9a5-ca25ca759cb4", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "b6914130-3f8b-4706-b9a5-ca25ca759cb4", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     questionTypes: hostQuestionTypes(), referenceKinds: hostReferenceKinds(), referenceKindsFor: async () => [external("x_note", "笔记")],
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(() => adapter.close());
   const host = new AgentHost({ reviews: queue }); host.register(adapter);
   const coding = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };

@@ -78,7 +78,7 @@ export class MemorySessionClear {
           out.push({ ...where, kind: "memory", id: one.entry.memory_id, version: one.entry.version, operation_id: this.ports.newId(), learned: true });
       const notes = new Set(this.ports.ledger.candidates(caller.actor_id).filter(note => note.scope === where.scope && note.owner === where.owner).map(note => note.candidate_id));
       for (const one of await this.ports.backend.withCaller(plain).candidates.list(where.scope, where.owner))
-        if (one.state === "pending" && notes.has(one.candidate_id) && !this.ports.forgetting.hidden(where, "memory-candidate", one.candidate_id)
+        if (notes.has(one.candidate_id) && !this.ports.forgetting.hidden(where, "memory-candidate", one.candidate_id)
           && learnedInSession(caller, one.meta, one.sources ?? [], this.ports.sourceSession))
           out.push({ ...where, kind: "memory-candidate", id: one.candidate_id, version: one.version, operation_id: this.ports.newId(), learned: true });
     }
@@ -117,12 +117,15 @@ export class MemorySessionClear {
     const plan = this.load(actor, preview_id, binding);
     return plan.started && [...this.accepted(plan).values()].every(Boolean);
   }
-  authorizePurge(caller: Pick<MemoryCaller, "actor_id" | "memory_session">, target: MemorySessionPurgeTarget): boolean {
-    if (!caller.memory_session) return false;
-    const { selection, ...identity } = target;
-    const plan = this.load(caller.actor_id, selection.operation_id, caller.memory_session);
-    return plan.started && isDeepStrictEqual(selection, selectionFor(plan.binding, plan.operation_id))
-      && plan.targets.some(item => isDeepStrictEqual(item, { ...identity, learned: false })) && [...this.accepted(plan).values()].every(Boolean);
+  /** Every named entry is one this started plan found for the Session (not one it learned), in one of the operation's scopes. */
+  authorizePurge(caller: Pick<MemoryCaller, "actor_id" | "memory_session">, request: {
+    selection: MemorySessionPurgeTarget["selection"]; ids: readonly string[]; scopes: readonly { scope: MemoryScope; owner: string }[] }): boolean {
+    if (!caller.memory_session || !request.ids.length) return false;
+    const plan = this.load(caller.actor_id, request.selection.operation_id, caller.memory_session);
+    return plan.started && isDeepStrictEqual(request.selection, selectionFor(plan.binding, plan.operation_id))
+      && request.ids.every(id => plan.targets.some(item => !item.learned && item.id === id
+        && request.scopes.some(place => place.scope === item.scope && place.owner === item.owner)))
+      && [...this.accepted(plan).values()].every(Boolean);
   }
   async preview(caller: MemoryCaller): Promise<MemorySessionClearPreview> {
     const binding = this.binding(caller), backend = this.ports.backend.withCaller(caller);
@@ -131,13 +134,15 @@ export class MemorySessionClear {
     const unchanged = await backend.observeWrites(), preview_id = this.ports.newId();
     const selection = selectionFor(binding, preview_id);
     const scopes = this.ports.scopes.scopesFor(caller, undefined, true), targets: ClearTarget[] = [], seen = new Set<string>();
-    for (const kind of ["memory", "memory-candidate"] as const) {
+    // One SDK scan covers memories and suggestions alike; each item says which it is.
+    {
       let cursor: string | undefined; const cursors = new Set<string>();
       do {
-        const page = await backend.previewSessionPurge({ kind, selection, ...(cursor ? { cursor } : {}), ...(caller.signal ? { signal: caller.signal } : {}) });
+        const page = await backend.previewSessionPurge({ selection, ...(cursor ? { cursor } : {}), ...(caller.signal ? { signal: caller.signal } : {}) });
         if (page.outcome !== "completed" || page.issues.length) throw memoryErrors.unavailable("会话记忆扫描不完整，没有保存清理计划");
         for (const item of page.items) {
-          if (item.kind !== kind || !id(item.id) || !Number.isSafeInteger(item.version) || item.version < 1
+          const kind = item.kind;
+          if (kind !== "memory" && kind !== "memory-candidate" || !id(item.id) || !Number.isSafeInteger(item.version) || item.version < 1
             || !scopes.some(where => where.scope === item.scope && where.owner === item.owner) || !isDeepStrictEqual(item.session_ref, selection.session_ref))
             throw memoryErrors.forbidden("会话记忆包含不可核验的固定身份，没有保存清理计划");
           const target: ClearTarget = { kind, id: item.id, scope: item.scope as MemoryScope, owner: item.owner, version: item.version,
@@ -216,8 +221,8 @@ export class MemorySessionClear {
         if (!learned) await backend.purgeSessionTarget({ ...identity, selection: selectionFor(plan.binding, preview_id), ...signal });
         else {
           const condition = { scope, owner, operation_id, expected_version: version, ...signal };
-          if (target.kind === "memory") await ordinary.remove({ ...condition, memory_id: id });
-          else await ordinary.candidates.purge({ ...condition, candidate_id: id });
+          // One table: a waiting suggestion is an entry too, removed the same way.
+          await ordinary.remove({ ...condition, memory_id: id });
         }
         await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted();
         this.ports.ledger.transaction(() => {

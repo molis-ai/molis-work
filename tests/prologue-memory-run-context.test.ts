@@ -11,6 +11,7 @@ import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION } 
 import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const project = "run-facts", coding = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, consumer: "agent", plugin_id: coding, current_scene: "coding" } as const;
@@ -64,12 +65,10 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
   const policy = strategy === "keyword" ? memory.policy : { ...memory.policy, matrix: { ...matrix,
     rows: matrix.rows.map((row): typeof row => ({ ...row, read: { ...row.read, algorithm: "vector",
       fallback: { algorithm: "keyword", on: ["unavailable"] } } })) } };
-  const open = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"),
+  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"),
     memoryUsage: receipt => { if (failUsage) throw new Error("isolated ledger fault"); service.settleUses(receipt); },
     memory: { ...memory, policy, promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
-      decide: (caller, request) => service.promotion.decide(caller, request),
-      undo: { prepare: (caller, request) => service.promotion.undo.prepare(caller, request),
-        record: (caller, request) => service.promotion.undo.record(caller, request) } } }, modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`,
+      decide: (caller, request) => service.promotion.decide(caller, request) } }, modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`,
       model: "scripted", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await open().catch(async error => {
     ledger.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
@@ -109,8 +108,10 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
       const cost = retrieval.cost; assert.ok(cost, "the SDK's body-free retrieval accounting is retained");
       assert.equal(cost.recaller_calls, 0, "the existing built-in keyword recipe makes no custom recaller call");
       assert.equal(cost.recaller_usage, undefined, "no reported token use is not manufactured as zero");
-      assert.deepEqual([cost.directory_entries, cost.directory_enumerations, cost.directory_traversal, cost.metadata_reads, cost.body_reads, cost.records_scanned],
-        ["unknown", "unknown", "unknown", "unknown", "unknown", "unknown"], "the production App policy redacts physical storage costs");
+      // The runtime reports storage costs as counts only (it no longer has a grant that hides them); paths and bodies stay out (below).
+      assert.ok([cost.directory_entries, cost.directory_enumerations, cost.metadata_reads, cost.body_reads, cost.records_scanned].every(Number.isInteger),
+        "physical storage costs are plain counts");
+      assert.equal(cost.directory_traversal, "bounded");
       assert.ok(cost.candidates_exposed >= 1); assert.ok(Number.isFinite(cost.elapsed_ms) && cost.elapsed_ms >= 0);
       assert.equal(typeof cost.complete, "boolean");
       assert.ok(!JSON.stringify(retrievals).includes(home) && !JSON.stringify(retrievals).includes(expected.text), "retrieval facts contain neither paths nor memory bodies");
@@ -211,10 +212,9 @@ async function runRig(options: { read?: (read: Record<string, unknown>) => Recor
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
     if (ownHome) await rm(home, { recursive: true, force: true });
   };
-  const adapter = await createPrologueNodeAdapter({ app: { appId: options.appId ?? "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"),
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: options.appId ?? "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"),
     memoryUsage: receipt => service.settleUses(receipt), memory: { ...memory, policy, promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
-      decide: (caller, request) => service.promotion.decide(caller, request),
-      undo: { prepare: (caller, request) => service.promotion.undo.prepare(caller, request), record: (caller, request) => service.promotion.undo.record(caller, request) } } },
+      decide: (caller, request) => service.promotion.decide(caller, request) } },
     modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" }).catch(async error => { await close(); throw error; });
   const backend = prologueMemoryBackend(async () => adapter.memory!);
@@ -313,7 +313,8 @@ test("MEM-25 two scenes share one reference without copies, and Molis's authorit
     } finally { await molis.close(); }
     const other = await runRig({ home, appId: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" });
     try {
-      assert.deepEqual(await other.backend.withCaller(person).list("project", project), [], "Molis's authority shows another App nothing");
+      // The runtime asks the App once for the listed scopes and refuses the whole read on a no (it used to answer empty).
+      await assert.rejects(other.backend.withCaller(person).list("project", project), { code: "MEMORY_SCOPE_DENIED" }, "Molis's authority shows another App nothing");
       await assert.rejects(other.save("Release checklist: OTHER_APP", { classification: { scenes: ["coding"], lifecycle: "long-term" } }), { code: "MEMORY_SCOPE_DENIED" });
     } finally { await other.close(); }
     const again = await runRig({ home });

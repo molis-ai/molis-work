@@ -291,7 +291,7 @@ test("on this repository: the list and the quarantine file are valid, the i18n t
   const named = blockingTestFiles(blocking, scripts);
   assert.ok(named.length > 20, "the blocking job's test files were found");
   // The reading itself is checked on the real job: files only a nested script names (`workspace:verify` runs `boundary:test`), a glob, a file a step names.
-  for (const found of ["tests/package-owners.test.mjs", "tests/workbench-registration-boundaries.test.mjs", "tests/action-*.test.ts", "tests/ci-product-subset.test.ts", "tests/goals-query-boundaries.test.mjs"]) {
+  for (const found of ["tests/package-owners.test.mjs", "tests/workbench-registration-boundaries.test.mjs", "tests/action-*.test.ts", "tests/ci-product-subset.test.ts", "tests/goals-host-no-direct-reads.test.ts"]) {
     assert.ok(named.includes(found), `the reading of the blocking job finds ${found}`);
   }
   const patterns = blockingTestPatterns(named);

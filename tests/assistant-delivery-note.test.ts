@@ -36,7 +36,7 @@ const FORBIDDEN = /已生效|部分生效|已遵循|已采纳|已完成/;
 
 /** A work that has everything in it: every kind of line the note can carry. */
 const full = (end: "completed" | "failed" | "stopped" | "cancelled" = "completed"): AssistantWorkView => view(end, [
-  turn("t1", "再加上第三季度的数字", steer("s1", "read", { model_claim: { treatment: "apply-now", kind: "supplement", targets: [], impacts: ["scope", "outputs"], revisions: 1 } })),
+  turn("t1", "再加上第三季度的数字", steer("s1", "read")),
   turn("t2", "不是第三季度，是第四季度", steer("s2", "read", { about: "s1" })),
   turn("t3", "附上图表", steer("s3", "unread", { questions: [{ pending_id: "p1", state: "open" }, { pending_id: "p2", state: "unresolved" }] })),
   turn("n1", "这条是 Molis 的说明", steer("s9", "applied"), "notice"),
@@ -103,19 +103,17 @@ test("RCPT-369: the title is the latest round's, even when a continuation leaves
   for (const phase of ["failed", "stopped", "cancelled"]) assert.equal(deliveryNote(view(phase, undefined, checking))?.end, phase === "failed" ? "failed" : "stopped", `${phase}: from the round, not the work`);
 });
 
-test("RCPT-370: the ledger's facts and the AI's own statement are two groups, each supplement's line a button to its receipt", () => {
+test("RCPT-370: the ledger's facts and the AI's own reports are two groups, each supplement's line a button to its receipt", () => {
   const parts = groups(html(full()));
-  assert.deepEqual(Object.keys(parts).slice(0, 3), ["截至最近一轮：最近一轮已结束", "记录里的", "AI 自己说的，Molis 没有核对"], "the records first, then what the AI says of itself");
   assert.match(parts["记录里的"]!, /data-input="s1"[^>]*>「再加上第三季度的数字」<\/button> · AI 已读到/);
   assert.match(parts["记录里的"]!, /data-input="s3"[^>]*>「附上图表」<\/button> · 这一轮结束时 AI 没读到，留给下一轮 · 为它问的问题：等你回答 · 为它问的问题：这一轮结束时还没回答/, "the ledger's state and its questions");
-  assert.doesNotMatch(parts["记录里的"]!, /立即影响当前这一步|影响/, "what the AI says is not among the facts");
-  assert.match(parts["AI 自己说的，Molis 没有核对"]!, /data-input="s1"[^>]*>「再加上第三季度的数字」<\/button> · 立即影响当前这一步 · 影响范围、已有成果/, "the AI's treatment and what it says it changes");
-  assert.match(parts["AI 自己说的，Molis 没有核对"]!, /data-input="s2"[^>]*>「不是第三季度，是第四季度」<\/button> · AI 读到了，没说怎么处理/, "read, with no statement");
-  assert.doesNotMatch(parts["AI 自己说的，Molis 没有核对"]!, /data-input="s3"/, "unread, no statement: nothing for the AI to say");
+  assert.deepEqual(Object.keys(parts).slice(0, 2), ["截至最近一轮：最近一轮已结束", "记录里的"], "the records first");
+  assert.equal(parts["AI 自己说的，Molis 没有核对"], undefined, "no step reported: nothing the AI said of itself");
   assert.deepEqual(deliveryNote(full())?.supplements.map(one => one.id), ["s1", "s2", "s3"], "send order");
   const planned = full();
   planned.rounds[0]!.steps = steps;
   const stated = groups(html(planned));
+  assert.deepEqual(Object.keys(stated).slice(0, 3), ["截至最近一轮：最近一轮已结束", "记录里的", "AI 自己说的，Molis 没有核对"], "the records first, then what the AI says of itself");
   assert.match(stated["AI 自己说的，Molis 没有核对"]!, /<li>AI 报告的步骤：整理数据 · 模型报告完成<\/li>/, "the AI's list of its own steps: its report of done, not a check");
   assert.match(stated["AI 自己说的，Molis 没有核对"]!, /AI 报告的步骤：画图表 · 进行中.*AI 报告的步骤：写结论 · 还没开始.*AI 报告的步骤：查旧稿 · 已取消/);
   for (const [heading, content] of Object.entries(stated)) if (heading !== "AI 自己说的，Molis 没有核对") assert.doesNotMatch(content, /AI 报告的步骤/, `${heading}: the AI's steps are in its own group only`);
@@ -136,7 +134,7 @@ test("RCPT-370: a correction points back to its original, a notice is not listed
   assert.match(queue, /排在队里：「顺便发给团队」<\/li>/, "the person's own: no mark");
   assert.match(queue, /排在队里：「Molis 补的一句」 · Molis 写的/);
   assert.match(queue, /排在队里：「另一个会话说的」 · 别的会话写的/);
-  assert.equal(groups(html(view("completed", [turn("t1", "补充", steer("s1", "withdrawn"))])))["AI 自己说的，Molis 没有核对"], undefined, "no statement and nothing read: that group is not drawn");
+  assert.equal(groups(html(view("completed", [turn("t1", "补充", steer("s1", "withdrawn"))])))["AI 自己说的，Molis 没有核对"], undefined, "no step reported: that group is not drawn");
 });
 
 test("RCPT-371: the results are the work's result edges only, in their place in the view, and openable by the test the round outcome uses", () => {
@@ -224,7 +222,7 @@ test("RCPT-373: a reply carries the note beside the rows, empty when there is no
 
 test("RCPT-374: the person's words and every title stay text, however they are written", () => {
   const attack = '<img src=x onerror="alert(1)">';
-  const rich = view("completed", [turn("t1", attack + "再加上数字", steer("s1", "read", { model_claim: { treatment: "apply-now", targets: [], impacts: ["scope"], revisions: 1 } })), turn("t2", "改一下", steer("s2", "unread", { about: "s1" }))], {
+  const rich = view("completed", [turn("t1", attack + "再加上数字", steer("s1", "read")), turn("t2", "改一下", steer("s2", "unread", { about: "s1" }))], {
     objects: [result("a", attack, { moved_to: undefined }), result("b", attack, { state: "moved", open: undefined, moved_to: { title: attack, kind: "project" } }), result("c", "x\"onclick=\"y")],
     delegated: [{ work_id: "c1", title: attack, state: "running", follow_ups: 0, created_at: "2026-10-02T09:00:00.000Z" }],
     queued_inputs: [{ input_id: "q1", text: attack, source: "host" }],

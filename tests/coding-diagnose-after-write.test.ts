@@ -206,7 +206,9 @@ test("PA-32 output past the observation limit reaches the model cut by the SDK's
   }
   await round.ended(handle.ref);
   assert.match(round.result("w1") ?? "", /\n…\(truncated; full output is in resource [^)]+\)$/);
-  assert.doesNotMatch(round.result("w1") ?? "", /line 2999/);
+  // The SDK keeps the head and the tail and leaves the middle out, saying how much.
+  assert.match(round.result("w1") ?? "", /\n…\(\d+ lines, \d+ bytes omitted\)…\n/);
+  assert.doesNotMatch(round.result("w1") ?? "", /\nline 1500\n/);
   const receipt = await round.adapter.readCommandOutput(round.session, { run_id: handle.ref.run_id, call_id: "w1:diagnostics" });
   assert.equal(receipt.stdout.trim().split("\n").length, 3000);
   assert.equal(receipt.exit_code, 0);

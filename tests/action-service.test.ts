@@ -791,7 +791,7 @@ test("D-29 no caller is made to send a read version: left out it goes through, g
   assert.equal(saved.length, before, "an input mistake writes nothing");
 });
 
-test("113 P 0a PW-7 S-15 a plugin calling as itself is let through only on the Host's `true`: no answer, an answer that throws or anything else refuses, and a refusal before the effect writes nothing", async () => {
+test("113 P 0a PW-7 S-15 a plugin calling as itself is let through only on the Host's `true`: no answer, an answer that throws or anything else refuses, a generated home page is never asked, and a refusal before the effect writes nothing", async () => {
   const write: ActionDefinition = { capability_id: "other.write", version: 1, operation: "command", action: { title: "写", description: "写一条", kind: "operation",
     effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["plugin"], permissions: ["other:write"], subject_kinds: [],
     input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } };
@@ -818,6 +818,13 @@ test("113 P 0a PW-7 S-15 a plugin calling as itself is let through only on the H
   assert.deepEqual(written, [], "no refused call ran its effect");
   assert.equal(await serve(() => true).invoke(plugin, write, { text: "allowed" }), null);
   assert.deepEqual(written, ["allowed"]);
+  // A generated home page's call is not the plugin calling as itself, whatever principal it names: the Host's `true` does not let it
+  // through, and without the permission the action names it is refused before the provider runs.
+  const homePage: ActionCallContext = { ...plugin, home_page: { kind: "home-page", project_id: "project-one", page_id: "page", version: 1 } };
+  let asked = 0;
+  await assert.rejects(serve(() => { asked += 1; return true; }).invoke(homePage, write, { text: "home page" }), { code: "actions.forbidden" });
+  assert.equal(asked, 0, "the permission service is not asked for a generated home page's call");
+  assert.deepEqual(written, ["allowed"], "the home page's refused call wrote nothing");
   // Revoked while the call waits: the question is asked again before the effect, and the effect does not happen (C-09).
   let allowed = true;
   const reached = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();

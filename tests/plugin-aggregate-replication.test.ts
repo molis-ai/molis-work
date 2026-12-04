@@ -195,18 +195,18 @@ test('Form rejects a tampered captured answer and a child ID owned by another fo
 
 test('Form, Lingguang, Dataset and PPT sync validate limits by Unicode code points and carry a Lingguang body of any length',t=>{
   const f=fixture(t),wide=(n:number)=>'😀'.repeat(n);
-  // F-plugins-rest-01: Form accepts 80-emoji title, 2000-emoji description, 200-emoji question title and 4000-emoji answer.
+  // F-plugins-rest-01: Form has no length bound (B2 F2): an 81-emoji title, 2001-emoji description, 201-emoji question title and 4001-emoji answer sync whole.
   const fa=f.open(openFormStore,0),fb=f.open(openFormStore,1),fra=fa.replica(f.context),frb=fb.replica(f.context);
-  const form=fa.create({title:wide(80)});
-  fa.update(form.id,{description:wide(2000),questions:[{id:'q1',title:wide(200),type:'text',required:true}]});
+  const form=fa.create({title:wide(81)});
+  fa.update(form.id,{description:wide(2001),questions:[{id:'q1',title:wide(201),type:'text',required:true}]});
   fa.publish(form.id);
-  fa.submit(form.id,{q1:wide(4000)},{requestId:'emoji-answer'});
+  fa.submit(form.id,{q1:wide(4001)},{requestId:'emoji-answer'});
   f.send(fra,frb);
   assert.equal(frb.counts().conflicts,0);
-  assert.equal(fb.get(form.id).title,wide(80));
-  assert.equal(fb.get(form.id).description,wide(2000));
-  assert.equal(fb.get(form.id).questions[0]!.title,wide(200));
-  assert.equal(fb.listSubmissions(form.id)[0]!.answers.q1,wide(4000));
+  assert.equal(fb.get(form.id).title,wide(81));
+  assert.equal(fb.get(form.id).description,wide(2001));
+  assert.equal(fb.get(form.id).questions[0]!.title,wide(201));
+  assert.equal(fb.listSubmissions(form.id)[0]!.answers.q1,wide(4001));
 
   // F-plugins-rest-w2-01 / B2 L1: Lingguang accepts a 50-emoji title and a body past the old 200000 cap (decision 70).
   const la=f.open(openLingguangStore,0),lb=f.open(openLingguangStore,1),lra=la.replica(f.context),lrb=lb.replica(f.context);
@@ -216,7 +216,7 @@ test('Form, Lingguang, Dataset and PPT sync validate limits by Unicode code poin
   assert.equal(lb.get(spark.id).title,wide(50));
   assert.equal(lb.get(spark.id).body,longBody);
 
-  // F-plugins-rest-w2-01: Dataset accepts 50-emoji title, column name and snapshot note; rejects >80-code-point note.
+  // F-plugins-rest-w2-01: Dataset accepts emoji title, column name and snapshot note; no length bound (B2 D2).
   const da=f.open(openDatasetStore,0),db=f.open(openDatasetStore,1),dra=da.replica(f.context),drb=db.replica(f.context);
   const table=da.create({title:wide(50)});
   da.update(table.id,{description:wide(1200),columns:[{id:'c1',name:wide(50),type:'text'}]});

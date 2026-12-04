@@ -4,7 +4,7 @@ import { isPresentationOverviewReader } from "@molis-ai/molis-work-plugin-sdk/pr
 import { providerTextOwner, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { WORK_BRIEF_PLUGIN_ID } from "./identity.js";
-import { BRIEF_LIMITS, briefSubjectKey, type SourceRow } from "./model.js";
+import { briefSubjectKey, type SourceRow } from "./model.js";
 
 /**
  * The Host's action directory as the running action's caller sees it (`actions:delegate`). Everything Work Brief knows of another
@@ -78,7 +78,7 @@ function overviewOf(value: unknown, owner: TextOwner): Pick<SourceRow, "summary"
  */
 export async function readBriefSources(directory: BriefDirectory, views: readonly ActionView[], before: readonly SourceRow[], at: string): Promise<SourceRow[]> {
   const known = new Map(before.map(row => [row.plugin_id, row]));
-  const readers = [...overviewReaders(views)].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).slice(0, BRIEF_LIMITS.sources);
+  const readers = [...overviewReaders(views)].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
   return mapLimited(readers, async ([pluginId, matches]): Promise<SourceRow> => {
     const view = matches[0]!, name: OwnedTextRef = view.provider.title_text ?? { literal: view.provider.title }, old = known.get(pluginId);
     const failed = (read: "unreadable" | "unauthorized"): SourceRow => read === "unreadable" && old && (old.read === "ok" || old.read === "stale") && old.read_at

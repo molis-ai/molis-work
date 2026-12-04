@@ -5,7 +5,7 @@ import { BRIEF_LIMITS, type BriefChange, type BriefEdit, type BriefProposal, typ
 
 export const WORK_BRIEF_READ = ["work-brief:read"], WORK_BRIEF_WRITE = ["work-brief:read", "work-brief:write"];
 
-const text = (maxLength: number) => ({ type: "string", minLength: 1, maxLength, pattern: "\\S" } as const);
+const text = (maxLength?: number) => ({ type: "string", minLength: 1, ...(maxLength === undefined ? {} : { maxLength }), pattern: "\\S" } as const);
 const id = text(BRIEF_LIMITS.id);
 const revision = { type: "integer", minimum: 1 } as const;
 const versionNumber = { type: "integer", minimum: 1 } as const;
@@ -14,11 +14,11 @@ const reference = object({ capability_id: text(200), version: { type: "integer",
 
 /** A draft as the assistant (or the person) hands it in: sentences with what they stand on, what waits for the person, and next steps. */
 const draft = object({
-  claims: { ...array(object({ claim_id: id, text: text(BRIEF_LIMITS.claim_text), cites: { ...array(ACTION_SUBJECT_SCHEMA), maxItems: BRIEF_LIMITS.cites },
-    supplied_by: { enum: ["owner"] } }, ["text"])), maxItems: BRIEF_LIMITS.claims },
-  attention: { ...array(object({ subject: ACTION_SUBJECT_SCHEMA, why: text(BRIEF_LIMITS.why), blocked: { type: "boolean" } }, ["subject", "why"])), maxItems: BRIEF_LIMITS.attention },
-  next: { ...array(object({ text: text(BRIEF_LIMITS.next_text), why: text(BRIEF_LIMITS.why), subject: ACTION_SUBJECT_SCHEMA,
-    act: { oneOf: [object({ kind: { const: "assistant" } }), object({ kind: { const: "action" }, reference, input: loose })] } }, ["text", "why", "act"])), maxItems: BRIEF_LIMITS.next },
+  claims: array(object({ claim_id: id, text: text(), cites: array(ACTION_SUBJECT_SCHEMA),
+    supplied_by: { enum: ["owner"] } }, ["text"])),
+  attention: array(object({ subject: ACTION_SUBJECT_SCHEMA, why: text(), blocked: { type: "boolean" } }, ["subject", "why"])),
+  next: array(object({ text: text(), why: text(), subject: ACTION_SUBJECT_SCHEMA,
+    act: { oneOf: [object({ kind: { const: "assistant" } }), object({ kind: { const: "action" }, reference, input: loose })] } }, ["text", "why", "act"])),
 }, ["claims"]);
 
 const stamp = { type: "string" } as const;
@@ -64,8 +64,8 @@ export const workBriefActions = {
     object({ brief: nullableSchema(brief), version: nullableSchema(version), versions: array(loose), proposal: nullableSchema(loose), edits: array(loose), marks: array(loose),
       compared: version, changes }, ["brief", "version", "versions", "proposal", "edits", "marks"]), { concurrent: true }),
   save: define<BriefSaved>()("briefs.save", 1, "保存简报",
-    `交一版草稿，存成简报新的一版。draft.claims 是一句句话（最多 ${BRIEF_LIMITS.claims} 句、每句 ${BRIEF_LIMITS.claim_text} 字）：每句用 cites 列出它依据的对象（kind 与 id，最多 ${BRIEF_LIMITS.cites} 条），保存时以调用者身份逐条读取并记下当时的标题与版本，读不到的以 work_brief.cite_unreadable 拒绝并指出是哪一句的哪一条；本人口述、没有对象可依的句子标 supplied_by: "owner"，不带 cites。draft.attention 是要本人处理的对象与一句原因；draft.next 是下一步（最多 ${BRIEF_LIMITS.next} 个）：act.kind 为 action 时给动作引用与准备好的输入（保存时核对动作在、输入合它的 schema，本人点了才执行），为 assistant 时表示交给助理继续。不给 brief_id 存到项目自己的那一份（没有就建）；new_topic 为 true 时用 title 建一份专题简报。沿用已有句子时带回它的 claim_id。本人改过的句子和草稿不一致时不覆盖：存成提案并在 proposal.conflicts 逐句列出，等本人处理。带 base_version（草稿依据的那一版的版本号）时，简报已不在那一版就以 work_brief.conflict 拒绝。request_id 相同的重复提交返回同一结果。`,
-    "local_write", WRITERS, object({ brief_id: id, new_topic: { type: "boolean" }, title: text(BRIEF_LIMITS.title), base_version: { type: "integer", minimum: 0 }, request_id: text(BRIEF_LIMITS.request_id),
+    `交一版草稿，存成简报新的一版。draft.claims 是一句句话：每句用 cites 列出它依据的对象（kind 与 id），保存时以调用者身份逐条读取并记下当时的标题与版本，读不到的以 work_brief.cite_unreadable 拒绝并指出是哪一句的哪一条；本人口述、没有对象可依的句子标 supplied_by: "owner"，不带 cites。draft.attention 是要本人处理的对象与一句原因；draft.next 是下一步：act.kind 为 action 时给动作引用与准备好的输入（保存时核对动作在、输入合它的 schema，本人点了才执行），为 assistant 时表示交给助理继续。不给 brief_id 存到项目自己的那一份（没有就建）；new_topic 为 true 时用 title 建一份专题简报。沿用已有句子时带回它的 claim_id。本人改过的句子和草稿不一致时不覆盖：存成提案并在 proposal.conflicts 逐句列出，等本人处理；已有一份提案在等时，新的提案替换它，与本人改动一致的草稿照常存成新版，那份提案随之撤下。带 base_version（草稿依据的那一版的版本号）时，简报已不在那一版就以 work_brief.conflict 拒绝。request_id 相同的重复提交返回同一结果。`,
+    "local_write", WRITERS, object({ brief_id: id, new_topic: { type: "boolean" }, title: text(), base_version: { type: "integer", minimum: 0 }, request_id: text(BRIEF_LIMITS.request_id),
       task: ACTION_SUBJECT_SCHEMA, draft }, ["request_id", "draft"]), saved, { concurrent: true, result: true }),
   refresh: define<BriefRefreshed>()("briefs.refresh", 1, "刷新简报",
     "不调用模型：以调用者身份重读各来源的首页概况和现行版每条依据的现状。有变化才存成新的一版并在 changes 里只报变化（哪个来源、哪句话的哪条依据）；没有变化时 changed 为 false、不存新版。读不到的来源标过期（保留上次读到的内容与时间）或缺口，没有权限的标未授权，不编造。本人改过的句子原样保留，固定过的旧版本不动。不给 brief_id 刷新项目自己的那一份（没有就建）。",
@@ -73,7 +73,7 @@ export const workBriefActions = {
     object({ brief, version, changed: { type: "boolean" }, changes }), { concurrent: true, result: true }),
   edit: define<BriefSaved>()("briefs.edit", 1, "修改简报的一句",
     "本人改现行版的一句话（claim_id 与新的 text）、去掉一句（text 为 null），或补一句自己的话（不给 claim_id，记为本人口述）。改动存成新的一版并记为人工修改：以后再生成的草稿与它不一致时不会覆盖它。version 不是现行版时拒绝：固定过的版本以 work_brief.fixed 拒绝。",
-    "local_write", PERSON, object({ brief_id: id, expected_revision: revision, version: versionNumber, claim_id: id, text: nullableSchema(text(BRIEF_LIMITS.claim_text)) },
+    "local_write", PERSON, object({ brief_id: id, expected_revision: revision, version: versionNumber, claim_id: id, text: nullableSchema(text()) },
       ["brief_id", "expected_revision", "text"]), saved, { result: true }),
   resolve: define<BriefSaved>()("proposals.resolve", 1, "处理简报提案",
     "处理一份提案里与人工修改冲突的句子：choices 对每个冲突的 claim_id 选 mine（保留本人的写法）或 theirs（采用草稿的写法），必须每处都选；全部处理完，提案成为简报新的一版。discard 为 true 时放弃整份提案，简报不变。",

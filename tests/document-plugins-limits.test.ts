@@ -47,12 +47,12 @@ test("a workflow hand-off past a receiver's limits is cut to fit instead of bein
   const stored = (await f.bound.invoke(pagesActions.get, { id: page.item_id })).document;
   assert.equal(stored.title, headline.slice(0, 80));
   assert.match(JSON.stringify(stored.body), /the body/);
-  // Form: a title past 80 and a list past the 40 questions a form holds.
+  // Form (B2 F2): a form has no title or question-count bound, so a long title and a long list are kept whole.
   const list = Array.from({ length: 45 }, (_, index) => `- 问题 ${index + 1}？`).join("\n");
   const form = await receive("form", payload("T".repeat(81), list), "workflow:run-2:1");
   const made = (await f.bound.invoke(formActions.get, { id: form.item_id })).form;
-  assert.equal(made.title, "T".repeat(80));
-  assert.equal(made.questions.length, 40);
+  assert.equal(made.title, "T".repeat(81));
+  assert.equal(made.questions.length, 45);
   assert.equal(made.questions[0]!.title, "问题 1？");
   // The same request id is still one form (W4-6-02).
   assert.equal((await receive("form", payload("T".repeat(81), list), "workflow:run-2:1")).item_id, form.item_id);

@@ -3,6 +3,7 @@ import type {
 } from "../modules/attention-resumption.js";
 import type { ContextEdge, ContextEdgeInput, ContextEdgeQuery } from "../modules/context-ledger.js";
 import type { PluginDatabaseTransaction } from "./plugin-database.js";
+import { isPluginUuid } from "./plugin-identity.js";
 import type { PluginSyncCollection } from "./plugin-sync.js";
 import type { Page, PageRequest } from "./refresh.js";
 
@@ -89,6 +90,26 @@ export type PluginAttentionOwnedEntry = AttentionOwnedEntry;
 export interface PluginAttentionEntryReference {
   readonly owner_plugin_uuid: string;
   readonly entry_id: string;
+}
+
+/**
+ * The one string that names an entry across owners, for a list that holds several owners' entries (the Inbox): its pages, routes,
+ * subjects and links. It is `<owner plugin UUID>:<entry id>`. The owner in it only says where to look; who may read or handle the entry
+ * still comes from the call, never from the key. Build it only here and read it only with `attentionEntryOfKey`.
+ */
+export function attentionEntryKey(entry: PluginAttentionEntryReference): string {
+  return `${entry.owner_plugin_uuid}:${entry.entry_id}`;
+}
+
+/**
+ * The entry a key names, or `undefined` for anything that is not a key. It splits at the first ':' only, since an owner's entry id may
+ * hold ':' itself; what precedes it must be spelled as a plugin's UUID. A bare entry id is not a key.
+ */
+export function attentionEntryOfKey(key: string): PluginAttentionEntryReference | undefined {
+  const at = key.indexOf(":");
+  if (at < 0) return undefined;
+  const owner = key.slice(0, at), entryId = key.slice(at + 1);
+  return isPluginUuid(owner) && entryId ? { owner_plugin_uuid: owner, entry_id: entryId } : undefined;
 }
 
 /** A subject of one owner. */

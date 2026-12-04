@@ -14,7 +14,7 @@ import { pageText, withPageText } from "./fixtures/page-text.js";
 
 const escape = (value: unknown) => String(value ?? "").replace(/[&<>"']/gu, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]!));
 const entry = (status: InboxUiEntry["status"]): InboxUiEntry => ({
-  entry_id: "entry-1", revision: 3, subject_type: "feed_item", subject_id: "item-1", reason: "manual", status, kind_label: "Inbox", source_label: "研究库",
+  entry_id: "entry-1", entry_key: "entry-1", revision: 3, subject_type: "feed_item", subject_id: "item-1", reason: "manual", status, kind_label: "Inbox", source_label: "研究库",
   title: "回复\"供应商\"报价", reason_label: "你手工加入", relation_label: "研究库", next_action: "查看原消息", status_label: "待处理", updated_at: "2026-09-28T10:00:00Z",
   available: true, open: { kind: "feed", item_id: "item-1" }, attention_rank: 1, suggested_behavior_ids: [],
 } as InboxUiEntry);

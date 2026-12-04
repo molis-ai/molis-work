@@ -48,13 +48,13 @@ test("inbox rows stay in tab order when selection changes", () => {
     route_prefix: "/projects/inbox-tab-order", filter: "active",
     primitives: { escape: value => String(value ?? ""), icon: () => "", text: pageTextForPacks("zh", packs), formatDate: value => value },
     entries: ["first", "second"].map(id => ({
-      entry_id: id, revision: 1, subject_type: "feed_item", subject_id: id, reason: "manual", status: "open",
+      entry_id: id, entry_key: id, revision: 1, subject_type: "feed_item", subject_id: id, reason: "manual", status: "open",
       kind_label: "Inbox", source_label: "Feed", title: id, reason_label: "Manual", relation_label: "Feed", next_action: "Read", status_label: "Open",
       updated_at: "2026-09-22T00:00:00.000Z", available: true, open: null, attention_rank: 2, suggested_behavior_ids: [],
     })),
   }));
   const rows = [...html.matchAll(/<button\b[^>]*data-inbox-row[^>]*>/g)].map(([tag]) => ({
-    dataset: { inboxEntryId: tag.match(/data-inbox-entry-id="([^"]+)"/)![1]! },
+    dataset: { inboxEntryKey: tag.match(/data-inbox-entry-key="([^"]+)"/)![1]! },
     tabIndex: Number(tag.match(/tabindex="([^"]+)"/)?.[1] ?? 0),
     attributes: new Map<string, string>(), classList: { toggle() {} },
     setAttribute(name: string, value: string) { this.attributes.set(name, value); },
@@ -138,11 +138,11 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
 
   const listed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`);
   assert.equal(listed.status, 200);
-  const listedBody = await listed.json() as { entries: Array<{ entry_id: string; status: string; revision: number; subject_id: string }> };
+  const listedBody = await listed.json() as { entries: Array<{ entry_key: string; status: string; revision: number; subject_id: string }> };
   assert.equal(listedBody.entries.length, 1);
   assert.equal(listedBody.entries[0]?.subject_id, "inbox-plugin-item");
   assert.equal(listedBody.entries[0]?.status, "open");
-  const entryId = listedBody.entries[0]!.entry_id;
+  const entryKey = listedBody.entries[0]!.entry_key;
 
   const pageHtml = await (await webFetch(`${origin}${prefix}/`)).text();
   const page = ownerDocument(pageHtml, "data-inbox-workbench");
@@ -150,7 +150,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   assert.doesNotMatch(pageHtml, /<(?:button|article)\b[^>]*\bdata-(?:inbox-row|feed-entry-id)/, "business rows stay out of the Host document");
   const inboxDirectory = page.match(/data-inbox-directory[\s\S]*?<\/section>/)?.[0] ?? "";
   assert.match(inboxDirectory, /data-inbox-row/);
-  assert.match(inboxDirectory, new RegExp(`data-inbox-entry-id="${entryId}"`));
+  assert.match(inboxDirectory, new RegExp(`data-inbox-entry-key="${entryKey}"`));
   assert.match(page, /inbox-attention-next/);
   assert.match(inboxDirectory, /你手动加入|Inbox · 手动加入/);
   assert.doesNotMatch(inboxDirectory, /正文里包含需要核对的事实/);
@@ -164,7 +164,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   assert.doesNotMatch(pluginDocuments(pageHtml).join("\n"), /data-feed-entry-type="inbox_message"|data-feed-entry-id="inbox:/);
 
   // The person moves the entry along while a 「做完了」 offer read before is still showing; the entry holds no text of its own, only its status.
-  const started = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${entryId}/status`, {
+  const started = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${entryKey}/status`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ status: "in_progress" }),
@@ -175,7 +175,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   // On this machine the last action wins (spec slimming §5.8): no revision is sent, and a caller that still sends one has it dropped.
   // The later click lands on top of the change made in between. The person's handling is the platform's record (batch 113 item 20): the
   // revision stays the owner's, and nothing on the owner's entry is written.
-  const completed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${entryId}/status`, {
+  const completed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${entryKey}/status`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ status: "done" }),
@@ -184,7 +184,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const completedBody = await completed.json() as { entry: { status: string; revision: number } };
   assert.deepEqual([completedBody.entry.status, completedBody.entry.revision], ["done", startedBody.entry.revision]);
 
-  const completedAgain = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${entryId}/status`, {
+  const completedAgain = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${entryKey}/status`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ status: "done", expected_revision: 999 }),
@@ -209,10 +209,10 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   });
   assert.equal(addedSecond.status, 200);
   const secondListed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`);
-  const secondEntry = ((await secondListed.json()) as { entries: Array<{ entry_id: string; status: string; revision: number; subject_id: string }> })
+  const secondEntry = ((await secondListed.json()) as { entries: Array<{ entry_key: string; status: string; revision: number; subject_id: string }> })
     .entries.find((entry) => entry.subject_id === "inbox-plugin-item-2");
   assert.ok(secondEntry);
-  const dismissed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${secondEntry.entry_id}/status`, {
+  const dismissed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${secondEntry.entry_key}/status`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ status: "dismissed" }),
@@ -221,7 +221,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const dismissedBody = await dismissed.json() as { entry: { status: string; revision: number } };
   assert.equal(dismissedBody.entry.status, "dismissed");
   // A 「做完了」 offer still showing after the person ignored the entry is refused by the status rules, not written over it.
-  const doneAfterDismiss = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${secondEntry.entry_id}/status`, {
+  const doneAfterDismiss = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${secondEntry.entry_key}/status`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ status: "done" }),
@@ -302,16 +302,16 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   });
   assert.equal(unbound.status, 200);
   assert.equal((await unbound.json() as { function_key: string | null }).function_key, null);
-  await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_ids: [entryId] }), { code: "actions.binding_required" });
+  await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [entryKey] }), { code: "actions.binding_required" });
 
   const mcp = createActionMcpPorts({ service: actions, context: () => caller, serverInfo: { name: "inbox-test", version: "1" } });
   const statusName = actionMcpToolName(inboxActions.setStatus);
   assert.ok((await mcp.tools).some(tool => tool.name === statusName));
   const reopened = await handleMcpMessage({ id: 1, method: "tools/call", params: { name: statusName,
-    arguments: { entry_id: entryId, status: "open" } } }, mcp);
+    arguments: { entry_key: entryKey, status: "open" } } }, mcp);
   assert.equal((reopened!.result as { isError?: boolean }).isError, false);
-  const internal = await actions.invoke(caller, inboxActions.list, {}) as { entries: Array<{entry_id: string; project_id: string; status: string}> };
-  assert.equal(internal.entries.find(entry => entry.entry_id === entryId)?.status, "open");
+  const internal = await actions.invoke(caller, inboxActions.list, {}) as { entries: Array<{entry_key: string; project_id: string; status: string}> };
+  assert.equal(internal.entries.find(entry => entry.entry_key === entryKey)?.status, "open");
   assert.ok(internal.entries.every(entry => entry.project_id === project.project_id));
   const visible = await (await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`)).json();
   assert.deepEqual(visible, internal, "MCP writes must be visible through the actual HTTP entry");

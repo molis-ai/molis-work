@@ -85,7 +85,7 @@ const actorOf = (scope: Scope, fallback: string) => scope ? scope.caller.audit_a
  * `services.attention` (batch 113 item 20). Reads need `attention:read` and go through the one merged reader (`attention-reader.ts`):
  * every owner's entries, read from where the owner keeps them, a page at a time. `setStatus` is the person's handling: it needs
  * `attention:write` in a writable concurrent call (after `beforeEffect`), writes only the platform's `attention_dispositions` with the
- * call's actor and the platform clock, and never touches the owner's row. `join` is the legacy shared-library owner's write into the
+ * call's actor and the platform clock, and never touches the owner's row. `join` is the shared-library owner's write into the
  * platform's `attention_entries`; it goes with that table in the Goals-move PR.
  */
 export function pluginAttentionFor(manifest: PluginManifest, context: PluginStartContext, database: PluginProjectDatabase | undefined, ports: PluginProjectServicePorts,
@@ -120,15 +120,15 @@ export function pluginAttentionFor(manifest: PluginManifest, context: PluginStar
       return reader.get(entry);
     },
   };
-  const join = legacyJoin(manifest, database, main, ports, gate);
+  const join = sharedLibraryJoin(manifest, database, main, ports, gate);
   return Object.freeze<PluginAttentionClient>(join ? { ...client, join } : client);
 }
 
 /**
- * Legacy: an owner with `databases.project` writes its entries into the platform's `attention_entries` inside its project transaction,
+ * The shared-library path (deleted by the Goals-move PR): an owner with `databases.project` writes its entries into the platform's `attention_entries` inside its project transaction,
  * each change also an event in the project journal. Deleted with that table by the Goals-move PR (batch 113 item 20).
  */
-function legacyJoin(manifest: PluginManifest, database: PluginProjectDatabase | undefined, main: AttentionSqliteDatabase, ports: PluginProjectServicePorts, gate: Gate):
+function sharedLibraryJoin(manifest: PluginManifest, database: PluginProjectDatabase | undefined, main: AttentionSqliteDatabase, ports: PluginProjectServicePorts, gate: Gate):
   PluginAttentionClient["join"] {
   if (!database || !manifest.databases?.project || !manifest.attention?.subjects.length || typeof main.transaction !== "function") return undefined;
   const projectId = ports.project_id, owner = manifest.plugin_uuid, subjects = manifest.attention.subjects;

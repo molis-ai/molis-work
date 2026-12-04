@@ -26,10 +26,10 @@ import { installedReleaseManifest, pluginInstallRecords } from "./plugin-install
  * overview's "waiting on you" all go through; nothing is copied into a platform table.
  */
 
-/** Where one owner's entries are: its own library in the partition, or (legacy) the platform's table in the partition's main database. */
+/** Where one owner's entries are: its own library in the partition, or (the shared-library path) the platform's table in the partition's main database. */
 export type AttentionOwnerLibrary =
   | { readonly kind: "partition"; readonly path: string }
-  /** Legacy: an owner with `databases.project` keeps its entries in `attention_entries`; deleted by the Goals-move PR (batch 113 item 20). */
+  /** The shared-library path: an owner with `databases.project` keeps its entries in `attention_entries`; deleted by the Goals-move PR (batch 113 item 20). */
   | { readonly kind: "shared" }
   | { readonly kind: "unavailable" };
 
@@ -44,7 +44,7 @@ const HIDDEN_STATES: ReadonlySet<PluginInstanceRecord["state"]> = new Set(["disa
 
 /**
  * The owners of a partition's Attention, in `owner_plugin_uuid` order. `home` is the Home the partition is in; without one (a library
- * that is no Home's) only the legacy shared-library owners are read. A plugin the Home's catalog has switched off in this partition is
+ * that is no Home's) only the shared-library owners are read. A plugin the Home's catalog has switched off in this partition is
  * left out; one the catalog does not list (an installed package) counts where it is installed.
  */
 export function attentionOwnersOf(connection: PluginRuntimeDatabase, home: string | undefined, projectId: string): AttentionOwnerSource[] {
@@ -117,7 +117,7 @@ function reportOnce(event: string, owner: string, entryId: unknown, fields: Reco
 
 export const ATTENTION_DEFAULT_PAGE_SIZE = 100;
 
-/** What a read needs of the partition's main database: the installations, the person's handling and the legacy shared entries. */
+/** What a read needs of the partition's main database: the installations, the person's handling and the shared-library owners' entries. */
 export type AttentionMainDatabase = Pick<AttentionSqliteDatabase, "prepare"> & PluginRuntimeDatabase;
 
 export interface AttentionReader {
@@ -134,8 +134,8 @@ export interface AttentionReader {
 }
 
 /**
- * The merged read over one partition. `main` is the partition's main database: the person's handling is there, and so are the legacy
- * shared-library owners' entries (the legacy part goes with the Goals-move PR, batch 113 item 20).
+ * The merged read over one partition. `main` is the partition's main database: the person's handling is there, and so are the
+ * shared-library owners' entries (that part goes with the Goals-move PR, batch 113 item 20).
  */
 export function attentionReader(main: AttentionMainDatabase, home: string | undefined, projectId: string): AttentionReader {
   const owners = attentionOwnersOf(main, home, projectId);

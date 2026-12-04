@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ActionError, DOCUMENT_GENERATION_ROLES, WORKFLOW_CONTENT_VERSIONS, documentGenerationRoleOf, resolveActionSubject, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type DocumentGenerationRole, type WorkflowItemRef, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AttentionEntryRecord, AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import { attentionEntryKey, attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { inboxErrors } from "./errors.js";
 import { INBOX_NEXT_SCENE_ID } from "./scene-options.js";
 import type { InboxPagesGeneration, InboxPagesInputSnapshot, InboxPagesDocument } from "./pages-shapes.js";
@@ -92,7 +93,7 @@ export function createInboxPlugin(): PluginDefinition {
     if (!attention || !database || !scenes || !judgments || !own || !directory) throw new ActionError("actions.unredeemed", "Inbox 需要注意力、项目库、场景、判断账与动作目录服务");
     const ask = <Output>(reference: ActionReference, input: unknown) => directory.invoke<Output>(reference, input);
     const feedMissing = (error: unknown) => error instanceof ActionError && (error.code === "actions.dependency_missing" || error.code === "actions.plugin_disabled");
-    const recordOf = (entry: AttentionEntryRecord): InboxActionEntry => ({ ...entry, project_id: projectId });
+    const recordOf = (entry: AttentionEntryRecord): InboxActionEntry => ({ ...entry, project_id: projectId, entry_key: attentionEntryKey(entry) });
     /** The person's Inbox, every page of it, the latest change first. */
     const waitingEntries = (): AttentionEntryRecord[] => {
       const entries: AttentionEntryRecord[] = [];
@@ -108,14 +109,14 @@ export function createInboxPlugin(): PluginDefinition {
     const asInbox = (error: unknown): unknown =>
       error instanceof ActionError && error.code === "attention.entry_not_found" ? inboxErrors.entry_not_found("Inbox Entry 不存在") : error;
     /**
-     * The entry by Inbox's id for it, which is the owner's `entry_id`: Inbox finds the owner in its own list, then reads the entry from that
-     * owner. An id two owners both hold is not one Inbox can name, so it is not found; Inbox's move to its own library (batch 113 item 20)
-     * settles how Inbox names an entry across owners.
+     * The entry by Inbox's key for it (`attentionEntryKey`: the owner's UUID and the owner's own id), read from that owner. The owner in the
+     * key only says where to look: what this caller may read or change is the call's, and a key that is not one, or names an entry that is
+     * not waiting there, is not found.
      */
-    const entryOf = (entryId: string): AttentionEntryRecord => {
-      const owners = new Set(waitingEntries().filter(entry => entry.entry_id === entryId).map(entry => entry.owner_plugin_uuid));
-      if (owners.size !== 1) throw inboxErrors.entry_not_found("Inbox Entry 不存在");
-      try { return attention.getWaiting({ owner_plugin_uuid: [...owners][0]!, entry_id: entryId }); } catch (error) { throw asInbox(error); }
+    const entryOf = (entryKey: string): AttentionEntryRecord => {
+      const reference = attentionEntryOfKey(entryKey);
+      if (!reference) throw inboxErrors.entry_not_found("Inbox Entry 不存在");
+      try { return attention.getWaiting(reference); } catch (error) { throw asInbox(error); }
     };
     const bindings = new InboxSceneBindings({ get: (statement, ...parameters) => database.get(statement, parameters as never[]) ?? undefined,
       run: () => { throw new ActionError("actions.execution_failed", "读取绑定不写入"); } });
@@ -128,7 +129,7 @@ export function createInboxPlugin(): PluginDefinition {
         }),
       },
       judgmentActions: () => directory.discover(),
-      entry: entryId => { const { entry_id, revision, status, reason, detail, subject_type, subject_id } = entryOf(entryId); return { entry_id, revision, status, reason, detail, subject_type, subject_id }; },
+      entry: entryKey => { const entry = entryOf(entryKey), { revision, status, reason, detail, subject_type, subject_id } = entry; return { entry_key: attentionEntryKey(entry), revision, status, reason, detail, subject_type, subject_id }; },
       content: itemId => ask<InboxFeedContent>(FEED.content, { item_id: itemId }),
       recordEvent: (caller, judgment) => database.transaction(() => caller.beforeEffect(), tx => {
         tx.journal.appendEvent({ eventId: `event-${randomUUID()}`, actorId: caller.audit_actor_id ?? caller.actor_id, type: "judgment_completed", objectType: "judgment",
@@ -154,22 +155,23 @@ export function createInboxPlugin(): PluginDefinition {
       readDocument: async id => (await ask<{ document: InboxPagesDocument }>((await docGen("document.get"))["document.get"], { id })).document,
       generate: async input => ask((await docGen("generate")).generate, { ...input, inputs: [...input.inputs] }),
       generateReference: async () => (await docGen("generate")).generate,
-      readMaterial: async (entryId, caller): Promise<InboxPagesInputSnapshot> => {
+      readMaterial: async (entryKey, caller): Promise<InboxPagesInputSnapshot> => {
         await caller.validate_permissions?.(["inbox:read"]);
         caller.signal?.throwIfAborted();
-        const entry = entryOf(entryId);
+        const entry = entryOf(entryKey);
         if (entry.subject_type !== "feed_item") throw inboxErrors.invalid("只支持整理有原始内容的 Feed 材料");
         if (entry.status !== "open" && entry.status !== "in_progress") throw new ActionError("actions.subject_unavailable", "事项已不在待处理列表中");
         const material = await ask<{ item_id: string; revision: number; title: string; body: string; url: string | null; source_label: string | null; provenance: unknown[] }>(FEED.material, { item_id: entry.subject_id });
-        if (entryOf(entryId).revision !== entry.revision) throw new ActionError("actions.offer_changed", "检查期间原材料或来源已变化，请重新载入");
+        if (entryOf(entryKey).revision !== entry.revision) throw new ActionError("actions.offer_changed", "检查期间原材料或来源已变化，请重新载入");
         caller.signal?.throwIfAborted();
-        return { entry_id: entryId, item_id: material.item_id, revision: material.revision, title: material.title, body: material.body, url: material.url,
+        // `entry_id` is the Pages snapshot's own field (its link back to the entry): Inbox puts its key there.
+        return { entry_id: entryKey, item_id: material.item_id, revision: material.revision, title: material.title, body: material.body, url: material.url,
           source_label: material.source_label, captured_at: new Date().toISOString(), provenance: material.provenance } as InboxPagesInputSnapshot;
       },
-      recheckSource: async (entryId, caller) => {
+      recheckSource: async (entryKey, caller) => {
         await caller.validate_permissions?.(["inbox:read"]);
         caller.signal?.throwIfAborted();
-        await recheckFeedSource(item_id => ask(FEED.material, { item_id }), entryOf(entryId).subject_id);
+        await recheckFeedSource(item_id => ask(FEED.material, { item_id }), entryOf(entryKey).subject_id);
         caller.signal?.throwIfAborted();
       },
     });
@@ -178,7 +180,7 @@ export function createInboxPlugin(): PluginDefinition {
       readSubject: async (subject, caller) => (await resolveActionSubject(subjects, caller, subject)).context,
       readFeed: id => ask<WorkflowPayload>(FEED.read, { item_id: id }),
       receiveFeed: input => ask<WorkflowItemRef>(FEED.receive, input),
-      admit: itemId => ask<{ entry_id: string }>(FEED.admit, { item_id: itemId }),
+      admit: itemId => ask<{ owner_plugin_uuid: string; entry_id: string }>(FEED.admit, { item_id: itemId }),
     };
     const actions = [...createInboxActionHandlers({ ...sceneRuntime.ports, ...pages,
       listEntries: () => waitingEntries().map(recordOf),
@@ -191,8 +193,8 @@ export function createInboxPlugin(): PluginDefinition {
           subject: async entry => (await resolveActionSubject(subjects, caller, inboxOrigin(entry), await directoryOnce())).context,
         });
       },
-      setStatus: async (entryId, status, caller) => {
-        const entry = entryOf(entryId);
+      setStatus: async (entryKey, status, caller) => {
+        const entry = entryOf(entryKey);
         // Reopening is admission too: an ignored item's entries stay closed until the person restores the item, and only Feed can say so.
         if ((status === "open" || status === "in_progress") && entry.subject_type === "feed_item") {
           const admission = await ask<{ admissible: boolean }>(FEED.admission, { item_id: entry.subject_id })
@@ -202,7 +204,7 @@ export function createInboxPlugin(): PluginDefinition {
         await caller.beforeEffect();
         // The person's handling, recorded by the platform apart from the owner's row, as of the revision they acted on; on this machine the
         // last action wins (spec slimming §5.8), and a later write of the owner's is a new state, shown again.
-        const current = entryOf(entryId);
+        const current = entryOf(entryKey);
         // An owner switched off since that read has its entries gone from the write too: the same not-found as a read.
         return recordOf(await attention.setStatus({ owner_plugin_uuid: current.owner_plugin_uuid, entry_id: current.entry_id }, status as AttentionStatus, current.revision)
           .catch((error: unknown) => { throw asInbox(error); }));

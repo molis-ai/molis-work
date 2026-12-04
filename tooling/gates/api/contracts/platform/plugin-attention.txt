@@ -105,3 +105,7 @@ export interface PluginContextLedgerWriter {
     put(input: ContextEdgeInput): ContextEdge;
     remove(key: string, cause: string, recordedAt?: string): ContextEdge | null;
 }
+
+export declare function attentionEntryKey(entry: PluginAttentionEntryReference): string;
+
+export declare function attentionEntryOfKey(key: string): PluginAttentionEntryReference | undefined;

@@ -14,6 +14,7 @@ import { inboxActions, INBOX_ACTION_PERMISSIONS, INBOX_PLUGIN_ID } from "@molis-
 import { publishedFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 /**
  * Optional plugins (Feed, Inbox, Schedule) are looked for on every page of a project; a project without them must not be
@@ -159,7 +160,7 @@ test("RAC-483 a project whose Feed went after Inbox judged one of its items stil
     });
     const rule = withFunctionsService(home, service => service.list().find(row => row.function_key === "system_pick_inbox_next")!, functions);
     await actions.invoke(caller, inboxActions.writeJudgment, { function_key: rule.function_key });
-    const judged = (await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_ids: [entry.entry_id] }) as { judgments: JudgmentRecord[] }).judgments;
+    const judged = (await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }) as { judgments: JudgmentRecord[] }).judgments;
     const recommendations = async (who: ActionCallContext) => (await actions.invoke(who, inboxActions.recommendations, {}) as { judgments: JudgmentRecord[] }).judgments;
     assert.deepEqual(await recommendations(caller), judged);
     // Feed is in the project: a client granted the advice and the rule but not the item's text is refused, not shown fewer judgments.

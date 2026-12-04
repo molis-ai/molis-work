@@ -15,6 +15,8 @@ import type { FunctionsHostOptions } from "../apps/local-host/dist/judgment-rule
 import { createLocalFeedApplication, createLocalFeedSourceService, listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import { sceneCandidateMeter, type SceneCandidateCounts } from "./fixtures/scene-candidate-meter.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { attentionEntryKey, attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 test("QEA-91 Inbox yields between committed judgments so a pending cancellation stops later writes and remaining entries can retry", async () => {
   const home = await mkdtemp(join(tmpdir(), "inbox-batch-cancel-"));
@@ -47,14 +49,14 @@ test("QEA-91 Inbox yields between committed judgments so a pending cancellation 
       await host.sceneClient(reference).bind(caller, { binding_id: inboxSceneBindingId(reference.project_id), scene_id: inboxNextScene.scene_id, scene_version: 1,
         project_id: reference.project_id, enabled: true, function: definition, title: "Inbox 下一步", href: "/" });
       const actions = host.actionClient(reference), history = () => withFunctionsService(home, service => service.listJudgments());
-      await assert.rejects(actions.invoke({ ...caller, signal: controller.signal }, inboxActions.evaluateJudgment, { entry_ids: entries.map(entry => entry.entry_id) }), /cancel batch between entries/);
+      await assert.rejects(actions.invoke({ ...caller, signal: controller.signal }, inboxActions.evaluateJudgment, { entry_keys: entries.map(attentionEntryKey) }), /cancel batch between entries/);
       assert.equal(calls, 1, "the event loop delivers cancellation before the second judgment starts");
-      assert.deepEqual(history().map(record => record.subject.id), [entries[0]!.entry_id]);
+      assert.deepEqual(history().map(record => record.subject.id), [attentionEntryKey(entries[0]!)]);
       cancel = false;
-      const resumed = await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_ids: entries.slice(1).map(entry => entry.entry_id) }) as { judgments: JudgmentRecord[] };
+      const resumed = await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: entries.slice(1).map(attentionEntryKey) }) as { judgments: JudgmentRecord[] };
       assert.equal(resumed.judgments.length, 2);
       const records = history();
-      assert.deepEqual(records.map(record => record.subject.id).sort(), entries.map(entry => entry.entry_id).sort(), "one record per entry, including the committed first result");
+      assert.deepEqual(records.map(record => record.subject.id).sort(), entries.map(entry => attentionEntryKey(entry)).sort(), "one record per entry, including the committed first result");
       await host.withProject(reference, runtime => {
         for (const record of records) assert.equal(runtime.store.db.prepare("SELECT COUNT(*) AS n FROM events WHERE object_id = ?").get(record.judgment_id)?.n, 1);
       });
@@ -109,11 +111,11 @@ test("BFP-05 BL-inbox-update-blocks-host mid-batch permission revocation or plug
         },
       };
       await assert.rejects(
-        actions.invoke(revocableCaller, inboxActions.evaluateJudgment, { entry_ids: entries.slice(0, 3).map(entry => entry.entry_id) }),
+        actions.invoke(revocableCaller, inboxActions.evaluateJudgment, { entry_keys: entries.slice(0, 3).map(attentionEntryKey) }),
         { code: "actions.forbidden" },
       );
       assert.equal(calls, 2, "revocation during entry 1 halts before entry 2 starts");
-      assert.deepEqual(history().map(record => record.subject.id), [entries[0]!.entry_id], "neither entry 1 nor entry 2 writes a judgment");
+      assert.deepEqual(history().map(record => record.subject.id), [attentionEntryKey(entries[0]!)], "neither entry 1 nor entry 2 writes a judgment");
       await host.withProject(reference, runtime => {
         const rows = runtime.store.db.prepare("SELECT object_id FROM events WHERE type LIKE '%judgment_completed'").all() as Array<{ object_id: string }>;
         assert.deepEqual(rows.map(row => row.object_id), [history()[0]!.judgment_id], "only entry 0's judgment event is persisted");
@@ -132,14 +134,14 @@ test("BFP-05 BL-inbox-update-blocks-host mid-batch permission revocation or plug
         });
       });
       await assert.rejects(
-        actions.invoke(caller, inboxActions.evaluateJudgment, { entry_ids: entries.slice(1).map(entry => entry.entry_id) }),
+        actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: entries.slice(1).map(attentionEntryKey) }),
         (error: unknown) => error instanceof ActionError && ["actions.forbidden", "actions.provider_changed", "actions.scene_missing"].includes(error.code),
       );
       assert.equal(calls, 2, "plugin disablement during entry 2 halts before entry 3 starts");
       const committed = history();
       assert.deepEqual(
         committed.map(record => record.subject.id).sort(),
-        [entries[0]!.entry_id, entries[1]!.entry_id].sort(),
+        [attentionEntryKey(entries[0]!), attentionEntryKey(entries[1]!)].sort(),
         "disabled plugin prevents entry 2 and entry 3 from writing to the judgment ledger",
       );
       await host.withProject(reference, runtime => {
@@ -234,13 +236,16 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     assert.equal(before.length, 1);
     assert.equal(before[0]!.project_id, reference.project_id);
     assert.equal(before[0]!.availability.available, true);
-    await assert.rejects(actions.invoke({ ...caller, project_id: "other-project" }, inboxActions.evaluateJudgment, { entry_ids: [entry.entry_id] }), { code: "actions.scope_mismatch" });
-    await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_ids: [entry.entry_id, "foreign-entry"] }));
+    await assert.rejects(actions.invoke({ ...caller, project_id: "other-project" }, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }), { code: "actions.scope_mismatch" });
+    // S-inbox-entry-key: a bare id, another owner's key for the same id, or a key of nothing reaches no entry, and nothing is judged.
+    for (const forged of [entry.entry_id, attentionEntryKey({ owner_plugin_uuid: testPluginUuid("com.example.other-owner"), entry_id: entry.entry_id }), "foreign-entry"]) {
+      await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry), forged] }), { code: "inbox.entry_not_found" }, forged);
+    }
     assert.equal(inputs.length, 0, "the entire selection is checked before calling the model");
-    const result = await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_ids: [entry.entry_id] }) as { judgments: JudgmentRecord[] };
+    const result = await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }) as { judgments: JudgmentRecord[] };
     assert.equal(result.judgments.length, 1);
     assert.deepEqual(result.judgments[0]!.suggested_behavior_ids, ["inbox.done"]);
-    assert.deepEqual(result.judgments[0]!.subject, { kind: "inbox_entry", id: entry.entry_id, project_id: reference.project_id });
+    assert.deepEqual(result.judgments[0]!.subject, { kind: "inbox_entry", id: attentionEntryKey(entry), project_id: reference.project_id });
     const recommendations = async () => (await actions.invoke(caller, inboxActions.recommendations, {}) as { judgments: JudgmentRecord[] }).judgments;
     assert.deepEqual(await recommendations(), result.judgments);
     assert.equal((await actions.invoke(caller, inboxActions.readJudgment, {}) as InboxJudgmentState).summary?.available, true);
@@ -253,10 +258,10 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     });
     // Rebinding to the same function is still a changed configuration revision.
     duringJudgment = async () => { duringJudgment = undefined; await scenes.bind(caller, { ...before[0]!, title: "changed while waiting" }); };
-    await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_ids: [entry.entry_id] }), { code: "actions.binding_changed" });
+    await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }), { code: "actions.binding_changed" });
     assert.equal(history().length, 1);
     duringJudgment = () => { disabled = true; };
-    await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_ids: [entry.entry_id] }), { code: "actions.plugin_disabled" });
+    await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }), { code: "actions.plugin_disabled" });
     assert.equal(history().length, 1);
     assert.deepEqual(await recommendations(), []);
     disabled = false; duringJudgment = undefined;
@@ -288,11 +293,11 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     const summary = (await actions.invoke(caller, inboxActions.readJudgment, {}) as InboxJudgmentState).summary!;
     assert.equal(summary.name, "本地规则"); assert.equal(summary.available, true);
     const legacy = withFunctionsService(home, service => service.recordSceneJudgment({ function_key: unknown.capability_id, function_version: 1,
-      subject: { kind: "inbox_entry", id: entry.entry_id, project_id: reference.project_id }, scene_id: inboxNextScene.scene_id,
+      subject: { kind: "inbox_entry", id: attentionEntryKey(entry), project_id: reference.project_id }, scene_id: inboxNextScene.scene_id,
       outcome: "ok", suggested_behavior_ids: ["inbox.done"], error_code: null }), options);
     assert.deepEqual(await recommendations(), [], "old history without binding and content provenance is retained but cannot claim current advice");
     // The scene reads a Feed item's text from Inbox's own action, so it is run through that action.
-    const consumed = (await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_ids: [entry.entry_id] }) as { judgments: JudgmentRecord[] }).judgments[0]!;
+    const consumed = (await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }) as { judgments: JudgmentRecord[] }).judgments[0]!;
     assert.equal(consumed.function_key, unknown.capability_id);
     assert.deepEqual(consumed.suggested_behavior_ids, ["inbox.done"]);
     assert.equal(history().length, 3);
@@ -303,11 +308,11 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     assert.ok(history().some(record => record.judgment_id === legacy.judgment_id));
     for (const recommendation of ["inbox.compose", "inbox.verify"]) {
       next = recommendation;
-      const result = await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_ids: [entry.entry_id] }) as { judgments: JudgmentRecord[] };
+      const result = await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }) as { judgments: JudgmentRecord[] };
       assert.deepEqual(result.judgments[0]!.suggested_behavior_ids, [recommendation]);
     }
     uncertain = true;
-    const review = await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_ids: [entry.entry_id] }) as { judgments: JudgmentRecord[] };
+    const review = await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }) as { judgments: JudgmentRecord[] };
     assert.equal(review.judgments[0]!.outcome, "needs_review");
     assert.deepEqual(review.judgments[0]!.suggested_behavior_ids, [], "uncertain judgments cannot recommend an action");
     const count = history().length;
@@ -318,24 +323,24 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
         throw Object.assign(new Error("origin revoked"), { code: "fixture.origin_revoked" });
       }
     } };
-    await assert.rejects(actions.invoke(revocableCaller, inboxActions.evaluateJudgment, { entry_ids: [entry.entry_id] }), { code: "fixture.origin_revoked" });
+    await assert.rejects(actions.invoke(revocableCaller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }), { code: "fixture.origin_revoked" });
     assert.equal(history().length, count, "revoking the initiating operation while its judgment runs must prevent history consumption");
     // Change the actual entry while the provider is executing, through its business owner.
     const feed = await host.withProject(reference, runtime => createLocalFeedApplication(runtime.store.db));
     unknownEffect = () => feed.setInboxEntryStatus(reference.project_id, entry.entry_id, "in_progress", entry.revision);
-    await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_ids: [entry.entry_id] }), { code: "actions.subject_changed" });
+    await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }), { code: "actions.subject_changed" });
     assert.equal(history().length, count);
     assert.deepEqual(await recommendations(), [], "an edited entry invalidates previously saved advice");
     bodyUnavailable = true;
     await assert.rejects(recommendations(), { code: "actions.execution_failed" });
-    await actions.invoke(caller, inboxActions.setStatus, { entry_id: entry.entry_id, status: "dismissed" });
+    await actions.invoke(caller, inboxActions.setStatus, { entry_key: attentionEntryKey(entry), status: "dismissed" });
     assert.deepEqual(await recommendations(), [], "a dismissed subject cannot depend on unavailable content for advice");
     const stage = await actions.invoke(caller, inboxActions.stage, {}) as { entries: Array<{ entry_id: string; status: string }>; judgments: JudgmentRecord[] };
     assert.equal(stage.entries.find(item => item.entry_id === entry.entry_id)?.status, "dismissed");
     assert.deepEqual(stage.judgments, []);
     assert.equal(history().length, count);
     bodyUnavailable = false;
-    await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_ids: [entry.entry_id] }), { code: "actions.subject_unavailable" });
+    await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }), { code: "actions.subject_unavailable" });
     assert.deepEqual(await recommendations(), [], "recovering the content read cannot reactivate dismissed advice");
     stop();
     assert.deepEqual(await recommendations(), []);
@@ -345,8 +350,8 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     assert.equal(orphan.availability.available, false);
     assert.equal((await actions.discover(caller)).find(action => action.capability_id === inboxActions.evaluateJudgment.capability_id)!.availability.available, false,
       "the trigger action reflects the missing judgment, not just the saved binding");
-    await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_ids: [entry.entry_id] }), { code: "actions.binding_invalid" });
-    await assert.rejects(scenes.runScene(caller, inboxNextScene, binding.binding_id, { entry_id: entry.entry_id }), { code: "actions.scene_incompatible" });
+    await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }), { code: "actions.binding_invalid" });
+    await assert.rejects(scenes.runScene(caller, inboxNextScene, binding.binding_id, { entry_key: attentionEntryKey(entry) }), { code: "actions.scene_incompatible" });
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -399,7 +404,7 @@ test("admission actions wait for the Inbox next-step judgment beside the project
     // the nested Feed call kept the audience: the material is filed under the hand-in source, not under 「工作流程」.
     await host.withProject(reference, runtime => {
       const feed = createLocalFeedApplication(runtime.store.db);
-      const entry = feed.getInboxEntry(reference.project_id, handed.subject.id);
+      const entry = feed.getInboxEntry(reference.project_id, attentionEntryOfKey(handed.subject.id)!.entry_id);
       assert.equal(entry.detail?.added_by, "web_user");
       const item = feed.getFeedItem(reference.project_id, entry.subject_id);
       assert.equal(item.source_label, "放进来的内容");
@@ -549,7 +554,7 @@ test("F-plugins-rest-w2-02: disabling Feed degrades Inbox list/search/events cle
     });
     const actions = host.actionClient(reference);
     await actions.discover(caller);
-    await actions.invoke(caller, inboxActions.setStatus, { entry_id: entry.entry_id, status: "dismissed" });
+    await actions.invoke(caller, inboxActions.setStatus, { entry_key: attentionEntryKey(entry), status: "dismissed" });
     feedDisabled = true;
     const contentList = await actions.invoke(caller, inboxContentActions.list, {}) as unknown[];
     assert.ok(Array.isArray(contentList));
@@ -560,7 +565,7 @@ test("F-plugins-rest-w2-02: disabling Feed degrades Inbox list/search/events cle
     const events = await actions.invoke(caller, eventsAction, { from: "2026-01-01T00:00:00Z", to: "2027-01-01T00:00:00Z", now: "2026-06-01T00:00:00Z" }) as { events: unknown[] };
     assert.ok(Array.isArray(events.events));
     await assert.rejects(
-      actions.invoke(caller, inboxActions.setStatus, { entry_id: entry.entry_id, status: "open" }),
+      actions.invoke(caller, inboxActions.setStatus, { entry_key: attentionEntryKey(entry), status: "open" }),
       { code: "inbox.invalid" },
     );
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }

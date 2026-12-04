@@ -24,7 +24,7 @@ export interface InboxFeedContent {
 }
 
 /** The entry as the judgment reads it. */
-export interface InboxSceneEntry { readonly entry_id: string; readonly revision: number; readonly status: string; readonly reason: string; readonly detail: unknown;
+export interface InboxSceneEntry { readonly entry_key: string; readonly revision: number; readonly status: string; readonly reason: string; readonly detail: unknown;
   readonly subject_type: string; readonly subject_id: string }
 
 /** A rule the Functions owner has published, with the reference an action call or a binding names it by. */
@@ -66,8 +66,8 @@ export interface InboxSceneRuntimeOptions {
   };
   /** The judgment actions the running action's caller can see: the choices for a rule and the title each is shown under. */
   judgmentActions(): Promise<readonly ActionView[]>;
-  /** Reads the entry from Attention; throws `inbox.entry_not_found`. */
-  entry(entryId: string): InboxSceneEntry;
+  /** Reads the entry from Attention by Inbox's key for it; throws `inbox.entry_not_found`. */
+  entry(entryKey: string): InboxSceneEntry;
   /** Reads the text of one Feed item through Feed's action, for the running action's caller. */
   content(itemId: string): Promise<InboxFeedContent>;
   /** The judgment becomes an event of the entry's history, in the same transaction as the plugin's own rows. */
@@ -84,10 +84,10 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
 } {
   const { projectId, scenes, judgments, bindings } = options;
   const subjectOf = (entry: InboxSceneEntry, item: InboxFeedContent | null): InboxJudgmentSubject =>
-    ({ entry_id: entry.entry_id, revision: entry.revision, status: entry.status, content: judgmentContent(entry, item) });
+    ({ entry_key: entry.entry_key, revision: entry.revision, status: entry.status, content: judgmentContent(entry, item) });
   /** In a scene callback: the entry as Attention has it now, and the item's text as the running action read it. */
-  const fromStaged = (entryId: string): InboxJudgmentSubject => {
-    const entry = options.entry(entryId);
+  const fromStaged = (entryKey: string): InboxJudgmentSubject => {
+    const entry = options.entry(entryKey);
     if (entry.subject_type !== "feed_item") return subjectOf(entry, null);
     const item = stagedContent.getStore()?.content.get(entry.subject_id);
     if (!item) throw new ActionError("actions.subject_unavailable", "请通过 Inbox 的“判断下一步”运行这个场景");
@@ -115,7 +115,7 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
       await stagedContent.getStore()?.effect();
       await context.beforeEffect();
       const judgment = judgments.record({ function: value.function,
-        subject: { kind: "inbox_entry", id: subject.entry_id, project_id: projectId }, scene_id: INBOX_NEXT_SCENE_ID,
+        subject: { kind: "inbox_entry", id: subject.entry_key, project_id: projectId }, scene_id: INBOX_NEXT_SCENE_ID,
         scene_provenance: { binding_id: value.binding_id, binding_revision: value.revision!, function: value.function, subject_revision: subjectRevision(subject) },
         outcome: result.status, suggested_behavior_ids: result.suggested_behavior_ids, error_code: result.error_code ?? null });
       await options.recordEvent(context, judgment);
@@ -140,12 +140,12 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
           reason: !current ? uiText.text("inbox.judgment.rule-unbound") : !current.enabled ? uiText.text("inbox.judgment.paused") : usage && !usage.availability.available ? (usage.availability.text_key ? uiText.text(usage.availability.text_key, usage.availability.text_args) : usage.availability.reason ?? uiText.text("inbox.judgment.unavailable")) : !usage ? uiText.text("inbox.judgment.no-scene-access") : null },
       };
     },
-    recommendations: async (_caller, entryIds) => {
+    recommendations: async (_caller, entryKeys) => {
       const usage = (await scenes.usages()).find(usage => usage.scene_id === INBOX_NEXT_SCENE_ID && usage.binding_id === inboxSceneBindingId(projectId));
       if (!usage?.enabled || !usage.availability.available) return { judgments: [] };
       const held: JudgmentRecord[] = [];
       for (const record of judgments.latest(INBOX_NEXT_SCENE_ID)) {
-        if (entryIds && !entryIds.has(record.subject.id)) continue;
+        if (entryKeys && !entryKeys.has(record.subject.id)) continue;
         const provenance = record.scene_provenance;
         if (record.subject.kind !== "inbox_entry" || !provenance || provenance.binding_id !== usage.binding_id || provenance.binding_revision !== usage.revision
           || provenance.function.capability_id !== usage.function.capability_id || provenance.function.version !== usage.function.version || provenance.function.provider_id !== usage.function.provider_id) continue;
@@ -173,15 +173,15 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
       }
       return { function_key: key };
     },
-    evaluateJudgment: async (ids, caller) => {
+    evaluateJudgment: async (entryKeys, caller) => {
       // The running action as the dispatcher resolved it, provider included: a client's grant names the provider, so a bare reference would read as revoked.
       const effect = async () => { await caller.validate_authority?.(caller.current_action ?? inboxActions.evaluateJudgment); };
       const reads: Awaited<ReturnType<typeof fetched>>[] = [];
       // Local queries and fixed rules can finish entirely in microtasks. Give requests and cancellation a turn between entries;
       // all inputs are still read and checked before the first judgment, and every scene retains its own live effect checks.
-      for (const id of new Set(ids)) {
+      for (const key of new Set(entryKeys)) {
         await setImmediate();
-        reads.push(await fetched(options.entry(id)));
+        reads.push(await fetched(options.entry(key)));
       }
       if (reads.some(({ subject }) => !OPEN(subject.status))) throw new ActionError("actions.subject_unavailable", "已完成或已忽略的事项请先重新打开");
       const content = new Map<string, InboxFeedContent>();
@@ -189,10 +189,10 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
       const results: JudgmentRecord[] = [];
       for (const { subject } of reads) {
         await setImmediate();
-        results.push(await withStagedFeedContent(content, () => scenes.runScene(inboxNextScene, inboxSceneBindingId(projectId), { entry_id: subject.entry_id }), effect) as JudgmentRecord);
+        results.push(await withStagedFeedContent(content, () => scenes.runScene(inboxNextScene, inboxSceneBindingId(projectId), { entry_key: subject.entry_key }), effect) as JudgmentRecord);
         // The model took time: the item's text is read again, and a judgment on text that has since changed is reported as one. It stays in
         // the ledger but no longer matches the entry (`recommendations` compares its text), so it is never adopted.
-        const after = await fetched(options.entry(subject.entry_id));
+        const after = await fetched(options.entry(subject.entry_key));
         if (after.subject.revision !== subject.revision || after.subject.status !== subject.status || after.subject.content !== subject.content) {
           throw new ActionError("actions.subject_changed", "判断期间事项或原始内容已变化，请重新判断");
         }

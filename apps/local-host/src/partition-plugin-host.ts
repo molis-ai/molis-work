@@ -2,7 +2,7 @@ import { OVERVIEW_REFRESH_ENTRY_KEY, type PartitionSyncContext } from "@molis-ai
 import { attentionSyncBindings, declaresAttentionSync } from "./attention-sync.js";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { PERSONAL_SPACE_DIRECTORY, ProjectsModule, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
+import { ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installIdentity, registerPluginOffHere, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { installedLocalePacks } from "./installed-plugin-definition.js";
@@ -17,7 +17,7 @@ import { notePartitionInstalls, pluginInstallRecords } from "./plugin-install-re
 import { BUILTIN_PLUGIN_REGISTRY, builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import {
   ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, forgetInstallationPlatformRecords, forgetPartitionMainOverviewRows,
-  markPartitionChanged, partitionOverviewLibraries, PartitionPlatformServices, registerPartitionDue, type OverviewInstallation,
+  markPartitionChanged, partitionIdsOnDisk, partitionOverviewLibraries, PartitionPlatformServices, registerPartitionDue, type OverviewInstallation,
 } from "./partition-platform-services.js";
 import { onAttentionChangeOf } from "./attention-changes.js";
 import type { PluginPlatform, PluginPlatformEntry } from "./plugin-platform.js";
@@ -25,7 +25,6 @@ import { pluginReachable, projectReachablePlugins } from "./project-action-avail
 import { partitionPluginMembers, type PartitionPluginMembers, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import type { ProjectPluginPorts } from "./project-plugins.js";
-import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { REMINDER_LATE_MS, tellPartitionReminder } from "./partition-reminders.js";
 import { dueWakeupRecord, partitionLifecycleRecords } from "./partition-observation.js";
 import type { DueEntryRecord } from "@molis-ai/molis-work-service-scheduler";
@@ -195,15 +194,6 @@ export function perPartitionPlugins(home: string): ReadonlySet<string> {
  */
 export function partitionCommandCompleted(home: string | undefined, partitionId: string, providerId: string, askedByPage?: string): void {
   existingPartitionPluginHost(home)?.invalidateProviderViews(partitionId, providerId, askedByPage);
-}
-
-/** The partitions whose roots are on disk, by id. */
-function partitionIdsOnDisk(home: string): string[] {
-  return partitionRootsOnDisk(home).flatMap(root => {
-    const name = path.basename(root);
-    if (name.startsWith(".")) return [];
-    return [root === path.join(home, PERSONAL_SPACE_DIRECTORY) ? PERSONAL_SPACE_PROJECT_ID : name];
-  });
 }
 
 /** A restore replaced the Home's files: every partition's libraries are read into the overview again on its next open, and nothing starts. */

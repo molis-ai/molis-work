@@ -282,7 +282,7 @@ export function ownedAttentionRows(db: Pick<AttentionSqliteDatabase, "prepare">)
 }
 
 /**
- * A shared-library owner's entries in the platform's `attention_entries`, one owner's only. Legacy: deleted with that table by the
+ * A shared-library owner's entries in the platform's `attention_entries`, one owner's only. Deleted with that table by the
  * Goals-move PR (batch 113 item 20).
  */
 export function sharedAttentionRows(db: Pick<AttentionSqliteDatabase, "prepare">, projectId: string, owner: string): AttentionOwnerRows {

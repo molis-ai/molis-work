@@ -16,7 +16,7 @@ const text = { type: "string" };
 const nullableText = { type: ["string", "null"] };
 const strings = { type: "array", items: text };
 const revision = { type: "integer", minimum: 1 };
-const entryProperties = { entry_id: text, project_id: text,
+const entryProperties = { entry_key: text, owner_plugin_uuid: text, entry_id: text, project_id: text,
   // Both are the owner plugin's own words, declared in its Manifest (`attention.subjects`).
   subject_type: { type: "string", pattern: ATTENTION_NAME_PATTERN }, subject_id: text,
   reason: { type: "string", pattern: ATTENTION_NAME_PATTERN },
@@ -25,7 +25,7 @@ const entryProperties = { entry_id: text, project_id: text,
 const entrySchema = { type: "object", properties: entryProperties, required: Object.keys(entryProperties) };
 const generationProperties = { request_id: text, project_id: text, request_hash: text,
   status: { enum: ["running", "failed", "completed"] }, document_id: nullableText,
-  instructions: text, title: text, error: nullableText, updated_at: text, entry_ids: strings };
+  instructions: text, title: text, error: nullableText, updated_at: text, entry_keys: strings };
 const generationSchema = { type: "object", properties: generationProperties, required: Object.keys(generationProperties) };
 const documentProperties = { id: text, project_id: text, title: text,
   body: { type: "object", properties: { type: { const: "doc" }, content: { type: "array" } }, required: ["type"] },
@@ -38,8 +38,9 @@ const judgmentProperties = { judgment_id: text, function_key: text, function_ver
   error_code: nullableText, created_at: text };
 const judgmentSchema = { type: "object", properties: judgmentProperties, required: Object.keys(judgmentProperties) };
 
-export type InboxActionEntry = AttentionEntryRecord & { project_id: string };
-export interface InboxStageSubject { readonly entry_id: string; readonly title: string | null; readonly source_label: string | null }
+/** An entry as Inbox gives it: the owner's record, the project, and Inbox's key for it (`attentionEntryKey`), which its actions take. */
+export type InboxActionEntry = AttentionEntryRecord & { project_id: string; entry_key: string };
+export interface InboxStageSubject { readonly entry_key: string; readonly title: string | null; readonly source_label: string | null }
 export interface InboxStageData {
   readonly entries: readonly InboxActionEntry[];
   readonly subjects: readonly InboxStageSubject[];
@@ -77,18 +78,18 @@ export async function readInboxStageSubjects(entries: readonly InboxActionEntry[
   return entries.map(entry => {
     if (entry.subject_type === "feed_item") {
       const item = items.get(entry.subject_id);
-      return { entry_id: entry.entry_id, title: item?.title ?? null, source_label: item?.source_label || item?.source_kind || "Feed" };
+      return { entry_key: entry.entry_key, title: item?.title ?? null, source_label: item?.source_label || item?.source_kind || "Feed" };
     }
     if (entry.subject_type === "source_fault") {
       const source = sources.get(entry.subject_id);
-      return { entry_id: entry.entry_id, title: source?.name ?? null, source_label: source?.name ?? null };
+      return { entry_key: entry.entry_key, title: source?.name ?? null, source_label: source?.name ?? null };
     }
-    return { entry_id: entry.entry_id, title: resolved.get(`${entry.subject_type}\n${entry.subject_id}`) ?? null, source_label: "Molis Work" };
+    return { entry_key: entry.entry_key, title: resolved.get(`${entry.subject_type}\n${entry.subject_id}`) ?? null, source_label: "Molis Work" };
   });
 }
 
-export type InboxPagesResult = Omit<InboxPagesGeneration, "inputs"> & { entry_ids: string[] };
-export interface InboxGeneratedPages { document: InboxPagesDocument; replayed: boolean; request_id: string; entry_ids: string[] }
+export type InboxPagesResult = Omit<InboxPagesGeneration, "inputs"> & { entry_keys: string[] };
+export interface InboxGeneratedPages { document: InboxPagesDocument; replayed: boolean; request_id: string; entry_keys: string[] }
 
 function action<Input, Output>(id: string, version: number, title: string, description: string, operation: ActionShape,
   input: ActionSchema, output: ActionSchema, permissions: string[], requiredScene?: { scene_id: string; version: number }, requiredActions?: readonly ActionReference[], execution?: ActionDefinition["action"]["execution"], requiredRoles?: readonly { readonly input_type: string; readonly output_type: string }[]): ActionDefinition<Input, Output> {
@@ -102,11 +103,11 @@ function action<Input, Output>(id: string, version: number, title: string, descr
     ...(["inbox.pages.generate", "inbox.judgment.evaluate", "inbox.entry.status"].includes(id) ? { scheduling: "concurrent" as const } : {}) }, version);
 }
 
-export interface InboxStatusInput { entry_id: string; status: AttentionStatus }
-export interface InboxPagesInput { request_id: string; entry_ids: string[]; title: string; instructions: string }
+export interface InboxStatusInput { entry_key: string; status: AttentionStatus }
+export interface InboxPagesInput { request_id: string; entry_keys: string[]; title: string; instructions: string }
 const stage = action<Record<string, never>, InboxStageData>("inbox.stage.read", 1, "读取 Inbox 舞台", "读取当前事项、主体简介和仍有效的下一步建议；缺失主体保留原事项", "query", empty,
   { type: "object", properties: { entries: { type: "array", items: entrySchema },
-    subjects: { type: "array", items: { type: "object", properties: { entry_id: text, title: nullableText, source_label: nullableText }, required: ["entry_id", "title", "source_label"] } },
+    subjects: { type: "array", items: { type: "object", properties: { entry_key: text, title: nullableText, source_label: nullableText }, required: ["entry_key", "title", "source_label"] } },
     judgment: { type: "object", required: ["name", "enabled", "available", "reason"] }, judgments: { type: "array", items: judgmentSchema } },
     required: ["entries", "subjects", "judgments"] }, ["inbox:read", "feed:read", "evidence:read"]);
 export const inboxActions = {
@@ -119,18 +120,18 @@ export const inboxActions = {
   list: action<Record<string, never>, { entries: readonly InboxActionEntry[] }>("inbox.list", 1, "待处理事项", "读取当前项目的 Inbox 事项与当前版本", "query",
     empty, { type: "object", properties: { entries: { type: "array", items: entrySchema } }, required: ["entries"] }, ["inbox:read"]),
   setStatus: action<InboxStatusInput, { entry: InboxActionEntry }>("inbox.entry.status", 1, "更新事项状态", "更新事项的状态，以最后一次操作为准", "local_write", {
-    type: "object", properties: { entry_id: { type: "string", minLength: 1 }, status: { enum: ["open", "in_progress", "done", "dismissed"] } },
-    required: ["entry_id", "status"],
+    type: "object", properties: { entry_key: { type: "string", minLength: 1 }, status: { enum: ["open", "in_progress", "done", "dismissed"] } },
+    required: ["entry_key", "status"],
   }, { type: "object", properties: { entry: entrySchema }, required: ["entry"] }, ["inbox:write", "attention:write"]),
   pagesResults: action<Record<string, never>, { results: readonly InboxPagesResult[] }>("inbox.pages.results", 1, "生成的文稿", "读取当前项目由 Inbox 材料生成的文稿和运行状态", "query",
     empty, { type: "object", properties: { results: { type: "array", items: generationSchema } }, required: ["results"] }, ["inbox:read", "pages:read"], undefined, undefined, undefined,
     [DOCUMENT_GENERATION_PROTOCOL["generations.list"]]),
   generatePages: action<InboxPagesInput, InboxGeneratedPages>("inbox.pages.generate", 1, "整理成文稿", "根据所选事项生成文稿；重试同一任务时保持 request_id 不变", "local_write", {
-    type: "object", properties: { request_id: { type: "string", pattern: "^[a-zA-Z0-9:_-]{8,128}$" }, entry_ids: ids,
+    type: "object", properties: { request_id: { type: "string", pattern: "^[a-zA-Z0-9:_-]{8,128}$" }, entry_keys: ids,
       title: { type: "string", minLength: 1, maxLength: 80 }, instructions: { type: "string", minLength: 1, maxLength: 4000 } },
-    required: ["request_id", "entry_ids", "title", "instructions"],
-  }, { type: "object", properties: { document: documentSchema, replayed: { type: "boolean" }, request_id: text, entry_ids: strings },
-    required: ["document", "replayed", "request_id", "entry_ids"] }, ["inbox:read", "pages:read", "pages:write", "model:invoke"], undefined,
+    required: ["request_id", "entry_keys", "title", "instructions"],
+  }, { type: "object", properties: { document: documentSchema, replayed: { type: "boolean" }, request_id: text, entry_keys: strings },
+    required: ["document", "replayed", "request_id", "entry_keys"] }, ["inbox:read", "pages:read", "pages:write", "model:invoke"], undefined,
     // The material is Feed's, read again before the document is written: a client granted the generation must be granted Feed's material read with it.
     [{ capability_id: "feed.items.material", version: 1, provider_id: FEED_PLUGIN_ID }], { cost: "metered" },
     Object.values(DOCUMENT_GENERATION_PROTOCOL)),
@@ -143,8 +144,8 @@ export const inboxActions = {
   writeJudgment: action<{ function_key: string | null }, { function_key: string | null }>("inbox.judgment.write", 1, "设置下一步判断", "绑定一个已发布规则；传空值解除绑定", "local_write", {
     type: "object", properties: { function_key: functionKey }, required: ["function_key"],
   }, { type: "object", properties: { function_key: functionKey }, required: ["function_key"] }, ["inbox:write"]),
-  evaluateJudgment: action<{ entry_ids: string[] }, { judgments: readonly JudgmentRecord[] }>("inbox.judgment.evaluate", 1, "判断下一步", "对选择的事项执行已绑定规则并保存判断结果", "local_write", {
-    type: "object", properties: { entry_ids: ids }, required: ["entry_ids"],
+  evaluateJudgment: action<{ entry_keys: string[] }, { judgments: readonly JudgmentRecord[] }>("inbox.judgment.evaluate", 1, "判断下一步", "对选择的事项执行已绑定规则并保存判断结果", "local_write", {
+    type: "object", properties: { entry_keys: ids }, required: ["entry_keys"],
   }, { type: "object", properties: { judgments: { type: "array", items: judgmentSchema } }, required: ["judgments"] }, ["inbox:read", "model:invoke", "feed:read"], { scene_id: INBOX_NEXT_SCENE_ID, version: 1 },
     // The text the judgment reads is Feed's: a client granted the judgment must be granted Feed's content action with it.
     [{ capability_id: "feed.items.content", version: 1, provider_id: FEED_PLUGIN_ID }], { cost: "metered" }),
@@ -156,14 +157,14 @@ export const INBOX_ACTION_PERMISSIONS = ["inbox:read", "inbox:write", "pages:rea
 export interface InboxActionPorts {
   listEntries(): readonly InboxActionEntry[];
   stageSubjects?(entries: readonly InboxActionEntry[], caller: ActionExecutionContext): Promise<readonly InboxStageSubject[]>;
-  setStatus(entryId: string, status: AttentionStatus, caller: ActionExecutionContext): InboxActionEntry | Promise<InboxActionEntry>;
+  setStatus(entryKey: string, status: AttentionStatus, caller: ActionExecutionContext): InboxActionEntry | Promise<InboxActionEntry>;
   pagesResults?(caller: ActionCallContext): readonly InboxPagesResult[] | Promise<readonly InboxPagesResult[]>;
   preparePages?(input: SubjectOffersInput, caller: ActionCallContext): Promise<InboxPagesInput | null>;
   generatePages?(input: InboxPagesInput, caller: ActionExecutionContext): Promise<InboxGeneratedPages>;
   readJudgment?(caller: ActionCallContext): InboxJudgmentState | Promise<InboxJudgmentState>;
-  recommendations?(caller: ActionCallContext, entryIds?: ReadonlySet<string>): Promise<{ judgments: readonly JudgmentRecord[] }>;
+  recommendations?(caller: ActionCallContext, entryKeys?: ReadonlySet<string>): Promise<{ judgments: readonly JudgmentRecord[] }>;
   writeJudgment?(key: string | null, caller: ActionCallContext): { function_key: string | null } | Promise<{ function_key: string | null }>;
-  evaluateJudgment?(ids: readonly string[], caller: ActionExecutionContext): Promise<{ judgments: readonly JudgmentRecord[] }>;
+  evaluateJudgment?(entryKeys: readonly string[], caller: ActionExecutionContext): Promise<{ judgments: readonly JudgmentRecord[] }>;
 }
 
 /** Business ports are supplied once at activation; every consumer calls these registered handlers. */
@@ -178,20 +179,20 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
     bind(inboxActions.stage, async (_input, caller) => {
       const entries = ports.listEntries();
       const subjects = await ports.stageSubjects!(entries, caller);
-      const available = new Set(subjects.filter(subject => subject.title !== null).map(subject => subject.entry_id));
+      const available = new Set(subjects.filter(subject => subject.title !== null).map(subject => subject.entry_key));
       const [state, { judgments }] = await Promise.all([ports.readJudgment!(caller), ports.recommendations!(caller, available)]);
       await caller.beforeEffect();
       return { entries, subjects, ...(state.summary ? { judgment: state.summary } : {}), judgments };
     }, !!ports.stageSubjects && !!ports.readJudgment && !!ports.recommendations),
     bind(inboxActions.offers, async (input, caller) => {
       if (input.subject.kind !== "inbox_entry") throw new ActionError("actions.subject_mismatch", "此查询只接受 Inbox 事项");
-      const entry = ports.listEntries().find(row => row.entry_id === input.subject.id);
+      const entry = ports.listEntries().find(row => row.entry_key === input.subject.id);
       if (!entry) throw new ActionError("actions.subject_unavailable", "Inbox 事项已不存在");
       if (entry.status !== "open" && entry.status !== "in_progress") return { offers: [] };
       const offers: SubjectActionOffer[] = ([['done', '做完了'], ['dismissed', '忽略']] as const).map(([status, title]) => ({
         offer_id: status === "done" ? "inbox.done" : "inbox.dismiss", title,
         action: { capability_id: inboxActions.setStatus.capability_id, version: inboxActions.setStatus.version },
-        input: { entry_id: entry.entry_id, status },
+        input: { entry_key: entry.entry_key, status },
       }));
       if (entry.subject_type === "feed_item" && ports.preparePages && ports.generatePages) {
         const pages = await ports.preparePages(input, caller);
@@ -201,12 +202,12 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
       return { offers };
     }),
     bind(inboxActions.list, () => ({ entries: ports.listEntries() })),
-    bind(inboxActions.setStatus, async (input, caller) => ({ entry: await ports.setStatus(input.entry_id, input.status, caller) })),
+    bind(inboxActions.setStatus, async (input, caller) => ({ entry: await ports.setStatus(input.entry_key, input.status, caller) })),
     bind(inboxActions.pagesResults, async (_input, caller) => ({ results: await ports.pagesResults!(caller) }), !!ports.pagesResults),
     bind(inboxActions.generatePages, (input, caller) => ports.generatePages!(input, caller), !!ports.generatePages),
     bind(inboxActions.readJudgment, (_input, caller) => ports.readJudgment!(caller), !!ports.readJudgment),
     bind(inboxActions.recommendations, (_input, caller) => ports.recommendations!(caller), !!ports.recommendations),
     bind(inboxActions.writeJudgment, (input, caller) => ports.writeJudgment!(input.function_key?.trim() || null, caller), !!ports.writeJudgment),
-    bind(inboxActions.evaluateJudgment, (input, caller) => ports.evaluateJudgment!(input.entry_ids, retainActionAuthority(caller, inboxActions.evaluateJudgment, caller.beforeEffect)), !!ports.evaluateJudgment),
+    bind(inboxActions.evaluateJudgment, (input, caller) => ports.evaluateJudgment!(input.entry_keys, retainActionAuthority(caller, inboxActions.evaluateJudgment, caller.beforeEffect)), !!ports.evaluateJudgment),
   ];
 }

@@ -46,7 +46,7 @@ const notBound = (): never => { throw new ActionError("actions.execution_failed"
 export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRuntimePorts {
   const reader = fromPluginReader(services.database);
   let bound: Bound | null = null;
-  let inboxCreated: (entry: { project_id: string; entry_id: string }) => void = () => {};
+  let inboxCreated: (entry: { project_id: string; owner_plugin_uuid: string; entry_id: string }) => void = () => {};
   let summarize: ((transaction: PluginProjectDatabaseTransaction) => void) | undefined;
   const current = (): FeedSql => bound?.sql ?? reader;
   const writing = (): Bound => bound ?? notBound();
@@ -76,7 +76,7 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
   };
   const writeLedger = <T>(write: (writer: PluginContextLedgerWriter) => T): T => services.contextLedger.join(writing().transaction, write);
   const created = <T extends { entry: { entry_id: string }; created: boolean }>(result: T): T => {
-    if (result.created) inboxCreated({ project_id: services.projectId, entry_id: result.entry.entry_id });
+    if (result.created) inboxCreated({ project_id: services.projectId, owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: result.entry.entry_id });
     return result;
   };
   const createEntry = (input: PluginAttentionEntryInput) => created(writeAttention(writer => writer.create(input)));

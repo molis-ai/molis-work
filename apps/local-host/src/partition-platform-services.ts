@@ -17,7 +17,8 @@ import { hostLog } from "./host-log.js";
 import { liveObservation } from "./observation-live.js";
 import { directoryForHome } from "./plugin-directory-service.js";
 import { forgetMainOverviewRows } from "./plugin-overview-service.js";
-import { partitionDatabasePath, partitionRoot } from "@molis-ai/molis-work-module-projects";
+import { PERSONAL_SPACE_DIRECTORY, partitionDatabasePath, partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
+import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 
 /**
  * The platform services the unified partitions add in the Home (specs/unified-partition-plugins §4.1, §5, §6.1, batch 106), put together
@@ -137,7 +138,7 @@ export function attentionOverviewLibrary(home: string, partitionId: string): Ove
 }
 
 /**
- * Reads one partition's "waiting on you" rows: its main database (the person's handling, the installations, the legacy shared entries)
+ * Reads one partition's "waiting on you" rows: its main database (the person's handling, the installations, the shared-library owners' entries)
  * on a read-only connection, and each owner's own library through the reader. A main database not written yet holds nothing; a symlink,
  * an unreadable library or an owner that could not be read stays dirty.
  */
@@ -191,11 +192,30 @@ function onPartitionMainDatabase(home: string, partitionId: string, work: (db: R
 const hasTable = (db: ReturnType<typeof openHomeSqliteFile>, table: string) =>
   db.prepare("SELECT 1 AS found FROM sqlite_schema WHERE type = 'table' AND name = ?").get(table) !== undefined;
 
+/** The partitions whose roots are on disk, by id: the same partitions a discarded library is removed from (`discardPartitionLibraries`). */
+export function partitionIdsOnDisk(home: string): string[] {
+  return partitionRootsOnDisk(home).flatMap(root => {
+    const name = path.basename(root);
+    if (name.startsWith(".")) return [];
+    return [root === path.join(home, PERSONAL_SPACE_DIRECTORY) ? PERSONAL_SPACE_PROJECT_ID : name];
+  });
+}
+
 /** The person's handling of an owner's entries in one partition goes when the owner's data goes there (batch 113 item 20). */
 export function forgetPartitionAttentionHandling(home: string, partitionId: string, ownerPluginUuid: string): void {
   onPartitionMainDatabase(home, partitionId, db => {
     if (hasTable(db, "attention_dispositions")) new AttentionDispositions(db).forgetOwner(ownerPluginUuid);
   });
+}
+
+/**
+ * A Home-level plugin's data goes from every partition its library was in, and the person's handling of its entries goes with it in each:
+ * the same partitions on disk its libraries are removed from, so no partition keeps handling for entries that are gone.
+ */
+export function forgetAttentionHandlingEverywhere(home: string, ownerPluginUuid: string): void {
+  let partitions: string[];
+  try { partitions = partitionIdsOnDisk(realpathSync(home)); } catch { return; }
+  for (const partitionId of partitions) forgetPartitionAttentionHandling(home, partitionId, ownerPluginUuid);
 }
 
 /** Clears one main-database plugin's rows from `<partition>/molis-work.db`'s `plugin_overview_rows` without creating the database or following symlinks. */

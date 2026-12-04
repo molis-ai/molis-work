@@ -64,6 +64,7 @@ An entry says "this object of mine needs the person, for this reason". The entry
 3. Write entries with the SDK's `attentionEntries(tx, declaration)` in the **same transaction** as the business write they are about: `create({ subject_type, subject_id, reason, entry_id?, detail? })` (idempotent per subject and reason), `setStatus(entryId, status)` (always a new revision, which is how you raise an item again), `deleteSubject(type, id)`.
 4. To sync entries between devices, list `ATTENTION_SYNC_COLLECTION` in `sync.collections` as is. Write no sync code: the platform adds the binding to your partition sync. A received revision never goes back.
 5. Read all owners' entries, and record the person's handling, through `services.attention`: `list(page)` / `listWaiting(page)` page by cursor; `setStatus({ owner_plugin_uuid, entry_id }, status, seenRevision)` writes only the platform's handling.
+6. An `entry_id` is unique only within its owner's library. Where one string must name an entry across owners (a page, a route, a subject id, a link, another plugin's action input such as Inbox's `entry_key`), build it with `attentionEntryKey(entry)` and read it back with `attentionEntryOfKey(key)` (both from `@molis-ai/molis-work-contracts/platform/plugin-attention`); never join or split it by hand and never fall back to a bare `entry_id`. The owner in a key only says where to look: what the caller may read or change is still the call's.
 
 ```ts
 import { ATTENTION_SYNC_COLLECTION, ATTENTION_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform/plugin";

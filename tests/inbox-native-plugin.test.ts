@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { INBOX_ACTIONS, INBOX_ACTION_PERMISSIONS, createInboxActionHandlers, inboxActions } from "@molis-ai/molis-work-plugin-inbox";
+import { INBOX_ACTIONS, INBOX_ACTION_PERMISSIONS, createInboxActionHandlers, inboxActions, type InboxActionEntry } from "@molis-ai/molis-work-plugin-inbox";
 import assert from "node:assert/strict";
 import nodeTest, { type TestContext } from "node:test";
 import { installHostUiText, readText, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
@@ -18,6 +18,7 @@ import {
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginRouteMatcher } from "@molis-ai/molis-work-plugin-runtime";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 installHostUiText();
 const owner = registeredBuiltinText(inboxManifest);
@@ -59,6 +60,8 @@ function entry(overrides: Partial<InboxUiEntry> = {}): InboxUiEntry {
     attention_rank: 2,
     suggested_behavior_ids: [],
     ...overrides,
+    // A rendered row is named by its key; these page fixtures use the bare id as one.
+    entry_key: overrides.entry_key ?? overrides.entry_id ?? "entry-open",
   };
 }
 
@@ -163,7 +166,7 @@ test("Inbox directory lists Attention reason, related object, and next step with
   assert.match(rendered.workbench, /href="#icon-alert"|data-icon="alert"/);
   assert.match(rendered.workbench, /href="#icon-check"|data-icon="check"/);
   assert.match(rendered.workbench, /data-inbox-detail="entry-open"[^>]*hidden|data-inbox-detail="entry-open" hidden/);
-  assert.match(rendered.workbench, /data-inbox-row[^>]*data-inbox-entry-id="entry-open"/);
+  assert.match(rendered.workbench, /data-inbox-row[^>]*data-inbox-entry-key="entry-open"/);
   assert.doesNotMatch(rendered.workbench, /data-inbox-row[^>]*tabindex="-1"/);
   assert.doesNotMatch(rendered.workbench, /role="option"/);
   assert.match(rendered.workbench, /role="listitem"/);
@@ -389,9 +392,10 @@ test("Inbox declares its page routes in the Manifest, the Runtime matches them, 
   assert.deepEqual(routes.filter(route => !handlers[route.route_id]).map(route => route.route_id), []);
   assert.deepEqual(Object.keys(handlers).filter(id => !routes.some(route => route.route_id === id)), [], "a handler without a declared route is unreachable");
   const match = pluginRouteMatcher(inboxManifest);
-  const status = match("POST", "/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/entry%2Fone/status");
+  const key = attentionEntryKey({ owner_plugin_uuid: FEED_OWNER, entry_id: "entry/one" });
+  const status = match("POST", `/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${encodeURIComponent(key)}/status`);
   assert.equal(status?.route_id, "inbox.entry.status");
-  assert.deepEqual(status?.params, { entry_id: "entry/one" });
+  assert.deepEqual(status?.params, { entry_key: key });
   assert.equal(match("GET", "/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/entry-1/status"), null, "the status route answers POST only");
   assert.equal(match("GET", "/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/workbench"), null, "the stage fragment is the shell's, not a route of the plugin");
   assert.equal(match("GET", "/api/inbox"), null);
@@ -399,7 +403,7 @@ test("Inbox declares its page routes in the Manifest, the Runtime matches them, 
 
 
 test("RAC-2511 RAC-2514 Inbox stage retains missing subjects and filters their recommendations without swallowing failures", async t => {
-  const record = (id: string, subject_type: AttentionEntryRecord["subject_type"]): AttentionEntryRecord => ({ entry_id: id, owner_plugin_uuid: FEED_OWNER, project_id: "owner-stage", subject_type,
+  const record = (id: string, subject_type: AttentionEntryRecord["subject_type"]): InboxActionEntry => ({ entry_id: id, entry_key: attentionEntryKey({ owner_plugin_uuid: FEED_OWNER, entry_id: id }), owner_plugin_uuid: FEED_OWNER, project_id: "owner-stage", subject_type,
     subject_id: id + "-subject", reason: subject_type === "source_fault" ? "source_fault" : subject_type === "goal_decision" ? "goal_decision" : "manual", status: "open", revision: 1, incarnation: "incarnation-1", detail: {},
     created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", completed_at: null });
   const records = [record("present", "feed_item"), record("missing-item", "feed_item"), record("missing-source", "source_fault"), record("missing-goal", "goal_decision")];
@@ -408,20 +412,20 @@ test("RAC-2511 RAC-2514 Inbox stage retains missing subjects and filters their r
   const service = new ActionService();
   const dispose = service.registerProvider({ provider: { provider_id: inboxManifest.plugin_uuid, plugin_id: inboxManifest.plugin_uuid, kind: "plugin", title: "Inbox", project_id: "owner-stage" }, definitions: INBOX_ACTIONS,
     handlers: createInboxActionHandlers({ listEntries: () => records, setStatus: () => { throw new Error("No write belongs to a stage read"); },
-      stageSubjects: async entries => { if (failure) throw failure; return entries.map(entry => ({ entry_id: entry.entry_id, title: !allMissing && entry.entry_id === "present" ? "Readable owner item" : null, source_label: "Feed" })); },
+      stageSubjects: async entries => { if (failure) throw failure; return entries.map(entry => ({ entry_key: entry.entry_key, title: !allMissing && entry.entry_id === "present" ? "Readable owner item" : null, source_label: "Feed" })); },
       readJudgment: () => ({ function_key: null, functions: [], summary: { name: null, enabled: false, available: false, reason: "尚未绑定规则" } }),
       recommendations: async (_caller, ids) => { reached = ids; return { judgments: [] }; } }) });
   t.after(dispose);
   const caller = { actor_id: "stage-owner", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: "owner-stage", permissions: [...INBOX_ACTION_PERMISSIONS] };
   const data = await service.invoke(caller, inboxActions.stage, {});
-  assert.deepEqual(data.entries, records); assert.deepEqual([...reached!], ["present"]);
+  assert.deepEqual(data.entries, records); assert.deepEqual([...reached!], [records[0]!.entry_key]);
   const ui = new UiHost(); ui.register(inboxUiContribution);
   const render = (value: typeof data) => ui.render({ contribution_id: INBOX_UI_CONTRIBUTION_ID, surface: "workbench", model: {
     route_prefix: "/projects/owner-stage", shown_plugins: ["inbox"], data: value, primitives,
   } });
   const html = render(data);
   assert.match(html, /Readable owner item/); assert.match(html, /原消息内容已不可用/); assert.match(html, /原来源已不可用/); assert.match(html, /原目标已不可用/);
-  for (const entry of records) assert.ok(html.includes(`data-inbox-entry-id="${entry.entry_id}"`));
+  for (const entry of records) assert.ok(html.includes(`data-inbox-entry-key="${attentionEntryKey(entry)}"`));
   allMissing = true;
   assert.match(render(await service.invoke(caller, inboxActions.stage, {})), /原消息内容已不可用/);
   assert.equal(reached?.size, 0);

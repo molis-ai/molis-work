@@ -13,6 +13,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { projectPluginRuntime } from "./fixtures/plugin-installations.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 test("Inbox shows and runs an installed plugin judgment, then withdraws advice while preserving its stopped binding and history", { timeout: 90000 }, async t => {
   // Its plugin is installed by hand into the project's Runtime, which runs it only as an object it was told of (S-75 ⑥).
@@ -118,7 +119,7 @@ test("B27-FF05 Inbox keeps its selected item and the compose draft when a list r
   const child = await pluginFrameBrowser(t, b, "inbox");
   await b.navigate(() => b.command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=inbox` }, sessionId));
   await child.waitFor("inboxFeedback.reads > 0 && inboxFeedback.pending === 0");
-  const row = `[data-inbox-row][data-inbox-entry-id="${first.entry_id}"]`;
+  const row = `[data-inbox-row][data-inbox-entry-key="${attentionEntryKey(first)}"]`;
   await child.click(row);
   await child.click("[data-inbox-detail]:not([hidden]) [data-inbox-compose-open]");
   const name = "[data-inbox-compose] [name=title]", instructions = "[data-inbox-compose] [name=instructions]";
@@ -128,7 +129,7 @@ test("B27-FF05 Inbox keeps its selected item and the compose draft when a list r
     await b.command("Input.insertText", { text: words }, sessionId);
   }
   const state = () => child.evaluate(`({
-    selected: document.querySelector("[data-inbox-row].is-selected").dataset.inboxEntryId,
+    selected: document.querySelector("[data-inbox-row].is-selected").dataset.inboxEntryKey,
     title: document.querySelector(${JSON.stringify(name)}).value,
     instructions: document.querySelector(${JSON.stringify(instructions)}).value,
     material: document.querySelector("[data-inbox-compose] input:checked").value
@@ -159,7 +160,7 @@ test("B27-FF05 Inbox keeps its selected item and the compose draft when a list r
   const reads = await child.evaluate<number>("inboxFeedback.reads");
   const next = admit("Inbox refresh recovered");
   await child.evaluate("inboxFeedback.refresh()");
-  await child.waitFor(`inboxFeedback.reads > ${reads} && inboxFeedback.pending === 0 && document.querySelector('[data-inbox-row][data-inbox-entry-id="${next.entry_id}"]')`);
+  await child.waitFor(`inboxFeedback.reads > ${reads} && inboxFeedback.pending === 0 && document.querySelector('[data-inbox-row][data-inbox-entry-key="${attentionEntryKey(next)}"]')`);
   assert.deepEqual(await state(), original);
   const requests = await b.evaluate<number>("inboxListRequests");
   t.diagnostic(JSON.stringify({ requests, feedback }));

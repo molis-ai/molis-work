@@ -1746,11 +1746,11 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     assert.doesNotMatch(page, /data-feed-entry-id="inbox:/);
     const listed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`);
     assert.equal(listed.status, 200);
-    const listedBody = await listed.json() as { entries: Array<{ entry_id: string; subject_id: string }> };
-    const inboxEntryId = listedBody.entries.find((entry) => entry.subject_id === itemId)?.entry_id;
-    assert.ok(inboxEntryId);
+    const listedBody = await listed.json() as { entries: Array<{ entry_key: string; subject_id: string }> };
+    const inboxEntryKey = listedBody.entries.find((entry) => entry.subject_id === itemId)?.entry_key;
+    assert.ok(inboxEntryKey);
 
-    const completed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${inboxEntryId}/status`, {
+    const completed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${inboxEntryKey}/status`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ status: "done" }),
@@ -1758,18 +1758,19 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     assert.equal(completed.status, 200);
     const completedBody = await completed.json() as { entry: { status: string; revision: number } };
     assert.equal(completedBody.entry.status, "done");
-    assert.equal(completedBody.entry.revision, 2);
+    // The person's handling is kept apart from the owner's row (S3): the entry keeps the owner's revision.
+    assert.equal(completedBody.entry.revision, 1);
 
-    const completedAgain = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${inboxEntryId}/status`, {
+    const completedAgain = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${inboxEntryKey}/status`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ status: "done" }),
     });
     assert.equal(completedAgain.status, 200);
     const completedAgainBody = await completedAgain.json() as { entry: { status: string; revision: number } };
-    assert.equal(completedAgainBody.entry.revision, 2, "repeating the same Inbox result stays idempotent");
+    assert.equal(completedAgainBody.entry.revision, 1, "repeating the same Inbox result stays idempotent");
 
-    const reopened = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${inboxEntryId}/status`, {
+    const reopened = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${inboxEntryKey}/status`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ status: "open" }),
@@ -1777,7 +1778,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     assert.equal(reopened.status, 200);
     const reopenedBody = await reopened.json() as { entry: { status: string; revision: number } };
     assert.equal(reopenedBody.entry.status, "open");
-    assert.equal(reopenedBody.entry.revision, 3);
+    assert.equal(reopenedBody.entry.revision, 1);
 
     const saved = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/${itemId}/save`, {
       method: "POST",

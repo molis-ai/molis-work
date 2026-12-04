@@ -47,8 +47,8 @@ for (const [width,height] of [[1024,400],[390,500]]) test(`Long content keeps ac
   const wheel=async(selector:string,dy:number,owner?:typeof inbox)=>{const read=owner?owner.evaluate:evaluate,point=await read<{x:number;y:number}>(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+Math.min(r.width/2,100),y:Math.max(50,Math.min(r.bottom-10,r.top+20))}})()`);const offset=owner?await evaluate<{x:number;y:number}>("document.querySelector('[data-work-surface=inbox] iframe[data-plugin-frame=inbox]').getBoundingClientRect().toJSON()"): {x:0,y:0};await command("Input.dispatchMouseEvent",{type:"mouseWheel",x:point.x+offset.x,y:point.y+offset.y,deltaX:0,deltaY:dy},sessionId);};
   await openPlugin("inbox");
   await inbox.waitFor("[...document.querySelectorAll('[data-inbox-row]')].some(row=>row.textContent.includes('请确认工作台'))");
-  const rowId=await inbox.evaluate<string>("[...document.querySelectorAll('[data-inbox-row]')].find(row=>row.textContent.includes('请确认工作台')).dataset.inboxEntryId");
-  await inbox.click(`[data-inbox-row][data-inbox-entry-id="${rowId}"]`);
+  const rowId=await inbox.evaluate<string>("[...document.querySelectorAll('[data-inbox-row]')].find(row=>row.textContent.includes('请确认工作台')).dataset.inboxEntryKey");
+  await inbox.click(`[data-inbox-row][data-inbox-entry-key="${rowId}"]`);
   await inbox.waitFor("document.querySelector('[data-inbox-detail]:not([hidden])')");
   await capture("inbox");await darkCapture("inbox");
   const inboxFooter=await visible('[data-inbox-detail]:not([hidden]) .inbox-reference-footer',inbox);
@@ -60,7 +60,7 @@ for (const [width,height] of [[1024,400],[390,500]]) test(`Long content keeps ac
   const entryId=await inbox.evaluate<string>("document.querySelector('[data-inbox-detail]:not([hidden])').dataset.inboxDetail");
   // Completing is handled in place (status request, then the Inbox stage refreshes); the page does not navigate.
   await inbox.click('[data-inbox-detail]:not([hidden]) [data-inbox-action="done"]');
-  await inbox.waitFor("document.querySelector(" + JSON.stringify('[data-inbox-stage-group="history"] [data-inbox-entry-id="' + entryId + '"]') + ")");
+  await inbox.waitFor("document.querySelector(" + JSON.stringify('[data-inbox-stage-group="history"] [data-inbox-entry-key="' + entryId + '"]') + ")");
   const history=await (await fetch(`${origin}/projects/${projectId}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries?filter=history`)).json() as {entries:Array<{entry_id:string;status:string}>};
   assert.equal(history.entries.find(e=>e.entry_id===entryId)?.status,"done");
   assert.equal(createLocalFeedApplication(b.store.db).getItem(DEMO_PROJECT_ID,item.item_id).body,"需要保留原消息。","completing the attention reference retains its Feed item");

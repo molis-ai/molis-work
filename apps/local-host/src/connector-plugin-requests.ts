@@ -144,7 +144,11 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
       // A Home that has never saved an account has no connection to name; reading must not create its registry.
       if (!existsSync(homeSqlitePath(home, "connectors"))) throw pluginRequestErrors.connection_unavailable("来源的账号已不可用，请在来源上重新选择");
       const connection = withConnectorConnections(home, store => usableConnection(home, store, call.connection_id, call.service_id, service, origin, install_id));
-      return sendThrough(home, call.service_id, service, connection, dispatch, what, options);
+      // The integration stopping (its instance let go, its permission turned off) is the call losing its authority, asked again at every
+      // check the request makes after this, so a refresh still out when it stops keeps nothing of the answer (RAC-2463).
+      const checked: PluginConnectionDispatch = { ...dispatch, current: () => { dispatch.current(); granted(); },
+        beforeEffect: async () => { await dispatch.beforeEffect(); granted(); } };
+      return sendThrough(home, call.service_id, service, connection, checked, what, options);
     },
     describe() {
       granted();

@@ -11,7 +11,7 @@ import {
   PluginRuntime,
   PluginSupervisor,
 } from "@molis-ai/molis-work-plugin-runtime";
-import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-github";
+import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 
 /**
  * Lifecycle states are facts of Plugin Runtime: a switched-off install can switch versions and stays switched off (also

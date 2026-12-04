@@ -92,7 +92,7 @@ SDK 校验数据形状，官方与外部插件在 OAuth 与远程 MCP 方法声�
 
 ## Catalog 连接器
 
-`plugins/official-integrations/catalog` 按 `connectorId` 从 `src/plugin-uuids.ts` 的固定表取 `plugin_uuid`（每个连接器一个 UUID，表里没有的连接器直接报错），生成权限主机、标题，以及它自己的 `connection_services` 与 `integrations`。新目录连接器先看 catalog spec，不要复制一份 GitHub 插件。
+`plugins/official-integrations/catalog` 按 `connectorId` 从 `src/plugin-uuids.ts` 的固定表取 `plugin_uuid`（每个连接器一个 UUID，表里没有的连接器直接报错），生成权限主机、标题，以及它自己的 `connection_services` 与 `integrations`。新目录连接器先看 catalog spec，不要复制一份 GitHub 插件。GitHub、Gmail、RSS 已并进同一个包（D5-07），各在 `src/services/<id>/` 保留自己的 Manifest 与插件 UUID，词在 `providers/<id>/locales/`；包的 `src/drivers.ts` 把它们的集成依次列在目录连接器之前，宿主按声明顺序启动。
 
 ## 不要做的
 

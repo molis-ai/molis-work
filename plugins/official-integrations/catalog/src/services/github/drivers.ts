@@ -4,9 +4,8 @@ import { createGithubProvider, githubWhoami } from "./provider.js";
 import { readResearchRepository } from "./repository-read.js";
 import { GITHUB_MARK } from "./mark.js";
 
-/** What GitHub declares the Host does for it (D3 A): its notifications source, reading its account, and a published research library at a pinned revision. */
-export const drivers: IntegrationDrivers = Object.freeze({
-  order: 20,
+/** What GitHub asks of the Host, within the catalog's declaration (D3 A): its notifications source, reading its account, and a published research library at a pinned revision. */
+export const githubDrivers = {
   integrations: ({ provider, now }) => [createGithubIntegrationPlugin({ now, providerFor: provider("github", account => createGithubProvider({
     allowFixture: false,
     resolveToken: async control => {
@@ -24,4 +23,4 @@ export const drivers: IntegrationDrivers = Object.freeze({
   } },
   marks: { github: GITHUB_MARK },
   repository: { read: readResearchRepository },
-} satisfies IntegrationDrivers);
+} satisfies IntegrationDrivers;

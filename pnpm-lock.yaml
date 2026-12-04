@@ -49,15 +49,6 @@ importers:
       '@molis-ai/molis-work-integration-catalog':
         specifier: workspace:*
         version: link:plugins/official-integrations/catalog
-      '@molis-ai/molis-work-integration-github':
-        specifier: workspace:*
-        version: link:plugins/official-integrations/github
-      '@molis-ai/molis-work-integration-gmail':
-        specifier: workspace:*
-        version: link:plugins/official-integrations/gmail
-      '@molis-ai/molis-work-integration-rss':
-        specifier: workspace:*
-        version: link:plugins/official-integrations/rss
       '@molis-ai/molis-work-kernel':
         specifier: workspace:*
         version: link:packages/kernel
@@ -342,15 +333,6 @@ importers:
       '@molis-ai/molis-work-integration-catalog':
         specifier: workspace:*
         version: link:../../plugins/official-integrations/catalog
-      '@molis-ai/molis-work-integration-github':
-        specifier: workspace:*
-        version: link:../../plugins/official-integrations/github
-      '@molis-ai/molis-work-integration-gmail':
-        specifier: workspace:*
-        version: link:../../plugins/official-integrations/gmail
-      '@molis-ai/molis-work-integration-rss':
-        specifier: workspace:*
-        version: link:../../plugins/official-integrations/rss
       '@molis-ai/molis-work-kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -1467,33 +1449,6 @@ importers:
         version: 0.28.2
 
   plugins/official-integrations/catalog:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../../../packages/contracts
-      '@molis-ai/molis-work-plugin-sdk':
-        specifier: workspace:*
-        version: link:../../../packages/plugin-sdk
-
-  plugins/official-integrations/github:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../../../packages/contracts
-      '@molis-ai/molis-work-plugin-sdk':
-        specifier: workspace:*
-        version: link:../../../packages/plugin-sdk
-
-  plugins/official-integrations/gmail:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../../../packages/contracts
-      '@molis-ai/molis-work-plugin-sdk':
-        specifier: workspace:*
-        version: link:../../../packages/plugin-sdk
-
-  plugins/official-integrations/rss:
     dependencies:
       '@adeptify/search-evidence-layer':
         specifier: file:../../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz

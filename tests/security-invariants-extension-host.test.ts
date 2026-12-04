@@ -11,7 +11,8 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import {
-  assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch, pluginDatabaseClient,
+  assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, EXTENSION_HOST_LOG_LINE_CHARS, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
+  extensionHostStderrLines, pluginDatabaseClient,
   type ExtensionHostLaunch,
 } from "@molis-ai/molis-work-app-local-host";
 
@@ -514,4 +515,15 @@ test("SEC: C-12 two plugins' transactions never interleave: one's statements nev
   assert.deepEqual(await secondWrite, []);
   assert.deepEqual(writer.prepare("SELECT body FROM notes ORDER BY id").all().map(row => row.body), ["second"]);
   assert.equal(writer.isTransaction, false);
+});
+
+test("SEC: C-05 what plugin code writes to the ExtensionHost's stderr reaches the Host's log marked as its own, its control characters shown, each line bounded", () => {
+  const lines = extensionHostStderrLines();
+  // A forged Host line, a cursor move (C0 ESC) and a lone C1 CSI, split across chunks: one marked line, nothing obeyed.
+  assert.equal(lines("ok\n[host] fake\x1b[2J"), "[extension-host] ok\n[extension-host] [host] fake\\x1b[2J");
+  assert.equal(lines("\x9b31m\x85end\r\n"), "\\x9b31m\\x85end\\x0d\n");
+  // One endless line keeps its first EXTENSION_HOST_LOG_LINE_CHARS characters, counts the rest, and the next line starts fresh.
+  const long = `${"a".repeat(EXTENSION_HOST_LOG_LINE_CHARS)}${"b".repeat(10)}`;
+  assert.equal(lines(long.slice(0, 100)) + lines(long.slice(100)) + lines("\nnext\n"),
+    `[extension-host] ${"a".repeat(EXTENSION_HOST_LOG_LINE_CHARS)} [10 more characters not shown]\n[extension-host] next\n`);
 });

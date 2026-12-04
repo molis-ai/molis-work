@@ -81,7 +81,7 @@ test("S-package-install-sheet PBU-47-2 the sheet shows what the verified package
   assert.equal("secrets" in view, false, "the sheet never asks for a key: keys are typed only in the connection card (S-57)");
 });
 
-// Confirming installs and starts the package, and a signed package runs only under macOS Seatbelt (`sandbox.unsupported_platform` elsewhere).
+// Confirming installs and starts the package, and a code package runs only where the ExtensionHost starts: macOS (`extension_host.unsupported_platform` elsewhere).
 test("S-package-install-sheet PBU-47-2 a used preview is not confirmed twice", mac, async t => {
   const c = await sheetHome(t), page = await c.open();
   const view = await previewed(await c.sheet(page, { operation: "preview", bundle: sheetPackage() }));

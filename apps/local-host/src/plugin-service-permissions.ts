@@ -9,3 +9,5 @@ export const NOTIFICATIONS_WRITE_PERMISSION = "notifications:write";
 export const PLUGINS_READ_PERMISSION = "plugins:read";
 export const TERMINAL_RUN_PERMISSION = "terminal:run";
 export const DIRECTORY_READ_PERMISSION = "directory:read";
+/** The Manifest permission that gives a plugin `services.actions.directory`. Declared and granted like any other; never implied by who published the plugin. */
+export const ACTIONS_DELEGATE_PERMISSION = "actions:delegate";

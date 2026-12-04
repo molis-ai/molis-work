@@ -37,11 +37,18 @@ export function renderPackageInstallSection(readText: Say): string {
   const s = uiText.text, first = sample();
   const upgrade = sample({ version: "1.1.0", from_version: "1.0.0", permissions: [row("storage:private", ""), row("network:calendar.example.com", ""),
     row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"), { fresh: true })] });
+  // The most a package asks for that a sheet shows today: its own data, a site with its reason, any public page, a saved key, the model.
+  const most = sample({ permissions: [row("storage:private", ""), row("network:calendar.example.com", s("workbench.package-install-specimens.read-meetings-in-your-calendar")),
+    row("materials:fetch", s("workbench.package-install-specimens.open-agenda-pages")), row("secret:calendar-token", ""),
+    row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"))] });
+  const nothing = sample({ permissions: [], jobs: [] });
   const home = sample({ runtime_scope: "home", publisher: { label: s("workbench.package-install-specimens.molis-samples"), local: false }, permissions: [row("storage:private", "")] });
   const stages: Array<[string, PackageInstallView, number[]]> = [
     [s("workbench.package-install-specimens.first-install-into-the-project"), view("review", first), [720, 560, 375]],
     [s("workbench.package-install-specimens.upgrade-one-more-permission-asked"), view("review", upgrade), [720, 375]],
     [s("workbench.package-install-specimens.into-the-personal-space"), view("review", home), [720, 375]],
+    [s("workbench.package-install-specimens.asks-for-the-most"), view("review", most), [720, 375]],
+    [s("workbench.package-install-specimens.asks-for-nothing"), view("review", nothing), [720, 375]],
     [s("workbench.package-install-specimens.installing-three-steps"), view("working", first, { busy: true }), [720, 375]],
     [s("workbench.package-install-card.cannot-read-kept-data"), view("discard", sample({ kept_data_incompatible: true })), [720, 375]],
     [s("workbench.package-install-specimens.installed"), view("done", first, { answered: true, openable: true }), [720, 375]],

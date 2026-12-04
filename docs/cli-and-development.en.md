@@ -203,7 +203,7 @@ Use the published-style package name to verify one package independently, for ex
 pnpm --filter @molis-ai/molis-work-plugin-goals typecheck
 pnpm --filter @molis-ai/molis-work-plugin-goals build
 pnpm --filter @molis-ai/molis-work-plugin-runtime typecheck
-pnpm --filter @molis-ai/molis-work-integration-github typecheck
+pnpm --filter @molis-ai/molis-work-integration-catalog typecheck
 ```
 
 `workspace:check` validates only the F2 package inventory. `boundary:check` scans real imports, dependency direction, Contract entrypoints, and cycles. `workspace:verify` is the complete package gate shared by local development and CI.

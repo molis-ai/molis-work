@@ -49,6 +49,7 @@ const COMMON_ERROR_KEYS = [
   "common.error.sync-conflict-review",
   "common.error.plugin-disabled",
   "common.error.plugin-unavailable",
+  "common.error.same-name-choice",
   "common.error.connection-required",
   "common.error.upgrade-in-progress",
   "common.error.storage-busy",
@@ -120,6 +121,9 @@ const CODE_KEYS: Readonly<Record<string, CommonErrorKey>> = {
   "actions.binding_required": "common.error.connection-required",
   "actions.binding_disabled": "common.error.connection-required",
   "actions.plugin_unavailable": "common.error.plugin-unavailable",
+  // Two plugins offer a scene or action under the same name and the call named neither: the person picks which (user decision 94).
+  "actions.provider_ambiguous": "common.error.same-name-choice",
+  "actions.scene_ambiguous": "common.error.same-name-choice",
   "actions.service_unavailable": "common.error.unavailable",
   "actions.unavailable": "common.error.unavailable",
   "actions.host_closed": "common.error.unavailable",

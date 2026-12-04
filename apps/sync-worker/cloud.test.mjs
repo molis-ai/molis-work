@@ -88,23 +88,33 @@ test('PCSYNC-01/26 round summaries isolate accounts and report ordinary tombston
 });
 
 test('PCSYNC-26/PCSYNC-OPT-02 edge limits protect Auth and accounts without writing D1 rate windows',async t=>{
- const f=await cloudFixture(t,{rateLimit:12});
- const selections=Array.from({length:26},(_,i)=>({...f.selection,collection_id:'records-'+i}));
- assert.equal((await f.call('/v1/policy','alice',{spaceId:f.space('alice'),revision:0,selections},'PUT')).status,200);
- for(let i=0;i<10;i++){
-   const response=await f.call('/v1/round');
-   assert.equal(response.status,200);
-   assert.equal((await response.json()).heads.length,26);
- }
- assert.equal((await f.db.prepare('SELECT count(*) AS count FROM sync_rate_windows').first()).count,0);
- assert.equal((await f.call('/v1/quota')).status,200);
- const calls=f.requests.length;
- const rejected=await f.call('/v1/quota','bob');
- assert.equal(rejected.status,429);assert.equal(rejected.headers.get('Retry-After'),'60');
- assert.equal(f.requests.length,calls,'over-limit IP requests do not call Auth');
- const anotherIP=user=>f.call('/v1/quota',user,undefined,'GET','https://sync.example.test','192.0.2.2');
- assert.equal((await anotherIP('alice')).status,429,'a different IP does not reset the account limit');
- assert.equal((await anotherIP('bob')).status,200);
+ // Miniflare's rate windows start on the wall-clock minute, and these limits are only reached when every call lands in one window.
+ // When the minute turns during a run, its counts started again partway: that run is set aside and done once more on a fresh fixture,
+ // now inside the new window (these 15 calls take far less than a minute, so the second run cannot cross another). No waiting.
+ const minute=()=>Math.floor(Date.now()/60000);
+ const run=async()=>{
+  const startedIn=minute(),f=await cloudFixture(t,{rateLimit:12});
+  const selections=Array.from({length:26},(_,i)=>({...f.selection,collection_id:'records-'+i}));
+  assert.equal((await f.call('/v1/policy','alice',{spaceId:f.space('alice'),revision:0,selections},'PUT')).status,200);
+  for(let i=0;i<10;i++){
+    const response=await f.call('/v1/round');
+    assert.equal(response.status,200);
+    assert.equal((await response.json()).heads.length,26);
+  }
+  assert.equal((await f.db.prepare('SELECT count(*) AS count FROM sync_rate_windows').first()).count,0);
+  assert.equal((await f.call('/v1/quota')).status,200);
+  const calls=f.requests.length;
+  const rejected=await f.call('/v1/quota','bob'),authCalls=f.requests.length-calls;
+  const anotherIP=user=>f.call('/v1/quota',user,undefined,'GET','https://sync.example.test','192.0.2.2');
+  const otherAlice=await anotherIP('alice'),otherBob=await anotherIP('bob');
+  return minute()===startedIn&&{rejected,authCalls,otherAlice,otherBob};
+ };
+ const seen=await run()||await run();
+ assert.ok(seen,'the second run stays inside one rate window');
+ assert.equal(seen.rejected.status,429);assert.equal(seen.rejected.headers.get('Retry-After'),'60');
+ assert.equal(seen.authCalls,0,'over-limit IP requests do not call Auth');
+ assert.equal(seen.otherAlice.status,429,'a different IP does not reset the account limit');
+ assert.equal(seen.otherBob.status,200);
 });
 
 test('PCSYNC-OPT-05 change pages enforce event and UTF-8 byte limits without skipping a revision',{timeout:60000},async t=>{

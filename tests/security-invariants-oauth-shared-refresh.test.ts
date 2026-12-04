@@ -208,6 +208,22 @@ test("S-95 C7 RAC-2463: a source call's account whose pull is stopped while its 
   } finally { net.releaseAll(); }
 });
 
+test("S-95 C7 RAC-2463: a source call's account whose integration is stopped in the ExtensionHost while its refresh is out keeps nothing of the answer", { timeout: 30_000 }, async t => {
+  const { home, id, stored, protocol } = await connected(t), net = network(t);
+  const before = { stored: stored(), protocol: protocol() }, pull = call();
+  let live = true;
+  const account = createSourceAccountClient(sourceAccountRequests(home, { connection_id: id, service_id: "asana", install_id: undefined, granted: () => live }), pull.dispatch);
+  try {
+    const sent = net.next(), pending = account.request({ url: ASANA_ME });
+    // The pull itself still holds; only the integration's instance stops (its worker let go), as the registry then answers.
+    await sent; live = false; net.refreshes[0]!.release();
+    await assert.rejects(pending, (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden");
+    assert.deepEqual(stored(), before.stored, "no credential of the answer is written");
+    assert.equal(protocol(), before.protocol);
+    assert.deepEqual(net.reads, [], "the read never left");
+  } finally { net.releaseAll(); }
+});
+
 // The participants' checks are asked one after another, and a call that passed may lose its authority while a later one's check is out,
 // or while the refresh asks who declares the service (#1479 统筹裁定 T-063): only what is current after the last wait counts (S-95).
 test("S-95 RAC-1085 calls that passed the refresh's checks and lost their authority while another's check was out keep nothing of the answer", { timeout: 30_000 }, async t => {

@@ -19,8 +19,8 @@ const sceneKey = (sceneId: string, version: number) => `${sceneId}@${version}`;
  * own running action as that action's original caller, with the kernel's checks of the function, the scene, the audience and the
  * permissions as they are for any caller. What this adds on top: the installation's `scenes:use` grant on every call and again
  * after it (a stopped, revoked or replaced installation is refused), the caller the plugin never passes, a scene that is not one of
- * the Manifest's (`plugin.scene_not_declared`, so the scenes of another plugin or of the Host cannot be bound or run, nor do they show up
- * in a list), and `bind` and `runScene` only from an action that may change things; `runScene` waits for a judgment, so only from a
+ * the Manifest's (`plugin.scene_not_declared`), every scene named as this installation's own (`context.provider_id`), so a scene of the same id
+ * that another plugin or the Host registers is never bound, run or listed through here (S-89), and `bind` and `runScene` only from an action that may change things; `runScene` waits for a judgment, so only from a
  * concurrent one. Nothing here works outside a running action: not in `start`, a route, a timer or a scene callback.
  */
 export function pluginScenesFor(manifest: PluginManifest, context: PluginStartContext, ports: PluginSceneServicePorts): PluginSceneClient | undefined {
@@ -28,7 +28,9 @@ export function pluginScenesFor(manifest: PluginManifest, context: PluginStartCo
   if (!ports.scenes || declared.length === 0 || !manifest.permissions.some(item => item.permission === PLUGIN_SCENES_PERMISSION)) return undefined;
   const selection = { plugin_id: manifest.plugin_uuid, scenes: declared.map(({ scene_id, version }) => ({ scene_id, version })) };
   const scenes = ports.scenes, own = new Set(selection.scenes.map(scene => sceneKey(scene.scene_id, scene.version))), generation = ports.record()?.installation_generation;
-  const isOwn = (view: ActionSceneView) => view.provider.plugin_id === selection.plugin_id && own.has(sceneKey(view.definition.scene_id, view.definition.version));
+  /** This installation's provider: its scenes are registered under it, so naming it picks this plugin's scene among same-named ones. */
+  const provider = context.provider_id;
+  const isOwn = (view: ActionSceneView) => view.provider.provider_id === provider && own.has(sceneKey(view.definition.scene_id, view.definition.version));
   const holding = () => {
     ports.assertActive(); context.requireGrant(PLUGIN_SCENES_PERMISSION);
     const current = ports.record();
@@ -64,18 +66,14 @@ export function pluginScenesFor(manifest: PluginManifest, context: PluginStartCo
     return result;
   };
   /**
-   * The scene the kernel resolves for an id is registered by this plugin: an id that a Manifest declares but another provider holds in the
-   * project (a Host scene, another plugin's, when this activation did not register it itself) is refused. The kernel names a scene by
-   * `scene_id@version` only and rejects a second registration of the same id (`actions.scene_duplicate`), so this answers who holds it.
+   * The declared scene is one this installation registers: scenes of the same id from different plugins coexist, each used by its own
+   * plugin, so a Manifest declaring an id that only another provider (another plugin, the Host) holds in the project is refused, never
+   * routed to that provider's scene.
    */
   const registeredByThis = async (caller: ActionExecutionContext, sceneId: string, version: number) => {
-    const view = (await scenes.discoverScenes(caller, undefined, { scene_id: sceneId, version })).find(item => item.definition.scene_id === sceneId && item.definition.version === version);
-    if (view && view.provider.plugin_id !== manifest.plugin_uuid) throw pluginErrors.scene_not_declared(`场景 ${sceneKey(sceneId, version)} 是别的提供方登记的`);
+    if ((await scenes.discoverScenes(caller, undefined, { scene_id: sceneId, version, provider_id: provider })).some(isOwn)) return;
+    if ((await scenes.discoverScenes(caller, undefined, { scene_id: sceneId, version })).length) throw pluginErrors.scene_not_declared(`场景 ${sceneKey(sceneId, version)} 是别的提供方登记的`);
   };
-  /** Resolve ownership after reading the rows: a declared id alone does not identify its current provider. */
-  const ownProviders = async (caller: ActionExecutionContext) => new Map((await scenes.discoverScenes(caller))
-    .filter(isOwn)
-    .map(view => [sceneKey(view.definition.scene_id, view.definition.version), view.provider.provider_id]));
   return Object.freeze<PluginSceneClient>({
     discoverScenes: judgment => call("none", async caller => (await scenes.discoverScenes(caller, judgment)).filter(isOwn)),
     discoverScenesFor: judgments => call("none", async caller => {
@@ -95,23 +93,27 @@ export function pluginScenesFor(manifest: PluginManifest, context: PluginStartCo
         || metadata.actor_id !== caller.actor_id || metadata.audience !== caller.audience || metadata.project_id !== caller.project_id)) {
         caller = { ...caller }; Reflect.deleteProperty(caller, "stage_scene_metadata");
       }
-      const providers = await ownProviders(caller), usages = await scenes.usages(caller, judgment);
-      return usages.filter(usage => providers.has(sceneKey(usage.scene_id, usage.scene_version)));
+      return (await scenes.usages(caller, judgment)).filter(usage => usage.scene_provider_id === provider && own.has(sceneKey(usage.scene_id, usage.scene_version)));
     }),
     targets: (judgment, scene) => {
       if (scene) declares(scene.scene_id, scene.scene_version);
       return call("none", async caller => {
-        const targets = await scenes.targets(caller, judgment, scene), providers = await ownProviders(caller);
-        return targets.filter(target => providers.get(sceneKey(target.scene_id, target.scene_version)) === target.provider_id);
+        return (await scenes.targets(caller, judgment, scene)).filter(target => target.provider_id === provider && own.has(sceneKey(target.scene_id, target.scene_version)));
       });
     },
     bind: (binding, options) => {
       declares(binding.scene_id, binding.scene_version);
-      return call("change", async caller => { await registeredByThis(caller, binding.scene_id, binding.scene_version); return scenes.bind(caller, binding, options); });
+      return call("change", async caller => {
+        await registeredByThis(caller, binding.scene_id, binding.scene_version);
+        return scenes.bind(caller, { ...binding, scene_provider_id: provider }, options);
+      });
     },
     runScene: (scene, bindingId, event) => {
       declares(scene.scene_id, scene.version);
-      return call("wait", async caller => { await registeredByThis(caller, scene.scene_id, scene.version); return scenes.runScene(caller, scene, bindingId, event); });
+      return call("wait", async caller => {
+        await registeredByThis(caller, scene.scene_id, scene.version);
+        return scenes.runScene(caller, { scene_id: scene.scene_id, version: scene.version, provider_id: provider }, bindingId, event);
+      });
     },
   });
 }

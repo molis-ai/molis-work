@@ -5,10 +5,8 @@ import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { assertCapturedPluginActionCurrent, currentPluginAction, inPluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActionProvider, pluginActionView } from "./plugin-action-provider.js";
 import { checkedReference, stripPluginDelegatedFields } from "./plugin-action-query.js";
+import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-service-permissions.js";
 import { activeLocale } from "./web-locale.js";
-
-/** The Manifest permission that gives a plugin `services.actions.directory`. Declared and granted like any other; never implied by who published the plugin. */
-export const ACTIONS_DELEGATE_PERMISSION = "actions:delegate";
 
 export const declaresActionDelegation = (manifest: PluginManifest): boolean => manifest.permissions.some(item => item.permission === ACTIONS_DELEGATE_PERMISSION);
 

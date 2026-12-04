@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-github";
+import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { DatabaseSync } from "node:sqlite";
 import { connectorAuthorizationStatus, connectorProtocolSecrets, createPeriodicTasks, withConnectorProtocols, handleLocalConnectorsSettingsHttp, listConnectorConnectionViews, pollDeviceOAuth, registerConnectorDevicePolling, resolveApiConnection, startApiOAuth, startDeviceOAuth,
   withConnectorConnections, type OAuthOwners } from "@molis-ai/molis-work-app-local-host";
@@ -515,7 +515,7 @@ test("RAC-2548: the verification address is compared as a parsed origin, so spel
 });
 
 test("RAC-2549: the Host, the catalog and the workbench hold no GitHub-only OAuth code, and the Host has no GitHub-only routes or secrets", async () => {
-  const host = new URL("../apps/local-host/src/", import.meta.url), github = new URL("../plugins/official-integrations/github/src/", import.meta.url);
+  const host = new URL("../apps/local-host/src/", import.meta.url), github = new URL("../plugins/official-integrations/catalog/src/services/github/", import.meta.url);
   const catalog = new URL("../plugins/official-integrations/catalog/src/", import.meta.url), workbench = new URL("../apps/workbench/src/", import.meta.url);
   for (const gone of ["github-oauth.ts", "connector-github-device.ts"]) assert.equal(existsSync(new URL(gone, host)), false, gone);
   assert.equal(existsSync(new URL("oauth.ts", github)), false);

@@ -25,7 +25,7 @@ export function withSceneConfigurationActions(registration: ActionProviderRegist
         const nested = retainActionAuthority(caller, origin);
         const target = (await scenes.targets(nested, undefined, reference)).find(row => row.binding_id === args.binding_id);
         if (!target) throw new ActionError("actions.binding_missing", "原配置位置已不存在或不可访问");
-        await scenes.bind(nested, { ...reference, binding_id: args.binding_id, project_id: target.project_id, function: args.judgment,
+        await scenes.bind(nested, { scene_id: reference.scene_id, scene_version: reference.scene_version, scene_provider_id: reference.provider_id, binding_id: args.binding_id, project_id: target.project_id, function: args.judgment,
           title: target.title, href: target.href, enabled }, { provider_id: reference.provider_id, expected_revision: args.expected_revision,
           before_write: () => caller.validate_authority?.(origin) });
         return { ok: true };

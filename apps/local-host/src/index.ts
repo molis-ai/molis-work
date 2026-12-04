@@ -505,6 +505,7 @@ export { HOME_PLATFORM_SURFACE_ROUTES } from "./platform-surface-routes.js";
 export { pluginDatabaseClient } from "./plugin-database-client.js";
 export { EXTENSION_HOST_SILENCE_MS, ExtensionHost, type ExtensionHostOptions } from "./extension-host/extension-host.js";
 export { homeExtensionHost, closeHomeExtensionHost } from "./extension-host/home-extension-host.js";
+export { EXTENSION_HOST_LOG_LINE_CHARS, extensionHostStderrLines } from "./extension-host/stderr-lines.js";
 export { readCodePackage, type CodePackage } from "./code-package.js";
 export { codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";
 export { codeClientKey, codeClientRequest, installedCodeClient } from "./installed-plugin-page.js";

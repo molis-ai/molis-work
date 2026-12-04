@@ -137,7 +137,7 @@ Agent 会话等平台审批时，任务行用 `held_reviews: { session_id, ids }
 1. 先确定业务事件、对象上下文、接受的判断结果，以及结果对产品的实际影响。
 2. 注册 `ActionSceneDefinition`，输入输出 schema 与语义类型要能核对；manifest 场景与运行实例 handler 一一对应。
 3. `bindings` 读取插件的真实配置；`bind` 校验配置写权限并写回原 owner。关闭时保留引用和版本。
-4. 触发方使用同作用域 `ActionSceneClient.runScene`。事件仅带业务参数，可信调用者与项目由组合根绑定。需要读取对象时用 `prepare` 生成函数输入与私有状态。
+4. 触发方使用同作用域 `ActionSceneClient.runScene`。事件仅带业务参数，可信调用者与项目由组合根绑定。插件经 `services.scenes` 调用时平台自动点名本插件，只到自己的场景；别的插件可能登记了同号场景，所以平台代码直接调场景客户端时带上提供方（`runScene` 的 `provider_id`、绑定的 `scene_provider_id`），不点名而有多份时报 `actions.provider_ambiguous`。需要读取对象时用 `prepare` 生成函数输入与私有状态。
 5. `consume` 验证业务对象仍有效后落地；`failed` 可明确记录需人工处理的失败。共同内核在两条路径上都检查绑定、生命周期及授权；建议不自动授予操作权限。
 6. 如果某个入口依赖判断绑定，用 `required_scene` 声明，让 Host 根据真实使用位置计算可用性。其他插件的兼容判断无需增加 ID 分支。
 7. 场景要带出厂的判断规则，写在 `ActionSceneDefinition.default_rule`（`function_key`、`name`、`instructions`、2 至 20 个 `options`、`subject_kinds`；SDK 的场景声明检查在解析 Manifest 时拒绝畸形声明）。场景登记时平台照声明种进判断库，所有插件同一条路，不再有写在 Functions 里的规则。规则键按插件 UUID 命名空间隔离（平台 `system.*` 前缀留给平台服务），消除无意义的命名抢占或信任分级拒绝。卸载（不留数据）时，平台只删本项目里指向该插件规则的场景绑定，用户自己建的规则和别人的规则不动（且不清理 `UnifiedPermissionService` 中该插件已授予的长期权限）。详见 [judgment-rules 手册](../../modules/judgment-rules/README.md)。
@@ -219,8 +219,8 @@ Agent 会话的一步在等（回信、后台命令、别的会话那一步）�
 
 不要在 Native 插件里写 GitHub/Gmail 分支。清单：
 
-1. `plugins/official-integrations/<id>/`，`definePollingIntegrationPlugin`。
-2. Manifest 写 `connection_services`、`integrations`（登记与设置页的卡由它来）；Connector Host / Listener Host 登记 Driver 与 Signal Adapter。
+1. 官方集成只有一个包 `plugins/official-integrations/catalog`（D5-07）：有自己 Manifest 的服务放 `src/services/<id>/`，词放 `providers/<id>/locales/`，`definePollingIntegrationPlugin`；它要宿主做的事并进包的 `src/drivers.ts`，按列出的顺序启动（合同没有 `order` 字段）。外部集成插件仍是各自一个包。
+2. Manifest 只写在代码里（用户第 100 条，不另带 `manifest.json`），写 `connection_services`、`integrations`（登记与设置页的卡由它来）；Connector Host / Listener Host 登记 Driver 与 Signal Adapter。
 3. 设置 UI contribution（账号、whoami）。
 4. 权限：`network:…`、需要凭据时 `secret:…`。
 5. Feed 只消费 Signal/Item；来源任务留在 Feed。
@@ -310,7 +310,7 @@ HTML 解析也通过既有 Host worker 生命周期执行，不能让主线程�
 
 插件要以本人身份调某个服务（如读 GitHub 通知），不自己存令牌、不让人把令牌填进插件：Manifest 声明权限 `connections:use` 和 `connections.slots`（`{ slot_id, service_id, reason }`，`service_id` 只能是平台登记了的服务，名单是 `CONNECTOR_REQUEST_SERVICES`：GitHub、Gmail、目录里发到固定地址的服务，和按租户分地址的 Salesforce、Jira、Confluence——地址是所绑账号连接时的那个站点，用 `describe(slot_id)` 读 `origin`），在自己声明了 `connections:use` 的并发动作里调 `context.services.connections.request(slot_id, { url, method?, headers?, body? })`，返回 `{ status, headers, body, authenticated }`。槽绑哪个账号只由人选（`connectors.plugin_slot.bind@1`，只对 `user`）；绑了的由宿主加凭据、插件看不到，没绑就不带凭据。一条记录一个账号时槽写 `binding: "per_record"`：人按项目为一条记录选账号（`connectors.plugin_slot.record.bind@1`），插件请求时写 `record_key`，用 `describe(slot_id, record_key)` 读有没有绑、`release(slot_id, record_key)` 在删记录时解除，不能自己绑。地址只能是该服务登记的来源之一，不能自己写 `Authorization`、`Cookie`、`PRIVATE-TOKEN` 一类收凭据的头，跳转只在该服务的来源之内跟随（离开原来源不带凭据，去别处的跳转不跟、3xx 原样交回），只读动作只发 GET/HEAD；拿到结果后、写业务记录之前照样 `await caller.beforeEffect()`。写法见 [插件开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#用本人的服务账号发请求servicesconnections)，规则与测试见 `docs/system/SECURITY-INVARIANTS.md` S-57、S-69、S-71。
 
-缺账号（或图像生成缺密钥）时，在页面里缺的那个位置留一个空元素，调 `host.connectionNeed(place, target, { signal })`：`target` 是 `{ kind: "slot", slot_id, record_key? }`（按记录的槽带记录键，按安装的不带）或 `{ kind: "image", slot_id, base_url }`。平台在插件框外贴着这个元素画连接卡（元素的高由平台给，两档按宽度），人在卡里连好、选好账号或填好密钥；插件只拿到 `{ status: "connected", account: { label } }` 或 `{ status: "cancelled" }`，页面关了、`signal` 中止时以 `AbortError` 结束。**拿到 `connected` 后，插件自动把人刚才按下的那一件做一次**（用户 11-06 定）：用原来那一步的幂等键（同一个 `request_id`、`idempotency_key`）保证只做一次；原本有确认的（花钱、不可撤回）照原有的确认再问，原本没有的不新加；写之前照旧 `beforeEffect()`。`cancelled` 时草稿与输入不动。已经接着可用账号的目标不出卡、直接答 `connected`。例子：Feed 新加的账号来源连好后拉第一次，Images 缺密钥时在生成区出卡、连好后照同一请求接着生成。规则与测试见 `docs/system/security-invariants/S-plugin-connection-card.md`。
+缺账号（或图像生成缺密钥）时，在页面里缺的那个位置留一个空元素，调 `host.connectionNeed(place, target, { signal })`：`target` 是 `{ kind: "slot", slot_id, record_key? }`（按记录的槽带记录键，按安装的不带）或 `{ kind: "image", slot_id, base_url }`。平台在插件框外贴着这个元素画连接卡（元素的高由平台给，两档按宽度，框或页面里放空元素的滚动区比这一档矮时不超过它们能整块露出的高度；这个高度由平台量，页面不能把卡撑高，压到正文露不出约 80 px 时卡停用、只说窗口太小，所以放卡的滚动区要给它留出空间），人在卡里连好、选好账号或填好密钥；插件只拿到 `{ status: "connected", account: { label } }` 或 `{ status: "cancelled" }`，页面关了、`signal` 中止时以 `AbortError` 结束。**拿到 `connected` 后，插件自动把人刚才按下的那一件做一次**（用户 11-06 定）：用原来那一步的幂等键（同一个 `request_id`、`idempotency_key`）保证只做一次；原本有确认的（花钱、不可撤回）照原有的确认再问，原本没有的不新加；写之前照旧 `beforeEffect()`。`cancelled` 时草稿与输入不动。已经接着可用账号的目标不出卡、直接答 `connected`。例子：Feed 新加的账号来源连好后拉第一次，Images 缺密钥时在生成区出卡、连好后照同一请求接着生成。规则与测试见 `docs/system/security-invariants/S-plugin-connection-card.md`。
 
 ### 缺模型去设置、配好再回来：`host.returns`
 

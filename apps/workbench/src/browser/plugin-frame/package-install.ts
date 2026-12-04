@@ -197,7 +197,7 @@ export function pagePackageInstall(
     const name = control.dataset.framedControl!,
       refusal = entry.area.gate(event, control);
     event.preventDefault();
-    if (refusal?.reason === "silent" || entry.busy || !live(entry)) return;
+    if (refusal?.reason === "silent" || refusal?.reason === "cramped" || entry.busy || !live(entry)) return;
     if (refusal) {
       entry.note =
         refusal.reason === "moved"

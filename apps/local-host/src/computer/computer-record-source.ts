@@ -27,7 +27,7 @@ export function recordsOwnedBy(records: readonly ComputerRecord[], projectId: st
 
 const kinds = [{ kind: COMPUTER_RECORD_KIND, title: "电脑操作记录", surface: "computer" }];
 
-const computerRecordActions = {
+export const computerRecordActions = {
   entries: defineFileEntriesAction("computer.records.entries", 1, kinds, "电脑操作记录", [], "home"),
   content: defineFileContentAction("computer.records.content", 1, kinds, "电脑操作记录", [], "home"),
 } as const;

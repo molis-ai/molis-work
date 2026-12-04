@@ -2,7 +2,7 @@ export { CapabilityRegistry, type CapabilityHandler } from "./capability-registr
 export { SYSTEM_IDENTITY_REASON, providerReplaced, referenceError, requireResolvedAction, resolutionAvailability, resolutionError, resolveAction, type ActionCandidate, type ActionResolution, type ActionResolutionReference, type ActionResolutionSource } from "./action-resolution.js";
 export { callerSees } from "./action-execution-context.js";
 export { subjectOfferChoices, subjectOfferChoiceKey, judgmentRecommendationKeys, subjectOfferCompatibilityReason, type SubjectOfferChoiceView } from "./subject-offer-choices.js";
-export { ActionService, actionSceneCompatibilityReason } from "./action-service.js";
+export { ActionService, SYSTEM_SCENE_REASON, actionSceneCompatibilityReason } from "./action-service.js";
 export { markTrustedDecisionRolledBack, markTrustedDecisionSubmitted, trustedDecisionSubmitted, withTrustedDecision } from "./action-trusted-decision.js";
 export { actionDirectoryLookup } from "./action-directory-lookup.js";
 export { forgetAcrossDirectoryPasses, forgetInDirectoryPass, inDirectoryPass, inListingPass, rememberAcrossDirectoryPasses, rememberInDirectoryPass } from "./directory-pass.js";

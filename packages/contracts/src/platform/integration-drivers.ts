@@ -8,11 +8,10 @@ import type { PublicFeedAddressedDefinition, RepositoryReadRequest, RepositoryRe
 /**
  * Connector drivers (D3 A, M11, specs/plugin-specials-demotion): what an integration package declares the Host does for it. Each
  * built-in integration exports `drivers` from its `./drivers` entry; the generated registry (`apps/local-host/src/plugin-registry.generated.ts`)
- * lists them, and the Host reads only these declarations, never a service's name.
+ * lists them, and the Host reads only these declarations, never a service's name. Their order is the order they are listed in: the
+ * registry's (the generator lists packages by name), then each package's own (there is no order field).
  */
 export interface IntegrationDrivers {
-  /** Where its integrations stand among the others' (the order services are listed in), smallest first. */
-  readonly order: number;
   /** The integrations themselves, built over the Host's ports: what a signed sandbox package hands over from its own instance. */
   readonly integrations?: (ports: IntegrationHostPorts) => readonly IntegrationDriverDefinition[];
   /** Reading a service's account with its connection's credential, by service. */

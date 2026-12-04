@@ -186,8 +186,15 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
     await click(`[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedEntry.entry_id}"] .mw-presentation__row-title`);
     await waitFor("document.querySelector('[data-home-offers]')?.textContent.includes('执行结果还没确认') && !document.querySelector('[data-home-offers]').textContent.includes('正在查找')");
     assert.equal(writes, 2, "stopping the provider never converts uncertainty into a retry");
-    await restore();
+    assert.equal(await evaluate("!!document.querySelector('[data-home-offers-reload]')"), true, "while the result is unconfirmed the Peek offers to read the item again");
+    // Reading it again while the owner is still off asks the Host once more and keeps the uncertainty: nothing is resubmitted.
+    const preparesBeforeReload = await evaluate<number>("window.__homeRequests.filter(p=>p.endsWith('/api/home/actions/prepare')).length");
     await click('[data-home-offers-reload]');
+    await waitFor(`window.__homeRequests.filter(p=>p.endsWith('/api/home/actions/prepare')).length > ${preparesBeforeReload} && document.querySelector('[data-home-offers]')?.textContent.includes('执行结果还没确认') && !document.querySelector('[data-home-offers]').textContent.includes('正在查找') && !!document.querySelector('[data-home-offers-reload]')`);
+    assert.equal(writes, 2, "reading the item again never resubmits the unconfirmed offer");
+    // Enabling the owner again makes Home read itself again, and that read refreshes the open Peek's offers (project-home.ts), so the
+    // pending result is settled without anyone pressing the button; a click raced that refresh and missed the button on slower runners.
+    await restore();
     await waitFor(`!document.querySelector('[data-home-offers]').textContent.includes('执行结果还没确认') && !document.querySelector('[data-home-offers]').textContent.includes('正在查找') && !${TAG}`);
     assert.equal(writes, 2, "the owner confirms the old offer no longer applies without resubmitting it");
     assert.equal(await evaluate("Array.from({length:sessionStorage.length},(_,index)=>sessionStorage.key(index)).filter(key=>key!==null).some(key=>key.startsWith('molis.home-action:'))"), false);

@@ -1,5 +1,5 @@
+import { providerLocale } from "../../provider-locale.js";
 import { Buffer } from "node:buffer";
-import { readFileSync } from "node:fs";
 import type { MailboxDriver, MailboxFile } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import { activeUiLocale, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -12,8 +12,7 @@ function gmailMessages(locale: string): Readonly<Record<string, string>> {
   let cached = GMAIL_LOCALES.get(tag);
   if (!cached) {
     try {
-      const raw = readFileSync(new URL(`../locales/${tag}.json`, import.meta.url), "utf8");
-      const parsed = JSON.parse(raw) as { messages?: Record<string, string> };
+      const parsed = JSON.parse(providerLocale("gmail", `locales/${tag}.json`) ?? "{}") as { messages?: Record<string, string> };
       cached = parsed.messages ?? {};
     } catch {
       cached = {};

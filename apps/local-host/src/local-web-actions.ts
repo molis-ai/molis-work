@@ -13,7 +13,8 @@ import type { PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } fr
 import type { LocalProjectDatabase } from "./project-database.js";
 import { sameInstalledRelease } from "./installed-stage-identity.js";
 import { matchingActions } from "./local-host-types.js";
-import { ACTIONS_DELEGATE_PERMISSION, declaresActionDelegation } from "./plugin-action-delegation.js";
+import { declaresActionDelegation } from "./plugin-action-delegation.js";
+import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-service-permissions.js";
 
 type LocalActionMetadata = ReturnType<MolisWorkLocalHost["inspectActionMetadata"]>[number];
 

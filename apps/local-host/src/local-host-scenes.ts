@@ -22,6 +22,11 @@ export interface SceneHost {
   stepClient(project: LocalHostProjectReference | undefined): ActionClient;
 }
 
+/** A scene by its identity and, when the caller names it, whose scene it is (scenes of one id from different plugins coexist). */
+type SceneRef = { readonly scene_id: string; readonly version: number; readonly provider_id?: string };
+const sceneReference = (scene_id: string, version: number, provider_id: string | undefined): SceneRef =>
+  provider_id === undefined ? { scene_id, version } : { scene_id, version, provider_id };
+
 export function createSceneClient(host: SceneHost, reference?: LocalHostProjectReference): HostSceneClient {
   const project = reference ? normalizeReference(reference) : undefined;
   const prepare = async (caller: ActionCallContext): Promise<ActionCallContext> => {
@@ -46,17 +51,16 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
         availability: scene.availability.available ? policy ?? scene.availability : scene.availability };
     }));
   };
-  const scenes = (caller: ActionCallContext, judgment?: ActionReference, loadDirectory = () => host.discoverActions(caller), sceneRef?: { scene_id: string; version: number }) =>
+  const scenes = (caller: ActionCallContext, judgment?: ActionReference, loadDirectory = () => host.discoverActions(caller), sceneRef?: SceneRef) =>
     withPolicy(caller, host.actionService.discoverScenes(caller, judgment, sceneRef), loadDirectory, judgment);
   const check = async (
     caller: ActionCallContext,
-    sceneId: string,
-    version: number,
+    sceneRef: SceneRef,
     judgment?: ActionReference,
     configuration = false,
     loadDirectory = () => host.discoverActions(caller),
   ) => {
-    const raw = host.actionService.sceneViewOne(caller, { scene_id: sceneId, version }, judgment);
+    const raw = host.actionService.sceneViewOne(caller, sceneRef, judgment);
     const scene = raw ? (await withPolicy(caller, [raw], loadDirectory, judgment))[0] : undefined;
     if (!scene) throw new ActionError("actions.scene_missing", "场景不存在或不可访问");
     const availability = configuration ? scene.configuration_availability : scene.availability;
@@ -79,7 +83,8 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
       const needsDirectory = uses.some(use => availableScenes.some(scene => scene.definition.scene_id === use.scene_id && scene.definition.version === use.scene_version && scene.definition.recommendation_source === "subject-offers"));
       const actions = await host.discoverActions(bound, needsDirectory ? undefined : action => uses.some(use => use.function.capability_id === action.capability_id && use.function.version === action.version));
       return uses.map(use => {
-        const source = availableScenes.find(scene => scene.definition.scene_id === use.scene_id && scene.definition.version === use.scene_version);
+        const source = availableScenes.find(scene => scene.definition.scene_id === use.scene_id && scene.definition.version === use.scene_version
+          && scene.provider.provider_id === use.scene_provider_id);
         const fn = actions.find(action => action.capability_id === use.function.capability_id && action.version === use.function.version);
         const reason = fn && source?.definition.recommendation_source === "subject-offers" ? subjectOfferCompatibilityReason(fn, actions) : undefined;
         return { ...use, availability: !use.availability.available ? use.availability
@@ -110,11 +115,12 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
     },
     bind: async (caller, binding, options) => {
       const bound = await prepare(caller);
+      const sceneRef = sceneReference(binding.scene_id, binding.scene_version, binding.scene_provider_id ?? options?.provider_id);
       await queue(binding.scene_id, binding.scene_version, async () => {
-        await check(bound, binding.scene_id, binding.scene_version, binding.enabled ? binding.function : undefined, Boolean(options && !binding.enabled));
+        await check(bound, sceneRef, binding.enabled ? binding.function : undefined, Boolean(options && !binding.enabled));
         if (binding.enabled) await host.checkActionAvailability(bound, binding.function);
         await host.actionService.bind(bound, binding, options ? { ...options, before_write: async () => {
-          await check(bound, binding.scene_id, binding.scene_version, binding.enabled ? binding.function : undefined, Boolean(options && !binding.enabled));
+          await check(bound, sceneRef, binding.enabled ? binding.function : undefined, Boolean(options && !binding.enabled));
           if (binding.enabled) await host.checkActionAvailability(bound, binding.function);
           await options.before_write?.();
         } } : undefined);
@@ -125,12 +131,12 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
       return queue(scene.scene_id, scene.version, async () => {
         const bound = original;
         const boundFunction = await host.actionService.sceneBindingFunction(bound, scene, bindingId);
-        await check(bound, scene.scene_id, scene.version, boundFunction);
+        await check(bound, scene, boundFunction);
         const client = host.stepClient(project);
         const result = await host.actionService.runScene(bound, scene, bindingId, event, {
           invoke: (context, fn, input) => client.invoke(context, fn, input),
           beforeConsume: async judgment => {
-            await check(bound, scene.scene_id, scene.version, judgment);
+            await check(bound, scene, judgment);
             await host.checkActionAvailability(bound, judgment);
           },
         });

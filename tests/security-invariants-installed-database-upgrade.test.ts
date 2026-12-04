@@ -22,18 +22,22 @@ type Scope = "project" | "partition";
 /**
  * The installed code package at `version`, keeping notes in its declared library. `database` replaces the declaration of the edition's
  * library (by default the first structure, version 1); `from` is the edition it says it can take over, by keeping the library as it is
- * (`compatible`) or by migrating it (`migratable`). Every migration here is refused before a check of the package's would run.
+ * (`compatible`) or by migrating it (`migratable`). Every migration here is refused before a check of the package's would run. A `listOnly`
+ * edition offers no `add` and names itself in every row it lists, so a call can tell which edition answered it.
  */
 function packageAt(publisher: ReturnType<typeof newPublisher>, scope: Scope, version: string, options: {
   database?: { store_name?: string; version: number; schema: string; upgrades?: Array<{ from: number; sql: string }> };
   from?: "compatible" | "migratable";
+  listOnly?: boolean;
 } = {}): PluginPackageBundle {
   const handle = scope === "partition" ? "database" : "project_database";
   return signedPackage(publisher, (files, manifest) => {
+    const edition = options.listOnly ? `, edition: ${JSON.stringify(version)}` : "";
     files[PLUGIN_PACKAGE_FILES.entry] = servicesCode({
-      [PACKAGE_ACTIONS.list]: `return services.${handle}.all("SELECT id, text FROM upgrade_notes ORDER BY id").map(row => ({ id: String(row.id), text: String(row.text) }));`,
-      [PACKAGE_ACTIONS.add]: `await services.${handle}.transaction(() => caller.beforeEffect(), tx => { tx.run("INSERT INTO upgrade_notes (text) VALUES (?)", [input.text]); }); return true;`,
+      [PACKAGE_ACTIONS.list]: `return services.${handle}.all("SELECT id, text FROM upgrade_notes ORDER BY id").map(row => ({ id: String(row.id), text: String(row.text)${edition} }));`,
+      ...options.listOnly ? {} : { [PACKAGE_ACTIONS.add]: `await services.${handle}.transaction(() => caller.beforeEffect(), tx => { tx.run("INSERT INTO upgrade_notes (text) VALUES (?)", [input.text]); }); return true;` },
     });
+    if (options.listOnly) manifest.actions = manifest.actions?.filter(row => row.capability_id !== PACKAGE_ACTIONS.add);
     const declaration = { store_name: "upgrade-notes", version: 1, schema: schema1, ...options.database,
       read_permission: "storage:private", write_permission: "storage:private" };
     (manifest as { databases?: PluginManifest["databases"] }).databases = { [scope]: declaration } as PluginManifest["databases"];
@@ -77,9 +81,19 @@ function installRow(home: TestHome) {
   } finally { db.close(); }
 }
 
+const reader = (project: TestProject) => ({ ...person(project), permissions: ["storage:private"] });
+
+type Listed = { capability_id: string; provider: { plugin_id?: string } };
+
+/** The package's own actions a person's listing in the project shows now, offered or not. */
+async function offered(home: TestHome, project: TestProject) {
+  return (await home.host.actionClient(project.reference).discover(reader(project)))
+    .filter((entry: Listed) => entry.provider.plugin_id === PACKAGE_PLUGIN_ID).map((entry: Listed) => entry.capability_id).sort();
+}
+
 /** Calls one of the package's own actions in the project, as a person would. */
 async function call(home: TestHome, project: TestProject, id: string, input: Record<string, unknown>) {
-  const client = home.host.actionClient(project.reference), caller = { ...person(project), permissions: ["storage:private"] };
+  const client = home.host.actionClient(project.reference), caller = reader(project);
   const view = (await client.discover(caller)).find(entry => entry.provider.plugin_id === PACKAGE_PLUGIN_ID && entry.capability_id === id);
   assert.ok(view?.availability.available, `${id} is offered in the project`);
   return client.invoke(caller, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input);
@@ -91,11 +105,14 @@ for (const scope of ["project", "partition"] as const) {
     const publisher = newPublisher();
     await install(home, project, packageAt(publisher, scope, "1.0.0"));
     assert.equal(await call(home, project, PACKAGE_ACTIONS.add, { text: "kept" }), true);
-    // AVC-6: listings warmed on the old edition keep nothing past the switch (the calls after it go through the new edition's listing).
+    // AVC-6: listings warmed on the old edition keep nothing past the switch. The new edition offers one action fewer and names itself in
+    // what it lists, so the listing right after the switch and the call through it can only be the new edition's.
     for (let warm = 0; warm < 2; warm += 1) assert.deepEqual(await call(home, project, PACKAGE_ACTIONS.list, {}), [{ id: "1", text: "kept" }]);
-    assert.equal((await install(home, project, packageAt(publisher, scope, "1.2.0", { from: "compatible" })) as { version: string }).version, "1.2.0");
+    assert.deepEqual(await offered(home, project), [PACKAGE_ACTIONS.add, PACKAGE_ACTIONS.list].sort());
+    assert.equal((await install(home, project, packageAt(publisher, scope, "1.2.0", { from: "compatible", listOnly: true })) as { version: string }).version, "1.2.0");
     assert.equal(installRow(home)?.version, "1.2.0", "the Home's install table names the new edition");
-    assert.deepEqual(await call(home, project, PACKAGE_ACTIONS.list, {}), [{ id: "1", text: "kept" }]);
+    assert.deepEqual(await offered(home, project), [PACKAGE_ACTIONS.list], "the old edition's add is no longer offered");
+    assert.deepEqual(await call(home, project, PACKAGE_ACTIONS.list, {}), [{ id: "1", text: "kept", edition: "1.2.0" }]);
   });
 
   // No executor of the Host adopts a changed structure of an installed package's library: an edition that asks for one is refused before

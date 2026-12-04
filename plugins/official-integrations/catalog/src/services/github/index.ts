@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { providerLocale } from "../../provider-locale.js";
 import { connectionGuide, connectionLinks } from "./connection-guide.js";
 import type {
   IntegrationProviderPort,
@@ -80,8 +80,5 @@ export function createGithubIntegrationPlugin(input: {
     presentAccount: (cursor, label) => githubAccountPresentation(cursor, label),
     now: input.now,
   });
-  return { ...definition, connectionText: { readLocale(path: string) {
-    const url = new URL("../" + path, import.meta.url);
-    return existsSync(url) ? readFileSync(url, "utf8") : null;
-  }, guides: { github: connectionGuide } } };
+  return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("github", path), guides: { github: connectionGuide } } };
 }

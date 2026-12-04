@@ -8,17 +8,19 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import { LOCAL_PERSON_ACTOR_ID, RUN_MISSED_KEPT_MS, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_EVENT_WINDOW_DAYS, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, type PluginDatabaseDeclaration, type PluginDefinition, type PluginHostServices, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  createHostObservation, forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, openPartitionPluginLibrary, PartitionPlatformServices, partitionOverviewLibraries, partitionPluginScope,
+  createHostObservation, forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, openPartitionPluginLibrary, overviewWriteJoiner, PartitionPlatformServices, partitionOverviewLibraries,
+  partitionPluginScope, runningPartitionPlatformServices,
 } from "@molis-ai/molis-work-app-local-host";
 import { DUE_ENTRY_LIMIT, DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { openEvidenceLedger } from "@molis-ai/molis-work-service-evidence";
 import { openPersonSettings } from "@molis-ai/molis-work-service-person-settings";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
-import { createEvidenceContentStore, createLazyFileSecretStore, homeSqlitePath, openOverviewIndex, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
+import { createEvidenceContentStore, createLazyFileSecretStore, homeSqlitePath, openOverviewIndex, runLibraryTransaction, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { openTestHome } from "./fixtures/test-home.js";
 import {
@@ -390,6 +392,98 @@ test("B2R-07 rebuilding A and C leaves B visible under its current fields; disab
   } finally { services.close(); observation.close(); }
 }));
 
+test("UPP-34 113 item 20 S2 a partition whose plugins cannot be told now keeps its rows and reminders and stays marked; one deleted while queued is not read back", async () => withHome(async home => {
+  const partitions = ["project-a", "project-b", "project-c"];
+  for (const partition of partitions) writeOverviewTasks(home, partition, [{ id: partition, title: partition, remind_at: "2026-12-01T08:00:00.000Z" }]);
+  const libraries = partitionOverviewLibraries(home, partitions.map(partition_id => ({ partition_id, plugins: [{ install_id: A.install_id, manifest: todoManifest }] })));
+  let catalogReadable = true;
+  const services = new PartitionPlatformServices({
+    home,
+    libraries: partitionId => {
+      if (!catalogReadable) throw new Error("the catalog cannot be read now");
+      return libraries.filter(library => library.partition_id === partitionId);
+    },
+    assembly: { acquire: async () => { throw new Error("never woken"); } },
+  });
+  const index = () => openOverviewIndex({ homeDirectory: home, partitionRoot });
+  try {
+    const read = (readable: readonly string[]) => () => services.readOverview(localPerson, libraries, () => ({ readable, grants: [] }));
+    assert.equal((await refreshedOverview(read(partitions))).rows.length, 3);
+    assert.equal(services.due.entries().length, 3);
+    // A sync lands in A while its installations cannot be told: that is not "gone". Nothing is cleared, and A stays marked for the next open.
+    writeOverviewTasks(home, "project-a", [{ id: "project-a", title: "改过", remind_at: "2026-12-01T09:00:00.000Z" }]);
+    catalogReadable = false;
+    services.partitionChanged("project-a");
+    assert.deepEqual(services.due.entries().map(entry => entry.partition_id).sort(), partitions, "every reminder is still there");
+    // A's rows are kept in the index, only hidden from a read while A is marked (the read-time rule as it stands).
+    const search = new DatabaseSync(homeSqlitePath(home, "search"), { readOnly: true });
+    try {
+      assert.deepEqual(search.prepare("SELECT partition_id FROM overview_rows ORDER BY partition_id").all().map(row => row.partition_id), partitions, "every overview row is still there");
+    } finally { search.close(); }
+    const kept = index();
+    try { assert.deepEqual(kept.state("project-a", A.install_id), { dirty: true }, "A is still marked"); } finally { kept.close(); }
+    catalogReadable = true;
+    // B and C are queued behind A; B's partition is deleted before its turn comes.
+    services.overview.markDirty("project-b");
+    services.overview.markDirty("project-c");
+    assert.deepEqual(read(partitions)().refreshing?.slice().sort(), partitions, "three stale libraries go to the backlog");
+    forgetPartitionPlatformRecords(home, "project-b");
+    const after = await refreshedOverview(read(["project-a", "project-c"]));
+    assert.deepEqual(after.rows.map(row => row.fields.title).sort(), ["project-c", "改过"]);
+    const cleared = index();
+    try {
+      assert.equal(cleared.state("project-b", A.install_id), null, "the deleted partition was not read back in by the backlog");
+      assert.deepEqual(cleared.rows({ partitions: ["project-b"], kinds: ["task"], limit: 10 }), []);
+    } finally { cleared.close(); }
+    assert.deepEqual(services.due.entries().map(entry => entry.partition_id).sort(), ["project-a", "project-c"], "nor its reminder");
+  } finally { services.close(); }
+}));
+
+test("UPP-34 113 item 20 S2 a plugin write the overview cannot join is still marked before it commits: through the running services, through the index when none run, never on a rollback", async () => withHome(async home => {
+  writeOverviewTasks(home, "project-a", [{ id: "a1", title: "A", remind_at: null }]);
+  const libraries = partitionOverviewLibraries(home, [{ partition_id: "project-a", plugins: [{ install_id: A.install_id, manifest: todoManifest }] }]);
+  const marked = () => {
+    const index = openOverviewIndex({ homeDirectory: home, partitionRoot });
+    try { return index.state("project-a", A.install_id)?.dirty; } finally { index.close(); }
+  };
+  // One plugin write on the library, as the Host's database clients run it: the joiner is told of the write inside the transaction.
+  const write = (joiner: ReturnType<typeof overviewWriteJoiner>, fails = false) => {
+    const library = openPartitionPluginLibrary(partitionPluginScope(home, "project-a", TODO_PLUGIN, A.install_id), home, todoDb);
+    const db = library.writer;
+    try {
+      runLibraryTransaction({ exec: sql => db.exec(sql), inTransaction: () => db.isTransaction }, hooks => {
+        db.exec("CREATE TABLE IF NOT EXISTS plugin_notes (id INTEGER PRIMARY KEY)");
+        db.prepare("INSERT INTO plugin_notes DEFAULT VALUES").run();
+        joiner(hooks);
+        if (fails) throw new Error("the plugin's write fails");
+      });
+    } finally { library.close(); }
+  };
+  const untold = () => { throw new Error("the library cannot be told now"); };
+  const services = new PartitionPlatformServices({
+    home,
+    libraries: partitionId => libraries.filter(library => library.partition_id === partitionId),
+    assembly: { acquire: async () => { throw new Error("never woken"); } },
+  });
+  const read = () => services.readOverview(localPerson, libraries, () => ({ readable: ["project-a"], grants: [] }));
+  try {
+    await refreshedOverview(read);
+    assert.equal(marked(), false, "read once: current");
+    assert.throws(() => write(overviewWriteJoiner(home, "project-a", A.install_id, untold), true), /the plugin's write fails/);
+    assert.equal(marked(), false, "a rolled-back write leaves no mark");
+    write(overviewWriteJoiner(home, "project-a", A.install_id, untold));
+    assert.equal(marked(), true, "services running, library not told: the installation is marked through the services");
+    await refreshedOverview(read);
+    assert.equal(marked(), false);
+  } finally { services.close(); }
+  assert.equal(runningPartitionPlatformServices(home), undefined);
+  const joiner = overviewWriteJoiner(home, "project-a", A.install_id, () => libraries[0]);
+  assert.throws(() => write(joiner, true), /the plugin's write fails/);
+  assert.equal(marked(), false, "a rolled-back write leaves no mark");
+  write(joiner);
+  assert.equal(marked(), true, "no services running: the partition is marked through the index (markPartitionChanged)");
+}));
+
 test("UPP-34 overview index preserves rows on non-ENOENT read errors, clears only on ENOENT, and self-heals a corrupt search.db", async () => withHome(home => {
   writeOverviewTasks(home, "project-a", [{ id: "keep-me", title: "保留", remind_at: "2026-12-01T08:00:00.000Z" }]);
   const libraries = partitionOverviewLibraries(home, [{ partition_id: "project-a", plugins: [{ install_id: A.install_id, manifest: todoManifest }] }]);
@@ -404,10 +498,10 @@ test("UPP-34 overview index preserves rows on non-ENOENT read errors, clears onl
     assert.equal(services.overview.refresh(libraries[0]!), null, "corrupt library returns null instead of wiping rows");
     assert.deepEqual(services.readOverview(localPerson, libraries, () => ({ readable: ["project-a"], grants: [] })),
       { rows: [], unavailable: ["project-a"] }, "a failed source stays out of the answer and stops the progress poll");
-    assert.throws(() => services.overview.row(libraries[0]!, "task", "keep-me"), { code: "actions.plugin_unavailable" });
+    assert.throws(() => services.overviewRow(libraries[0]!, "task", "keep-me"), { code: "actions.plugin_unavailable" });
     assert.equal(services.due.entries().length, 1, "existing reminder preserved");
     writeFileSync(libraries[0]!.path, original);
-    assert.equal(services.overview.row(libraries[0]!, "task", "keep-me")?.fields.title, "保留", "due delivery recovers without a UI read");
+    assert.equal(services.overviewRow(libraries[0]!, "task", "keep-me")?.fields.title, "保留", "due delivery recovers without a UI read");
     // Remove the library file (genuine ENOENT): refresh clears rows and reminders.
     rmSync(libraries[0]!.path, { force: true });
     assert.equal(services.overview.refresh(libraries[0]!), 0, "missing library (ENOENT) treated as empty");

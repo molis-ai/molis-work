@@ -105,6 +105,8 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // A pull from a bound account, classed by what it read (§5): first read without a cursor, catch-up on a rebuilt one. The provider's work
   // inside the Host is in the class's scope; a sandboxed provider's callbacks run outside the Host's async context and are not.
   { owner: "service:connections", fact: "connections.pull", entries: ["background"], state: "complete" },
+  // The person's "check this computer" for an official client (D5-04): the only call that runs the client to read its version or module.
+  { owner: "service:connections", fact: "connections.cli_check", entries: ["workbench"], state: "complete" },
   // Each run a plugin asks of the restricted version-control executor (`services.vcs`, batch 109-2): program, subcommand, mode, exit code
   // and refusal code only, never its arguments or output (S-git-plugin-command-scope).
   { owner: "service:vcs", fact: "vcs.run", entries: ["plugin", "background"], state: "complete" },

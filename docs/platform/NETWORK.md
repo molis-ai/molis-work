@@ -55,9 +55,7 @@ Molis Work 是本地优先的工作台：你的目标、笔记和文件放在你
 - **限制**：访问令牌由连接提供，不从插件输入里读；插件经连接发的请求只在该服务登记的地址之内跟随跳转，每一跳重新检查，换了地址就不带令牌；去别处的跳转不跟，原样交回插件；授权、换令牌与刷新的请求不跟随跳转；单次请求有时限。
 - **本机命令行与 MCP 子进程**：有的连接用你本机的命令行（`gh`、`hf`、`sentry`、`lark-cli` 等）登录，联网的是那条命令。飞书和 Lark 的 MCP 连接器会在你的电脑上启动一个子进程：运行的是随 Molis Work 一起安装、版本固定的 `@larksuiteoapi/lark-mcp`（不再用 `npx` 临时下载），这个子进程只拿到 App ID、App Secret、令牌、你已经设置的代理与证书变量，以及系统的 `HOME`、`PATH` 这类基本变量，拿不到你的模型密钥或其他环境变量。同一个连接、同一个项目里同一个调用方的多次调用共用一个子进程（不同项目、不同插件、不同外部客户端各起各的；你自己、你的助理和它的子任务、后台任务、定时与自动流程算同一个调用方，接着用同一份连接状态），闲置 5 分钟、连接被停用或断开、项目被删除、插件被卸载、你在权限设置里撤回这个调用方用外部服务的授权、或者 Molis Work 关闭时立刻结束，它自己再启动的程序也一起结束（Molis Work 异常退出时来不及结束，这一点还在补）。别处撤回的授权（对外接入、助理的授权策略、插件同意）会让之后的每次调用被拒，闲着的子进程等 5 分钟闲置后结束。每次启动它的工作目录都是一个新建的空目录（只有你的账号能写），子进程结束时删除：这个包会读工作目录里的 `.env` 文件，里面写一个代理变量就能改变带着 App Secret 的请求发往哪里，所以不在 `/tmp` 这类共用目录里运行。
 
-- **准备安装。** 准备原生客户端或 PowerShell 的方案时，Molis Work 会查询官方发布信息与校验值。原生客户端来自 GitHub、`gitlab.com` 或 `acli.atlassian.com`。GitHub 的发布与元数据也可能经 `api.github.com`、`raw.githubusercontent.com`、`release-assets.githubusercontent.com` 和 `objects.githubusercontent.com` 提供。
-- **执行安装。** 缺少合适的运行时时，Node.js 从 `nodejs.org` 下载，uv 和 PowerShell 从 GitHub 下载。uv 补装所选 Python 时使用 GitHub 上的 Python Standalone Builds。Molis Work 自行下载的发布文件逐跳核对地址，原生客户端的归档按方案核对 SHA-256。[uv 的 Python 下载来源](https://docs.astral.sh/uv/reference/settings/#python-install-mirror)
-- **包源收到的信息。** npm 和 Python 工具默认使用 `registry.npmjs.org` 或 `pypi.org` 的索引及其返回的分发地址，方案也可指定无凭据的 HTTPS 包源或本机包源。Microsoft Graph 的身份验证模块从 PowerShell Gallery（PSGallery）获取，Microsoft 列出的包分发域名有 `cdn.oneget.org` 和 `cdn.powershellgallery.com`。包管理器查询包名、版本和依赖，下载所选版本及适合本机系统与架构的文件。安装使用独立工具目录和环境，下载时项目内容、模型密钥和服务令牌留在本机。[PowerShell Gallery 的联网说明](https://learn.microsoft.com/en-us/powershell/gallery/getting-started#network-access-to-the-powershell-gallery)
+- **连接用的程序。** Molis Work 不替你下载或安装连接用的程序：官方命令行、它需要的 PowerShell 模块、本机 MCP 程序都由你自己按官方说明安装，Molis Work 只运行这台电脑上已有的那一个，所以接入时没有安装带来的联网。你自己的程序运行时（例如 `npx`、`uvx`）去哪里取包、从哪个包源取，由它自己的配置决定。
 
 ### 2. 订阅源（RSS、YouTube）
 

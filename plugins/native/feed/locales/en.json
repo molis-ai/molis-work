@@ -42,6 +42,7 @@
     "feed.rule-authoring.no-messages-preview-yet-pull-source-then-try": "No messages to preview yet. Pull this source, then try again.",
     "feed.rule-authoring.original-judgment-capability-unavailable-choose-again": "The original judgment capability isn’t available. Choose another one.",
     "feed.rule-authoring.original-judgment-capability-unavailable-configure-again": "The original judgment capability isn’t available. Set it up again.",
+    "feed.rule-authoring.judgment-unavailable": "Not available right now",
     "feed.rule-authoring.preview-current-description-before-saving-enabling-rule": "Preview your current description before saving and enabling the rule.",
     "feed.rule-authoring.preview-latest-count-count": {
       "plural_arg": "count",

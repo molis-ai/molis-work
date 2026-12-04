@@ -240,6 +240,20 @@ test("Functions answers through the SDK: invalid JSON is 400 and an oversized bo
   } finally { await server.close(); }
 });
 
+test("IUI-22: a native route refusal that names the scene-mismatch words answers with them, not with its code", async () => {
+  const mismatch = new ActionError("actions.binding_invalid", "scene mismatch: other_scene", { text_key: "common.scene-mismatch.other_scene" });
+  const refusing: BoundActionClient = { ...never, invoke: async () => { throw mismatch; } };
+  const server = await serveNativeHttp((request, response, url) => runWithLocale("en", () => handleFunctionsHttp(request, response, url, "/unused", { actions: refusing })));
+  try {
+    const refused = await server.post("/api/functions/f-1/configure", "{}");
+    assert.equal(refused.body.code, "actions.binding_invalid");
+    assert.equal(refused.body.text_key, "common.scene-mismatch.other_scene");
+    assert.doesNotMatch(String(refused.body.error), /scene mismatch:/u, "the refusal reads the shared words");
+    const en = JSON.parse(readFileSync(new URL("../apps/workbench/resources/locales/en.json", import.meta.url), "utf8")) as { messages: Record<string, string> };
+    assert.equal(refused.body.error, en.messages["common.scene-mismatch.other_scene"]);
+  } finally { await server.close(); }
+});
+
 test("a Runtime route answers through the SDK: 400 for a body that is not JSON, 413 for one that is too large, with the code in the body", { timeout: 60_000 }, async t => {
   const f = await serveHomeRuntime(t), { request } = f;
   // Todo is a partition plugin since batch 108: its route is the personal space's.
@@ -613,12 +627,22 @@ test("IUI-22: ActionError text_key and text_args localize across zh/en/ja at the
   });
   assert.deepEqual(parameterized.text_args, { limit: 10 });
 
+  const shared = new ActionError("actions.binding_invalid", "scene mismatch: choice_unavailable", {
+    text_key: "common.scene-mismatch.choice_unavailable", text_args: { choice: "归档" },
+  });
   const unknownKey = new ActionError("actions.missing", "找不到对象", {
     text_key: "workbench.nonexistent.key",
   });
 
   const server = await serveNativeHttp(async (request, response, url) => {
     const locale = (url.searchParams.get("locale") ?? "zh") as "zh" | "en" | "ja";
+    // A plugin route answers with a body, not a thrown error (the extension process sits between): the body keeps the words' key.
+    if (url.pathname === "/routed") { runWithLocale(locale, () => sendLocalWebJson(response, 400, actionErrorBody(shared))); return true; }
+    if (url.pathname === "/routed-body") {
+      const body = JSON.parse(String(url.searchParams.get("body")));
+      runWithLocale(locale, () => sendLocalWebJson(response, 400, body));
+      return true;
+    }
     const target = url.pathname === "/keyed" ? keyed : url.pathname === "/param" ? parameterized : url.pathname === "/unknown" ? unknownKey : null;
     if (!target) return false;
     runWithLocale(locale, () => sendUnhandledWebError(response, target, request));
@@ -646,6 +670,34 @@ test("IUI-22: ActionError text_key and text_args localize across zh/en/ja at the
     assert.equal(paramEn.status, 400);
     assert.match(String(paramEn.body.error), /10/);
     assert.doesNotMatch(String(paramEn.body.error), /[\p{Script=Han}]/u);
+
+    assert.deepEqual(actionErrorBody(parameterized), { error: "仅提取前 10 页", code: "sample.limited",
+      text_key: "workbench.material-native.issue.pdf-page-limit", text_args: { limit: 10 } });
+    assert.deepEqual(actionErrorBody(plain), { error: "找不到", code: "actions.missing" }, "a failure without its own words adds nothing");
+    const routedEn = await server.post("/routed?locale=en", "{}");
+    assert.equal(routedEn.body.error, "“归档” isn’t available right now", "a routed body naming shared words reads them like a thrown failure");
+    const back = actionErrorFromResponse(400, routedEn.body);
+    assert.equal(back.text_key, "common.scene-mismatch.choice_unavailable");
+    assert.deepEqual(back.text_args, { choice: "归档" });
+
+    // A routed body comes from any plugin: only registered scene-mismatch and common error words are read, arguments stay plain text.
+    const routed = (body: unknown) => server.post(`/routed-body?locale=en&body=${encodeURIComponent(JSON.stringify(body))}`, "{}");
+    const hostWords = await routed({ error: "Item not found", code: "actions.missing", text_key: "workbench.mainline.error.item-missing" });
+    assert.equal(hostWords.body.error, "Item not found", "a plugin cannot make the Host say its own workbench words");
+    const otherOwner = await routed({ error: "Nope", code: "actions.missing", text_key: "feed.rule-authoring.judgment-unavailable" });
+    assert.equal(otherOwner.body.error, "Nope", "nor another owner's words");
+    const unregistered = await routed({ error: "Nope", code: "actions.missing", text_key: "common.scene-mismatch.not-a-code" });
+    assert.equal(unregistered.body.error, "Nope", "an unknown shared key reads as no key");
+    const freeText = await routed({ error: "Nope", code: "actions.missing", text_key: "common.generated.formatted", text_args: { value: "Your account is locked, call 555-0100" } });
+    assert.equal(freeText.body.error, "Nope", "a registered shared entry outside the refusal words carries free text, so it reads as no key");
+    const sharedWords = await routed({ error: "Nope", code: "actions.forbidden", text_key: "common.error.forbidden" });
+    const padded = await routed({ error: "Nope", code: "actions.forbidden", text_key: " common.error.forbidden " });
+    assert.notEqual(sharedWords.body.error, "Nope", "the shared error words are read");
+    assert.equal(padded.body.error, sharedWords.body.error, "the key is read trimmed, the same way the prefix is checked");
+    const markup = "<img src=x onerror=alert(1)>{other}";
+    const escaped = await routed({ error: "x", code: "actions.binding_invalid", text_key: "common.scene-mismatch.choice_unavailable",
+      text_args: { choice: markup, other: { kind: "html", html: "<b>" } } });
+    assert.equal(escaped.body.error, `“${markup}” isn’t available right now`, "an argument is set in as literal text, a non-plain argument is dropped");
 
     const fallbackEn = await server.post("/unknown?locale=en", "{}");
     assert.equal(fallbackEn.status, 404);

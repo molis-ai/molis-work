@@ -63,6 +63,8 @@ export interface ActionErrorBody {
     readonly error: string;
     readonly code: string;
     readonly details?: Readonly<Record<string, unknown>>;
+    readonly text_key?: string;
+    readonly text_args?: Readonly<Record<string, string | number>>;
     readonly call_id?: string;
 }
 

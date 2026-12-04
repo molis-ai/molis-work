@@ -34,7 +34,6 @@ export interface IssueModelBehavior {
   /** Ask the Assistant's memory to keep this, quoting the person (`said`); then end in words. */
   remember?: { text: string; said: string };
   /** After the free-text question, state how it handles the supplement the round was given (by the id the runtime showed). */
-  acknowledge?: { treatment: string; kind?: string; impacts: string[] };
   /** The first `times` Assistant calls are refused with 429 and `Retry-After` (seconds): the runtime waits and tries again. */
   rateLimited?: { times: number; retryAfterSeconds: number };
   /** Assistant calls are held until this settles: a round stays running meanwhile. */
@@ -72,9 +71,7 @@ export async function issueModel(t: TestContext, home: string, behavior: IssueMo
     requests.push(body);
     const ask = { name: "ask-user", input: { why: ISSUE_ASK } };
     // One planned tool call per model turn; after the plan, the round ends in words.
-    const steer = raw.match(/steer-[0-9a-z]+-[0-9a-z]+/)?.[0];
-    const handled = behavior.acknowledge && steer ? { name: "acknowledge-inputs", input: { items: [{ input: steer, ...behavior.acknowledge }] } } : undefined;
-    const plan = behavior.replyText ? [] : behavior.acknowledge ? [ask, handled] : behavior.remember ? [{ name: "remember", input: { ...behavior.remember, scope: "personal" } }]
+    const plan = behavior.replyText ? [] : behavior.remember ? [{ name: "remember", input: { ...behavior.remember, scope: "personal" } }]
       : behavior.question === "free-text" ? [ask] : [];
     response.writeHead(200, { "content-type": "text/event-stream" }); response.end(reply(plan[turn++], behavior.replyText));
   });

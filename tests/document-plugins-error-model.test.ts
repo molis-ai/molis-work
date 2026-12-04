@@ -65,7 +65,7 @@ const SPECS: Readonly<Record<Owner, OwnerSpec>> = {
   ppt: { pkg: "@molis-ai/molis-work-plugin-ppt", declarations: "pptErrors", removed: ["PptError", "pptRouteErrorResponse"],
     status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409, publication_pending: 409, publication_conflict: 409 } },
   dataset: { pkg: "@molis-ai/molis-work-plugin-dataset", declarations: "datasetErrors", removed: ["DatasetError", "datasetRouteErrorResponse"],
-    status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409, publication_pending: 409, publication_conflict: 409 } },
+    status: { invalid: 400, not_found: 404, conflict: 409, too_large: 413, unavailable: 409, publication_pending: 409, publication_conflict: 409 } },
   form: { pkg: "@molis-ai/molis-work-plugin-form", declarations: "formErrors", removed: ["FormError", "formRouteErrorResponse"],
     status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409, closed: 409, request_conflict: 409, publication_pending: 409, publication_conflict: 409, answer_invalid: 400 } },
   lingguang: { pkg: "@molis-ai/molis-work-plugin-lingguang", declarations: "lingguangErrors", removed: ["LingguangError", "lingguangRouteErrorResponse"],
@@ -114,8 +114,8 @@ test("a failure with no code of ours is a bug or an outage: 500 actions.executio
   }
 });
 
-// The declared body limit of each Runtime edge; Lingguang accepts files up to 36 MB.
-const BODY_LIMIT: Readonly<Record<Owner, number>> = { pages: 1_000_000, ppt: 1_000_000, dataset: 1_000_000, form: 1_000_000, lingguang: 36_000_000, workflows: 400_000 };
+// The declared body limit of each Runtime edge's create route; Lingguang accepts files up to 36 MB, a Dataset table route a whole table of 8 MB.
+const BODY_LIMIT: Readonly<Record<Owner, number>> = { pages: 1_000_000, ppt: 1_000_000, dataset: 8_000_000, form: 1_000_000, lingguang: 36_000_000, workflows: 400_000 };
 
 test("a request body that is too large answers 413 and one that is not JSON answers 400, each with its platform code", async t => {
   const factories = { pages: pagesRoutes, ppt: pptRoutes, dataset: datasetRoutes, form: formRoutes, workflows: workflowsRoutes };
@@ -275,32 +275,21 @@ test("BSH-09 Runtime document routes reject mismatching query or body project fi
   }
 });
 
-test("real routes: a change made on a stale version is 409 <owner>.conflict at Pages, PPT, Dataset, Form and Workflows", async t => {
-  const datasets = await datasetRoutes(t);
-  const forms = await formRoutes(t);
-  const created = await forms.post("", { title: "原稿" });
-  assert.equal(created.status, 200, JSON.stringify(created.body));
-  const record = Object.values(created.body).find((value): value is { id: string; version: number } => typeof value === "object" && value !== null && "id" in value && "version" in value);
-  assert.ok(record, "form answers the record it created");
-  const staleForm = await forms.post(`/${record.id}`, { title: "改过", expected_version: record.version + 40 });
-  assert.deepEqual([staleForm.status, staleForm.body.code], [409, "form.conflict"], JSON.stringify(staleForm.body));
-  const documents = await pagesRoutes(t);
-  const createdPage = await documents.post("", { title: "原稿" });
-  assert.equal(createdPage.status, 200, JSON.stringify(createdPage.body));
-  const page = (createdPage.body as { document: { id: string; version: number } }).document;
-  const stalePage = await documents.post(`/${page.id}`, { title: "改过", expected_version: page.version + 40 });
-  assert.deepEqual([stalePage.status, stalePage.body.code], [409, "pages.conflict"], JSON.stringify(stalePage.body));
-  const createdTable = await datasets.post("", { title: "原稿" });
-  assert.equal(createdTable.status, 200, JSON.stringify(createdTable.body));
-  const table = (createdTable.body as { dataset: { id: string; version: number } }).dataset;
-  const staleTable = await datasets.post(`/${table.id}`, { title: "改过", expected_version: table.version + 40 });
-  assert.deepEqual([staleTable.status, staleTable.body.code], [409, "dataset.conflict"], JSON.stringify(staleTable.body));
-  const decks = await pptRoutes(t);
-  const createdDeck = await decks.post("", { title: "原稿" });
-  assert.equal(createdDeck.status, 200, JSON.stringify(createdDeck.body));
-  const deck = (createdDeck.body as { presentation: { id: string; version: number } }).presentation;
-  const staleDeck = await decks.post(`/${deck.id}`, { title: "改过", expected_version: deck.version + 40 });
-  assert.deepEqual([staleDeck.status, staleDeck.body.code], [409, "ppt.conflict"], JSON.stringify(staleDeck.body));
+test("real routes: a save made on a version another writer has since changed merges at PPT, Dataset and Form (决定 70); Workflows still answers 409 workflows.conflict", async t => {
+  const recordOf = (body: Record<string, unknown>) => Object.values(body).find((value): value is { id: string; version: number; title: string; description: string } =>
+    typeof value === "object" && value !== null && "id" in value && "version" in value);
+  for (const [owner, routes] of [["form", await formRoutes(t)], ["dataset", await datasetRoutes(t)], ["ppt", await pptRoutes(t)]] as const) {
+    const created = await routes.post("", { title: "原稿" });
+    assert.equal(created.status, 200, JSON.stringify(created.body));
+    const read = recordOf(created.body);
+    assert.ok(read, `${owner} answers the record it created`);
+    const other = await routes.post(`/${read.id}`, { description: "别处改的说明", read_version: read.version });
+    assert.equal(other.status, 200, JSON.stringify(other.body));
+    const late = await routes.post(`/${read.id}`, { title: "改过", read_version: read.version });
+    assert.equal(late.status, 200, `${owner}: ${JSON.stringify(late.body)}`);
+    const merged = recordOf(late.body);
+    assert.deepEqual([merged?.title, merged?.description], ["改过", "别处改的说明"], owner);
+  }
   const flows = await workflowsRoutes(t);
   const workflow = await flows.post("", { title: "流程" });
   assert.equal(workflow.status, 200, JSON.stringify(workflow.body));
@@ -384,16 +373,17 @@ test("real routes: Form's Runtime edge reads up to the 1 MB its routes declare, 
   assert.equal((imported.body as { rejected: unknown[] }).rejected.length, 1, "read and judged by Form, not refused at the edge");
 });
 
-test("real routes: Dataset's Runtime edge reads up to the 1 MB its routes declare, answers more with 413 and a broken body with 400", async t => {
+test("real routes: Dataset's Runtime edge reads up to the 8 MB its table routes declare, answers more with 413 and a broken body with 400", async t => {
   const datasets = await datasetRoutes(t);
-  const large = await datasets.raw("", JSON.stringify({ title: "大", padding: " ".repeat(1_000_000) }));
+  // Create, update and import carry a whole table, so they take up to 8,000,000 bytes; the other routes keep 1,000,000.
+  const large = await datasets.raw("", JSON.stringify({ title: "大", padding: " ".repeat(8_000_000) }));
   assert.deepEqual([large.status, large.body], [413, { error: "请求内容过大", code: "actions.input_too_large" }]);
   const broken = await datasets.raw("", "{not json");
   assert.deepEqual([broken.status, broken.body.code], [400, "actions.input_invalid"], JSON.stringify(broken.body));
-  // Below the route's 1,000,000, a CSV of 300,000 characters still comes in (the action takes 2,000,000 characters).
+  // Below the route's 8,000,000, a CSV of 300,000 characters still comes in.
   const created = await datasets.post("", { title: "导入" });
   const table = (created.body as { dataset: { id: string; version: number } }).dataset;
-  const imported = await datasets.raw(`/${table.id}/import-csv`, JSON.stringify({ csv: "名称\n" + "a".repeat(300_000), expected_version: table.version }));
+  const imported = await datasets.raw(`/${table.id}/import-csv`, JSON.stringify({ csv: "名称\n" + "a".repeat(300_000)}));
   assert.equal(imported.status, 200, JSON.stringify(imported.body));
 });
 
@@ -416,9 +406,6 @@ test("MCP action port: a Pages failure comes out as its own code and message, no
     return { isError: result.isError, ...(result.isError ? JSON.parse(result.content[0]!.text) as { code: string; error: string } : {}) };
   };
   assert.deepEqual(await call(pagesActions.get, { id: "no-such-document" }), { isError: true, code: "pages.not_found", error: "找不到这篇文档" });
-  const document = store.create({ title: "原稿" });
-  const stale = await call(pagesActions.update, { id: document.id, title: "改过", expected_version: document.version + 5 });
-  assert.deepEqual([stale.isError, stale.code], [true, "pages.conflict"]);
 });
 
 // Nothing of the old shape is left. These read the sources, so a later change that brings one back is caught here and not only by a reviewer.

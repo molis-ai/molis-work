@@ -1157,7 +1157,6 @@
   .plugin-trust-settings .plugin-trust-preview { margin-top: 16px; padding: 16px; border-radius: 12px; box-shadow: 0 0 0 1px var(--line); }
   .plugin-trust-settings .plugin-trust-review { display: flex; flex-direction: column; gap: 16px; font-size: 13px; }
   .plugin-trust-settings .plugin-trust-review h3 { margin: 0; font-size: 15px; font-weight: 600; }
-  .plugin-trust-settings .plugin-trust-pin { display: flex; flex-direction: column; gap: 6px; }
   .plugin-trust-settings .plugin-trust-actions { display: flex; justify-content: flex-end; gap: 8px; }
   .plugin-trust-settings .plugin-trust-list > li.plugin-trust-result { padding: 8px 0 12px; }
   .plugin-trust-settings .plugin-trust-list > li.plugin-trust-result:is(:focus, :focus-visible) { outline: none; box-shadow: none; }
@@ -6347,7 +6346,7 @@
   .mcp-access-row .mw-object-row__action { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
   .mcp-access-row .mw-object-row__action button { white-space: nowrap; }
   .mcp-access-feedback { color: var(--ink-soft); line-height: 1.6; overflow-wrap: anywhere; }
-  .mcp-access-feedback[role="alert"] { color: var(--red); }
+  .mcp-access-feedback[data-tone="error"] { color: var(--red); }
   @media (max-width: 760px) {
     :is(.capabilities-page, .settings-stage) .mcp-access :is(button,input) { min-height: 44px; }
     .mcp-access-row :is(summary,button) { min-height: 44px; }

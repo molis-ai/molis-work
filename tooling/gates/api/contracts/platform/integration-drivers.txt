@@ -41,16 +41,6 @@ export interface CliApiBridge {
     };
 }
 
-export type CliDistribution = {
-    kind: "npm" | "python";
-    package: string;
-    entrypoint?: string;
-} | CliNativeDistribution | {
-    kind: "powershell";
-    module: string;
-    runtime: CliNativeDistribution;
-};
-
 export interface CliDriver {
     binary: string;
     login: readonly string[];
@@ -60,10 +50,9 @@ export interface CliDriver {
     read?: readonly string[];
     install: string;
     version?: readonly string[];
-    distribution?: CliDistribution;
+    powershell_module?: string;
     note?: string;
     environment?: Readonly<Record<string, string>>;
-    managed_environment?: Readonly<Record<string, string>>;
     verify_read?: true;
     account?(value: unknown, refuse: (message: string) => never): {
         label: unknown;
@@ -77,30 +66,6 @@ export interface CliEnvironmentField {
     name: string;
     label: string;
     secret: boolean;
-}
-
-export interface CliNativeDistribution {
-    kind: "native";
-    resolve(version: string, port: CliReleasePort, signal?: AbortSignal): Promise<CliNativeSource>;
-}
-
-export interface CliNativeSource {
-    kind: "native";
-    package: string;
-    version: string;
-    bin: string;
-    url: string;
-    sha256: string;
-    entry?: string;
-}
-
-export interface CliReleasePort {
-    bytes(url: string, limit: number, signal?: AbortSignal): Promise<Uint8Array>;
-    target(): {
-        readonly platform: string;
-        readonly arch: string;
-    };
-    failed(message: string): Error;
 }
 
 export interface ConnectorSourceAccount {
@@ -154,15 +119,12 @@ export type IntegrationDriverDefinition = PluginDefinition & {
 };
 
 export interface IntegrationDrivers {
-    readonly order: number;
     readonly integrations?: (ports: IntegrationHostPorts) => readonly IntegrationDriverDefinition[];
     readonly accounts?: Readonly<Record<string, AccountDriver>>;
     readonly documents?: DocumentDriver;
     readonly marks?: Readonly<Record<string, string>>;
     readonly web_search?: Readonly<Record<string, WebSearchDriver>>;
     readonly cli?: Readonly<Record<string, CliDriver>>;
-    readonly cli_release_hosts?: readonly string[];
-    readonly cli_release_file_hosts?: readonly string[];
     readonly oauth_callback_aliases?: readonly OAuthCallbackAlias[];
     readonly local_mcp_servers?: Readonly<Record<string, LocalMcpServerDeclaration>>;
     readonly public_feed?: () => PublicFeedDriver;
@@ -259,9 +221,9 @@ export interface PublicFeedDriver<Transport = unknown, Routes = unknown> {
 }
 
 export interface RepositoryDriver {
-    read(home: string, request: RepositoryReadRequest, options?: {
-        signal?: AbortSignal;
-        git?: RepositoryGit;
+    read(home: string, request: RepositoryReadRequest, options: {
+        readonly signal?: AbortSignal;
+        readonly git: RepositoryGit;
     }): Promise<RepositoryReadResult>;
 }
 

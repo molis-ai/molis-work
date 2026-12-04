@@ -45,7 +45,6 @@
     "diff.stage.open-materials": "Open materials",
     "diff.stage.reading": "Reading the pinned versions…",
     "diff.stage.refresh": "Refresh",
-    "diff.stage.refresh-for-language": "Refresh the comparison to show the current language.",
     "diff.stage.retry": ". Select Refresh to try again.",
     "diff.waiting.change-set": "When Coding has prepared changes from a turn, they show here",
     "diff.waiting.choose-input": "Choose what to compare: two pinned file versions, a Coding change, or unstaged Git changes",

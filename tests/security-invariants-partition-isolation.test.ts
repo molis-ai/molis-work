@@ -17,7 +17,7 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { inDirectoryPass } from "@molis-ai/molis-work-kernel";
-import { createPluginRuntimeReleaseArtifact, installIdentity, pluginManifestDigest, SqlitePluginPrivateStorage, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository, UNSIGNED_TRUST } from "@molis-ai/molis-work-plugin-runtime";
+import { createPluginRuntimeReleaseArtifact, installIdentity, pluginManifestDigest, SqlitePluginPrivateStorage, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { ensureStorageSpace, openOverviewIndex, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -202,7 +202,8 @@ test("UPP-06 S-31 S-partition-isolation the project platform gives a plugin with
   const before = existsSync(bLibrary);
   await assert.rejects(inA.invoke({ ...caller, project_id: b.project_id }, datasetActions.create, { title: "写进 B" }), { code: "actions.scope_mismatch" },
     "A's instance never takes the partition from the call");
-  await assert.rejects(f.host.homeActionClient().invoke({ ...caller, project_id: null }, datasetActions.create, { title: "不在任何项目" }), { code: "actions.scope_mismatch" },
+  // W1-f 口径（九）裁定 ①（统筹裁定，非用户原话）：只有别的项目看得见的登记，解析时按 actions.missing 拒，不透露「别的项目里有」；旧码 actions.scope_mismatch。
+  await assert.rejects(f.host.homeActionClient().invoke({ ...caller, project_id: null }, datasetActions.create, { title: "不在任何项目" }), { code: "actions.missing" },
     "a call in no project reaches no project's instance");
   assert.equal(existsSync(bLibrary), before, "B's library was not made by A's call");
   if (before) assert.deepEqual((await f.host.actionClient(b.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, b.project_id), datasetActions.list, {}) as { datasets: unknown[] }).datasets, [], "and holds nothing of A's");
@@ -907,14 +908,13 @@ test("UPP-21 batch 107 a signed package with a library in each partition install
   const ports = { store, ...openProjectVersionStores(store), projectId: a, actorId: "local-person", homeDirectory: home, actions: pluginActions(store, a),
     escapeHtml: String, translate: (value: string) => value, installedByHand: new Set([first, next]) };
   const scope = partitionPluginScope(home, a, SIGNED, installIdentity(first.manifest));
-  const trust = { level: "pinned" as const, publisher_key_id: SIGNED_KEY };
   try {
-    const instance = await startPartitionPluginInstance(ports, scope, [{ definition: first, trust, grants: ["storage:private", "notes:read", "notes:write"],
+    const instance = await startPartitionPluginInstance(ports, scope, [{ definition: first, grants: ["storage:private", "notes:read", "notes:write"],
       releaseArtifact: { capture: () => "export {};", restore: () => first } }], installs.db);
     try {
       assert.equal(instance.platform.supervisor.state(SIGNED)?.status, "running");
       const homeRows = new SqlitePluginRuntimeRepository(installs.db);
-      assert.equal(homeRows.get(scope.install_id)?.publisher_trust, "pinned", "installed once, in the Home's install table, as the signed package it is");
+      assert.equal(homeRows.get(scope.install_id)?.publisher_trust, "unsigned", "installed once, in the Home's install table, as code the Host's build does not own");
       // The upgrade drops a setting the old version declared: what the old version declared is read from the Home install table, where its build is.
       const state = await instance.platform.upgrade(SIGNED, next);
       assert.equal(state?.status, "running");
@@ -995,7 +995,8 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
   const callerFor = (projectId: string): ActionCallContext => ({
     actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write"],
   });
-  const ref = { capability_id: writeNoteAction.capability_id, version: writeNoteAction.version, provider_id: installId };
+  // In-process code registers under its plugin_id (`resolveActionProviderId`: the provider is where the code runs).
+  const ref = { capability_id: writeNoteAction.capability_id, version: writeNoteAction.version, provider_id: definition.manifest.plugin_uuid };
   try {
     const instanceA = await startPartitionPluginInstance(portsA, scopeA, [{ definition }], installs.db);
     const instanceB = await startPartitionPluginInstance(portsB, scopeB, [{ definition }], installs.db);
@@ -1070,13 +1071,13 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
 test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_database stay confined to each partition; symlinked plugin-files into B is refused on start and on uninstall", async () => withPartitions(async (home, a, b) => {
   const probeA = ownerFilesProbe("iso-files", "project");
   const probeB = ownerFilesProbe("iso-files", "project");
-  probeA.definition.execution = "sandbox";
-  probeB.definition.execution = "sandbox";
+  probeA.sandboxed();
+  probeB.sandboxed();
   const projA = ownerFilesProject(home, probeA, { file: partitionRoot(home, a) + "/molis-work.db", projectId: a });
   const projB = ownerFilesProject(home, probeB, { file: partitionRoot(home, b) + "/molis-work.db", projectId: b });
   try {
-    const recA = projA.platform.runtime.install({ trust: UNSIGNED_TRUST, definition: probeA.definition, deployment: "local", grants: probeA.permissions }).install;
-    const recB = projB.platform.runtime.install({ trust: UNSIGNED_TRUST, definition: probeB.definition, deployment: "local", grants: probeB.permissions }).install;
+    const recA = projA.platform.runtime.install({ definition: probeA.definition, deployment: "local", grants: probeA.permissions }).install;
+    const recB = projB.platform.runtime.install({ definition: probeB.definition, deployment: "local", grants: probeB.permissions }).install;
     await projA.platform.runtime.start(recA.install_id);
     await projB.platform.runtime.start(recB.install_id);
 
@@ -1163,7 +1164,7 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
   try {
     await platA.start([{ definition: projDef }]);
     await platB.start([{ definition: projDef }]);
-    const ref = { capability_id: writeItem.capability_id, version: writeItem.version, provider_id: installIdentity(projDef.manifest) };
+    const ref = { capability_id: writeItem.capability_id, version: writeItem.version, provider_id: projDef.manifest.plugin_uuid };
     const rowsA = await actionsA.client.invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: a, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pitems:read", "pitems:write"] }, ref, { id: "only-a" });
     const rowsB = await actionsB.client.invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: b, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pitems:read", "pitems:write"] }, ref, { id: "only-b" });
     assert.deepEqual(rowsA, ["only-a"]);
@@ -1239,12 +1240,12 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
     // A setting is named under the plugin that declares it (user decision 2026-11-28, batch 109): another plugin may declare the same key.
     // S-82 keeps the Home-wide owners of artifact types and link kinds, which this plugin declares none of.
     assert.doesNotThrow(
-      () => platA.runtime.install({ trust: UNSIGNED_TRUST, definition: rival, deployment: "local", grants: ["storage:private", "notes:read", "notes:write"] }),
+      () => platA.runtime.install({ definition: rival, deployment: "local", grants: ["storage:private", "notes:read", "notes:write"] }),
     );
 
     // Illegal SQL in databases.partition.upgrades must be refused at install (S-147).
     assert.throws(
-      () => platA.runtime.install({ trust: UNSIGNED_TRUST, definition: badUpgrade, deployment: "local", grants: ["storage:private", "notes:read", "notes:write"] }),
+      () => platA.runtime.install({ definition: badUpgrade, deployment: "local", grants: ["storage:private", "notes:read", "notes:write"] }),
       { code: "plugin.project_database.upgrade_out_of_scope" },
     );
   } finally {

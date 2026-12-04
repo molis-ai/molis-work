@@ -1,5 +1,6 @@
 import {
   actionMcpToolDefinition,
+  actionMcpToolNames,
   isRuntimeContextMcpTool,
   RUNTIME_MCP_TOOLS,
   type McpToolDefinition,
@@ -24,6 +25,8 @@ interface AssembleMcpCatalogInput {
   /** Already filtered by the common service for this authenticated caller. */
   readonly actions?: readonly ActionView[];
   readonly actionToolName?: (reference: ActionReference) => string;
+  /** The caller's language, for the provider a same-named tool's description names. */
+  readonly locale?: string;
   /** Exact references already accepted by the authenticated client's grant resolver. */
   readonly authorized_actions?: readonly ActionReference[];
 }
@@ -46,10 +49,11 @@ export function assembleMcpCatalog(input: AssembleMcpCatalogInput): AssembledMcp
   const platformTools = input.audience === "management" ? MCP_TOOLS : RUNTIME_MCP_TOOLS;
   const entries: AssembledMcpTool[] = platformTools.map(definition => ({ definition, source: "platform", scope: "platform" }));
   const known = new Set<string>(MCP_TOOLS.map(tool => tool.name));
-  for (const action of input.actions ?? []) {
-    const definition = actionMcpToolDefinition(action, input.actionToolName?.(action));
-    if (known.has(definition.name)) throw new Error(`MCP 名称重复：${definition.name}`);
-    known.add(definition.name);
+  // A name two providers' actions share (or a platform tool's) is given to neither: each carries its provider (W1-f), and listing goes on.
+  const named = actionMcpToolNames(input.actions ?? [], input.actionToolName, new Set([...known, ...platformTools.map(tool => tool.name)]));
+  for (const [name, { view: action, qualified }] of named) {
+    const definition = actionMcpToolDefinition(action, name, { qualified, ...(input.locale ? { locale: input.locale } : {}) });
+    known.add(name);
     const reference = { capability_id: action.capability_id, version: action.version, provider_id: action.provider.provider_id };
     if (!(input.authorized_actions ?? []).some(granted => sameAction(granted, reference))) continue;
     entries.push({ definition, source: "action", scope: action.action.scope, action });

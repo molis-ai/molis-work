@@ -59,7 +59,7 @@ test("07-2a N53 BL-1047: the chooser asks for no project's surfaces and top-leve
   const forms = `${project}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`;
   const { form } = await browser.web.post<{ form: { id: string; version: number } }>(forms, { title: "公开问卷" });
   await browser.web.post(`${forms}/${form.id}`, {
-    expected_version: form.version,
+    read_version: form.version,
     questions: [{ id: "feedback", type: "text", title: "你的建议" }],
   });
   const { content } = await browser.web.get<{ content: string }>(`${forms}/${form.id}/fill-page`);

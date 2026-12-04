@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
-import { HomeConsentLedger, homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
@@ -58,7 +58,6 @@ test("SKP-01 SKP-08 SKP-10: Skill installation and settings work through the act
   await page.command("DOM.setFileInputFiles", { nodeId: input.nodeId, files: [file] });
   await page.wait("document.querySelector('[data-plugin-trust-preview]')?.innerText.includes('这个包带的技能')", { describe: "document.querySelector('[data-plugin-trust-error]')?.innerText" });
   assert.equal(homeAgentDefinitions(f.home).skills.settings(project.project_id).length, 0);
-  await page.fill("[data-plugin-trust-preview] input", "Skill test publisher");
   await page.click("[data-plugin-trust-preview] .mw-btn--primary");
   await page.wait("!!document.querySelector('.skill-segments')", { describe: "document.querySelector('[data-plugin-trust-error]')?.innerText" });
   assert.equal(homeAgentDefinitions(f.home).skills.settings(project.project_id).length, 0, "installation never enables a Skill");
@@ -148,15 +147,6 @@ test("SKP-01 SKP-08 SKP-10: Skill installation and settings work through the act
     }
   }
   await page.command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-  new HomeConsentLedger(f.home).revokePublisher(bundle.payload.manifest.publisher.signature, new Date().toISOString());
-  await go(`/projects/${project.project_id}/settings/kit`);
-  await page.wait("!!document.querySelector('[data-kit-body] .mw-item__pick')");
-  await page.fill("[data-kit-search]", "meeting-notes");
-  await page.wait(`${skillRow}?.textContent.includes('Retracted')`, { describe: "document.querySelector('[data-kit-body]')?.innerText" });
-  await page.evaluate(`${skillRow}.click()`);
-  await page.wait("!!document.querySelector('[data-kit-skill] fieldset')");
-  assert.equal(await page.evaluate("document.querySelector('[data-kit-skill] fieldset').disabled"), true);
-  assert.match(await page.evaluate<string>("document.querySelector('[data-kit-skill]').innerText"), /Retracted/);
   await go("/settings/kit");
   await page.wait("document.querySelector('[data-kit-settings][data-project=\"\"] .kit-summary')?.textContent.length > 0", { describe: "JSON.stringify([...document.querySelectorAll('[data-kit-settings]')].map(n => ({project:n.dataset.project,text:n.innerText})))" });
   assert.equal(await page.evaluate("document.querySelector('[data-kit-settings][data-project=\"\"]').innerText.includes('meeting-notes')"), false, "project state and installation never leak into Home catalog");
@@ -193,7 +183,6 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   const input = await page.command<{ nodeId: number }>("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "[data-plugin-trust-pick]" });
   await page.command("DOM.setFileInputFiles", { nodeId: input.nodeId, files: [file] });
   await page.wait("document.querySelector('[data-plugin-trust-preview]')?.innerText.includes('Field Notes')", { describe: "document.querySelector('[data-plugin-trust-error]')?.innerText" });
-  await page.fill("[data-plugin-trust-preview] input", "Field Notes Publisher");
   await page.click("[data-plugin-trust-preview] .mw-btn--primary");
   await page.wait("document.querySelector('[data-plugin-trust-preview]')?.hidden === true", { describe: "document.querySelector('[data-plugin-trust-error]')?.innerText" });
 

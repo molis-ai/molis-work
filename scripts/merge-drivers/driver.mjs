@@ -16,7 +16,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { mergeJsonText } from "./json-merge.mjs";
-import { ARRAY_IDENTITIES, needsRegeneration, recordForRegeneration, regenerationList } from "./rules.mjs";
+import { needsRegeneration, recordForRegeneration, regenerationList } from "./rules.mjs";
 
 const [mode, basePath, currentPath, otherPath, markerSize = "7", file = "", baseLabel, currentLabel, otherLabel] = process.argv.slice(2);
 const say = (line) => process.stderr.write(`merge-driver (${mode}) ${file}: ${line}\n`);
@@ -51,7 +51,7 @@ function testCrash() {
 function mergeJson() {
   testCrash();
   const read = (path) => readFileSync(path, "utf8");
-  const result = mergeJsonText(read(basePath), read(currentPath), read(otherPath), { identities: ARRAY_IDENTITIES[file] ?? {} });
+  const result = mergeJsonText(read(basePath), read(currentPath), read(otherPath));
   if (result.conflicts) {
     say(`both sides changed ${result.conflicts.slice(0, 5).join(", ")}${result.conflicts.length > 5 ? ` and ${result.conflicts.length - 5} more` : ""}; left to the line merge`);
     // Without this driver git would have taken a clean line merge as clean, so do the same: never report a conflict the file

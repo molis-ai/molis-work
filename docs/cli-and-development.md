@@ -16,7 +16,7 @@ Host 在运行时备份经 Host 在线完成（常驻宿主的 `POST /api/intern
 
 恢复中途中断时，所有入口以 `recovery_required` 拒绝，直到运行 `molis-work home restore --recover`，它把恢复向前完成，不会回滚。没有回滚命令。
 
-恢复就是换回快照（用户 2026-12-01 裁定）：快照之后新增、修改、删除、撤销的一切（记忆的删除与停用、候选的清除、授权的撤销与新给、归档）都回到快照时的样子，删掉的记忆会回来，撤销的授权会回来，之后新给的授权与新加的内容会消失；跨设备与合并两边变化归以后的服务端同步。登录账号的 Home（`spaces/<id>/`）同样备份、同样换回。服务连接和其中保存的登录凭据（密文）也随快照回来，恢复前先用本 Home 现在的密钥认证。例外只有：输出文件夹和同步进度不受恢复影响；不许进快照的密钥与凭据、浏览器与已装工具现在的登录状态、可再生的程序文件留在原处。命令开始前会把这些打出来。快照之后才接入的 Runtime 与才安装的受管工具，其凭据和私有目录移进这次的原内容，要重新接入或重新安装。浏览器登录态不在备份里，恢复后重新登录；系统不接受原书签时须重新选择目录。恢复不联网重装，也不创建替代安装或替代密钥。开发前阶段不保留旧开发 Home，不兼容时直接清空并干净重建。
+恢复就是换回快照（用户 2026-12-01 裁定）：快照之后新增、修改、删除、撤销的一切（记忆的删除与停用、候选的清除、授权的撤销与新给、归档）都回到快照时的样子，删掉的记忆会回来，撤销的授权会回来，之后新给的授权与新加的内容会消失；跨设备与合并两边变化归以后的服务端同步。登录账号的 Home（`spaces/<id>/`）同样备份、同样换回。服务连接和其中保存的登录凭据（密文）也随快照回来，恢复前先用本 Home 现在的密钥认证。例外只有：输出文件夹和同步进度不受恢复影响；不许进快照的密钥与凭据、浏览器现在的登录状态、可再生的程序文件留在原处。命令开始前会把这些打出来。快照之后才接入的 Runtime，其凭据移进这次的原内容，要重新接入。浏览器登录态不在备份里，恢复后重新登录；系统不接受原书签时须重新选择目录。恢复不联网重装，也不创建替代安装或替代密钥。开发前阶段不保留旧开发 Home，不兼容时直接清空并干净重建。
 
 ## 安装代码的开发边界
 
@@ -225,7 +225,7 @@ pnpm package:npm
 pnpm --filter @molis-ai/molis-work-plugin-goals typecheck
 pnpm --filter @molis-ai/molis-work-plugin-goals build
 pnpm --filter @molis-ai/molis-work-plugin-runtime typecheck
-pnpm --filter @molis-ai/molis-work-integration-github typecheck
+pnpm --filter @molis-ai/molis-work-integration-catalog typecheck
 ```
 
 `workspace:check` 只核对 F2 包清单；`boundary:check` 扫描真实 import、依赖方向、Contract 入口、依赖环；`workspace:verify` 是本地与 CI 共用的完整 package 门禁。
@@ -236,7 +236,7 @@ pnpm --filter @molis-ai/molis-work-integration-github typecheck
 
 - 按路由/平面总字节校验：`workbench`、`arrival`、`settings`、`pluginFrame`（含 `/assets/molis-work-plugin-frame.js`、`/assets/molis-work-composer.js`、`/desktop/pty-client.js`）、`pluginPacks`（全部 `/assets/molis-work-plugins/*` 与 `/assets/molis-work-pages-editor.js`）与 `fonts`。
 - 每个非字体资源受 `maxSingleAssetBytes` 约束，每个插件包受 `maxPluginAssetBytes` 约束；未在预算表中归类的资源路径会直接失败，确保无遗漏。
-- 路由预算内的正常开发改动无需提交任何逐字节许可文件；相对 `merge-base`，`page-asset-budgets.json` 中的预算上限只许收紧，调高上限需走门禁变更评审。`--report [--json]` 只测量当前构建并显示逐文件字节和 gzip。
+- 路由预算内的正常开发改动无需提交任何逐字节许可文件；相对 `merge-base`，工具会报出比 `page-asset-budgets.json` 预算上限大的路由；调高上限在 PR 里写明原因、评审时看，不用先问用户。`--report [--json]` 只测量当前构建并显示逐文件字节和 gzip。
 
 路由从 Host 的 `web-assets.ts`、插件登记与 `dist/web/pty-client.js` 中发现，具体读取范围和局限见 [`scripts/gates/page-assets-measure.mjs`](../scripts/gates/page-assets-measure.mjs)。
 

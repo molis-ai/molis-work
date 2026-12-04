@@ -65,6 +65,7 @@ export interface JudgmentRuleAuthoringDestination {
     readonly option_ids: readonly string[];
     readonly scene_version?: number;
     readonly provider_id?: string;
+    readonly plugin_title?: string;
     readonly availability?: import("@molis-ai/molis-work-contracts/platform/actions").ActionAvailability;
 }
 

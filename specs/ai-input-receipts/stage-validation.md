@@ -88,7 +88,7 @@
 - **助理。** 等交互线的 re-ask 把 `contracts/services/assistant.ts` 拆出一块以后，再给 `AssistantWorkView` 加 `queued_inputs` 并接上托盘（统筹 10-17：不自己拆，免得两处拆分冲突）。到时把 3b-2a 删掉的 `AssistantControl` 那行文档注释加回来。
 - **验收编号与证据：**
   - RCPT-331：托盘只列账上有的四类，后三类只看最近一轮；更早的轮次、AI 说会采纳的、撤回的、还没交给模型的都不列；排着的只列一次；没有就不画（`tests/input-receipts-client.test.ts`）。
-  - RCPT-332：一项打开它的回执并把焦点移过去；「撤回」走页面的撤回、带输入 id；没有页面动作时只列不撤（同上）。浏览器：Coding 页上，一轮结束后托盘列出排着的那条和读到没说明的那条，点后者打开它的回执、焦点在那里；从托盘撤回排着的一条，下一轮的请求里没有它（`tests/coding-input-receipts.e2e.test.ts`）。
+  - RCPT-332：一项打开它的回执并把焦点移过去；「撤回」走页面的撤回、带输入 id；没有页面动作时只列不撤（同上）。浏览器：Coding 页上，一轮结束后托盘只列排着的那条（读到、没有问题在等的那条不算还没处理完：AI 对补充的自述随换包取消，账上不再留它）；点一项打开回执、焦点移过去由 `tests/input-receipts-client.test.ts` 覆盖；从托盘撤回排着的一条，下一轮的请求里没有它（`tests/coding-input-receipts.e2e.test.ts`）。
   - RCPT-333：跨重画是同一个元素；条数变了只说一次，第一次画和没变的重画都不说（`tests/input-receipts-client.test.ts`）。
 
 **3b-2c 实现记录（2026-10-17，§4.4、D31、D37；BL-158；统筹 10-17 定）：**
@@ -223,7 +223,7 @@
 - **验收编号与证据：**
   - RCPT-366：模型持有的步骤，成功、失败分别写「模型报告完成」「模型报告失败」；本人持有的写「你标记完成」「你标记失败」；本人持有、还在进行的写「进行中」。owner 从模型换成本人时，这一行重画成本人的标记。英文是 "You marked it done" / "You marked it failed"（`tests/input-receipts-client.test.ts`）。
   - RCPT-367：约定底下那句由整句组成：1 轮、2 轮的中文各自正确；英文 1 轮写 "Only the latest round was read."，2 轮写 "Only the latest 2 rounds were read."；旧的碎片词条已不在词典里（同上）。
-  - RCPT-365（加强）：拒绝带错误码 `agent.role_execution_exceeded`，原因仍是协调者只能读取和分派（`tests/prologue-workspace-parent-tools.test.ts`）。
+  - RCPT-365（加强）：拒绝带错误码 `agent.role_execution_exceeded`，原因仍是协调者只能读取和分派（`tests/prologue-workspace-parent-tools.test.ts`）。换包（第 113 批）后协调者另持有子任务写入用的 `write`、`edit-file`、`run-command`，自己的主工作区由运行时只读拒绝（`tests/prologue-writer-authority.test.ts`）；其他执行工具照旧拒绝。
   - RCPT-361：浏览器用例的标题已随改名更新，本地没跑（用户 10-19 暂停浏览器验证，见 §12.6）。
 
 **3e-2a 实现记录（2026-10-19，§9.2「交付说明」；统筹 10-19 定）：**

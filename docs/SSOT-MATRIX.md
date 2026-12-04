@@ -33,7 +33,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | 概念与命名：一个概念一个名字、一个定义，旧称、界面用词与代码改名清单 | [`docs/system/GLOSSARY.md`](system/GLOSSARY.md) |
 | 兼容与迁移规则（开发前阶段零迁移、零兼容、全量 v1） | [`docs/system/CONTRACT-CHANGES.md`](system/CONTRACT-CHANGES.md) 的「3. 阶段一：现在，不留兼容期」「4. 阶段二：起点之后，读取兼容（1.0 启用）」与「6. 登记表」；迁移期历史见 [`docs/archive/system-migration-2026-09.md`](archive/system-migration-2026-09.md) |
 | 每个包的规模、运行状态（在用 / Runtime / 构建期 / 非产品，不是下面第 2 节的状态词）和计划审查深度 | [`docs/system/PACKAGE-BOUNDARIES.md`](system/PACKAGE-BOUNDARIES.md#7-现行包清单) §7 的「现行包清单」；登记唯一来源是 `scripts/workspace-packages.mjs`，`scripts/gates/package-inventory.mjs` 按登记表和代码检查，随 `pnpm health:check` 跑。每个包的成熟度（第 2 节四词）唯一写在 `scripts/workspace-packages.mjs`，各表的「包成熟度」列由 `scripts/package-owners.mjs` 逐行校验，随 `pnpm boundary:check` 跑 |
-| 巨大单元只许变小 | `pnpm health:check`（阈值在 `tooling/gates/limits.json`，CI 实测对照 merge-base；实时报表见 `node scripts/check-health-gates.mjs --report`；原 `giant-exceptions/` 目录已移除）；2026-10 历史判定台账（已归档）见 [`docs/system/HUGE-CLASS-MIGRATION.md`](system/HUGE-CLASS-MIGRATION.md)，2026-09 的迁移历史在 [`docs/archive/huge-class-migration-2026-09.md`](archive/huge-class-migration-2026-09.md) |
+| 文件、类与函数的长度建议（不设门禁） | [`docs/system/DEVELOPMENT-REQUIREMENTS.md`](system/DEVELOPMENT-REQUIREMENTS.md#写法)「写法」；巨大单元门禁已在 113-2 退役，2026-10 历史判定台账（已归档）见 [`docs/system/HUGE-CLASS-MIGRATION.md`](system/HUGE-CLASS-MIGRATION.md)，2026-09 的迁移历史在 [`docs/archive/huge-class-migration-2026-09.md`](archive/huge-class-migration-2026-09.md) |
 | 评审截图、根目录杂项、vendored 补丁的去留 | [`docs/system/REPOSITORY-HYGIENE.md`](system/REPOSITORY-HYGIENE.md)；`pnpm health:check` 按评审组限制入库的 `.impeccable/` 文件，只许减少 |
 | 业务事实 Module（当前包与尚未建包的未来 owner 见 §5；插件自有的库见 §7） | [`docs/modules/`](modules/README.md) |
 | `horizontal/` 下的横向运行服务与平台产品服务，当前包见 §6 | [`docs/horizontal/`](horizontal/README.md)（Memory、Placement、Appearance 的包边界见各自 README） |
@@ -182,12 +182,9 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | `plugins/native/jelly` | 个人日历与笔记（收想法在灵光） | 各分区独立持有 `libraries/jelly.db`，包含日程、循环与笔记 | `production` | `specs/archive/jelly-plugin/` | 内置插件：@yijunw0212、@jingxusandra-gif |
 | `plugins/native/cognia` | 个人知识库（现行 native 版） | 见下文「Cognia 个人知识库」；Cognia 2（生成插件方向）需求书未实施 | `production` | `specs/archive/cognia-plugin/spec.md`；`specs/archive/cognia-plugin/v2/spec.md` | 内置插件：@yijunw0212 |
 | `plugins/native/workflows` | 工作流程：内容站交接、模板转换、AI 整理、判断规则、动作步骤 | 站点与步骤从动作目录发现；交接幂等、中断复用原结果；由宿主的按分区装配在每个启用它的分区各起一份，经 `actions:delegate` 以调用者本人的身份调站点与步骤，不放宽调用者的授权 | `production` | `specs/action-architecture/spec.md` 工作流程节；`specs/archive/repository-anti-corruption/spec.md` W5-01-WORKFLOWS | 内置插件：@yijunw0212 |
-| `plugins/official-integrations/catalog` | 连接器目录与文档导入 Provider | 目录条目、Notion 等 OAuth 与文档导入；账号检查经 `connectors.account.read` | `production` | `specs/archive/connector-method-directory/spec.md` | 官方集成：@yijunw0212 |
+| `plugins/official-integrations/catalog` | 官方集成（唯一的包）：连接器目录、文档导入，以及 GitHub、Gmail、RSS 三个服务（D5-07 并入） | 目录条目、Notion 等 OAuth 与文档导入；GitHub Device OAuth、研究库与账号呈现；Gmail OAuth、scope、历史游标；RSS 目录、自定义 RSS 与 YouTube 频道；账号检查经 `connectors.account.read`；各服务的插件 UUID 不变，Manifest 只在代码里（用户第 100 条） | `production` | `specs/archive/connector-method-directory/spec.md` | 官方集成：@yijunw0212 |
 | `plugins/native/actions` | Actions 一级入口 | 占位包已删除；未来功能 | `absent` | F2；未来独立功能 Spec | — |
 | `plugins/native/automation` | Automation 一级入口 | 占位包已删除；未来功能 | `absent` | F2；未来独立功能 Spec | — |
-| `plugins/official-integrations/github` | GitHub connector/listener/signal adapter | GitHub Provider、Device OAuth 与账号呈现；研究库固定提交解析和发布哈希校验，Host 提供 Git 快照；Host 注入 Secret/env | `production` | FD3/Cutover；无旧 connector caller | 官方集成：@yijunw0212 |
-| `plugins/official-integrations/gmail` | Gmail OAuth/connector/listener/signal adapter | Gmail OAuth/安装账号/scope/cursor/Provider；Host 注入安全存储 | `production` | FD3/Cutover；无旧 connector caller | 官方集成：@yijunw0212 |
-| `plugins/official-integrations/rss` | 官方目录、自定义 RSS 与 YouTube 频道 provider adapter | 目录/custom RSS/YouTube 频道标识与公开 Feed 地址（第 44B 批并入）/正文分类/HTTP adapter；Host 提供运行上下文 | `production` | FD3/Cutover；真实公开 RSS 拉取 | 官方集成：@yijunw0212 |
 
 所有内置插件都由 molis 发布、带官方签名；没有常开插件（Shelf 是平台部件），Goals 与其余项目插件同等地位（新项目不默认安装，可按需添加或移除，移除后数据保留）。Plugin 之间不依赖 implementation：能力经共同动作目录调用；人要留存、引用的固定版本进成果库（`artifacts.produces`），交给别的插件的数据是生产方自己的过程项（`process_items.produces`），经端口与动作交换；其余事实留在各自插件的库里。
 

@@ -1,18 +1,16 @@
 import type { ContextScope, ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { FeedLedgerPort } from "./types.js";
-import { FEED_PLUGIN_ID } from "../../identity.js";
+import { FEED_PLUGIN_ID, GOALS_PLUGIN_ID } from "../../identity.js";
 
 /** A local Project partition is not a Team. Host/API authentication remains outside this owner. */
 function scope(projectId: string): ContextScope {
   return { kind: "personal", id: projectId };
 }
 
-/** The plugin whose Goals an item is linked to (`feed.goal`), through its public contract. */
-const GOALS_OWNER = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
 
 /** One of Feed's items, or a Goal it is linked to: each an object of the plugin that owns it (batch 44 C6). */
 function ref(projectId: string, kind: "feed_item" | "goal", id: string): ObjectRef {
-  return { module: "plugins", plugin_id: kind === "feed_item" ? FEED_PLUGIN_ID : GOALS_OWNER, object_type: kind, id, version: null, scope: scope(projectId) };
+  return { module: "plugins", plugin_id: kind === "feed_item" ? FEED_PLUGIN_ID : GOALS_PLUGIN_ID, object_type: kind, id, version: null, scope: scope(projectId) };
 }
 
 export class FeedGoalLinks {

@@ -66,7 +66,7 @@ async function fixture(t: TestContext) {
     undefined, { install_id: installed.install_id, installation_generation: installed.installation_generation });
   t.after(unexpose.dispose);
   const invoke = (operation: string, input = 'value', caller: ActionCallContext = { actor_id: 'owner', project_id: 'p', audience: 'user', principal: { kind: "human", entry: "workbench" }, permissions: [] }) => service.invoke(caller,
-    { capability_id: exposedActionId(releaseFixture, operation), version: 1, provider_id: 'plugin:' + contract.pluginId }, input);
+    { capability_id: exposedActionId(releaseFixture, operation), version: 1, provider_id: contract.pluginId }, input);
   // The installation's call route reached directly, with whatever actor and body a caller sends: no exposed action stands behind it.
   const raw = async (actor_id: string, body: Record<string, unknown>, execution?: PluginExecutionControl) => (await platform.router().dispatch({ method: 'POST',
     pathname: '/api/plugins/' + contract.pluginId + '/call', actor_id, ...(execution ? { execution } : {}), body }))!;

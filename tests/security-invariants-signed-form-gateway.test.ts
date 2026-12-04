@@ -59,7 +59,7 @@ operations["notes.add"] = async (input, sdk) => {
   const client = f.host.actionClient(project.reference), caller = person(project.project_id);
   const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string; runtime_scope: string };
   assert.equal(preview.runtime_scope, "project");
-  const installed = await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Fixture publisher" });
+  const installed = await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   assert.ok(installed);
   const { records, storage } = await f.host.withProject(project.reference, runtime => ({
     records: pluginInstallRecords(runtime.store.db), storage: new SqlitePluginPrivateStorage(runtime.store.db),

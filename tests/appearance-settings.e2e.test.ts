@@ -445,7 +445,7 @@ test("FSS-02 FSS-17 FSS-20 the same appearance specimen works at three widths in
   }
 });
 
-test("FSS-20 FSS-35 switching language retitles the open Folio specimen", { timeout: 75_000 }, async t => {
+test("FSS-20 FSS-35 after switching language the Folio specimen opens in that language", { timeout: 75_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, null);
   if (!b) return;
   await b.setViewport(1440, 900);
@@ -455,15 +455,13 @@ test("FSS-20 FSS-35 switching language retitles the open Folio specimen", { time
   const title = `${proof}.querySelector('.mw-card__description').textContent`;
   const label = `${proof}.querySelector('.mw-look-proof__canvas').parentElement.getAttribute('aria-label')`;
   await b.waitFor(`${proof}.dataset.state === 'ready' && ${title}.includes('Folio 圆润')`);
-  await b.evaluate(`window.batch16Proof = ${proof}`);
-  await b.click('[data-ui-language="en"]');
-  await b.waitFor(`document.documentElement.lang === 'en' && ${title} === 'Trying: Folio · Folio Rounded'`);
-  assert.match(await b.evaluate<string>(label), /Folio Rounded/u);
-  assert.equal(await b.evaluate(`${proof} === batch16Proof && ${proof}.dataset.state === 'ready'`), true);
+  // Choosing English loads the page again in English; a specimen that was only being tried is not applied.
+  await b.navigate(() => b.click('[data-ui-language="en"]'));
+  await b.waitFor(`document.documentElement.lang === 'en' && document.querySelector(${JSON.stringify(candidate)})?.getClientRects().length`);
   assert.equal(await b.evaluate(pageSkin), soft);
-  await b.click('[data-look-cancel]');
   await b.click(candidate);
   await b.waitFor(`${proof}.dataset.state === 'ready' && ${title} === 'Trying: Folio · Folio Rounded'`);
+  assert.match(await b.evaluate<string>(label), /Folio Rounded/u);
 });
 
 test("FSS-17 FSS-68 a trusted language click works during the live Folio fade", { timeout: 50_000 }, async t => {
@@ -480,10 +478,9 @@ test("FSS-17 FSS-68 a trusted language click works during the live Folio fade", 
   assert.deepEqual(await b.evaluate(`[document.documentElement.lang, ${pageSkin}, ${choice}]`), ["zh-CN", soft, "0"]);
   await b.evaluate(`(() => {
     const link = document.querySelector(${JSON.stringify(english)});
-    window.beforeLookFade = { body: document.body, settings: document.querySelector('[data-appearance-settings]'), link };
     link.addEventListener('click', event => {
       const fade = document.getAnimations().find(animation => animation.id === 'mw-look-fade');
-      window.lookFadeClick = { trusted: event.isTrusted, animation: fade?.playState ?? null, skin: ${pageSkin} };
+      sessionStorage.setItem('lookFadeClick', JSON.stringify({ trusted: event.isTrusted, animation: fade?.playState ?? null, skin: ${pageSkin} }));
     }, { once: true });
     document.documentElement.removeAttribute('data-craft-still');
     link.scrollIntoView({ block: 'center', behavior: 'instant' });
@@ -493,11 +490,10 @@ test("FSS-17 FSS-68 a trusted language click works during the live Folio fade", 
   } } };
   await b.evaluate(`molisWorkRequest('/api/ui/appearance', { body: ${JSON.stringify(body)} })`);
   await b.waitFor(`${pageSkin} === '${folio}' && ${choice} === '1'`);
-  await b.click(english);
-  assert.deepEqual(await b.evaluate("window.lookFadeClick"), { trusted: true, animation: "running", skin: folio });
+  // The click lands during the fade and loads the page again in English, keeping the applied look.
+  await b.navigate(() => b.click(english));
   await b.waitFor(`document.documentElement.lang === 'en' && document.querySelector(${JSON.stringify(english)})?.getAttribute('aria-current') === 'true'`);
-  assert.deepEqual(await b.evaluate(`[location.pathname, document.body === beforeLookFade.body,
-    document.querySelector('[data-appearance-settings]') === beforeLookFade.settings, document.querySelector(${JSON.stringify(english)}) === beforeLookFade.link,
-    ${pageSkin}, document.documentElement.dataset.uiFont, ${choice}]`),
-  ["/settings/appearance", true, true, true, folio, "system-sans@1", "1"]);
+  assert.deepEqual(await b.evaluate("JSON.parse(sessionStorage.getItem('lookFadeClick'))"), { trusted: true, animation: "running", skin: folio });
+  assert.deepEqual(await b.evaluate(`[location.pathname, ${pageSkin}, document.documentElement.dataset.uiFont, ${choice}]`),
+    ["/settings/appearance", folio, "system-sans@1", "1"]);
 });

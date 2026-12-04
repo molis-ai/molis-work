@@ -1,7 +1,4 @@
-import { takeWordsInPlace } from "@molis-ai/molis-work-plugin-sdk/ui";
-
-/** With `inPlace` (a language switch), a row drawn in other words keeps its nodes and takes the new words (SCS-12). */
-export function reconcileSurfaceRows(root: HTMLElement, html: string, retainedMarkup: WeakMap<Element, string>, inPlace = false) {
+export function reconcileSurfaceRows(root: HTMLElement, html: string, retainedMarkup: WeakMap<Element, string>) {
   const doc = root.ownerDocument, focus = doc.activeElement;
   const focused = focus && root.contains(focus) ? focus.closest("[data-home-row]") : null;
   const rowKey = focused?.getAttribute("data-home-row");
@@ -31,17 +28,13 @@ export function reconcileSurfaceRows(root: HTMLElement, html: string, retainedMa
       let node = candidate;
       if (candidate.matches(retained)) {
         if (old && retainedMarkup.get(old) === retainedMarkup.get(candidate)) node = old;
-        else if (old && inPlace) {
-          node = takeWordsInPlace(old, candidate);
-          if (node === old) retainedMarkup.set(old, retainedMarkup.get(candidate)!);
-        }
       } else if (old?.isEqualNode(candidate)) node = old;
       else if (old && id !== null && candidate.matches(branch)) {
         for (const attr of [...old.attributes]) if (!candidate.hasAttribute(attr.name)) old.removeAttribute(attr.name);
         for (const attr of [...candidate.attributes]) if (old.getAttribute(attr.name) !== attr.value) old.setAttribute(attr.name, attr.value);
         patch(old, candidate.children);
         node = old;
-      } else if (old && inPlace) node = takeWordsInPlace(old, candidate);
+      }
       if (node !== next) parent.insertBefore(node, next);
       next = node.nextElementSibling;
     }

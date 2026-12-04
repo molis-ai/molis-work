@@ -9,7 +9,7 @@ import { knowledgeActions, type KnowledgeGrepResponse, type KnowledgeListRespons
 import { knowledgeRef } from "@molis-ai/molis-work-service-knowledge";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
-import { isKnowledgeOrganize, organizedCardFor } from "./fixtures/knowledge-organize.js";
+import { isKnowledgeOrganize } from "./fixtures/knowledge-organize.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import type { PluginDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { projectPluginRuntime } from "./fixtures/plugin-installations.js";
@@ -19,15 +19,8 @@ import { projectPluginRuntime } from "./fixtures/plugin-installations.js";
 test("A4-K Coding archive retains both cards, gates subject/ref/read/outline/grep/locate, and keeps owner history", { timeout: 90_000 }, async t => {
   const f = await codingProductHost(t, () => cogniaModelResponse("A4_K_SOURCE 星空归档原件。"));
   const host: MolisWorkLocalHost = f.host;
-  const originalFetch = globalThis.fetch, written: string[] = [];
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
-    const url = input instanceof Request ? input.url : String(input);
-    if (!url.startsWith("http://127.0.0.1:")) {
-      const raw = input instanceof Request ? await input.clone().text() : await new Request(input, init).text();
-      if (isKnowledgeOrganize(raw)) written.push((JSON.parse(organizedCardFor(raw)) as { title: string }).title);
-    }
-    return originalFetch(input, init);
-  });
+  // The organizer's model calls, as the fixture's local model server received them.
+  const written = { get length() { return f.providerRequests.filter(isKnowledgeOrganize).length; } };
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const ref = molisWorkHostProjectReference({ projectId: project, databasePath: f.project.database_path });
   const client = host.actionClient(ref), person = await host.localPersonContext(ref);
@@ -154,7 +147,7 @@ test("A4-K unavailable/missing state retains adopted cards; withdrawn current pr
     ] }; },
   }));
   const runtime = await projectPluginRuntime(host, reference);
-  const install = runtime.install({ definition: definition(true), deployment: "local", trust: { level: "unsigned" }, grants: ["artifact:read"] }).install.install_id;
+  const install = runtime.install({ definition: definition(true), deployment: "local", grants: ["artifact:read"] }).install.install_id;
   await runtime.start(install); await freshCaller();
   try {
   const cards = openKnowledgeCards({ homeDirectory: f.home }); t.after(() => cards.close());

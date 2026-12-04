@@ -26,20 +26,18 @@ export function withSymbolTool(input: {
   readonly symbolIndex: ToolRunner;
   readonly name: string;
 }): { readonly pack: ScenarioPack; readonly executors: Record<string, ToolRunner> } {
-  const tool = OFFICIAL_CODING_PACK.tools.find((one) => one.registration.name === FIND_SYMBOL_TOOL);
+  const tool = OFFICIAL_CODING_PACK.tools?.find((one) => one.registration.name === FIND_SYMBOL_TOOL);
   if (tool === undefined) throw new Error("the vendored coding pack no longer declares coding.find-symbol");
   const executor = CODING_EXECUTORS.symbols;
   return {
     pack: {
       ...input.pack,
       needs: {
-        ...input.pack.needs,
         // The symbol tool reads through the workspace capability; the pack must say so, or an unsatisfied Host would find out late.
-        hostCapabilities: [...new Set([...(input.pack.needs.hostCapabilities ?? []), ...OFFICIAL_CODING_PACK.needs.hostCapabilities.filter(one => one === "workspace.read")])],
-        executors: [...new Set([...(input.pack.needs.executors ?? []), executor])],
+        hostCapabilities: [...new Set([...(input.pack.needs?.hostCapabilities ?? []), ...(OFFICIAL_CODING_PACK.needs?.hostCapabilities ?? []).filter(one => one === "workspace.read")])],
       },
-      permissions: { ...input.pack.permissions, tools: [...new Set([...input.pack.permissions.tools, input.name])] },
-      tools: [...input.pack.tools, { ...tool, registration: { ...tool.registration, name: input.name } }],
+      permissions: { ...input.pack.permissions, tools: [...new Set([...(input.pack.permissions?.tools ?? []), input.name])] },
+      tools: [...(input.pack.tools ?? []), { ...tool, registration: { ...tool.registration, name: input.name } }],
     },
     executors: { ...input.executors, [executor]: input.symbolIndex },
   };

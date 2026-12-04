@@ -1,7 +1,7 @@
 import type {
   AgentMemoryEntry, AgentMemoryCandidateEntry, AgentMemoryCapability, AgentMemoryCandidateCapability,
   AgentMemoryMutation, AgentMemoryChange, AgentMemoryMeta, AgentMemoryPageQuery, AgentMemoryPage,
-  AgentMemoryDecisionReceipt, AgentMemoryScopePreview, AgentMemoryBatchPreview, AgentMemoryClearResult, AgentMemoryFormationInput, AgentMemoryFormationResult,
+  AgentMemoryScopePreview, AgentMemoryBatchPreview, AgentMemoryClearResult, AgentMemoryFormationInput, AgentMemoryFormationResult,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryApproval, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemoryCaller } from "./service.js";
@@ -31,7 +31,6 @@ export interface MemoryBackendPort {
   restore(input: Formal & { version: number; note?: string }): Promise<MemoryBackendEntry>;
   renew(input: Formal & { expires_at_ms: number }): Promise<MemoryBackendEntry>;
   setMeta(input: Formal & { meta: AgentMemoryMeta }): Promise<MemoryBackendEntry>;
-  pause(input: Formal & { reason: string }): Promise<MemoryBackendEntry>;
   disable(input: Formal & { reason: string }): Promise<MemoryBackendEntry>;
   resume(input: Formal): Promise<MemoryBackendEntry>;
   previewMutation(input: Scoped<Parameters<AgentMemoryCapability["previewMutation"]>[0]>): Promise<void>;
@@ -53,8 +52,18 @@ export interface MemoryCandidatePort {
   promote(input: Candidate & { policy: string; version: number; origin?: string; meta?: AgentMemoryMeta }): Promise<MemoryBackendEntry>;
   settleInto(input: { scope: MemoryScope; owner: string; candidate_id: string; candidate_expected_version: number;
     operation_id: string; signal?: AbortSignal; target: { memory_id: string; expected_version: number; change: AgentMemoryChange }; by: MemoryApproval }): Promise<MemoryBackendEntry>;
-  discard(input: Candidate): Promise<MemoryBackendCandidate>;
-  expire(input: Candidate): Promise<MemoryBackendCandidate>;
-  reconcileDecision(input: Candidate): Promise<AgentMemoryDecisionReceipt>;
-  purge(input: Candidate): Promise<void>;
+  /** Gives up a pending suggestion (by a person or because it lapsed); retrying the same operation confirms it. */
+  close(input: Candidate): Promise<void>;
+}
+
+/**
+ * A space whose read the App refuses as a whole (one question per operation: a caller that may not read it, or an accepted
+ * forgetting there still being cleaned up) contributes nothing to a read across several spaces. The refusal stands.
+ */
+export async function refusedAsNothing<T>(read: Promise<readonly T[]>): Promise<readonly T[]> {
+  try { return await read; }
+  catch (error) {
+    if ((error as { code?: string }).code === "MEMORY_SCOPE_DENIED") return [];
+    throw error;
+  }
 }

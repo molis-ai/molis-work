@@ -35,7 +35,7 @@ for (const mode of ["work", "sdk"] as const) test(`SAI-06/08/10/11: ${mode} orig
     ${ASSISTANT_REVIEW_PART}
     globalThis.rp=ReviewProbe.mountReviewProbe(${JSON.stringify(mode)}, ${JSON.stringify(forms)},
       { mountPluginClient: (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})(), reviews: (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT}) },
-      { mount:mountWorkReview, retitle:retitleReviewText }, ReviewWidget.assistantSubtaskReviews);
+      { mount:mountWorkReview }, ReviewWidget.assistantSubtaskReviews);
     return rp.open('a');
   })()`);
   const approve = mode === "work" ? "#review-probe [data-assistant-decision=approve]" : "#review-probe [data-agent-review-approve]";

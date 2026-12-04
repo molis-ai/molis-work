@@ -74,25 +74,6 @@ export function renderPluginPresentationExample(say: CatalogSay = resolveCatalog
   const view = { contract, nodes, connected: contract.operations.map(operation => operation.id), presentation: readingPresentation };
   const script = `(()=>{let rows=${JSON.stringify(samples).replaceAll('<', '\\u003c')};const view=${JSON.stringify(view).replaceAll('<', '\\u003c')};const root=document.querySelector("[data-presentation-example]");if(!root)return;
     const app=(${PLUGIN_COMPONENT_CLIENT_FACTORY_SCRIPT})({root,call:async(id,binding,payload)=>{if(binding==="read")return rows.filter(row=>row.title.includes(payload.form.query||""));if(id==="remove"){rows=rows.filter(row=>row.id!==payload.selection.notes.id);return {removed:true}}const row={...payload.form,id:crypto.randomUUID()};rows.unshift(row);return row}});
-    const refreshLocale=()=>{if(!globalThis.t?.text)return;
-      const title=globalThis.t.text("workbench.catalog-board.ex.pp-title"),notes=globalThis.t.text("workbench.catalog-board.ex.pp-notes"),subtitle=globalThis.t.text("workbench.catalog-board.ex.pp-subtitle"),newNote=globalThis.t.text("workbench.catalog-board.ex.pp-new-note"),sourceLabel=globalThis.t.text("workbench.catalog-board.ex.pp-field-source");
-      view.contract.pages[0].title=title;view.contract.pages[0].regions[0].title=notes;
-      view.contract.operations[0].input.properties.query.description=notes;
-      view.contract.operations[1].input.properties.title.description=globalThis.t.text("workbench.catalog-board.ex.pp-field-title");
-      view.contract.operations[1].input.properties.text.description=globalThis.t.text("workbench.catalog-board.ex.pp-field-text");
-      view.contract.operations[1].input.properties.source.description=sourceLabel;
-      view.nodes[0].purpose=subtitle;view.nodes[0].props.title=title;view.nodes[0].props.description=subtitle;
-      view.nodes[1].purpose=globalThis.t.text("workbench.catalog-board.ex.pp-purpose-notes");view.nodes[1].props.emptyText=globalThis.t.text("workbench.catalog-board.ex.pp-empty");view.nodes[1].props.columns[0].label=sourceLabel;
-      view.nodes[2].purpose=newNote;view.nodes[2].props.title=newNote;view.nodes[2].props.submitLabel=globalThis.t.text("workbench.catalog-board.ex.pp-save-note");
-      view.nodes[3].purpose=globalThis.t.text("workbench.catalog-board.ex.pp-delete-note");view.nodes[3].props.submitLabel=globalThis.t.text("workbench.catalog-board.ex.pp-delete-this-note");
-      const localized={
-        one:{title:globalThis.t.text("workbench.catalog-board.ex.pp-s1-title"),source:globalThis.t.text("workbench.catalog-board.ex.pp-s1-source"),text:globalThis.t.text("workbench.catalog-board.ex.pp-s1-text")},
-        two:{title:globalThis.t.text("workbench.catalog-board.ex.pp-s2-title"),source:globalThis.t.text("workbench.catalog-board.ex.pp-s2-source"),text:globalThis.t.text("workbench.catalog-board.ex.pp-s2-text")},
-        three:{title:globalThis.t.text("workbench.catalog-board.ex.pp-s3-title"),source:globalThis.t.text("workbench.catalog-board.ex.pp-s3-source"),text:globalThis.t.text("workbench.catalog-board.ex.pp-s3-text")},
-      };
-      rows=rows.map(row=>row.id in localized?{...row,...localized[row.id]}:row);
-      void app.update(view);};
-    document.addEventListener("molis-work:language-changed",refreshLocale);
     void app.update(view);})()`;
   return `<style>${PLUGIN_COMPONENT_STYLES}</style><p class="mw-catalog__hint">${say('workbench.catalog-board.ex.pp-hint')}</p><div data-presentation-example></div><script>${script}</script>`;
 }

@@ -13,10 +13,13 @@ export const pptAggregates:readonly SyncAggregateDefinition[]=[{
     for(const k of ['created_at','updated_at'])check(typeof r[k]==='string'&&Number.isFinite(Date.parse(r[k])));
     for(const k of ['color_primary','color_background','color_text'])check(typeof r[k]==='string'&&/^#[0-9a-f]{6}$/i.test(r[k]));
     check(Number.isSafeInteger(r.artifact_version)&&Number(r.artifact_version)>=0&&Boolean(r.artifact_id)===(Number(r.artifact_version)>0));
-    const slides:unknown=JSON.parse(String(r.slides_json));check(Array.isArray(slides)&&slides.length>0&&slides.length<=40);
+    const slides:unknown=JSON.parse(String(r.slides_json));check(Array.isArray(slides)&&slides.length>0);
     const ids=new Set<string>();
     slides.forEach((s,i)=>{
-      check(s&&typeof s==='object'&&!Array.isArray(s)&&Object.keys(s).sort().join(',')==='bullets,id,notes,order,title');
+      check(s&&typeof s==='object'&&!Array.isArray(s)&&['bullets','id','notes','order','title'].every(k=>k in s)&&Object.keys(s).every(k=>['bullets','id','notes','order','title','added_at_version','changed_at_version','copy_of'].includes(k)));
+      // The merge stamps (packages/plugin-sdk item-merge) and the mark on a copy kept from a save both sides changed.
+      for(const k of ['added_at_version','changed_at_version'])check(s[k]===undefined||(Number.isSafeInteger(s[k])&&s[k]>=0));
+      check(s.copy_of===undefined||(typeof s.copy_of==='string'&&s.copy_of.length>0));
       check(typeof s.id==='string'&&s.id.trim().length>0&&!exceedsCharacters(s.id,80)&&!ids.has(s.id));ids.add(s.id);
       check(s.order===i+1&&typeof s.title==='string'&&!exceedsCharacters(s.title,80)&&typeof s.notes==='string'&&!exceedsCharacters(s.notes,2000));
       check(Array.isArray(s.bullets)&&s.bullets.length<=12&&s.bullets.every((v:unknown)=>typeof v==='string'&&!exceedsCharacters(v,200)));

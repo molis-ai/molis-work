@@ -32,20 +32,20 @@ export interface MemoryPageResponse extends Omit<AgentMemoryPage, "items"> { ite
 
 const text = { type: "string" };
 const identifiers = { type: "array", maxItems: 20, items: { type: "string", minLength: 1, maxLength: 200 } };
-const measured = { anyOf: [{ type: "integer", minimum: 0 }, { const: "unknown" }] };
+const counted = { type: "integer", minimum: 0 }, measured = { anyOf: [counted, { const: "unknown" }] };
 const cost = { type: "object", properties: { directory_entries: measured, directory_enumerations: measured,
-  directory_traversal: { enum: ["full", "bounded", "unknown"] }, metadata_reads: measured, body_reads: measured },
+  directory_traversal: { enum: ["full", "bounded", "unknown"] }, metadata_reads: measured, body_reads: counted },
   required: ["directory_entries", "directory_enumerations", "directory_traversal", "metadata_reads", "body_reads"] };
 const classification = { type: "object", properties: { scenes: { type: "array", items: text }, lifecycle: text,
   extra: { type: "object", additionalProperties: { type: "array", items: text } } }, required: ["scenes", "lifecycle"] };
 const ownerProperties = { scope: { enum: ["personal", "project", "character"] }, character_id: { type: "string", minLength: 1, maxLength: 200 } };
-const filterProperties = { states: { type: "array", maxItems: 3, items: { enum: ["active", "paused", "disabled"] } },
+const filterProperties = { states: { type: "array", maxItems: 3, items: { enum: ["active", "disabled"] } },
   expired: { type: "boolean" }, unclassified: { type: "boolean" } };
 const continuationProperties = { query: { type: "string", maxLength: 400 }, limit: { type: "integer", minimum: 1, maximum: 100 },
   cursor: { type: "string", minLength: 1, maxLength: 65536 } };
 const pageProperties = { cursor: text, exhausted: { type: "boolean" }, stopped: { enum: ["end", "limit", "scan-limit", "unknown"] },
   total: { anyOf: [{ type: "object", properties: { kind: { const: "exact" }, value: { type: "integer", minimum: 0 } }, required: ["kind", "value"] },
-    { type: "object", properties: { kind: { const: "unknown" } }, required: ["kind"] }] }, scanned: measured, cost };
+    { type: "object", properties: { kind: { const: "unknown" } }, required: ["kind"] }] }, scanned: counted, cost };
 
 /** Built at the existing memory Action owner; reuse the formal item schema without broadening write outputs. */
 export function memoryPageAction(item: { properties: Record<string, unknown>; required: string[] }, permission: string, writeKinds: readonly string[], sources: readonly string[]): ActionDefinition<MemoryPageRequest, MemoryPageResponse> {

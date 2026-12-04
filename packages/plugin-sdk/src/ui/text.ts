@@ -41,9 +41,7 @@ function keyText(key: string, args?: TextArgs): string {
     const owner = prefix === SHARED_OWNER ? PLATFORM_TEXT_OWNER : provider.ownerOfPrefix(prefix);
     const locale = languageFor(provider, owner, what);
     const list = args === undefined ? {} : { args: textArgs(args) };
-    const text = wordText(provider, { owner, key, ...list }, locale);
-    if (owner !== null) provider.produced?.(text, { owner, key, ...list });
-    return text;
+    return wordText(provider, { owner, key, ...list }, locale);
   }, UI_TEXT_UNAVAILABLE);
 }
 

@@ -69,6 +69,7 @@ export function listen(page: TodoPage): void {
     // The title is one line however it arrives, and both writing areas are as tall as what they hold.
     if (name === "title" && /[\r\n]/.test(field.value)) field.value = field.value.replace(/\s*[\r\n]+\s*/g, " ");
     if (name === "title" || name === "notes") fitArea(field);
+    if (name === "notes") page.paintOtherEdits();
     if (name === "title" && field.value.trim()) {
       field.setAttribute("aria-invalid", "false");
       page.$("[data-todo-title-error]").hidden = true;
@@ -116,7 +117,7 @@ export function listen(page: TodoPage): void {
     if (typeof capability !== "string" || !capability.startsWith("todo.")) return;
     void page.load().then(async () => {
       if (!state.selected) return;
-      if (state.dirtyKeys.size || state.saving) { page.detailHint(uiText.text("todo.note.assistant-changed"), true); return; }
+      if (state.dirtyKeys.size || state.saving) { page.detailHint(uiText.text("todo.note.assistant-changed")); return; }
       await page.openDetail(state.selected.id).catch(() => page.closeDetail());
     }).catch(() => undefined);
   });
@@ -129,20 +130,9 @@ export function listen(page: TodoPage): void {
       try { await page.openDetail(state.selected.id); } catch { await page.closeDetail(); }
     }).catch(() => undefined);
   });
-  const languageAbort = new AbortController();
-  window.addEventListener("pagehide", () => languageAbort.abort(), { once: true });
-  document.addEventListener("molis-work:language-changed", () => {
-    page.renderQuick();
-    page.renderReminders();
-    if (state.view === "review") page.renderReview();
-    else page.renderList();
-    if (state.selected) {
-      page.paintDraft();
-      page.paintSave();
-    }
-    page.publishContext();
-  }, { signal: languageAbort.signal });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !state.dirtyKeys.size) void page.load().catch(() => undefined); });
-  window.setInterval(() => { if (!document.hidden && !el.bench.hidden) void page.loadReminders().catch(() => undefined); }, 60000);
+  // The page's lifetime (pagehide) ends the reminder check too.
+  const reminderTimer = window.setInterval(() => { if (!document.hidden && !el.bench.hidden) void page.loadReminders().catch(() => undefined); }, 60000);
+  window.addEventListener("pagehide", () => window.clearInterval(reminderTimer), { once: true });
   window.addEventListener("beforeunload", (event) => { if (state.dirtyKeys.size || state.saving) { event.preventDefault(); event.returnValue = ""; } });
 }

@@ -90,7 +90,6 @@ function mount(initial: WorkbenchAppearance): void {
     },
   });
   if (settings) picker = mountAppearancePicker(settings, initial, sync, readText);
-  document.addEventListener("molis-work:language-changed", () => picker?.redraw());
   const page = mountDocumentAppearance(initial, problem => {
     renderError = problem === "partial" ? uiText.text("workbench.appearance-entry.partial-appearance")
       : problem === "loading-failed" ? uiText.text("workbench.appearance-entry.update-failed") : "";

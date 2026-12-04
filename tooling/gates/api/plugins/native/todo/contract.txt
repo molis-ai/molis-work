@@ -8,8 +8,6 @@ export declare const TODO_PLUGIN_ID = "e09bb1cc-e709-492a-a1f8-b27ed89514c8";
 
 export declare const TODO_PROJECT_PLUGIN_ID = "todo";
 
-export declare const TODO_REMINDER_STALE_HOURS = 48;
-
 export declare const TODO_STATUSES: readonly TodoStatus[];
 
 export declare const TODO_SUBJECT_KIND = "todo_item";
@@ -48,6 +46,7 @@ export interface TodoBatchMaterial {
     readonly received_at: string | null;
     readonly read: "read" | "truncated" | "failed";
     readonly note: string;
+    readonly failure: TodoMaterialFailure | null;
 }
 
 export interface TodoCandidate {
@@ -128,6 +127,8 @@ export interface TodoItem {
     readonly created_at: string;
     readonly updated_at: string;
     readonly revision: number;
+    readonly other_title: string | null;
+    readonly notes_marks: readonly OtherEditMark[];
 }
 
 export interface TodoLink {
@@ -148,6 +149,8 @@ export interface TodoLink {
 }
 
 export type TodoLinkKind = "goal" | "material" | "todo" | "outcome" | "work";
+
+export type TodoMaterialFailure = "quota" | "permission" | "other";
 
 export type TodoRelation = "blocked_by" | "blocks" | "split_from" | "merged" | "related";
 

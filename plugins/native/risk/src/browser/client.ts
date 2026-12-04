@@ -24,13 +24,6 @@ let searchSeq = 0;
 let linkedTimer: ReturnType<typeof setTimeout> | undefined;
 let linkedSeq = 0;
 
-function syncLiveDrafts(page: RiskPage): void {
-  const draftForm = page.body.querySelector<HTMLFormElement>('form[data-rk-form="new"], form[data-rk-form="edit"]');
-  if (draftForm) readDraft(draftForm);
-  const noteInput = page.body.querySelector<HTMLInputElement>('form[data-rk-form="note"] input[name="note"]');
-  if (noteInput) page.state.noteDraft = noteInput.value;
-}
-
 function draw(page: RiskPage): void {
   if (!page.scope.alive) return;
   const { state, body } = page;
@@ -419,10 +412,6 @@ export function mountRisk(host: RiskHost): void {
   });
   scope.listen(body, "submit", event => onSubmit(page, event as SubmitEvent));
   scope.listen(root, "molis-work:select-item", event => onSelectItem(page, event));
-  scope.listen(document, "molis-work:language-changed", () => {
-    syncLiveDrafts(page);
-    page.render();
-  });
   scope.own(() => { linkSlots?.dispose(); clearTimeout(searchTimer); clearTimeout(linkedTimer); });
   if (page.side) { page.state.view = "idle"; page.render(); }
   scope.whenVisible(() => {

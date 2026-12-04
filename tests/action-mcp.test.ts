@@ -39,7 +39,7 @@ test("MCP adapts scalar and array contracts without inventing a session or accep
   assert.deepEqual(await ports.tools, []);
 });
 
-test("MCP names are stable, distinguish normalized identities and detect custom alias conflicts", async () => {
+test("MCP names are stable, distinguish normalized identities, and a custom alias two actions share lists neither without failing", async () => {
   const reference = { capability_id: "x".repeat(150), version: 1 };
   assert.ok(actionMcpToolName(reference).length <= 128);
   assert.equal(actionMcpToolName(reference), actionMcpToolName({ ...reference }));
@@ -49,7 +49,8 @@ test("MCP names are stable, distinguish normalized identities and detect custom 
   service.registerProvider({ provider: { provider_id: "words", title: "Words", kind: "system" }, definitions: [definition, second],
     handlers: [definition, second].map(d => ({ ...d, handle: () => [] })) });
   const ports = createActionMcpPorts({ service, context: () => context, serverInfo: { name: "actions", version: "1" }, toolName: () => "collision" });
-  await assert.rejects(async () => ports.tools, /名称重复/u);
+  // W1-f: listing never fails on a collision; a name the naming function gives to two actions, even with their provider, goes to neither.
+  assert.deepEqual(await ports.tools, []);
 });
 
 test("the public action tool name is molis_work_v1_action_<action>__v<version>, with the long-name rule of every MCP tool name", () => {
@@ -98,7 +99,7 @@ for (const internal of [false, true]) test(`W3-02-H-01 actual action MCP keeps t
     : { error: "future catalog", code: "catalog.reader_too_old", details: { current_version: 9, fields: ["revision"], recovery: "refresh" } });
 });
 
-test("createActionMcpPorts with known uses O(1) discoverOne on standard names, reports provider ambiguity, and preserves custom alias conflict detection", async () => {
+test("createActionMcpPorts with known uses O(1) discoverOne on standard names, reports provider ambiguity, and gives a custom alias two actions share to neither", async () => {
   const service = new ActionService();
   let unrelatedAvailability = 0;
   const unrelated: ActionDefinition = { ...definition, capability_id: "test:unrelated" };
@@ -146,7 +147,7 @@ test("createActionMcpPorts with known uses O(1) discoverOne on standard names, r
     toolName: molisWorkActionToolName,
     known: wanted => wanted === name ? { capability_id: definition.capability_id, version: definition.version, provider_id: "words" } : undefined,
   });
-  await assert.rejects(ambiguousPorts.callTool(name, { input: "conflict" }, { runtimeSessionId: null, runtimeSessionIdSource: null }), { code: "actions.mcp_name_conflict" });
+  await assert.rejects(ambiguousPorts.callTool(name, { input: "conflict" }, { runtimeSessionId: null, runtimeSessionIdSource: null }), { code: "actions.provider_ambiguous" });
 
   const customAliasPorts = createActionMcpPorts({
     service: wrapped,
@@ -155,6 +156,34 @@ test("createActionMcpPorts with known uses O(1) discoverOne on standard names, r
     toolName: () => "collision",
     known: wanted => wanted === "collision" ? { capability_id: definition.capability_id, version: definition.version, provider_id: "words" } : undefined,
   });
-  await assert.rejects(customAliasPorts.callTool("collision", { input: "conflict" }, { runtimeSessionId: null, runtimeSessionIdSource: null }), { code: "actions.mcp_name_conflict" });
+  // A naming function that names both actions (and their provider-qualified names) alike can tell them apart by no name: neither gets it.
+  await assert.rejects(customAliasPorts.callTool("collision", { input: "conflict" }, { runtimeSessionId: null, runtimeSessionIdSource: null }), { code: "actions.mcp_unavailable" });
   assert.equal(discoverCalls, 1, "custom non-injective toolName still checks the full catalog for collisions");
+  assert.deepEqual(await customAliasPorts.tools, [], "listing still succeeds");
+});
+
+// Two plugins (a platform identity cannot be shared, see action-service.test.ts W1-f reservation).
+test("W1-f: two providers' same-named actions list as two tools named with their provider; other tools keep their names and tools/list succeeds", async () => {
+  const service = new ActionService();
+  const other: ActionDefinition = { ...definition, capability_id: "test:other" };
+  const ran: string[] = [];
+  for (const [provider_id, title] of [["words-b", "Words B"], ["words-a", "Words A"]] as const) {
+    service.registerProvider({ provider: { provider_id, title, kind: "plugin" }, definitions: provider_id === "words-a" ? [definition, other] : [definition],
+      handlers: [{ ...definition, handle: () => { ran.push(provider_id); return [provider_id]; } },
+        ...(provider_id === "words-a" ? [{ ...other, handle: () => ["other"] }] : [])] });
+  }
+  const ports = createActionMcpPorts({ service, context: () => ({ ...context, locale: "en" }), serverInfo: { name: "actions", version: "1" }, toolName: molisWorkActionToolName });
+  const listed = await handleMcpMessage({ id: 1, method: "tools/list", params: {} }, ports);
+  const tools = (listed!.result as { tools: Array<{ name: string; description: string }> }).tools;
+  const qualified = (provider: string) => molisWorkActionToolName({ capability_id: `${provider}.${definition.capability_id}`, version: definition.version });
+  assert.deepEqual(tools.map(tool => tool.name).sort(), [qualified("words-a"), qualified("words-b"), molisWorkActionToolName(other)].sort());
+  assert.ok(!tools.some(tool => tool.name === molisWorkActionToolName(definition)), "the shared plain name goes to neither provider");
+  assert.match(tools.find(tool => tool.name === qualified("words-b"))!.description, /Provider: Words B$/);
+  assert.equal(tools.find(tool => tool.name === molisWorkActionToolName(other))!.description, other.action!.description, "a name nobody shares is unchanged");
+  for (const provider of ["words-a", "words-b"]) {
+    const result = await ports.callTool(qualified(provider), { input: "x" }, { runtimeSessionId: null, runtimeSessionIdSource: null });
+    assert.ok(typeof result !== "string");
+    assert.deepEqual(result.structuredContent, { result: [provider] });
+  }
+  assert.deepEqual(ran, ["words-a", "words-b"], "each qualified name calls its own provider");
 });

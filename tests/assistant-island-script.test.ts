@@ -150,6 +150,34 @@ test("D0007 D0337 actual list script rejects late A/B/A responses and preserves 
   assert.equal(list.read()[0].draft_revision, 7, "the draft and its revision remain one observation");
 });
 
+test("a work in front takes the new conversation's starting points out of its details, so they never show its state as it was", () => {
+  const begin = ASSISTANT_ISLAND_FACTORY_SCRIPT.indexOf("  const emptyList = ");
+  const end = ASSISTANT_ISLAND_FACTORY_SCRIPT.indexOf("  /* ─── The event the conversation is about", begin);
+  assert.ok(begin > 0 && end > begin);
+  type Node = { cls: string; text?: string; kids: Node[]; dataset: Record<string, string> };
+  const list = { dataset: {} as Record<string, string>, kids: [] as Node[], replaceChildren(...kids: Node[]) { this.kids = kids; } };
+  const script = new Function("list", `let curId=null,curEvent=null,works=[],project=null;
+    const island={querySelector:()=>list}, readText=(key)=>key, input={focus(){}}, startersFor=()=>[], useStarter=()=>false, switchTo=()=>{};
+    const stateLabel=(state)=>"state:"+state, markOf=()=>"";
+    const el=(tag,cls,text)=>({cls,text,kids:[],dataset:{},type:"",append(...kids){this.kids.push(...kids);},addEventListener(){}});
+    ${ASSISTANT_ISLAND_FACTORY_SCRIPT.slice(begin, end)}
+    return {paintEmpty,set:(next)=>{({curId=curId,curEvent=curEvent,works=works}=next);}};`);
+  const island = script(list) as { paintEmpty(): void; set(next: { curId?: string | null; curEvent?: string | null; works?: unknown[] }): void };
+  const states = () => list.kids.flatMap(node => node.kids).filter(node => node.cls === "assistant-start-state").map(node => node.text);
+  // A new conversation offers the recent works to go back to, each with its state.
+  island.set({ works: [{ work_id: "w1", title: "Draft the plan", state: "running", updated_at: "2026-12-03T01:00:00Z" }] });
+  island.paintEmpty();
+  assert.deepEqual(states(), ["state:running"]);
+  // That work is opened and finishes: its details no longer carry the list, nor a 「进行中」 for it.
+  island.set({ curId: "w1", works: [{ work_id: "w1", title: "Draft the plan", state: "completed", updated_at: "2026-12-03T01:05:00Z" }] });
+  island.paintEmpty();
+  assert.deepEqual(list.kids, [], "the starting points are gone while a work is in front");
+  // Back to a new conversation, the list is painted afresh with the state as it is now.
+  island.set({ curId: null });
+  island.paintEmpty();
+  assert.deepEqual(states(), ["state:completed"]);
+});
+
 test("D0007: served Assistant response fixtures compile against the owning public contract", async () => {
   const ts = (await import("typescript")).default;
   const fixture = new URL("./fixtures/assistant-browser-contract.ts", import.meta.url).pathname;

@@ -10,7 +10,6 @@ type Kind = "workflow" | "instance";
 type Row = Record<string, string | number | null>;
 const workflowColumns = ["workflow_id", "title", "chain_json", "revision", "created_at", "updated_at", "deleted"] as const;
 const instanceColumns = ["instance_id", "workflow_id", "title", "status", "current", "chain_json", "steps_json", "created_at", "updated_at"] as const;
-const limit = 100000000;
 
 export function isImportedWorkflowInstance(db: PluginSyncBusinessDatabase, id: string): boolean {
   return !!db.prepare("SELECT 1 FROM workflow_imported_instances WHERE instance_id=?").get(id);
@@ -46,7 +45,6 @@ export function workflowsCollection(partition: string): PluginSyncCollectionDefi
       const record = Object.fromEntries(columns.map(column => [column, row[column]]));
       validate(kind, record);
       const value = { format: 1, spaceId: context.spaceId, project: { id: projectId, title: project.title }, record };
-      checkSize(value);
       return value;
     },
     apply(key, value) {
@@ -62,7 +60,6 @@ export function workflowsCollection(partition: string): PluginSyncCollectionDefi
         db.prepare("DELETE FROM " + table + " WHERE " + identity + "=?").run(id);
         return;
       }
-      checkSize(value);
       const envelope = recordOf(value, ["format", "spaceId", "project", "record"]);
       const project = recordOf(envelope.project, ["id", "title"]);
       if (envelope.format !== 1 || envelope.spaceId !== context.spaceId || project.id !== projectId ||
@@ -121,9 +118,6 @@ function recordOf(value: unknown, fields: readonly string[]): Record<string, unk
   const row = value as Record<string, unknown>;
   if (Object.keys(row).length !== fields.length || fields.some(field => !Object.hasOwn(row, field))) invalid();
   return row;
-}
-function checkSize(value: unknown): void {
-  if (Buffer.byteLength(JSON.stringify(value)) > limit) throw syncError("limit", "流程记录超过账号容量上限（100 MB），原数据仍保留在本机");
 }
 function invalid(): never { throw syncError("invalid", "工作流程同步数据不合法"); }
 

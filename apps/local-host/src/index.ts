@@ -49,12 +49,15 @@ export { sandboxedPluginDefinition } from "./installed-plugin-sandbox-definition
 export type { AgentRelease } from "./installed-release-shape.js";
 export { studioPublisherIdentity } from "./installed-plugin-publisher.js";
 export { createPluginPlatform } from "./plugin-platform.js";
-export { nativePluginReleaseArtifact } from "./native-plugin-release-artifact.js";
+export { nativePluginReleaseArtifact, registerHostCode } from "./native-plugin-release-artifact.js";
 export { bindDeclaredDefaults } from "./plugin-default-bindings.js";
 export { HOME_DATABASE_TABLES, homeStores } from "./home-stores.js";
 export { createHostPermissions, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins, type HostPermissions, type HostPluginSources } from "./permission-host.js";
+export { hostBoardPermission } from "./board-permission.js";
 export { BROWSER_SITES_FILE, BrowserSiteDecisions } from "./browser/browser-surfaces.js";
 export { ensureHomeUpgraded, pendingUpgradeUnits, runHomeUpgrade, type HomeUpgradeReport } from "./home-upgrade.js";
+export { recoverArmedInstalledHomeUpgrade } from "./installed-home-upgrade-recovery.js";
+export { commitInstalledDatabaseUpgrade } from "./plugin-sandbox-database-upgrade.js";
 export { planHomeUpgrade, runUpgradeMaintenance, upgradeHomesForMaintenance, type HomeUpgradePlan, type UpgradeMaintenanceMessage, type UpgradeMaintenanceOptions } from "./upgrade-maintenance.js";
 export { configuredModelChoices } from "./configured-models.js";
 export { describePluginTablesRefusal, describeUnavailable, diagnosticId, dismissUpgradeNotice, rollbackHrefFor, upgradeNoticeFor, upgradeRefusal, type UnavailableOwner, type UnavailableReason } from "./home-unavailable-owners.js";
@@ -158,7 +161,6 @@ export { withConnectorConnections } from "./connector-connection-store.js";
 export { connectLocalMcp } from "./connector-local-mcp-setup.js";
 export { callMcpConnectionTool, mcpSessionOwner } from "./connector-mcp.js";
 export type { McpSessionOwner } from "./connector-mcp-pool.js";
-export { installManagedConnectorTool, removeManagedConnectorTool } from "./connector-tool-install.js";
 export { retainConnectorSetupsForSession } from "./connector-setup-retain.js";
 export { connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE } from "./connector-management-actions.js";
 export { checkConnectorConnection } from "./connector-check-service.js";
@@ -167,7 +169,6 @@ export { connectorPluginSlotActions, connectorPluginSlotSwitch, connectorPluginS
 export { connectorUsagesSwitchAction } from "./connector-usage-switch.js";
 export { modelProviderSwitch } from "./model-provider-switch.js";
 export { PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, pluginConsentProvider } from "./installed-plugin-consent-actions.js";
-export { publisherStanding } from "./installed-publisher-standing.js";
 export { PLUGIN_INSTALL_PERMISSIONS, pluginControlActions, pluginInstallActions } from "./plugin-install-actions.js";
 export { pluginPackageExport } from "./plugin-package-export.js";
 export { pluginAgentRegistration } from "./plugin-instructions.js";
@@ -193,6 +194,7 @@ export { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, localOwnerPermiss
 export { artifactActionProvider, artifactLinkSubjectsPort } from "./artifact-actions.js";
 export { artifactPluginInputs, bindArtifactPluginInput } from "./artifact-plugin-inputs.js";
 export { HOST_PLUGIN_IDS } from "./host-plugin-ids.js";
+export { HOST_CODE_OWNERS } from "./host-code-owners.js";
 export { connectorRecordActions, CONNECTOR_RECORDS_READ } from "./connector-record-actions.js";
 export { connectorSetupAction } from "./connector-setup.js";
 export { connectorSetupExecuteAction } from "./connector-setup-execute.js";
@@ -214,6 +216,7 @@ export { createPeriodicTasks } from "./periodic-tasks.js";
 
 
 export { stdioMcpLaunch } from "./stdio-mcp-launch.js";
+export { McpProcessGroupTransport } from "./connector-mcp-stdio.js";
 export { IntegrationRegistry, type OAuthServiceOwner } from "./integration-registry.js";
 export { homeIntegrationRegistry } from "./builtin-integrations.js";
 export { connectorDirectory, connectorLoginReady, homeConnectorDirectory } from "./connector-directory.js";
@@ -307,7 +310,7 @@ export { homelessInstallDatabase, installDatabaseOf, pluginInstallRecords } from
 export { assembledPerPartition, openPartitionPluginLibrary, PARTITION_PLUGIN_IDLE_MS, PartitionPluginAssembly, partitionPluginScope, type PartitionPluginAssemblyOptions, type PartitionPluginHandle, type PartitionPluginLease, type PartitionPluginLifecycleEvent, type PartitionPluginScope, type PartitionStopReason, type PartitionWakeReason } from "./partition-plugin-assembly.js";
 export { forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, mainOverviewLibrary, PartitionPlatformServices, partitionOverviewLibraries, runningPartitionPlatformServices, personSettingsInstallations, type OverviewInstallation, type PartitionPlatformServicesOptions } from "./partition-platform-services.js";
 export { onPartitionReminder, REMINDER_LATE_MS, tellPartitionReminder, type PartitionReminder } from "./partition-reminders.js";
-export { openHomePluginStore } from "./home-plugin-store.js";
+export { openHomePluginStore, readHomePluginInstallations } from "./home-plugin-store.js";
 export { announceConnectionChanged } from "./connection-change-events.js";
 export { builtinMarketDirectory, homePluginDirectory, mergePluginDirectories, runningPluginDirectory, type DirectorySource } from "./plugin-directory.js";
 export { runningPluginText, type RunningPluginText, type RunningRelease } from "./running-plugin-text.js";
@@ -375,6 +378,7 @@ export { memorySources, type MemorySourceOwner } from "./memory/memory-sources.j
 export { memoryInputSnapshots } from "./memory/memory-source-identity.js";
 export { memoryExtractor } from "./memory/memory-extractor.js";
 export { registerMemoryProjectDeletion } from "./memory/memory-project-deletion.js";
+export { registerAgentSessionsProjectDeletion } from "./agent-sessions-project-deletion.js";
 export { COMPUTER_RECORD_FILE, ComputerRecords } from "./computer/computer-records.js";
 export { handleComputerHttp, type ComputerShelf } from "./computer/computer-http.js";
 export { assistantRelatedAction, assistantRelatedRegistration, type RelatedWorksSource } from "./assistant/assistant-related-action.js";
@@ -437,8 +441,8 @@ export { connectorCliActions } from "./connector-cli-actions.js";
 export { handleProjectRecycleHttp } from "./web-project-recycle.js";
 export { bindSavedHistory } from "./saved-history-host.js";
 
-export { directoryForHome, DIRECTORY_READ_PERMISSION, type DirectoryGrantService } from "./plugin-directory-service.js";
-export { HOST_SERVICE_PERMISSIONS } from "./plugin-service-permissions.js";
+export { directoryForHome, type DirectoryGrantService } from "./plugin-directory-service.js";
+export { DIRECTORY_READ_PERMISSION, HOST_SERVICE_PERMISSIONS } from "./plugin-service-permissions.js";
 export {
   createVcsInstall, createVcsReadClient, createVcsWriteClient, pluginVcsFor, pluginVcsInstall, spawnVcsProcess, vcsEnvironment,
   VCS_GIT_MINIMUM, VCS_OUTPUT_LIMIT, VCS_READ_TIMEOUT_MS, VCS_WRITE_TIMEOUT_MS,
@@ -493,7 +497,7 @@ export { attachHostPresence, DEFAULT_HOST_PORT, homeHostUrl, HOST_CANDIDATE_PORT
 export { residentHostAddress } from "./resident-host-request.js";
 export { webEntryDoor, webEntryProvider, type WebEntryDoor, type WebEntryCall } from "./web-entry-actions.js";
 export { createHostObservation, observationPluginDataCleared, scheduleWakeupRecords, type HostObservation } from "./observation-host.js";
-export { dueWakeupRecord, partitionLifecycleRecords } from "./partition-observation.js";
+export { dueWakeupRecord, partitionLifecycleRecords, pluginStartNotices } from "./partition-observation.js";
 export { registerEvaluationReplayScenario, type HostEvaluationOwner } from "./evaluation-host.js";
 export type { GrantChangedBy } from "./observation-grants.js";
 export { observationShellDoor } from "./observation-shell-entry.js";

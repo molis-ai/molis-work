@@ -45,12 +45,12 @@ export interface PooledMcpConnection {
 }
 
 /**
- * Who shares one server session: the project the call is made in (null outside any) and the principal making it. Principals are a person
- * (the person, their assistant and their own workflows), one plugin installation, a plugin handing in one original caller's call, or one
- * external MCP client (`mcpSessionOwner`). `plugin` is the plugin's UUID when a plugin made or handed in the call: what a revocation or an
- * uninstall names; it is not part of the key (the principal already says it).
+ * Who shares one server session: the project the call is made in (null outside any), whose call it is (`subject`: the permission subject
+ * key of the call's signed `principal`, `plugin:<uuid>` or `mcp_client:<id>`, or `person` for the person's own principals), and the plugin
+ * that handed it in for that subject, if one did (`delegator`, its UUID; `mcpSessionOwner`). Both stay fields, never folded into one string,
+ * so a revocation or an uninstall matches the subject or the plugin it names wherever the session came from.
  */
-export interface McpSessionOwner { project: string | null; principal: string; plugin?: string }
+export interface McpSessionOwner { project: string | null; subject: string; delegator?: string }
 
 /** An open session as `withdraw` matches it: its owner and the connection it is on. */
 export interface McpSessionView extends McpSessionOwner { readonly id: string }
@@ -91,6 +91,14 @@ interface Entry extends McpSessionOwner {
 }
 
 const IDLE: McpOperationControl = Object.freeze({});
+/**
+ * What a retired connection's transport reads from then on: every check refuses with the reason it was closed. Its close follows on a
+ * later turn, so a request between the two is refused here and never leaves.
+ */
+function closedControl(entry: { withdrawal?: ActionError }): McpOperationControl {
+  const refuse = () => { throw entry.withdrawal ?? new Error("MCP connection closed"); };
+  return Object.freeze({ beforeDispatch: refuse, assertCurrent: refuse });
+}
 /** Resource reclaim, not a limit: an operation after it opens a new connection. */
 export const MCP_IDLE_RELEASE_MS = 5 * 60_000;
 const afterQuietSpell: McpIdleRelease = release => {
@@ -100,17 +108,17 @@ const afterQuietSpell: McpIdleRelease = release => {
 };
 
 /**
- * One live MCP connection per (Home, connection, project, principal, fingerprint): opened on first use, reused by later operations one at
- * a time, closed after a quiet spell, and closed at once when the connection is changed, disabled, revoked or removed, or the Host closes
- * (C-09); `withdraw` closes the ones of a deleted project, an uninstalled plugin or a revoked grant. Neither projects nor principals share a
- * server session or a child process (C-02, C-11). The fingerprint is the configuration and credential revision it was opened with; a
- * different one is a different connection.
+ * One live MCP connection per (Home, connection, project, subject, delegator, fingerprint): opened on first use, reused by later
+ * operations one at a time, closed after a quiet spell, and closed at once when the connection is changed, disabled, revoked or removed,
+ * or the Host closes (C-09); `withdraw` closes the ones of a deleted project, an uninstalled plugin or a revoked grant. Neither projects
+ * nor subjects, nor what a plugin hands in for one, share a server session or a child process (C-02, C-11). The fingerprint is the
+ * configuration and credential revision it was opened with; a different one is a different connection.
  */
 export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease } = {}) {
   const idleRelease = options.idleRelease ?? afterQuietSpell;
   const entries = new Map<string, Entry>();
   const homes = new Map<string, () => void>();
-  const keyOf = (home: string, id: string, owner: McpSessionOwner) => JSON.stringify([home, id, owner.project, owner.principal]);
+  const keyOf = (home: string, id: string, owner: McpSessionOwner) => JSON.stringify([home, id, owner.project, owner.subject, owner.delegator ?? null]);
 
   function watchHome(home: string) {
     if (!homes.has(home)) homes.set(home, subscribeConnectorChanges(home, id => { void close(home, id); }));
@@ -128,14 +136,14 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
     const key = keyOf(entry.home, entry.id, entry);
     if (entries.get(key) === entry) entries.delete(key);
     entry.cancelIdle?.();
-    entry.binding.control = IDLE;
+    entry.binding.control = closedControl(entry);
     // One that never opened has nothing to close; one its server already closed has nothing left to close.
     entry.closed = entry.opened ? entry.opened.then(opened => opened.close(), () => {}).catch(() => {}) : Promise.resolve();
     unwatchIdleHome(entry.home);
     return entry.closed;
   }
 
-  /** Closes every open connection of this connection id in the Home, whatever project and principal it was opened for. */
+  /** Closes every open connection of this connection id in the Home, whatever project and subject it was opened for. */
   async function close(home: string, id: string): Promise<void> {
     const name = connectorHomeKey(home);
     await Promise.all([...entries.values()].filter(entry => entry.home === name && entry.id === id).map(entry => retire(entry)));
@@ -207,7 +215,7 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
       entry = undefined;
     }
     if (!entry) {
-      entry = { home: name, id: target.id, project: target.project, principal: target.principal, plugin: target.plugin, fingerprint: target.fingerprint, binding: { control: IDLE }, busy: 0, turn: Promise.resolve() };
+      entry = { home: name, id: target.id, project: target.project, subject: target.subject, delegator: target.delegator, fingerprint: target.fingerprint, binding: { control: IDLE }, busy: 0, turn: Promise.resolve() };
       entries.set(key, entry);
       watchHome(name);
     }
@@ -247,7 +255,7 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
     }
   }
 
-  /** The connections open now in this Home, by connection id (once each, however many projects and principals use it). */
+  /** The connections open now in this Home, by connection id (once each, however many projects and subjects use it). */
   const openConnections = (home: string) => [...new Set([...entries.values()].filter(entry => entry.home === connectorHomeKey(home) && !entry.closed).map(entry => entry.id))];
 
   return { use, close, closeHome, withdraw, openConnections };

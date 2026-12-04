@@ -30,12 +30,17 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // Both signed-package install screens record the same plugins.install.confirm action exit, including an explicit discard of kept data.
   // Generated connection cards use the same connector binding and component-submit action exits; Studio icon selection belongs to the designer round.
   // Connector record binding, MCP configuration usage reports and connection list reads use this same action exit.
+  // Same-named actions of several providers (batch 113 W1-f) change no exit: an MCP tool renamed to carry its provider, an Assistant call
+  // by provider_id with no find before it, and the find's pages (`{ found, next_cursor }`) are recorded here and by the agent's tool fact;
+  // an `actions.provider_ambiguous` refusal is recorded as any refused call.
   // Jelly reads note dates for the month through jelly.note.days; the query and each undo use the same action exit.
   // The action exit also covers the work line's `mainline.line.contains` and `background.tasks.decide` and Coding's `agent.reviews.pending-ids` and `agent.write-checks.read`.
   // The Studio's drafts (`plugin_builder.drafts.create`, `.list`, `.get`, `.delete`, batch 113 K2-a) are catalog actions: this same exit records them.
   // A plugin's evidence holds (`services.evidence`, batch 109-1, in place of a plugin's own content-ledger actions) are part of its own
   // action or kept background job that makes them: releasing and reclaiming run only inside its own action (S-98), and the ledger keeps
   // references, never content.
+  // Returning a round's large tool outputs to the runtime's resource pool after its window (batch 113 A line) makes no fact: it
+  // only frees bytes the round already reported; a project's conversations are purged inside the project deletion service's own record.
   { owner: "service:gateway", fact: "action.call", entries: ["workbench", "cli", "mcp", "agent", "workflow", "plugin", SCHEDULE_ENTRY, "host"], state: "complete" },
   { owner: "service:gateway", fact: "action.call.page_read_result", entries: ["workbench", "cli"], state: "by_rule", reason: "page_read_result_digest_only" },
   // A command line with no Home runs in its own process and keeps nothing (design §9 D5); the desktop shell starts no work over IPC yet.
@@ -74,6 +79,9 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // Each start and stop of a per-partition plugin instance, with why (opened, due, push, sync; idle, switched off, partition gone, Host
   // closing) and the error's code when it failed (`PartitionPluginAssembly` lifecycle, batch 108).
   { owner: "service:home", fact: "home.partition_plugin_lifecycle", entries: ["host"], state: "complete" },
+  // A plugin start the Runtime let through with something to note (D-07): a Manifest's state machines its code never returned; only the
+  // code and how many, never the machines.
+  { owner: "service:home", fact: "home.plugin_start_notice", entries: ["host"], state: "complete" },
   // Team discussion content and delivery receipts belong to the room. The Host keeps its offline cache per account.
   { owner: "service:home", fact: "home.cloud_discussion", entries: ["workbench", "host"], state: "by_rule", reason: "owner_keeps_history" },
   // A deferred overview rebuild records how many sources refreshed or failed, without rows, fields or grants.
@@ -97,6 +105,8 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // A pull from a bound account, classed by what it read (§5): first read without a cursor, catch-up on a rebuilt one. The provider's work
   // inside the Host is in the class's scope; a sandboxed provider's callbacks run outside the Host's async context and are not.
   { owner: "service:connections", fact: "connections.pull", entries: ["background"], state: "complete" },
+  // The person's "check this computer" for an official client (D5-04): the only call that runs the client to read its version or module.
+  { owner: "service:connections", fact: "connections.cli_check", entries: ["workbench"], state: "complete" },
   // Each run a plugin asks of the restricted version-control executor (`services.vcs`, batch 109-2): program, subcommand, mode, exit code
   // and refusal code only, never its arguments or output (S-git-plugin-command-scope).
   { owner: "service:vcs", fact: "vcs.run", entries: ["plugin", "background"], state: "complete" },

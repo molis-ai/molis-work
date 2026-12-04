@@ -28,6 +28,7 @@ const COMMANDS: readonly Command[] = [
   always("[data-dataset-back]", (page) => record.backToList(page)),
   withOpen("[data-dataset-add-column]", (page, _found, open) => grid.addColumn(page, open)),
   withOpen("[data-dataset-add-row]", (page, _found, open) => grid.addRow(page, open)),
+  withOpen("[data-dataset-more-rows]", (page) => page.showMoreRows()),
   withOpen("[data-dataset-paste-open]", (page) => grid.openPaste(page)),
   withOpen("[data-column-remove]", (page, found, open) => grid.removeColumn(page, open, found)),
   withOpen("[data-row-remove]", (page, found, open) => grid.removeRow(page, open, found)),
@@ -74,7 +75,7 @@ export function installCommands(page: DatasetPage): void {
     const target = event.target as Element;
     if (target === el.filterInput && s.selected) {
       s.selected = { ...s.selected, ...page.readDraft() };
-      page.renderTable(s.selected);
+      page.renderTable(s.selected, { fromTop: true });
       return;
     }
     if (target.closest("[data-dataset-csv], [data-dataset-ai-prompt], [data-dataset-version-note], [data-dataset-filter], [data-dataset-column-name], [data-dataset-column-type]")) return;

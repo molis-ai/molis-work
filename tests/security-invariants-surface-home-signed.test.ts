@@ -62,7 +62,7 @@ async function fixture(t: TestContext, scope: "project", delegated: readonly Act
   const install = async () => {
     const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string; runtime_scope: string };
     assert.equal(preview.runtime_scope, scope);
-    await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Homepage fixture" });
+    await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   };
   await install();
   const post = (path: string, value: unknown, headers?: Record<string, string>) => f.request(prefix + path, { method: "POST", body: value, headers });
@@ -166,7 +166,7 @@ test("S-surface-composition SCS-11 project signed form resolves its actual edito
   const f = await fixture(t, "project");
   const first = await f.card(), form = first.start?.[0];
   assert.ok(first.open && form?.kind === "form", JSON.stringify(first));
-  assert.equal(form.action.provider_id, "plugin:" + owner);
+  assert.equal(form.action.provider_id, owner);
   assert.equal(form.installation.scope, "project");
   const navigation = await body<Navigation>(await f.click(form));
   assert.deepEqual(navigation.selection, { surface: "workbench", id: "app", panel: "editor", intent: "open" });

@@ -289,14 +289,9 @@ test("UPP-30 B2R-09 capture a task in personal space after confirmation, then fi
   await b.waitFor("document.querySelectorAll('[data-personal-tasks-body] button').length === 2");
   await b.click(panel + " button:first-of-type");
   await b.waitFor("!!document.querySelector('[data-personal-tasks-body] form input')");
-  const switchLanguage = async (tag: string) => {
-    await b.evaluate(`(() => { const link = document.createElement('a'); link.dataset.uiLanguage = '${tag}';
-      link.href = '/locale?lang=${tag}'; document.body.append(link); link.click(); link.remove(); })()`);
-    await b.waitFor(`document.documentElement.dataset.uiLanguageTag === '${tag}'`);
-  };
+  // A language choice now reloads the page (总规范第 93 条), so the open capture form is not carried across one here; the
+  // reload itself is covered by tests/language-switch-reload.e2e.test.ts.
   await b.evaluate("window.captureInput=document.querySelector('[data-personal-tasks-body] form input'); captureInput.value='B2 personal capture'; captureInput.focus()");
-  await switchLanguage("en");
-  assert.deepEqual(await b.evaluate("[document.activeElement === captureInput, captureInput.isConnected, captureInput.value]"), [true, true, "B2 personal capture"]);
   assert.equal(await b.evaluate("captureInput.form.querySelector('button').textContent"), await b.evaluate("t.text('workbench.personal-tasks.save')"));
   // A rejected write leaves the original form editable and retryable.
   await b.evaluate(`(() => { const real = window.fetch;
@@ -316,7 +311,6 @@ test("UPP-30 B2R-09 capture a task in personal space after confirmation, then fi
   assert.deepEqual(await b.evaluate("[captureInput.readOnly, captureInput.value]"), [false, "B2 personal capture"]);
   await b.click(panel + " form button");
   await b.waitFor("!document.querySelector('[data-personal-tasks-body] form')");
-  await switchLanguage("ja");
   await b.waitFor("document.querySelector('[data-personal-tasks-body]').textContent === t.text('workbench.personal-tasks.saved')");
   assert.equal(await member(), true);
   await b.web.post("/projects/" + b.projectId + "/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items", { title: "B2 project task" });

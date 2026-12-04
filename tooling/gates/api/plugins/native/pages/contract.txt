@@ -93,3 +93,5 @@ export interface PagesRecord {
     readonly updated_at: string;
     readonly version: number;
 }
+
+export declare function pagesBodyContent<T>(body: T): T;

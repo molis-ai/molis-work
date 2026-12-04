@@ -35,7 +35,7 @@ test("Character and Coding discover authorized unknown actions, preserve exact s
   assert.ok(localHost); assert.ok(projectId);
   const project = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId });
   const { platform, install } = await grantPartitionFixture(localHost, { project_id: projectId, reference: project }, plugin.manifest.plugin_uuid);
-  const ref = { capability_id: read.capability_id, version: 2, provider_id: install.install_id };
+  const ref = { capability_id: read.capability_id, version: 2, provider_id: install.plugin_id };
   const caller = { actor_id: "agent:prologue", project_id: projectId, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: [] };
   // The agent is granted through the access settings, as a person grants it; the Host checks each grant against what the agent can really use.
   await grantMcpActions(b.web, { clientId: caller.actor_id, projectId,
@@ -66,8 +66,16 @@ test("Character and Coding discover authorized unknown actions, preserve exact s
   const savedNow = "document.querySelector('[data-character-drawer]')?.open && !document.querySelector('[data-roles-drawer=save]')";
   const projectRoles = "[data-characters][data-character-scope=project]";
   await b.navigate(() => command("Page.navigate", { url: `${b.origin}/projects/${projectId}/settings/characters` }, sessionId));
-  await waitFor(`Boolean(document.querySelector('${projectRoles} [data-roles-act="add"]'))`, 60_000);
-  await click(`${projectRoles} [data-roles-act="add"]`); await click(`${projectRoles} [data-roles-act="open"][data-roles-arg="new"]`); await waitFor(drawerOpen);
+  const mountedRoles = `${projectRoles}[data-characters-mounted]`;
+  const addRole = `${mountedRoles} [data-roles-act="add"]:enabled`;
+  const newRole = `${mountedRoles} .roles-inset--add [data-roles-act="open"][data-roles-arg="new"]:enabled`;
+  await waitFor(`document.querySelector(${JSON.stringify(addRole)})?.checkVisibility()`, 60_000);
+  await click(addRole);
+  // The expanded panel can only be used after the templates read settles.
+  await waitFor(`document.querySelector(${JSON.stringify(`${addRole}[aria-expanded="true"]`)})?.checkVisibility()
+    && document.querySelector(${JSON.stringify(newRole)})?.checkVisibility()`);
+  await click(newRole);
+  await waitFor(drawerOpen);
   await fill('[data-character-title]', "仅查询笔记"); await fill('[data-character-instructions]', "只依据实际读取结果回答。");
   await click('[data-character-actions-inherit]');
   await waitFor("document.querySelector('[data-character-actions-list]').textContent.includes('读取校验笔记')");

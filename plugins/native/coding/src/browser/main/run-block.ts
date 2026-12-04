@@ -12,6 +12,7 @@ import { groupEntries, type Group } from "./run-entries.js";
 import { turnNode } from "./run-turn.js";
 import type { Page } from "./page.js";
 import type { RunView } from "./shapes.js";
+import { planKey } from "../shapes.js";
 
 /** Where a round's plan graph stands among the rounds that came after it. */
 interface GraphStand {
@@ -24,10 +25,10 @@ interface GraphStand {
 
 function graphStand(page: Page, run: RunView, all: readonly RunView[]): GraphStand {
   const { s } = page, entryOf = (item: RunView) => s.planEntries.find(entry => entry.run_id === item.ref.run_id);
-  const entry = entryOf(run), projectId = entry?.board?.project_id, later = all.slice(all.indexOf(run) + 1);
+  const entry = entryOf(run), plan = planKey(entry?.board), later = all.slice(all.indexOf(run) + 1);
   return {
     entry,
-    laterOnSameGraph: Boolean(projectId) && later.some(item => entryOf(item)?.board?.project_id === projectId),
+    laterOnSameGraph: Boolean(plan) && later.some(item => planKey(entryOf(item)?.board) === plan),
     latest: Boolean(entry?.board) && later.every(item => isTerminalOrReconcilingAgentPhase(item.phase) && !entryOf(item)),
   };
 }

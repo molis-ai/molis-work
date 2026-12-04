@@ -1,4 +1,6 @@
-use super::protocol::{ApiResult, Failure, body, fields, integer, require, string};
+use super::protocol::body;
+use crate::error::{ApiResult, Failure, require};
+use crate::validation::{fields, integer, string};
 use serde_json::{Value, json};
 use wasm_bindgen::JsValue;
 use worker::{D1Database, Request};
@@ -36,21 +38,15 @@ pub(crate) async fn restore(req: &mut Request, db: &D1Database, space: &str) -> 
         string(&value, "operationId", 150)?,
         integer(&value, "revision")?,
     );
-    let previous=db.prepare("SELECT key,base,action,source_revision,revision FROM sync_receipts WHERE space=? AND namespace=? AND operation=?").bind(&[space.into(),namespace.into(),operation.into()])?.first::<Value>(None).await?;
-    if let Some(previous) = previous {
-        require(
-            previous["key"] == key
-                && previous["base"] == revision
-                && previous["action"] == "restore"
-                && previous["source_revision"].is_null(),
-            409,
-            "IDEMPOTENCY_CONFLICT",
-        )?;
-        return Ok(json!({"accepted":true,"revision":previous["revision"]}));
+    if let Some(receipt) =
+        super::change_store::restore_receipt(db, space, namespace, key, operation, revision, None)
+            .await?
+    {
+        return Ok(receipt);
     }
     let row=db.prepare("SELECT e.value,e.attachments FROM sync_events e WHERE e.space=? AND e.namespace=? AND e.key=? AND e.revision<? AND e.value<>'null' AND e.action<>'archive' AND EXISTS(SELECT 1 FROM sync_events d WHERE d.space=e.space AND d.namespace=e.namespace AND d.key=e.key AND d.revision=? AND d.value='null') ORDER BY e.revision DESC LIMIT 1")
         .bind(&[space.into(),namespace.into(),key.into(),JsValue::from_f64(revision as f64),JsValue::from_f64(revision as f64)])?.first::<Value>(None).await?.ok_or(Failure(404,"SYNC_RECOVERY_MISSING"))?;
-    super::changes::upload_value(json!({"namespace":namespace,"policyRevision":integer(&value,"policyRevision")?,"mutation":{"operationId":operation,"key":key,"base":revision,"value":serde_json::from_str::<Value>(string(&row,"value",524288)?)?},"attachments":serde_json::from_str::<Value>(string(&row,"attachments",524288)?)?}),db,space,"restore",None).await
+    super::mutation::restore(db, space, &value, &row, revision, None).await
 }
 pub(crate) async fn purge(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<Value> {
     let value = body(req).await?;

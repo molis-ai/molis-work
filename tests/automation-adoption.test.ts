@@ -77,7 +77,7 @@ test("§7 AUT-06 AUT-07 AUT-08: the Assistant's card is said once, runs as the p
   await homeConnectorDirectory(fixture.home);
   const bundle = signedContentPackage(newPublisher(), { skills: [{ id: "review-tests" }, { id: "coverage-tests" }] });
   const preview = await fixture.web.post<{ preview_id: string }>(base(project) + "/api/plugin-trust/install/preview", { bundle });
-  await fixture.web.post(base(project) + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+  await fixture.web.post(base(project) + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
 
   // No folder: nothing is said (a project of its own, so this project's look is not spent).
   const empty = await fixture.createProject("No folder");
@@ -297,7 +297,7 @@ async function adoptionSample(fixture: TestHome, project: TestProject) {
   const bundle = signedContentPackage(samplePublisher, { skills: [{ id: "review-tests" }, { id: "coverage-tests" }] });
   const plugin = base(project) + "/api/plugin-trust/install";
   const preview = await fixture.web.post<{ preview_id: string }>(plugin + "/preview", { bundle });
-  await fixture.web.post(plugin + "/confirm", { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+  await fixture.web.post(plugin + "/confirm", { preview_id: preview.preview_id, consent: true });
   const provided = await offer(fixture, project);
   assert.ok(provided.offered);
   const path = base(project) + "/api/assistant/works/" + provided.work_id;
@@ -401,7 +401,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
   // 2. Install a skill pack at Home scope (not project scope), then offer & adopt in project: succeeds and stays isolated to this project.
   const homeBundle = signedContentPackage(newPublisher(), { scope: "home", skills: [{ id: "home-review-tests" }] });
   const preview = await fixture.web.post<{ preview_id: string }>(base(project) + "/api/plugin-trust/install/preview", { bundle: homeBundle });
-  await fixture.web.post(base(project) + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true, pin_label: "Home Skill Publisher" });
+  await fixture.web.post(base(project) + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
   await addProjectPlugin(fixture.web, project.project_id, homeBundle.payload.manifest.plugin_uuid);
 
   const offered = await offer(fixture, project);

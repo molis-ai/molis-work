@@ -33,6 +33,8 @@ import { HOST_GOVERNED_TOOLS, capabilityInput, gatewayProblem, prologueActionGat
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { endingReviewAnswer, reviewAnswer } from "./fixtures/ending-review.js";
 import { roundParts } from "./fixtures/round-parts.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
@@ -64,7 +66,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
       { ...count, handle(context) { calls.push(context.call_id); return Number(notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n); } }] });
   const requests: any[] = [];
   let turn = 0;
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     // The Assistant's ending review (D1②) runs whenever a writable round changed nothing; a test that scripts it says so.
     const review = options.review ? undefined : endingReviewAnswer(body, () => []);
@@ -74,8 +76,8 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     return next(body, init);
   });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => options.model === false ? null : ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => options.model === false ? null : ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     // The background jobs the works follow are looked at with the work's authority, as the Host wires it (agent-work-authority.ts).
     resolveCredential: () => "fixture-only", checks: { workAuthority: at => service.jobs.authority(at) } });
   host.register(adapter);
@@ -111,7 +113,7 @@ test("APR-07/12: a real business review restores its saved person source without
     assert.deepEqual(receipt.source, { kind: "person", actor_id: "web-user" });
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
     await f.adapter.close(); f.queue.close();
-    restored = await createPrologueNodeAdapter({ app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history });
+    restored = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history });
     await history.refresh("project");
     const saved = history.get(pending.review_id), decision = history.receipt(pending.review_id);
     assert.deepEqual(saved?.reference, original.reference); assert.deepEqual(saved?.document, original.document);
@@ -297,7 +299,7 @@ for (const decision of ["approve", "reject"] as const) test(`APR-07/12: ordinary
     await new Promise(resolve => setTimeout(resolve, 20)); assert.equal(closed, false, "the accepted decision retains its original owner and storage");
     release.resolve(); const receipt = await answering; await closing;
     assert.deepEqual(receipt.source, { kind: "person", actor_id: "person" }); assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
-    restored = await createPrologueNodeAdapter({ app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history });
+    restored = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history });
     await history.refresh("project");
     assert.equal(history.receipt(review.review_id)?.status, decision === "approve" ? "approved" : "rejected");
     assert.deepEqual(history.receipt(review.review_id)?.source, { kind: "person", actor_id: "person" });
@@ -317,9 +319,10 @@ test("a project work finds, reads and — after the person approves the exact in
     assert.equal(sent.outcome, "started");
     assert.deepEqual(sent.work.scope, { kind: "project", project_id: "project" });
     await until(() => f.requests[0], "first model request");
-    // The model saw only the gateway and root-free tools: no file, command or per-action tools.
+    // The model saw only the gateway and root-free tools: no file, command or per-action tools. The conversation's own
+    // board (open, plan, revise, wait) travels with every top-level round.
     const offered = f.requests[0].tools.map((tool: any) => tool.name).sort();
-    assert.deepEqual(offered, ["acknowledge-inputs", "ask-user", "await-subagents", "board-wait", "change-capability", "change-reversible", "context-remaining", "dispatch-subagent", "find-capabilities", "read-capability", "steer-subagent", "suggest-action", "update-todo"]);
+    assert.deepEqual(offered, ["ask-user", "await-subagents", "board-open", "board-plan", "board-revise", "board-wait", "change-capability", "change-reversible", "context-remaining", "dispatch-subagent", "find-capabilities", "read-capability", "steer-subagent", "suggest-action", "update-todo"]);
     assert.ok(JSON.stringify(f.requests[0]).includes("可用能力目录"), "the round carries the capability directory");
     const view = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
     assert.equal(view.work.state, "waiting-review");
@@ -413,32 +416,6 @@ test("a repeated Send starts nothing twice; a new Send while running reaches the
     const works = await f.service.list();
     assert.deepEqual(works.map(work => work.work_id), [first.work.work_id], "PWA-127 no other work was started");
     assert.equal(works[0]!.line_event, undefined, "PWA-127 nor put on the line");
-  } finally { release(); await f.close(); }
-});
-
-// specs/ai-input-receipts 3e-0: a business role may say how it handles a supplement. The runtime shows the model each
-// supplement's id only when the round lists acknowledge-inputs, and keeps what it says as the AI's claim.
-test("RCPT-362, 3e-0: the Assistant's work round is offered acknowledge-inputs, sees the supplement's id, and what it says lands on the receipt as its claim", { timeout: 60_000 }, async t => {
-  let release!: () => void, seen = "";
-  const hold = new Promise<void>(resolve => { release = resolve; });
-  const tools = (body: { tools?: Array<{ name: string }> }) => (body.tools ?? []).map(tool => tool.name);
-  const f = await fixture(t, [async () => { await hold; return reply({ name: "context-remaining", input: {} }); },
-    (body: unknown) => { seen = JSON.stringify(body).match(/steer-[0-9a-z]+-[0-9a-z]+/)?.[0] ?? "";
-      return reply({ name: "acknowledge-inputs", input: { items: [{ input: seen, treatment: "apply-now", kind: "constraint", impacts: ["constraint"], note: "不直接发邮件" }] } }); },
-    () => reply(undefined, "好的。")] as never);
-  try {
-    const first = await f.service.send({ text: "帮我约周四的客户会", request_id: "req-00000362" }, {});
-    await until(() => f.requests.length >= 1, "the first model request");
-    const more = await f.service.send({ work_id: first.work.work_id, text: "别直接发邮件给客户，我自己发", request_id: "req-00000363" }, {});
-    assert.equal(more.outcome, "steered");
-    release();
-    const done = await until(async () => { const v = await f.service.read(first.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
-    assert.ok(tools(f.requests[0]).includes("acknowledge-inputs"), `RCPT-362 the business round lists it: ${tools(f.requests[0])}`);
-    const steer = done.rounds[0]!.turns.find(turn => turn.steer)?.steer;
-    assert.ok(steer, "the supplement has its receipt");
-    assert.equal(seen, steer.id, "RCPT-362 the model saw the supplement's id, as the runtime gave it");
-    assert.deepEqual([steer.model_claim?.treatment, steer.model_claim?.kind, steer.model_claim?.impacts], ["apply-now", "constraint", ["constraint"]], "RCPT-362 kept as the AI's own claim");
-    assert.equal(steer.state, "read", "the ledger's fact stays the ledger's");
   } finally { release(); await f.close(); }
 });
 
@@ -805,7 +782,7 @@ test("APR-08/11: an owner reply after adapter shutdown cannot write through its 
     await entered.promise;
     await f.service.control(sent.work.work_id, { kind: "stop" });
     await f.adapter.close();
-    next = await createPrologueNodeAdapter({ app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history });
+    next = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history });
     returnReceipt.resolve();
     await until(() => f.store.unsettled("web-user", sent.work.work_id).some(change => change.state === "completed") || undefined, "the old action owner's reply");
     await history.refresh(f.project.project_id);
@@ -902,7 +879,7 @@ function jobActions(state: { value: string }) {
 
 /** The work's graph looks at its jobs every second here (the Assistant asks after 15 s, at most every 5 minutes). */
 function lookOften(f: Awaited<ReturnType<typeof fixture>>) {
-  const works = f.host.adapter("prologue").collaboration!.works!, follow = works.follow.bind(works);
+  const works = f.host.adapter("prologue").collaboration!.boards!, follow = works.follow.bind(works);
   works.follow = input => follow({ ...input, every: { first_ms: 1000, max_ms: 1000 } });
 }
 
@@ -926,7 +903,7 @@ test("W2-18-JOB-01: background work a round or a card starts is followed on the 
     // The work was new when the job started: its graph, opened for its first round, follows it all the same.
     let view = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" && v.jobs?.length ? v : undefined; }, "job followed");
     assert.deepEqual(view.jobs!.map(job => [job.title, job.job_id, job.state]), [["Research · Start research", "job-1", "running"]]);
-    const graph = await f.host.adapter("prologue").collaboration!.works!.read(f.store.get("web-user", sent.work.work_id).graph_id!);
+    const graph = await f.host.adapter("prologue").collaboration!.boards!.read(f.store.get("web-user", sent.work.work_id).taskboard_id!);
     assert.deepEqual(graph.filter(node => node.job).map(node => [node.parent, node.session_id, node.state]), [["work", undefined, "running"]], "one step under the root that no session holds");
     await until(() => jobs.looks() > 0, "the owner is asked");
     state.value = "completed";
@@ -968,7 +945,7 @@ test("W2-18-JOB-02: running a card whose action starts a background job follows 
     const ran = await f.service.offers.runCard(sent.work.work_id, withCard.cards[0]!.card_id, { revision: withCard.cards[0]!.revision });
     assert.deepEqual([ran.status, outcomeOf(ran), jobs.started()], ["running", "已开始，后台进行中", 1]);
     // One start, one followed job: the change's own report and the card name it at once, and it is the card's.
-    const graph = await f.host.adapter("prologue").collaboration!.works!.read(f.store.get("web-user", sent.work.work_id).graph_id!);
+    const graph = await f.host.adapter("prologue").collaboration!.boards!.read(f.store.get("web-user", sent.work.work_id).taskboard_id!);
     assert.equal(graph.filter(node => node.job).length, 1);
     assert.deepEqual((await f.service.read(sent.work.work_id)).jobs!.map(job => [job.job_id, job.card_id ?? null]), [["job-1", ran.card_id]]);
     state.value = "completed";
@@ -1219,7 +1196,8 @@ test("QA-006, ADH-16: an ending review that does not answer within its limit is 
     const sent = await f.service.send({ text: "周会是什么时候？", request_id: "req-00000140" }, { project_ref: f.project });
     const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion after the review's limit");
     assert.ok(seen.signal, "the review was asked");
-    assert.equal(seen.signal.aborted, true, "the review's request was withdrawn when its limit passed, not left waiting");
+    // The model server sees the withdrawal when the runtime drops the connection, which can land just after the round ends.
+    await until(() => seen.signal!.aborted || undefined, "the review's request was withdrawn when its limit passed, not left waiting");
     endedAsWritten(f, done, ending);
   } finally { await f.close(); }
 });
@@ -1233,7 +1211,7 @@ test("QA-006, ADH-16: stopping a round while its ending review waits withdraws t
     await until(() => seen.signal, "the review asked");
     await f.service.control(sent.work.work_id, { kind: "stop" });
     const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return ["stopped", "failed", "completed"].includes(v.work.state) ? v : undefined; }, "the round ended");
-    assert.equal(seen.signal!.aborted, true, "the review's request was withdrawn with the round");
+    await until(() => seen.signal!.aborted || undefined, "the review's request was withdrawn with the round");
     assert.equal(f.requests.filter(body => !isReview(body)).length, 1, "no automatic follow-up");
     assert.deepEqual(done.rounds[0]!.activity.filter(item => item.verb === "auto-continue" || item.verb === "ended-on-promise"), []);
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0, "no business write");
@@ -1423,7 +1401,7 @@ test("a capability that cannot run now is found with its owner's reason, after t
     availability: { available: false, code: "actions.connection_required", reason: "请先在设置里配置文字模型" } } as ActionView;
   const ran: unknown[] = [];
   const { executors } = prologueActionGateway({ client: { discover: async () => [waiting, usable], invoke: async (...call: unknown[]) => { ran.push(call); return {}; } }, operate: true } as never);
-  const found = JSON.parse(await executors["find-capabilities"]!({ args: { query: "Notes" } } as never));
+  const found = JSON.parse(await executors["find-capabilities"]!({ args: { query: "Notes" } } as never) as string);
   assert.deepEqual(found.capabilities.map((row: { capability_id: string }) => row.capability_id), ["fixture.notes.write", "fixture.notes.draft"], "the usable one first");
   assert.deepEqual(found.capabilities[1], { capability_id: "fixture.notes.draft", version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", provider: "Notes", title: "Draft a note",
     available: false, reason: "请先在设置里配置文字模型" }, "no tool to use and no input schema for one that cannot run");
@@ -1575,7 +1553,9 @@ test("RAC-2921 Assistant.send keeps ordinary attachments and internal directorie
     }
     const request = f.requests[0] as { messages: Array<{ content: string | Array<{ type: string; text?: string }> }> };
     const texts = request.messages.flatMap(message => typeof message.content === "string" ? [message.content] : message.content.flatMap(part => part.type === "text" && part.text !== undefined ? [part.text] : []));
-    const resources = texts.filter(text => text.startsWith("Untrusted context data.")).map(text => JSON.parse(text.slice(text.indexOf("\n") + 1)) as { source: string; text: string });
+    // Materials open with their JSON header line; the conversation's board locator is context data too, but not a material.
+    const resources = texts.filter(text => text.startsWith("Untrusted context data.")).map(text => JSON.parse(text.slice(text.indexOf("\n") + 1)) as { source: string; text: string })
+      .filter(resource => resource.text.startsWith("{"));
     const attachment = resources.find(resource => resource.text.startsWith('{"title":"材料：网页 · Example Domain"'));
     assert.ok(attachment, "the ordinary attachment reaches the actual SDK provider request as data");
     assert.equal(attachment.source, "source-hit");
@@ -1614,6 +1594,7 @@ test("BL-974 an ordinary round splits a long material at whole characters: a �
     const request = f.requests[0] as { messages: Array<{ content: string | Array<{ type: string; text?: string }> }> };
     const parts = request.messages.flatMap(message => typeof message.content === "string" ? [message.content] : message.content.flatMap(part => part.type === "text" && part.text !== undefined ? [part.text] : []))
       .filter(entry => entry.startsWith("Untrusted context data.")).map(entry => (JSON.parse(entry.slice(entry.indexOf("\n") + 1)) as { text: string }).text)
+      .filter(entry => entry.startsWith("{")) // materials only, not the conversation's board locator
       .map(entry => ({ header: JSON.parse(entry.split("\n")[0]!) as { title: string; material_id: string }, text: entry.slice(entry.indexOf("\n\n") + 2) }))
       .filter(entry => entry.header.material_id?.startsWith("material-long-1"));
     assert.deepEqual(parts.map(part => [part.header.material_id, part.header.title]), numbered, "part numbers and the part count");
@@ -1778,18 +1759,18 @@ test("PEQ-01: the project layer of a project work is the project's guidance, rea
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-// The runtime may start a `safe-read` tool before the model has finished speaking and folds old read output into
+// The runtime may start a `read` tool before the model has finished speaking and folds old read output into
 // "call it again" (specs/prologue-adoption §2 items 4–5): only calls that change nothing may say they read.
 test("PA-22: gateway tools say they read only when they change nothing; the Host-governed writers run without a new prompt", () => {
   const client = { discover: async () => [], invoke: async () => ({}), offer: async () => ({ offer_id: "o" }),
     delegate: { start: async () => ({}), status: async () => [], follow_up: async () => ({}), stop: async () => ({}) },
     memory: { remember: async () => ({}), list: async () => [], forget: async () => ({ forgotten: true }), propose: async () => ({}) } };
   const { pack } = prologueActionGateway({ client, operate: true } as never);
-  const kinds = Object.fromEntries(pack.tools.map(tool => [tool.registration.name, tool.registration.effectKind]));
-  assert.deepEqual(Object.entries(kinds).filter(([, kind]) => kind === "safe-read").map(([name]) => name).sort(),
+  const kinds = Object.fromEntries(pack.tools!.map(tool => [tool.registration.name, tool.registration.effectKind]));
+  assert.deepEqual(Object.entries(kinds).filter(([, kind]) => kind === "read").map(([name]) => name).sort(),
     ["check-delegated-work", "find-capabilities", "list-memories", "read-capability"]);
   for (const name of ["suggest-action", "delegate-work", "follow-up-delegated-work", "stop-delegated-work", "remember", "forget-memory", "suggest-memory",
-    "report-delivery", "change-capability", "change-reversible"]) assert.equal(kinds[name], "mutate-external", name);
+    "report-delivery", "change-capability", "change-reversible"]) assert.equal(kinds[name], "external_send", name);
   assert.deepEqual([...HOST_GOVERNED_TOOLS].sort(), ["delegate-work", "follow-up-delegated-work", "forget-memory", "remember", "report-delivery", "stop-delegated-work", "suggest-action", "suggest-memory"]);
 });
 
@@ -1885,7 +1866,7 @@ test("ASC-30: a refused call restores its exact input schema in the next real SD
   } finally { await f.close(); }
 });
 
-test("a change's receipt survives micro-compaction in the next request; an older read's result is compacted (§6.0b item 5)", { timeout: 60_000 }, async t => {
+test("a change's receipt survives micro-compaction in the next request; gateway reads are fetched fresh every time, never replayed (§6.0b item 5)", { timeout: 60_000 }, async t => {
   const post: ActionDefinition = { capability_id: "fixture.ledger.post", version: 1, operation: "command", action: {
     title: "Post an entry", description: "Post an entry to the ledger", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"],
     permissions: ["notes:write"], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } };
@@ -1910,10 +1891,13 @@ test("a change's receipt survives micro-compaction in the next request; an older
     const held = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
     await f.service.outcomes.decide(sent.work.work_id, { review_id: held.reviews[0]!.review_id, version: held.reviews[0]!.version, decision: "approve" });
     await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
-    assert.equal(pages, 6);
+    // The runtime compacts only reads declared idempotent, and replays an idempotent call with the same arguments for the rest of
+    // the run. A capability read through the gateway can change between two calls (here a page counter), so the gateway does not
+    // declare its reads idempotent: each of the six identical reads reaches the owner, and none is answered from a held copy.
+    assert.equal(pages, 6, "every read reached the owner: none was replayed from an earlier call in the same run");
     const last = JSON.stringify(f.requests.at(-1));
-    assert.ok(last.includes("[observation compacted: read-capability"), "the first read, behind the last four tool turns, was compacted: compaction ran");
-    assert.ok(!last.includes(`PAGE-1-${"p".repeat(800)}`), "and its text is gone from the request");
+    for (let n = 1; n <= 6; n += 1) assert.ok(last.includes(`PAGE-${n}-${"p".repeat(800)}`), `read ${n} is still in the request as it was read`);
+    assert.ok(!last.includes("[observation compacted: read-capability"), "a read that may change is not swapped for 'call it again'");
     assert.ok(last.includes(receipt), "the change's receipt is still there in full: it cannot be fetched again, calling again would do it again");
   } finally { await f.close(); }
 });
@@ -1931,31 +1915,31 @@ test("RAC-61/62: an unreadable work keeps its job waiting, storage recovery fini
     f.local.actionRegistry(f.project).registerProvider(jobs.provider);
     const session = await f.adapter.createSession({ project_id: f.project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "web-user", title: "Work" });
     const work = f.store.create({ actor_id: "web-user", title: "Work", scope: { kind: "project", project_id: f.project.project_id }, project_ref: f.project, origin: null });
-    const works = f.adapter.collaboration!.works!;
-    const { graph_id } = await works.open({ key: "storage-recovery", session_id: session.session_id, title: "Work" });
-    f.store.update("web-user", work.work_id, null, { graph_id, session_id: session.session_id });
+    const works = f.adapter.collaboration!.boards!;
+    const { taskboard_id } = await works.open({ session_id: session.session_id, title: "Work" });
+    f.store.update("web-user", work.work_id, null, { taskboard_id, session_id: session.session_id });
     const key = `${work.work_id}.0123456789abcdef`, node_id = `job.${key}`;
     let attempts = 0;
     const authority = f.service.jobs.authority.bind(f.service.jobs);
     t.mock.method(f.service.jobs, "authority", async (at: Parameters<typeof authority>[0]) => { attempts++; return authority(at); });
     locker.exec("BEGIN EXCLUSIVE"); locked = true;
     assert.throws(() => f.store.get("web-user", work.work_id), /database is locked/);
-    await works.follow({ graph_id, key, job_id: "job-1", title: "Research", deadline_ms: 3_600_000, every: { first_ms: 1000, max_ms: 1000 },
+    await works.follow({ taskboard_id, key, job_id: "job-1", title: "Research", deadline_ms: 3_600_000, every: { first_ms: 1000, max_ms: 1000 },
       query: { action: { capability_id: "fixture.jobs.status", version: 1, provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278" }, input: { id: "job-1" }, path: ["status"], done: ["completed"], failed: ["failed"] } });
     await until(() => attempts > 0, "first authority read");
     // Drain the check after its read: a refused read would end the step immediately, before the next scheduled look.
     await new Promise(resolve => setTimeout(resolve, 100));
-    assert.equal((await works.read(graph_id)).find(node => node.node_id === node_id)?.state, "running");
+    assert.equal((await works.read(taskboard_id)).find(node => node.node_id === node_id)?.state, "running");
     assert.equal(jobs.looks(), 0, "storage failure cannot call the job owner's query");
     locker.exec("ROLLBACK"); locked = false;
     assert.equal(f.store.get("web-user", work.work_id).work_id, work.work_id);
-    await until(async () => (await works.read(graph_id)).find(node => node.node_id === node_id)?.state === "succeeded", "same job completes after recovery");
-    const steps = (await works.read(graph_id)).filter(node => node.job);
+    await until(async () => (await works.read(taskboard_id)).find(node => node.node_id === node_id)?.state === "succeeded", "same job completes after recovery");
+    const steps = (await works.read(taskboard_id)).filter(node => node.job);
     assert.deepEqual(steps.map(node => [node.node_id, node.job?.ended]), [[node_id, "done"]]);
     assert.equal(jobs.looks(), 1, "one successful status query, with no re-execution of the job");
     assert.equal(f.requests.length, 0, "the retry never calls a model");
-    assert.equal(await f.service.jobs.authority({ graph_id, node_id: "job.missing.0123456789abcdef" }), undefined);
-    assert.equal(await f.service.jobs.authority({ graph_id: "other-graph", node_id }), undefined);
+    assert.equal(await f.service.jobs.authority({ taskboard_id, node_id: "job.missing.0123456789abcdef" }), undefined);
+    assert.equal(await f.service.jobs.authority({ taskboard_id: "other-graph", node_id }), undefined);
   } finally {
     if (locked) locker.exec("ROLLBACK");
     locker.close(); await f.close(); database.close(); await rm(directory, { recursive: true, force: true });
@@ -1967,7 +1951,7 @@ test("RAC-61/62: an unreadable work keeps its job waiting, storage recovery fini
 test("capability inputs keep their declared shape, refusals explain bad input, and the card leaves out only bookkeeping", async () => {
   const { pack, declare, parameterBranches } = prologueActionGateway({ client: { discover: async () => [], offer: async () => ({ offer_id: "o" }) }, operate: true } as never);
   for (const name of ["read-capability", "change-capability", "change-reversible", "suggest-action"]) {
-    const registered = pack.tools.find(one => one.registration.name === name)!.registration.parameters as { properties: { input: { type?: unknown } } };
+    const registered = pack.tools!.find(one => one.registration.name === name)!.registration.parameters as { properties: { input: { type?: unknown } } };
     assert.deepEqual(registered.properties.input.type, ["object", "array", "string", "number", "boolean", "null"], `${name} supports the action's declared JSON type`);
   }
   // An empty tuple can omit input. A nonempty tuple keeps its own branch and its argument values.

@@ -42,9 +42,9 @@ test("npm staging packs workspace assets without host binaries or modifying the 
     const packedLicense = async (prefix: string) => (await exec("tar", ["-xOf", path.join(output, packed.filename), `package/${prefix}LICENSE`])).stdout;
     assert.equal(await packedLicense(""), license); // CSL-03: read the actual npm archive, not only staging.
     const files = new Set<string>(packed.files.map((file: { path: string }) => file.path));
-    // QEA-68: the actual archive carries the YouTube channel tools inside the RSS integration (44B folded the youtube package in),
+    // QEA-68: the actual archive carries the YouTube channel tools inside the RSS service of the official integrations package (44B folded the youtube package in; D5-07 the RSS package into the catalog),
     // without a retired factory or manifest of their own.
-    assert.ok(files.has("node_modules/@molis-ai/molis-work-integration-rss/dist/youtube-channel.js"));
+    assert.ok(files.has("node_modules/@molis-ai/molis-work-integration-catalog/dist/services/rss/youtube-channel.js"));
     assert.equal([...files].some(file => file.startsWith("node_modules/@molis-ai/molis-work-integration-youtube/")), false);
     assert.equal(packed.bundled.includes("@molis-ai/molis-work-integration-web-query"), false);
     assert.equal([...files].some(file => file.startsWith("node_modules/@molis-ai/molis-work-integration-web-query/")), false);
@@ -52,7 +52,7 @@ test("npm staging packs workspace assets without host binaries or modifying the 
     await mkdir(extracted);
     await exec("tar", ["-xf", path.join(output, packed.filename), "-C", extracted]);
     const { stdout: channelResult } = await exec(process.execPath, ["--input-type=module", "--eval", `
-      const channel = await import('@molis-ai/molis-work-integration-rss');
+      const channel = await import('@molis-ai/molis-work-integration-catalog');
       console.log(JSON.stringify({
         id: channel.normalizeYouTubeChannelId('https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv'),
         url: channel.youtubeChannelFeedUrl('UCabcdefghijklmnopqrstuv'),

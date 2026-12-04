@@ -56,7 +56,7 @@
 - 不要自己记录“助理做过什么”，也不要把对象正文复制到别处保存：关系由助理写进 Context Ledger，内容总是向所有者重读。
 - 不要把浏览当成任务：页面声明不写记录，不申请授权，不进记忆。
 - 不要让一个修改动作改多种对象却不声明结果对象。
-- 给插件加了新路由或动作时，要递增 Manifest `version`。内置插件（监督器条目 `trust: HOST_BUILD_TRUST`）随宿主升级；第三方或用户安装的插件（非 `host` 信任）还要声明 `upgrade_compatibility` 来源，否则已安装的项目仍按旧清单运行，新路由不存在（见 [elements.md · 版本升级](elements.md#版本升级)）。
+- 给插件加了新路由或动作时，要递增 Manifest `version`。内置插件（宿主构建拥有的代码）随宿主升级；第三方或用户安装的插件还要声明 `upgrade_compatibility` 来源，否则已安装的项目仍按旧清单运行，新路由不存在（见 [elements.md · 版本升级](elements.md#版本升级)）。
 
 ## 样例与验证
 
@@ -66,6 +66,6 @@ Shelf 文字副本用 `shelf.items.read@1` 的完整 `content_hash` 作为 `shel
 
 编辑读取入口返回对象及完整内容 `etag`；对应的修改动作必须携带该次读取的 `expectedEtag`。旧编辑在同步选择另一分支后也必须拒绝；不能临保存时重取最新指纹替旧内容补前提。MCP 修改工具与动作同版（__v1）。
 
-- 完整样例：Pages（`plugins/native/pages`：`pages.subject.read`、`result_subject`、`expected_version`、页面声明与刷新）和 Coding（`plugins/native/coding`：`coding.subject.read` 路由、页面声明、方式同步、两个入口同一会话）。
+- 完整样例：Pages（`plugins/native/pages`：`pages.subject.read`、`result_subject`、改动落在文档此刻的内容上并可经 `pages.revert` 撤回、「放进左边」的落点带 `expected_version` 且文档变了改放文末、页面声明与刷新）和 Coding（`plugins/native/coding`：`coding.subject.read` 路由、页面声明、方式同步、两个入口同一会话）。
 - 测试：`tests/assistant-work-continuity.test.ts`（关系、手动修改被感知、版本前提、相关工作查询、Home 作用域声明）、`tests/assistant-executor.test.ts`（两个入口、接续会话、交接与回到助理）。
 - 需求与验收：`specs/archive/system-assistant/spec.md` 第 10.4 节、AC46—AC51。

@@ -1,11 +1,11 @@
 import { nextPinnedVersion } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginArtifactClient, PluginDatabase } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { FORM_ARTIFACT_SCHEMA_VERSION, FORM_ARTIFACT_TYPE_ID, type FormRecord } from "./contract.js";
-import { assertFormVersion, fromRow } from "./store.js";
+import { FORM_ARTIFACT_SCHEMA_VERSION, FORM_ARTIFACT_TYPE_ID, questionContent, type FormRecord } from "./contract.js";
+import { fromRow } from "./store.js";
 import { formManifest } from "./manifest.js";
 import { formErrors } from "./error.js";
 
-export async function promoteForm(database: PluginDatabase, artifacts: PluginArtifactClient, partition: string, id: string, expectedVersion?: number):
+export async function promoteForm(database: PluginDatabase, artifacts: PluginArtifactClient, partition: string, id: string):
   Promise<{ form: FormRecord; artifact: { artifact_id: string; version: number }; recovered: boolean }> {
   if (!database.transactionProjectRow || !artifacts.join) throw formErrors.unavailable("当前环境不能发出成果");
   const join = artifacts.join;
@@ -13,7 +13,6 @@ export async function promoteForm(database: PluginDatabase, artifacts: PluginArt
     const source = row.read();
     if (!source) throw formErrors.not_found("找不到这份问卷");
     const current = fromRow(source as Parameters<typeof fromRow>[0], partition);
-    assertFormVersion(current, expectedVersion);
     const artifactId = "form-" + id;
     return join(row, writer => {
       const head = ownLine(() => writer.head(artifactId));
@@ -24,7 +23,7 @@ export async function promoteForm(database: PluginDatabase, artifacts: PluginArt
       const changes = { updated_at: new Date().toISOString() };
       const { artifact: pinned } = writer.publish({ artifact_id: artifactId, version,
         artifact_type_id: FORM_ARTIFACT_TYPE_ID, schema_version: FORM_ARTIFACT_SCHEMA_VERSION,
-        content: { kind: "inline", payload: JSON.parse(JSON.stringify({ title, description, status, questions })) },
+        content: { kind: "inline", payload: JSON.parse(JSON.stringify({ title, description, status, questions: questions.map(questionContent) })) },
         metadata: { form_id: id, title }, origin: { kind: "pinned", subject: { kind: "form", id }, revision: String(current.version) },
         title, media_type: "application/json", supersedes_version: version > 1 ? version - 1 : null });
       if (!row.compareAndSet(current.version, changes)) throw formErrors.conflict("固定成果时问卷已变化，请重新读取");

@@ -41,7 +41,7 @@ const OBSERVE = `(() => { if (window.top !== window) return;
   };
 })();`;
 
-test("TGA-21 TGA-22 FSS-35 Schedule keeps the open task's grants and its localized feedback through a language change", { timeout: 120_000 }, async t => {
+test("TGA-21 TGA-22 Schedule keeps the open task's grants and its localized feedback", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
   await browser.setViewport(1440, 960);
   const api = `/projects/${browser.projectId}/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336`;
@@ -149,36 +149,17 @@ test("TGA-21 TGA-22 FSS-35 Schedule keeps the open task's grants and its localiz
   assert.equal(await child.evaluate(`document.querySelector(${JSON.stringify(row(first) + " [data-schedule-row-reconfirm]")}).hidden`), true);
   assert.deepEqual((await browser.evaluate<Array<Record<string, unknown>>>("window.tgaDown")).filter(message => message.type === "task-grants-changed").map(message => message.state), [{ granted: true, attention: false }]);
   const status = `document.querySelector(${JSON.stringify(AREA + " [role=status] > span")})?.textContent`;
-  const categoryWords = `[...document.querySelectorAll(${JSON.stringify(control + " strong, " + control + " small")})].map(node => node.textContent)`;
   const undo = AREA + ' [data-framed-control="undo"]';
   assert.equal(await browser.evaluate(status), "已允许读 提醒，下一次运行起能读到");
-  const choose = (tag: "zh" | "en") => browser.evaluate(`(() => {
-    const link=document.createElement('a'); link.dataset.uiLanguage=${JSON.stringify(tag)};
-    link.href='/locale?lang='+link.dataset.uiLanguage; document.body.append(link); link.click(); link.remove();
-  })()`);
-  const areaRequests = await browser.evaluate<number>("tgaKeys.length");
-  await choose("en");
-  try { await browser.waitFor(`${status} === 'Reminders allowed; the next run can read it'`); }
-  catch (error) {
-    t.diagnostic(JSON.stringify(await browser.evaluate(`[document.documentElement.lang, ${status}, ${categoryWords}, tgaKeys.slice(${areaRequests}), document.querySelector('[data-ui-language-status]')?.textContent]`)));
-    throw error;
-  }
-  assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(undo)})?.textContent`), "Undo");
-  assert.deepEqual(await browser.evaluate(categoryWords), ["Reminders", "This project’s reminders: what they say (including reminders other plugins set), which plugin set them, and when they’re next due"]);
-  assert.deepEqual(await browser.evaluate(`tgaKeys.slice(${areaRequests})`), [first], "language reads the current task once");
-  assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(control)}).dataset.status`), "granted");
   // Undo takes it back, and the mark with it.
   await ready();
   await press(undo);
   await browser.waitFor(`document.querySelector(${JSON.stringify(control)}).dataset.status === "off"`);
   await child.waitFor(`document.querySelector(${JSON.stringify(row(first) + " [data-schedule-kind-mark]")}).dataset.scheduleKindMark === "files"`);
-  assert.equal(await browser.evaluate(status), "Change undone");
-  await choose("zh");
-  await browser.waitFor(`${status} === '已撤销刚才的改动' && ${categoryWords}[0] === '提醒'`);
-  await settle(300);
+  assert.equal(await browser.evaluate(status), "已撤销刚才的改动");
   assert.equal(await grantReads(), before, "TGA-22 the marks follow the area without another read of the grants");
 
-  // A language read refreshes words while leaving the original Undo bound to its write's revision.
+  // An Undo stays bound to its own write's revision: once the grants change elsewhere it cannot overwrite them.
   await ready();
   await press(`${control} [data-framed-control^="switch:"]`);
   await browser.waitFor(`${status} === '已允许读 提醒，下一次运行起能读到'`);
@@ -192,33 +173,9 @@ test("TGA-21 TGA-22 FSS-35 Schedule keeps the open task's grants and its localiz
     categories: [{ provider_id: "4bf2ba62-9fbf-4992-afb8-a439d8224336", group_id: "reminders" },
       { provider_id: additional.provider_id, ...(additional.group_id ? { group_id: additional.group_id } : {}) }] });
   assert.notEqual(changed.revision, subject.revision);
-  const beforeRetry = await browser.evaluate<number>("tgaKeys.length");
-  await browser.evaluate("window.tgaFailNextRead = true");
-  await choose("en");
-  const retry = AREA + ' [data-framed-control="retry-language"]';
-  await browser.waitFor(`document.querySelector(${JSON.stringify(retry)})?.textContent === 'Try again'`);
-  assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(undo)})?.textContent`), "Undo");
-  assert.equal(await browser.evaluate(`${categoryWords}[0]`), "提醒");
-  await ready();
-  await press(retry);
-  await browser.waitFor(`${status} === 'Reminders allowed; the next run can read it' && ${categoryWords}[0] === 'Reminders'`);
-  assert.deepEqual(await browser.evaluate(`tgaKeys.slice(${beforeRetry})`), [first, first], "one failed read and one user retry");
-  assert.equal(await browser.evaluate(`!!document.querySelector(${JSON.stringify(retry)})`), false);
   await ready();
   await press(undo);
-  await browser.waitFor(`${status} === 'Changed elsewhere; refreshed'`);
+  await browser.waitFor(`${status} === '已在别处改动，已刷新'`);
   const after = (await browser.web.post<TaskGrantListResult>(endpoint, { mode: "list" })).subjects.find(item => item.key === first);
   assert.deepEqual(after, changed, "the outdated undo cannot change permissions written elsewhere");
-
-  // TGA-22: a task made elsewhere is not in the last answer, so the words-only redraw asks again instead of saying it reads files.
-  // The page's own refresh for the new task fails its grants read, so the language change is the first chance to say it.
-  await browser.evaluate("window.tgaFailGrantList = true");
-  const third = await made("Night check");
-  await child.waitFor(`!!document.querySelector(${JSON.stringify(row(third))})`);
-  await browser.waitFor("window.tgaFailGrantList === false");
-  // A task that holds nothing yet is set with an empty revision, under the same installation.
-  await browser.web.post(endpoint, { mode: "set", plugin_install_id: subject.plugin_install_id, key: third, expected_revision: "",
-    categories: [{ provider_id: "4bf2ba62-9fbf-4992-afb8-a439d8224336", group_id: "reminders" }] });
-  await choose("zh");
-  await child.waitFor(`document.querySelector(${JSON.stringify(row(third) + " [data-schedule-kind-mark]")})?.dataset.scheduleKindMark === "data"`);
 });

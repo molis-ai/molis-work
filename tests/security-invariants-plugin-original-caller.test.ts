@@ -7,7 +7,7 @@ import { ActionError, type ActionCallContext, type ActionDefinition, type HostOf
 import type {
   PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { captureHostLog, charactersProvider, createPluginPlatform, DEMO_PROJECT_ID, homeStores, LocalProjectDatabase, seedDemoBoard, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, charactersProvider, createPluginPlatform, DEMO_PROJECT_ID, homeStores, LocalProjectDatabase, seedDemoBoard, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { charactersActions, openCharacters } from "@molis-ai/molis-work-module-characters";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
@@ -173,7 +173,7 @@ async function platform(t: TestContext) {
   });
   const plugin = probe(), subscriber = listener(() => plugin.services());
   // The ids are not in the Host's catalog, so the Home reads what they declare from the release each install keeps (A3).
-  const hosted = (definition: PluginDefinition) => ({ definition, trust: { level: "host" } as const, releaseArtifact: { capture: () => "export {}", restore: () => definition } });
+  const hosted = (definition: PluginDefinition) => ({ definition: registerHostCode(definition), releaseArtifact: { capture: () => "export {}", restore: () => definition } });
   assert.deepEqual((await running.start([hosted(withLibrary(plugin.definition, DATABASE)), hosted(subscriber.definition)])).running.toSorted(), [LISTENER, ID].toSorted());
   const written = (target: Target, name: string): boolean => {
     const services = plugin.services();
@@ -319,7 +319,8 @@ test("S-18 action callback mutations cannot rewrite original-input proof or eras
     action: { capability_id: plugin.writeAction.capability_id, version: 1, provider_id: "original-provider" } };
   const expected = structuredClone(original);
   const context = { ...call.context, original_input: original, allowed_capability_ids: [plugin.writeAction.capability_id],
-    allowed_actions: [{ capability_id: plugin.writeAction.capability_id, version: 1 }] };
+    // W1-f: a grant without a provider admits only platform providers, so it names the probe plugin.
+    allowed_actions: [{ capability_id: plugin.writeAction.capability_id, version: 1, provider_id: ID }] };
   plugin.gate.corrupt = true;
   const pending = client.invoke(context, plugin.writeAction, { target: "storage", name: "mutated-cancel" }).then(() => undefined, (error: unknown) => error);
   try {

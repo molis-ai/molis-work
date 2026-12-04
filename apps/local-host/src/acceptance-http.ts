@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import {
-  acceptanceActions, acceptanceRequestId,
+  ACCEPTANCE_PROVIDER_ID, acceptanceActions, acceptanceRequestId,
   type AcceptanceDecideRequest, type AcceptanceReadResult, type AcceptanceSubject, type AcceptanceView,
 } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
@@ -99,13 +99,13 @@ export async function handleAcceptanceHttp(request: IncomingMessage, response: S
         const assertCurrent = () => { controller.signal.throwIfAborted(); if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "宿主正在关闭"); };
         if (door === "requirements") {
           const client = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal: controller.signal, user_action: () => action });
-          const view = await client.invoke(acceptanceActions.set as ActionDefinition, body) as AcceptanceView;
+          const view = await client.invoke({ ...acceptanceActions.set, provider_id: ACCEPTANCE_PROVIDER_ID } as ActionDefinition, body) as AcceptanceView;
           const caller = await projectReviewPerson({ host, project }, controller.signal, assertCurrent);
           return { status: 200, body: await attachReviewReference(host, project, view, { caller, action, assertCurrent }) };
         }
         if (door === "read") {
           const client = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal: controller.signal, user_action: () => action });
-          const read = await client.invoke(acceptanceActions.read as ActionDefinition, body) as AcceptanceReadResult;
+          const read = await client.invoke({ ...acceptanceActions.read, provider_id: ACCEPTANCE_PROVIDER_ID } as ActionDefinition, body) as AcceptanceReadResult;
           const caller = await projectReviewPerson({ host, project }, controller.signal, assertCurrent);
           const entry: ProtectedReviewEntry = { caller, action, assertCurrent };
           const views = await Promise.all(read.views.map(view => attachReviewReference(host, project, view, entry)));

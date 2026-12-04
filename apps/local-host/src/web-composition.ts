@@ -8,6 +8,7 @@ import { createLocalArtifactHttp } from "./artifact-library-http.js";
 import { createLocalOnboardingHttp } from "./web-onboarding.js";
 import { createLocalProjectPagesHttp } from "./web-project-pages.js";
 import { registerConnectorDevicePolling } from "./connector-device-oauth.js";
+import { failInterruptedCliAuthorizations } from "./connector-authorization-status.js";
 import { registerOnboardingStagingCleanup } from "./context-onboarding-service.js";
 import { createPeriodicTasks } from "./periodic-tasks.js";
 import type { MolisWorkProjectCatalog, MolisWorkProjectCatalogOptions } from "./project-catalog.js";
@@ -19,7 +20,7 @@ export interface LocalWebPlatform {
   withCatalog: LocalWebCatalogRunner;
   openCatalog?(options: MolisWorkProjectCatalogOptions): Promise<MolisWorkProjectCatalog>;
   desktopRenderer: WorkbenchRendererPorts["desktop"];
-  cliAvailability(): Record<string, boolean>;
+  cliAvailability(): Promise<Record<string, boolean>>;
   isDesktopShellRequest(request: IncomingMessage, url: URL): boolean;
   nativeDesktopBootstrapScript: string;
   ptyClientFilePath(): string;
@@ -47,6 +48,7 @@ export function createLocalWebComposition(platform: LocalWebPlatform, home: stri
     isDesktopShellRequest, pageCsp: PAGE_CSP,
   });
   const periodicTasks = createPeriodicTasks();
+  failInterruptedCliAuthorizations(home);
   registerConnectorDevicePolling(home, periodicTasks);
   registerOnboardingStagingCleanup(home, periodicTasks);
   return {

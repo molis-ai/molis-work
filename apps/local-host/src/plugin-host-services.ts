@@ -1,5 +1,5 @@
 import { projectFixtureEntries } from "./home-side.js";
-import type { PluginTrustLevel } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { givenService } from "./plugin-declared-services.js";
 import { realpathSync } from "node:fs";
 import { openSandboxPartitionLibrary } from "./plugin-sandbox-partition-library.js";
@@ -37,7 +37,7 @@ import {
 import { createPluginUiClient } from "@molis-ai/molis-work-ui-host";
 import { pluginHostActions } from "./plugin-actions-client.js";
 import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
-import { outsidePluginAction, pluginActivationOpen, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { outsidePluginAction, ownsDefinition, pluginActivationOpen, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { openPartitionPluginDatabase, openPluginDatabase } from "./plugin-home-database-client.js";
 import { homeLibraryFor } from "./plugin-database-entries.js";
 import { openInstalledPluginLibrary } from "./installed-plugin-libraries.js";
@@ -61,12 +61,11 @@ import { partitionOwnerFilesFor, sandboxOwnerFilesFor } from "./plugin-sandbox-o
 import { pluginMaterialsFor } from "./plugin-materials-service.js";
 import { pluginLocalToolsFor } from "./plugin-local-tools-service.js";
 import { pluginConnectionsFor } from "./plugin-connections-service.js";
-import { HomeConsentLedger } from "./home-plugin-store.js";
-import { publisherStanding } from "./installed-publisher-standing.js";
 import { pluginSourcePullFor } from "./plugin-source-pull-service.js";
 import { pluginBackgroundFor } from "./plugin-background-service.js";
 import { syncActivation, copyActivation } from "./sync-activation.js";
-import { DIRECTORY_READ_PERMISSION, directoryForHome, type DirectoryGrantService } from "./plugin-directory-service.js";
+import { directoryForHome, type DirectoryGrantService } from "./plugin-directory-service.js";
+import { DIRECTORY_READ_PERMISSION } from "./plugin-service-permissions.js";
 import { servicesUntilStopped } from "./plugin-stopped-services.js";
 import { refuseUngivenSandboxServices } from "./plugin-sandbox-start.js";
 import { pluginTerminalFor } from "./plugin-terminal-service.js";
@@ -145,9 +144,9 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
   };
   const assertActive = () => { if (!active) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开"); };
   try {
-    // Running in a sandbox is an install trust; what the package asks for that the sandbox is not given stops its start with a code (S-60).
+    // Running in a sandbox is where the code runs; what the package asks for that the sandbox is not given stops its start with a code (S-60).
     refuseUngivenSandboxServices(definition);
-    const manifest = definition.manifest, readRecord = () => options.record?.(context.install_id);
+    const manifest = definition.manifest, readRecord = () => options.record?.(context.install_id), owned = ownsDefinition(HOST_CODE_OWNERS, definition);
     withdrawText = pluginTextFor(options, definition, context);
     const pluginCaller = hostPluginCaller(options, definition, context, assertActive);
     withdrawCaller = issuePluginCaller(pluginCaller, heldPermissions(manifest, context.grants), permission => {
@@ -180,9 +179,9 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     terminal = options.home ? pluginTerminalFor({ home: options.home.directory, manifest, context, ownerFiles: definition.execution === "sandbox" ? undefined : ownerFiles?.client, assertActive }) : undefined;
     // Version control only for the Host's own build (S-git-plugin-command-scope); `{source_run}` reads resolve through the same checks as a
     // review's `source_run` (the reviews service's resolver over the agent host's run places).
-    vcs = options.home ? pluginVcsFor({ home: options.home.directory, manifest, context, project_id: options.project_id ?? null, trust: readRecord()?.publisher_trust,
+    vcs = options.home ? pluginVcsFor({ home: options.home.directory, manifest, context, project_id: options.project_id ?? null, owned,
       sandboxed: definition.execution === "sandbox", assertActive, sourceRuns: pluginSourceRunResolver(reviewPorts) }) : undefined;
-    const images = projectImageGenerationFor(options, definition, context, assertActive, readRecord()?.publisher_trust);
+    const images = projectImageGenerationFor(options, definition, context, assertActive, owned);
     const imageGeneration = images?.client;
     const hosted = hostedContext(options, manifest, context, { pluginCaller, artifactService, ui, assertActive, settingsLifetime: settingsLifetime.signal, isActive: () => active,
       scheduler: scheduler?.client, agents: agents?.client, sync: combinePluginSyncLibraries(manifest, library?.sync, projectLibrary?.sync),
@@ -216,16 +215,12 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       // A page whose installation does not hold the permission it uses has lost its authority: the same 403 a Home instance's page answers.
       assertCurrent: permission => { assertActive(); if (permission) pageGrant(context, permission); } }) : undefined;
     if (options.home) {
-      const currentRecord = readRecord();
-      const standing = currentRecord?.publisher_trust === "pinned" ? publisherStanding(new HomeConsentLedger(options.home.directory)) : undefined;
       registerWorkTerminalOwner({
         home: options.home.directory, install_id: context.install_id, project_id: options.project_id,
         installation_generation: context.installation_generation, plugin_id: manifest.plugin_uuid,
-        publisher_key_id: currentRecord?.publisher_trust === "pinned" ? currentRecord.publisher_signature : null,
         assertActive: () => {
           assertActive();
           if (!pluginActivationOpen(context)) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开");
-          if (standing && currentRecord && !standing.trusted(currentRecord)) throw new ActionError("actions.forbidden", "此插件发布者已被撤销信任");
         },
         requireGrant: permission => { assertActive(); context.requireGrant(permission); },
       });
@@ -523,11 +518,11 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
 /**
  * Image generation for a plugin in a project (user decision 2026-11-28, batch 109): any plugin there may use the person's image connections,
  * which live in the Home and follow the person (§5.1). The Host's own code binds under the namespace its Manifest declares (`image_generation`);
- * a signed package under the one the Host derives from its installation (S-91), only through connections already pinned to the address it names.
+ * a sandboxed package under the one the Host derives from its installation (S-91), only through connections already pinned to the address it names.
  * The grants are the installation's (install means grant), the identity and project the activation's; every model call still goes through agent-host.
  */
 function projectImageGenerationFor(options: PluginHostExecutorOptions, definition: PluginDefinition, context: PluginStartContext, assertActive: () => void,
-  trust: PluginTrustLevel | undefined) {
+  owned: boolean) {
   if (!options.home) return undefined;
   if (definition.execution === "sandbox") {
     const client = sandboxImageGenerationFor(options.home, definition, context, assertActive);
@@ -536,7 +531,7 @@ function projectImageGenerationFor(options: PluginHostExecutorOptions, definitio
   const declaration = definition.manifest.image_generation;
   // Only what the Host starts itself (its build, or a test Host's listed fixtures) names its namespace itself; an object run in process beside
   // that list could name another plugin's and reach its connections, so it is refused to start with its own code, not given the service (RAC-313).
-  const listed = trust === undefined || trust === "host" || projectFixtureEntries(options.home.directory).some(entry => entry.definition.manifest.plugin_uuid === definition.manifest.plugin_uuid);
+  const listed = owned || projectFixtureEntries(options.home.directory).some(entry => entry.definition.manifest.plugin_uuid === definition.manifest.plugin_uuid);
   if (declaration !== undefined && !listed) givenService(definition, declaration, undefined, "图片生成");
   const client = pluginImageGenerationFor(options.home, definition, context, declaration, assertActive);
   return client && declaration ? { client, declaration } : undefined;

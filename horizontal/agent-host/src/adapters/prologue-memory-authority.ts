@@ -1,23 +1,21 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
-import type { AgentMemoryCaller, AgentMemoryExtractor, AgentMemoryFormationContext, AgentMemoryPromotion, AgentMemorySourceRequest, AgentMemorySourceRef, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentSessionView, AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { createPrologueError, isTerminalEventType, type Run } from "@prologue/sdk";
+import type { AgentMemoryCaller, AgentMemoryExtractor, AgentMemoryPromotion, AgentMemorySourceRequest, AgentMemorySourceRef, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentSessionView, AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalEventType, type Run } from "@prologue/sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isMemoryClassRestrictions } from "@molis-ai/molis-work-contracts/services/memory";
-import type { MemoryAuthority, MemoryCallerContext, MemoryExtractor, MemoryPolicyConfig, MemorySourcePort, MemoryPromotionLatch } from "@prologue/sdk";
+import type { MemoryAuthority, MemoryAuthorizationRequest, MemoryCallerContext, MemoryExtractor, MemoryPolicyConfig, MemoryReadRestriction, MemorySourcePort, MemoryPromotionPolicy } from "@prologue/sdk";
 import { prologueMemoryPromotion } from "./prologue-memory-promotion.js";
 import { prologueMemoryExtractor } from "./prologue-memory-formation.js";
 import { sourceIdentityToSdk, sourceIdentityView } from "./prologue-memory-values.js";
 import { agentErrors } from "../errors.js";
-import type { PrologueMemoryBinding } from "./prologue-memory.js";
+import type { PrologueMemoryBinding, PrologueMemoryCallFrame, PrologueMemoryWriteTarget } from "./prologue-memory.js";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
 import type { PrologueEffects } from "./prologue-effects.js";
 
 /** App policy and live grants; SDK types occur only at this SDK adapter boundary. */
 export interface PrologueMemoryOptions {
   policy: MemoryPolicyConfig;
-  /** Explicitly accept the SDK's deeply frozen canonical list read inputs. */
-  readInput?: "frozen";
   promotion?: AgentMemoryPromotion;
   extractor?: AgentMemoryExtractor;
   sources?: {
@@ -25,17 +23,39 @@ export interface PrologueMemoryOptions {
     resolve(caller: AgentMemoryCaller, request: AgentMemorySourceRequest & { refs: readonly AgentMemorySourceRef[] }): Promise<readonly AgentMemorySourceSnapshot[]>;
     check(caller: AgentMemoryCaller, request: AgentMemorySourceRequest & { identities: readonly AgentMemorySourceIdentity[] }): Promise<boolean>;
   };
-  assertCurrent?(caller: AgentMemoryCaller, requests: Parameters<MemoryAuthority["authorize"]>[0]): boolean;
-  authorize(caller: AgentMemoryCaller, requests: Parameters<MemoryAuthority["authorize"]>[0]): Promise<boolean>;
-  /** Read batches only: the same decision as `authorize([request])` for each request, in one call. */
-  authorizeEach?(caller: AgentMemoryCaller, requests: Parameters<MemoryAuthority["authorize"]>[0]): Promise<readonly boolean[]>;
-  authorizeRecall(caller: AgentMemoryCaller, request: Parameters<NonNullable<MemoryAuthority["authorizeRecall"]>>[0]): ReturnType<NonNullable<MemoryAuthority["authorizeRecall"]>>;
-  authorizeManagement(caller: AgentMemoryCaller, request: Parameters<NonNullable<MemoryAuthority["authorizeManagement"]>>[0]): ReturnType<NonNullable<MemoryAuthority["authorizeManagement"]>>;
-  authorizePurgeInspection?(caller: AgentMemoryCaller, request: Parameters<NonNullable<MemoryAuthority["authorizePurgeInspection"]>>[0],
-    owner: AgentSessionView["owner"]): Promise<boolean>;
-  assertPurgeInspectionCurrent?(caller: AgentMemoryCaller, request: Parameters<NonNullable<MemoryAuthority["assertPurgeInspectionCurrent"]>>[0]): boolean;
+  /**
+   * The one question per memory operation. `session` is the persisted owner of the Session a deletion names
+   * (`purgeSelection`), read from the index here, never from the request. `current` re-answers synchronously whether the
+   * decision still holds: the SDK asks it (as `revoked`) right before each return and commit of the operation.
+   */
+  authorize(caller: AgentMemoryCaller, request: MemoryAuthorizationRequest, session?: { owner: AgentSessionView["owner"] }, target?: PrologueMemoryWriteTarget): Promise<PrologueMemoryDecision>;
   /** Resolve a current trusted caller from the persistent owner, never from Agent query fields. */
   callerForSession(owner: AgentSessionView["owner"], sessionId: string): Promise<AgentMemoryCaller | undefined>;
+}
+
+/** The App's answer to one memory operation (see `PrologueMemoryOptions.authorize`). */
+export interface PrologueMemoryDecision {
+  allowed: boolean;
+  restrictions?: readonly MemoryReadRestriction[];
+  current?(): boolean;
+}
+
+/**
+ * The SDK's `revoked` is an AbortSignal it only ever reads `aborted` of, right before each return and commit. Work's
+ * revocations (a switch turned off, a project being deleted) are facts read on demand, not events, so the signal aborts
+ * itself the first time it is read after `stillCurrent` stops holding.
+ */
+function revokedWhen(stillCurrent: () => boolean): AbortSignal {
+  const controller = new AbortController();
+  return new Proxy(controller.signal, { get(target, key) {
+    if (key === "aborted" && !target.aborted) {
+      let holds = false;
+      try { holds = stillCurrent(); } catch { holds = false; }
+      if (!holds) controller.abort();
+    }
+    const value = Reflect.get(target, key, target);
+    return typeof value === "function" ? value.bind(target) : value;
+  } });
 }
 
 /** Live source proofs belong to one existing call/Run; later reads cannot refresh an invalidated proof. */
@@ -78,34 +98,12 @@ async function retainRunSources<T extends { run: Pick<Run, "subscribe"> }>(sourc
   } catch (error) { release(); throw error; }
 }
 
-/** The current bound owner and the original Session selection gate both public purge-inspection hooks. */
-function sessionPurgeAuthority(options: PrologueMemoryOptions | undefined, index: SessionIndexStore,
-  callerFor: (requested: MemoryCallerContext) => Promise<AgentMemoryCaller | undefined>,
-  boundCaller: (requested: MemoryCallerContext) => AgentMemoryCaller | undefined):
-  Pick<MemoryAuthority, "authorizePurgeInspection" | "assertPurgeInspectionCurrent"> {
-  return {
-      async authorizePurgeInspection(request) {
-        const caller = await callerFor(request.context);
-        if (!caller?.person || !caller.memory_session || caller.consumer !== "ui" || caller.purpose !== "management" || request.purpose === "owner-coverage"
-          || !isDeepStrictEqual(request.selection.sessionRef, { kind: "session", id: caller.memory_session.session.session_id, revision: 1 })) return false;
-        const saved = await index.read(request.selection.sessionRef.id);
-        if (!saved?.owner || saved.owner.actor_id !== caller.actor_id) return false;
-        return options?.authorizePurgeInspection?.(caller, request, saved.owner) ?? false;
-      },
-      assertPurgeInspectionCurrent(request) {
-        const caller = boundCaller(request.context);
-        if (!caller?.memory_session || options?.assertPurgeInspectionCurrent?.(caller, request) !== true)
-          throw createPrologueError("MEMORY_SCOPE_DENIED", "原会话清理身份或固定操作已变化");
-      },
-  };
-}
-
 export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | undefined, index: SessionIndexStore, effects: Pick<PrologueEffects, "beforeEffect" | "assertCurrent">): {
   forAttempt<T extends { run: Pick<Run, "subscribe"> }>(sessionId: string, attemptIndex: number, work: () => Promise<T>, disposeDispatch?: () => void): Promise<T>;
   close(): void;
-  authority: MemoryAuthority; binding: PrologueMemoryBinding; sources?: MemorySourcePort; promotion?: MemoryPromotionLatch; extractor?: MemoryExtractor;
+  authority: MemoryAuthority; binding: PrologueMemoryBinding; sources?: MemorySourcePort; promotion?: MemoryPromotionPolicy; extractor?: MemoryExtractor;
 } {
-  const calls = new AsyncLocalStorage<{ caller: AgentMemoryCaller; formation?: AgentMemoryFormationContext; validateContext?: () => Promise<void>; sources: SourceObservations }>();
+  const calls = new AsyncLocalStorage<{ caller: AgentMemoryCaller; sources: SourceObservations; answered?: boolean } & PrologueMemoryCallFrame>();
   type RunFrame = { ref: SessionIndex["ref"]; owner: SessionIndex["owner"]; attempt: SessionIndex["attempts"][number]; caller?: AgentMemoryCaller; sources: SourceObservations };
   const runs = new AsyncLocalStorage<RunFrame>();
   const activeRuns = new Set<() => void>();
@@ -138,13 +136,15 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
       ...(memory.facts ? { facts: structuredClone(memory.facts) } : {}),
       ...(frame.attempt.frozen.character ? { character_id: frame.attempt.frozen.character.character_id } : {}) };
   };
+  /** The SDK hands the context back frozen, its nested parts on its own prototypes: what matters is the same data. */
+  const same = (a: unknown, b: unknown) => isDeepStrictEqual(structuredClone(a), structuredClone(b));
   const boundCaller = (requested: MemoryCallerContext) => {
     const caller = calls.getStore()?.caller;
-    return caller && isDeepStrictEqual(context(caller), requested) ? caller : undefined;
+    return caller && same(context(caller), requested) ? caller : undefined;
   };
   const runFor = (requested: MemoryCallerContext) => {
     const frame = runs.getStore();
-    return requested.purpose === "task" && frame && isDeepStrictEqual(frame.ref, requested.sessionRef) ? frame : undefined;
+    return requested.purpose === "task" && frame && same(frame.ref, requested.sessionRef) ? frame : undefined;
   };
   const callerFor = async (requested: MemoryCallerContext): Promise<AgentMemoryCaller | undefined> => {
     assertSources();
@@ -153,7 +153,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
     const frame = runFor(requested);
     if (!options || !frame) return undefined;
     const caller = runCaller(await options.callerForSession(frame.owner, frame.ref.id), frame);
-    return caller && isDeepStrictEqual(caller, frame.caller) && isDeepStrictEqual(context(caller), requested) ? caller : undefined;
+    return caller && isDeepStrictEqual(caller, frame.caller) && same(context(caller), requested) ? caller : undefined;
   };
   const sourceRequest = (request: Parameters<MemorySourcePort["resolve"]>[0] | Parameters<MemorySourcePort["check"]>[0]): AgentMemorySourceRequest => ({
     app_id: request.appId, target: { scope: request.target.scope as AgentMemorySourceRequest["target"]["scope"], owner: request.target.owner,
@@ -179,10 +179,11 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
     ...(options?.promotion ? { promotion: prologueMemoryPromotion(options.promotion, requested => {
       const bound = calls.getStore()?.caller;
       return requested ? callerFor(requested) : Promise.resolve(bound);
-    }, sourceEffects) } : {}),
-    binding: { context, run: (caller, work, formation, validateContext) => {
+    }) } : {}),
+    binding: { context, run: (caller, work, call = {}) => {
       const frame = { caller: Object.freeze(structuredClone(caller)), sources: new SourceObservations(sourcePort?.capture),
-        ...(formation ? { formation: structuredClone(formation) } : {}), ...(validateContext ? { validateContext } : {}) };
+        ...(call.formation ? { formation: structuredClone(call.formation) } : {}), ...(call.validateContext ? { validateContext: call.validateContext } : {}),
+        ...(call.target ? { target: Object.freeze(structuredClone(call.target)) } : {}) };
       return calls.run(frame, async () => { try { return await work(); } finally { frame.sources.close(); } });
     } },
     ...(sourcePort ? { sources: {
@@ -205,47 +206,46 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
       },
     } } : {}),
     authority: {
-      ...(options?.readInput === "frozen" ? { readInput: "frozen" as const } : {}),
-      async authorize(requests) {
-        if (!options) return false;
-        // Empty projections carry no entries; query scope authority has its separate gate.
-        if (requests.length === 0) return true;
-        const caller = await callerFor(requests[0]!.context);
-        if (!caller || requests.some(request => !isDeepStrictEqual(request.context, requests[0]!.context))) return false;
-        if (requests.some(request => ["save", "propose", "accept", "promote", "delete"].includes(request.action))) {
-          await effects.beforeEffect(); effects.assertCurrent();
+      async authorize(request) {
+        const denied = { allowed: false } as const;
+        if (!options) return denied;
+        const caller = await callerFor(request.context);
+        if (!caller) return denied;
+        let session: { owner: AgentSessionView["owner"] } | undefined;
+        if (request.purgeSelection) {
+          // A Session deletion is the person's own management of that Session: its bound caller names it, and the index says whose it is.
+          const named = request.purgeSelection.sessionRef;
+          if (!caller.person || !caller.memory_session || caller.consumer !== "ui" || caller.purpose !== "management"
+            || !same(named, { kind: "session", id: caller.memory_session.session.session_id, revision: 1 })) return denied;
+          const saved = await index.read(named.id);
+          if (!saved?.owner || saved.owner.actor_id !== caller.actor_id) return denied;
+          session = { owner: saved.owner };
         }
-        return options.authorize(caller, requests);
+        if (request.operation !== "read" && request.operation !== "manage-read") { await effects.beforeEffect(); effects.assertCurrent(); }
+        const target = request.operation === "read" || request.operation === "manage-read" ? undefined : calls.getStore()?.target;
+        // The Run's own reads name the memories its model asked to expand. Its one read that names nothing is the automatic
+        // recall, which reads as a task would: what is open only to explicit reads stays closed to it.
+        const { run_explicit: _explicit, ...asTask } = caller;
+        const automatic = caller.run_explicit === true && request.operation === "read" && !request.refs?.length && !boundCaller(request.context);
+        const decision = await options.authorize(automatic ? asTask : caller, request, session, target);
+        if (!decision.allowed) return denied;
+        // A formation asks for its proposals after the model answered. The memory service rechecks what it planned the formation
+        // under (each class's forming switch, forgotten context) once the Host's decision is held, and that decision keeps those
+        // switches from here to the commit, so a class closed at any point after planning leaves no suggestion. The SDK's own
+        // checks before the model call are left to the extractor's dispatch boundary, which rechecks the same thing.
+        const frame = calls.getStore(), validate = frame?.validateContext;
+        if (request.operation === "propose" && validate && frame.answered) { try { await validate(); } catch { return denied; } }
+        const requested = request.context;
+        const stillCurrent = () => {
+          sourceEffects.assertCurrent();
+          const now = boundCaller(requested) ?? runFor(requested)?.caller;
+          if (!now || !same(context(now), requested)) return false;
+          const holds = decision.current?.() ?? true;
+          requireSynchronous(holds, "记忆最终授权检查必须同步完成");
+          return holds;
+        };
+        return { allowed: true, revoked: revokedWhen(stillCurrent), ...(decision.restrictions ? { restrictions: decision.restrictions } : {}) };
       },
-      ...(options?.authorizeEach ? { async authorizeEach(requests: Parameters<MemoryAuthority["authorize"]>[0]) {
-        const refuseAll = () => requests.map(() => false);
-        if (requests.length === 0) return [];
-        // Only reads are answered per request; anything with an effect keeps the whole-batch path and its effect checks.
-        if (requests.some(request => request.action !== "read" && request.action !== "manage-read")) return refuseAll();
-        const caller = await callerFor(requests[0]!.context);
-        if (!caller || requests.some(request => !isDeepStrictEqual(request.context, requests[0]!.context))) return refuseAll();
-        return options.authorizeEach!(caller, requests);
-      } } : {}),
-      assertCurrent(requests) {
-        sourceEffects.assertCurrent();
-        if (requests.length === 0) return;
-        const requested = requests[0]!.context, caller = boundCaller(requested) ?? runFor(requested)?.caller;
-        if (!options || !caller || !isDeepStrictEqual(context(caller), requested)
-          || requests.some(request => !isDeepStrictEqual(request.context, requested)))
-          throw createPrologueError("MEMORY_SCOPE_DENIED", "记忆最终检查缺少本次可信身份");
-        const allowed = options.assertCurrent?.(caller, requests);
-        requireSynchronous(allowed, "记忆最终授权检查必须同步完成");
-        if (allowed === false) throw createPrologueError("MEMORY_SCOPE_DENIED", "记忆权限已变更");
-      },
-      async authorizeRecall(request) {
-        const caller = await callerFor(request.context);
-        return caller && options ? options.authorizeRecall(caller, request) : { allowed: false };
-      },
-      async authorizeManagement(request) {
-        const caller = await callerFor(request.context);
-        return caller && options ? options.authorizeManagement(caller, request) : { allowed: false };
-      },
-      ...sessionPurgeAuthority(options, index, callerFor, boundCaller),
     },
   };
 }

@@ -67,6 +67,7 @@ export const PPT_STYLES = `
     color: var(--ink);
   }
   .ppt-slide-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ppt-slide-copy { flex: none; margin-left: auto; }
   .ppt-slide-editor {
     display: flex; flex-direction: column; gap: 12px;
     padding: 12px; border-radius: 8px;

@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
 import { openTestHome } from "./fixtures/test-home.js";
 
 import { placeFloating, scrollShouldFollow } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -794,7 +795,7 @@ test("Pages：新建、改标题和正文、重开还在", async () => {
     const listed = reopened.list();
     assert.equal(listed.length, 1);
     assert.equal(listed[0]?.title, "周记 · 改过");
-    assert.equal(JSON.stringify(listed[0]?.body), JSON.stringify(body));
+    assert.equal(JSON.stringify(pagesBodyContent(listed[0]?.body)), JSON.stringify(body), "the body reads back as written; block ids are not content");
     reopened.close();
   });
 });
@@ -5426,6 +5427,21 @@ test("BSH-01 AI 缺模型拒绝，配置模型返回候选，Promote 经统一�
     await assert.rejects(actions.invoke(pagesActions.promote, { id: page.id, goal_id: "GOAL-ONLY" }), { code: "pages.unavailable" });
 
     assert.notEqual(store.get(page.id).goal_id, "GOAL-ONLY");
+    store.close();
+  });
+});
+
+test("B2 P2: pages.ai keeps its paid candidate when the person edits the document while the model writes", async () => {
+  await withHome(async (home) => {
+    const store = openPagesStore(home, PROJECT);
+    const page = store.create({ title: "边写边改" });
+    const { actions } = pagesTestPorts(store, PROJECT, { completeText: async () => {
+      store.update(page.id, { title: "本人中途改了标题" });
+      return "先写目标，再写范围。";
+    } });
+    const ai = await actions.invoke(pagesActions.ai, { id: page.id, command: "outline", text: "先写目标再写范围" });
+    assert.equal(ai.text, "先写目标，再写范围。", "the candidate comes back; the editor offers it beside the person's edit");
+    assert.equal(store.get(page.id).title, "本人中途改了标题", "the person's edit stays");
     store.close();
   });
 });

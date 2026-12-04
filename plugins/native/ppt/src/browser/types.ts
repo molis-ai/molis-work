@@ -12,7 +12,7 @@ export type PptHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "
 /** A failed request: the Host's plain Error with its `code`. */
 export type Failure = Error & { code?: string };
 
-/** One request to PPT's routes; `path` is under the plugin (`/ppt`, `/ppt/<id>/pptx?expected_version=3`). */
+/** One request to PPT's routes; `path` is under the plugin (`/ppt`, `/ppt/<id>/pptx`). */
 export type PptRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 
 /** What the person has typed into the editor: the deck's title, description, colors and slides as the fields hold them. */
@@ -71,6 +71,8 @@ export interface PptState {
   records: Ppt[];
   /** The deck open in the editor, as the Host last gave it, with what has been typed since drawn over it. */
   selected: Ppt | null;
+  /** The deck as the Host last returned it: a save says what changed since, and which version it read. */
+  read: Ppt | null;
   slideKey: string;
   saveTimer: ReturnType<typeof setTimeout> | undefined;
   /** Edits made, and the edits a save has taken: a deck is unsaved while the first is ahead of the second. */

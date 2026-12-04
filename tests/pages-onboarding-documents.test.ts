@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { blocksFromMarkdown, importOnboardingDocuments } from "@molis-ai/molis-work-plugin-pages";
+import { blocksFromMarkdown, importOnboardingDocuments, pagesNodeJSON } from "@molis-ai/molis-work-plugin-pages";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
 
 // RAC-617 PG-088, moved with the code (specs/plugin-equal-standing/contract-design.md §2.5): onboarding hands each material to the plugin
@@ -13,7 +13,7 @@ type Body = { type: string; content: unknown[] };
 /** Pages' converter as its action states it: its Markdown reader, and `pages.body_too_large` over one document's 1,500,000 characters. */
 const pagesConvert = (markdown: string): Body => {
   const blocks = blocksFromMarkdown(markdown);
-  const body = { type: "doc", content: blocks ? blocks.map(block => block.toJSON()) : [{ type: "paragraph", content: [{ type: "text", text: markdown }] }] };
+  const body = { type: "doc", content: blocks ? blocks.map(pagesNodeJSON) : [{ type: "paragraph", content: [{ type: "text", text: markdown }] }] };
   if (JSON.stringify(body).length > 1_500_000) throw Object.assign(new Error("转换后的正文超过一篇文档能存的大小"), { code: "pages.body_too_large" });
   return body;
 };

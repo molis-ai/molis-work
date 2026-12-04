@@ -127,6 +127,7 @@ export function renderTodoWorkbench(model: TodoUiModel): string {
             <div class="todo-titlebox">
               <textarea class="todo-name" data-fit data-todo-field="title" rows="1" maxlength="200" spellcheck="false" aria-label="${uiText("todo.field.what")}" placeholder="${uiText("todo.field.what")}" aria-describedby="todo-title-error"></textarea>
               <p class="todo-title-error" id="todo-title-error" data-todo-title-error role="alert" hidden>${icon("circle-alert")}<span>${uiText("todo.error.title-empty")}</span></p>
+              <div class="todo-other" data-todo-title-other></div>
             </div>
             <div class="todo-line">
               <button class="mw-status todo-state" type="button" data-todo-pop-open="status" aria-haspopup="menu" aria-expanded="false"><span data-todo-state-name></span>${icon("chevron-down")}</button>
@@ -163,6 +164,7 @@ export function renderTodoWorkbench(model: TodoUiModel): string {
             </section>
             <section class="todo-works" data-todo-works-section aria-label="${uiText("todo.link.work")}" hidden><div data-todo-works></div></section>
             <textarea class="todo-notes" data-fit data-todo-field="notes" rows="2" aria-label="${uiText("todo.field.notes")}" placeholder="${uiText("todo.field.notes-placeholder")}"></textarea>
+            <div class="todo-other todo-notes-marks" data-todo-notes-marks></div>
             <section class="todo-section">
               <h2>${uiText("todo.source.title")}<em data-todo-sources-count></em></h2>
               <div class="todo-sources" data-todo-sources></div>

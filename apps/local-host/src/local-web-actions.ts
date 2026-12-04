@@ -1,10 +1,10 @@
 import type { IncomingMessage } from "node:http";
-import { inDirectoryPass, type ActionSelection } from "@molis-ai/molis-work-kernel";
+import { inDirectoryPass, resolutionError, resolveAction, type ActionResolution, type ActionResolutionSource, type ActionSelection } from "@molis-ai/molis-work-kernel";
 import { entryUserAction, webEntryMessage } from "./entry-user-action.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
 import { ActionError, bindActionClient, isSubjectReader, requireSynchronous, type ActionClient, type ActionCallContext, type ActionDefinition, type ActionProvider, type ActionReference, type BoundActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionUserAction } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { HostCapabilityDescriptor, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { activeLocale, inLanguagePreview } from "./web-locale.js";
@@ -13,7 +13,8 @@ import type { PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } fr
 import type { LocalProjectDatabase } from "./project-database.js";
 import { sameInstalledRelease } from "./installed-stage-identity.js";
 import { matchingActions } from "./local-host-types.js";
-import { ACTIONS_DELEGATE_PERMISSION, declaresActionDelegation } from "./plugin-action-delegation.js";
+import { declaresActionDelegation } from "./plugin-action-delegation.js";
+import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-service-permissions.js";
 
 type LocalActionMetadata = ReturnType<MolisWorkLocalHost["inspectActionMetadata"]>[number];
 
@@ -187,17 +188,8 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
   // Only the authenticated stage can inspect the person's wider metadata; execution keeps the original cap and refs.
   const metadata = stage ? catalog.filter(view => accepted.includes(view) || accept(view, LOCAL_OWNER_PERMISSIONS)) : [];
   const permissionSet = new Set(permissions);
-  const indexByAction = (views: readonly LocalActionMetadata[]) => {
-    const map = new Map<string, LocalActionMetadata[]>();
-    for (const view of views) {
-      const key = `${view.capability_id}@${view.version}`;
-      const bucket = map.get(key);
-      if (bucket) bucket.push(view); else map.set(key, [view]);
-    }
-    return map;
-  };
-  const acceptedByKey = indexByAction(accepted);
-  const metadataByKey = metadata.length ? indexByAction(metadata) : undefined;
+  const acceptedActions = resolverOver(accepted, reference?.project_id);
+  const metadataActions = metadata.length ? resolverOver(metadata, reference?.project_id) : undefined;
   const assertAuthority = (action?: ActionReference, required: readonly string[] = []) => {
     sessionCurrent();
     entry.assertCurrent?.();
@@ -205,13 +197,14 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
     owner?.assertCurrent();
     if (!required.every(permission => permissionSet.has(permission))) throw localAuthorityRefused();
     if (!action) return;
-    const key = `${action.capability_id}@${action.version}`;
-    const candidates = acceptedByKey.get(key);
-    const matches = candidates ? (action.provider_id ? candidates.filter(view => view.provider.provider_id === action.provider_id) : candidates) : [];
-    let original = matches.length === 1 ? matches[0] : undefined;
+    // The same answer the registry gives (W1-f): several providers and none named goes back to the caller as it is.
+    const resolved = acceptedActions(action);
+    if (resolved.kind === "ambiguous") throw resolutionError(resolved);
+    let original = resolved.kind === "found" ? resolved.view : undefined;
     let ownerCap = builtinPermissions;
-    if (!matches.length && action.provider_id && metadataByKey) {
-      original = metadataByKey.get(key)?.find(view => view.provider.provider_id === action.provider_id);
+    if (!original && action.provider_id && metadataActions) {
+      const inspected = metadataActions(action);
+      original = inspected.kind === "found" ? inspected.view : undefined;
       ownerCap = LOCAL_OWNER_PERMISSIONS;
     }
     if (original) {
@@ -238,6 +231,23 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
       actions: Object.freeze(metadata.map(view => Object.freeze({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }))) }) } : {}),
     validate_authority: async action => { assertAuthority(action); },
     assert_authority_current: assertAuthority,
+  };
+}
+
+/** `resolveAction` over one request's authorized rows: the row a reference means, or every candidate when it names no provider of several. */
+function resolverOver(views: readonly LocalActionMetadata[], projectId: string | undefined) {
+  const byIdentity = new Map<string, HostCapabilityDescriptor[]>(), viewOf = new Map<HostCapabilityDescriptor, LocalActionMetadata>();
+  const identity = (reference: { readonly capability_id: string; readonly version: number }) => JSON.stringify([reference.capability_id, reference.version]);
+  for (const view of views) {
+    const descriptor: HostCapabilityDescriptor = { capability_id: view.capability_id, version: view.version, operation: view.operation, action: view.action, action_provider: view.provider };
+    viewOf.set(descriptor, view);
+    const bucket = byIdentity.get(identity(view));
+    if (bucket) bucket.push(descriptor); else byIdentity.set(identity(view), [descriptor]);
+  }
+  const source: ActionResolutionSource = { candidates: reference => byIdentity.get(identity(reference)) ?? [] };
+  return (action: ActionReference): Exclude<ActionResolution, { kind: "found" }> | { readonly kind: "found"; readonly view: LocalActionMetadata } => {
+    const resolution = resolveAction(source, { project_id: projectId ?? null }, action);
+    return resolution.kind === "found" ? { kind: "found", view: viewOf.get(resolution.descriptor)! } : resolution;
   };
 }
 

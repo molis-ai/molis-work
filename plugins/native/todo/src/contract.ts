@@ -1,3 +1,4 @@
+import type { OtherEditMark } from "@molis-ai/molis-work-plugin-sdk";
 export const TODO_PLUGIN_ID = "e09bb1cc-e709-492a-a1f8-b27ed89514c8";
 export const TODO_PROJECT_PLUGIN_ID = "todo";
 /** Todo's organizer reads at most this much of one material; a caller with longer text sends it in parts of this size. */
@@ -83,6 +84,13 @@ export interface TodoItem {
   readonly created_at: string;
   readonly updated_at: string;
   readonly revision: number;
+  /**
+   * The title another writer gave it after the person read it, when the person's save changed the title differently (roadmap item 75):
+   * the person's stays in `title`, this one is shown below it. Cleared the next time the title is saved.
+   */
+  readonly other_title: string | null;
+  /** Lines another writer put in `notes` after the person's read, kept right after the person's version (`mergeLines`); kept in step by `liveMarks`. */
+  readonly notes_marks: readonly OtherEditMark[];
 }
 
 /** Who made a change: the person themself, the Assistant for them, or another caller. */
@@ -104,9 +112,6 @@ export interface TodoChange {
   readonly reverted_by: string | null;
 }
 
-/** How long a reminder the person never saw stays worth showing; older ones are not delivered late. */
-export const TODO_REMINDER_STALE_HOURS = 48;
-
 /** The views the Todo page offers; each answers one question. */
 export type TodoView = "today" | "waiting" | "unscheduled" | "upcoming" | "all" | "closed";
 
@@ -117,6 +122,9 @@ export type TodoView = "today" | "waiting" | "unscheduled" | "upcoming" | "all" 
  */
 export type TodoCandidateKind = "request" | "commitment" | "waiting" | "suggestion";
 
+/** Why organizing a material failed: the model's quota ran out, the model could not be used here, or anything else (a failed call, replies that stayed unusable). */
+export type TodoMaterialFailure = "quota" | "permission" | "other";
+
 /** One material an organizing batch read, and how far it got. */
 export interface TodoBatchMaterial {
   readonly index: number;
@@ -126,7 +134,10 @@ export interface TodoBatchMaterial {
   /** When the material was written or received, if known; relative dates are read against it. */
   readonly received_at: string | null;
   readonly read: "read" | "truncated" | "failed";
+  /** The caller's own note on what is missing; empty when it gave none. */
   readonly note: string;
+  /** Set when organizing this material failed; the page says why in the person's language and that it can be organized again. */
+  readonly failure: TodoMaterialFailure | null;
 }
 
 /** A value the material states, as opposed to one the organizer inferred. */

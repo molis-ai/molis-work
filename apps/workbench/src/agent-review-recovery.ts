@@ -1,19 +1,11 @@
 import type { AgentReviewRecoveryView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { UiSayTool, UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
-import { dateArg, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-
-interface RecoveryWords {
-  readonly escape: (value: string) => string;
-  readonly t: UiTextTool;
-  readonly say: UiSayTool;
-  readonly dateArg: typeof dateArg;
-}
+import { dateArg as date, say as readRef, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * One representation of a fixed recovery view, for any plugin's uncertain operation (batch 109-2): what the kind's own reconcile action
- * answered, and when. The frame uses the same renderer with its own words and the retained view.
+ * answered, and when.
  */
-export function agentReviewRecoveryDocument(view: AgentReviewRecoveryView, { escape, t: uiText, say: readRef, dateArg: date }: RecoveryWords): string {
+export function renderAgentReviewRecovery(view: AgentReviewRecoveryView, escape: (value: string) => string): string {
   const observation = view.observation;
   return `<section class="agent-review-doc" aria-label="${uiText("workbench.agent-review.recovery")}" data-review-recovery-view data-review-revision="${escape(observation?.revision ?? "")}">
     ${typeof view.message === "string" ? `<p role="status" translate="no">${escape(view.message)}</p>` : `<p role="status">${readRef(view.message)}</p>`}
@@ -25,8 +17,4 @@ export function agentReviewRecoveryDocument(view: AgentReviewRecoveryView, { esc
       <button class="mw-btn" type="button" data-review-confirm-not ${view.can_confirm_not_happened ? "" : "disabled"}>${uiText("workbench.agent-review.close-not-happened")}</button>` : ""}
     <p data-review-recovery-error role="alert"></p>
   </section>`;
-}
-
-export function renderAgentReviewRecovery(view: AgentReviewRecoveryView, escape: (value: string) => string): string {
-  return agentReviewRecoveryDocument(view, { escape, t, say, dateArg });
 }

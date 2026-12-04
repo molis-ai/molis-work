@@ -19,7 +19,7 @@ import { highlightRanges } from "./code-highlight.js";
 import { PAGES_CODE_LANGUAGES, safePagesLanguage } from "./code-language.js";
 import { pagesSchema } from "./schema.js";
 import type { Translate } from "./editor-types.js";
-import { bindEditorWords, t, dsIcon, keepFocus, keepOut } from "./editor-view-ui.js";
+import { t, dsIcon, keepFocus, keepOut } from "./editor-view-ui.js";
 import { SIZE_KEYS, sizeHandle } from "./editor-size-keys.js";
 
 const codeHighlightKey = new PluginKey<DecorationSet>("pages-code-highlight");
@@ -85,7 +85,7 @@ export function bookmarkNodeView(node: Node, view: EditorView, getPos: () => num
   });
   frame.append(titleInput, titleText, url);
   paint();
-  bindEditorWords(frame, paintWords);
+  paintWords();
   return {
     dom: frame,
     ignoreMutation: () => true,
@@ -127,14 +127,12 @@ export function imageNodeView(node: Node, view: EditorView, getPos: () => number
       n ? t(translate, "pages.editor-size-keys.width-n-px", { n }) : t(translate, "pages.editor-size-keys.full-width"));
   };
   handle.addEventListener("focus", read);
-  bindEditorWords(handle, () => {
-    handle.setAttribute("aria-label", t(translate, "pages.editor.resize-width"));
-    read();
-  });
+  handle.setAttribute("aria-label", t(translate, "pages.editor.resize-width"));
+  read();
   const caption = document.createElement("input");
   caption.type = "text";
   caption.className = "pages-image-caption";
-  bindEditorWords(caption, () => { caption.placeholder = t(translate, "pages.editor.caption"); });
+  caption.placeholder = t(translate, "pages.editor.caption");
   caption.maxLength = 200;
   caption.addEventListener("mousedown", keepOut);
   caption.addEventListener("keydown", (event) => {
@@ -168,14 +166,14 @@ export function imageNodeView(node: Node, view: EditorView, getPos: () => number
       const broken = document.createElement("div");
       broken.className = "pages-image is-broken";
       if (alt) broken.textContent = String(alt);
-      else bindEditorWords(broken, () => { broken.textContent = t(translate, "pages.editor.image"); });
+      else broken.textContent = t(translate, "pages.editor.image");
       media.append(broken);
     } else {
       const img = document.createElement("img");
       img.className = "pages-image";
       img.src = src;
       if (alt) img.alt = String(alt);
-      else bindEditorWords(img, () => { img.alt = t(translate, "pages.editor.image"); });
+      else img.alt = t(translate, "pages.editor.image");
       img.dataset.pagesImage = "1";
       media.append(img);
     }
@@ -239,11 +237,11 @@ export function codeNodeView(node: Node, view: EditorView, getPos: () => number 
 
   const select = document.createElement("select");
   select.className = "pages-code-language";
-  bindEditorWords(select, () => select.setAttribute("aria-label", t(translate, "pages.editor.code-language")));
+  select.setAttribute("aria-label", t(translate, "pages.editor.code-language"));
   PAGES_CODE_LANGUAGES.forEach((language) => {
     const option = document.createElement("option");
     option.value = language.id;
-    if ("textKey" in language) bindEditorWords(option, () => { option.textContent = t(translate, language.textKey); });
+    if ("textKey" in language) option.textContent = t(translate, language.textKey);
     else option.textContent = language.label;
     select.append(option);
   });
@@ -252,10 +250,8 @@ export function codeNodeView(node: Node, view: EditorView, getPos: () => number 
   const copy = document.createElement("button");
   copy.type = "button";
   copy.className = "pages-code-copy";
-  bindEditorWords(copy, () => {
-    const label = t(translate, "pages.editor.copy-code");
-    copy.setAttribute("aria-label", label); copy.title = label;
-  });
+  const label = t(translate, "pages.editor.copy-code");
+  copy.setAttribute("aria-label", label); copy.title = label;
   copy.innerHTML = dsIcon("copy");
 
   bar.append(select, copy);
@@ -263,7 +259,7 @@ export function codeNodeView(node: Node, view: EditorView, getPos: () => number 
   pre.className = "pages-code";
   const code = document.createElement("code");
   const placeholder = () => { if (code.classList.contains("is-empty")) code.dataset.placeholder = t(translate, "pages.editor.code"); };
-  bindEditorWords(code, placeholder);
+  placeholder();
   pre.append(code);
   dom.append(bar, pre);
 

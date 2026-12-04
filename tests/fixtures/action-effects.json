@@ -2,7 +2,6 @@
   "exec": [
     "characters.launch",
     "connectors.cli.connect",
-    "connectors.cli.install",
     "connectors.connection.check",
     "connectors.local.execute",
     "work_terminals.open"
@@ -57,7 +56,6 @@
     "pages.folders.delete",
     "plugin_builder.drafts.delete",
     "plugins.installed.uninstall",
-    "plugins.publishers.revoke",
     "ppt.delete",
     "shelf.clipboard.delete",
     "shelf.items.delete",

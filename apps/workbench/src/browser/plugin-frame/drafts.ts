@@ -1,11 +1,14 @@
 import { pageDraftStore } from "../page-drafts.js";
+import { editedInputs, watchTypedInputs } from "@molis-ai/molis-work-design-system/unsaved-inputs";
 import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 
 export function childDrafts(port: MessagePort, scope: FrameScope): UiPageDrafts {
+  watchTypedInputs();
   let sequence = 0;
   const pending = new Map<number, { key: string; write: boolean; resolve(value: { value: string | null; swapped?: boolean }): void; reject(error: Error): void }>();
   const saved = new Set<() => void>(), failures = new Set<string>();
+  // Typed text that a draft keeps is marked `data-draft-kept` by its owner; every other typed field is reported, whatever drafts the view wrote.
   let preparing = false, wasInert = false;
   scope.own(() => { for (const entry of pending.values()) entry.reject(new Error("View closed")); pending.clear(); saved.clear(); });
   port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
@@ -14,7 +17,7 @@ export function childDrafts(port: MessagePort, scope: FrameScope): UiPageDrafts 
       const id = event.data.id;
       if (!preparing) wasInert = document.body.inert;
       preparing = true; document.body.inert = true;
-      const finish = () => { if (scope.alive) port.postMessage({type: "draft-flushed", id, ...(failures.size ? {error: "Draft save failed"} : {})} satisfies FrameUp); };
+      const finish = () => { if (scope.alive) port.postMessage({type: "draft-flushed", id, ...(failures.size ? {error: "Draft save failed"} : {}), ...(editedInputs(document) ? {edited: true} : {})} satisfies FrameUp); };
       if (pending.size) saved.add(finish); else finish();
       return;
     }

@@ -6,8 +6,8 @@ import ts from "typescript";
 import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AccountDriver, CliDriver, DocumentDriver, IntegrationDriverDefinition, IntegrationDrivers, MailboxDriver, WebSearchDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { createGithubProvider } from "@molis-ai/molis-work-integration-github";
-import { createGmailProvider } from "@molis-ai/molis-work-integration-gmail";
+import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
+import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
 import { completeApiOAuth, connectorProtocolSecrets, homeIntegrationRegistry, IntegrationRegistry, integrationDriverDirectory, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { catalogConnectorIds, createCatalogProvider } from "@molis-ai/molis-work-integration-catalog";
 import { createFileSecretStore } from "@molis-ai/molis-work-storage";
@@ -306,7 +306,7 @@ test("44C-2 PSD-08 the Host does not start on two integrations that declare the 
   const documents: DocumentDriver = { read: async () => { throw new Error("not read"); }, refused: () => false };
   const mailbox: MailboxDriver = { service: "mail-a", title: "Mail", account_title: "Mail account", origin: "https://mail.example.com/", readRecent: async () => [] };
   const feed = () => { throw new Error("made at start"); };
-  const declared: ReadonlyArray<readonly [Omit<IntegrationDrivers, "order">, RegExp]> = [
+  const declared: ReadonlyArray<readonly [IntegrationDrivers, RegExp]> = [
     [{ cli: { "service-a": cli } }, /two integrations declare the CLI of service-a/u],
     [{ accounts: { "service-a": account } }, /two integrations declare the account of service-a/u],
     [{ web_search: { "service-a": search } }, /two integrations declare the web search of service-a/u],
@@ -319,13 +319,13 @@ test("44C-2 PSD-08 the Host does not start on two integrations that declare the 
     [{ repository: { read: async () => { throw new Error("not read"); } } }, /two integrations declare the repository driver/u],
   ];
   for (const [driver, refused] of declared) {
-    assert.doesNotThrow(() => integrationDriverDirectory([{ order: 1, ...driver }, { order: 2 }]), "one declaration is taken as it is");
-    assert.throws(() => integrationDriverDirectory([{ order: 1, ...driver }, { order: 2, ...driver }]), refused);
+    assert.doesNotThrow(() => integrationDriverDirectory([{ ...driver }, {}]), "one declaration is taken as it is");
+    assert.throws(() => integrationDriverDirectory([{ ...driver }, { ...driver }]), refused);
   }
-  const other = integrationDriverDirectory([{ order: 1, cli: { "service-a": cli } }, { order: 2, cli: { "service-b": cli } }]);
+  const other = integrationDriverDirectory([{ cli: { "service-a": cli } }, { cli: { "service-b": cli } }]);
   assert.deepEqual(Object.keys(other.cli()), ["service-a", "service-b"], "different services stand side by side");
   assert.throws(() => other.mailbox(), /no integration declares a mailbox driver/u);
-  // Disjoint document_source drivers coexist and resolve by source; duplicate document_source or managed_environment keys throw.
+  // Disjoint document_source drivers coexist and resolve by source; a duplicate document_source throws.
   const docDef = (pluginId: string, source: string): IntegrationDriverDefinition => ({
     manifest: {
       plugin_uuid: pluginId,
@@ -350,26 +350,22 @@ test("44C-2 PSD-08 the Host does not start on two integrations that declare the 
   const docA: DocumentDriver = { read: async () => { throw new Error("a"); }, refused: () => false };
   const docB: DocumentDriver = { read: async () => { throw new Error("b"); }, refused: () => false };
   const multiDocs = integrationDriverDirectory([
-    { order: 1, integrations: () => [docDef("2dda25da-fa83-4c79-bcca-ed353e047f01", "source-a")], documents: docA },
-    { order: 2, integrations: () => [docDef("72cd2d55-5997-478a-b0fe-a13213f0b51a", "source-b")], documents: docB },
+    { integrations: () => [docDef("2dda25da-fa83-4c79-bcca-ed353e047f01", "source-a")], documents: docA },
+    { integrations: () => [docDef("72cd2d55-5997-478a-b0fe-a13213f0b51a", "source-b")], documents: docB },
   ]);
   assert.equal(multiDocs.documentDriver("source-a"), docA);
   assert.equal(multiDocs.documentDriver("source-b"), docB);
   assert.equal(multiDocs.documentDriver("source-c"), undefined);
   assert.throws(() => integrationDriverDirectory([
-    { order: 1, integrations: () => [docDef("2dda25da-fa83-4c79-bcca-ed353e047f01", "source-a")], documents: docA },
-    { order: 2, integrations: () => [docDef("72cd2d55-5997-478a-b0fe-a13213f0b51a", "source-a")], documents: docB },
+    { integrations: () => [docDef("2dda25da-fa83-4c79-bcca-ed353e047f01", "source-a")], documents: docA },
+    { integrations: () => [docDef("72cd2d55-5997-478a-b0fe-a13213f0b51a", "source-a")], documents: docB },
   ]), /two integrations declare the document driver of source-a/u);
   const mailB: MailboxDriver = { service: "mail-b", title: "Mail B", account_title: "Mail B account", origin: "https://mail-b.example.com/", readRecent: async () => [] };
-  const multiMail = integrationDriverDirectory([{ order: 2, mailbox: mailB }, { order: 1, mailbox }]);
-  assert.deepEqual(multiMail.mailboxes().map(driver => driver.service), ["mail-a", "mail-b"]);
+  const multiMail = integrationDriverDirectory([{ mailbox: mailB }, { mailbox }]);
+  assert.deepEqual(multiMail.mailboxes().map(driver => driver.service), ["mail-b", "mail-a"], "mailboxes stand in the order they are declared");
   assert.equal(multiMail.mailboxDriver("mail-a"), mailbox);
   assert.equal(multiMail.mailboxDriver("mail-b"), mailB);
   assert.equal(multiMail.mailboxDriver("mail-c"), undefined);
-  assert.throws(() => integrationDriverDirectory([
-    { order: 1, cli: { "service-a": { ...cli, managed_environment: { SHARED_VAR: "1" } } } },
-    { order: 2, cli: { "service-b": { ...cli, managed_environment: { SHARED_VAR: "2" } } } },
-  ]), /two integrations declare the managed CLI environment variable SHARED_VAR/u);
 });
 
 test("44C-2 PSD-08 retries only the failed built-in driver and releases its failed start", async t => {

@@ -63,7 +63,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   const showStageWords = ({ title, description }: FrameStageWords) => {
     root.style.setProperty("--stage-title", title); root.style.setProperty("--stage-desc", description);
   };
-  const updateLanguage = frameLanguage(config.text, showStageWords);
+  frameLanguage(config.text);
   globalThis.fetch = fetchThroughPort;
   bindStorage(port, config);
   const call = createUiRequest({ fetch: fetchThroughPort, origin: config.origin, token: () => "", newKey: () => crypto.randomUUID(), readText: uiText.text }, UI_HOST_CLIENT_CODES);
@@ -157,7 +157,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
       if (prior !== document.documentElement.dataset.resolvedTerminalTheme) dispatchEvent(new CustomEvent("molis-work:terminal-theme-change"));
       if (!message.visible) updateAppearance(undefined);
     }
-    else if (message.type === "environment") "language" in message ? updateLanguage(message, event.ports[0]) : updateAppearance({ snapshot: message.snapshot, stylesheet: message.skin_href });
+    else if (message.type === "environment") updateAppearance({ snapshot: message.snapshot, stylesheet: message.skin_href });
     else if (message.type === "focus") {
       // The handoff lands a frame later; a focus the person moved elsewhere in between (this window blurred) is not taken back.
       const asked = blurs;
@@ -307,8 +307,4 @@ function mountDeclaredHelp(side: boolean, root: HTMLElement, scope: FrameScope):
   ensure();
   scope.observe(new MutationObserver(scheduleEnsure), root, { childList: true, subtree: true });
   scope.listen(window, "resize", avoidOverlap);
-  scope.listen(document, "molis-work:language-changed", () => {
-    const auto = document.querySelector<HTMLElement>('[data-mw-help-auto="true"] [data-slot="button-label"]');
-    if (auto) auto.textContent = uiText.text("common.help.title");
-  });
 }

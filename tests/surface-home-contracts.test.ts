@@ -57,7 +57,7 @@ test("SSC-18 overview declarations require the common free read protocol and an 
 const card = {
   summary: { owner, key: "notes.home.empty" },
   note: { owner: "workbench", key: "common.presentation.unreadable" },
-  start: [{ kind: "form", ...open, installation: release, action: { ref: "notes.create@1", provider_id: "plugin:" + owner, primary: true } }],
+  start: [{ kind: "form", ...open, installation: release, action: { ref: "notes.create@1", provider_id: owner, primary: true } }],
   open: { kind: "stage", view_id: "stage", installation: release },
 } satisfies SurfacePluginCard;
 

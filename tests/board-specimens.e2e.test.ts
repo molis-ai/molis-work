@@ -129,15 +129,15 @@ test("VUX-39 the board switches its own language, and its plugin rows are Shelf'
   await waitFor(`(() => { const e = ${frame}.contentDocument.documentElement; return e.dataset.resolvedTheme === 'dark' && e.dataset.density === 'compact'; })()`);
   await evaluate("document.querySelector('[data-cond-params] [data-theme-option=light]').click(); document.querySelector('[data-cond-params] [data-density-option=standard]').click()");
 
-  // Back to Chinese: the board changes its language in place, where it was.
+  // Back to Chinese: the board loads again in Chinese at the same place (rule 93).
   await evaluate("document.querySelectorAll('[data-nav-frame]').forEach(frame => { frame.loading = 'eager'; })");
   await waitFor("[...document.querySelectorAll('[data-nav-frame]')].every(frame => frame.contentDocument?.querySelector('[data-nav-board]'))");
   assert.match(await evaluate<string>("document.querySelector('[data-nav-frame]').contentDocument.querySelector('[data-nav-board]').textContent"), /Discussion/);
-  await evaluate("window.boardLanguageSentinel = {}; document.querySelector('[data-board-lang=zh]').click()");
-  await waitFor("document.documentElement.lang === 'zh-CN' && Boolean(window.boardLanguageSentinel)", 20_000);
-  await waitFor("document.readyState === 'complete' && new URL(location.href).searchParams.get('lang') === 'zh'", 20_000);
+  await navigate(() => evaluate("document.querySelector('[data-board-lang=zh]').click()"));
+  await waitFor("document.readyState === 'complete' && document.documentElement?.lang === 'zh-CN' && new URL(location.href).searchParams.get('lang') === 'zh'", 20_000);
+  await evaluate("document.querySelectorAll('[data-nav-frame]').forEach(frame => { frame.loading = 'eager'; })");
   assert.deepEqual(await evaluate("[document.documentElement.lang, document.querySelector('#plugin-rows h2').textContent, location.hash]"), ["zh-CN", "插件行视图", "#plugin-rows"]);
-  await waitFor("[...document.querySelectorAll('[data-nav-frame]')].every(frame => frame.contentDocument.documentElement.lang === 'zh-CN')");
+  await waitFor("[...document.querySelectorAll('[data-nav-frame]')].every(frame => frame.contentDocument?.documentElement?.lang === 'zh-CN')");
   assert.match(await evaluate<string>("document.querySelector('[data-nav-frame]').contentDocument.querySelector('[data-nav-board]').textContent"), /讨论/);
 });
 

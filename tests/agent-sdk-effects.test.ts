@@ -16,6 +16,8 @@ import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-m
 import { actionErrorBody, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 /** A call made for the plugin the Host issued `caller` to, with the original call's own fence: what the plugin's SDK presents. */
 const as = (caller: HostPluginCaller, fence: { signal?: AbortSignal; beforeEffect?: () => Promise<void>; current?: () => void } = {}): ActionCallContext =>
@@ -29,7 +31,7 @@ const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
 test("I6-02: a real Node questionnaire refusal preserves each problem and the pending can still be answered", { timeout: 30_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "agent-question-errors-"));
   let requests = 0;
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
     assert.equal(new URL(request.url).pathname, "/v1/messages");
     const body: { messages?: unknown } = JSON.parse(await request.text());
@@ -42,9 +44,9 @@ test("I6-02: a real Node questionnaire refusal preserves each problem and the pe
     assert.match(JSON.stringify(body.messages), /45/);
     return cogniaModelResponse("安排已确认。");
   });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "f5311a8f-1df7-4b28-a774-c262f905b89c", appVersion: "1.0.0" },
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "f5311a8f-1df7-4b28-a774-c262f905b89c", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"), questionTypes: ["choice", "number"], reviewQueue: new AgentReviewQueue(),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",
   });
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
@@ -118,8 +120,8 @@ test("an SDK effect queued by an invocation cannot lose its guard just because t
 test("plugin start revocation at SDK commit rejects only its invocation; accepted work survives disconnect and restart", { timeout: 30_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "agent-sdk-effects-")), appId = "0e2a7941-804c-47a1-9f49-7aa005602ef9", storageRoot = join(home, "runtime");
   const directory = { canonical_path: home, realpath_verified: true };
-  const make = () => createPrologueNodeAdapter({ app: { appId, appVersion: "1.0.0" }, storageRoot,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId, appVersion: "1.0.0" }, storageRoot,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter = await make(); const agentHost = new AgentHost(); agentHost.register(adapter);
   const local = new LocalHost<{ project_id: string }>({ runtimeFactory: { open: project => ({ project_id: project.project_id }), close: () => {} } });
   const finished = Promise.withResolvers<void>(); let originalSession = "";
@@ -154,7 +156,7 @@ test("plugin start revocation at SDK commit rejects only its invocation; accepte
     const index = JSON.parse(new TextDecoder().decode(bytes)); bytes.fill(0);
     if (holding && index.attempts.length) { holding = false; entered.resolve(); await release.promise; }
   };
-  t.mock.method(globalThis, "fetch", async () => { providerCalls++; network.resolve(); await response.promise; return cogniaModelResponse("The accepted round finished."); });
+  const modelEndpoint = await loopbackModel(t, async () => { providerCalls++; network.resolve(); await response.promise; return cogniaModelResponse("The accepted round finished."); });
   const request = (target: typeof session) => ["prologue", { session: target, directory, role_id: "reader", task: "Read without tools." }] as const;
   t.after(async () => { release.resolve(); response.resolve(); await local.close(); await adapter.close(); store.close(); await rm(home, { recursive: true, force: true }); });
   const original = client.invoke(as(plugin_caller, { signal: controller.signal, beforeEffect: beforeEffect, current: assertCurrent }), agent.startRun, [...request(session)]);
@@ -184,7 +186,7 @@ test("plugin start revocation at SDK commit rejects only its invocation; accepte
 // W2-18-CODING-EFFECT-03: check both commits of actual SDK Session creation, including rejected half completion.
 for (const phase of ["sdk-session", "owner-index"] as const) test(`new Session revoked at ${phase} leaves no readable unpublished SDK Session or index`, async t => {
   const home = await mkdtemp(join(tmpdir(), "agent-session-effects-")), appId = "2102421e-3192-4db7-971f-42ca5b6ad332";
-  const adapter = await createPrologueNodeAdapter({ app: { appId, appVersion: "1.0.0" }, storageRoot: home });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId, appVersion: "1.0.0" }, storageRoot: home });
   const inspector = createNodeHost({ storageRoot: home }), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let current = true;
   t.after(async () => { release.resolve(); await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const pending = adapter.withEffect({ beforeEffect: async () => {
@@ -236,11 +238,11 @@ for (const stage of ["configuration", "credential", "sdk-acceptance"] as const) 
     const home = await mkdtemp(join(tmpdir(), "switch-original-call-")); await writeFile(join(home, "note.txt"), "A real bounded read before finishing.");
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), network = Promise.withResolvers<void>(), response = Promise.withResolvers<void>();
     const models: string[] = []; let held = false, current = true, credentialReads = 0;
-    const adapter = await createPrologueNodeAdapter({ app: { appId: "ff39c6e5-cf16-40e3-8404-bb5dbaea8d06", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
+    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "ff39c6e5-cf16-40e3-8404-bb5dbaea8d06", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
       modelConfiguration: async selection => {
         const name = selection?.model_id === "denied" ? "C" : selection?.model_id === "peer" ? "B" : "START";
         if (stage === "configuration" && name === "C" && !held) { held = true; entered.resolve(); await release.promise; }
-        return { protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: name, credential_ref: name };
+        return { protocol: "anthropic-compatible", endpoint: modelEndpoint, model: name, credential_ref: name };
       }, resolveCredential: async ref => {
         if (ref === "C") credentialReads++;
         if (stage === "credential" && ref === "C" && !held) { held = true; entered.resolve(); await release.promise; }
@@ -267,7 +269,7 @@ for (const stage of ["configuration", "credential", "sdk-acceptance"] as const) 
       }
       controller.signal.throwIfAborted(); if (!current) throw new ActionError("actions.forbidden", "original switch revoked");
     };
-    t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+    const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
       const payload = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
       const body = JSON.parse(payload); models.push(body.model);
       if (models.length === 1) { network.resolve(); await response.promise; return switchReadResponse(); }
@@ -304,10 +306,20 @@ for (const invalidation of ["plugin-stopped", "character-removed"] as const)
     const network = Promise.withResolvers<void>(), response = Promise.withResolvers<void>();
     const requests: Array<{ endpoint: string; model: string }> = [];
     let characterAvailable = true;
-    const adapter = await createPrologueNodeAdapter({ app: { appId: "9633f9ae-4f6f-40b1-964c-c2b4f3dcae9c", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
+    const modelEndpoint = await loopbackModel(t, async (url, init) => {
+      requests.push({ endpoint: url, model: JSON.parse(init.body).model });
+      if (requests.length === 1) { network.resolve(); await response.promise; return switchReadResponse(); }
+      return cogniaModelResponse("Finished with B, which must not happen.");
+    });
+    // B's endpoint is a second local listener, so a call that slipped past the check would be recorded, not sent anywhere.
+    const peerEndpoint = await loopbackModel(t, async (url, init) => {
+      requests.push({ endpoint: url, model: JSON.parse(init.body).model });
+      return cogniaModelResponse("Finished with B, which must not happen.");
+    });
+    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "9633f9ae-4f6f-40b1-964c-c2b4f3dcae9c", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
       modelConfiguration: async selection => selection?.model_id === "peer"
-        ? { protocol: "anthropic-compatible", endpoint: "https://1.1.1.2/v1/messages", model: "B", credential_ref: "B" }
-        : { protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "START", credential_ref: "START" },
+        ? { protocol: "anthropic-compatible", endpoint: peerEndpoint, model: "B", credential_ref: "B" }
+        : { protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "START", credential_ref: "START" },
       resolveCredential: async () => "fixture-only" });
     const directory = { canonical_path: home, realpath_verified: true };
     // The person's original at a fixed version, as Characters pins it (role-service-design §5).
@@ -325,12 +337,6 @@ for (const invalidation of ["plugin-stopped", "character-removed"] as const)
     const store = new LocalProjectDatabase(join(home, "plugins.db")), probe = registerProbe(local.actionRegistry(reference), "project");
     const starter = callerPlugin("switcher", "project"), started = await startPlugin(local, reference, store, starter, { actorId: "person" });
     const plugin_caller = await issuedCaller(probe, starter, reference.project_id);
-    t.mock.method(globalThis, "fetch", async (url: string | URL | Request, init: RequestInit) => {
-      const payload = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
-      requests.push({ endpoint: new Request(url).url, model: JSON.parse(payload).model });
-      if (requests.length === 1) { network.resolve(); await response.promise; return switchReadResponse(); }
-      return cogniaModelResponse("Finished with B, which must not happen.");
-    });
     t.after(async () => { response.resolve(); await local.close(); await adapter.close(); store.close(); await rm(home, { recursive: true, force: true }); });
     const session = await client.invoke(as(plugin_caller), agent.createSession, ["prologue", { directory, title: "Switch then revoke" }]);
     const handle = await client.invoke(as(plugin_caller), agent.startRun, ["prologue", { session, directory, role_id: "reader", task: "Read note.txt, then answer.",
@@ -344,7 +350,7 @@ for (const invalidation of ["plugin-stopped", "character-removed"] as const)
     let view;
     for (;;) { view = await adapter.read(handle.ref); if (["completed", "failed", "stopped", "cancelled"].includes(view.phase)) break;
       assert.ok(Date.now() < deadline, "the round did not end"); await new Promise(resolve => setTimeout(resolve, 10)); }
-    assert.deepEqual(requests, [{ endpoint: "https://1.1.1.1/v1/messages", model: "START" }], "the new endpoint received nothing");
+    assert.deepEqual(requests, [{ endpoint: modelEndpoint, model: "START" }], "the new endpoint received nothing");
     const reason = invalidation === "plugin-stopped" ? "此插件实例已停止，请重新打开" : "这一轮所用的角色版本已移出或删除，请另选角色后继续";
     assert.equal(view.phase, "failed");
     assert.equal(view.stop_reason, `EFFECT_NOT_AUTHORIZED: The App refused this network dispatch before sending: ${reason}`, "the round says why it ended");

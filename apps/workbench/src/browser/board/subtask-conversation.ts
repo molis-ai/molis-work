@@ -39,7 +39,6 @@ function specimenDemo(sample: HTMLElement) {
   root.querySelector<HTMLElement>(".mw-subtask")!.dataset.subtaskDemoState = initial;
   return {
     async reset() { await opened; for (const record of targets.values()) { record.state = initial; record.messages.length = 0; } failNext = false; await handle.open("writer"); },
-    language: () => handle.refresh(),
     async history() { for (let n = 0; n < 80; n++) targets.get("writer")!.messages.push({ id: `history-${++sequence}`, role: "notice", content: { text: `${n + 1}. ${say("sample-reply")}` } }); await handle.refresh(); },
     async fail() { failNext = true; await handle.refresh(); },
     destroy: () => handle.destroy(),
@@ -56,6 +55,5 @@ export function mountSubtaskSpecimenDemo(): void {
     if (action === "read-error") void demos[0]!.fail();
     if (action === "reset") demos.forEach(demo => { void demo.reset(); });
   });
-  document.addEventListener("molis-work:language-changed", () => demos.forEach(demo => { void demo.language(); }));
   window.addEventListener("pagehide", () => demos.forEach(demo => demo.destroy()), { once: true });
 }

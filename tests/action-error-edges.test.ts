@@ -61,8 +61,10 @@ test("MCP action port: a Todo failure comes out as its own code and message, not
   const missing = await call(actionMcpToolName(todoActions.get), { id: "no-such-todo" });
   assert.deepEqual(missing, { isError: true, code: "todo.not_found", error: "找不到这件待办，可能已被删除" });
   const created = await person.invoke(todoActions.create, { title: "写周报" });
-  const stale = await call(actionMcpToolName(todoActions.update), { id: created.item.id, expected_revision: created.item.revision + 5, title: "改过的标题" });
-  assert.deepEqual([stale.isError, stale.code], [true, "todo.conflict"]);
+  // An undo that would reach past a later edit is the owner's conflict, and comes out as such.
+  await person.invoke(todoActions.update, { id: created.item.id, title: "改过的标题" });
+  const late = await call(actionMcpToolName(todoActions.revert), { change_id: created.change_id });
+  assert.deepEqual([late.isError, late.code], [true, "todo.conflict"]);
 });
 
 test("the Host's own MCP server: a Todo failure carries its code line", async t => {
@@ -158,8 +160,8 @@ test("placement: a Todo that is gone or archived reads as 原对象已删除 (th
   assert.deepEqual([alive.state, alive.title, alive.can.move], ["ok", "发布后回访五位用户", true]);
 
   const archived = (await person.invoke(todoActions.create, { title: "已经做完的事" })).item;
-  const done = (await person.invoke(todoActions.status, { id: archived.id, status: "done" })).item;
-  await person.invoke(todoActions.archive, { id: archived.id, expected_revision: done.revision, archived: true });
+  await person.invoke(todoActions.status, { id: archived.id, status: "done" });
+  await person.invoke(todoActions.archive, { id: archived.id, archived: true });
   const removed = (await person.invoke(todoActions.create, { title: "删掉的事" })).item;
   await person.invoke(todoActions.remove, { id: removed.id });
   for (const [reader, itemReason, projectReason] of [

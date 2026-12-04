@@ -10,7 +10,7 @@ export type { DatasetActionPorts } from "./actions.js";
 export { ownDatasetStores, DatasetStore, DATASET_DATABASE, parseCsv, toCsv } from "./store.js";
 export type { DatasetSql, DatasetSqlValue, DatasetStores } from "./store.js";
 export { mergeDatasetDraftRows } from "./row-merge.js";
-export type { DatasetDraftColumn, DatasetDraftRow } from "./row-merge.js";
+export type { DatasetDraftRow } from "./row-merge.js";
 export { datasetErrors } from "./error.js";
 
 export { syncBindings as createDatasetSyncBindings } from "./sync-binding.js";

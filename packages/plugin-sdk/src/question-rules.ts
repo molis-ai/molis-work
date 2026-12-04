@@ -14,7 +14,8 @@ export const QUESTION_LIMITS = Object.freeze({
 
 type Flaw = AgentQuestionProblemReason | undefined;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const DATETIME = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+// The offset may be left out: a browser's `datetime-local` gives a local wall-clock moment without one.
+const DATETIME = /^((\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?)(Z|[+-]\d{2}:\d{2})?$/;
 const ID = /^[a-z][a-z0-9_]{0,31}$/;
 
 function realDate(text: string): boolean {
@@ -25,14 +26,27 @@ function realDate(text: string): boolean {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
-/** A date or a moment as something to compare; undefined when it is not written as the question takes it. */
-function momentKey(type: "date" | "datetime", text: unknown): string | number | undefined {
+/** A date or a moment as something to compare: its wall clock, and the instant when it states its offset. */
+type Moment = { wall: string | number; at?: number };
+
+/** Undefined when it is not written as the question takes it. */
+function momentKey(type: "date" | "datetime", text: unknown): Moment | undefined {
   if (typeof text !== "string") return undefined;
-  if (type === "date") return realDate(text) ? text : undefined;
+  if (type === "date") return realDate(text) ? { wall: text } : undefined;
   const match = DATETIME.exec(text);
-  if (!match || !realDate(match[1] ?? "")) return undefined;
+  if (!match || !realDate(match[2] ?? "")) return undefined;
+  const wall = Date.parse(`${match[1] ?? ""}Z`);
+  if (!Number.isFinite(wall)) return undefined;
+  if (match[3] === undefined) return { wall };
   const at = Date.parse(text);
-  return Number.isFinite(at) ? at : undefined;
+  return Number.isFinite(at) ? { wall, at } : undefined;
+}
+
+/** Which comes first. Two moments that state their offsets compare as instants; when either is a local wall clock, which
+ * cannot say its zone, both compare as written, so 17:00 is not pushed out of bounds by the other side's +08:00. */
+function momentOrder(a: Moment, b: Moment): number {
+  if (a.at !== undefined && b.at !== undefined) return a.at - b.at;
+  return a.wall < b.wall ? -1 : a.wall > b.wall ? 1 : 0;
 }
 
 function referenceFlaw(question: AgentQuestion, value: unknown): Flaw {
@@ -65,8 +79,8 @@ function valueFlaw(question: AgentQuestion, value: unknown): Flaw {
     const key = momentKey(type, value);
     if (key === undefined) return "bad-date";
     const min = momentKey(type, question.min), max = momentKey(type, question.max);
-    if (min !== undefined && key < min) return "too-early";
-    return max !== undefined && key > max ? "too-late" : undefined;
+    if (min !== undefined && momentOrder(key, min) < 0) return "too-early";
+    return max !== undefined && momentOrder(key, max) > 0 ? "too-late" : undefined;
   }
   return type === "reference" ? referenceFlaw(question, value) : "wrong-shape";
 }
@@ -142,9 +156,12 @@ function constraintFlaw(question: AgentQuestion): string | null {
   if ((type === "date" || type === "datetime") && [question.min, question.max].some(bound => bound !== undefined && momentKey(type, bound) === undefined)) {
     return `Question ${index}: its bounds must be written like its answers.`;
   }
-  if (type === "number" || type === "date" || type === "datetime") {
-    const min = type === "number" ? question.min : momentKey(type, question.min), max = type === "number" ? question.max : momentKey(type, question.max);
-    if (min !== undefined && max !== undefined && min > max) return `Question ${index}: its min is above its max.`;
+  if (type === "number" && typeof question.min === "number" && typeof question.max === "number" && question.min > question.max) return `Question ${index}: its min is above its max.`;
+  if (type === "date" || type === "datetime") {
+    const min = momentKey(type, question.min), max = momentKey(type, question.max);
+    // Bounds in different offsets can be in order as instants and inverted as wall clocks; a local answer compares by its wall
+    // clock and could fit neither, so that is inverted too.
+    if (min !== undefined && max !== undefined && (momentOrder(min, max) > 0 || min.wall > max.wall)) return `Question ${index}: its min is above its max.`;
   }
   if (type === "reference") {
     const kinds = question.ref_kinds ?? [];

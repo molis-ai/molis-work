@@ -50,10 +50,13 @@ const FOCUS_TRACE = `(() => {
   const name = location.href === 'about:srcdoc' ? 'child' : window === top ? 'top' : location.pathname.includes('/side/') ? 'side' : 'other:' + location.pathname;
   let log; try { log = (top.__focusTrace ??= []); } catch { log = (globalThis.__focusTrace ??= []); }
   const tag = el => !el ? null : el.tagName.toLowerCase() + (el.hasAttribute('data-side-frame') ? '[side]' : el.hasAttribute('data-plugin-frame') ? '[plugin]' : el.dataset.sideTab ? '[tab]' : el.name ? '[' + el.name + ']' : '');
-  const note = (...what) => { try { log.push([Date.now() % 100000, name, ...what]); } catch {} };
+  const note = (...what) => { const entry = [Date.now() % 100000, name, ...what]; try { log.push(entry); } catch {} if (name === 'child') try { parent.postMessage({ __focusTrace: entry }, '*'); } catch {} };
+  addEventListener('message', event => { if (event.data?.__focusTrace) try { log.push(event.data.__focusTrace); } catch {} });
+  const realFocus = HTMLElement.prototype.focus;
+  HTMLElement.prototype.focus = function (...args) { note('focus()', tag(this), (new Error().stack || '').split(String.fromCharCode(10)).slice(2, 5).map(line => line.trim().replace(/^at /, '').replace(/https?:[^ )]*[/]/g, '')).join(' < ')); return realFocus.apply(this, args); };
   const where = () => { let up = null; try { up = parent !== window ? tag(parent.document.activeElement) : null; } catch {} return { has: document.hasFocus(), active: tag(document.activeElement), parentActive: up }; };
   note('start');
-  addEventListener('focus', () => note('window focus', where()));
+  addEventListener('focus', event => note(event.isTrusted ? 'window focus' : 'synthetic focus', where()));
   addEventListener('blur', () => note('window blur', where()));
   addEventListener('message', event => { if (event.data?.type === 'focus') note('focus message'); });
   document.addEventListener('focusin', event => note('focusin', tag(event.target)), true);
@@ -101,6 +104,55 @@ test("issue-home-locale side focus: a remounted Issue frame takes the focus back
   await reloadSide();
   const taken = await b.evaluate<boolean>(`${side}.contentDocument.hasFocus() || document.activeElement === ${side}`);
   assert.equal(taken, false, taken ? `a closed side view does not take the focus: ${await trace()}` : undefined);
+});
+
+// The child hands the focus to its page one frame after the handoff arrives. In the Issue frame, count each handoff as it arrives and, while
+// armed, hold that frame's callbacks until the test lets them run, so the order is fixed: handoff received, then (or not) the person moves on,
+// then the frame.
+const HANDOFF_HOLD = `(() => {
+  if (location.href !== 'about:srcdoc') return;
+  globalThis.__handoffs = 0;
+  const listen = MessagePort.prototype.addEventListener;
+  MessagePort.prototype.addEventListener = function (type, callback, ...rest) {
+    if (type !== 'message' || typeof callback !== 'function') return listen.call(this, type, callback, ...rest);
+    return listen.call(this, type, function (event) { if (event.data?.type === 'focus') globalThis.__handoffs++; return callback.call(this, event); }, ...rest);
+  };
+  const frame = requestAnimationFrame;
+  globalThis.__held = null;
+  globalThis.__hold = () => { globalThis.__held = []; globalThis.requestAnimationFrame = callback => (globalThis.__held.push(callback), 0); };
+  globalThis.__release = () => { const held = globalThis.__held; globalThis.__held = null; globalThis.requestAnimationFrame = frame;
+    return new Promise(resolve => frame(time => { for (const callback of held) callback(time); resolve(held.length); })); };
+})()`;
+
+test("issue-home-locale side focus: a handoff the person moved away from before its frame is not taken back, and lands when they did not", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null); if (!b) return;
+  const v = await issueView(t, b, "issue-home-locale");
+  const side = `document.querySelector(${JSON.stringify(ISSUE_FRAME)})`;
+  await b.command("Page.addScriptToEvaluateOnNewDocument", { source: HANDOFF_HOLD }, b.sessionId);
+  await v.viewport(1440); await v.go(`/projects/${b.projectId}/?desktop=1`);
+  await b.click(issueGlyph); await b.waitFor(sideOpen); await v.composerFocused();
+  // The side document hands the focus over; the Issue frame counts it on arrival and its frame is held.
+  const handOver = async () => {
+    const before = await v.ask<number>("(globalThis.__hold(), globalThis.__handoffs)");
+    assert.equal(await b.evaluate(`(${side}.contentWindow.dispatchEvent(new Event('focus')), true)`), true);
+    await v.until(`globalThis.__handoffs > ${before}`);
+  };
+  // Nothing is focused inside the Issue page when its frame runs (as in a frame mounted again); then the held frame runs.
+  const release = () => v.ask<[boolean, number]>("(async () => { d.activeElement.blur(); const empty = d.activeElement === d.body; return [empty, await globalThis.__release()]; })()");
+  // Not moved: the frame hands the focus to the composer.
+  await handOver();
+  assert.equal((await release())[0], true);
+  await v.composerFocused();
+  // Moved: the person puts the focus on the titlebar after the handoff arrived and before its frame ran; the frame leaves it there.
+  await handOver();
+  const moved = "(window.__moved ??= [...document.querySelectorAll('button')].find(button => !button.closest('[data-side-panel]') && !button.disabled && button.checkVisibility()), window.__moved.focus(), document.activeElement === window.__moved)";
+  assert.equal(await b.evaluate(moved), true);
+  await v.until("!d.hasFocus()");
+  const [empty, ran] = await release();
+  assert.equal(empty, true); assert.ok(ran > 0);
+  await v.ask("new Promise(resolve => requestAnimationFrame(() => resolve(true)))");
+  assert.equal(await v.ask("d.hasFocus() || d.activeElement !== d.body"), false, "the Issue page does not take the focus back");
+  assert.equal(await b.evaluate("document.activeElement === window.__moved"), true, "the focus stays where the person put it");
 });
 
 // Issues runs in the personal space since batch 108: its settings link opens the workbench's settings in place, as every partition plugin's does

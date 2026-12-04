@@ -147,6 +147,8 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     event.preventDefault();
     send({ type: "page-message", message: { ...(event as CustomEvent<Record<string, unknown>>).detail, type: "molis:side-open" } });
   });
+  let blurs = 0;
+  scope.listen(window, "blur", () => { blurs++; });
   port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
     const message = event.data;
     if (message.type === "state") {
@@ -156,7 +158,11 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
       if (!message.visible) updateAppearance(undefined);
     }
     else if (message.type === "environment") "language" in message ? updateLanguage(message, event.ports[0]) : updateAppearance({ snapshot: message.snapshot, stylesheet: message.skin_href });
-    else if (message.type === "focus") scope.frame(() => { if (scope.visible) dispatchEvent(new Event("focus")); });
+    else if (message.type === "focus") {
+      // The handoff lands a frame later; a focus the person moved elsewhere in between (this window blurred) is not taken back.
+      const asked = blurs;
+      scope.frame(() => { if (scope.visible && blurs === asked) dispatchEvent(new Event("focus")); });
+    }
     else if (message.type === "select") { itemTab = message.itemTab; select(message.detail); }
     else if (message.type === "collapse") collapsePage(root);
     else if (message.type === "model-ready") document.dispatchEvent(new CustomEvent("molis-work:model-ready"));

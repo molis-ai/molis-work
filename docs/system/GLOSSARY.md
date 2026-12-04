@@ -647,7 +647,7 @@ B　说工作者本身的（做事、用自己的权限、请求授权和提问�
 
 ## 7. 防止旧术语回流
 
-路线里只有一道窄的门禁：W1-04 的旧名计数（`pnpm health:check` 的 `oldNames`，口径在 `scripts/gates/source-counts.mjs` 开头和 `tooling/gates/README.md`）按文件数 TypeScript 源码里的 `goalboard` 和 `board_id` 两种写法，只许减少；它不数本文「旧称」一栏里的词和第 5 节的其余改名（`GOAL_BOARDS_SCHEMA_SQL` 等「Board 当项目」的名字，见 R-A1），不数 `docs/`、`skills/` 里的词，也不数连字符写法 `board-id`。完整的回流门禁仍缺（§4.15：「没有防止旧术语回流的门禁」）。建议在 W5-14 的改名完成后扩一道只许减少的计数门禁：数第 1 节「旧称」一栏在 `docs/`、`skills/` 和源码标识符里的出现次数，做法同 `pnpm health:check` 对兼容标记的计数（对照合并基点，PR 里改基线放不过）。在这之前，靠第 0 节的规则和评审。
+没有防止旧术语回流的门禁：W1-04 的旧名计数（`oldNames`，只数源码里的 `goalboard` 与 `board_id`，当时已归零）在 `113-2` 随只管写法的数字锁一起删掉（用户 2026-11-29 第一堆第 5 条）。旧称靠第 0 节的规则和评审。
 
 ### 第 33 批：Coding 与材料恢复闭环的词
 

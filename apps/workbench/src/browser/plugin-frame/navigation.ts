@@ -90,42 +90,42 @@ export function pageNavigation(scope: FrameScope, port: MessagePort, side: boole
     }
     port.postMessage({ type: "focus" } satisfies FrameDown);
   };
-  // The shell focuses its side frame from script, and this window's focus event and the shell's focusin both run inside that call,
-  // before the browser hears that the side frame holds the focus. A handoff made there reaches a plugin frame in another process
-  // first, and the browser then puts the focus back on this frame. So the handoff runs in the next task, after that call, and checks
-  // everything again then. When the shell's focus has not reached the side frame yet, it first waits for that focusin. Whatever it
-  // waits for is dropped when it hands over, on the next focus, or when hidden; it never waits on time.
-  let pending: (() => void) | null = null;
-  const settle = () => {
-    const stop = pending;
-    pending = null;
-    stop?.();
-  };
-  scope.own(settle);
-  const handOver = () => {
-    const timer = setTimeout(() => {
-      pending = null;
-      focus();
-    });
-    pending = () => clearTimeout(timer);
-  };
-  scope.listen(window, "focus", () => {
-    settle();
-    if (!side || !scope.visible) return;
-    let shell: Document | null = null;
-    try { if (frameElement !== null) shell = parent.document; } catch { /* An unreachable shell is no target. */ }
-    if (!shell || shell.activeElement === frameElement) return handOver();
-    const landed = (event: Event) => {
+  // The shell's focusin on its side frame is the browser's word that the top focus is on that frame. The shell's `activeElement`
+  // changes earlier, inside its focus() call, and this window's focus event can also run inside that call; a handoff made there
+  // reaches a plugin frame in another process first, and the browser then puts the focus back on this frame. So the shell's focusin
+  // and focusout on this frame keep a mark of whether the top focus has landed here, and a handoff runs only once it has: at this
+  // window's focus when the mark is set, otherwise at that focusin. A focus that leaves this window first, or a hidden view, drops
+  // the wait; it never waits on time.
+  let shell: Document | null = null;
+  try { if (frameElement !== null) shell = parent.document; } catch { /* An unreachable shell is no target. */ }
+  let landed = Boolean(shell && shell.hasFocus() && shell.activeElement === frameElement);
+  let waiting = false;
+  if (shell) {
+    const into = (event: Event) => {
       if (event.target !== frameElement) return;
-      settle();
-      handOver();
+      landed = true;
+      if (!waiting) return;
+      waiting = false;
+      focus();
     };
-    shell.addEventListener("focusin", landed, true);
-    const hidden = scope.whenVisible(() => settle);
-    pending = () => {
-      shell.removeEventListener("focusin", landed, true);
-      hidden();
+    const out = (event: Event) => {
+      if (event.target === frameElement) landed = false;
     };
+    const top = shell;
+    top.addEventListener("focusin", into, true);
+    top.addEventListener("focusout", out, true);
+    scope.own(() => {
+      top.removeEventListener("focusin", into, true);
+      top.removeEventListener("focusout", out, true);
+    });
+  }
+  scope.listen(window, "blur", () => { waiting = false; });
+  scope.whenVisible(() => () => { waiting = false; });
+  scope.listen(window, "focus", () => {
+    waiting = false;
+    if (!side || !scope.visible) return;
+    if (!shell || landed) return focus();
+    waiting = true;
   });
   return { shortcuts, focus, receive(message: Extract<FrameUp, { type: "shortcut" | "close-side" }>) {
     if (!scope.visible) return;

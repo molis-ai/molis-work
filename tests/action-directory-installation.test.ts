@@ -7,7 +7,8 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalHost, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 
-// AVC-2 (P line, 113): listings made before the plugin is switched off in the project keep nothing that lets the next listing or call through.
+// AVC-2 (P line, 113): the project's own snapshot of which plugins it runs (`projectActionAvailability`, read once per listing, never kept
+// across listings): after a switch-off the call is refused and the next listing reads the project again, whatever the listings before it read.
 test("AVC-2 directory reads installation once, while invocation and later discovery use current installation", async () => {
   const home = await mkdtemp(join(tmpdir(), "action-directory-install-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });

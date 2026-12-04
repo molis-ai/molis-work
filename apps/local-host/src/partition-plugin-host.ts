@@ -76,7 +76,9 @@ const storeHosts = new WeakMap<LocalProjectDatabase, PartitionPluginHost>();
 
 /**
  * A Home's hosts are keyed by its real path. Every lookup of a running host asks (each action's availability does), so a path's real path is
- * read once; one that cannot be read yet (the Home is not made) is asked again next time.
+ * read once; one that cannot be read yet (the Home is not made) is asked again next time. This rests on a Home's folder not being pointed
+ * elsewhere while its host runs: the app opens one Home for its life and never moves the link to it, and a closed host forgets its path, so
+ * a Home opened again (a test's, a restore's) is resolved afresh.
  */
 const realHomes = new Map<string, string>();
 const canonical = (home: string) => {
@@ -714,6 +716,7 @@ export class PartitionPluginHost {
     this.services = undefined;
     this.installs = undefined;
     if (hosts.get(this.home) === this) hosts.delete(this.home);
+    for (const [given, real] of realHomes) if (real === this.home) realHomes.delete(given);
     if (failures.length) throw new AggregateError(failures, "分区插件宿主关闭失败");
   }
 }

@@ -2,20 +2,43 @@ import type { PluginInstanceRecord, PluginRuntimeRepository } from "@molis-ai/mo
 import { currentReadCheckGeneration, readPluginReleaseManifest, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { forgetInDirectoryPass, rememberAcrossDirectoryPasses } from "@molis-ai/molis-work-kernel";
+import { forgetAcrossDirectoryPasses, forgetInDirectoryPass, rememberAcrossDirectoryPasses } from "@molis-ai/molis-work-kernel";
 import { partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { openHomelessInstallStore, openReadOnlyHomePluginStore } from "./home-plugin-store.js";
 
 const sharedRepositories = new WeakMap<PluginRuntimeDatabase, PluginRuntimeRepository>();
 const LIST_PASS_KEY = Symbol("plugin-install-records.list");
 
+/** A record as JSON gives it, frozen through: a kept answer is handed to every later listing, so none of them can change it for the next. */
+function frozen<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const part of Object.values(value)) frozen(part);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+/** Whether the connection is still open (`node:sqlite`'s `isOpen`, the storage connection's `open`); one that says neither counts as open. */
+const connectionOpen = (db: PluginRuntimeDatabase) => {
+  const { open, isOpen } = db as { readonly open?: unknown; readonly isOpen?: unknown };
+  return open !== false && isOpen !== false;
+};
+
 function repositoryFor(db: PluginRuntimeDatabase): PluginRuntimeRepository {
   const existing = sharedRepositories.get(db);
   if (existing) return existing;
   const rows = new SqlitePluginRuntimeRepository(db);
+  // A closed connection keeps nothing: what was kept for it goes, and the read reaches the connection, which refuses as it would have.
+  const remembered = <T>(key: unknown, read: () => T): T => {
+    if (connectionOpen(db)) return rememberAcrossDirectoryPasses(rows, key, currentReadCheckGeneration(), read);
+    forgetAcrossDirectoryPasses(rows);
+    sharedRepositories.delete(db);
+    return read();
+  };
   const repo: PluginRuntimeRepository = {
-    get: installId => rememberAcrossDirectoryPasses(rows, installId, currentReadCheckGeneration(), () => rows.get(installId)),
-    list: () => rememberAcrossDirectoryPasses(rows, LIST_PASS_KEY, currentReadCheckGeneration(), () => rows.list()),
+    get: installId => remembered(installId, () => frozen(rows.get(installId))),
+    // The list is copied on the way out, its records shared frozen: a caller may sort or filter what it was given.
+    list: () => [...remembered(LIST_PASS_KEY, () => frozen(rows.list()))],
     save: record => {
       rows.save(record);
       forgetInDirectoryPass(rows, record.install_id);
@@ -27,9 +50,10 @@ function repositoryFor(db: PluginRuntimeDatabase): PluginRuntimeRepository {
 }
 
 /**
- * The installation records a Plugin Runtime reads. Every action of an installation asks its record for its availability; while listing, that
- * is one read per installation until a write anywhere moves the read-check generation (`rememberAcrossDirectoryPasses`; every save does,
- * `SqlitePluginRuntimeRepository.save`). Anything else, a call and its checks included, reads the row as it is.
+ * The installation records a Plugin Runtime reads. Every action of an installation asks its record for its availability; while listing the
+ * action directory, that is one read per installation until a write anywhere moves the read-check generation (`rememberAcrossDirectoryPasses`:
+ * every save does, `SqlitePluginRuntimeRepository.save`, and so does the Host once a Worker that may have written the Home row has gone and
+ * once a version switch is rolled back from disk). Anything else, a call's gate and its checks included, reads the row as it is.
  *
  * There is one install table, the Home's (`plugin-runtime.db`, specs/unified-partition-plugins §4.2 第 1 条, batch 109): a partition's library
  * has none. A reader given a partition's connection reads the Home's rows, each overlaid with the running state of the instance that runs that

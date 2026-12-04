@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ActionService, forgetInDirectoryPass, inDirectoryPass, rememberAcrossDirectoryPasses, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
+import { ActionService, forgetAcrossDirectoryPasses, forgetInDirectoryPass, inDirectoryPass, inListingPass, rememberAcrossDirectoryPasses, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 
 const context: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
@@ -236,35 +236,52 @@ test("kernel fix A a write during the check before an effect is forgotten by the
   });
 });
 
-// AVC-5 (P line, 113): a fact whose every writer moves a stamp (an installation's record) is kept from one listing to the next while the stamp
-// holds. An action's own check is never kept: it is asked in every listing, and a call or a check before an effect reads afresh.
-test("AVC-5 a read kept across directories by its stamp is read again when the stamp moves and never outside a directory, and an action's own check stays live", () => {
+// AVC-5 (P line, 113): a fact whose every writer moves a stamp (an installation's record) is kept from one listing of the action directory to
+// the next while the stamp holds. Only a listing reuses it: a call's gate, one check of one action, and any other pass read it afresh even when
+// the stamp has not moved, so a writer that forgot the stamp can make a listing late but never lets a call through.
+test("AVC-5 a kept answer serves only the next listing: a call is refused at its gate though the stamp never moved", async () => {
   const service = new ActionService();
   const scope = {};
-  let stamp = 0, kept = 0, own = 0, open = true;
-  const record = () => rememberAcrossDirectoryPasses(scope, "record", stamp, () => { kept++; return true; });
+  let stamp = 0, kept = 0, own = 0, revoked = false;
+  const granted = () => rememberAcrossDirectoryPasses(scope, "record", stamp, () => { kept++; return !revoked; });
   const definitions = [1, 2].map(action);
   service.registerProvider({ provider, definitions,
     handlers: definitions.map(definition => ({ capability_id: definition.capability_id, version: 1, handle: () => ({ ok: true }),
       availability: () => {
-        record(); own++;
-        return open ? { available: true as const } : { available: false as const, code: "notes.closed", reason: "笔记库已关闭" };
+        own++;
+        return granted() ? { available: true as const } : { available: false as const, code: "notes.revoked", reason: "已撤回" };
       } })) });
 
-  service.discover(context);
+  assert.ok(service.discover(context).every(view => view.availability.available));
   const asked = own;
-  service.discover(context);
-  assert.equal(kept, 1, "kept from one directory to the next while the stamp holds");
-  assert.ok(own > asked, "the action's own check is asked again in the next directory");
-  open = false;
-  assert.ok(service.discover(context).every(view => !view.availability.available && view.availability.code === "notes.closed"),
-    "what an action's own check reads is seen in the next directory, kept reads or not");
+  assert.ok(service.discover(context).every(view => view.availability.available));
+  assert.equal(kept, 1, "kept from one listing to the next while the stamp holds");
+  assert.ok(own > asked, "the action's own check is asked again in the next listing");
+
+  // Taken away by a writer that did not move the stamp: the next listing still has the kept answer...
+  revoked = true;
+  assert.ok(service.discover(context).every(view => view.availability.available), "a listing may be late");
+  assert.equal(kept, 1);
+  // ...and the call is refused at its gate all the same, read afresh, outside any pass and inside a listing.
+  await assert.rejects(service.invoke(context, definitions[0]!, {}), (error: ActionError) => error.code === "notes.revoked");
+  assert.throws(() => inListingPass(() => service.invokeSync(context, definitions[0]!, {})), (error: ActionError) => error.code === "notes.revoked");
+  assert.equal(kept, 3, "each gate read the record itself");
+  // One action's own check and a pass that is not a listing never take the kept answer, a listing nested in it neither.
+  assert.equal(service.discoverOne(context, definitions[0]!)?.availability.code, "notes.revoked");
+  assert.equal(inDirectoryPass(() => granted()), false);
+  assert.ok(inDirectoryPass(() => service.discover(context)).every(view => view.availability.code === "notes.revoked"));
+  assert.equal(granted(), false, "outside a pass it is read every time");
+  assert.equal(kept, 7);
+
   stamp++;
-  service.discover(context);
-  assert.equal(kept, 2, "a moved stamp reads again");
-  record();
-  assert.equal(kept, 3, "outside a directory (a call) it is read every time");
+  assert.ok(service.discover(context).every(view => view.availability.code === "notes.revoked"), "a moved stamp reads again");
+  assert.equal(kept, 8);
+  revoked = false;
   inDirectoryPass(() => forgetInDirectoryPass(scope, "record"));
-  service.discover(context);
-  assert.equal(kept, 4, "a write's forget makes the next directory read it again");
+  assert.ok(service.discover(context).every(view => view.availability.available), "a write's forget makes the next listing read it again");
+  assert.equal(kept, 9);
+  revoked = true;
+  forgetAcrossDirectoryPasses(scope);
+  assert.ok(service.discover(context).every(view => view.availability.code === "notes.revoked"), "a scope that is gone keeps nothing");
+  assert.equal(kept, 10);
 });

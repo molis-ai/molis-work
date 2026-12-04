@@ -4,10 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { captureHostLog, MolisWorkLocalHost, molisWorkHostProjectReference, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, MolisWorkLocalHost, molisWorkHostProjectReference, openHomePluginStore, pluginInstallRecords, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { type ActionDefinition, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { inListingPass } from "@molis-ai/molis-work-kernel";
+import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { homeProbe, partitionInstallation, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
 
@@ -200,33 +203,83 @@ test("W5-01-HPR-01 a partition route answers in the project its path names and l
   assert.deepEqual(await (await f.request(scoped + "/jobs")).json(), { jobs: [] });
 });
 
-// AVC-1 AVC-3 (P line, 113): a listing keeps what it read of an installation's record for the next listing until something is written
-// (every save moves the read-check generation). A revoke and an uninstall are such writes (a switch-off in a project: AVC-2 in action-directory-installation): the listing right after
-// shows the action unavailable and the call after it is refused, so a listing made before lets no call live on.
-test("AVC-1 AVC-3 a listing made before a revoke or an uninstall lets no later call through", { timeout: 60_000 }, async t => {
+// AVC-1 AVC-3 AVC-8 (P line, 113): a listing keeps what it read of an installation's record for the next listing until something is written
+// (every save moves the read-check generation). A revoke, an uninstall and a reinstall under the same UUID are such writes (a switch-off in a
+// project: AVC-2 in action-directory-installation; a version switch: AVC-6 in security-invariants-installed-database-upgrade): the listing right
+// after shows what is now true, in this project and in another that runs the same plugin, and a call is refused or let through as it is now.
+test("AVC-1 AVC-3 AVC-8 a listing made before a revoke, an uninstall or a reinstall lets no later call through, in any project", { timeout: 90_000 }, async t => {
   const probe = homeProbe("avcprobe", "1.0.0", "project");
   const { host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
-  const one = await project("Kept listing");
-  assert.equal((await request(`/projects/${one.project_id}/api/plugins/${probe.id}/state`)).status, 200);
+  const one = await project("Kept listing"), two = await project("Same plugin elsewhere");
+  for (const space of [one, two]) assert.equal((await request(`/projects/${space.project_id}/api/plugins/${probe.id}/state`)).status, 200);
   const save = (space: typeof one) => {
     const client = host.actionClient(space.reference), caller = person(probe.permissions, space.project_id);
     const listed = async () => (await client.discover(caller)).find(view => view.capability_id === probe.save.capability_id)?.availability.available === true;
     return { listed, warm: async () => { await listed(); return listed(); }, call: (text: string) => client.invoke(caller, probe.save, { text }) };
   };
-  const inOne = save(one);
+  const inOne = save(one), inTwo = save(two);
+  // What another project's listing must show: its own installation's grants, read now.
+  const writableInTwo = async () => (await partitionInstallation(host, two, probe.id)).install.grants.includes("avcprobe:write");
 
   // AVC-1: the write permission taken back.
   assert.equal(await inOne.warm(), true);
+  assert.equal(await inTwo.warm(), true);
   const { platform, install, regrant } = await partitionInstallation(host, one, probe.id);
   await regrant(install.grants.filter(permission => permission !== "avcprobe:write"));
   assert.equal(await inOne.listed(), false, "the next listing sees the revoke");
   await assert.rejects(inOne.call("after revoke"));
+  // AVC-8: the same plugin in another project lists what its own installation now holds, not what the warm listing there kept.
+  assert.equal(await inTwo.listed(), await writableInTwo(), "another project's listing reads the row as it is now");
   await regrant(install.grants);
   assert.equal(await inOne.warm(), true, "and sees the grant given back");
+  assert.equal(await inTwo.warm(), true);
 
   // AVC-3: uninstalled.
   await platform.runtime.stop(install.install_id);
   await platform.runtime.uninstall(install.install_id, { retain_private_data: true });
   assert.equal(await inOne.listed(), false, "the next listing sees the uninstall");
   await assert.rejects(inOne.call("after uninstall"));
+
+  // AVC-8: installed again under the same UUID (a new installation of the same plugin): the listing after it offers it again, and the call
+  // goes to the new installation; the listings warmed while it was gone keep nothing past the install.
+  assert.equal(await inOne.warm(), false);
+  platform.runtime.install({ definition: probe.definition, deployment: "local", grants: [...install.grants] });
+  assert.equal((await platform.supervisor.restart(probe.id)).status, "running");
+  assert.equal(await inOne.listed(), true, "the next listing sees the reinstall");
+  await inOne.call("after reinstall");
+});
+
+// AVC-7 (P line, 113): what a listing keeps of the install table is handed out frozen, the list copied, so no caller changes it for the next; a
+// connection that is closed keeps nothing and refuses as it would have, and a connection opened again on the same table reads its rows afresh.
+test("AVC-7 kept installation records are frozen, a closed connection refuses, and a reopened one reads afresh", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-avc7-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const at = "2026-12-03T00:00:00.000Z";
+  const record = (install_id: string, grants: string[]): PluginInstanceRecord => ({ install_id, installation_generation: "generation-1",
+    plugin_id: "5b0c8a3e-7f5e-4d8a-9c1e-2f3a4b5c6d7e", version: "1.0.0", publisher_id: "local", publisher_signature: "unsigned", publisher_trust: "host",
+    manifest_digest: "digest", deployment: "local", selected_entrypoint: "main", grants, execution: "host", state: "running", recovery_count: 0,
+    last_error_code: null, installed_at: at, updated_at: at, uninstalled_at: null, retain_private_data: true });
+  const first = openHomePluginStore(home);
+  pluginInstallRecords(first.db).save(record("install-a", ["notes:read"]));
+  const rows = pluginInstallRecords(first.db), listed = () => inListingPass(() => rows.list());
+  listed(); listed();
+
+  const given = listed();
+  given.length = 0;
+  assert.equal(listed().length, 1, "a caller emptying the list it was given empties only its copy");
+  const kept = listed()[0]!;
+  assert.ok(Object.isFrozen(kept) && Object.isFrozen(kept.grants), "a kept record is frozen through");
+  assert.throws(() => { (kept.grants as string[]).push("notes:write"); }, TypeError);
+  assert.throws(() => { (kept as { state: string }).state = "crashed"; }, TypeError);
+  assert.deepEqual(inListingPass(() => rows.get("install-a"))?.grants, ["notes:read"], "the next listing reads what the table holds");
+
+  // A row written on another connection to the same table, then the first connection closed: nothing kept for it is answered.
+  const second = openHomePluginStore(home);
+  new SqlitePluginRuntimeRepository(second.db).save(record("install-b", []));
+  first.db.close();
+  assert.throws(() => listed(), "a closed connection refuses a listing");
+  assert.throws(() => inListingPass(() => rows.get("install-a")), "and one record's read");
+  const reopened = pluginInstallRecords(second.db);
+  assert.deepEqual(inListingPass(() => reopened.list()).map(row => row.install_id).sort(), ["install-a", "install-b"], "a connection opened again reads afresh");
+  second.db.close();
 });

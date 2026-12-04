@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { relative } from "node:path";
 import { pluginErrors, type PluginDatabaseVersionSwitch } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { advanceReadCheckGeneration } from "@molis-ai/molis-work-plugin-runtime";
 import { assertUpgradeDiskSpace, captureUpgradeSnapshot, openHomeSqliteFile, retainStorageOwner } from "@molis-ai/molis-work-storage";
 import { hostLog } from "./host-log.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
@@ -17,6 +18,9 @@ export const INSTALLED_UPGRADE_LIMITS: Partial<StatementLimits> = { transactionM
 /**
  * `authorize` runs before the Worker starts and again at its commit gate; `atCommitGate` runs only at the gate, after `authorize`, while the
  * Worker holds its transaction, and a throw there keeps the transaction from committing.
+ *
+ * The Worker may write the Home install row in its own process, where this process's read-check stamp does not move; the stamp moves here
+ * once the Worker has gone, committed or not, so no listing keeps a row from before the switch.
  */
 export async function commitInstalledDatabaseUpgrade(request: DatabaseUpgradeCall, authorize: () => void,
   limits: Partial<StatementLimits> = INSTALLED_UPGRADE_LIMITS, atCommitGate?: () => void): Promise<void> {
@@ -30,7 +34,10 @@ export async function commitInstalledDatabaseUpgrade(request: DatabaseUpgradeCal
       started = true;
     });
     if (!result.ok) throw result.error;
-  } finally { await worker.close(); }
+  } finally {
+    await worker.close();
+    advanceReadCheckGeneration();
+  }
 }
 
 /** A Home library has its own file, so preserve its exact checkpointed bytes before a version switch. */

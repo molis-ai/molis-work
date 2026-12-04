@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { assertReadOnlyEffects, captureActionRegistration, visibleAction } from "./action-execution-context.js";
 import { actionDirectoryLookup, actionKey } from "./action-directory-lookup.js";
 import { assertSceneHandler, consumeScene, protectSceneReads, runSceneEffect } from "./action-scene-execution.js";
-import { inDirectoryPass, outsideDirectoryPass, rememberInDirectoryPass } from "./directory-pass.js";
+import { inDirectoryPass, inListingPass, outsideDirectoryPass, rememberInDirectoryPass } from "./directory-pass.js";
 import { discoveredActionViews, registeredActionMetadata, registeredOneActionMetadata, type ActionSelection, type ObserveActionRegistration } from "./action-metadata.js";
 import {
   ActionError, requireSynchronous,
@@ -261,7 +261,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     // Visibility is checked before any row is made. One pass: a provider is asked once for all its actions, the caller once for its authority.
     const visible = inspection ? undefined : (definition: ActionDefinition, provider: ActionProvider) =>
       (!select || select(definition, provider)) && visibleAction(definition, provider, context), caller = rowCaller(context);
-    return inDirectoryPass(() => discoveredActionViews(this.registry, caller,
+    return inListingPass(() => discoveredActionViews(this.registry, caller,
       registeredActionMetadata(this.registry, context, visible), observe));
   }
 

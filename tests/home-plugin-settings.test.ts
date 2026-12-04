@@ -12,7 +12,7 @@ import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platfor
 import type { PluginInstalledView, ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, pluginInstallActions, type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
 import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/code-package.js";
+import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage, withActionNamespace } from "./fixtures/code-package.js";
 import { SECOND_PLUGIN_ID, fixture, mac, operate, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
 import { projectInstallation } from "./fixtures/signed-package-host.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
@@ -163,7 +163,7 @@ test("RAC-2608 S-94 the Host settings door lists 「个人空间里的插件」 
 test("RAC-2607 a project's installed list says why a signed package of the project is not running, and null for one that is", mac, async t => {
   const h = await fixture(t);
   await h.install(signedPackage(newPublisher()));
-  await h.install(signedPackage(newPublisher(), undefined, { pluginId: SECOND_PLUGIN_ID }));
+  await h.install(signedPackage(newPublisher(), (files, manifest) => withActionNamespace(files, manifest, "fixture.second-notes"), { pluginId: SECOND_PLUGIN_ID }));
   const list = async () => ((await h.projectClient().invoke(person(), ref(pluginInstallActions.installed), {})) as { plugins: PluginInstalledView[] }).plugins;
   const running = (await list()).filter(item => item.plugin_id === PACKAGE_PLUGIN_ID || item.plugin_id === SECOND_PLUGIN_ID);
   assert.deepEqual(running.map(item => item.recovery_error), [null, null], "running ones have none");

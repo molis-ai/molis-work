@@ -32,7 +32,7 @@ function packageAt(publisher: ReturnType<typeof newPublisher>, scope: Scope, ver
   return signedPackage(publisher, (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = servicesCode({
       [PACKAGE_ACTIONS.list]: `return services.${handle}.all("SELECT id, text FROM upgrade_notes ORDER BY id").map(row => ({ id: String(row.id), text: String(row.text) }));`,
-      [PACKAGE_ACTIONS.add]: `services.${handle}.transaction(() => caller.beforeEffect(), tx => { tx.run("INSERT INTO upgrade_notes (text) VALUES (?)", [input.text]); }); return true;`,
+      [PACKAGE_ACTIONS.add]: `await services.${handle}.transaction(() => caller.beforeEffect(), tx => { tx.run("INSERT INTO upgrade_notes (text) VALUES (?)", [input.text]); }); return true;`,
     });
     const declaration = { store_name: "upgrade-notes", version: 1, schema: schema1, ...options.database,
       read_permission: "storage:private", write_permission: "storage:private" };

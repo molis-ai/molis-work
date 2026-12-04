@@ -13,12 +13,12 @@ import {
   intakeMaterial, isPlacementRelationPart, isResumeSummaryAction, isWorkTerminalPromptAction,
   LOCAL_PERSON_ACTOR_ID, PLACEMENT_RELATION_ROLES, workTerminalActions, type ActionView, type ActionSceneView,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { type PluginDefinition, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { mac, person as sandboxPerson, ref } from "./fixtures/home-sandbox.js";
-import { PACKAGE_ACTIONS, PACKAGE_CODE, fixturePublisher, newPublisher, packageMethod, signedPackage, type PackageFiles } from "./fixtures/code-package.js";
+import { NOTES_CLIENT, PACKAGE_ACTIONS, PACKAGE_CODE, fixturePublisher, newPublisher, packageMethod, signedPackage, withStage, type PackageFiles } from "./fixtures/code-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { exerciseReview } from "./fixtures/signed-tool-review.js";
@@ -189,7 +189,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
 const SIGNED_SANDBOX_ID = "4efd35d8-a9d0-487b-8e6c-652464c132d5";
 /** The standing package's action ids are its own words under `standing.`; a test names one by the part after it. */
 const standing = (name: string) => "standing." + name;
-const STANDING_RECEIVE_STATION = "standing.cards";
+const STANDING_RECEIVE_STATION = "standing-cards";
 const STANDING_SCENE = { scene_id: "proofread", title: "Notebook proofreading" } as const;
 const STANDING_CODE = `
 const PLUGIN = ${JSON.stringify(SIGNED_SANDBOX_ID)}, SCENE = ${JSON.stringify(STANDING_SCENE.scene_id)}, SCENE_TITLE = ${JSON.stringify(STANDING_SCENE.title)};
@@ -313,10 +313,10 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
   const common = { scope: "project", audiences: ["user", "agent", "workflow", "mcp"], subject_kinds: [] } as const;
   const recommendation = { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: ["revise", "keep"] } } };
   const content = { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"] };
-  const choose = { capability_id: standing("scene.choose"), version: 1, action: { ...common, title: "Choose an editorial step", description: "Ask the proofreading rule for the next step.",
+  const choose = { capability_id: standing("scene.choose"), version: 1, operation: "command", action: { ...common, title: "Choose an editorial step", description: "Ask the proofreading rule for the next step.",
     kind: "operation", effect: "local_write", scheduling: "concurrent", permissions: ["scenes:use", "storage:private"], input_schema: content,
     output_schema: { type: "object", properties: recommendation, required: ["status", "suggested_behavior_ids"] } } };
-  const save = { capability_id: standing("artifact.save"), version: 1, action: { ...common, title: "Save a notebook card", description: "Keep the wording as a fixed notebook record.",
+  const save = { capability_id: standing("artifact.save"), version: 1, operation: "command", action: { ...common, title: "Save a notebook card", description: "Keep the wording as a fixed notebook record.",
     kind: "operation", effect: "local_write", permissions: ["storage:private", "artifact:write"],
     input_schema: { type: "object", properties: { word: { type: "string" } }, required: ["word"] }, output_schema: { type: "string" },
     agent_scenario: { id: "editing", title: "Notebook editing", instructions: "Present the proposed wording before saving the card.",
@@ -576,7 +576,7 @@ test("44C-3 PSD-03 PSD-04a a signed third-party package installs from the real e
   const f = await serveHomeRuntime(t), project = await f.project("Third-party standing");
   const prefix = "/projects/" + project.project_id, client = f.host.actionClient(project.reference), caller = { ...sandboxPerson(), project_id: project.project_id };
   const publisher = fixturePublisher("PSD-04a");
-  const ordinary = signedPackage(publisher);
+  const ordinary = signedPackage(publisher, (files, manifest) => { withStage(files, manifest); files[PLUGIN_PACKAGE_FILES.client] = NOTES_CLIENT; });
   for (const bundle of [ordinary]) {
     const pluginId = bundle.payload.manifest.plugin_uuid;
     assert.ok(!HOST_PLUGIN_IDS.has(pluginId), `${pluginId} is not a UUID the Host's build ships`);

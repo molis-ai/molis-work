@@ -109,14 +109,15 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
   assert.ok(shipped && signed);
   await page.evaluate(`window.projectStatus = document.getElementById(${JSON.stringify("plugin-trust-description-project-" + shipped.install_id)}).querySelector("span");
     window.keptSummary = document.getElementById(${JSON.stringify("plugin-trust-description-project-" + signed.install_id)}).closest('summary'); window.keptSummary.focus();`);
-  for (const [lang, host, pinned, running, installed] of [
-    ["en", "Shipped with Molis Work", "A publisher you pinned", "Running", "Installed"],
-    ["ja", "Molis Work同梱", "固定済みの公開者", "実行中", "インストール済み"],
-    ["zh", "随 Molis Work 提供", "你固定的发布者", "运行中", "已安装"],
+  for (const [lang, host, running, installed] of [
+    ["en", "Shipped with Molis Work", "Running", "Installed"],
+    ["ja", "Molis Work同梱", "実行中", "インストール済み"],
+    ["zh", "随 Molis Work 提供", "运行中", "已安装"],
   ] as const) {
     await switchSettingsLanguage(page, lang);
     const projectText = host + " · " + (shipped.state === "running" ? running : installed);
-    const signedText = pinned + " · Test publisher · " + running;
+    // An installed package carries no trust level (decision 70): its row says only whether it runs.
+    const signedText = running;
     await page.wait(`document.documentElement.lang.startsWith(${JSON.stringify(lang)}) && window.projectStatus.isConnected &&
       window.projectStatus.textContent === ${JSON.stringify(projectText)} &&
       window.keptSummary.querySelector(".setting-copy > span").textContent === ${JSON.stringify(signedText)}`,

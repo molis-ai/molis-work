@@ -2,7 +2,7 @@ import { objectSchema as object, arraySchema as array, createActionDefinition, t
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createFormDrafting, FORM_DRAFT_INPUT_SCHEMA, formDraftOutputSchema, type FormDraftRequest, type FormDraftResult } from "./drafting.js";
 import { bindActionHandler as bind, ActionError, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
-import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PROJECT_PLUGIN_ID, formContent, pinnedFormContent, type FormRecord, type FormQuestionInput, type FormSubmissionRecord, type FormSubmissionSource } from "./contract.js";
+import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PROJECT_PLUGIN_ID, formContent, type FormRecord, type FormQuestionInput, type FormSubmissionRecord, type FormSubmissionSource, type FormQuestion } from "./contract.js";
 import type { promoteForm } from "./promote.js";
 import { formErrors } from "./error.js";
 import type { FormStores } from "./store.js";
@@ -163,4 +163,13 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
       id => read(store => objectOrMissing(() => store.get(id)) !== null)),
     ...createFormSearchHandlers(read),
   ];
+}
+
+/**
+ * A pinned version as this plugin's compare reads it (kept inside the plugin: no other package uses it): the store's merge stamps are bookkeeping, not content, so they are left out of
+ * the version too (a version holds whatever its writer put there); anything else in it is compared as it is.
+ */
+function pinnedFormContent(payload: unknown): unknown {
+  const questions = payload && typeof payload === "object" ? (payload as { questions?: unknown }).questions : undefined;
+  return Array.isArray(questions) && questions.every(question => question && typeof question === "object") ? formContent(payload as { questions: FormQuestion[] }) : payload;
 }

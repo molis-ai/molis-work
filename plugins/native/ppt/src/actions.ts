@@ -6,7 +6,7 @@ import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { slidesFromMarkdown } from "./content-actions.js";
 import { PPT_DRAFT_OUTLINE } from "./prompts.js";
-import { PPT_ARTIFACT_TYPE_ID, PPT_ARTIFACT_SCHEMA_VERSION, PPT_PLUGIN_ID, PPT_PROJECT_PLUGIN_ID, deckContent, pinnedDeckContent, type PptRecord, type PptSlideInput, PPT_SUBJECT_KIND } from "./contract.js";
+import { PPT_ARTIFACT_TYPE_ID, PPT_ARTIFACT_SCHEMA_VERSION, PPT_PLUGIN_ID, PPT_PROJECT_PLUGIN_ID, deckContent, type PptRecord, type PptSlideInput, PPT_SUBJECT_KIND, type PptSlide } from "./contract.js";
 import type { promotePpt } from "./promote.js";
 import type { PptStore, PptStores } from "./store.js";
 import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -190,4 +190,13 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     bind(pptActions.placementRemove, (input, caller) => ports.write(caller, store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
     ...createPptSearchHandlers(ports.read),
   ];
+}
+
+/**
+ * A pinned version as this plugin's compare reads it (kept inside the plugin: no other package uses it): the store's merge stamps are bookkeeping, not content, so they are left out of
+ * the version too (a version holds whatever its writer put there); anything else in it is compared as it is.
+ */
+function pinnedDeckContent(payload: unknown): unknown {
+  const slides = payload && typeof payload === "object" ? (payload as { slides?: unknown }).slides : undefined;
+  return Array.isArray(slides) && slides.every(slide => slide && typeof slide === "object") ? deckContent(payload as { slides: PptSlide[] }) : payload;
 }

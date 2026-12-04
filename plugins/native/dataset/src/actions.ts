@@ -3,7 +3,7 @@ import { objectSchema as object, arraySchema as array, createActionDefinition, t
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { DATASET_NAME_COLUMN } from "./prompts.js";
 import { bindActionHandler as bind, ActionError, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
-import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PROJECT_PLUGIN_ID, type DatasetRecord, type DatasetSummary, type DatasetVersionRecord, type DatasetColumnInput, type DatasetRowInput, type DatasetEditedCell, datasetContent, pinnedDatasetContent } from "./contract.js";
+import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PROJECT_PLUGIN_ID, type DatasetRecord, type DatasetSummary, type DatasetVersionRecord, type DatasetColumnInput, type DatasetRowInput, type DatasetEditedCell, datasetContent, type DatasetColumn, type DatasetRow } from "./contract.js";
 import type { promoteDataset } from "./promote.js";
 import { toCsv, type DatasetStores } from "./store.js";
 import { createDatasetSearchHandlers, datasetSearchActions } from "./search.js";
@@ -155,4 +155,14 @@ export function createDatasetContentHandlers(stores: DatasetStores): ActionHandl
     }),
     create: ({ title }, caller) => write(caller, store => { const dataset = store.create({ title }); return { subject: { kind: "dataset", id: dataset.id }, title: dataset.title }; }),
   });
+}
+
+/**
+ * A pinned version as this plugin's compare reads it (kept inside the plugin: no other package uses it): the store's merge stamps are bookkeeping, not content, so they are left out of
+ * the version too (a version holds whatever its writer put there); anything else in it is compared as it is.
+ */
+function pinnedDatasetContent(payload: unknown): unknown {
+  const table = payload && typeof payload === "object" ? payload as { columns?: unknown; rows?: unknown } : undefined;
+  const items = (value: unknown) => Array.isArray(value) && value.every(item => item && typeof item === "object");
+  return table && items(table.columns) && items(table.rows) ? datasetContent(table as { columns: DatasetColumn[]; rows: DatasetRow[] }) : payload;
 }

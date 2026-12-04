@@ -71,6 +71,4 @@ export declare function formContent<T extends {
     readonly questions: readonly FormQuestion[];
 }>(form: T): T;
 
-export declare function pinnedFormContent(payload: unknown): unknown;
-
 export declare function questionContent({ added_at_version: _added, changed_at_version: _changed, ...question }: FormQuestion): FormQuestion;

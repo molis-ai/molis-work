@@ -78,8 +78,6 @@ export declare function datasetContent<T extends {
 
 export declare function datasetSaveBodyBytes(table: Pick<DatasetRecord, "project_id" | "title" | "description" | "columns" | "rows" | "version">): number;
 
-export declare function pinnedDatasetContent(payload: unknown): unknown;
-
 // Declarations the exports above refer to, which no entry exports itself:
 
 interface DatasetStamps {

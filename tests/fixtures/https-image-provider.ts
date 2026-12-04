@@ -5,9 +5,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer, type Server } from "node:https";
 import { syncBuiltinESMExports } from "node:module";
-import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Duplex } from "node:stream";
 import type { TestContext } from "node:test";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import { fixtureLookup, IMAGE_FIXTURE_CA_ENV, IMAGE_FIXTURE_DOMAIN } from "./https-image-provider-trust.js";
@@ -57,7 +57,7 @@ export function imageFixtureChild(t: TestContext): { execArgv: string[]; env: Re
  * which a person pins an `image-api` account to through the connection card. Closed when the test ends.
  */
 export async function httpsImageProvider(t: TestContext, handle: (request: IncomingMessage, response: ServerResponse) => void | Promise<void>, name = "images"): Promise<{ origin: string; server: Server; close: () => Promise<void> }> {
-  const { cert } = trust(t), sockets = new Set<Socket>();
+  const { cert } = trust(t), sockets = new Set<Duplex>();
   const server = createServer(cert, (request, response) => { void Promise.resolve(handle(request, response)).catch(error => { if (!response.headersSent) response.writeHead(500); response.end(String(error)); }); });
   server.on("connection", socket => { sockets.add(socket); socket.once("close", () => sockets.delete(socket)); });
   let closed = false;

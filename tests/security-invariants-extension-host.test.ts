@@ -218,7 +218,7 @@ test("SEC: C-10 two plugins, and one plugin's instances in two partitions, have 
   const b = await load(source);
   // The same plugin running in a second partition: another instance of its code, another worker.
   const directory = join(home, "plugin-packages", a.plugin);
-  const second = await host.load(`${a.plugin}:second-partition`, join(directory, "index.mjs"), { plugin_uuid: a.plugin, name: `Plugin ${a.plugin.slice(-4)}` }) as Record<string, PluginFn>;
+  const second: Record<string, PluginFn> = Object.fromEntries(Object.entries(await host.load(`${a.plugin}:second-partition`, join(directory, "index.mjs"), { plugin_uuid: a.plugin, name: `Plugin ${a.plugin.slice(-4)}` })));
   try {
     assert.deepEqual(await a.definition.probe(b.definition.threadId()), refused);
     assert.deepEqual(await b.definition.probe(a.definition.threadId()), refused);

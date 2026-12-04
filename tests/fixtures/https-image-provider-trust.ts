@@ -1,5 +1,5 @@
-import dnsPromises, { type LookupAddress } from "node:dns/promises";
-import type { LookupOptions } from "node:dns";
+import dnsPromises from "node:dns/promises";
+import type { LookupAddress, LookupOptions } from "node:dns";
 import { readFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";

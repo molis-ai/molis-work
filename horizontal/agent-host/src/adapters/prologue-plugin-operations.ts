@@ -212,7 +212,7 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
         const now = await runtime.readClock();
         const saved: StoredReview = { ...intent, ...owner, kind: "molis-plugin-operation-review", requested_at: new Date(now.wallTimeMs).toISOString() };
         const reviewRef = await ports.publish(saved);
-        const effect = await runtime.effects.prepare({ kind: "mutate-local", subject: { what: "tool", name: SUBJECT, input: key },
+        const effect = await runtime.effects.prepare({ kind: "local_write", subject: { what: "tool", name: SUBJECT, input: key },
           summary: `${owner.plugin_id} · ${intent.operation.kind}`, inputFingerprint: key, reviewRef, approvalTtlMs: APPROVAL_TTL }, now, "ask");
         if (closed || effect.state !== "awaiting-approval" || !effect.pending) { await runtime.effects.cancel(effect.ref); throw new Error("插件操作没有进入可批准状态，未执行"); }
         const request = requestOf(effect, saved); live.add(effect.ref.id); queue.request(request, execution.authority);

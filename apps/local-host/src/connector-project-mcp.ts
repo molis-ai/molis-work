@@ -16,7 +16,7 @@ const view = (owner: AgentSkillOwner, server: AgentMcpServerView) => ({
   connection_id: server.id, service_id: "mcp-bearer", display_name: server.label, source: "project_mcp" as const,
   project_id: owner.project_id, source_plugin_id: owner.plugin_id, revision: String(server.version), enabled: server.enabled,
   transport: server.transport, state: server.health, credential: server.credential, ...(server.endpoint ? { endpoint: server.endpoint } : {}),
-  tools: server.tools.map(tool => ({ tool: tool.tool, version: tool.version })),
+  tools: server.tools.map(tool => ({ tool: tool.tool })),
 });
 /** Whose project MCP a caller manages: a caller in a project only that project's; a Home-level caller outside any project (the person, a Home Agent or MCP client alike) every project's. */
 const managedCatalog = async (library: AgentMcpLibrary | undefined, caller: Pick<ActionCallContext, "project_id">) =>

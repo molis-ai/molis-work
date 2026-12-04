@@ -19,6 +19,7 @@ import { memoryRuntime } from "./memory/memory-runtime.js";
 import { browserSurfacesFor } from "./browser/browser-surfaces.js";
 import { computerSurfacesFor } from "./computer/computer-surfaces.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
+import { hostBoardPermission } from "./board-permission.js";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-initialization.js";
 import { resolveConfiguredHome } from "./product-home.js";
 
@@ -93,6 +94,8 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         resolveMcpConnection: connectors.resolveMcpConnection, saveMcpConnection: connectors.saveMcpConnection,
         subscribeMcpConnections: connectors.subscribeMcpConnections,
         modelConfiguration: selection => models(store => prologueModelConfiguration(store?.resolveConfiguration(selection) ?? null)),
+        // Which conversation board a model may read or write is the Host's one permission service's answer (§3 P3).
+        boardPermission: hostBoardPermission(localHost.permissions?.service),
         resolveCredential: ref => models(store => {
           const provider = store?.list().find(entry => entry.credential_ref === ref);
           if (provider) return store!.resolveConfiguration({ provider_id: provider.provider_id })?.api_key ?? null;

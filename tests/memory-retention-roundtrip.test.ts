@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { StatementSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { prologueMemoryBackend, memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const DAY = 86_400_000, START = Date.parse("2026-10-23T08:00:00Z");
 const caller = (operation_id: string, extra: Partial<MemoryCaller> = {}): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID,
@@ -28,10 +29,8 @@ async function fixture(t: TestContext) {
     owners: project => ledger.owners(project), candidateOwners: project => ledger.candidateOwners(project),
     projectExists: async id => { await beforeProject?.(); return id === "project-a"; }, deletingProject: () => undefined };
   let calls = 0;
-  const open = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, memory: { ...memoryRuntimePolicy(() => owner),
-      promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide: (caller, request) => service.promotion.decide(caller, request),
-        undo: { prepare: (caller, request) => service.promotion.undo.prepare(caller, request),
-          record: (caller, request) => service.promotion.undo.record(caller, request) } } },
+  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, memory: { ...memoryRuntimePolicy(() => owner),
+      promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide: (caller, request) => service.promotion.decide(caller, request) } },
     modelConfiguration: async () => { calls++; throw new Error("No model in retention tests"); } });
   let adapter = await open();
   const backend = prologueMemoryBackend(async () => adapter.memory!);
@@ -120,7 +119,7 @@ for (const [days, elapsed] of [[1, 1], [14, 14], [14, 15]] as const) {
       notes: f.ledger.candidates(LOCAL_PERSON_ACTOR_ID),
       markers: f.ledger.listMarkers(LOCAL_PERSON_ACTOR_ID, { prefix: "memory-operation:", limit: 100 }) });
     const before = await snapshot();
-    assert.equal(before.canonical[0]!.state, "pending");
+    assert.equal(before.canonical.length, 1, "the SDK lists the pending suggestion");
     assert.equal((await f.service.candidates(caller("before"), { scope: "project" }))[0]!.candidate_id, pending.candidate_id);
     t.mock.timers.setTime(START + elapsed * DAY);
     const read = await f.service.candidates(caller("at-deadline"), { scope: "project" });
@@ -144,7 +143,7 @@ test("QEA-51 · expired candidates release duplicate and per-work limits without
   assert.equal(current.length, 2);
   const raw = await f.raw().candidates.list("project", "project-a");
   assert.equal(raw.length, 5);
-  assert.ok(raw.every(item => item.state === "pending" && item.version === 1), "neither proposal checks nor reads settle old candidates");
+  assert.ok(raw.every(item => item.version === 1), "neither proposal checks nor reads settle old candidates: all five stay pending");
 });
 
 test("QEA-52 · upkeep settles candidate-only scopes with use disabled and does not report formal-memory changes", async t => {
@@ -162,8 +161,8 @@ test("QEA-52 · upkeep settles candidate-only scopes with use disabled and does 
   assert.equal(notes.length, 3);
   assert.ok(notes.every(note => note.state === "expired" && note.version === 2));
   for (const note of notes) {
-    const raw = await f.raw().candidates.get({ scope: note.scope, owner: note.owner, candidate_id: note.candidate_id });
-    assert.equal(raw.state, "expired"); assert.equal(raw.version, 2);
+    assert.equal(await f.raw().candidates.get({ scope: note.scope, owner: note.owner, candidate_id: note.candidate_id }), undefined,
+      "the SDK closed it: no longer a pending suggestion");
   }
   await f.reopen();
   await f.service.upkeep(caller("next-upkeep"), { projects: ["project-a"] });
@@ -182,48 +181,40 @@ test("QEA-52 · upkeep repairs an expired canonical candidate after ledger failu
   });
   await assert.rejects(f.service.upkeep(caller("upkeep"), { projects: ["project-a"] }), /fixture candidate projection failure/);
   broken.mock.restore();
-  const raw = (await f.raw().candidates.list("project", "project-a"))[0]!;
-  assert.equal(raw.state, "expired"); assert.equal(raw.version, 2);
+  assert.deepEqual(await f.raw().candidates.list("project", "project-a"), [], "the SDK closed it before the ledger write failed");
   assert.equal(f.ledger.candidates(LOCAL_PERSON_ACTOR_ID)[0]!.state, "pending");
   await f.reopen();
   assert.deepEqual(await f.service.candidates(caller("query")), []);
   assert.equal(f.ledger.candidates(LOCAL_PERSON_ACTOR_ID)[0]!.state, "pending", "the query does not repair a partial write");
   await f.service.upkeep(caller("later-upkeep"), { projects: ["project-a"] });
-  assert.deepEqual((await f.raw().candidates.list("project", "project-a"))[0], raw);
+  assert.deepEqual(await f.raw().candidates.list("project", "project-a"), []);
   assert.equal(f.ledger.candidates(LOCAL_PERSON_ACTOR_ID)[0]!.state, "expired");
   assert.equal(f.ledger.candidates(LOCAL_PERSON_ACTOR_ID)[0]!.version, 2);
 });
 
-test("QEA-52 · a new upkeep pass resumes the reserved SDK expiry decision after an interrupted terminal write and restart", async t => {
+test("QEA-52 · a new upkeep pass closes the suggestion after an interrupted SDK write and restart", async t => {
   const f = await fixture(t);
   const pending = await f.service.propose(caller("proposal"), proposal("只保留到本周的候选"));
   t.mock.timers.setTime(START + 15 * DAY);
-  let candidateWrites = 0;
-  const prepare = DatabaseSync.prototype.prepare;
-  const broken = t.mock.method(DatabaseSync.prototype, "prepare", function (this: DatabaseSync, sql: string) {
-    const statement = prepare.call(this, sql);
-    if (sql === "INSERT INTO records(kind,id,envelope) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET envelope=excluded.envelope") {
-      const run = statement.run;
-      t.mock.method(statement, "run", function (this: typeof statement, ...values: Parameters<typeof run>) {
-        if (values[0] === "io.molis.work~memory-candidates" && ++candidateWrites === 2) throw new Error("fixture terminal candidate write interrupted");
-        return run.apply(this, values);
-      });
-    }
-    return statement;
+  let recordWrites = 0;
+  // The SDK prepares its statements when the store opens; interrupt the first actual record UPSERT run.
+  const run = StatementSync.prototype.run;
+  const broken = t.mock.method(StatementSync.prototype, "run", function (this: StatementSync, ...values: Parameters<typeof run>) {
+    if (this.sourceSQL === "INSERT INTO records(kind,id,envelope) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET envelope=excluded.envelope"
+      && ++recordWrites === 1) throw new Error("fixture SDK write interrupted");
+    return run.apply(this, values);
   });
   await assert.rejects(f.service.upkeep(caller("first-upkeep"), { projects: ["project-a"] }));
   broken.mock.restore();
-  assert.equal(candidateWrites, 2, "the first SDK decision write happened before the terminal write failed");
-  const stillPending = (await f.raw().candidates.list("project", "project-a"))[0]!;
-  assert.equal(stillPending.state, "pending"); assert.equal(stillPending.version, 1);
-  await assert.rejects(f.raw().candidates.expire({ scope: "project", owner: "project-a", candidate_id: pending.candidate_id,
-    expected_version: 1, operation_id: "a-different-decision" }), { code: "MEMORY_NOT_ACCEPTED" }, "the original SDK reservation really exists");
+  assert.equal(recordWrites, 1);
+  const stillPending = await f.raw().candidates.list("project", "project-a");
+  assert.deepEqual(stillPending.map(one => [one.candidate_id, one.version]), [[pending.candidate_id, 1]], "an interrupted close leaves the suggestion pending");
   await f.reopen();
   await f.service.upkeep(caller("new-upkeep-after-restart"), { projects: ["project-a"] });
-  const current = (await f.raw().candidates.list("project", "project-a"))[0]!;
-  assert.equal(current.state, "expired"); assert.equal(current.version, 2);
-  assert.equal(f.ledger.candidates(LOCAL_PERSON_ACTOR_ID)[0]!.version, 2);
+  assert.deepEqual(await f.raw().candidates.list("project", "project-a"), []);
+  assert.equal(f.ledger.candidates(LOCAL_PERSON_ACTOR_ID)[0]!.state, "expired");
 });
+
 
 test("v2 export and import retain classification, namespace, repeated basis and the absolute deadline", async t => {
   const f = await fixture(t), expires = START + 30 * DAY;

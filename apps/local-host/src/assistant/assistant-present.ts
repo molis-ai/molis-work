@@ -108,9 +108,11 @@ const SIMPLE_STOP_KEYS = {
   "compaction-cancelled": "workbench.assistant-stop.compaction-cancelled",
   guardrail: "workbench.assistant-stop.guardrail",
   "guardrail-error": "workbench.assistant-stop.guardrail-error",
-  "circuit-breaker": "workbench.assistant-stop.circuit-breaker",
   cancelled: "workbench.assistant-stop.cancelled",
   stopped: "workbench.assistant-stop.stopped",
+  "outcome-unknown": "workbench.assistant-stop.outcome-unknown",
+  "path-protected": "workbench.assistant-stop.path-protected",
+  "storage-unavailable": "workbench.assistant-stop.storage-unavailable",
   "model-error": "workbench.assistant-stop.model-error",
 } as const satisfies Readonly<Record<Exclude<PrologueStopCategory, "turn-limit" | "budget">, string>>;
 
@@ -195,11 +197,11 @@ const ACTIVITY_VERBS: Readonly<Record<string, string>> = { ...TOOL_ACTIVITY_VERB
 /** Activity in the person's terms: what was looked up, read or changed — not the tool log. */
 export function presentActivity(activity: readonly AgentToolActivity[], titles: CapabilityTitles | undefined, ended = false): AssistantActivity[] {
   return activity.flatMap(item => {
-    if (item.name === "reasoning" || item.name === "context-remaining" || item.name === "acknowledge-inputs" || item.name === "board-wait") return [];
-    // Sub-task traffic and task-board steps are not the assistant's own steps: the panel gets their words with the
-    // subagent / board surface (43-1), not as raw tool names.
+    if (item.name === "reasoning" || item.name === "context-remaining") return [];
+    // Sub-task traffic, messages to other sessions and task-board steps are not the assistant's own steps: the panel gets
+    // their words with the subagent / board surface (43-1), not as raw tool names.
     if (item.name === "dispatch-subagent" || item.name === "await-subagents" || item.name === "steer-subagent"
-      || item.name === "board-read" || item.name === "board-report") return [];
+      || item.name === "session-send" || item.name.startsWith("board-")) return [];
     const verb = desktopVerb(item, ACTIVITY_VERBS[item.name] ?? item.name);
     const named = titles?.get(shownActivityTarget(item.target));
     const target = (verb === "read" || verb === "change" || verb === "suggest") && named ? `${named.provider} · ${named.title}` : shownActivityTarget(item.target);

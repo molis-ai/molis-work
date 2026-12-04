@@ -1,7 +1,7 @@
 /** Serializable execution facts from the shared inference service; absent counts remain unknown. */
 export interface BoundedInferenceReceipt {
   readonly run_ref: { readonly kind: "run"; readonly id: string; readonly revision: number };
-  readonly state: "completed" | "failed" | "cancelled" | "tripped" | "circuit-tripped";
+  readonly state: "completed" | "failed" | "cancelled" | "tripped";
   readonly configuredModel: string;
   readonly reportedModels: readonly string[];
   readonly usage: readonly {

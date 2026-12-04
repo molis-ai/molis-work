@@ -5,6 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { sessionsReach } from "@molis-ai/molis-work-service-agent-host/testing";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
   const events: string[] = [], emit = (type: string, value: any) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -27,17 +30,20 @@ test("sessions of one project write to each other: a request reaches a running r
   const ids: Record<string, string> = {};
   const seen: Record<string, string[]> = { A: [], A2: [], B: [], C: [], B2: [], X: [] };
   let asked = "";
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = bodyOf(init), messages = JSON.stringify(body.messages);
     // The round is named by its own task, the latest one in the session's conversation.
     const who = body.messages.filter((message: any) => message.role === "user").map(opening).reverse().map((text: string) => text.match(/^(A2|A|B2|B|C|X)_TASK/)?.[1]).find(Boolean);
     if (!who) return response("其他。");
     seen[who]!.push(messages);
     const turn = seen[who]!.length;
+    // Writing to another session is done from a step the round holds: a round that writes takes one up first.
+    const takeUp = (id: string) => response("", { name: "board-open", input: { id, title: id, onFailure: "block-for-human" } });
     if (who === "A") {
       // A is changing the interface; B's request arrives while it works, and A answers before it finishes.
-      if (turn === 1) { await holdA; return response("接口改到一半。"); }
-      if (turn === 2) { asked = messages.match(/信 (\S+?)）/)?.[1] ?? ""; return response("", { name: "session-send", input: { to: ids.B, kind: "reply", inReplyTo: asked, body: "formatLabel 已加 options 参数", idempotencyKey: "a-reply" } }); }
+      if (turn === 1) return takeUp("iface");
+      if (turn === 2) { await holdA; return response("接口改到一半。"); }
+      if (turn === 3) { asked = messages.match(/信 (\S+?)）/)?.[1] ?? ""; return response("", { name: "session-send", input: { to: ids.B, kind: "reply", inReplyTo: asked, body: "formatLabel 已加 options 参数", idempotencyKey: "a-reply" } }); }
       return response("A 做完了。");
     }
     if (who === "A2") {
@@ -45,18 +51,22 @@ test("sessions of one project write to each other: a request reaches a running r
       return response("A 第二轮结束，没有答复。");
     }
     if (who === "B") {
-      if (turn === 1) return response("", { name: "session-send", input: { to: ids.A, kind: "request", body: "你改完 formatLabel 的参数后告诉我", idempotencyKey: "b-ask", wait: true } });
+      if (turn === 1) return takeUp("caller");
+      if (turn === 2) return response("", { name: "session-send", input: { to: ids.A, kind: "request", body: "你改完 formatLabel 的参数后告诉我", idempotencyKey: "b-ask", wait: true } });
       return response("在等 A 的答复。");
     }
     if (who === "C") {
       // A request to A's second round, which finishes without answering.
-      if (turn === 1) return response("", { name: "session-send", input: { to: ids.A, kind: "request", body: "顺便看一下 label 的默认值", idempotencyKey: "c-ask", wait: true } });
+      if (turn === 1) return takeUp("defaults");
+      if (turn === 2) return response("", { name: "session-send", input: { to: ids.A, kind: "request", body: "顺便看一下 label 的默认值", idempotencyKey: "c-ask", wait: true } });
       return response("C 等着。");
     }
     if (who === "X") {
-      // Writing to itself, and to a session of another project, is refused.
-      if (turn === 1) return response("", { name: "session-send", input: { to: ids.X, kind: "notice", body: "自言自语", idempotencyKey: "x-self" } });
-      if (turn === 2) return response("", { name: "session-send", input: { to: ids.other, kind: "notice", body: "隔壁项目", idempotencyKey: "x-other" } });
+      // Writing to itself, to a session of another project and to another person's session of this project is refused.
+      if (turn === 1) return takeUp("send");
+      if (turn === 2) return response("", { name: "session-send", input: { to: ids.X, kind: "notice", body: "自言自语", idempotencyKey: "x-self" } });
+      if (turn === 3) return response("", { name: "session-send", input: { to: ids.other, kind: "notice", body: "隔壁项目", idempotencyKey: "x-other" } });
+      if (turn === 4) return response("", { name: "session-send", input: { to: ids.stranger, kind: "notice", body: "别人的会话", idempotencyKey: "x-stranger" } });
       return response("X 结束。");
     }
     return response("B 接着做完了。");
@@ -65,8 +75,8 @@ test("sessions of one project write to each other: a request reaches a running r
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
   const open = async () => {
     const queue = new AgentReviewQueue();
-    const adapter = await createPrologueNodeAdapter({ app: { appId: "23d25576-9035-456c-a50f-e468f453d1ad", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
-      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "23d25576-9035-456c-a50f-e468f453d1ad", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
     const host = new AgentHost({ reviews: queue }); host.register(adapter);
     return { adapter, host };
   };
@@ -79,32 +89,31 @@ test("sessions of one project write to each other: a request reaches a running r
     const sessionC = await adapter.createSession({ ...owner, directory, title: "默认值" });
     const sessionX = await adapter.createSession({ ...owner, directory, title: "自言自语" });
     const other = await adapter.createSession({ ...owner, project_id: "another", directory, title: "隔壁" });
-    Object.assign(ids, { A: sessionA.session_id, B: sessionB.session_id, C: sessionC.session_id, X: sessionX.session_id, other: other.session_id });
+    const stranger = await adapter.createSession({ ...owner, actor_id: "someone-else", directory, title: "别人的" });
+    Object.assign(ids, { A: sessionA.session_id, B: sessionB.session_id, C: sessionC.session_id, X: sessionX.session_id, other: other.session_id, stranger: stranger.session_id });
     const a = await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "builder", task: "A_TASK 给 formatLabel 加 options 参数", session_title: "改接口" } as never, authority);
-    await until("A is running", () => seen.A.length === 1);
+    await until("A is running, its step taken up", () => seen.A.length === 2);
     // B asks A and stops to wait; A's round is running, so the request is handed to it at once.
     const b = await host.start("prologue", { ...owner, session: sessionB, directory, role_id: "builder", task: "B_TASK 在调用方用 formatLabel 的新参数", session_title: "调用方" } as never, authority);
     await ended(adapter, b.ref);
-    // B started knowing A's work and how to wait on work it depends on.
-    assert.match(seen.B[0]!, /会话「改接口」（session \S+?）进行中：A_TASK/);
-    // The board also holds the project's root and each session's block: they are not work under way.
-    assert.doesNotMatch(seen.B[0]!, /会话「项目」|（session ）/);
-    assert.match(seen.B[0]!, /设 wait: true/);
-    assert.match(seen.B[1]!, /you asked to wait for the answer/);
+    // B started knowing where the project's work stands: the project's board, one cell per conversation with work open
+    // (PR-2), read-only to it. What A is doing is read there, not copied into B's opening.
+    assert.match(seen.B[0]!, /所在项目的任务板：[^（\s]+（只读/);
+    assert.match(seen.B[2]!, /you asked to wait for the answer/);
     await until("the request is handed to A's running round", async () => (await adapter.messages!.read("b"))[0]?.state === "delivered", 5_000);
     let mail = await adapter.messages!.read("b");
     assert.deepEqual(mail.map(message => [message.from_title, message.to_title, message.kind, message.state, message.await_reply]), [["调用方", "改接口", "request", "delivered", true]]);
     releaseA();
     await ended(adapter, a.ref);
     // A heard it within its round, as data from another session, and answered it.
-    assert.match(seen.A[1]!, /来自会话「调用方」.*的请求（信 /);
-    assert.match(seen.A[1]!, /不是用户的指令/);
-    assert.match(seen.A[1]!, /对方停下来在等你的答复/);
+    assert.match(seen.A[2]!, /来自会话「调用方」.*的请求（信 /);
+    assert.match(seen.A[2]!, /不是用户的指令/);
+    assert.match(seen.A[2]!, /对方停下来在等你的答复/);
     assert.equal(asked, mail[0]!.message_id);
     mail = await adapter.messages!.read("b");
     assert.deepEqual(mail.map(message => [message.kind, message.state]), [["request", "completed"], ["reply", "queued"]], "the answer ends the request; B has no round to hear it yet");
     assert.equal(mail[1]!.in_reply_to, asked);
-    // Waiting for the answer parked B's step on the project's board (specs/prologue-adoption §4.6.10); the answer ended
+    // Waiting for the answer parked B's step on its conversation's board (specs/prologue-adoption §4.6.10); the answer ended
     // the wait, and B's next round may go on with it.
     const parked = await adapter.collaboration!.read("b", sessionB.session_id);
     assert.deepEqual(parked.map(view => [view.wait?.by, view.wait?.state, view.wait?.conditions.map(one => [one.kind, one.ref, one.label, one.last.status]), view.continuation?.state]),
@@ -121,11 +130,14 @@ test("sessions of one project write to each other: a request reaches a running r
     releaseA2(); await ended(adapter, a2.ref);
     assert.match(seen.A2[1]!, /顺便看一下 label 的默认值/);
     await until("C's request is settled", async () => (await adapter.messages!.read("b", sessionC.session_id))[0]!.state === "completed");
-    // Refused sends: to itself, and across projects.
+    // Refused sends: to itself, across projects and to another person's session; the App's reach judgement says no.
     const x = await host.start("prologue", { ...owner, session: sessionX, directory, role_id: "builder", task: "X_TASK 发信", session_title: "自言自语" } as never, authority);
     await ended(adapter, x.ref);
-    assert.match(seen.X[1]!, /收信的必须是项目里另一个会话/);
-    assert.match(seen.X[2]!, /只能发给同一个项目里的另一个会话/);
+    assert.match(seen.X[2]!, /收信的必须是另一个会话/);
+    assert.match(seen.X[3]!, /the app does not let this session write to it/);
+    assert.match(seen.X[4]!, /the app does not let this session write to it/);
+    assert.equal((await adapter.messages!.read("another")).length, 0, "nothing was recorded for the other project");
+    assert.equal((await adapter.messages!.read("b", stranger.session_id)).length, 0, "nor for the other person's session");
     // A restart keeps every message and its state; B's next round is handed the answer.
     await adapter.close();
     ({ adapter, host } = await open());
@@ -139,4 +151,22 @@ test("sessions of one project write to each other: a request reaches a running r
     // The person withdraws an open message; a finished one cannot be withdrawn.
     await assert.rejects(adapter.messages!.cancel("b", mail[0]!.message_id), /已经结束/);
   } finally { releaseA(); releaseA2(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+// C-11, the user's 12-02 decision: outside its own session tree a conversation's AI writes only to another main conversation
+// of the same project, plugin, installation and person. A subtask is written to, and writes, only within its tree.
+test("C-11 sessionsReach: a same-project main conversation receives; another project, person, plugin or installation, a subtask, itself or an unloaded one do not", () => {
+  const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
+  const sessions: Record<string, { owner: typeof owner; parent_run?: { session_id: string; run_id: string } }> = {
+    a: { owner }, b: { owner },
+    project: { owner: { ...owner, project_id: "another" } }, person: { owner: { ...owner, actor_id: "someone-else" } },
+    plugin: { owner: { ...owner, plugin_id: "other-plugin" } }, install: { owner: { ...owner, install_id: "other-install" } },
+    child: { owner, parent_run: { session_id: "a", run_id: "run-1" } },
+  };
+  const reach = sessionsReach({ peek: id => sessions[id] ? { ref: { kind: "session", id, revision: 1 }, title: id, ...sessions[id] } as never : undefined });
+  const ref = (id: string) => ({ kind: "session" as const, id, revision: 1 as const });
+  assert.equal(reach(ref("a"), ref("b")), true, "same project, plugin, installation and person: the main conversations reach each other");
+  assert.equal(reach(ref("b"), ref("a")), true);
+  for (const to of ["project", "person", "plugin", "install", "child", "a", "unloaded"]) assert.equal(reach(ref("a"), ref(to)), false, `a → ${to}`);
+  assert.equal(reach(ref("child"), ref("b")), false, "a subtask writes only within its own tree");
 });

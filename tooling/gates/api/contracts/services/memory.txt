@@ -6,6 +6,8 @@ export declare const MEMORY_CONFIGURE_PERMISSION = "memory:configure";
 
 export declare const MEMORY_CONSUMERS: readonly MemoryConsumer[];
 
+export declare const MEMORY_DISABLED_REASONS: readonly ["person", "assistant", "expired", "unused", "basis-gone"];
+
 export declare const MEMORY_EXPORT_PERMISSION = "memory:export";
 
 export declare const MEMORY_FORMAL_KINDS: readonly MemoryFormalKind[];
@@ -164,7 +166,7 @@ export interface MemoryChange {
     moved_to?: "personal" | "project";
 }
 
-export type MemoryChangeKind = "kept" | "auto_kept" | "replaced" | "auto_replaced" | "merged" | "edited" | "restored" | "moved" | "disabled" | "auto_disabled" | "enabled" | "paused" | "resumed" | "removed" | "accepted" | "imported" | "cleared";
+export type MemoryChangeKind = "kept" | "auto_kept" | "replaced" | "auto_replaced" | "merged" | "edited" | "restored" | "moved" | "disabled" | "auto_disabled" | "enabled" | "resumed" | "removed" | "accepted" | "imported" | "cleared";
 
 export interface MemoryChangeRecord extends MemoryChange {
     operation_id?: string;
@@ -218,6 +220,8 @@ export interface MemoryClearResult {
 
 export type MemoryConsumer = "assistant" | "agent" | "ui" | "plugin" | "mcp";
 
+export type MemoryDisabledReason = (typeof MEMORY_DISABLED_REASONS)[number];
+
 export interface MemoryEvidence {
     kind: string;
     text?: string;
@@ -254,11 +258,7 @@ export interface MemoryExportPackage {
         namespace?: string;
         state?: {
             disabled?: {
-                reason?: string;
-                at: string | null;
-            };
-            paused?: {
-                reason?: string;
+                reason: MemoryDisabledReason;
                 at: string | null;
             };
         };
@@ -329,7 +329,7 @@ export interface MemoryItem {
     evidence: MemoryEvidence[];
     applies: MemoryApplies;
     state: MemoryState;
-    state_reason: string | null;
+    state_reason: MemoryDisabledReason | null;
     expires_at: string | null;
     approved_by: MemoryApproval | null;
     plugin_id: string | null;
@@ -491,7 +491,7 @@ export interface MemoryMetaRecord {
     evidence: MemoryEvidence[];
     applies: MemoryApplies;
     state: MemoryState;
-    state_reason: string | null;
+    state_reason: MemoryDisabledReason | null;
     expires_at: string | null;
     approved_by: MemoryApproval | null;
     plugin_id: string | null;
@@ -773,7 +773,7 @@ export interface MemorySignalResult {
 
 export type MemorySource = "said" | "accepted" | "auto" | "imported" | "manual" | "plugin";
 
-export type MemoryState = "active" | "disabled" | "paused";
+export type MemoryState = "active" | "disabled";
 
 export type MemoryUndoPlan = {
     action: "remove";
@@ -785,9 +785,7 @@ export type MemoryUndoPlan = {
     clear_expiry?: boolean;
 } | {
     action: "disable";
-} | {
-    action: "pause";
-    change_id: string;
+    reason?: MemoryDisabledReason;
 } | {
     action: "recreate";
     text: string;
@@ -810,7 +808,7 @@ export interface MemoryUpkeepReport {
     expired: number;
     unused: number;
     merged: number;
-    paused: number;
+    basis_gone: number;
     resumed: number;
     pairs: number;
     tidied: boolean;
@@ -871,6 +869,8 @@ export interface MemoryWriteResult {
 export declare function isCompleteMemoryPrefs(value: unknown): value is MemoryPrefs;
 
 export declare function isMemoryClassRestrictions(value: unknown): value is MemoryClassRestriction[];
+
+export declare const isMemoryDisabledReason: (value: unknown) => value is MemoryDisabledReason;
 
 export declare const isMemoryPluginScene: (value: unknown) => value is MemoryPluginScene;
 

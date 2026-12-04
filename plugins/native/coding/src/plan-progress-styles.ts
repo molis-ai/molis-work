@@ -14,7 +14,6 @@ export const CODING_PLAN_PROGRESS_STYLES = `/* Running plan: the round's own ste
 .coding-plan-step[data-state=running] .coding-board-node strong { font-weight:500; }
 .coding-plan-step:is([data-state=skipped],[data-state=cancelled]) .coding-board-node strong { color:var(--faint); text-decoration:line-through; }
 .coding-plan-step[data-inserted=true] .coding-board-node strong::after { content:attr(data-inserted-label); margin-left:8px; padding:0 8px; border-radius:999px; background:color-mix(in srgb,var(--blue) 12%,transparent); color:var(--blue); font-size:11px; text-decoration:none; }
-.coding-plan-offer { display:flex; align-items:center; gap:8px; margin:4px 0; padding:4px 8px; border:1px dashed var(--line); border-radius:8px; }
 .coding-plan-form { display:grid; gap:8px; margin:4px 0 8px 32px; padding:8px; border:1px solid var(--line); border-radius:8px; }
 .coding-plan-form .mw-input { height:30px; font-size:13px; }
 .coding-plan-form-actions { display:flex; justify-content:flex-end; gap:8px; }

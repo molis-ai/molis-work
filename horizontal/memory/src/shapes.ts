@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AgentMemoryMeta } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MEMORY_FORMAL_KINDS, type MemoryCandidate, type MemoryCandidateRecord, type MemoryChange, type MemoryChangeRecord, type MemoryExportPackage, type MemoryFormalKind, type MemoryRevision, type MemoryRevisionView } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_FORMAL_KINDS, isMemoryDisabledReason, type MemoryDisabledReason, type MemoryCandidate, type MemoryCandidateRecord, type MemoryChange, type MemoryChangeRecord, type MemoryExportPackage, type MemoryFormalKind, type MemoryRevision, type MemoryRevisionView } from "@molis-ai/molis-work-contracts/services/memory";
 import { completeRevisionSnapshot } from "./classification.js";
 import { memoryErrors } from "./errors.js";
 import { fromAppliesWhen } from "./facts.js";
@@ -53,26 +53,17 @@ function normalizeImportState(
   at: string,
   refuse: (why: string) => never,
 ): MemoryExportPackage["entries"][number]["state"] {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) refuse(`${at}的状态字段损坏`);
-  if (Object.keys(raw).some(key => key !== "disabled" && key !== "paused")) refuse(`${at}的状态字段损坏`);
-  const state = raw as { disabled?: unknown; paused?: unknown };
-  if (state.disabled !== undefined && state.paused !== undefined) refuse(`${at}同时带停用和暂停`);
-  const normalizeMark = (mark: unknown): { reason?: string; at: string | null } => {
-    if (!mark || typeof mark !== "object" || Array.isArray(mark)
-      || Object.keys(mark).some(key => key !== "reason" && key !== "at")) refuse(`${at}的状态字段损坏`);
-    const record = mark as { reason?: unknown; at?: unknown };
-    const reason = record.reason === undefined ? undefined
-      : typeof record.reason === "string" ? record.reason.trim() : refuse(`${at}的状态说明损坏`);
-    if (reason !== undefined && (!reason || reason.length > 200)) refuse(`${at}的状态说明损坏`);
-    const markAt = record.at === null || record.at === undefined ? null
-      : typeof record.at === "string" && Number.isFinite(Date.parse(record.at)) ? record.at
-        : refuse(`${at}的状态时间损坏`);
-    return { ...(reason === undefined ? {} : { reason }), at: markAt };
-  };
-  return {
-    ...(state.disabled !== undefined ? { disabled: normalizeMark(state.disabled) } : {}),
-    ...(state.paused !== undefined ? { paused: normalizeMark(state.paused) } : {}),
-  };
+  if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).some(key => key !== "disabled")) refuse(`${at}的状态字段损坏`);
+  const mark = (raw as { disabled?: unknown }).disabled;
+  if (mark === undefined) return {};
+  if (!mark || typeof mark !== "object" || Array.isArray(mark)
+    || Object.keys(mark).some(key => key !== "reason" && key !== "at")) refuse(`${at}的状态字段损坏`);
+  const record = mark as { reason?: unknown; at?: unknown };
+  if (!isMemoryDisabledReason(record.reason)) refuse(`${at}的停用原因不是可识别的一种`);
+  const markAt = record.at === null || record.at === undefined ? null
+    : typeof record.at === "string" && Number.isFinite(Date.parse(record.at)) ? record.at
+      : refuse(`${at}的状态时间损坏`);
+  return { disabled: { reason: record.reason as MemoryDisabledReason, at: markAt } };
 }
 /** A package is read whole before anything is written: one malformed entry and the whole import is refused. */
 export function readPackage(pack: unknown): MemoryExportPackage["entries"] {
@@ -112,7 +103,7 @@ export function readPackage(pack: unknown): MemoryExportPackage["entries"] {
     const normalizedState = item.state === undefined ? undefined : normalizeImportState(item.state, at, refuse);
     return { text: item.text.trim(), kind: item.kind, source: "imported", basis: item.basis, applies: structuredClone(item.applies ?? {}), origin: item.origin, expires_at: item.expires_at ?? null,
       classification: structuredClone(classification!), ...(session ? { session_ref: { ...session } } : {}), ...(item.namespace ? { namespace: item.namespace } : {}),
-      ...(normalizedState && (normalizedState.disabled || normalizedState.paused) ? { state: normalizedState } : {}) };
+      ...(normalizedState?.disabled ? { state: normalizedState } : {}) };
   });
 }
 

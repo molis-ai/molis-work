@@ -25,11 +25,8 @@ export function renderInputReceiptsExample(say: CatalogSay = resolveCatalogSay()
   const turns = [
     { turn_id: 't1', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-1'), steer: { id: 'steer-1', state: 'received' } },
     { turn_id: 't2', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-2'), steer: { id: 'steer-2', state: 'applied' } },
-    { turn_id: 't3', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-3'), steer: { id: 'steer-3', state: 'read', model_claim: {
-      treatment: 'later-step', kind: 'request', targets: [{ kind: 'board-node', board: 'plan', id: 'n4' }], impacts: ['scope', 'acceptance'],
-      note: say('workbench.catalog-board.ex.rc-turn-3-note'), tool_call_id: 'call-9', revisions: 2 } }, open: true },
-    { turn_id: 't4', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-4'), steer: { id: 'steer-4', state: 'read', model_claim: {
-      treatment: 'needs-clarification', kind: 'question', targets: [{ kind: 'pending', id: 'pend-2' }], impacts: [], revisions: 1 },
+    { turn_id: 't3', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-3'), steer: { id: 'steer-3', state: 'read' }, open: true },
+    { turn_id: 't4', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-4'), steer: { id: 'steer-4', state: 'read',
       questions: [{ pending_id: 'pend-2', state: 'open' }] } },
     { turn_id: 't5', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-5'), steer: { id: 'steer-5', state: 'read' } },
     { turn_id: 't6', kind: 'user', text: say('workbench.catalog-board.ex.rc-turn-6'), steer: { id: 'steer-6', state: 'unread' } },
@@ -47,7 +44,7 @@ export function renderInputReceiptsExample(say: CatalogSay = resolveCatalogSay()
       const bubble=document.createElement('p');bubble.className='msg';bubble.dataset.kind=turn.kind;bubble.textContent=turn.text;assistant.append(bubble);const b=ui.line(assistant,turn,{awaiting_input:turn.turn_id==='t1'?[{}]:[]},act);if(b)assistant.append(b);
       if(turn.open){a?.setAttribute('open','');b?.setAttribute('open','');delete turn.open;}}};
     paint();
-    const steps=[{state:'read'},{state:'read',model_claim:{treatment:'apply-now',kind:'constraint',targets:[],impacts:['constraint'],revisions:1}}];
+    const steps=[{state:'read'}];
     document.querySelector('[data-rc-step]')?.addEventListener('click',()=>{const next=steps.shift();if(!next)return;Object.assign(turns[1].steer,next);paint();
       requestAnimationFrame(()=>requestAnimationFrame(()=>{const said=document.querySelector('[data-mw-announce=polite]')?.textContent;const out=document.querySelector('[data-rc-said]');if(out&&said)out.textContent=said;}));});
   })();`;

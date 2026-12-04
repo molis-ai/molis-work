@@ -81,7 +81,8 @@ test("QEA-50 · unreadable memory suggestions keep the conversation and draft, r
   await browser.click(`${attention} .assistant-item-actions button`);
   await waitWork(browser, id, view => view.memory_candidates === undefined);
   const stored = await browser.evaluate<{ items: { text: string; version: number }[]; changes: { text: string; kind: string }[] }>("fetch('/api/memory/overview?scope=personal').then(response => response.json())");
-  assert.deepEqual(stored.items.filter(item => item.text === candidate.text).map(item => item.version), [1], "the real owner has exactly one first version after the normal Keep action");
+  // A suggestion and the memory it becomes are one record (SDK memory shape 2): written as a suggestion at 1, kept in place at 2.
+  assert.deepEqual(stored.items.filter(item => item.text === candidate.text).map(item => item.version), [2], "the real owner has exactly one memory, the suggestion's own record one version on, after the normal Keep action");
   assert.equal(stored.changes.filter(change => change.text === candidate.text && change.kind === "accepted").length, 1, "the decision creates one business ledger change");
   await failReads();
   await browser.navigate(() => browser.command("Page.reload", { ignoreCache: true }, browser.sessionId));

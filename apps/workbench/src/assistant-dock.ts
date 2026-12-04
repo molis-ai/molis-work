@@ -87,7 +87,6 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
             </section>
             <section class="assistant-block assistant-block--attention" data-assistant-block="attention" aria-label="${uiText("workbench.assistant-dock.still-waiting")}" hidden></section>
             <section class="assistant-block" data-assistant-block="path" aria-label="${uiText("workbench.assistant-dock.path")}" hidden></section>
-            <section class="assistant-block" data-assistant-block="agreements" aria-label="${uiText("workbench.assistant-dock.what-ai-noted-agreed")}" hidden></section>
             <section class="assistant-block" data-assistant-block="environment" aria-label="${uiText("workbench.assistant-dock.where-runs")}" hidden></section>
             <section class="assistant-block" data-assistant-block="materials" aria-label="${uiText("workbench.assistant-dock.context")}" hidden></section>
             <section class="assistant-block" data-assistant-block="tools" aria-label="${uiText("workbench.assistant-dock.connections-tools")}" hidden></section>

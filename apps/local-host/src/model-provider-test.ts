@@ -16,6 +16,8 @@ export async function testConfiguredModel(selection: ResolvedModelSelection) {
       storageRoot: path.join(directory, "runtime"),
       modelConfiguration: async () => prologueModelConfiguration(selection),
       resolveCredential: (ref) => ref === selection.provider.credential_ref ? selection.api_key : null,
+      // The check's one round has no board tools, so no board is ever asked for.
+      boardPermission: () => false,
     });
     const session = await adapter.createSession({
       project_id: "model-settings", plugin_id: "host", install_id: "host", actor_id: "user",

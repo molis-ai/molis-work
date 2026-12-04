@@ -8,6 +8,8 @@ import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-wor
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 // specs/ai-interaction-experience AC-08: two places answer one question. AC-07 (a question outliving the Host closing) is met
 // by BL-156: a normal shutdown parks the waiting round and its question is answered after reopening (interaction-parked-answer,
@@ -26,14 +28,14 @@ const ENDED = ["completed", "failed", "stopped", "cancelled"];
 async function fixture(t: import("node:test").TestContext, name: string) {
   const home = await mkdtemp(join(tmpdir(), `interaction-${name}-`));
   const bodies: Array<{ messages?: unknown }> = [];
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
     bodies.push(JSON.parse(await new Request(input, init).text()) as { messages?: unknown });
     return bodies.length === 1 ? cogniaScriptedResponse({ name: "ask-user", input: ASKED }) : cogniaModelResponse("复盘会已安排。");
   });
-  const open = () => createPrologueNodeAdapter({ app: { appId: `23a42a8f-e27f-4ce0-a21a-e785f48b36e4${name}-test`, appVersion: "1.0.0" },
+  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: `23a42a8f-e27f-4ce0-a21a-e785f48b36e4${name}-test`, appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"), questionTypes: hostQuestionTypes(), referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue(),
     readReferences: async (_owner, picked) => picked.map(item => item.id === "g1" ? { label: "Q4 发布" } : null),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",
   });
   t.after(() => rm(home, { recursive: true, force: true }));

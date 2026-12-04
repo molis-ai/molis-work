@@ -8,7 +8,6 @@ import { LocalMcpServer, MolisWorkLocalHost, createMolisWorkLocalHost, molisWork
 import { GOALS_PLUGIN_ID, goalsActions, renderWorkEventBody } from "@molis-ai/molis-work-plugin-goals";
 import { withGoalLocale } from "./goals-page-mount.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { RECEIPT_WORDS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAvailability, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { GoalWorkEventRecord } from "@molis-ai/molis-work-plugin-goals/contract";
@@ -344,7 +343,7 @@ test("RCPT-382: the timeline says which session read what, how it will be handle
     const page = await r.person.invoke(goalsActions.historyItem, { goal_id, item_id: said.event_id });
     assert.ok(page, "the timeline opens the record");
     assert.ok(page.html.includes(`Claude Code 会话 ack-sess 在记录进度 ${note.observed_event_cursor} 读到了你的笔记「${reference.title}」`), page.html);
-    for (const part of [`处理方式：${RECEIPT_WORDS.TREATMENT["later-step"]}`, SAID, "AI 自己说的，Molis 没有核对", `data-locate-event="${note.event_id}"`, "定位到被说明的记录"]) {
+    for (const part of ["处理方式：留到后面某一步", SAID, "AI 自己说的，Molis 没有核对", `data-locate-event="${note.event_id}"`, "定位到被说明的记录"]) {
       assert.ok(page.html.includes(part), `the card shows ${part}`);
     }
 

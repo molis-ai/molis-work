@@ -125,7 +125,8 @@ test("AC-22: Coding answers a typed questionnaire through the shared question ca
   await writeFile(new URL("coding-question-card.png", evidence), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
   await click(`${card} [data-ix-field="q0"] [data-ix-option="1"]`);
   await click(`${card} [data-ix-field="q1"] [data-ix-option="0"]`);
-  await waitFor(`window.__drafts.some(drafts => Object.values(drafts).some(values => JSON.stringify(values.q0) === '["1"]' && JSON.stringify(values.q1) === '["0"]'))`, 10_000);
+  // A choice keeps its pick beside its own 「其他」 words (Prologue opens 「其他」 on a choice unless the question closes it).
+  await waitFor(`window.__drafts.some(drafts => Object.values(drafts).some(values => JSON.stringify(values.q0?.picked) === '["1"]' && JSON.stringify(values.q1?.picked) === '["0"]'))`, 10_000);
 
   await click(`${card} [data-ix-action="answer"]`);
   for (let i = 0; i < 600 && bodies.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 50));
@@ -153,7 +154,7 @@ test("AC-25, AC-10-3: Coding's next step answers a single choice through the car
     if (args[1] && typeof args[1].body === 'string' && args[1].body.includes('"kind":"answer"')) window.__answers.push(JSON.parse(args[1].body)); return original(...args); }; })()`);
   await click(`${steps}:nth-child(2)`);
   await waitFor(`window.__answers.length === 1`, 10_000);
-  assert.equal(await evaluate<string>(`JSON.stringify(window.__answers[0].values)`), JSON.stringify({ q0: ["1"] }), "the card's own fields, with the option pressed");
+  assert.equal(await evaluate<string>(`JSON.stringify(window.__answers[0].values)`), JSON.stringify({ q0: { picked: ["1"], other: "" } }), "the card's own fields, with the option pressed");
   for (let i = 0; i < 600 && bodies.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 50));
   assert.match(JSON.stringify(bodies[1]?.messages ?? ""), /导出/, "the model hears the option pressed in the row");
   await waitFor(`!document.querySelector('${coding} [data-coding-question]') && document.querySelector('${coding} [data-coding-steps]').hidden`, 15_000);
@@ -224,7 +225,7 @@ test("AC-27-5: Coding answers words, a number, a date and a date and time, and a
 const MOD = process.platform === "darwin" ? 4 : 2, SHIFT = 8;
 const KEYS: Record<string, [code: string, keyCode: number, text?: string]> = { Tab: ["Tab", 9], Enter: ["Enter", 13, "\r"], " ": ["Space", 32, " "], ArrowDown: ["ArrowDown", 40] };
 /** A key as the browser takes typing: Tab moves focus, Enter and Space press a button. */
-async function press({ command, sessionId }: { command: <T>(method: string, params: object, session?: string) => Promise<T>; sessionId: string }, key: string, modifiers = 0) {
+async function press({ command, sessionId }: { command: <T>(method: string, params: Record<string, unknown>, session?: string) => Promise<T>; sessionId: string }, key: string, modifiers = 0) {
   const [code, windowsVirtualKeyCode, text] = KEYS[key]!;
   await command("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode, modifiers, ...(text && !modifiers ? { text } : {}) }, sessionId);
   await command("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode, modifiers }, sessionId);
@@ -360,6 +361,8 @@ test("AC-10-3, AC-10-4, AC-10-5, AC-10-8: Coding's card by keyboard and input me
   assert.deepEqual(await focused(), ["q0", "radio", "1"], "the arrow keys move between the options");
   await evaluate(`window.__moving('pick').then(seen => window.__motion.push(seen))`);
   await press(opened, "Tab");
+  assert.deepEqual(await focused(), ["q0", null, null], "Tab goes on to the question's own 「其他」 words");
+  await press(opened, "Tab");
   assert.deepEqual(await focused(), ["t1", null, null], "Tab goes on to the next question");
 
   // AC-10-4: pinyin being composed is no draft, and the input method's Enter neither answers nor moves on; the chosen words are kept.
@@ -390,7 +393,7 @@ test("AC-10-3, AC-10-4, AC-10-5, AC-10-8: Coding's card by keyboard and input me
   await press(opened, "Enter", MOD);
   await waitFor(`window.__answers.length === 1`, 10_000);
   const values = await evaluate<Record<string, unknown>>(`window.__answers[0].values`);
-  assert.deepEqual({ q0: values.q0, q2: values.q2, t1: JSON.stringify(values.t1).includes("测试") }, { q0: ["1"], q2: ["0"], t1: true }, "⌘/Ctrl+Enter answers with what the keyboard picked");
+  assert.deepEqual({ q0: values.q0, q2: values.q2, t1: JSON.stringify(values.t1).includes("测试") }, { q0: { picked: ["1"], other: "" }, q2: { picked: ["0"], other: "" }, t1: true }, "⌘/Ctrl+Enter answers with what the keyboard picked");
   for (let i = 0; i < 600 && bodies.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 50));
   assert.match(JSON.stringify(bodies[1]?.messages ?? ""), /导出/);
   await waitFor(`!document.querySelector('${coding} [data-coding-question]')`, 15_000);

@@ -18,7 +18,6 @@ export type CodingProviderRequest = { messages: Array<{ content: string | Array<
 
 /** Real HTTP, catalog, workspace authorization, Agent Host and the installed SDK; only the provider response is controlled. */
 export async function codingProductHost(t: TestContext, respond: (request: CodingProviderRequest, turn: number) => Response | Promise<Response>, options: {
-  loopbackProvider?: boolean;
   pluginFixtures?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["pluginFixtures"];
 } = {}) {
   const home = await mkdtemp(join(tmpdir(), "coding-product-")), directory = join(home, "work");
@@ -39,7 +38,7 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
   const requests: CodingProviderRequest[] = [];
   // Every Provider request, including Knowledge and invalid JSON; kept in memory, never printed as diagnostics.
   const providerRequests: string[] = [];
-  const provider = options.loopbackProvider ? createServer(async (request, response) => {
+  const provider = createServer(async (request, response) => {
     try {
       let body = "";
       for await (const chunk of request.setEncoding("utf8")) body += chunk;
@@ -48,13 +47,13 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
       const result = isKnowledgeOrganize(body) ? cogniaModelResponse(organizedCard) : await respond(payload, requests.push(payload));
       response.writeHead(result.status, Object.fromEntries(result.headers)); response.end(await result.text());
     } catch (error) { response.writeHead(500).end(error instanceof Error ? error.message : String(error)); }
-  }) : undefined;
-  if (provider) {
+  });
+  {
     await new Promise<void>(resolve => provider.listen(0, "127.0.0.1", resolve));
     t.after(async () => { provider.closeAllConnections(); await new Promise<void>(resolve => provider.close(() => resolve())); });
   }
-  const providerAddress = provider?.address();
-  const endpoint = providerAddress && typeof providerAddress === "object" ? `http://127.0.0.1:${providerAddress.port}/v1/messages` : "https://1.1.1.1/v1/messages", credential = randomUUID();
+  const providerAddress = provider.address(); assert.ok(providerAddress && typeof providerAddress === "object");
+  const endpoint = `http://127.0.0.1:${providerAddress.port}/v1/messages`, credential = randomUUID();
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "model-api", displayName: "Controlled SSE", token: credential }));
   withConnectorConnections(home, store => store.assertTarget(connection.connection_id, "model-api", endpoint));
   const database = new LocalSqliteStorage(join(home, "projects", "catalog.db"));
@@ -62,18 +61,6 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
     provider_id: "fixture", display_name: "Controlled SSE", base_url: endpoint, api_format: "anthropic-messages", credential_ref: connection.credential_ref!,
     models: [{ model_id: "fixture-model", enabled: true }],
   }); } finally { database.close(); }
-  const originalFetch = globalThis.fetch;
-  if (!provider) t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
-    const url = input instanceof Request ? input.url : String(input);
-    if (url.startsWith("http://127.0.0.1:")) return originalFetch(input, init);
-    assert.equal(url, endpoint, "no external provider is contacted");
-    const body = input instanceof Request ? await input.clone().text() : await new Request(input, init).text();
-    assert.ok(body, "the SDK sends the actual model request body");
-    providerRequests.push(body);
-    if (isKnowledgeOrganize(body)) return cogniaModelResponse(organizedCard);
-    const request = JSON.parse(body) as CodingProviderRequest; requests.push(request);
-    return respond(request, requests.length);
-  });
   const open = async () => {
   const host: MolisWorkLocalHost = new MolisWorkLocalHost({ homeDirectory: home,
     ...(options.pluginFixtures ? { pluginFixtures: options.pluginFixtures } : {}),

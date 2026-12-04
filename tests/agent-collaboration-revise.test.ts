@@ -22,7 +22,7 @@ function registered() {
     async read() { return { turns: structuredClone(turns) }; },
     collaboration: {
       async read() { return []; }, serveStarts() { return () => {}; }, async control() { throw new Error("not in this test"); },
-      async revise(run, amendment, version, actor) { revised.push({ run, amendment, version, actor }); return { project_id: "p", version: version + 1, terminal: false, nodes: [] }; },
+      async revise(run, amendment, version, actor) { revised.push({ run, amendment, version, actor }); return { taskboard_id: "p", plan: 1, version: version + 1, terminal: false, nodes: [] }; },
     },
   } as AgentRuntimeAdapter;
   host.register(adapter);
@@ -71,7 +71,7 @@ test("the typed step-board amend is gone: the plan is changed only through revis
 
 test("a revise goes to the round with the person's change, the version they saw, and the calling plugin's actor", async () => {
   const { call, revised } = registered();
-  assert.deepEqual(await call(input, live()), { board: { project_id: "p", version: 5, terminal: false, nodes: [] } });
+  assert.deepEqual(await call(input, live()), { board: { taskboard_id: "p", plan: 1, version: 5, terminal: false, nodes: [] } });
   assert.deepEqual(revised, [{ run: { session_id: "own-session", run_id: "own-run" }, amendment: input.amendment, version: 4, actor: "owner" }]);
 });
 

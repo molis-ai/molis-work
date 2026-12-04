@@ -2,6 +2,12 @@ import { installAccountCache } from './account-cache.js';
 import { accountCacheOwner, missingAccountCacheScope } from '../account-cache-owner.js';
 import { pageSessionScope } from '../account-cache-key.js';
 import { flushTypedDrafts } from './page-drafts.js';
+/**
+ * How long a preparation waits for drafts to be saved: the one deadline for handed saves (`molis-work:draft-flush` waitUntil) and for
+ * views that do not answer. Past it the preparation ends as if typed text were not kept (a language switch asks the person first);
+ * results that come later are ignored.
+ */
+const DRAFT_SAVE_DEADLINE_MS = 10000;
 /** Why the page is prepared: the account changes, or the page loads again in the same account (a language change). */
 export type TransitionPurpose = 'account' | 'reload';
 interface AccountTransition {
@@ -60,8 +66,12 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
       if (invalidated) throw new Error('Account page has expired');
       lock(purpose);
       // The shell's own inputs (composers, Shelf) write their drafts too; the caller reads what is still unsaved after this returns.
-      const [, ...edited] = await Promise.all([flushTypedDrafts(document), ...[...pages.values()].map(page => page.flush(purpose))]);
-      return edited.some(value => value === true);
+      const saved = Promise.all([flushTypedDrafts(document), ...[...pages.values()].map(page => page.flush(purpose))])
+        .then(([, ...edited]) => edited.some(value => value === true));
+      // A save that never settles, or a view that never answers, cannot hold the switch.
+      let deadline: ReturnType<typeof setTimeout> | undefined;
+      try { return await Promise.race([saved, new Promise<boolean>(resolve => { deadline = setTimeout(() => resolve(true), DRAFT_SAVE_DEADLINE_MS); })]); }
+      finally { clearTimeout(deadline); }
     },
     resume() {
       if (invalidated) return; preparing = false; for (const page of pages.values()) page.resume();

@@ -121,6 +121,31 @@ test("FSS-35 ASR-04 words typed into a view's input within the typing pause are 
   assert.equal(await browser.evaluate("window.ownPrepared"),false,"the view answered after its own save landed, so the kept field is not reported as lost");
   assert.equal(await browser.evaluate("document.querySelector('#shellOwnSave').hasAttribute('data-draft-kept')"),true);
   await browser.evaluate("molisWorkAccountTransition.resume()");
+  await child.waitFor("!document.body.inert");
+  // A handed save that never settles cannot hold a language or account switch, whether a view's input or the shell's hands it, or a
+  // view never answers at all: past the page's one deadline (account-transition.ts, shortened here) the preparation ends as if that
+  // text were not kept, and what settles later is ignored. Each new flush hands a fresh save from the listeners above.
+  await browser.evaluate(`(() => { const later = window.fullTimeout = window.setTimeout;
+    window.setTimeout = (job, wait, ...rest) => later(job, wait === 10000 ? 0 : wait, ...rest); })()`);
+  const prepared = async (purpose: string) => {
+    await browser.evaluate(`window.ownPrepared = undefined; void molisWorkAccountTransition.prepare(${purpose}).then(edited => window.ownPrepared = edited, error => window.ownPrepared = 'failed: ' + error.message)`);
+    await browser.waitFor("window.ownPrepared !== undefined");
+    const result = await browser.evaluate("window.ownPrepared");
+    await browser.evaluate("molisWorkAccountTransition.resume()");await child.waitFor("!document.body.inert");
+    return result;
+  };
+  await browser.evaluate("addEventListener('molis-work:draft-flush', () => queueMicrotask(() => window.shellOwnSaveRelease()), {once: true})");
+  assert.equal(await prepared("'reload'"),true,"a view whose input's save never settles is reported as not kept at the deadline");
+  await child.evaluate("addEventListener('molis-work:draft-flush', () => queueMicrotask(() => window.frameOwnSaveRelease()), {once: true})");
+  assert.equal(await prepared("'reload'"),true,"a shell input whose save never settles is reported as not kept at the deadline");
+  // A view that never answers: one of its draft writes never lands, so it cannot answer the flush.
+  await browser.evaluate("window.heldCacheOpen = caches.open; caches.open = () => new Promise(() => {})");
+  await child.evaluate("void testPageDrafts.write('never-lands', 'held').catch(() => {})");
+  for (const purpose of ["'reload'", "'account'"]) {
+    await browser.evaluate("addEventListener('molis-work:draft-flush', () => queueMicrotask(() => window.shellOwnSaveRelease()), {once: true})");
+    assert.equal(await prepared(purpose),true,`a view that does not answer cannot hold the ${purpose} switch; its drafts count as unsaved`);
+  }
+  await browser.evaluate("window.setTimeout = window.fullTimeout; caches.open = window.heldCacheOpen");
 });
 
 // The CI sign-out in scripts/account-installation.test.mjs failed when the person clicked 退出登录 while a side view was still

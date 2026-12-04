@@ -30,6 +30,9 @@ export const SCHEDULE_STYLES = `
   .schedule-kind__icon { grid-area: 1 / 1; display: none; }
   .schedule-kind__icon svg { width: 14px; height: 14px; }
   .schedule-kind[data-schedule-kind-mark="files"] [data-kind="files"], .schedule-kind[data-schedule-kind-mark="data"] [data-kind="data"] { display: inline-flex; }
+  /* A skipped reminder's new time sits beside its 重新定时 button rather than filling the row. */
+  .schedule-reschedule { flex: 0 1 260px; min-width: 0; display: flex; }
+  .schedule-reschedule > .mw-input { width: 100%; min-width: 0; }
   /* 「能读的数据」: Schedule's lines around the platform's own area (batch 18 P3 draws inside it). */
   .schedule-reads { display: grid; gap: 8px; min-width: 0; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
   .schedule-reads__title { margin: 0; font-size: 13px; font-weight: var(--weight-control, 560); color: var(--ink-soft); }

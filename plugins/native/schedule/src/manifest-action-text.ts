@@ -9,6 +9,7 @@ export const ACTION_TEXT = {
   "schedule.tasks.open": ["schedule.actions.tasks-open.title", "schedule.actions.tasks-open.description"],
   "schedule.jobs.enabled": ["schedule.actions.jobs-enabled.title", "schedule.actions.jobs-enabled.description"],
   "schedule.reminders.recover": ["schedule.actions.reminders-recover.title", "schedule.actions.reminders-recover.description"],
+  "schedule.reminders.reschedule": ["schedule.actions.reminders-reschedule.title", "schedule.actions.reminders-reschedule.description"],
   "schedule.operations.recover": ["schedule.actions.operations-recover.title", "schedule.actions.operations-recover.description"],
   "schedule.search.entries": ["schedule.actions.search-entries.title", "schedule.actions.search-entries.description"],
   "schedule.subject.read": ["schedule.actions.subject-read.title", "schedule.actions.subject-read.description"],

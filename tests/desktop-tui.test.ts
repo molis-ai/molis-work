@@ -19,9 +19,8 @@ import { NATIVE_DESKTOP_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-app-deskto
 import {
   MolisWorkPtyHost,
   buildPtyEnvironment,
-  isPtyCommandAvailable,
+  resolveLocalExecutable,
   resolveNvmBinDirectory,
-  resolvePtyCommand,
 } from "@molis-ai/molis-work-service-runtime-host";
 import { CLIENT_SCRIPT } from "@molis-ai/molis-work-app-workbench";
 import {
@@ -497,8 +496,7 @@ test("PTY environment keeps Molis Work identity and drops host Node/editor flags
     assert.doesNotMatch(env.PATH ?? "", /(^|:)(\.\/node_modules\/\.bin|\/tmp\/cursor-host-bin)(:|$)/);
     const hostNodeDir = dirname(process.execPath).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     assert.match(env.PATH ?? "", new RegExp(`(^|:)${hostNodeDir}(:|$)`));
-    assert.notEqual(resolvePtyCommand("node", env.PATH), "node");
-    assert.equal(isPtyCommandAvailable("node", env.PATH), true);
+    assert.match(resolveLocalExecutable("node", env.PATH) ?? "", /^\/.*\/node$/);
   } finally {
     if (previousNodeOptions === undefined) delete process.env.NODE_OPTIONS;
     else process.env.NODE_OPTIONS = previousNodeOptions;
@@ -535,8 +533,7 @@ test("PTY PATH still finds node when NVM_BIN is absent", () => {
   delete process.env.NVM_BIN;
   try {
     const env = buildPtyEnvironment();
-    assert.notEqual(resolvePtyCommand("node", env.PATH), "node");
-    assert.equal(isPtyCommandAvailable("node", env.PATH), true);
+    assert.match(resolveLocalExecutable("node", env.PATH) ?? "", /^\/.*\/node$/);
   } finally {
     if (previousNvmBin === undefined) delete process.env.NVM_BIN;
     else process.env.NVM_BIN = previousNvmBin;
@@ -1282,10 +1279,26 @@ test("TUI menu greys out runtimes whose CLI is missing", async () => {
   }
 });
 
-test("PTY command availability only accepts executable commands", () => {
-  assert.equal(isPtyCommandAvailable("/bin/sh"), true);
-  assert.equal(isPtyCommandAvailable("molis-work-no-such-command-xyz"), false);
-  assert.equal(isPtyCommandAvailable(""), false);
+test("local executables resolve only to absolute executable files, never through a relative path or PATH entry (C-06)", () => {
+  assert.equal(resolveLocalExecutable("/bin/sh", ""), "/bin/sh");
+  assert.equal(resolveLocalExecutable("molis-work-no-such-command-xyz", "/bin:/usr/bin"), null);
+  assert.equal(resolveLocalExecutable("", "/bin"), null);
+  assert.equal(resolveLocalExecutable("/etc/hosts", ""), null);
+  assert.equal(resolveLocalExecutable("./sh", "/bin"), null);
+  assert.equal(resolveLocalExecutable("bin/sh", "/"), null);
+  assert.equal(resolveLocalExecutable("sh\0", "/bin"), null);
+  const cwdBin = mkdtempSync(join(tmpdir(), "molis-work-relative-path-"));
+  writeFileSync(join(cwdBin, "molis-work-planted"), "#!/bin/sh\nexit 0\n");
+  chmodSync(join(cwdBin, "molis-work-planted"), 0o755);
+  const previousCwd = process.cwd();
+  process.chdir(cwdBin);
+  try {
+    // `.`, an empty entry and a relative entry all mean the working directory to a shell; none of them is searched.
+    assert.equal(resolveLocalExecutable("molis-work-planted", ".::./"), null);
+    assert.equal(resolveLocalExecutable("molis-work-planted", `.:${cwdBin}`), join(cwdBin, "molis-work-planted"));
+  } finally {
+    process.chdir(previousCwd);
+  }
 });
 
 test("PTY host attaches live sessions and refuses to spawn without a working directory", async () => {
@@ -1421,15 +1434,50 @@ test("a spawn without a panel is refused, and a Goal terminal whose command is n
   }
 });
 
+// The login environment is read in the background; a lookup made right after a cold start waits for it, so a program only the login
+// shell's PATH reaches (`~/.bun/bin/claude`) is found by external sessions and terminals alike (#2535 review). A fresh process stands for
+// the cold start: its login environment has not been read yet. Without a login shell there is no login PATH to find.
+test("external sessions and terminals look programs up on the login shell's PATH right after a cold start", { skip: !existsSync("/bin/zsh") && "no login shell" }, () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "molis-login-path-")));
+  try {
+    const loginBin = join(root, "login-bin");
+    mkdirSync(loginBin);
+    writeFileSync(join(root, ".zprofile"), `export PATH=${JSON.stringify(loginBin)}:"$PATH"\n`);
+    writeFileSync(join(loginBin, "qwen"), [
+      `#!${process.execPath}`,
+      `if (process.argv.includes("--version")) { console.log("qwen-code 0.14.0"); process.exit(0); }`,
+      `console.log(JSON.stringify({ path: process.env.PATH }));`,
+    ].join("\n"));
+    chmodSync(join(loginBin, "qwen"), 0o755);
+    const child = [
+      `const { localSearchPath, buildPtyEnvironment } = await import(${JSON.stringify(import.meta.resolve("@molis-ai/molis-work-service-runtime-host"))});`,
+      `const { createHostSessionsPorts } = await import(${JSON.stringify(import.meta.resolve("@molis-ai/molis-work-app-local-host"))});`,
+      `const ports = createHostSessionsPorts(${JSON.stringify(join(root, "molis-home"))}, () => undefined, () => {}, { homeRoot: ${JSON.stringify(root)} });`,
+      `const session = await ports.commands.run("qwen-code", ["sessions", "list", "--json"], AbortSignal.any([]));`,
+      `const searchPath = await localSearchPath();`,
+      `console.log(JSON.stringify({ session, searchPath, terminalPath: buildPtyEnvironment().PATH }));`,
+    ].join("\n");
+    const output = execFileSync(process.execPath, ["--input-type=module", "-e", child], {
+      cwd: root, encoding: "utf8", env: { HOME: root, PATH: "/usr/bin:/bin", LANG: "C.UTF-8" }, timeout: 60_000,
+    });
+    const result = JSON.parse(output.trim().split("\n").at(-1) ?? "") as { session: { exit_code: number; stdout: string }; searchPath: string; terminalPath: string };
+    assert.equal(result.session.exit_code, 0, "the session lookup found the program only the login PATH reaches");
+    assert.ok((JSON.parse(result.session.stdout) as { path: string }).path.split(":").includes(loginBin));
+    assert.ok(result.searchPath.split(":").includes(loginBin));
+    assert.ok(result.terminalPath.split(":").includes(loginBin));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("isolated PTY PATH can start Grok Build help", async (t) => {
   const env = buildPtyEnvironment();
-  const grok = resolvePtyCommand("grok", env.PATH ?? "");
-  if (grok === "grok") {
+  const grok = resolveLocalExecutable("grok", env.PATH ?? "");
+  if (!grok) {
     t.skip("grok CLI 未安装，跳过 Grok Build 启动验证");
     return;
   }
-  assert.match(grok, /grok$/);
-  assert.notEqual(grok, "grok");
+  assert.match(grok, /^\/.*grok$/);
 
   const fixture = await catalogFixture();
   addProjectGoal(fixture.project, "TUI-GROK", "Grok Build");

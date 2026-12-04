@@ -14,7 +14,8 @@ test("AUT-06 AUT-08: the Assistant work summary opens the suggestion and returns
 
   // The work's summary, with the suggestions' entry, is among its details: 更多 › 详情 (36A-3).
   await page.evaluate(OPEN_DETAILS);
-  await page.wait("document.querySelector('[data-assistant-automation]')?.checkVisibility()");
+  // The round ends on its own, and the layout above the entry changes when its state turns from running to completed (about 51px on CI): click the entry after that.
+  await page.wait("document.querySelector('[data-assistant-work-state]')?.dataset.state === 'completed' && document.querySelector('[data-assistant-automation]')?.checkVisibility()");
   // The conversation shown again on the tab it already shows redraws the column with nothing asked of it: the details stay open.
   const redraw = await page.evaluate<{ drawn: number; info: number; details: boolean }>(`(async () => {
     const panel = document.querySelector('[data-assistant-panel]'), column = panel.querySelector('[data-assistant-side]');

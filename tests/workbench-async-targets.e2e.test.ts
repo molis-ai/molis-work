@@ -133,7 +133,7 @@ async function installFileSource(browser: AuditBrowser, admitted: Set<PluginDefi
   const reference = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! });
   admitted.add(definition);
   const runtime = await projectPluginRuntime(browser.localHost, reference);
-  const installed = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: ["audit:read"] }).install.install_id;
+  const installed = runtime.install({ definition, deployment: "local", grants: ["audit:read"] }).install.install_id;
   await runtime.start(installed);
   const sources = (await (await fetch(browser.origin + "/projects/" + browser.projectId + "/api/side/files/sources")).json()).sources as Array<{ id: string; kinds: Array<{ kind: string }> }>;
   const source = sources.find(row => row.kinds.some(kind => kind.kind === subject.kind)); assert.ok(source);

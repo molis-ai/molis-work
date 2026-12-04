@@ -47,7 +47,7 @@ async function world(t: TestContext, projectCount: number) {
   };
   const install = async (index: number) => {
     const runtime = open(index).platform.runtime;
-    const record = runtime.install({ trust: { level: "unsigned" }, definition: probe.withoutFiles(), deployment: "local", grants: probe.permissions }).install;
+    const record = runtime.install({ definition: probe.withoutFiles(), deployment: "local", grants: probe.permissions }).install;
     await runtime.start(record.install_id);
     return record.install_id;
   };
@@ -57,11 +57,11 @@ async function world(t: TestContext, projectCount: number) {
   const bound = (pluginId: string, scope: string, slot: string) => withConnectorConnections(home, store => store.binding(scope, pluginId, slot)) !== null;
   const account = () => withConnectorConnections(home, store => store.get(connection.connection_id));
   /** Installs without starting: what the Runtime says of the install itself. */
-  const attempt = (index: number) => open(index).platform.runtime.install({ trust: { level: "unsigned" }, definition: probe.withoutFiles(), deployment: "local", grants: probe.permissions });
+  const attempt = (index: number) => open(index).platform.runtime.install({ definition: probe.withoutFiles(), deployment: "local", grants: probe.permissions });
   /** The Runtime's records of the plugin in one project: what a refused install left there. */
   const records = (index: number) => open(index).platform.runtime.list().filter(record => record.plugin_id === probe.id);
   /** Installs the package to run in the sandbox, without starting it: its models (image slots and model choice) are the Home's, per installation. */
-  const sandboxed = (index: number) => open(index).platform.runtime.install({ trust: { level: "unsigned" }, definition: { ...probe.withoutFiles(), execution: "sandbox" }, deployment: "local", grants: probe.permissions }).install;
+  const sandboxed = (index: number) => open(index).platform.runtime.install({ definition: { ...probe.withoutFiles(), execution: "sandbox" }, deployment: "local", grants: probe.permissions }).install;
   return { home, projects, probe, sandboxed, other, install, attempt, uninstall, bind, bound, account, records, closeProject, connection };
 }
 

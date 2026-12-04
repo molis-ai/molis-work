@@ -24,7 +24,7 @@ export const sandboxEditionKey = (pluginId: string, keyId: string, version: stri
   createHash('sha256').update(JSON.stringify([pluginId, keyId, version])).digest('hex').slice(0, 32);
 
 /**
- * What the Host runs a verified package from: the release, with the trust its publisher's pinned key gives it. An integration package
+ * What the Host runs a verified package from: the release. An integration package
  * (BL-530) has no interface and no prompts: its release has none either. A content package has no code and no contract: its release
  * offers no operation, page or prompt, and Plugin Runtime never starts it (declared, not started); its Skills are its methods' bodies.
  */
@@ -42,8 +42,7 @@ export function packagedRelease(pkg: KeptPackage, directory: string, publishedAt
     nodes: app.nodes, manifest: { version: 1, pluginId: contract.pluginId, revision: contract.revision, effects: pkg.permissions },
     directory, bundlePath: join(directory, SANDBOX_PACKAGE_FILES.entrypoint), packagePath: directory, permissions: pkg.permissions, publishedAt, prompts: app.prompts,
     packaged: { manifest, localePacks: pkg.localePacks, ...('agentBodies' in pkg ? { agentBodies: pkg.agentBodies } : {}), ...(blueprint ? { blueprint } : {}),
-      ...('entrypoint' in pkg ? { entrypointSha256: createHash('sha256').update(pkg.entrypoint).digest('hex') } : {}),
-      trust: { level: 'pinned', publisher_key_id: manifest.publisher.signature } },
+      ...('entrypoint' in pkg ? { entrypointSha256: createHash('sha256').update(pkg.entrypoint).digest('hex') } : {}) },
   };
 }
 
@@ -192,9 +191,9 @@ export class SandboxPackageStore {
     return manifest;
   }
 
-  /** The kept release for lifecycle controls. Turning off a package remains available after publisher revocation. */
+  /** The kept release for lifecycle controls. Only a sandbox installation has one. */
   packageForControl(record: PluginInstanceRecord | undefined): InstalledRelease | undefined {
-    return record?.publisher_trust === 'pinned' ? this.load(record.plugin_id, record.publisher_signature, record.version) : undefined;
+    return record?.execution === 'sandbox' ? this.load(record.plugin_id, record.publisher_signature, record.version) : undefined;
   }
 
   /**

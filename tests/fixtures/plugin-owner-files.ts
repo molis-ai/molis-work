@@ -47,6 +47,11 @@ export function ownerFilesProbe(name = "ownerprobe", scope: "home" | "project" =
   };
   return { id, definition, owner_files, permissions, read, write, contexts, preflight, behavior, readAction, writeAction, queryWrite, undeclared,
     entry: () => ({ definition }),
+    /** Runs the probe as a sandboxed package; one installed in the Home declares the Home scope, as every sandboxed Home package must. */
+    sandboxed() {
+      definition.execution = "sandbox";
+      if (scope === "home") definition.manifest = { ...definition.manifest, runtime: { scope: "home" } };
+    },
     /** The same definition with no files in its Manifest: what a plugin that asks for none is. */
     withoutFiles: (): PluginDefinition => ({ ...definition, manifest: (({ owner_files: _, ...rest }) => rest)(definition.manifest) }),
     client: (): PluginOwnerFilesClient => contexts.at(-1)?.services?.ownerFiles ?? assert.fail("no owner files service"),

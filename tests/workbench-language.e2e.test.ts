@@ -674,7 +674,7 @@ test("FSS-35 FSS-36 Coding’s unified composer localizes its four built-in v2 s
   await b.evaluate(`(async()=>{
     const send = (suffix,body) => molisWorkRequest(${JSON.stringify(prefix)}+suffix,{body});
     const pending=await send("/api/plugin-trust/install/preview",{bundle:${JSON.stringify(bundle)}});
-    await send("/api/plugin-trust/install/confirm",{preview_id:pending.preview_id,consent:true,pin_label:"Fixture method owner"});
+    await send("/api/plugin-trust/install/confirm",{preview_id:pending.preview_id,consent:true});
     const catalog=await send("/api/skills/list",{}), skill=catalog.skills.find(row=>row.ref.skill_id==="local-method");
     await send("/api/skills/set",{scope:"project",install_id:skill.ref.install_id,skill_id:skill.ref.skill_id,state:"auto",expected_revision:skill.settings_revision});
   })()`);
@@ -1237,7 +1237,7 @@ test("FSS-20 FSS-38 FSS-74 a signed Studio installation switches its words in th
   await b.waitFor("typeof molisWorkRequest === 'function'");
   await b.evaluate(`(async()=>{const bundle=${JSON.stringify(bundle)};
     const pending=await molisWorkRequest(${JSON.stringify(prefix + "/api/plugin-trust/install/preview")},{body:{bundle}});
-    await molisWorkRequest(${JSON.stringify(prefix + "/api/plugin-trust/install/confirm")},{body:{preview_id:pending.preview_id,consent:true,pin_label:"Isolated Studio publisher"}});
+    await molisWorkRequest(${JSON.stringify(prefix + "/api/plugin-trust/install/confirm")},{body:{preview_id:pending.preview_id,consent:true}});
   })()`);
   const noProof = await b.evaluate<number>(`fetch(${JSON.stringify(source)}, {headers:{accept:"application/json"}}).then(response=>response.status)`);
   assert.ok(noProof >= 400, "a credentialless projection cannot mint a page grant");

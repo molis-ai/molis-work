@@ -52,7 +52,7 @@ async function modelHome(t: TestContext) {
   const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [] };
   const install = async (pluginId = PACKAGE_PLUGIN_ID, prompts?: Array<{ id: string; body: string }>) => {
     const preview = await client.invoke(person(project.project_id), ref(pluginInstallActions.preview), { bundle: askingPackage(pluginId, prompts) }) as { preview_id: string };
-    await client.invoke(person(project.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+    await client.invoke(person(project.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
     return pluginId;
   };
   /** The package's own operation, as a person's page calls it: the package code asks the model by the name it always used. */

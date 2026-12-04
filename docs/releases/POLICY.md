@@ -48,7 +48,7 @@ Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG
 
 ## 3. 什么时候改版本号
 
-常规只在发布 PR 里改，别的 PR 不碰；两次发布之间，main 上的版本是最近一次发布的版本。这条同时适用于产品版本与内置插件清单版本，两者保持统一。第 3 节和第 7 节一起定，用户 2026-10-08 两个都确认了（第 7.6 节）：内置清单等于产品版本之后，两次发布之间不会升版本，每个改了清单（或清单引进的定义）的合并都是一次「同版本不同摘要」（第 7 节的情形二），Runtime 对 `HOST_BUILD_TRUST` 内置插件自动跟随当前构建。
+常规只在发布 PR 里改，别的 PR 不碰；两次发布之间，main 上的版本是最近一次发布的版本。这条同时适用于产品版本与内置插件清单版本，两者保持统一。第 3 节和第 7 节一起定，用户 2026-10-08 两个都确认了（第 7.6 节）：内置清单等于产品版本之后，两次发布之间不会升版本，每个改了清单（或清单引进的定义）的合并都是一次「同版本不同摘要」（第 7 节的情形二），Runtime 对宿主构建拥有的内置插件自动跟随当前构建。
 
 发布 PR 一次做完：改全部载体 → 把 CHANGELOG 的 `[Unreleased]` 改成 `[<版本>] - <日期>` 并另起一个空的 `[Unreleased]` → 写 `docs/releases/v<版本>.md` → 过检查清单 → 合并后在合并提交上打 tag `v<版本>`，再在这个 tag 上手动运行发布工作流（`release-macos.yml` 只有 `workflow_dispatch`；选 tag 运行才会做 `--tag` 核对并发布 GitHub Release，选分支只构建并上传构建产物）。
 
@@ -71,7 +71,7 @@ Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG
 
 ## 6. 交付状态与尚缺项
 
-- 内置插件 Manifest 版本跟宿主版本（W5-15）已落地并在 0.1.0 统一，Runtime 对 `HOST_BUILD_TRUST` 内置插件自动跟随当前构建（第 7 节）；非内置插件（第三方签名包、生成插件）仍走版本号与 `upgrade_compatibility`。
+- 内置插件 Manifest 版本跟宿主版本（W5-15）已落地并在 0.1.0 统一，Runtime 对宿主构建拥有的内置插件自动跟随当前构建（第 7 节）；非内置插件（第三方签名包、生成插件）仍走版本号与 `upgrade_compatibility`。
 - 整个 Home 的备份与恢复命令 `molis-work home snapshot`（Host 运行时在线、否则离线）/ `home restore`（只离线）已实现（见 `docs/installation.md`「备份与恢复边界」）；没有备份保留期与自动清理，定时备份留给后续 C 端就绪方案。
 - 自动发布：`release-macos.yml` 只能手动触发；公开安装包需要 Developer ID 签名与 Apple 公证（`docs/installation.md`）。
 - 账号采用（2026-10-27 用户已定，BL-021）：使用已有个人 Apple Developer 账号，后续接入签名与公证；正式 OAuth 应用优先由公司管理，按[服务接入需求](../../specs/assistant-service-connections/spec.md)逐家核对资格与例外，两项分别管理。当前只确定采用安排，账号有效状态、Team、证书、公证凭据、流水线及最终发行物仍待实施时核验。
@@ -193,23 +193,23 @@ A 已经落地（第 7.8 节），下面是落地之前的临时规则，保留�
 
 ### 7.8 A 的实现（已落地）
 
-用户 2026-10-08 选的做法 A，在 `packages/plugin-runtime` 里做完；`apps/local-host` 不用改（`project-plugins.ts` 交给监督器的 7 个条目本来就标了 `bundled: true`）。下面写 A 落地时用的名字 `bundled`；ac-trust T1 之后，条件是宿主给的安装信任等级 `host`（`HOST_BUILD_TRUST`），见「信任」一条。
+用户 2026-10-08 选的做法 A，在 `packages/plugin-runtime` 里做完；`apps/local-host` 不用改（`project-plugins.ts` 交给监督器的 7 个条目本来就标了 `bundled: true`）。下面写 A 落地时用的名字 `bundled`；第 113 批 X-1a 之后，条件是宿主构建拥有这段代码（`HOST_CODE_OWNERS`），见「主人」一条。
 
-- **信任（PG-016，统筹按防腐 `privileges.md` §4 b 定，2026-10-25 写明）。** 版本跟随算安装信任，不算某个插件的特权：跟不跟只看宿主给这次安装的信任等级，不看插件是谁写的、叫什么。代码随宿主的构建一起发布、由宿主自己的启动名单交给监督器的条目（`apps/local-host/src/project-plugins.ts` 与 `home-plugins.ts` 里带 `HOST_BUILD_TRUST` 的），等级是 `host`，Runtime 才跟（`PluginRuntime.install` 里 `isHostTrust(trust)` 交给 `recordToFollow`，改写是 `followHostBuild`，授权是 `hostBuildGrants`）；验证过发布者签名的 `pinned` 和没有任何证据的 `unsigned`（创作台生成的、开发目录、测试与探针交来的）一律不跟，走下面「没有变的」那套升级规则。等级只由宿主给出，插件的 Manifest、包和调用方的输入都写不出自己的等级（`trust-rules.ts`）；`host` 不能配沙箱运行（`assertTrustFitsExecution`，`plugin.grant_denied`）。将来哪个随宿主发布的插件改成独立分发，它就不再是 `host`，按自己的签名得 `pinned` 或 `unsigned`，也就不再跟随。
+- **主人（PG-016；第 113 批 X-1a 去掉信任等级）。** 跟不跟只问一件事：这段代码是不是宿主构建拥有的，不看插件是谁写的、谁签的、叫什么。宿主自己的代码登记的定义对象（`HOST_CODE_OWNERS.owns`，按对象身份认，`apps/local-host/src/host-code-owners.ts`）才跟（`PluginRuntime.install` 里 `assertInstallIdentity` 答「拥有」时交给 `recordToFollow`，改写是 `followHostBuild`，授权是 `hostBuildGrants`）；其余代码（签名包、创作台生成的、开发目录、测试与探针交来的）一律不跟，走下面「没有变的」那套升级规则。插件的 Manifest、包和调用方的输入都写不出「我是宿主构建拥有的」；宿主构建拥有的定义不能是沙箱定义（`assertInstallIdentity`，`plugin.grant_denied`）。将来哪个随宿主发布的插件改成独立分发，宿主构建就不再拥有它，也就不再跟随。
 
 - **做什么。** 内置插件（监督器条目标 `bundled`，Runtime 的 `install` 带 `bundled: true`）启动时，只要它的安装记录（同一 `install_id`，也就是同一 `plugin_id` 加同一发布者签名，状态不是已卸载）和当前构建的清单不同，不论版本更高、更低，还是同版本摘要不同，就把记录改成当前构建的：`version`、`publisher_id`、`manifest_digest`、`selected_entrypoint`、`grants`、`updated_at`。判断是 `recordToFollow`，改写是 `followBundledBuild`（都在 `packages/plugin-runtime/src/install-rules.ts`，`PluginRuntime.install` 调用）。记录的其余字段不动：`install_id`、`installation_generation`、`state`、`installed_at`、`retain_private_data`、`recovery_count`，所以私有数据、事件订阅、持久任务仍绑在这次安装上，不是卸载再重装。部署环境仍不能借启动改变（`plugin.state_invalid`），执行信任边界也不能变（`plugin.definition_conflict`），和以前一样。
 - **授权。** 安装即授权（用户 2026-11-28 定，取代 2026-10-18 的逐项开关）：安装时的一次同意给出 Manifest 声明的全部权限，权限不再分必需与可选，Manifest 不写 `required`（SDK 的 `parsePluginManifest` 拒绝带它的声明）。内置插件与其他插件同一规则：全新安装持有清单声明的全部（`hostBuildGrants`），条目自己的 `grants` 不看；跟随新构建（`followHostBuild`）时授权改成新清单声明的全部，不再声明的去掉、新声明的给上；记录持有的与构建声明不同时，下次启动跟随，恢复成声明的全部。本人没有逐项开关：`plugins.permissions.set@1`、`plugins.home.permissions.set@1` 与它们的 HTTP 入口已删除，不想让插件做某件事就停用或卸载它。Runtime 的 `runtime.grant` 仍在，只给宿主内部与测试收窄用，宿主构建下次启动时恢复。**沿革：** A 落地时「记录里新清单仍声明的授权保留，必需的补上，不再声明的去掉」（#237 的向上跟）；2026-10-10（W3-06 B）改成内置插件一律拿清单声明的全部；2026-10-18 改成必需与可选之分加项目设置里的逐项开关（PG-002、BL-700）；2026-11-28 改成安装即授权，开关与 `required` 一并去掉。开发前阶段不迁移，旧开发 Home 直接清空重建。
 - **监督器。** `directlyUsable`（同一个文件，`#resolveInstalledEntry` 调用）对 `bundled` 条目恒为真：不再去恢复任何存档发行物，不管是旧版本的还是旧摘要的，存档不在也不再是 `plugin_release_artifact_missing`。当前构建的发行物照旧在启动时写进 `plugin_runtime_release_artifacts`，所以记录自己的（版本，摘要）在表里总有一行（Schedule 提醒按它取插件的标题）。`upgradeCandidates()` 不列 `bundled` 条目：它们启动时就跟上了，市场没有要确认的。
-- **没有变的。** 非内置的插件（装的、生成的）规则一字没改：版本更低、版本更高但没有声明来源、同版本不同摘要，Runtime 仍分别以 `plugin.upgrade_required`、`plugin.upgrade_required`、`plugin.definition_conflict` 拒绝，监督器仍恢复存档的发行物，存档不在时 `plugin_release_artifact_missing`；同版本声明自己为来源仍只让改过的构建运行而不动记录。已卸载的记录也没有变：它不是「跟」，是确认安装，保留数据时「只向上」的限制照旧（`keptDataRefusal`，`tests/plugin-lifecycle-states.test.ts`）。代码里没有任何路径对这 7 个内置插件调 `runtime.uninstall`（只有官方集成、插件开发和装进来的插件调它），所以今天碰不到这条边界；哪天内置插件能被卸载，重装时的保留数据规则要再定。 `bundled`（现在是 `host` 等级）只给宿主自己运行的代码（W3-06 D）：`PluginRuntime.install` 对 `host` 等级加沙箱定义一律以 `plugin.grant_denied` 拒绝（`assertTrustFitsExecution`），不论带不带 `grants`，所以沙箱插件的授权始终来自那次安装同意，不会因为启动名单上误标 `bundled` 而绕过它（`tests/bundled-plugin-grants.test.ts` 最后一条）。
+- **没有变的。** 非内置的插件（装的、生成的）规则一字没改：版本更低、版本更高但没有声明来源、同版本不同摘要，Runtime 仍分别以 `plugin.upgrade_required`、`plugin.upgrade_required`、`plugin.definition_conflict` 拒绝，监督器仍恢复存档的发行物，存档不在时 `plugin_release_artifact_missing`；同版本声明自己为来源仍只让改过的构建运行而不动记录。已卸载的记录也没有变：它不是「跟」，是确认安装，保留数据时「只向上」的限制照旧（`keptDataRefusal`，`tests/plugin-lifecycle-states.test.ts`）。代码里没有任何路径对这 7 个内置插件调 `runtime.uninstall`（只有官方集成、插件开发和装进来的插件调它），所以今天碰不到这条边界；哪天内置插件能被卸载，重装时的保留数据规则要再定。 宿主构建拥有的只能是宿主自己运行的代码（W3-06 D）：宿主构建拥有的沙箱定义一律以 `plugin.grant_denied` 拒绝（`assertInstallIdentity`，安装与每次启动都问），不论带不带 `grants`，所以沙箱插件的授权始终来自那次安装同意，不会因为接线失误把沙箱定义登记成宿主拥有而绕过它（`tests/bundled-plugin-grants.test.ts` 最后一条）。
 - **不做迁移。** 跟的时候不调插件的 `validateUpgrade`，也不捕获和恢复私有数据；这和 #237 的向上跟一样。版本跟随本身不保证旧数据可读；开发前阶段不兼容的旧开发 Home 按检查清单第 4 节直接清空并干净重建。
 - **代价。** 同第 7.5 节表里 A 一行：多一条永久的向下规则，旧版本宿主打开新 Home 时会把记录改回自己带的版本。
-- **用例。** `tests/plugin-release-artifact.test.ts`：「a bundled Manifest below the installed version is followed …」「a bundled Manifest changed without a new version is followed …」换下了固定旧规则的两条；另有往返、三个方向的授权收敛（记录持有构建声明的全部时，结果是新清单声明的全部）、同版本声明对内置插件无效且新增必需权限照授予、`PluginRuntime.install` 本身、部署环境不变、内置插件不进市场更新列表；非内置插件的旧行为由原来两条的原文（去掉 `bundled`）和一条新的拒绝用例固定。`tests/bundled-plugin-grants.test.ts`：全新安装持有声明的全部；条目自己传较窄 `grants` 时首次安装就是全部、连续启动五次都不失败；收窄的记录下次启动恢复成声明的全部；跟随新构建时新声明的给上、不再声明的去掉；`host` 等级配沙箱定义被拒。`tests/plugin-release-artifact.test.ts` 另有经真实存档的跟随：授权是新清单声明的全部。`tests/plugin-upgrades.test.ts`：真实项目启动路径（7 个条目、真实发行物）下，安装记录高于构建、或同版本不同清单，都在启动时跟上。
+- **用例。** `tests/plugin-release-artifact.test.ts`：「a bundled Manifest below the installed version is followed …」「a bundled Manifest changed without a new version is followed …」换下了固定旧规则的两条；另有往返、三个方向的授权收敛（记录持有构建声明的全部时，结果是新清单声明的全部）、同版本声明对内置插件无效且新增必需权限照授予、`PluginRuntime.install` 本身、部署环境不变、内置插件不进市场更新列表；非内置插件的旧行为由原来两条的原文（去掉 `bundled`）和一条新的拒绝用例固定。`tests/bundled-plugin-grants.test.ts`：全新安装持有声明的全部；条目自己传较窄 `grants` 时首次安装就是全部、连续启动五次都不失败；收窄的记录下次启动恢复成声明的全部；跟随新构建时新声明的给上、不再声明的去掉；宿主构建拥有的沙箱定义被拒。`tests/plugin-release-artifact.test.ts` 另有经真实存档的跟随：授权是新清单声明的全部。`tests/plugin-upgrades.test.ts`：真实项目启动路径（7 个条目、真实发行物）下，安装记录高于构建、或同版本不同清单，都在启动时跟上。
 - **当前落实。** 全部内置清单已跟产品同版，`scripts/verify-release-versions.mjs` 核对源码，`tests/plugin-declaration-rules.test.ts` 核对构建目录；插件开发 Skill 已区分内置与独立发布的版本规则。
 
 ### 7.9 版本跟随算安装信任（ac-trust，PG-016）
 
-跟着宿主的构建升降版本，是 `host` 等级安装的一部分，不是内置插件的特权，也不是某个条目手写的标记。
+跟着宿主的构建升降版本，是宿主构建拥有的代码的一部分，不是内置插件的特权，也不是某个条目手写的标记。
 
-- **判定与不跟的。** 见第 7.8 节「信任」一条：只有 `host` 等级的安装跟随；`pinned`、`unsigned` 不跟，版本不同仍是 `plugin.upgrade_required`，同版本摘要不同仍是 `plugin.definition_conflict`，升级只走「同发布者、版本更高、授权不扩」。
-- **为什么算安装信任。** 宿主换了构建，`host` 等级的记录下次启动就跟上，是因为代码就在宿主构建里，宿主为它担保；同意账本里 `granted_by: "host_build"` 的那些行是同一份担保，两处同来源。所以改 `host` 的发放条件，就是改这份担保，要走安装信任的评审（等级表见 [第三方插件](../system/THIRD-PARTY-PLUGINS.md) 第 4.1 节），不能在某个条目上单独打开。
-- **发版时怎么读。** 检查清单第 4.5 节核对的记录，只有 `host` 等级的会随发版被改；`pinned`、`unsigned` 的安装发版不动，也不该在核对里出现为「没跟上」。
+- **判定与不跟的。** 见第 7.8 节「主人」一条：只有宿主构建拥有的安装跟随；其余安装不跟，版本不同仍是 `plugin.upgrade_required`，同版本摘要不同仍是 `plugin.definition_conflict`，升级只走「同发布者、版本更高、授权不扩」。
+- **为什么只问主人。** 宿主换了构建，宿主构建拥有的记录下次启动就跟上，是因为代码就在宿主构建里，宿主为它担保；同意账本里 `granted_by: "host_build"` 的那些行是同一份担保，两处同来源（`HOST_CODE_OWNERS`）。所以改「宿主构建拥有什么」，就是改这份担保，要走安全评审（对照表见 [第三方插件](../system/THIRD-PARTY-PLUGINS.md) 第 4.1 节），不能在某个条目上单独打开。
+- **发版时怎么读。** 检查清单第 4.5 节核对的记录，只有宿主构建拥有的会随发版被改；其余安装发版不动，也不该在核对里出现为「没跟上」。

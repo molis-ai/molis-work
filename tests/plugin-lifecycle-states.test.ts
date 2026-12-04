@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { IntegrationProviderPort, PluginDefinition, PluginExecutor, PluginInstanceRecord, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -41,8 +41,8 @@ test("RAC-196-U2 RAC-357-U1 uninstall cleanup retries stay revoked, serialized a
     };
     const base = probe("1.0.0");
     const definition = { ...base, manifest: { ...base.manifest, permissions: [{ permission: "storage:private", reason: "probe" }] } };
-    const original = new PluginRuntime(repository, executor, { hostIds: ISOLATED_HOST_IDS });
-    const id = original.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: ["storage:private"] }).install.install_id;
+    const original = new PluginRuntime(repository, executor, { owners: HOST_CODE_OWNERS });
+    const id = original.install({ definition, deployment: "local", grants: ["storage:private"] }).install.install_id;
     await original.start(id);
     contexts[0]!.requireGrant("storage:private");
     await assert.rejects(original.uninstall(id, { retain_private_data: true }), error => error === failure);
@@ -52,7 +52,7 @@ test("RAC-196-U2 RAC-357-U1 uninstall cleanup retries stay revoked, serialized a
     assert.throws(() => contexts[0]!.requireGrant("storage:private"), { code: "plugin.grant_denied" });
     assert.doesNotThrow(() => original.register({ ...definition }), "failed Host cleanup has already released the earlier implementation");
 
-    const runtime = restart ? new PluginRuntime(repository, executor, { hostIds: ISOLATED_HOST_IDS }) : original;
+    const runtime = restart ? new PluginRuntime(repository, executor, { owners: HOST_CODE_OWNERS }) : original;
     const receipts = await Promise.all([runtime.uninstall(id, { retain_private_data: false }), runtime.uninstall(id)]);
     assert.equal(cleanups, 3, "both retries reach idempotent Host cleanup, including an already-completed replay");
     assert.equal(mostActive, 1, "overlapping retries use the installation's lifecycle queue");
@@ -70,21 +70,21 @@ test("RAC-357-U1 reinstall requires a synchronous cleanup capability, also after
     let writes = 0, cleanups = 0;
     const repository = { get: (id: string) => stored.get(id), list: () => stored.list(), save(record: PluginInstanceRecord) { writes++; stored.save(record); } };
     const executor = Object.assign(new NativePluginExecutor(), { async uninstalled() { cleanups++; } });
-    const before = new PluginRuntime(repository, executor, { hostIds: ISOLATED_HOST_IDS }), definition = probe("1.0.0");
-    const id = before.install({ trust: { level: "unsigned" }, definition, deployment: "local" }).install.install_id;
+    const before = new PluginRuntime(repository, executor, { owners: HOST_CODE_OWNERS }), definition = probe("1.0.0");
+    const id = before.install({ definition, deployment: "local" }).install.install_id;
     await before.start(id); await before.uninstall(id, { retain_private_data: false });
-    const saved = before.get(id), count = writes, runtime = restart ? new PluginRuntime(repository, executor, { hostIds: ISOLATED_HOST_IDS }) : before;
-    assert.throws(() => runtime.install({ trust: { level: "unsigned" }, definition: { ...definition }, deployment: "local" }), { code: "plugin.state_invalid" });
+    const saved = before.get(id), count = writes, runtime = restart ? new PluginRuntime(repository, executor, { owners: HOST_CODE_OWNERS }) : before;
+    assert.throws(() => runtime.install({ definition: { ...definition }, deployment: "local" }), { code: "plugin.state_invalid" });
     assert.equal(writes, count, "the missing synchronous capability does not create an installation or rewrite the old row");
     assert.deepEqual(runtime.get(id), saved);
     assert.equal(cleanups, 1, "a synchronous install must not start another asynchronous hook and leave it running");
     assert.equal(runtime.contribution(id), null);
     assert.doesNotThrow(() => runtime.register({ ...definition }), "a refused reinstall did not register its definition");
   });
-  const native = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS }), definition = probe("1.0.0");
-  const first = native.install({ trust: { level: "unsigned" }, definition, deployment: "local" }).install;
+  const native = new PluginRuntime(undefined, undefined, { owners: HOST_CODE_OWNERS }), definition = probe("1.0.0");
+  const first = native.install({ definition, deployment: "local" }).install;
   await native.start(first.install_id); await native.uninstall(first.install_id, { retain_private_data: false });
-  const again = native.install({ trust: { level: "unsigned" }, definition: { ...definition }, deployment: "local" }).install;
+  const again = native.install({ definition: { ...definition }, deployment: "local" }).install;
   assert.notEqual(again.installation_generation, first.installation_generation);
   await native.start(again.install_id);
   assert.equal(native.get(again.install_id).state, "running");
@@ -100,13 +100,13 @@ test("RAC-357-U1 reinstall validates grants before cleaning, preserves ActionErr
     const executor = Object.assign(new NativePluginExecutor(), { uninstalled() {}, keptDataDiscarded(record: PluginInstanceRecord) {
       cleanups++; assert.deepEqual(record, removed); throw failure;
     } });
-    const runtime = new PluginRuntime(repository, executor, { hostIds: ISOLATED_HOST_IDS }), definition = probe("1.0.0");
-    const id = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local" }).install.install_id;
+    const runtime = new PluginRuntime(repository, executor, { owners: HOST_CODE_OWNERS }), definition = probe("1.0.0");
+    const id = runtime.install({ definition, deployment: "local" }).install.install_id;
     await runtime.uninstall(id, { retain_private_data: false });
     const removed = runtime.get(id), count = writes;
-    assert.throws(() => runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: ["undeclared"] }), { code: "plugin.grant_denied" });
+    assert.throws(() => runtime.install({ definition, deployment: "local", grants: ["undeclared"] }), { code: "plugin.grant_denied" });
     assert.equal(cleanups, 0, "bad grants cannot trigger deletion");
-    assert.throws(() => runtime.install({ trust: { level: "unsigned" }, definition: { ...definition }, deployment: "local" }), (error: unknown) =>
+    assert.throws(() => runtime.install({ definition: { ...definition }, deployment: "local" }), (error: unknown) =>
       failure instanceof ActionError ? error === failure : error instanceof ActionError && error.code === "plugin.executor_failed");
     assert.equal(cleanups, 1);
     assert.equal(writes, count);
@@ -123,8 +123,8 @@ test("RAC-196-U3 a replay suspended in cleanup refuses reinstall, then immediate
   const executor = Object.assign(new NativePluginExecutor(), {
     async uninstalled() { if (suspended) { entered.resolve(); await release.promise; } },
   });
-  const runtime = new PluginRuntime(repository, executor, { hostIds: ISOLATED_HOST_IDS }), definition = probe("1.0.0");
-  const id = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local" }).install.install_id;
+  const runtime = new PluginRuntime(repository, executor, { owners: HOST_CODE_OWNERS }), definition = probe("1.0.0");
+  const id = runtime.install({ definition, deployment: "local" }).install.install_id;
   await runtime.start(id); await runtime.uninstall(id);
   const removed = runtime.get(id);
   const replacement: PluginDefinition = { ...definition, async start(context) { replacementStarted = true; return definition.start(context); } };
@@ -132,11 +132,11 @@ test("RAC-196-U3 a replay suspended in cleanup refuses reinstall, then immediate
   const replay = runtime.uninstall(id);
   try {
     await entered.promise;
-    assert.throws(() => runtime.install({ trust: { level: "unsigned" }, definition: replacement, deployment: "local" }), { code: "plugin.state_invalid" });
+    assert.throws(() => runtime.install({ definition: replacement, deployment: "local" }), { code: "plugin.state_invalid" });
     assert.deepEqual(repository.get(id), removed, "refused reinstall has no new generation or other stored side effect");
   } finally { release.resolve(); await replay; }
   // No extra turn is allowed here: await uninstall means its own queue marker is already released.
-  const installed = runtime.install({ trust: { level: "unsigned" }, definition: replacement, deployment: "local" }).install;
+  const installed = runtime.install({ definition: replacement, deployment: "local" }).install;
   assert.notEqual(installed.installation_generation, removed.installation_generation);
   assert.equal(installed.version, removed.version);
   await runtime.start(id);
@@ -161,8 +161,8 @@ test("RAC-196-U4 failed cleanup lets its queued retry continue and cannot releas
       if (calls === 3) { events.push("next enters"); nextEntered.resolve(); await nextRelease.promise; }
     },
   });
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), executor, { hostIds: ISOLATED_HOST_IDS }), definition = probe("1.0.0");
-  const id = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local" }).install.install_id;
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), executor, { owners: HOST_CODE_OWNERS }), definition = probe("1.0.0");
+  const id = runtime.install({ definition, deployment: "local" }).install.install_id;
   await runtime.start(id); await runtime.uninstall(id);
   const removed = runtime.get(id), replacement = { ...definition };
   const failed = assert.rejects(runtime.uninstall(id), error => error === failure);
@@ -171,10 +171,10 @@ test("RAC-196-U4 failed cleanup lets its queued retry continue and cannot releas
   try {
     firstRelease.resolve(); await failed; await nextEntered.promise;
     assert.deepEqual(events, ["first enters", "first fails", "next enters"], "the next cleanup starts only after the failed one ends");
-    assert.throws(() => runtime.install({ trust: { level: "unsigned" }, definition: replacement, deployment: "local" }), { code: "plugin.state_invalid" });
+    assert.throws(() => runtime.install({ definition: replacement, deployment: "local" }), { code: "plugin.state_invalid" });
     assert.deepEqual(runtime.get(id), removed, "the queued retry still owns the uninstall; reinstall did not change it");
   } finally { firstRelease.resolve(); nextRelease.resolve(); await failed; await next; }
-  const installed = runtime.install({ trust: { level: "unsigned" }, definition: replacement, deployment: "local" }).install;
+  const installed = runtime.install({ definition: replacement, deployment: "local" }).install;
   assert.notEqual(installed.installation_generation, removed.installation_generation);
   await runtime.start(id);
   assert.equal(runtime.get(id).state, "running");
@@ -234,7 +234,7 @@ test("FSS-38 a viewless Runtime offer loses its exact text source before a repla
       if (definition.manifest.version === "1.0.0") { entered.resolve(); await release.promise; }
     },
   });
-  const runtime = new PluginRuntime(undefined, executor, { hostIds: ISOLATED_HOST_IDS }), supervisor = new PluginSupervisor(runtime);
+  const runtime = new PluginRuntime(undefined, executor, { owners: HOST_CODE_OWNERS }), supervisor = new PluginSupervisor(runtime);
   const viewless = (version: string, compatible?: string[]): PluginDefinition => {
     const definition = probe(version, { compatible, sandbox: true });
     return { ...definition, manifest: { ...definition.manifest, name: "Viewless " + version, ui: { contributions: [] } },
@@ -264,9 +264,9 @@ test("FSS-38 a viewless Runtime offer loses its exact text source before a repla
 
 test("upgrading or rolling back a disabled install switches the code and leaves it disabled", async () => {
   const starts: string[] = [];
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
   const v1 = probe("1.0.0", { starts, sandbox: true }), v2 = probe("2.0.0", { starts, sandbox: true, compatible: ["1.0.0"] });
-  const id = runtime.install({ trust: { level: "unsigned" }, definition: v1, deployment: "local", grants: [] }).install.install_id;
+  const id = runtime.install({ definition: v1, deployment: "local", grants: [] }).install.install_id;
   await runtime.start(id);
   await runtime.stop(id);
   assert.equal(runtime.get(id).state, "disabled");
@@ -290,9 +290,9 @@ test("upgrading or rolling back a disabled install switches the code and leaves 
 
 test("a failed upgrade of a disabled install does not start the old code either", async () => {
   const starts: string[] = [];
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
   const v1 = probe("1.0.0", { starts, sandbox: true }), v2 = probe("2.0.0", { starts, sandbox: true, compatible: ["1.0.0"], failValidation: true });
-  const id = runtime.install({ trust: { level: "unsigned" }, definition: v1, deployment: "local", grants: [] }).install.install_id;
+  const id = runtime.install({ definition: v1, deployment: "local", grants: [] }).install.install_id;
   await runtime.start(id);
   await runtime.stop(id);
   starts.length = 0;
@@ -305,9 +305,9 @@ test("a failed upgrade of a disabled install does not start the old code either"
 
 test("a running install that fails its upgrade is restored to running; a disabled one is not", async () => {
   const starts: string[] = [];
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
   const v1 = probe("1.0.0", { starts }), v2 = probe("2.0.0", { starts, compatible: ["1.0.0"], failStart: true });
-  const id = runtime.install({ trust: { level: "unsigned" }, definition: v1, deployment: "local" }).install.install_id;
+  const id = runtime.install({ definition: v1, deployment: "local" }).install.install_id;
   await runtime.start(id);
   assert.equal(await code(runtime.upgrade({ install_id: id, definition: v2 })), "plugin.executor_failed");
   assert.equal(runtime.get(id).state, "running", "the old version keeps serving");
@@ -319,13 +319,13 @@ test("upgrading or rolling back a disabled install still works after a restart, 
   const starts: string[] = [];
   const repository = new MemoryPluginRuntimeRepository();
   const v1 = probe("1.0.0", { starts, sandbox: true }), v2 = probe("2.0.0", { starts, sandbox: true, compatible: ["1.0.0"] });
-  const before = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS });
-  const id = before.install({ trust: { level: "unsigned" }, definition: v1, deployment: "local", grants: [] }).install.install_id;
+  const before = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+  const id = before.install({ definition: v1, deployment: "local", grants: [] }).install.install_id;
   await before.start(id);
   await before.stop(id);
   starts.length = 0;
 
-  const restarted = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS });
+  const restarted = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
   assert.equal((await restarted.upgrade({ install_id: id, definition: v2 })).install.state, "disabled");
   assert.equal(restarted.get(id).version, "2.0.0");
   assert.equal((await restarted.rollback({ install_id: id, definition: v1 })).install.state, "disabled");
@@ -338,7 +338,7 @@ test("upgrading or rolling back a disabled install still works after a restart, 
 
 test("Supervisor switches the version of a plugin the Host switched off, keeps it off, and enable starts the new version", async () => {
   const starts: string[] = [];
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
   const supervisor = new PluginSupervisor(runtime);
   const v1 = probe("1.0.0", { starts, sandbox: true }), v2 = probe("2.0.0", { starts, sandbox: true, compatible: ["1.0.0"] });
   await supervisor.start([{ definition: v1, grants: [] }]);
@@ -382,13 +382,13 @@ test("Supervisor switches the version of a disabled install it has never been to
   const starts: string[] = [];
   const repository = new MemoryPluginRuntimeRepository();
   const v1 = probe("1.0.0", { starts, sandbox: true }), v2 = probe("2.0.0", { starts, sandbox: true, compatible: ["1.0.0"] });
-  const first = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS });
-  const id = first.install({ trust: { level: "unsigned" }, definition: v1, deployment: "local", grants: [] }).install.install_id;
+  const first = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+  const id = first.install({ definition: v1, deployment: "local", grants: [] }).install.install_id;
   await first.start(id);
   await first.stop(id);
   starts.length = 0;
 
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS }), supervisor = new PluginSupervisor(runtime);
+  const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS }), supervisor = new PluginSupervisor(runtime);
   assert.equal(supervisor.manifest(ID), undefined, "nothing was registered for it");
   const switched = await supervisor.upgrade(ID, v2);
   assert.equal(switched.code, "plugin.revoked");
@@ -408,13 +408,13 @@ test("Supervisor switches the version of a disabled install it has never been to
 test("Supervisor says it does not know an install it never started, and does not remember the question", async () => {
   const repository = new MemoryPluginRuntimeRepository();
   const v1 = probe("1.0.0", { sandbox: true }), v2 = probe("2.0.0", { sandbox: true, compatible: ["1.0.0"] });
-  const first = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS });
-  const id = first.install({ trust: { level: "unsigned" }, definition: v1, deployment: "local", grants: [] }).install.install_id;
+  const first = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+  const id = first.install({ definition: v1, deployment: "local", grants: [] }).install.install_id;
   await first.start(id);
   await first.stop(id, { preserve_enabled: true });
   assert.equal(first.get(id).state, "installed");
 
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS }), supervisor = new PluginSupervisor(runtime);
+  const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS }), supervisor = new PluginSupervisor(runtime);
   const refused = await supervisor.upgrade(ID, v2);
   assert.equal(refused.code, "plugin_unknown");
   assert.equal(supervisor.state(ID), null, "a question about a plugin nobody registered leaves no state behind");
@@ -426,13 +426,13 @@ test("Supervisor says it does not know an install it never started, and does not
 
 test("after an uninstall a confirmed install at another version is a fresh installation of that version", async () => {
   const repository = new MemoryPluginRuntimeRepository();
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
   const v1 = probe("1.0.0", { sandbox: true }), v2 = probe("2.0.0", { sandbox: true, compatible: ["1.0.0"] });
-  const first = runtime.install({ trust: { level: "unsigned" }, definition: v1, deployment: "local", grants: [] }).install;
+  const first = runtime.install({ definition: v1, deployment: "local", grants: [] }).install;
   await runtime.start(first.install_id);
   await runtime.uninstall(first.install_id, { retain_private_data: true });
 
-  const again = runtime.install({ trust: { level: "unsigned" }, definition: v2, deployment: "local", grants: [] }).install;
+  const again = runtime.install({ definition: v2, deployment: "local", grants: [] }).install;
   assert.equal(again.install_id, first.install_id, "the data identity is kept");
   assert.equal(again.version, "2.0.0");
   assert.equal(again.state, "installed");
@@ -447,42 +447,42 @@ test("after an uninstall a confirmed install at another version is a fresh insta
 });
 
 test("a reinstall at another version reuses kept data only when that version declares it can read it, else the person must agree to drop it", async () => {
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
   const v1 = probe("1.0.0"), v2 = probe("2.0.0"), v3 = probe("3.0.0", { migratable: ["1.0.0"] });
-  const id = runtime.install({ trust: { level: "unsigned" }, definition: v1, deployment: "local" }).install.install_id;
+  const id = runtime.install({ definition: v1, deployment: "local" }).install.install_id;
 
   await runtime.uninstall(id, { retain_private_data: true });
-  assert.equal(await code(() => runtime.install({ trust: { level: "unsigned" }, definition: v2, deployment: "local" })), "plugin.kept_data_incompatible",
+  assert.equal(await code(() => runtime.install({ definition: v2, deployment: "local" })), "plugin.kept_data_incompatible",
     "kept data from 1.0.0 is not handed to code that never promised to read it");
-  assert.equal(await code(() => runtime.install({ trust: { level: "unsigned" }, definition: v3, deployment: "local" })), "plugin.kept_data_incompatible",
+  assert.equal(await code(() => runtime.install({ definition: v3, deployment: "local" })), "plugin.kept_data_incompatible",
     "reading it needs a migration check an install cannot run");
-  assert.equal(await code(() => runtime.install({ trust: { level: "unsigned" }, definition: v2, deployment: "local", discard_kept_data: false })), "plugin.kept_data_incompatible");
+  assert.equal(await code(() => runtime.install({ definition: v2, deployment: "local", discard_kept_data: false })), "plugin.kept_data_incompatible");
   assert.equal(runtime.get(id).state, "uninstalled", "a refused install changes nothing");
   assert.equal(runtime.get(id).version, "1.0.0");
-  assert.equal(runtime.install({ trust: { level: "unsigned" }, definition: v1, deployment: "local" }).install.version, "1.0.0", "the uninstalled version itself is always possible");
+  assert.equal(runtime.install({ definition: v1, deployment: "local" }).install.version, "1.0.0", "the uninstalled version itself is always possible");
 
   await runtime.uninstall(id, { retain_private_data: true });
   const earlier = runtime.get(id).installation_generation;
-  const agreed = runtime.install({ trust: { level: "unsigned" }, definition: v2, deployment: "local", discard_kept_data: true }).install;
+  const agreed = runtime.install({ definition: v2, deployment: "local", discard_kept_data: true }).install;
   assert.equal(agreed.version, "2.0.0", "with the person's explicit word the other version installs fresh (the Host drops the data)");
   assert.equal(agreed.state, "installed");
   assert.notEqual(agreed.installation_generation, earlier, "it is a new installation");
 
   await runtime.uninstall(id, { retain_private_data: false });
-  const fresh = runtime.install({ trust: { level: "unsigned" }, definition: v3, deployment: "local" }).install;
+  const fresh = runtime.install({ definition: v3, deployment: "local" }).install;
   assert.equal(fresh.version, "3.0.0", "with the data deleted there is nothing to protect");
   assert.equal(fresh.state, "installed");
 });
 
 test("an install that did not finish goes back to the uninstalled record it replaced, and only that install can be taken back", async () => {
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
   const v1 = probe("1.0.0", { sandbox: true }), v3 = probe("3.0.0", { sandbox: true });
-  const id = runtime.install({ trust: { level: "unsigned" }, definition: v1, deployment: "local", grants: [] }).install.install_id;
+  const id = runtime.install({ definition: v1, deployment: "local", grants: [] }).install.install_id;
   await runtime.start(id);
   await runtime.uninstall(id, { retain_private_data: true });
   const earlier = runtime.get(id);
 
-  const fresh = runtime.install({ trust: { level: "unsigned" }, definition: v3, deployment: "local", grants: [], discard_kept_data: true }).install;
+  const fresh = runtime.install({ definition: v3, deployment: "local", grants: [], discard_kept_data: true }).install;
   await runtime.start(id);
   assert.equal(runtime.get(id).state, "running");
   assert.equal(await code(() => runtime.abandonInstall(fresh, { ...earlier, state: "installed" })), "plugin.state_invalid", "only an uninstalled record can be gone back to");
@@ -490,20 +490,20 @@ test("an install that did not finish goes back to the uninstalled record it repl
   assert.deepEqual(runtime.get(id), earlier, "version, Manifest digest, installation generation and kept data are the earlier ones, whole");
   assert.equal(receipt.replayed, false);
   assert.equal(runtime.contribution(id), null, "the running code was stopped");
-  assert.equal(await code(() => runtime.install({ trust: { level: "unsigned" }, definition: v3, deployment: "local", grants: [] })), "plugin.kept_data_incompatible",
+  assert.equal(await code(() => runtime.install({ definition: v3, deployment: "local", grants: [] })), "plugin.kept_data_incompatible",
     "so a plain install of the version that failed is asked about the kept data again");
   assert.equal((await runtime.abandonInstall(fresh, earlier)).replayed, true, "taking it back twice changes nothing");
 
-  const another = runtime.install({ trust: { level: "unsigned" }, definition: v1, deployment: "local", grants: [] }).install;
+  const another = runtime.install({ definition: v1, deployment: "local", grants: [] }).install;
   assert.equal(await code(() => runtime.abandonInstall(fresh, earlier)), "plugin.install_replaced",
     "an install that started over since is not undone by the old attempt, and the refusal says why, apart from a wrong record being named");
   assert.deepEqual(runtime.get(id), another);
 });
 
 test("a first-ever install that did not finish is taken back only while it is still the row's install", async () => {
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
   const v1 = probe("1.0.0", { sandbox: true });
-  const first = runtime.install({ trust: { level: "unsigned" }, definition: v1, deployment: "local", grants: [] }).install;
+  const first = runtime.install({ definition: v1, deployment: "local", grants: [] }).install;
   await runtime.start(first.install_id);
   const receipt = await runtime.abandonInstall(first);
   assert.equal(receipt.replayed, false);
@@ -513,7 +513,7 @@ test("a first-ever install that did not finish is taken back only while it is st
   assert.equal(runtime.contribution(first.install_id), null, "the running code was stopped");
 
   // The person uninstalled it, or uninstalled it and installed again: the attempt is no longer the one the row holds.
-  const second = runtime.install({ trust: { level: "unsigned" }, definition: v1, deployment: "local", grants: [] }).install;
+  const second = runtime.install({ definition: v1, deployment: "local", grants: [] }).install;
   await runtime.start(second.install_id);
   assert.equal(await code(() => runtime.abandonInstall(first)), "plugin.install_replaced", "a newer install is not undone by the old attempt");
   assert.deepEqual(runtime.get(second.install_id).state, "running");
@@ -525,14 +525,14 @@ test("a first-ever install that did not finish is taken back only while it is st
 });
 
 test("an install over kept data that the person uninstalled meanwhile is not taken back over their choice", async () => {
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
   const v1 = probe("1.0.0", { sandbox: true }), v3 = probe("3.0.0", { sandbox: true });
-  const id = runtime.install({ trust: { level: "unsigned" }, definition: v1, deployment: "local", grants: [] }).install.install_id;
+  const id = runtime.install({ definition: v1, deployment: "local", grants: [] }).install.install_id;
   await runtime.start(id);
   await runtime.uninstall(id, { retain_private_data: true });
   const earlier = runtime.get(id);
 
-  const fresh = runtime.install({ trust: { level: "unsigned" }, definition: v3, deployment: "local", grants: [], discard_kept_data: true }).install;
+  const fresh = runtime.install({ definition: v3, deployment: "local", grants: [], discard_kept_data: true }).install;
   await runtime.start(id);
   await runtime.uninstall(id, { retain_private_data: false });   // the person drops the data while the install is starting
   const chosen = runtime.get(id);
@@ -542,9 +542,9 @@ test("an install over kept data that the person uninstalled meanwhile is not tak
 });
 
 test("QEA-119 taking back an older install attempt leaves a newer edition of that installation running", async () => {
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
   const v1 = probe("1.0.0", { sandbox: true }), v2 = probe("2.0.0", { sandbox: true, compatible: ["1.0.0"] });
-  const first = runtime.install({ trust: { level: "unsigned" }, definition: v1, deployment: "local", grants: [] }).install;
+  const first = runtime.install({ definition: v1, deployment: "local", grants: [] }).install;
   const id = first.install_id;
   await runtime.start(id);
   try {
@@ -556,27 +556,28 @@ test("QEA-119 taking back an older install attempt leaves a newer edition of tha
   } finally { if (runtime.get(id).state === "running") await runtime.stop(id); }
 });
 
-test("a reinstall of a generated plugin may use an older release; a Host that ships a version always installs it", async () => {
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
+test("a reinstall of sandboxed code may use an older release unless it keeps a database; a Host that ships a version always installs it", async () => {
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
   const v1 = probe("1.0.0", { sandbox: true }), v2 = probe("2.0.0", { sandbox: true, compatible: ["1.0.0"] });
-  const id = runtime.install({ trust: { level: "unsigned" }, definition: v2, deployment: "local", grants: [] }).install.install_id;
+  const id = runtime.install({ definition: v2, deployment: "local", grants: [] }).install.install_id;
   await runtime.uninstall(id, { retain_private_data: true });
-  assert.equal(runtime.install({ trust: { level: "unsigned" }, definition: v1, deployment: "local", grants: [] }).install.version, "1.0.0", "generated code rolls back without rolling its data back");
+  assert.equal(runtime.install({ definition: v1, deployment: "local", grants: [] }).install.version, "1.0.0", "generated code rolls back without rolling its data back");
 
-  const host = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
+  const host = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
   const h1 = probe("1.0.0"), h2 = probe("2.0.0");
-  const hostId = host.install({ trust: { level: "unsigned" }, definition: h1, deployment: "local" }).install.install_id;
+  const hostId = host.install({ definition: h1, deployment: "local" }).install.install_id;
   await host.uninstall(hostId, { retain_private_data: true });
-  assert.equal(host.install({ definition: h2, deployment: "local", trust: { level: "host" } }).install.version, "2.0.0");
+  assert.equal(host.install({ definition: registerHostCode(h2), deployment: "local" }).install.version, "2.0.0");
   await host.uninstall(hostId, { retain_private_data: true });
-  assert.equal(await code(() => host.install({ definition: h1, deployment: "local", trust: { level: "host" } })), "plugin.kept_data_incompatible",
+  assert.equal(await code(() => host.install({ definition: registerHostCode(h1), deployment: "local" })), "plugin.kept_data_incompatible",
     "the Host only moves its plugins up: an older bundled version does not get newer kept data");
 
-  // Signed pinned sandbox downgrade over kept data surfaces kept_data_incompatible unless discard_kept_data is explicit.
-  const signedRuntime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
+  // A signed package follows the same rule as generated code (batch 113 X-1a: no trust tiers): with no database it rolls back over kept data,
+  // and one that keeps a database is refused unless the person discards that data.
+  const signedRuntime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
   const fp = `ed25519:sha256:${"a".repeat(64)}`;
   const signedIdName = "363d6c2c-77cf-407d-8915-40ef2de981c9";
-  const signedDef = (ver: string): PluginDefinition => {
+  const signedDef = (ver: string, keepsDatabase = false): PluginDefinition => {
     const base = probe(ver, { sandbox: true });
     return {
       ...base,
@@ -585,23 +586,30 @@ test("a reinstall of a generated plugin may use an older release; a Host that sh
         plugin_uuid: signedIdName,
         publisher: { publisher_id: "ext", signature: fp },
         ui: { contributions: [`${signedIdName}.main`], views: [{ view_id: "main", slot: "stage", title: "Main" }] },
+        ...keepsDatabase ? {
+          permissions: [{ permission: "fixture:read", reason: "Read" }, { permission: "fixture:write", reason: "Write" }],
+          databases: { project: { store_name: "fixture", version: 1, read_permission: "fixture:read", write_permission: "fixture:write", schema: "CREATE TABLE fixture_rows (id TEXT PRIMARY KEY);" } },
+        } : {},
       },
     };
   };
-  const signedTrust = { level: "pinned" as const, publisher_key_id: fp };
-  const signedId = signedRuntime.install({ trust: signedTrust, definition: signedDef("2.0.0"), deployment: "local", grants: [] }).install.install_id;
+  const signedId = signedRuntime.install({ definition: signedDef("2.0.0"), deployment: "local", grants: [] }).install.install_id;
   await signedRuntime.uninstall(signedId, { retain_private_data: true });
-  assert.equal(await code(() => signedRuntime.install({ trust: signedTrust, definition: signedDef("1.0.0"), deployment: "local", grants: [] })), "plugin.kept_data_incompatible");
-  assert.equal(signedRuntime.install({ trust: signedTrust, definition: signedDef("1.0.0"), deployment: "local", grants: [], discard_kept_data: true }).install.version, "1.0.0");
+  assert.equal(signedRuntime.install({ definition: signedDef("1.0.0"), deployment: "local", grants: [] }).install.version, "1.0.0");
+  const storeRuntime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
+  const storeId = storeRuntime.install({ definition: signedDef("2.0.0", true), deployment: "local", grants: [] }).install.install_id;
+  await storeRuntime.uninstall(storeId, { retain_private_data: true });
+  assert.equal(await code(() => storeRuntime.install({ definition: signedDef("1.0.0", true), deployment: "local", grants: [] })), "plugin.kept_data_incompatible");
+  assert.equal(storeRuntime.install({ definition: signedDef("1.0.0", true), deployment: "local", grants: [], discard_kept_data: true }).install.version, "1.0.0");
 });
 
 test("a reinstall at the same version with a different manifest is still refused", async () => {
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
   const original = probe("1.0.0");
-  const id = runtime.install({ trust: { level: "unsigned" }, definition: original, deployment: "local" }).install.install_id;
+  const id = runtime.install({ definition: original, deployment: "local" }).install.install_id;
   await runtime.uninstall(id);
   const changed = probe("1.0.0", { publishes: ["extra"] });
-  assert.equal(await code(() => runtime.install({ trust: { level: "unsigned" }, definition: changed, deployment: "local" })), "plugin.definition_conflict");
+  assert.equal(await code(() => runtime.install({ definition: changed, deployment: "local" })), "plugin.definition_conflict");
 });
 
 test("a Host start follows a bundled upgrade and holds every permission its Manifest declares", async () => {
@@ -614,8 +622,8 @@ test("a Host start follows a bundled upgrade and holds every permission its Mani
   const v2: PluginDefinition = { ...original, manifest: { ...original.manifest, version: "2.0.0" } };
   const repository = new MemoryPluginRuntimeRepository();
   const boot = async (definition: PluginDefinition) => {
-    const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS });
-    const report = await new PluginSupervisor(runtime).start([{ definition, trust: { level: "host" } }]);
+    const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+    const report = await new PluginSupervisor(runtime).start([{ definition: registerHostCode(definition) }]);
     for (const record of runtime.list()) if (record.state === "running") await runtime.stop(record.install_id, { preserve_enabled: true });
     return { report, runtime };
   };
@@ -629,7 +637,7 @@ test("a Host start follows a bundled upgrade and holds every permission its Mani
 });
 
 test("a failed upgrade from a crashed install leaves the old code with its own event contract", async () => {
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
   const supervisor = new PluginSupervisor(runtime);
   const bus = new PluginEventBus({ projectId: "p", lifecycle: supervisor, repository: new MemoryPluginEventsRepository() });
   const v1 = probe("1.0.0", { publishes: ["a"] }), v2 = probe("2.0.0", { publishes: ["b"], failStart: true, compatible: ["1.0.0"] });
@@ -659,7 +667,7 @@ function countingRuntime(repository = new MemoryPluginRuntimeRepository()) {
     start: (definition, context) => native.start(definition, context),
     async stop(definition, context) { seen.stops += 1; if (seen.failStop) throw new Error("stop hook failed"); return native.stop(definition, context); },
   };
-  return { repository, executor, seen, runtime: new PluginRuntime(repository, executor, { hostIds: ISOLATED_HOST_IDS }) };
+  return { repository, executor, seen, runtime: new PluginRuntime(repository, executor, { owners: HOST_CODE_OWNERS }) };
 }
 
 // RAC-1193 T-034: stopping a crashed or never-started install is the person switching it off. Nothing runs, so no stop hook runs;
@@ -668,7 +676,7 @@ function countingRuntime(repository = new MemoryPluginRuntimeRepository()) {
 test("RAC-1193 stopping a crashed or never-started install records disabled, keeps its crash code and recovery count, and start runs it again", async t => {
   for (const crashed of [true, false]) await t.test(crashed ? "crashed" : "never started", async () => {
     const { repository, executor, seen, runtime } = countingRuntime(), definition = probe("1.0.0");
-    const id = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: [] }).install.install_id;
+    const id = runtime.install({ definition, deployment: "local", grants: [] }).install.install_id;
     // One recovery on the way, so the count the stop has to keep is 1, not the 0 every install starts from.
     if (crashed) { await runtime.start(id); await runtime.reportCrash(id); await runtime.recover(id); await runtime.reportCrash(id); }
     const before = runtime.get(id), stops = seen.stops;
@@ -682,7 +690,7 @@ test("RAC-1193 stopping a crashed or never-started install records disabled, kee
     assert.deepEqual(kept(receipt.install), kept(runtime.get(id)));
     assert.equal(seen.stops, stops, "nothing was running, so no stop hook runs");
 
-    const restarted = new PluginRuntime(repository, executor, { hostIds: ISOLATED_HOST_IDS });
+    const restarted = new PluginRuntime(repository, executor, { owners: HOST_CODE_OWNERS });
     restarted.register(definition);
     assert.deepEqual(kept(restarted.get(id)), ["disabled", before.last_error_code, before.recovery_count], "the switch-off outlives the Runtime");
     assert.equal((await restarted.start(id)).install.state, "running");
@@ -698,7 +706,7 @@ test("RAC-1193 stopping a crashed or never-started install records disabled, kee
 // stop hook fails is still recorded crashed.
 test("RAC-1194 a stop still refuses a quarantined or uninstalled install and a preserve_enabled stop of a crashed or never-started one; a failing stop hook still records crashed", async () => {
   const { seen, runtime } = countingRuntime();
-  const id = runtime.install({ trust: { level: "unsigned" }, definition: probe("1.0.0"), deployment: "local", grants: [] }).install.install_id;
+  const id = runtime.install({ definition: probe("1.0.0"), deployment: "local", grants: [] }).install.install_id;
   const refused = async (options?: { preserve_enabled: true }) => {
     const before = runtime.get(id), stops = seen.stops;
     assert.equal(await code(runtime.stop(id, options)), "plugin.state_invalid", before.state);
@@ -750,10 +758,10 @@ function steered(options: { maxRecoveryAttempts?: number } = {}) {
       return base.start(context);
     },
   } as PluginDefinition;
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, ...options });
+  const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS, ...options });
   return {
     repository, runtime, definition, writes,
-    install: () => runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: ["storage:private"] }).install.install_id,
+    install: () => runtime.install({ definition, deployment: "local", grants: ["storage:private"] }).install.install_id,
     fail() { mode = "fail"; },
     hold() {
       let reached!: () => void, release!: () => void;
@@ -878,7 +886,7 @@ function forgetting() {
       return native.stop(definition, context);
     },
   };
-  const runtime = new PluginRuntime(repository, executor, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(repository, executor, { owners: HOST_CODE_OWNERS });
   return { seen, runtime };
 }
 
@@ -887,7 +895,7 @@ function forgetting() {
 // the stop hook runs once with the context it started with. A second stop finds nothing live, so no hook runs again.
 test("RAC-1920 a stop that finds no installation record withdraws the live instance, runs its stop hook once and reports the missing record", async () => {
   const { seen, runtime } = forgetting();
-  const id = runtime.install({ trust: { level: "unsigned" }, definition: probe("1.0.0"), deployment: "local", grants: [] }).install.install_id;
+  const id = runtime.install({ definition: probe("1.0.0"), deployment: "local", grants: [] }).install.install_id;
   await runtime.start(id);
   assert.ok(runtime.contribution(id), "the started instance offers its contribution");
   seen.gone = id;
@@ -904,7 +912,7 @@ test("RAC-1920 a stop that finds no installation record withdraws the live insta
 // record, and the instance is let go all the same.
 test("RAC-1921 when the stop hook of an instance without a record throws, the stop still reports the missing record and keeps nothing", async () => {
   const { seen, runtime } = forgetting();
-  const id = runtime.install({ trust: { level: "unsigned" }, definition: probe("1.0.0"), deployment: "local", grants: [] }).install.install_id;
+  const id = runtime.install({ definition: probe("1.0.0"), deployment: "local", grants: [] }).install.install_id;
   await runtime.start(id);
   seen.gone = id;
   seen.failStop = true;
@@ -925,10 +933,10 @@ test("RAC-2400 a stop hook that throws synchronously still reports the missing i
     async start(definition, context) { contexts.push(context); return native.start(definition, context); },
     stop() { hooks += 1; throw new Error("stop hook failed synchronously"); },
   };
-  const runtime = new PluginRuntime(repository, executor, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(repository, executor, { owners: HOST_CODE_OWNERS });
   const base = probe("1.0.0");
   const definition = { ...base, manifest: { ...base.manifest, permissions: [{ permission: "storage:private", reason: "probe" }] } };
-  const id = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: ["storage:private"] }).install.install_id;
+  const id = runtime.install({ definition, deployment: "local", grants: ["storage:private"] }).install.install_id;
   await runtime.start(id);
   contexts[0]!.requireGrant("storage:private");
   gone = id;
@@ -964,8 +972,8 @@ test("SKC-10 cancellation after successful Runtime start revokes and releases th
         if (cleanupFailure) throw new Error("cleanup failed after releasing resources");
       },
     };
-    const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS });
-    const installed = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: ["storage:private"] }).install;
+    const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+    const installed = runtime.install({ definition, deployment: "local", grants: ["storage:private"] }).install;
     writes.length = 0;
     await assert.rejects(runtime.start(installed.install_id, { assertCurrent: () => controller.signal.throwIfAborted() }), error => error === cancelled);
     assert.equal(stops, 1, "the successful entrypoint must be stopped even though running was not saved");
@@ -1001,8 +1009,8 @@ test("SKC-10 cancellation after candidate Runtime start releases it before resto
       },
     };
   };
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS });
-  const id = runtime.install({ trust: { level: "unsigned" }, definition: definition("1.0.0"), deployment: "local", grants: ["storage:private"] }).install.install_id;
+  const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+  const id = runtime.install({ definition: definition("1.0.0"), deployment: "local", grants: ["storage:private"] }).install.install_id;
   await runtime.start(id);
   const before = runtime.get(id); writes.length = 0;
   try {

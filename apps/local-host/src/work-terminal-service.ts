@@ -24,7 +24,6 @@ const livePanels = new Map<string, Map<string, { project_id: string; host: Molis
 interface ActiveWorkTerminalOwner {
   readonly installation_generation: string;
   readonly plugin_id: string;
-  readonly publisher_key_id?: string | null;
   readonly assertActive: () => void;
   readonly requireGrant: (permission: string) => void;
 }
@@ -45,14 +44,12 @@ export function registerWorkTerminalOwner(input: {
   project_id: string | null;
   installation_generation: string;
   plugin_id: string;
-  publisher_key_id?: string | null;
   assertActive: () => void;
   requireGrant: (permission: string) => void;
 }): void {
   activeOwners.set(ownerBucket(input.home, input.install_id, input.project_id), {
     installation_generation: input.installation_generation,
     plugin_id: input.plugin_id,
-    ...(input.publisher_key_id !== undefined ? { publisher_key_id: input.publisher_key_id } : {}),
     assertActive: input.assertActive,
     requireGrant: input.requireGrant,
   });
@@ -66,16 +63,6 @@ export function disposeWorkTerminalsForHomePluginInProject(homeDirectory: string
     const [entryHome, , entryProject] = JSON.parse(key) as [string, string, string | null];
     if (entryHome !== home || entryProject !== null) continue;
     endPanels(key, projectId);
-  }
-}
-
-/** Synchronously end panels and revoke every running instance signed by this publisher (S-87). */
-export function disposeWorkTerminalsForPublisher(homeDirectory: string, publisherKeyId: string): void {
-  const home = resolve(homeDirectory);
-  for (const [key, entry] of activeOwners) {
-    if (JSON.parse(key)[0] !== home || entry.publisher_key_id !== publisherKeyId) continue;
-    activeOwners.delete(key);
-    endPanels(key);
   }
 }
 
@@ -290,7 +277,7 @@ async function openWorkTerminal(ports: WorkTerminalProviderPorts, input: WorkTer
   const cwd = await terminalDirectory(ports.homeDirectory, { root: "workspace", ...(input.workspace_id === undefined ? {} : { workspace_id: input.workspace_id }) },
     projectId, undefined, assertLive);
   const { host, webUrl } = terminalHost(ports.homeDirectory);
-  const searchPath = terminalSearchPath();
+  const searchPath = await terminalSearchPath();
   await caller.beforeEffect();
   assertLive();
   const started = await withTerminalCatalog(ports.homeDirectory, assertLive, projects => {

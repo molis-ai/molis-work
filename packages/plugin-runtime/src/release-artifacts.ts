@@ -7,7 +7,7 @@ export interface PluginRuntimeReleaseArtifact {
   version: string;
   manifest_digest: string;
   manifest: PluginManifest;
-  /** The archived code a non-`host` build restores from; a build the Host ships keeps only its Manifest (`persistReleaseArtifact`). */
+  /** The archived code a build the Host does not own restores from; owned code keeps only its Manifest (`persistReleaseArtifact`). */
   module_source?: string;
 }
 

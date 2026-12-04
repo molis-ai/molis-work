@@ -1,14 +1,13 @@
 export {
   MolisWorkPtyHost,
   buildPtyEnvironment,
-  isBlockedPtyEnvKey,
-  isPtyCommandAvailable,
   loadNodePty,
+  localSearchPath,
   resolveNvmBinDirectory,
-  resolvePtyCommand,
   type NodePty,
   type PtyHostHandlers,
   type PtyProcess,
   type PtySpawnRequest,
   type PtySpawnResult,
 } from "./adapters/terminal-pty.js";
+export { inheritableEnvironment, isStartupCodeVariable, resolveLocalExecutable } from "./local-executable.js";

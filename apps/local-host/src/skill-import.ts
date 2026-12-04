@@ -24,8 +24,6 @@ import type { InstalledRelease } from './installed-release.js';
 import { builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf, type ActiveSkillScene } from './memory/memory-plugin-scene.js';
 import type { PluginInstallService } from './plugin-install-service.js';
 
-/** The name this Home's publisher is pinned under the first time the person confirms an import. */
-const PIN_LABEL = '这台电脑';
 const PREVIEW_TTL_MS = 30 * 60 * 1000;
 /**
  * The 「给谁用」 an import pre-selects: `both`, from any source. Only a suggestion; the platform names no plugin scene, so a coding tool's
@@ -47,7 +45,7 @@ export interface SkillImportPorts {
   /** Every verified release retained for this source, whoever signed it: the versions the preview and the confirmation both count up from. */
   retainedOf(pluginId: string): NonNullable<InstalledRelease['packaged']>[];
   sign(input: LocalPackageSignInput, caller: ActionExecutionContext): Promise<LocalPackageSignResult>;
-  install: Pick<PluginInstallService, 'readPreview' | 'confirm'>;
+  install: Pick<PluginInstallService, 'confirm'>;
   /** Active plugin scenes currently registered in the target scope; without it, built-in scenes only. */
   activeScenes?(scope: SkillScope, projectId: string, locale?: string): Promise<ReadonlyMap<string, ActiveSkillScene>>;
 }
@@ -191,8 +189,7 @@ export class SkillImportService {
     });
     const draft = contentPackageDraft({ ...packageFields, version: nextVersion(installed ? [...retainedAll, installed] : retainedAll), skills });
     const { preview_id } = await this.ports.sign(draft, caller);
-    const preview = this.ports.install.readPreview(preview_id, who);
-    return this.ports.install.confirm({ preview_id, consent: true, ...(preview.publisher.pinned_label === null ? { pin_label: PIN_LABEL } : {}) }, who, caller);
+    return this.ports.install.confirm({ preview_id, consent: true }, who, caller);
   }
 }
 

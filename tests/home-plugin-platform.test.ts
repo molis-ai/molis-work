@@ -111,7 +111,7 @@ test("W3-06-F-02 local web discovers a scene-only installation in its project by
   await catalog();
   const { install, regrant } = await partitionInstallation(host, one, probe.id);
   const offered = await catalog();
-  assert.ok(probe.scenes.every(scene => offered.some(row => row.destination_id === scene.scene_id && row.provider_id === install.install_id && row.availability?.available !== false)));
+  assert.ok(probe.scenes.every(scene => offered.some(row => row.destination_id === scene.scene_id && row.provider_id === install.plugin_id && row.availability?.available !== false)));
   await regrant(["storage:private"]);
   assert.ok(!(await catalog()).some(row => probe.scenes.some(scene => scene.scene_id === row.destination_id) && row.availability?.available !== false),
     "no scene can borrow a grant the installation no longer holds");

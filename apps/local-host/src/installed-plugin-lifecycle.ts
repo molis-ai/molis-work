@@ -34,7 +34,7 @@ export const APPROVED_KEY = 'plugin-builder:agent-studio:approved:';
 
 /** A signed sandbox tombstone whose uninstall has not finished its Host clean-up (BL-915): listed in the settings, and retried, until it has. */
 export const isPendingUninstall = (item: PluginInstanceRecord): boolean =>
-  item.publisher_trust === 'pinned' && item.execution === 'sandbox' && item.state === 'uninstalled' && item.last_error_code === UNINSTALL_PENDING;
+  item.execution === 'sandbox' && item.state === 'uninstalled' && item.last_error_code === UNINSTALL_PENDING;
 
 /** The one item, or none when there are none or several: a retry never picks among rows it cannot tell apart. */
 export const onlyOne = <Item>(items: readonly Item[]): Item | undefined => items.length === 1 ? items[0] : undefined;
@@ -71,8 +71,6 @@ export interface InstalledLifecycleContext {
   secrets: PluginSecrets;
   recoveryErrors: RecoveryErrors;
   closed(): boolean;
-  /** Whether the publisher behind a package installation is still trusted (BL-559). */
-  trusted(record: PluginInstanceRecord): boolean;
   recordFor(pluginId: string, retryUninstall?: boolean): PluginInstanceRecord | undefined;
   releaseFor(pluginId: string): InstalledRelease | undefined;
   approvedFor(pluginId: string): SandboxEffects | null;
@@ -122,19 +120,17 @@ async function enableInstalled(c: InstalledLifecycleContext, release: InstalledR
     grants.assertCurrent?.();
     const current = c.recordFor(pluginId);
     if (!current) throw new ActionError('actions.provider_replaced', '原插件安装已变化，请重新查看');
-    if (!c.trusted(current)) throw pluginErrors.publisher_revoked('这个插件的发布者已被撤销信任，不能再启用；数据还在，可以卸载');
     return current;
   };
   check();
   if (enable && record.state !== 'disabled') throw pluginErrors.state_invalid('只能启用已停用的项目签名插件');
   const approved = c.approvedFor(pluginId);
   const installed: InstalledRelease = enable ? release : c.releaseFor(pluginId) ?? release;
-  const packaged = enable ? installed.packaged : c.releaseFor(pluginId)?.packaged;
   if (!approved) throw new Error('找不到此安装的批准记录，请先卸载并重新确认安装');
   // Restore the verified definition for a cold entry. An exact enable uses the existing record and its current grants.
   if ((!enable && record.state !== 'running') || !platform.supervisor.manifest(pluginId)) {
     const definition = c.definition(installed, approved); platform.runtime.register(definition);
-    await platform.start([{ definition, grants: record.grants, enabled: false, ...packaged ? { trust: packaged.trust } : {} }], { assertCurrent: enable ? check : grants.assertCurrent });
+    await platform.start([{ definition, grants: record.grants, enabled: false }], { assertCurrent: enable ? check : grants.assertCurrent });
   }
   grants.assertCurrent?.();
   const state = await withPendingPluginEnable(enable ? record.installation_generation : undefined,
@@ -225,7 +221,7 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
     // rows and the ones the Host projected from the verified release, named here so the supervisor sees a consent and not a default.
     const definition = c.definition(release, release.permissions);
     const declared = [...definition.manifest.permissions, ...projectedPermissionDeclarations(definition) ?? []].map(item => item.permission);
-    const entry = { definition, grants: [...new Set(declared)], trust: packaged.trust };
+    const entry = { definition, grants: [...new Set(declared)] };
     const found = platform.runtime.list().find(item => item.plugin_id === pluginId && item.publisher_signature === entry.definition.manifest.publisher.signature);
     const earlier = found?.state === 'uninstalled' ? found : undefined, kept = earlier?.retain_private_data === true;
     if (grants.expectedKeptGeneration !== undefined && (!kept || earlier?.installation_generation !== grants.expectedKeptGeneration))
@@ -273,7 +269,6 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
         if (!current || !sameInstalledRelease(install, current) || (current.state !== 'running' && !keptDisabled) || (changed && grants.complete)) {
           throw new ActionError('actions.provider_replaced', '原插件安装或启用状态已变化，请重新查看');
         }
-        if (!c.trusted(current)) throw pluginErrors.publisher_revoked('插件发布者已经被撤销');
       };
       const publish = () => {
         if (activationChanged()) return;
@@ -344,8 +339,7 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
    */
   const upgradePackage = async (release: InstalledRelease, record: PluginInstanceRecord, grants: Grants) => {
     const pluginId = release.pluginId;
-    if (record.publisher_trust !== 'pinned' || !release.packaged) throw pluginErrors.definition_conflict('已装的插件和这个包不是同一种来源，不能互相替换：先卸载，再装');
-    if (!c.trusted(record)) throw pluginErrors.publisher_revoked('这个插件的发布者已被撤销信任，不能升级；数据还在，可以卸载');
+    if (record.execution !== 'sandbox' || !release.packaged) throw pluginErrors.definition_conflict('已装的插件和这个包不是同一种来源，不能互相替换：先卸载，再装');
     if (record.state === 'quarantined') throw new Error('插件多次启动失败，已被隔离，不能升级：请先卸载并保留数据，再重新安装');
     const installed = c.releaseFor(pluginId), approved = c.approvedFor(pluginId);
     if (!installed?.packaged) throw new Error(c.recoveryErrors.get(pluginId) ?? '找不到已安装版本的包，不能升级');
@@ -426,7 +420,7 @@ export async function uninstallInstalledRecord(given: InstalledLifecycleContext,
   const { target } = input, live = c.recordFor(pluginId, true);
   // The same request again after it finished: the tombstone it named, answered as it is by the Runtime, nothing withdrawn or cleaned twice.
   const record = live ?? (target ? c.platform.runtime.list().find(item => item.install_id === target.install_id && item.plugin_id === pluginId && item.state === 'uninstalled') : undefined);
-  if (!record || record.publisher_trust !== 'pinned' || record.execution !== 'sandbox') throw pluginErrors.state_invalid('这里没有从签名的包装进来的这个插件');
+  if (!record || record.execution !== 'sandbox') throw pluginErrors.state_invalid('这里没有从签名的包装进来的这个插件');
   // Asked again under the Runtime's lock; asked here first so that nothing of a newer installation is withdrawn on an old request's account.
   if (target && (target.install_id !== record.install_id || target.installation_generation !== record.installation_generation || target.version !== record.version || target.manifest_digest !== record.manifest_digest)) {
     throw pluginErrors.install_replaced('要卸载的已不是这次安装：它已经被重装或升级，请刷新后再试');

@@ -10,7 +10,7 @@ import test, { type TestContext } from "node:test";
 import { SANDBOX_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginInstalledView, PluginUninstallTarget, ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
-import { HomeConsentLedger, MolisWorkLocalHost, pluginControlActions, pluginInstallActions, SandboxPackageStore } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, pluginControlActions, pluginInstallActions, SandboxPackageStore } from "@molis-ai/molis-work-app-local-host";
 import { sandboxPackageBuildId } from "@molis-ai/molis-work-plugin-sdk";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
@@ -53,7 +53,7 @@ async function projectRig(t: TestContext) {
   const door = `/projects/${project.project_id}/api/plugin-trust`, caller = person(project.project_id), client = () => host.actionClient(project.reference);
   const install = async (bundle: PluginPackageBundle) => {
     const preview = await client().invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
-    return client().invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+    return client().invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   };
   const row = async () => (await served.web.get<{ plugins: ProjectPluginInstalledView[] }>(door + "/overview")).plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID);
   const uninstall = (body: { keep_data?: boolean; target?: PluginUninstallTarget | undefined }) =>
@@ -230,7 +230,7 @@ for (const scope of ["project"] as Array<"home" | "project">) test(`B47-F3 S-94 
     const caller = person(project.project_id), client = () => host.actionClient(project.reference);
     const operation = async (name: string, input: Record<string, unknown>) => operate(client(), caller, await operationsOf(client(), caller), name, input);
     const preview = await client().invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
-    await client().invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Publisher" });
+    await client().invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
     if (scope === "home") await addProjectPlugin(served.web, project.project_id, PACKAGE_PLUGIN_ID);
     await operation("notes.add", { text: "kept in place" });
     const approved = (await getRow())!.permissions;
@@ -287,13 +287,6 @@ for (const scope of ["project"] as Array<"home" | "project">) test(`B47-F3 S-94 
     assert.deepEqual(await operation("notes.list", {}), [{ id: "1", text: "kept in place" }]);
     await reopen();
     assert.equal((await getRow())?.state, "running");
-    await served.close();
-    await host.close();
-    unlinkSync(before.bundlePath);
-    new HomeConsentLedger(root.home).revokePublisher(publisher.identity, new Date().toISOString());
-    await reopen();
-    await assert.rejects(repair({ bundle }), failsWith("plugin.publisher_revoked"));
-    assert.equal(existsSync(before.bundlePath), false, "a revoked publisher's package was not written back");
   } finally {
     await served.close();
     await host.close();

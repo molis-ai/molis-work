@@ -1,4 +1,4 @@
-import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
+import { CONVERSATION_ATTACHMENT_IMAGE_TYPES } from "@molis-ai/molis-work-contracts/services/materials";
 import type { ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_REASONING_EFFORTS, type AgentImageMaterial, type AgentReasoningEffort, type AgentRunControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AGENT_INPUT_KEY_PATTERN, AGENT_INPUT_SOURCES, AGENT_STEER_MODES, type AgentInputSend, type AgentInputSource, type AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
@@ -190,12 +190,10 @@ export async function runControl(body: Record<string, unknown>, models: () => Pr
   throw codingFailure("coding.server.control");
 }
 
-const ROUND_IMAGES_MAX = CONVERSATION_ATTACHMENT_LIMITS.round_images;
-
 /** A round's pictures as the page sends them: references the upload gave, checked again by the Agent Host as this installation's own. */
 export function roundImages(value: unknown): AgentImageMaterial[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > ROUND_IMAGES_MAX) throw codingFailure("coding.server.images-too-many", { n: ROUND_IMAGES_MAX });
+  if (!Array.isArray(value)) throw codingFailure("coding.server.image-reference");
   return value.map(item => {
     const one = item && typeof item === "object" ? item as Record<string, unknown> : {};
     const attachment = one.attachment as AgentImageMaterial["attachment"] | undefined;

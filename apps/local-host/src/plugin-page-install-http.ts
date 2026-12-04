@@ -26,22 +26,17 @@ export const PAGE_INSTALL_MAX_BYTES = 24 * 1024 * 1024;
 
 export const pageInstallErrors = defineErrorCodes("host.package_install", {
   preview_unknown: "not_found",
-  publisher_untrusted: "forbidden",
 });
 
-/** How this Home's own publisher identity is named when the sheet's confirmation is the first to pin it, as an import from this computer names it. */
-const LOCAL_PIN_LABEL = "这台电脑";
 const PREVIEW_TTL_MS = 15 * 60_000,
   MAX_SHEETS = 64;
 const invalid = (message: string) => new ActionError("actions.input_invalid", message);
 
-/** What the route remembers of a preview it made: the page whose sheet asked, and how its publisher is to be pinned by the confirmation. */
+/** What the route remembers of a preview it made: the page whose sheet asked, and the keys the package names. */
 interface Sheet {
   page_id: string;
   project_id: string;
   home: boolean;
-  pin: string | null;
-  trusted: boolean;
   refs: readonly string[];
   expires: number;
 }
@@ -65,8 +60,8 @@ export interface PageInstallView {
   /** The version installed here from the same publisher, which confirming upgrades; null for a first installation. */
   from_version: string | null;
   runtime_scope: "home" | "project";
-  /** `trusted`: the person pinned this publisher, or the package was signed with this Home's own identity. Anything else is not installed from a page. */
-  publisher: { label: string | null; local: boolean; trusted: boolean };
+  /** `label`: the publisher the Manifest names; `local`: signed with this Home's own identity. */
+  publisher: { label: string; local: boolean };
   permissions: PageInstallPermission[];
   jobs: Array<{ reason: string }>;
   secrets: Array<{ name: string; saved: boolean }>;
@@ -138,15 +133,12 @@ export async function pagePackageInstall(
         row.publisher_signature === shown.preview.publisher_signature &&
         row.state !== "uninstalled",
     );
-    const local = shown.publisher.local === true,
-      trusted = shown.publisher.pinned_label !== null || local;
+    const local = shown.publisher.local === true;
     if (sheets.size >= MAX_SHEETS) sheets.delete(sheets.keys().next().value!);
     sheets.set(shown.preview_id, {
       page_id: pageId,
       project_id: project.project_id,
       home,
-      trusted,
-      pin: shown.publisher.pinned_label === null && local ? LOCAL_PIN_LABEL : null,
       refs: (shown.secrets ?? []).map((item) => item.name),
       expires: now + PREVIEW_TTL_MS,
     });
@@ -158,7 +150,7 @@ export async function pagePackageInstall(
       version: shown.preview.version,
       from_version: installed && installed.version !== shown.preview.version ? installed.version : null,
       runtime_scope: shown.runtime_scope,
-      publisher: { label: shown.publisher.pinned_label, local, trusted },
+      publisher: { label: shown.publisher.publisher_id, local },
       permissions: shown.preview.permissions.map((row) => ({
         permission: row.permission,
         reason: row.reason,
@@ -181,8 +173,6 @@ export async function pagePackageInstall(
     if (!sheet || sheet.page_id !== pageId || sheet.project_id !== project.project_id)
       throw pageInstallErrors.preview_unknown("这次安装的确认已经失效，请重新打开");
     sheets.delete(body.preview_id);
-    if (!sheet.trusted)
-      throw pageInstallErrors.publisher_untrusted("这个发布者还没有被你信任：请到 设置 › 插件 里导入这个安装包并确认");
     const secrets = secretsOf(body.secrets, sheet.refs);
     const preview_id = body.preview_id;
     const confirm = async (action?: ActionUserAction) => {
@@ -191,7 +181,6 @@ export async function pagePackageInstall(
       if (secrets.length) stageInstallSecrets(preview_id, secrets);
       return client.invoke(pluginInstallActions.confirm, {
         preview_id, consent: true, ...(action ? { discard_kept_data: true } : {}),
-        ...(sheet.pin ? { pin_label: sheet.pin } : {}),
       });
     };
     const done = body.discard_kept_data === true ? await withPackageDiscardEntry(preview_id, confirm) : await confirm();

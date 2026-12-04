@@ -9,11 +9,11 @@ import type { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-ho
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { operate, operationsOf, person } from "./home-sandbox.js";
 import { readsAndWrites } from "./signed-package-host.js";
-import { HomeConsentLedger, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { newPublisher, signedPackage } from "./sandbox-package.js";
 
 // What the two halves of S-package-install-sheet share (tests/security-invariants-package-install-sheet.test.ts for the Host's route,
-// its .e2e twin for the shell's sheet): one signed package asking for a site and a key, and a publisher the person has pinned.
+// its .e2e twin for the shell's sheet): one signed package asking for a site and a key.
 
 export const SHEET_PLUGIN_ID = "84410a05-5a5c-4e11-99cf-0add96ee4dc8";
 export const SHEET_KEY_VALUE = "fixture-key-value-for-install-sheet";
@@ -28,10 +28,6 @@ export const sheetPackage = (publisher = newPublisher(), version = "1.0.0", more
     if (version !== "1.0.0") manifest.upgrade_compatibility = { compatible_from_versions: ["1.0.0"] };
   }, { pluginId: SHEET_PLUGIN_ID, version });
 
-/** The person's pin of a publisher, as importing its first package in the settings leaves it. */
-export const pinSheetPublisher = (home: string, publisher: ReturnType<typeof newPublisher>, label = "Sheet publisher") =>
-  new HomeConsentLedger(home).pinPublisher({ key_id: publisher.identity, public_key_spki_base64: publisher.signer.public_key_spki_base64, label, pinned_at: new Date().toISOString(), pinned_by: "test" });
-
 /** Each round leaves a real note behind and offers a signed version that cannot read it. */
 export async function retainedSheetNotes(host: MolisWorkLocalHost, reference: LocalHostProjectReference, web: LocalHostHttpClient) {
   const publisher = newPublisher(), base = `/projects/${reference.project_id}/api/plugin-trust`;
@@ -39,7 +35,7 @@ export async function retainedSheetNotes(host: MolisWorkLocalHost, reference: Lo
   const client = host.actionClient(reference), caller = person(reference.project_id);
   const notes = async (operation: string, input = {}) => operate(client, caller, await operationsOf(client, caller, SHEET_PLUGIN_ID), operation, input);
   const preview = await web.post<{ preview_id: string }>(base + "/install/preview", { bundle: bundle(1) });
-  await web.post(base + "/install/confirm", { preview_id: preview.preview_id, consent: true, pin_label: "Notes publisher" });
+  await web.post(base + "/install/confirm", { preview_id: preview.preview_id, consent: true });
   let version = 1;
   return {
     notes,

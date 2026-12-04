@@ -16,6 +16,8 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 const viewOf = (name: string, installId: string, permissions: Array<{ permission: string }>) => ({
   install_id: installId, plugin_id: testPluginUuid(`io.molis.work.${name}`), name, version: "1.0.0", trust: "pinned", publisher_label: "example", publisher_signature: "ed25519:sha256:aa",
   state: "running", manifest_available: true, jobs: [], consents: [],
+  // A sandboxed installation's row names the installation an uninstall acts on; the page draws its switch and uninstall steps from it.
+  uninstall_target: { install_id: installId, installation_generation: "shown-generation", version: "1.0.0", manifest_digest: "a".repeat(64) },
   permissions: permissions.map(item => ({ ...item, reason: `${name} 要用它`, meaning: "" })),
 });
 
@@ -58,7 +60,7 @@ async function openPluginPage(t: TestContext, fixture: "permissions" | "enable" 
       const text = Buffer.concat(chunks).toString();
       const json = (status: number, value: unknown) => { response.writeHead(status, { "content-type": "application/json" }); response.end(JSON.stringify(value)); };
       if (request.method === "GET" && url.startsWith(`${prefix}/settings/plugins`)) { response.writeHead(200, { "content-type": "text/html; charset=utf-8" }); response.end(html); return; }
-      if (url === `${prefix}/api/plugin-trust/overview`) { json(200, { plugins: [projectPlugin], publishers: [] }); return; }
+      if (url === `${prefix}/api/plugin-trust/overview`) { json(200, { plugins: [projectPlugin] }); return; }
       if (url === "/api/settings/plugin-permissions/list") { json(200, { plugins: [homePlugin] }); return; }
       if (url === `${prefix}/api/settings/plugin-project-reach/list`) { json(200, { project_name: "权限开关页面", plugins: [], capabilities: [] }); return; }
       if (url.endsWith("/permissions/set") || url.endsWith("/plugin-permissions/set")) { seen.push({ url, body: JSON.parse(text) }); json(404, { code: "actions.not_found", error: "stub" }); return; }

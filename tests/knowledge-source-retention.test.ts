@@ -154,7 +154,7 @@ test("A4-K unavailable/missing state retains adopted cards; withdrawn current pr
     ] }; },
   }));
   const runtime = await projectPluginRuntime(host, reference);
-  const install = runtime.install({ definition: definition(true), deployment: "local", trust: { level: "unsigned" }, grants: ["artifact:read"] }).install.install_id;
+  const install = runtime.install({ definition: definition(true), deployment: "local", grants: ["artifact:read"] }).install.install_id;
   await runtime.start(install); await freshCaller();
   try {
   const cards = openKnowledgeCards({ homeDirectory: f.home }); t.after(() => cards.close());

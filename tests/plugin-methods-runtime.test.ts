@@ -6,7 +6,7 @@ import { signedAgentPackage, newPublisher, PACKAGE_PLUGIN_ID } from "./fixtures/
 import { person } from "./fixtures/home-sandbox.js";
 import { AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assistantServiceFor, MolisWorkLocalHost, pluginInstallActions, pluginControlActions, SandboxPackageStore } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, MolisWorkLocalHost, pluginInstallActions, pluginControlActions, SandboxPackageStore, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, rmSync, chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -140,7 +140,7 @@ test("W4-02-04 RAC-192 RAC-194 a built-in plugin's methods come with its running
     assert.deepEqual(listed(home, "94020ba8-1177-4976-a21a-f2ee58b702e2"), [], "not running: no method for other Agents");
     const pages = platformIn(home), own = probe({ pluginId: "94020ba8-1177-4976-a21a-f2ee58b702e2", methods: [...pagesManifest.methods ?? []], bodies: [...pagesSkills] });
     try {
-      assert.deepEqual((await pages.platform.start([{ definition: own.definition, trust: { level: "host" } }])).running, ["94020ba8-1177-4976-a21a-f2ee58b702e2"]);
+      assert.deepEqual((await pages.platform.start([{ definition: registerHostCode(own.definition) }])).running, ["94020ba8-1177-4976-a21a-f2ee58b702e2"]);
       assert.equal(own.started(), 1);
       const meetingNotes = pagesManifest.methods?.find(method => method.skill_id === "meeting-notes");
       assert.ok(meetingNotes);
@@ -389,7 +389,7 @@ test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold r
   const install = async (project: typeof a, bundle: typeof initial) => {
     const client = host.actionClient(project.reference), caller = person(project.project_id);
     const preview = await client.invoke(caller, pluginInstallActions.preview, { bundle }) as { preview_id: string };
-    return client.invoke(caller, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true, pin_label: "Signed text" });
+    return client.invoke(caller, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true });
   };
   const control = async (project: typeof a, action: "disable" | "enable") => {
     const client = host.actionClient(project.reference), caller = person(project.project_id), base = { plugin_id: PACKAGE_PLUGIN_ID };
@@ -466,7 +466,7 @@ test("P1-10 a signed package taken out of a project stops offering its role ther
   for (const project of [a, b]) {
     const client = h.host.actionClient(project.reference), caller = person(project.project_id);
     const preview = await client.invoke(caller, pluginInstallActions.preview, { bundle }) as { preview_id: string };
-    await client.invoke(caller, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true, pin_label: "Signed text" });
+    await client.invoke(caller, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true });
   }
   const consumer = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, agentHost: new AgentHost({ reviews: new AgentReviewQueue() }), agentReady: async () => {}, projectTitle: async () => "正文", pages: async () => [] });
   const offered = async (project: typeof a) => (await consumer.service.reads.methods(null, { project_ref: project.reference })).some(roleOf(PACKAGE_PLUGIN_ID));

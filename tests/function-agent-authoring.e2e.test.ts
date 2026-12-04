@@ -58,7 +58,7 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
   // Withdrawn in this project the way switching it off does (revoked, then stopped), so no call starts it again until it is enabled.
   const withdraw = async () => { platform.supervisor.revoke(plugin.manifest.plugin_uuid); await platform.runtime.stop(install.install_id); };
   const restore = async () => assert.equal((await platform.supervisor.enable(plugin.manifest.plugin_uuid)).status, "running");
-  const ref = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, version: definition.version, provider_id: install.install_id });
+  const ref = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, version: definition.version, provider_id: install.plugin_id });
   const draft = withFunctionsService(homeDirectory, service => service.create({ primitive: "noul", name: "给 Agent 推荐原笔记动作", function_key: "agent_notes" }), functions);
   const record = () => withFunctionsService(homeDirectory, service => service.get(draft.id), functions);
   const history = () => withFunctionsService(homeDirectory, service => service.listJudgments().filter(row => row.function_key === draft.function_key), functions);

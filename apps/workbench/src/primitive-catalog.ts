@@ -36,23 +36,23 @@ import { SUBTASK_CONVERSATION_STYLES } from "@molis-ai/molis-work-design-system"
 import { ENVIRONMENT_SECTION_SCRIPT, ENVIRONMENT_SECTION_STYLES } from "./environment-specimens.js";
 import { renderImmersiveHeader, renderPluginRail, renderWorkbenchBar, renderWorkspaceChrome } from "./immersive-shell.js";
 import { renderPersonalMenuItems } from "./settings-directory.js";
-import { builtinPluginDirectory, manifestFor, hostSurfaceDirectory, pluginTabGlyphs, railEntries } from "./plugin-catalog.js";
+import { builtinPluginDirectory, manifestFor, hostSurfaceDirectory, pluginTabGlyphs, railEntries, shippedDefaultPlugins } from "./plugin-catalog.js";
 import { PLATFORM_NAVIGATION } from "./platform-surfaces.js";
 import type { PlatformSurfaceId } from "@molis-ai/molis-work-ui-host";
 import { appearanceHead, type WorkbenchAppearance } from "./appearance-document.js";
 
 /**
- * The specimen project's plugins (a development tool, W5-02 B1): the backbone its Manifests declare (`rail: "core"`), the person's
- * plugins, and those keeping their library in each project's work partition (`databases.partition`; batch 107: the personal space has
- * them added, so the sample project does too). The board names no plugin (44C, D8=A): all three come from the declarations of the
- * build-time directory, and the bar specimen draws the rest of it (`pluginMarketCards()`, which already leaves developer plugins out) grey "not added". The board runs
- * no Runtime and no Host, so it is drawn from the built-in catalog's directory; a project page is drawn from the one the Host supplies.
+ * The specimen project's plugins (a development tool, W5-02 B1): what a new project starts with — the backbone its Manifests declare
+ * (`rail: "core"`) and the plugins whose registration enables them in every new project (`default_enabled`, the Host's one list of
+ * new-project defaults). Where a plugin keeps its library says nothing about whether a project has it added. The board names no plugin
+ * (44C, D8=A): both come from the declarations of the build-time directory, and the bar specimen draws the rest of it
+ * (`pluginMarketCards()`, which already leaves developer plugins out) grey "not added". The board runs no Runtime and no Host, so it is
+ * drawn from the built-in catalog's directory; a project page is drawn from the one the Host supplies.
  */
 function sampleProjectPlugins(): string[] {
   const directory = builtinPluginDirectory();
   const backbone = railEntries(directory.map(entry => entry.id), directory).filter(entry => entry.rail === "core").map(entry => entry.id);
-  const partitioned = directory.filter(entry => manifestFor(entry.id)?.databases?.partition).map(entry => entry.id);
-  return [...new Set([...backbone, ...partitioned])];
+  return [...new Set([...backbone, ...shippedDefaultPlugins()])];
 }
 
 function htmlLangFor(lang: WebLocale): string {

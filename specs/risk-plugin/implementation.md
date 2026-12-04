@@ -17,7 +17,7 @@
 | 3 | 能力注册 | 全部能力在风险 Manifest 声明一次（§4.1），页面路由只转调动作，助理、工作流、MCP 用同一套。可信身份取自调用上下文。风险插件不调模型、不声明 Agent（用户 2026-11-13 定：插件只登记任务，到点由后台助理开一轮，解耦）。转调 Schedule 的动作等别的插件，声明 `scheduling: "concurrent"`。 |
 | 4 | 合同 | 现在处在 M1 之前，不留兼容期，都在原版本里改（阶段一）。四处：① 新插件的动作（快照新增）；② Goals 顾虑加可选 `cited_subjects`（Goals 动作 schema，库 2→3）；③ Manifest 侧栏视图加 `opens_items`（contracts `platform/plugin-manifest`、SDK 校验）；④ Schedule 对话任务加一次性与对象（§4.5，库 v+1）。另有 SDK `/ui` 新增 `renderSeverityGrid`（§4.4）。刷新 `actions:update`、`api:update`，PR 写对调用方的影响（都只多可选字段）。没有别的批在等，随本批 PR 走，公共合同台在最终头上合审。 |
 | 5 | 放在哪个包 | `plugins/native/risk`（`@molis-ai/molis-work-plugin-risk`），只依赖 contracts 与 plugin-sdk。侧栏优先在工作台 `plugin-catalog.ts` 的推导与 `tab-workspace` 的 `openInSide`；矩阵小格在 SDK `/ui`，样式在 `packages/design-system/src/styles/primitives.ts`。没有新的平台服务。 |
-| 6 | 表与存储 | 风险的三张表在 Manifest `databases.project`（store `risk`，第 1 版，`storage:private`），只由风险插件读写，不进共写名单；进 `tooling/gates/schemas/stores.tsv`。Goals 顾虑表加一列、Schedule 任务表加列：两个库各升一版，带升级段与旧版本金样（§4.2、§4.5）。 |
+| 6 | 表与存储 | 风险的表在 Manifest `databases.project`（store `risk`，第 1 版，`storage:private`；第 113 批起改为分区库 `databases.partition`，`<partition>/libraries/risk.db`），只由风险插件读写，不进共写名单；进 `tooling/gates/schemas/stores.tsv`。Goals 顾虑表加一列、Schedule 任务表加列：两个库各升一版，带升级段与旧版本金样（§4.2、§4.5）。 |
 | 7 | 兼容与迁移 | 不加兼容读取。风险从空开始（原需求已定）。Goals、Schedule 的加列走升级链的正式升级段；同步便携格式在原版本内加列（§4.2、§4.5），不留旧格式读取。 |
 | 8 | 安全边界 | 不碰回环、令牌、网关、MCP 授权等。风险插件转调 Schedule 用 `actions:delegate`：以原调用者身份、workflow 受众（S-43），调用者自己要有 `schedule:read`／`schedule:write`；不给 Schedule 加 `plugin` 受众，不开以安装身份调用的路。到点那一轮读什么只按人给这个任务的授权（第 18 批）；任务带的对象不带出任何读取权（`plugin-task-subjects` 的规则）。侧栏打开只把对象 id 交给同一插件已声明的侧栏视图。 |
 | 9 | 调用次数 | 总览一次请求：`risk.list@1` 两条 SQL（风险一条、关联一条，带分页与筛选），不按条目逐个请求。详情一次请求（`risk.get@1`）；关联对象的名字由页面按 15 的呈现取值批量读，每个主人一次（上限 50）。复查段一次请求：`risk.review.get@1` 委托一次 Schedule `tasks.list`（按对象筛）。加关联时用对象读取器核对一次（读取器一次一个对象，只读新加的这一个）。页面不在后台轮询；改完一条只回读这一条。 |
@@ -55,7 +55,7 @@
 - `impact`、`likelihood`: `high` | `medium` | `low`。
 - 关联内容：`{ kind, id }`（`ActionSubject`），不限个数；任何有读取器的种类（Goal、Coding 会话、Feed 消息、成果…）。页面的选择框调 Risk 自己的 `risk.links.find@1`，由它按本人身份（`actions:delegate`）跑项目搜索（`search.query`，范围为本项目；按关联筛选时带上种类）——页面直接以插件身份调搜索只看得到 Risk 声明消费的来源，什么也搜不到；关联时 `risk.links.add` 再经主人的读取器核对一次（第 113 批 W2-G3）。
 
-库（`databases.project`，store `risk`，第 1 版；复查不在这里，见 §4.5）：
+库（第 113 批起为分区库 `databases.partition`，`<partition>/libraries/risk.db`，store `risk`，第 1 版；复查不在这里，见 §4.5）：
 
 | 表 | 列（要点） |
 | --- | --- |

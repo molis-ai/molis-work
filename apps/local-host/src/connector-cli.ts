@@ -7,7 +7,8 @@ import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
-import { inheritableEnvironment, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { LOCAL_SEARCH_PATH_SYNTAX, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { promisify } from "node:util";
 import { withConnectorRequest } from "./connector-lifecycle.js";
 import { loadNodePty, type NodePty } from "@molis-ai/molis-work-service-runtime-host";
@@ -43,12 +44,13 @@ function safeValue(value: unknown): unknown {
 }
 function parse(raw: string): unknown { try { return safeValue(JSON.parse(raw)); } catch { return clean(raw); } }
 /**
- * The client on `PATH` gets the Host's environment without C-06's block list, inherited `*_SECRET` names, relative `PATH` entries or the
- * Host's own `MOLIS_WORK_*` settings (its encryption key among them). It runs in the person's home directory, as from their own terminal,
- * never in the Home, so nothing there (its `.env`, its keys) is a working-directory file the client might load.
+ * The client on `PATH` gets the Host's inheritable environment (C-06: no `launch`-group start-up variable, `*_SECRET`, relative `PATH`
+ * entry or the Host's own `MOLIS_WORK_*` settings, its encryption key among them; the person's `redirect` settings are kept). It runs in
+ * the person's home directory, as from their own terminal, never in the Home, so nothing there (its `.env`, its keys) is a
+ * working-directory file the client might load.
  */
 function cliEnvironment(service: string): NodeJS.ProcessEnv {
-  const inherited = Object.fromEntries(Object.entries(inheritableEnvironment(process.env)).filter(([name]) => !name.startsWith("MOLIS_WORK_")));
+  const inherited = inheritableEnvironment(process.env, LOCAL_SEARCH_PATH_SYNTAX);
   return { ...inherited, NO_COLOR: "1", ...definition(service).environment };
 }
 const program = (spec: CliDriver) => resolveLocalExecutable(spec.binary, process.env.PATH ?? "");

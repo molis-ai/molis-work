@@ -9,6 +9,10 @@ import { fileURLToPath } from "node:url";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, languageServersFrom } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+
+/** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */
+const findProgram = (name: string): string | null => resolveLocalExecutable(name, process.env.PATH ?? "");
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
@@ -66,7 +70,8 @@ test("RT-1/2 the Node adapter releases each round once, including a terminal eve
       flush: async () => {},
     } };
     const messages = createSessionMessages(runtime as never, {} as never);
-    const deps = { state, options: {}, messages, index: { update: async () => {} }, surfaces: () => ({ releaseRun: () => releases.push("surface-run") }),
+    const expired: unknown[][] = [];
+    const deps = { state, options: {}, messages, index: { update: async () => {} }, roundResources: { expire: async (refs: readonly unknown[]) => { expired.push([...refs]); }, close() {} }, surfaces: () => ({ releaseRun: () => releases.push("surface-run") }),
       stepBoards: { follow() {}, unfollow: () => releases.push("board") }, workGraphs: { ended: (_run: unknown, event: string) => releases.push(["graph", event]) },
       conversationBoards: { project: { begin: async () => { if (registration === "begin-fails") throw new Error("board unavailable"); begun = true; },
       ended: async () => { cellReleases++; } } } };
@@ -80,6 +85,11 @@ test("RT-1/2 the Node adapter releases each round once, including a terminal eve
       actionReviews: { releaseRun: () => true }, codeIntelligence: { close: async () => { releases.push("lsp"); } }, onAborted() {} };
     const lifecycle = watchRoundLifecycle(deps as never, input as never, at as never);
     assert.equal(lifecycle.isSettled(), false);
+    // What the round published: a large tool output for its own work, a small result kept inline, and a stored command receipt.
+    const output = { kind: "resource", id: "large-output" };
+    for (const event of [{ type: "tool-result", resourceRef: output }, { type: "tool-result" }, { type: "command-receipt", receiptRef: { kind: "resource", id: "receipt" } }]) {
+      for (const listener of listeners) listener(event);
+    }
     emit();
     await attachStartedRound(deps as never, input as never, at as never);
     assert.equal(state.liveSessions.get("holder"), projectDirectory ? "round" : undefined);
@@ -90,6 +100,9 @@ test("RT-1/2 the Node adapter releases each round once, including a terminal eve
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal(listeners.size, 0, "CORE-11: lifecycle and round-facts subscriptions detach after terminal event");
     assert.deepEqual(releases, ["lsp", "board", ["graph", type], ["surface", end], "surface-run"], type);
+    // Only the round's own large output gets the retention window; the stored receipt is never set to expire, so the
+    // conversation reads it back after the window as before.
+    assert.deepEqual(expired, [[output]], type);
     assert.equal(actionController.signal.aborted, true);
     assert.deepEqual([state.liveSessions.size, state.activeRuns.size, state.runRefs.size, state.actionControllers.size], [0, 0, 0, 0]);
     if (type === "completed") assert.equal(endedOnPromise(state, "round", "holder"), true, "the completed view consumes its final guard facts");
@@ -113,7 +126,7 @@ test("CORE-01 CORE-16: setup failure before startAgentRun cleans up code-intelli
     app,
     storageRoot,
     reviewQueue: new AgentReviewQueue(),
-    codeIntelligence: { servers: languageServersFrom({ servers: [{ extensions: [".go"], command: process.execPath, args: [fakeLsp], languageId: "go" }] }) },
+    codeIntelligence: { findProgram, servers: languageServersFrom({ servers: [{ extensions: [".go"], command: process.execPath, args: [fakeLsp], languageId: "go" }] }) },
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => { credentialCalls++; throw new Error("setup-credential-boom"); },
   });

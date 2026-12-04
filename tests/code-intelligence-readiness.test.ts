@@ -7,6 +7,10 @@ import { codeIntelligenceReadiness, createCodeIntelligence, type LanguageServerS
 import { buildCodeIntelligenceHtml } from "@molis-ai/molis-work-plugin-coding";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack } from "./fixtures/page-text.js";
+import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+
+/** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */
+const findProgram = (name: string): string | null => resolveLocalExecutable(name, process.env.PATH ?? "");
 
 /** A program that exists: readiness only looks for it, never starts it. */
 async function program(directory: string, name: string): Promise<string> {
@@ -33,7 +37,7 @@ test("CLS-01 A4: a round lists only the languages its directory uses, and whethe
     { command: "molis-no-such-language-server", extensions: [".py"], languageId: "python" },
     { command: "molis-no-such-go-server", extensions: [".go"], languageId: "go" },
   ];
-  const found = await codeIntelligenceReadiness({ servers, rootPath: root });
+  const found = await codeIntelligenceReadiness({ findProgram, servers, rootPath: root });
   // TypeScript's server reads the JavaScript too: one row. Go has no files here, so it is not listed or looked for. Rows go by language.
   assert.deepEqual(found, { languages: [
     { language: "python", command: "molis-no-such-language-server", state: "missing" },
@@ -42,7 +46,7 @@ test("CLS-01 A4: a round lists only the languages its directory uses, and whethe
 
   const empty = await mkdtemp(path.join(tmpdir(), "molis-code-empty-"));
   t.after(() => rm(empty, { recursive: true, force: true }));
-  assert.deepEqual(await codeIntelligenceReadiness({ servers, rootPath: empty }), { languages: [] }, "a directory with no source lists nothing");
+  assert.deepEqual(await codeIntelligenceReadiness({ findProgram, servers, rootPath: empty }), { languages: [] }, "a directory with no source lists nothing");
 });
 
 test("B35-R8 a directory and a non-executable file are missing; an executable that exits reports a startup failure", async t => {
@@ -52,11 +56,11 @@ test("B35-R8 a directory and a non-executable file are missing; an executable th
   const plainFile = path.join(root, "plain");
   await writeFile(plainFile, "not a program", { mode: 0o600 });
   for (const command of [root, plainFile]) {
-    const { languages } = await codeIntelligenceReadiness({ rootPath: root, servers: [{ command, extensions: [".ts"] }] });
+    const { languages } = await codeIntelligenceReadiness({ findProgram, rootPath: root, servers: [{ command, extensions: [".ts"] }] });
     assert.equal(languages[0]?.state, "missing");
   }
   const command = await program(root, "exits-on-start");
-  const intelligence = createCodeIntelligence({ rootPath: root, servers: [{ command, extensions: [".ts"] }] });
+  const intelligence = createCodeIntelligence({ findProgram, rootPath: root, servers: [{ command, extensions: [".ts"] }] });
   t.after(() => intelligence.close());
   assert.equal((await intelligence.readiness()).languages[0]?.state, "ready", "discovery found the executable");
   const checked = await intelligence.checkWrite({ path: "main.ts", before: "const a = 1;\n", after: "const a = 2;\n" });
@@ -78,9 +82,9 @@ test("CLS-03 A4: after a restart a complete tool in the Home's tools folder is u
   await mkdir(path.join(directory, "node_modules", ".bin"), { recursive: true });
   await program(path.join(directory, "node_modules", ".bin"), "pyright-langserver");
   // No marker yet: an interrupted install is not usable.
-  assert.equal((await codeIntelligenceReadiness({ servers, rootPath: project, tools: { root: tools } })).languages[0]!.state, "missing");
+  assert.equal((await codeIntelligenceReadiness({ findProgram, servers, rootPath: project, tools: { root: tools } })).languages[0]!.state, "missing");
   await writeFile(path.join(directory, "installed.json"), JSON.stringify({ ...install, registry: "https://registry.npmjs.org" }));
-  assert.deepEqual((await codeIntelligenceReadiness({ servers, rootPath: project, tools: { root: tools } })).languages,
+  assert.deepEqual((await codeIntelligenceReadiness({ findProgram, servers, rootPath: project, tools: { root: tools } })).languages,
     [{ language: "python", command: "molis-no-such-pyright", state: "ready", source: "tools" }]);
 });
 

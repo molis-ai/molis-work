@@ -8,7 +8,7 @@
 
 import { accessSync, constants, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
-import path, { delimiter } from "node:path";
+import path from "node:path";
 import type { AgentRunCodeIntelligence } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { LanguageServerSpec } from "./lsp-client.js";
 import { installedTool } from "./tool-fetcher.js";
@@ -28,15 +28,11 @@ function executable(file: string): boolean {
   catch { return false; }
 }
 
-/** A regular executable on this machine, by absolute path or by name on PATH. */
-export function localCommand(command: string): string | undefined {
-  if (path.isAbsolute(command)) return executable(command) ? command : undefined;
-  for (const directory of (process.env.PATH ?? "").split(delimiter)) {
-    const candidate = path.join(directory, command);
-    if (candidate.length > directory.length && executable(candidate)) return candidate;
-  }
-  return undefined;
-}
+/**
+ * How a program name becomes a file on this machine: an absolute path names itself, a bare name is looked up on the absolute entries of
+ * the search path (C-06). The Host hands it in (`resolveLocalExecutable`); null when there is no such program.
+ */
+export type FindProgram = (name: string) => string | null;
 
 /** The extensions the directory's files and markers name, in the order first seen. */
 async function extensionsIn(rootPath: string): Promise<string[]> {
@@ -61,6 +57,7 @@ export async function codeIntelligenceReadiness(input: {
   readonly servers: readonly LanguageServerSpec[];
   readonly rootPath: string;
   readonly tools?: { readonly root: string; readonly registry?: string };
+  readonly findProgram: FindProgram;
 }): Promise<AgentRunCodeIntelligence> {
   const rows = new Map<string, LanguageServerSpec>();
   for (const extension of await extensionsIn(input.rootPath)) {
@@ -75,7 +72,7 @@ export async function codeIntelligenceReadiness(input: {
   const languages: AgentRunCodeIntelligence["languages"] = [];
   // By language, so a round reads the same however the folder lists its files.
   for (const [language, spec] of [...rows].sort(([a], [b]) => a.localeCompare(b)).slice(0, MAX_LANGUAGES)) {
-    if (localCommand(spec.command) !== undefined) { languages.push({ language, command: spec.command, state: "ready", source: "this_machine" }); continue; }
+    if (input.findProgram(spec.command) !== null) { languages.push({ language, command: spec.command, state: "ready", source: "this_machine" }); continue; }
     const tool = spec.install !== undefined && input.tools !== undefined
       ? await installedTool(spec.install, { toolsRoot: input.tools.root, ...(input.tools.registry === undefined ? {} : { registry: input.tools.registry }) }).catch(() => undefined)
       : undefined;

@@ -24,8 +24,7 @@ pub(super) async fn send(
         .filter(|s| !s.trim().is_empty() && s.chars().count() <= 16000)
         .ok_or(Failure(400, "INVALID_BODY"))?;
     let digest =
-        crate::sync::blob_store::checksum(json!([room, user.id, key]).to_string().as_bytes())
-            .await?;
+        crate::digest::checksum(json!([room, user.id, key]).to_string().as_bytes()).await?;
     let id = format!("m{digest}");
     let mut batch = vec![access::project_guard(db, room)?];
     let thread = if new_thread {

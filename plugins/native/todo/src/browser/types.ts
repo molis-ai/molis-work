@@ -161,7 +161,7 @@ export interface TodoPage {
   reloadDetail(id: string): Promise<boolean>;
   closeDetail(): Promise<void>;
   flush(): Promise<void>;
-  setStatus(id: string, status: string, revision: number): Promise<void>;
+  setStatus(id: string, status: string): Promise<void>;
   setBusy(value: boolean): void;
   renderQuick(): void;
   paintSave(): void;

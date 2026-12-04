@@ -67,7 +67,7 @@ const fixtureActions = (lookup: boolean, prefix = 'installedfixture'): Record<st
 });
 
 /** The fixture's action `operation` (`save`, `read`, `schedule`, `lookup`) as the Host offers it under the installation's provider. */
-const fixtureAction = (release: { pluginId: string }, operation: string) => ({ capability_id: 'installedfixture.' + operation, version: 1, provider_id: 'plugin:' + release.pluginId });
+const fixtureAction = (release: { pluginId: string }, operation: string) => ({ capability_id: 'installedfixture.' + operation, version: 1, provider_id: release.pluginId });
 
 /** A signed code package of the fixture, kept in the Home's package store as an installation keeps it, and read back as the Host reads it. */
 function keptFixture(home: string, publisher: ReturnType<typeof newPublisher>, pluginId: string, version: number,

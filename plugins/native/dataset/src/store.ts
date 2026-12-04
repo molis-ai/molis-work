@@ -144,7 +144,7 @@ export class DatasetStore {
     if (targetId === undefined) {
       return this.once("copy:" + requestId, () => {
         const created = this.create({ title: carried.title });
-        return this.update(created.id, { description: carried.description, columns: carried.columns, rows: carried.rows, expected_version: created.version });
+        return this.update(created.id, { description: carried.description, columns: carried.columns, rows: carried.rows });
       });
     }
     return this.atomically(() => {
@@ -190,7 +190,7 @@ export class DatasetStore {
       if (parsed.columns.length === 0) throw datasetErrors.invalid("收到的内容不是带表头的 CSV");
       if (!sourceKey) {
         const created = this.create({ title });
-        return this.update(created.id, { ...parsed, expected_version: created.version });
+        return this.update(created.id, { ...parsed });
       }
       const binding = this.db.get(`SELECT dataset_source_bindings.dataset_id FROM dataset_source_bindings
         JOIN datasets ON datasets.id = dataset_source_bindings.dataset_id
@@ -201,7 +201,7 @@ export class DatasetStore {
       const { columns, rows } = mergeAppendedCsvIntoDataset(existing, parsed);
       const dataset = rows.length === existing.rows.length && columns.length === existing.columns.length
         ? existing
-        : this.update(existing.id, { columns, rows, expected_version: existing.version });
+        : this.update(existing.id, { columns, rows });
       const now = new Date().toISOString();
       this.db.run(`INSERT INTO dataset_source_bindings (source_key, dataset_id, created_at, updated_at)
         VALUES (?, ?, ?, ?) ON CONFLICT(source_key)
@@ -221,9 +221,9 @@ export class DatasetStore {
     });
   }
 
-  delete(id: string, expectedVersion?: number): void {
+  delete(id: string): void {
     this.atomically(() => {
-      const current = this.get(id); assertDatasetVersion(current, expectedVersion);
+      const current = this.get(id);
       if (current.publication_pending) throw datasetErrors.publication_pending("请先恢复上次发布，再删除数据表");
       this.db.run("DELETE FROM dataset_versions WHERE dataset_id = ?", [id]);
       this.db.run("DELETE FROM dataset_source_bindings WHERE dataset_id = ?", [id]);
@@ -231,7 +231,7 @@ export class DatasetStore {
     });
   }
 
-  generateColumn(id: string, prompt: string, expectedVersion?: number): DatasetRecord {
+  generateColumn(id: string, prompt: string): DatasetRecord {
     const current = this.get(id);
     const name = prompt.trim() || `列 ${current.columns.length + 1}`;
     const column: DatasetColumn = {
@@ -240,25 +240,23 @@ export class DatasetStore {
       type: "text",
       order: current.columns.length + 1,
     };
-    return this.update(id, { columns: [...current.columns, column], expected_version: expectedVersion ?? current.version });
+    return this.update(id, { columns: [...current.columns, column] });
   }
 
-  importCsv(id: string, csv: string, expectedVersion?: number): DatasetRecord {
+  importCsv(id: string, csv: string): DatasetRecord {
     const parsed = parseCsv(csv);
     if (parsed.columns.length === 0) throw datasetErrors.invalid("CSV 至少要有表头");
     const current = this.get(id);
-    assertDatasetVersion(current, expectedVersion);
     const columns = normalizeColumns(parsed.columns);
     const rows = normalizeRows(parsed.rows, columns);
     // Measured as the page will save it, against the save route's own bound: a table that could not be saved is not imported.
     if (datasetSaveBodyBytes({ ...current, columns, rows }) > DATASET_TABLE_BODY_BYTES) throw datasetErrors.too_large("导入后的数据表超过保存上限");
-    return this.update(id, { columns, rows, expected_version: expectedVersion });
+    return this.update(id, { columns, rows });
   }
 
-  saveVersion(id: string, note?: string, expectedVersion?: number): DatasetVersionRecord {
+  saveVersion(id: string, note?: string): DatasetVersionRecord {
     return this.atomically(() => {
     const snapshot = this.get(id);
-    assertDatasetVersion(snapshot, expectedVersion);
     const record: DatasetVersionRecord = {
       id: crypto.randomUUID(),
       dataset_id: id,
@@ -284,7 +282,7 @@ export class DatasetStore {
     }));
   }
 
-  rollback(id: string, versionId: string, expectedVersion?: number): DatasetRecord {
+  rollback(id: string, versionId: string): DatasetRecord {
     const versions = this.listVersions(id);
     const target = versions.find((item) => item.id === versionId);
     if (!target) throw datasetErrors.not_found("找不到这个版本");
@@ -293,7 +291,6 @@ export class DatasetStore {
       description: target.snapshot.description,
       columns: target.snapshot.columns,
       rows: target.snapshot.rows,
-      expected_version: expectedVersion,
     });
   }
 

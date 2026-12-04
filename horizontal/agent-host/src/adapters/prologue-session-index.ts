@@ -67,6 +67,13 @@ export interface SessionIndexStore {
   update(id: string, change: (index: SessionIndex) => void): Promise<void>;
   /** The index already loaded in this process, read synchronously (a board rule asks in a synchronous step); not loaded → undefined. */
   peek(id: string): Pick<SessionIndex, "ref" | "owner" | "title" | "parent_run"> | undefined;
+  /**
+   * Every index a project's sessions keep, children with an index of their own included: a deleted project's are purged.
+   * An index that cannot be read fails the call, unless it still plainly names another project.
+   */
+  ownedBy(projectId: string): Promise<SessionIndex[]>;
+  /** The session was purged: its index goes too. One already gone is fine. */
+  remove(id: string): Promise<void>;
 }
 
 /** Two sessions have one owner: the same project, plugin, installation and person. */
@@ -142,7 +149,46 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
     }
     return undefined;
   };
-  return { save, read, update, peek };
+  /** The project an index names, read without the checks `read` makes; undefined when even that cannot be read. */
+  const projectNamedBy = async (id: string): Promise<string | undefined> => {
+    try {
+      const bytes = await host.storage.readSecure({ kind: indexKind, id });
+      try {
+        const project = (JSON.parse(new TextDecoder().decode(bytes)) as { owner?: { project_id?: unknown } } | null)?.owner?.project_id;
+        return typeof project === "string" && project.length > 0 ? project : undefined;
+      } finally { bytes.fill(0); }
+    } catch { return undefined; }
+  };
+  // The store has no index by project, so this reads every index page by page: it runs only when a project is deleted.
+  const ownedBy = async (projectId: string): Promise<SessionIndex[]> => {
+    const owned: SessionIndex[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await host.storage.list({ kind: indexKind, limit: 100, ...(cursor ? { cursor } : {}) });
+      for (const record of page.records) {
+        if (record.tombstoned) continue;
+        let index: SessionIndex | undefined;
+        try { index = await read(record.id); }
+        catch (error) {
+          // One that still plainly names another project is not this one's; any other might be, and a deletion that went on
+          // would leave its conversation behind and say it is cleared.
+          const named = await projectNamedBy(record.id);
+          if (named !== undefined && named !== projectId) continue;
+          throw new Error(`会话记录 ${record.id} 读不出来，不能确定它是不是这个项目的对话；修好或删掉这条记录前，这一步留着`, { cause: error });
+        }
+        if (index?.owner.project_id === projectId) owned.push(index);
+      }
+      cursor = page.cursor;
+    } while (cursor);
+    return owned;
+  };
+  const remove = async (id: string): Promise<void> => {
+    const record = await host.storage.get({ kind: indexKind, id });
+    if (record && !record.tombstoned) await host.storage.remove({ kind: indexKind, id, expectedVersion: record.version });
+    if (record) await host.storage.purge({ kind: indexKind, id });
+    indexes.delete(id);
+  };
+  return { save, read, update, peek, ownedBy, remove };
 }
 
 function validRunTiming(value: unknown): value is PrologueRunTiming {

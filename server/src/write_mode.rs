@@ -1,4 +1,4 @@
-use super::protocol::{ApiResult, Failure, require};
+use crate::error::{ApiResult, Failure, require};
 use worker::Env;
 
 /** Operator binding, never a request parameter or a client-controlled maintenance privilege. */

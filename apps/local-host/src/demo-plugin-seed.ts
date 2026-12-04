@@ -2,7 +2,7 @@ import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import type { ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
-import { shelfActions } from "@molis-ai/molis-work-module-shelf/surface";
+import { SHELF_PLUGIN_ID, shelfActions } from "@molis-ai/molis-work-module-shelf/surface";
 export { DEMO_CORE_ARTIFACT_ID } from "./demo-deliverable.js";
 
 /**
@@ -30,7 +30,7 @@ export function enableDemoProjectPlugins(
  */
 export async function seedDemoHomeSamples(actions: Pick<BoundActionClient, "invoke">): Promise<void> {
   try {
-    await actions.invoke(shelfActions.sample, {});
+    await actions.invoke({ ...shelfActions.sample, provider_id: SHELF_PLUGIN_ID }, {});
   } catch (error) {
     const kind = actionErrorKind(error);
     if (kind !== "not_found" && kind !== "unavailable" && kind !== "forbidden") throw error;

@@ -14,12 +14,12 @@ import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 
 const body = (marked: boolean): PagesBody => ({ type: "doc", content: [{ type: "paragraph", attrs: { note: "保留块备注" }, content: [{ type: "text", text: "可定位的原文", ...(marked ? { marks: [{ type: "comment", attrs: { id: "mark-1", text: "保留原批注" } }] } : {}) }] }] });
 
-test("PAS-02 PAS-09: Pages persists scoped threads, preserves annotations and notes, detaches deleted anchors and deduplicates retries", async () => {
+test("PAS-02 PAS-09: Pages persists scoped threads, preserves annotations and notes, keeps comments on gone paragraphs as detached and deduplicates retries", async () => {
   const home = await mkdtemp(join(tmpdir(), "pages-comments-"));
   let store = openPagesStore(home, "a");
   try {
     const page = store.create({ title: "评论来源", body: body(true) });
-    const input = { page_id: page.id, thread_id: "thread-1", request_id: "send-1", body: "请比较这段", expected_version: page.version, anchor: { kind: "text" as const, mark_id: "mark-1" } };
+    const input = { page_id: page.id, thread_id: "thread-1", request_id: "send-1", body: "请比较这段", anchor: { kind: "text" as const, mark_id: "mark-1" } };
     const first = store.comments.append(input);
     assert.equal(first.messages.length, 2);assert.equal(first.messages[0]!.author, "annotation");
     assert.equal(first.messages[0]!.body, "保留原批注");assert.equal(first.anchor.excerpt, "可定位的原文");
@@ -28,9 +28,10 @@ test("PAS-02 PAS-09: Pages persists scoped threads, preserves annotations and no
     assert.throws(() => store.comments.append({ ...input, body: "不同内容" }), /内容已改变/);
     const elsewhere = openPagesStore(home, "b");
     try { assert.throws(() => elsewhere.comments.list(page.id), /不存在|找不到/, "another partition's library has no such document"); } finally { elsewhere.close(); }
-    assert.throws(() => store.comments.append({ ...input, thread_id: "bad-version", expected_version: 99 }), /正文已改变/);
-    assert.throws(() => store.comments.append({ ...input, thread_id: "missing-mark", anchor: { kind: "text", mark_id: "absent" } }), /原文已不存在/);
-    const changed = store.update(page.id, { body: body(false), expected_version: page.version });
+    // The paragraph went away before the comment landed: it is kept on the words the person picked, shown as 「原文已不在」.
+    const late = store.comments.append({ ...input, thread_id: "missing-mark", anchor: { kind: "text", mark_id: "absent", excerpt: "选中时的原文" } });
+    assert.deepEqual([late.anchor.excerpt, late.detached, late.messages.at(-1)!.body], ["选中时的原文", true, "请比较这段"]);
+    const changed = store.update(page.id, { body: body(false) });
     assert.equal(store.comments.get(page.id, first.thread_id).detached, true);
     const response = { message_id: randomUUID(), author: "assistant" as const, body: "基于引用的答复", reply_to: first.messages.at(-1)!.message_id, request_id: "send-1", work_id: "work-1", run_id: "run-1", created_at: new Date().toISOString() };
     const replied = store.comments.reply(page.id, first.thread_id, response);
@@ -50,7 +51,7 @@ test("PAS-08 PAS-10: real action dispatcher refuses forged authorship, wrong tar
   try {
     assert.deepEqual(inspectActionDeclarations(Object.values(pagesCommentActions), undefined), []);
     const page = store.create({ title: "原评论", body: body(true) });
-    const input = { page_id: page.id, thread_id: "thread", request_id: "send", body: "请助理回答", expected_version: page.version, anchor: { kind: "document" } };
+    const input = { page_id: page.id, thread_id: "thread", request_id: "send", body: "请助理回答", anchor: { kind: "document" } };
     // W1-b: an author in the input is dropped before the handler, so the person's message is written as theirs, never as the assistant's.
     const { thread } = await service.invoke(caller, pagesCommentActions.append, { ...input, author: "assistant" }) as { thread: PagesCommentThread };
     assert.deepEqual(thread.messages.map(message => message.author), ["user"]);
@@ -94,7 +95,7 @@ test("RAC-1632: pages.comments.append takes a 20000-character comment, counted i
   const wide = (count: number) => "🟢".repeat(count);
   try {
     const page = store.create({ title: "长评论", body: body(false) });
-    const input = { page_id: page.id, thread_id: "wide", request_id: "send-1", body: wide(20000), expected_version: page.version, anchor: { kind: "document" } };
+    const input = { page_id: page.id, thread_id: "wide", request_id: "send-1", body: wide(20000), anchor: { kind: "document" } };
     const { thread } = await service.invoke(caller, pagesCommentActions.append, input) as { thread: PagesCommentThread };
     assert.equal(thread.messages.at(-1)!.body, wide(20000), "a new thread keeps a 20000-character comment");
     const next = await service.invoke(caller, pagesCommentActions.append, { ...input, request_id: "send-2", body: "评" + wide(19999) }) as { thread: PagesCommentThread };
@@ -111,7 +112,7 @@ test("RAC-1633: the Pages comment store counts the trimmed comment in Unicode ch
   const wide = (count: number) => "🟢".repeat(count);
   try {
     const page = store.create({ title: "长评论", body: body(false) });
-    const input = { page_id: page.id, thread_id: "store-wide", expected_version: page.version, anchor: { kind: "document" as const } };
+    const input = { page_id: page.id, thread_id: "store-wide", anchor: { kind: "document" as const } };
     const kept = store.comments.append({ ...input, request_id: "send-1", body: "  " + wide(20000) + "\n" });
     assert.equal(kept.messages.at(-1)!.body, wide(20000), "the trimmed 20000-character comment is kept");
     assert.throws(() => store.comments.append({ ...input, request_id: "send-2", body: "评" + wide(20000) }), /评论须为 1 到 20000 个字/, "20001 characters is refused by the store too");
@@ -144,7 +145,7 @@ test("RAC-1690: a new comment on a long selection stores its quote as the first 
       { type: "text", text: "评" + wide(2000), marks: [{ type: "comment", attrs: { id: "m1", text: "" } }] },
     ] }] };
     const page = store.create({ title: "长选区", body: long });
-    const started = store.comments.append({ page_id: page.id, thread_id: "long-quote", request_id: "send-1", body: "请看这一段", expected_version: page.version,
+    const started = store.comments.append({ page_id: page.id, thread_id: "long-quote", request_id: "send-1", body: "请看这一段",
       anchor: { kind: "text", mark_id: "m1" } });
     assert.equal(started.anchor.excerpt, "评" + wide(1999), "the new thread quotes the first 2000 whole characters");
     assert.equal(store.comments.get(page.id, "long-quote").anchor.excerpt, "评" + wide(1999), "the stored thread reads the quote back the same");
@@ -177,7 +178,7 @@ async function withThread<T>(options: { comments: string[]; body?: PagesBody; an
   const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read", "pages:write"] };
   try {
     const page = store.create({ title: "长文档", body: options.body ?? body(false) });
-    const first = { page_id: page.id, thread_id: "context-thread", request_id: "send-1", body: options.comments[0]!, expected_version: page.version, anchor: options.anchor ?? { kind: "document" as const } };
+    const first = { page_id: page.id, thread_id: "context-thread", request_id: "send-1", body: options.comments[0]!, anchor: options.anchor ?? { kind: "document" as const } };
     let thread: PagesCommentThread | undefined;
     for (const [index, comment] of options.comments.entries()) {
       thread = (await service.invoke(caller, pagesCommentActions.append, { ...first, request_id: `send-${index + 1}`, body: comment }) as { thread: PagesCommentThread }).thread;

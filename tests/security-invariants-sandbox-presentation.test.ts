@@ -108,7 +108,7 @@ test("SCS-11 one signed code package installs, answers its fixed read protocols,
     const action = (capabilityId: string) => {
       const view = directory.find(view => view.provider.plugin_id === PACKAGE_PLUGIN_ID && view.capability_id === capabilityId);
       assert.ok(view?.availability.available, capabilityId + " must be discoverable and available");
-      assert.equal(view.provider.provider_id, "plugin:" + PACKAGE_PLUGIN_ID);
+      assert.equal(view.provider.provider_id, PACKAGE_PLUGIN_ID);
       assert.equal(view.provider.plugin_install_id, installation.install_id);
       return view;
     };

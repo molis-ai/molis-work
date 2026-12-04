@@ -54,7 +54,8 @@ test('Images actions use real provider bytes, original jobs, retry identity and 
   assert.equal(keyless.has_key,false);assert.doesNotMatch(JSON.stringify(keyless),/not-accepted/);
   await f.global.invoke(actions.deleteConnection,{id:keyless.id});
   const input={request_id:'one-click',connection_id:connection.id,prompt:'验证原始图片'};
-  await assert.rejects(f.home_client.invoke(actions.start,input),{code:'actions.scope_mismatch'},'Images runs only in partitions; a call without a project is refused');
+  // Batch 113 W1-f (#2563): an action only a project registered is, to a call in no project, not there at all.
+  await assert.rejects(f.home_client.invoke(actions.start,input),{code:'actions.missing'},'Images runs only in partitions; a call without a project is refused');
   const {job}=await f.client.invoke(actions.start,input);
   assert.equal((await f.client.invoke(actions.start,input)).job.id,job.id);
   await assert.rejects(f.client.invoke(actions.start,{...input,prompt:'changed'}),{code:'images.request_conflict'});

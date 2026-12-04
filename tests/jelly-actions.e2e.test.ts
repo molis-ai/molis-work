@@ -114,8 +114,8 @@ test("B112-01 editing a series from an exception only propagates fields changed 
   const { series } = await client.invoke(jellyActions.createSeries, { series: {
     title: "周会", notes: "系列备注", start_date: first, until: last, weekdays: [new Date(first + "T12:00:00Z").getUTCDay() || 7],
   } });
-  await client.invoke(jellyActions.updateSeries, { id: series.id, expected_revision: 1, scope: "onlyThis", original_date: exception, patch: { notes: "仅此日" } });
-  await client.invoke(jellyActions.updateSeries, { id: series.id, expected_revision: 2, scope: "onlyThis", original_date: completed, patch: { completed: true } });
+  await client.invoke(jellyActions.updateSeries, { id: series.id, scope: "onlyThis", original_date: exception, patch: { notes: "仅此日" } });
+  await client.invoke(jellyActions.updateSeries, { id: series.id, scope: "onlyThis", original_date: completed, patch: { completed: true } });
   await browser.evaluate("window.dispatchEvent(new CustomEvent('molis:assistant-effect',{detail:{capability_id:'jelly.series.update'}}))");
   for (const scope of ["all", "thisAndFuture"]) {
     const selector = '[data-jelly-open="' + series.id + "@" + exception + '"]';

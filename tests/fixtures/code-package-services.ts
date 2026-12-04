@@ -70,7 +70,7 @@ export async function codePackageServices(t: TestContext) {
       await mkdir(directory, { recursive: true });
       await writeFile(join(directory, "index.mjs"), code);
       const loaded = await host.load(key, join(directory, "index.mjs"), { plugin_uuid: plugin_id, name: "Services probe" });
-      const context: PluginStartContext = { install_id, installation_generation, provider_id: `plugin:${plugin_id}`, plugin_id, version: "1.0.0", deployment: "local", grants: [],
+      const context: PluginStartContext = { install_id, installation_generation, provider_id: plugin_id, plugin_id, version: "1.0.0", deployment: "local", grants: [],
         ...(identity.project_id ? { project_id: identity.project_id } : {}), services: { ui: NO_UI, ...services }, requireGrant: () => {} };
       const contribution = await loaded.start(context) as PluginContribution;
       const handlers = new Map((contribution.actions ?? []).map(action => [action.capability_id, action.handle]));

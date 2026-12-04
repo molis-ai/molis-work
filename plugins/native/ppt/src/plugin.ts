@@ -32,7 +32,7 @@ export function createPptPlugin(): PluginDefinition {
     const model = context.services?.model, directory = context.services?.actions?.directory;
     const ports: PptActionPorts = { ...stores,
       ...(database.transactionProjectRow && artifacts.join ? {
-        promote: (id: string, expectedVersion?: number) => promotePpt(database, artifacts, partition, id, expectedVersion),
+        promote: (id: string) => promotePpt(database, artifacts, partition, id),
       } : {}),
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
       ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch?.(); return model.complete(prompt, { signal: options.signal }); } } : {}),
@@ -80,8 +80,6 @@ function pptRoutes(context: PluginStartContext) {
   const empty = () => ({}), fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
   const identified = (request: PluginRouteRequest, value: Record<string, unknown>) => ({ ...value, id: request.params.id });
   const id = (request: PluginRouteRequest) => ({ id: request.params.id });
-  const versioned = (request: PluginRouteRequest, value: Record<string, unknown>) => ({ ...value, id: request.params.id,
-    ...(request.query.expected_version !== undefined ? { expected_version: Number(request.query.expected_version) } : {}) });
   return [
     route(pptActions.list, "ppt.list", empty),
     route(pptActions.outlinePages, "ppt.outline_pages", empty),
@@ -89,8 +87,8 @@ function pptRoutes(context: PluginStartContext) {
     route(pptActions.get, "ppt.get", id),
     route(pptActions.update, "ppt.update", identified),
     route(pptActions.delete, "ppt.delete", identified),
-    route(pptActions.export, "ppt.export", versioned),
-    route(pptActions.pptx, "ppt.pptx", versioned),
+    route(pptActions.export, "ppt.export", identified),
+    route(pptActions.pptx, "ppt.pptx", identified),
     route(pptActions.promote, "ppt.promote", identified),
     route(pptActions.outline, "ppt.outline", identified),
     route(pptActions.outlineAi, "ppt.outline_ai", identified),

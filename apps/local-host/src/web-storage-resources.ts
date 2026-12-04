@@ -19,6 +19,7 @@ import { hostLog } from "./host-log.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import type { ComputerShelf } from "./computer/computer-http.js";
+import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /** Shelf's public actions as the person at this computer: the computer panel's records go on the Shelf through them (PG-057). */
 function homeShelf(localHost: MolisWorkLocalHost): () => ComputerShelf {
@@ -27,8 +28,8 @@ function homeShelf(localHost: MolisWorkLocalHost): () => ComputerShelf {
     let caller: ReturnType<typeof localWebActionContext> | undefined;
     const current = () => caller ??= localWebActionContext(localHost, undefined, LOCAL_OWNER_PERMISSIONS);
     return {
-      admit: async input => await client.invoke(await current(), { capability_id: "shelf.items.admit", version: 1 }, input) as { item: { item_id: string } },
-      remove: async itemId => client.invoke(await current(), { capability_id: "shelf.items.delete", version: 1 }, { item_id: itemId }),
+      admit: async input => await client.invoke(await current(), { capability_id: "shelf.items.admit", version: 1, provider_id: PLATFORM_RECEIVE_STATION }, input) as { item: { item_id: string } },
+      remove: async itemId => client.invoke(await current(), { capability_id: "shelf.items.delete", version: 1, provider_id: PLATFORM_RECEIVE_STATION }, { item_id: itemId }),
     };
   };
 }

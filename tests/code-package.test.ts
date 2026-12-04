@@ -87,7 +87,7 @@ export default {
   stop() { starts = -1; },
 };\n`;
 
-const context = (project_id: string): PluginStartContext => ({ install_id: "install-1", installation_generation: "g1", provider_id: `plugin:${PLUGIN}`, plugin_id: PLUGIN,
+const context = (project_id: string): PluginStartContext => ({ install_id: "install-1", installation_generation: "g1", provider_id: PLUGIN, plugin_id: PLUGIN,
   version: "1.0.0", deployment: "local", grants: [], project_id, requireGrant() {} });
 /** The handler of `id`, called as the test calls it: with no caller, which the counter does not read. */
 const action = (contribution: PluginContribution, id: string): (() => unknown) => {

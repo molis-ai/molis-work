@@ -20,10 +20,10 @@ const counted = { ...summaryFields, column_count: { type: "integer", minimum: 0 
 const summary = object({ ...counted, publication_pending: object({ version, source_version: version }) }, Object.keys(counted));
 const snapshot = object({ id, dataset_id: id, note: text, snapshot: record, created_at: text });
 const changed = object({ dataset: record });
-const identity = { id, expected_version: version };
+const identity = { id };
 const read = ["dataset:read"], write = ["dataset:read", "dataset:write"];
-type Identity = { id: string; expected_version?: number };
-type Edit = Identity & { title?: string; description?: string; columns?: readonly DatasetColumnInput[]; rows?: readonly DatasetRowInput[] };
+type Identity = { id: string };
+type Edit = Identity & { expected_version?: number; title?: string; description?: string; columns?: readonly DatasetColumnInput[]; rows?: readonly DatasetRowInput[] };
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(`dataset.${name}`, operation, { title, description, ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["dataset"], input_schema: input, output_schema: output, permissions, ...(name === "columns.ai" || name === "promote" ? { scheduling: "concurrent" as const } : {}) }, version);
 }
@@ -41,7 +41,7 @@ export const datasetActions = {
   list: define<Record<string, never>, { datasets: DatasetSummary[]; ai_available: boolean; ai_unavailable_reason: string | null }>("list", 1, "数据表列表", "读取当前项目数据表的摘要（标题、说明、列数与行数、版本与固定状态）及当前 AI 加列可用性；表的列与行用「读取数据表」逐张读", "query", object({}), object({ datasets: array(summary), ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })),
   get: define<{ id: string }, { dataset: DatasetRecord }>("get", 1, "读取数据表", "读取当前项目表格的完整列、行、版本及发布状态", "query", object({ id }), changed),
   create: define<{ title?: string }, { dataset: DatasetRecord }>("create", 1, "新建数据表", "在当前项目新建一张草稿数据表（可带标题）并返回它；只创建草稿，不会固定成成果版本。填内容用「修改数据表」", "local_write", object({ title: text }, []), changed),
-  update: define<Edit, { dataset: DatasetRecord }>("update", 1, "修改数据表", "替换指定字段；携带读取版本以避免覆盖其他编辑", "local_write", object({ ...identity, title: text, description: text, columns: array(object(columnFields, [])), rows: array(object(rowFields, [])) }, ["id"]), changed),
+  update: define<Edit, { dataset: DatasetRecord }>("update", 1, "修改数据表", "替换指定字段；携带读取版本以避免覆盖其他编辑", "local_write", object({ ...identity, expected_version: version, title: text, description: text, columns: array(object(columnFields, [])), rows: array(object(rowFields, [])) }, ["id"]), changed),
   delete: define<Identity, { ok: true }>("delete", 1, "删除数据表", "删除表及全部本机版本；未完成的发布需先恢复", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
   generate: define<Identity & { prompt: string }, { dataset: DatasetRecord }>("columns.add", 1, "按列名加列", "本地追加文本列，以输入作为列名；不调用模型", "local_write", object({ ...identity, prompt: text }, ["id", "prompt"]), changed),
   generateAi: define<Identity & { prompt: string }, { dataset: DatasetRecord }>("columns.ai", 1, "AI 拟列名并加列", "根据明确提示拟定一个列名并追加文本列；调用当前文字模型，失败时不写入；表在生成期间被改动时，仍按最新表加入这一列", "local_write", object({ ...identity, prompt: id }, ["id", "prompt"]), changed, [...write, "model:invoke"], { cost: "metered" }),
@@ -70,15 +70,15 @@ export const DATASET_ACTION_PERMISSIONS = [...new Set(Object.values(datasetActio
 export interface DatasetActionPorts extends DatasetStores {
   modelAvailability(): ActionAvailability;
   completeText?(prompt: InstructedPrompt, options: { signal?: AbortSignal; beforeDispatch?: () => Promise<void> }): Promise<string>;
-  promote?(id: string, expectedVersion?: number): ReturnType<typeof promoteDataset>;
+  promote?(id: string): ReturnType<typeof promoteDataset>;
 }
 export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHandlerBinding[] {
   const project = (caller: ActionCallContext) => { if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目"); return caller.project_id; };
   const { read, write } = ports;
-  const promote = (id: string, caller: ActionExecutionContext, expectedVersion?: number) => {
+  const promote = (id: string, caller: ActionExecutionContext) => {
     project(caller);
     if (!ports.promote) throw datasetErrors.unavailable("当前环境不能发出成果");
-    return ports.promote(id, expectedVersion);
+    return ports.promote(id);
   };
   const publishable = () => ports.promote ? { available: true as const } : { available: false as const, code: "dataset.unavailable", kind: "conflict" as const, reason: "当前环境不能发出成果" };
   return [
@@ -93,11 +93,10 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
     bind(datasetActions.get, (input) => read(store => ({ dataset: store.get(input.id) }))),
     bind(datasetActions.create, (input, caller) => write(caller, store => ({ dataset: store.create(input) }))),
     bind(datasetActions.update, (input, caller) => write(caller, store => ({ dataset: store.update(input.id, input) }))),
-    bind(datasetActions.delete, (input, caller) => write(caller, store => { store.delete(input.id, input.expected_version); return { ok: true }; })),
-    bind(datasetActions.generate, (input, caller) => write(caller, store => ({ dataset: store.generateColumn(input.id, input.prompt, input.expected_version) }))),
+    bind(datasetActions.delete, (input, caller) => write(caller, store => { store.delete(input.id); return { ok: true }; })),
+    bind(datasetActions.generate, (input, caller) => write(caller, store => ({ dataset: store.generateColumn(input.id, input.prompt) }))),
     bind(datasetActions.generateAi, async (input, caller) => {
-      const current = read(store => store.get(input.id));
-      if (input.expected_version !== undefined && current.version !== input.expected_version) throw datasetErrors.conflict("数据表已改变，请重新读取后生成");
+      read(store => store.get(input.id));
       caller.signal?.throwIfAborted();
       if (!ports.completeText) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
       const reply = (await ports.completeText(instructed(DATASET_NAME_COLUMN, fencedMaterials({ request: input.prompt }, "DATASET_" + randomUUID().replaceAll("-", ""))), { signal: caller.signal, beforeDispatch: caller.beforeEffect })).trim();
@@ -109,12 +108,12 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       // The name is paid for: a table edited while the model answered still gets the column, added to its latest version.
       return write(caller, store => ({ dataset: store.generateColumn(input.id, name) }));
     }, { availability: () => ports.modelAvailability() }),
-    bind(datasetActions.import, (input, caller) => write(caller, store => ({ dataset: store.importCsv(input.id, input.csv, input.expected_version) }))),
+    bind(datasetActions.import, (input, caller) => write(caller, store => ({ dataset: store.importCsv(input.id, input.csv) }))),
     bind(datasetActions.export, (input) => read(store => { const dataset = store.get(input.id); return { dataset, csv: toCsv(dataset) }; })),
     bind(datasetActions.versions, (input) => read(store => ({ versions: store.listVersions(input.id) }))),
-    bind(datasetActions.snapshot, (input, caller) => write(caller, store => ({ version: store.saveVersion(input.id, input.note, input.expected_version) }))),
-    bind(datasetActions.rollback, (input, caller) => write(caller, store => ({ dataset: store.rollback(input.id, input.version_id, input.expected_version) }))),
-    bind(datasetActions.promote, (input, caller) => promote(input.id, caller, input.expected_version), { availability: publishable }),
+    bind(datasetActions.snapshot, (input, caller) => write(caller, store => ({ version: store.saveVersion(input.id, input.note) }))),
+    bind(datasetActions.rollback, (input, caller) => write(caller, store => ({ dataset: store.rollback(input.id, input.version_id) }))),
+    bind(datasetActions.promote, (input, caller) => promote(input.id, caller), { availability: publishable }),
     bind(datasetActions.artifactPin, async (input, caller) => { const { artifact, recovered } = await promote(input.subject_id, caller); return { artifact, recovered }; }, { availability: publishable }),
     bindArtifactContinue(datasetActions.artifactContinue, [DATASET_ARTIFACT_TYPE_ID], (artifact, caller) => write(caller, store => {
       const payload = (artifact.payload ?? {}) as Record<string, unknown>;

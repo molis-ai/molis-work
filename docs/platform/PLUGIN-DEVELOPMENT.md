@@ -42,7 +42,7 @@
 - 用到未启用的插件时，构建停在决定卡片：启用后接着构建；不启用，就把"不要用它"交回主线设计修订。
 - 试用与验收时，别处的写入与读取都由替身按输出 schema 代答：列表里有一条文字为「示例」的记录。
 - 安装授权分"它自己的数据 / 会读取 / 会替你改动"列出；不可撤销的动作不开放。
-- 安装后，生成插件的每项功能登记为统一目录里的动作：提供方是 `plugin:<插件 id>`，能力 id 是 `generated.<构建号前 8 位>.<功能 id>`，受众为用户、agent、workflow、MCP 和插件。停用或卸载时撤回，升级时换成新版本的。调用在 ExtensionHost 里本插件的 worker 中运行，身份是插件本身。
+- 安装后，生成插件的每项功能登记为统一目录里的动作：提供方是插件的 `plugin_uuid`（不带前缀），能力 id 是 `generated.<构建号前 8 位>.<功能 id>`，受众为用户、agent、workflow、MCP 和插件。停用或卸载时撤回，升级时换成新版本的。调用在 ExtensionHost 里本插件的 worker 中运行，身份是插件本身。
 - 同一安装 owner 复用每个已发布版本的唯一执行定义，升级后回滚使用原定义；不能为绕过冲突而放宽 Runtime 的同版本校验。版本切换先核对批准覆盖发布所需权限，插件只持有该发布所需集合；卸载清理定义，重新安装创建新实例（可以是别的已发布版本：保留了数据的，目标版本须声明兼容被卸载的版本，否则要人确认放弃旧数据后全新安装；停用的安装可以升级或回滚，版本换了仍停用，重启后也一样）。
 - 生成插件命名提示词按可信项目/安装上下文选择当前发布声明，再应用 Home/owner/prompt 用户覆盖；创作台实时试运行使用构建声明的正文。未知 id 在当前版本中拒绝，不能借其他项目或已安装版补全。设置页聚合多安装登记，优先展示启用安装中的最新 prompt 默认；各次执行仍保留自己的默认版本。停用/升级/卸载只更新该安装登记，用户修改在重装后继续有效。
 - 生成式动作声明 `concurrent`，由插件自己的 worker 执行；不能占住项目动作队列再反向调用平台能力。Host 通过独立的 `execution` 参数把原调用的 signal/beforeEffect 传到 route、Runner、Broker 和服务适配器。它不是 JSON 字段或 actor 名称授权；页面仍只调用声明的组件绑定。存储 CAS、嵌套 Action、DNS/密钥解析后的网络派出均须复查。排队取消不影响别人的执行，执行中取消终止该通道；结果可能已产生的调用不自动重试。任务自己的持久授权由任务 owner 重建，不能保存当前回调供下次运行。
@@ -402,7 +402,7 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 - 对象读取器与页面的 `data-assistant-context`（见上节）：选中文字就有通用的下一步；
 - 选区动作 `defineFragmentOffersAction` / 对象动作 `defineSubjectOffersAction`，选项可用 `places`（`main`、`side`、`assistant`）收窄出现的位置；
 - 创建入口 `intake`：写在你的创建 command 的 `action` 上，名称、动词、说明、一到三条示例、接收选中文字的顶层字段 `material_field`；撤销沿用该动作的 `undo`，不写第二份；`effect: "proposes"` 只提交提案；
-- 追加 `attach`：写在往已有对象里添加的 command 上，`item_kind` 只能是你自己有读取器的种类，`positions` 取 `cursor`、`selection`、`end`（落在光标或选区的写入入参必须有 `expected_version`）；
+- 追加 `attach`：写在往已有对象里添加的 command 上，`item_kind` 只能是你自己有读取器的种类，`positions` 取 `cursor`、`selection`、`end`（落在光标或选区的写入入参必须有 `expected_version`，指明落点所属的版本；文档之后被改过时不按旧位置写，由插件决定改放到哪里，Pages 放到文末、两边都保留）；
 - 侧栏视图的 `objects`：这一格里能拿起的对象种类，每个都要有读取器。
 
 这些声明在登记与 Manifest 解析时由插件开发包检查（`plugin-context-declarations` 用例写明每条报错原文）；不可撤回的动作不能声明为去处。仅本人可见的对象（个人范围）内容不进判断。写法、字段表与判例见 [选区与去处](../../skills/molis-plugin-dev/contextual.md)。

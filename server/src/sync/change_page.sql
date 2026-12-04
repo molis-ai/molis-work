@@ -1,0 +1,19 @@
+WITH selected AS MATERIALIZED (
+    SELECT 1 FROM sync_policy p, json_each(p.namespaces) n
+    WHERE p.space=?1 AND n.value=?2 LIMIT 1
+), candidates AS (
+    SELECT revision, CASE WHEN content_bytes=0 THEN 4 ELSE content_bytes END
+        +length(CAST(attachments AS BLOB))+length(CAST(json_quote(key) AS BLOB))
+        +length(CAST(json_quote(operation) AS BLOB))+128 AS size
+    FROM sync_events WHERE space=?1 AND namespace=?2 AND revision>?3 AND action<>'archive'
+        AND EXISTS(SELECT 1 FROM selected)
+    ORDER BY revision LIMIT ?4
+), sized AS (
+    SELECT revision, row_number() OVER (ORDER BY revision) AS position,
+        sum(size) OVER (ORDER BY revision) AS bytes FROM candidates
+)
+SELECT s.revision,e.operation,e.key,e.base,e.value,e.attachments
+FROM selected LEFT JOIN sized s ON true
+LEFT JOIN sync_events e ON e.revision=s.revision
+    AND (s.position=1 OR (s.position<=?5 AND s.bytes<=?6))
+ORDER BY s.revision

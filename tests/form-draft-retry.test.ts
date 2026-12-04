@@ -105,7 +105,7 @@ test("AC-26, QA-002: after a refused follow-up, the retry's card takes focus and
   p.cards[0]!.submit();
   await settle();
   // The body is built inside the page's realm; it is compared by value.
-  assert.deepEqual(JSON.parse(JSON.stringify(p.sent[2])), { prompt: PROMPT, expected_version: 3, interaction: { interaction_id: "draft-2", values: { q0: ["1"], q1: ["0"] } } },
+  assert.deepEqual(JSON.parse(JSON.stringify(p.sent[2])), { prompt: PROMPT, interaction: { interaction_id: "draft-2", values: { q0: ["1"], q1: ["0"] } } },
     "the answer goes on with the same request and the card it answers");
   assert.deepEqual(p.done.map(record => record.questions.length), [5], "only then does the form gain its questions");
   assert.equal(p.ask.hidden, true);

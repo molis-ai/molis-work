@@ -312,7 +312,7 @@ async function startBuiltinDriver(definition: PluginDefinition, manifest: Plugin
   let live = true;
   const context: PluginStartContext = Object.freeze({
     install_id, installation_generation, plugin_id: manifest.plugin_uuid, version: manifest.version, deployment: "local", grants,
-    provider_id: resolveActionProviderId({ plugin_id: manifest.plugin_uuid, execution: "host" }),
+    provider_id: resolveActionProviderId({ plugin_id: manifest.plugin_uuid }),
     requireGrant(permission: string) {
       if (!live || !grants.includes(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
     },

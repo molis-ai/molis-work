@@ -1,4 +1,4 @@
-import type { HostCapabilityDescriptor, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { subjectOfferCompatibilityReason, type ActionService, type ActionSelection } from "@molis-ai/molis-work-kernel";
 import { sceneConfigurationActions, ActionError, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type ActionSceneView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostSceneClient, LocalHostOptions } from "./local-host-types.js";
@@ -15,7 +15,7 @@ export interface SceneHost {
   authorityCurrent(project: LocalHostProjectReference | undefined): boolean;
   withRuntime(project: LocalHostProjectReference, operation: () => undefined): Promise<undefined>;
   discoverActions(caller: ActionCallContext, select?: ActionSelection): Promise<ActionView[]>;
-  checkActionAvailability(caller: ActionCallContext, capability: Pick<HostCapabilityDescriptor, "capability_id" | "version">): Promise<void>;
+  checkActionAvailability(caller: ActionCallContext, capability: ActionReference): Promise<void>;
   /** A scene's work takes its place on the project's line (the Home's, with no project), as part of the call that triggered it. */
   queueScene<Result>(project: LocalHostProjectReference | undefined, id: string, version: number, operation: () => Promise<Result>): Promise<Result>;
   /** The client a scene run makes its calls through: part of that run, so it takes the run's place on the line. */

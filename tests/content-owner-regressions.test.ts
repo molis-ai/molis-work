@@ -105,10 +105,10 @@ test("AC-T2-01 AC-T2-02 AC-T2-03 AC-T2-04: sending another batch of form respons
   assert.deepEqual(first.rows.map(row => row.cells[requestId.id]).sort(), ["answer-1", "answer-2"]);
   assert.equal((await receive("first-batch")).subject.id, id);
 
-  const withColumn = (await f.bound.invoke(datasetActions.generate, { id, prompt: "人工审核备注", expected_version: first.version })).dataset;
+  const withColumn = (await f.bound.invoke(datasetActions.generate, { id, prompt: "人工审核备注" })).dataset;
   const manual = withColumn.columns.at(-1)!;
   const annotated = (await f.bound.invoke(datasetActions.update, {
-    id, expected_version: withColumn.version,
+    id,
     rows: withColumn.rows.map((row, index) => index === 0 ? { ...row, cells: { ...row.cells, [manual.id]: "已电话回访" } } : row),
   })).dataset;
   submit("丙", "answer-3");
@@ -125,7 +125,7 @@ test("AC-T2-01 AC-T2-02 AC-T2-03 AC-T2-04: sending another batch of form respons
 
   assert.equal((await receive("no-new-answers")).subject.id, id);
   assert.equal((await get(id)).version, appended.version);
-  await f.bound.invoke(datasetActions.delete, { id, expected_version: appended.version });
+  await f.bound.invoke(datasetActions.delete, { id });
   const rebuilt = (await receive("after-delete")).subject.id;
   assert.notEqual(rebuilt, id);
   assert.deepEqual(f.datasets.list().map(table => table.id), [rebuilt]);
@@ -224,7 +224,7 @@ test("W2-18-COGNIA-EFFECT-01: only the originating grant is revoked during real 
   assert.equal(store.materials().length, 1); assert.match(store.materials()[0]!.body, /Actual bytes read before the barrier/);
 });
 
-for (const refusal of ["revoke", "cancel", "disable", "edit"] as const) test(`W2-18-PPT-01: local Pages outline preserves the original deck on ${refusal} during source reading`, async t => {
+for (const refusal of ["revoke", "cancel", "disable", "edit"] as const) test(`W2-18-PPT-01: local Pages outline ${refusal === "edit" ? "keeps an edit made" : "preserves the original deck on " + refusal} during source reading`, async t => {
   const f = await owners(t), entered = deferred(), release = deferred(), controller = new AbortController();
   let revoked = false;
   const check = (reference?: { capability_id: string }) => { if (revoked && reference?.capability_id === pptActions.outline.capability_id) throw new ActionError("mcp.permission_revoked", "Origin revoked"); };
@@ -239,12 +239,19 @@ for (const refusal of ["revoke", "cancel", "disable", "edit"] as const) test(`W2
   const original = f.ppt.create({ title: "Original" });
   const pending = bindActionClient(f.service, () => context).invoke(pptActions.outline, { id: original.id, page_id: source.id });
   await entered.promise;
-  const expected = refusal === "edit" ? f.ppt.update(original.id, { description: "External draft", expected_version: original.version }) : original;
+  const expected = refusal === "edit" ? f.ppt.update(original.id, { description: "External draft" }) : original;
   if (refusal === "revoke") revoked = true;
   if (refusal === "cancel") controller.abort();
   if (refusal === "disable") stop();
-  release.resolve(); await assert.rejects(pending);
-  assert.deepEqual(f.ppt.get(original.id), expected);
+  release.resolve();
+  if (refusal === "edit") {
+    // The outline lands on the deck as it is now: the edit made while the source was read stays (decision 70).
+    const landed = (await pending).presentation;
+    assert.deepEqual([landed.description, landed.slides.at(-1)!.title], [expected.description, "Generated slide"]);
+  } else {
+    await assert.rejects(pending);
+    assert.deepEqual(f.ppt.get(original.id), expected);
+  }
   assert.deepEqual(f.pages.get(source.id), source);
 });
 

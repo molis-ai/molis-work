@@ -143,15 +143,12 @@ export function assertStartIdentity(definition: PluginDefinition, owners: Plugin
 export const isIdentityFailure = (error: unknown): error is ActionError => error instanceof ActionError
   && (error.code === "plugin.id_namespace_conflict" || error.code === "plugin.in_process_denied");
 
-/** The provider a package running in the sandbox answers as: no `plugin_id` holds a colon, so it can never be another plugin's id. */
-export const sandboxProviderId = (pluginId: string): string => `plugin:${pluginId}`;
-
 /**
- * The id an installation's actions are registered under, and the only place it is worked out (S-75.5): `plugin:<plugin_id>` if it runs
- * in the sandbox (stable across its versions, projects and halves), its `plugin_id` otherwise. An in-process installation holds its
- * `plugin_id` only because the install refused code that takes a shipped id it does not own (`assertInstallIdentity`), so no other
- * installation can be the provider a shipped `plugin_id` names. Read from the record the install left, never from a caller.
+ * The id an installation's actions are registered under, and the only place it is worked out (S-75.5): the plugin's bare `plugin_id`
+ * (its UUID), wherever the code runs (batch 113 W1-f drops the sandbox's `plugin:` prefix; X-1a drops the installation-id branch). A
+ * `plugin_id` is held by one installation only because the install refused code that takes a shipped id it does not own
+ * (`assertInstallIdentity`), so no other installation can be the provider it names. Read from the record the install left, never from a caller.
  */
-export function resolveActionProviderId(record: Pick<PluginInstanceRecord, "plugin_id" | "execution">): string {
-  return record.execution === "sandbox" ? sandboxProviderId(record.plugin_id) : record.plugin_id;
+export function resolveActionProviderId(record: Pick<PluginInstanceRecord, "plugin_id">): string {
+  return record.plugin_id;
 }

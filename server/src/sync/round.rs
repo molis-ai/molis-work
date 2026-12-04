@@ -1,24 +1,37 @@
-use super::protocol::{ApiResult, Failure, require};
+use super::{policy_store, quota};
+use crate::error::{ApiResult, Failure, require};
 use serde_json::{Value, json};
-use wasm_bindgen::JsValue;
 use worker::D1Database;
 
-/** Account-scoped hints only: a head is never a client receipt or permission to advance its cursor. */
-pub(crate) async fn read(db: &D1Database, space: &str) -> ApiResult<Value> {
-    let policy = super::policy(db, space).await?;
-    let revision = policy["revision"]
-        .as_i64()
-        .ok_or(Failure(503, "INVALID_STORAGE"))?;
+// Every non-archive insert advances a durable key head in the event transaction.
+// Pruning removes event bodies but retains heads, including purged tombstones.
+const HEADS: &str = include_str!("round_heads.sql");
+
+/** Read one account snapshot. A head is only a hint and never a receipt. */
+pub(crate) async fn read(
+    db: &D1Database,
+    space: &str,
+    trace: &mut crate::http::Trace,
+) -> ApiResult<Value> {
+    trace.enter("round.snapshot");
+    let args = [space.into()];
+    let snapshot = db
+        .batch(vec![
+            db.prepare(policy_store::READ).bind(&args)?,
+            db.prepare(HEADS).bind(&args)?,
+            db.prepare(quota::READ).bind(&args)?,
+        ])
+        .await?;
+    let [policy, heads, usage] = snapshot.as_slice() else {
+        return Err(Failure(503, "INVALID_STORAGE"));
+    };
+    let policy = policy_store::decode(policy.results::<Value>()?.first(), space)?;
+    let heads = heads.results::<Value>()?;
+    let quota = quota::decode(usage.results::<Value>()?.first())?;
     let selected = policy["selections"]
         .as_array()
         .ok_or(Failure(503, "INVALID_STORAGE"))?;
-    // Include sync_heads high-water mark so cascading expired-project event pruning never causes
-    // the namespace head revision to regress below an already-synced client cursor.
-    // Pin the same policy revision. A concurrent selection change refuses rather than returning a partial summary.
-    let heads = db.prepare("SELECT n.value AS namespace,MAX(COALESCE((SELECT e.revision FROM sync_events e WHERE e.space=p.space AND e.namespace=n.value AND e.action<>'archive' ORDER BY e.revision DESC LIMIT 1),0),COALESCE((SELECT MAX(h.revision) FROM sync_heads h WHERE h.space=p.space AND h.namespace=n.value),0)) AS revision FROM sync_policy p,json_each(p.namespaces) n WHERE p.space=? AND p.revision=? ORDER BY CAST(n.key AS INTEGER)")
-        .bind(&[space.into(),JsValue::from_f64(revision as f64)])?.all().await?.results::<Value>()?;
+    require(policy["revision"].is_i64(), 503, "INVALID_STORAGE")?;
     require(heads.len() == selected.len(), 409, "POLICY_CONFLICT")?;
-    Ok(
-        json!({"format":1,"policy":policy,"quota":super::quota::read(db,space).await?,"heads":heads}),
-    )
+    Ok(json!({"format":1,"policy":policy,"quota":quota,"heads":heads}))
 }

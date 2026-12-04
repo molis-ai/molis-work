@@ -16,8 +16,8 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
 
 // A plugin that ships with the Host registers its actions under its plugin_id; every other plugin (generated, developed, third
-// party, a test fixture) under the id of its installation (user decision 2026-10-10, W3-06 Q1), or as `plugin:<plugin_id>` when it runs in
-// the sandbox (batch 44C: one rule, `resolveActionProviderId`). The registration says which
+// party, a test fixture) under the id of its installation (user decision 2026-10-10, W3-06 Q1), or as its bare plugin UUID when it runs in
+// the sandbox (batch 44C: one rule, `resolveActionProviderId`; batch 113 W1-f drops the `plugin:` prefix). The registration says which
 // installation's grants it reads (`plugin_install_id`), so a provider id shared with a Host-assembled provider of the same
 // plugin (Shelf has three) cannot be mistaken for an installation.
 
@@ -133,7 +133,7 @@ test("a plugin that declares a built-in plugin's id but is not on the Host's own
       const id = host.platform.runtime.install({ definition: sandboxed, deployment: "local", grants: [WRITE] }).install.install_id;
       await host.platform.runtime.start(id);
       const provider = host.registered.at(-1)!;
-      assert.deepEqual([provider.provider_id, provider.plugin_install_id, provider.plugin_id], ["plugin:bd6899d5-6347-48e4-9e31-470ff3492e16", id, "bd6899d5-6347-48e4-9e31-470ff3492e16"]);
+      assert.deepEqual([provider.provider_id, provider.plugin_install_id, provider.plugin_id], ["bd6899d5-6347-48e4-9e31-470ff3492e16", id, "bd6899d5-6347-48e4-9e31-470ff3492e16"]);
       assert.equal(resolveActionProviderId(host.platform.runtime.get(id)), provider.provider_id, "every reader works it out from the record by the one rule");
     } finally { host.store.close(); }
   }));
@@ -238,8 +238,11 @@ test("W3-07-8-01 plugin dependencies resolve their actual provider and retain de
     await assert.rejects(client.invoke({ ...DEPENDENCY, provider_id: "forged-provider" }, {}), { code: "actions.dependency_missing" });
     await assert.rejects(client.invoke({ ...DEPENDENCY, version: 2 }, {}), { code: "actions.dependency_missing" });
     await assert.rejects(client.invoke({ ...DEPENDENCY, capability_id: "undeclared.dependency" }, {}), { code: "actions.forbidden" });
+    // W1-f: plugins may share a name with one another, but a system provider's identity is the platform's alone in its scope.
     assert.throws(() => host.actions.registry.registerProvider({ provider: { provider_id: "second-owner", title: "Duplicate", kind: "system", project_id: DEMO_PROJECT_ID },
       definitions: [DEPENDENCY], handlers: [{ ...DEPENDENCY, handle: () => "incorrect second owner" }] }), { code: "kernel.capability_duplicate" }, "a real overlapping provider cannot be registered");
+    assert.throws(() => host.actions.registry.registerProvider({ provider: { provider_id: DEPENDENCY_PROVIDER, title: "Duplicate", kind: "system", project_id: DEMO_PROJECT_ID },
+      definitions: [DEPENDENCY], handlers: [{ ...DEPENDENCY, handle: () => "incorrect second owner" }] }), { code: "kernel.capability_duplicate" }, "the same provider cannot register it twice");
     host.platform.supervisor.revoke(BUILT_IN);
     await assert.rejects(client.invoke(DEPENDENCY, {}), { code: "actions.forbidden" });
     await host.platform.runtime.stop(host.installOf(BUILT_IN).install_id);

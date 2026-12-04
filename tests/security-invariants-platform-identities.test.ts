@@ -67,10 +67,10 @@ test("S-platform-identities a plugin cannot take a project platform identity bef
     assert.notEqual(answered, null);
     assert.deepEqual(ran, [], "no plugin handler ever ran");
 
-    // Guard: every identity a project-scoped platform provider registers when the project opens, with its installed plugins started
-    // too, was reserved from the Host's start. Read them off the opened project for
-    // every audience, so an action offered only to agents, MCP or plugins is not missed, then check each on a fresh Host over the same
-    // Home that has opened no project. Names that carry an install id (`sdk.artifacts.<install>.*`) are dynamic and stay outside the
+    // Guard: every identity a project-scoped platform provider registers when the project opens was reserved from
+    // the Host's start. Read them off the opened project for every audience, so an action offered only to agents, MCP or plugins is
+    // not missed, then check each on a fresh Host over the same Home that has opened no project.
+    // Names that carry an install id (`sdk.artifacts.<install>.*`) are dynamic and stay outside the
     // reserved list, as CONTRACT-CHANGES and S-platform-identities record.
     await host.withProject(project, () => undefined, { activatePlugins: true });
     const audiences: readonly ActionAudience[] = ["user", "agent", "workflow", "mcp", "plugin"];

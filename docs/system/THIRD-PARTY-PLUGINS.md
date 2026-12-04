@@ -26,7 +26,7 @@
 **仍在规划中（尚未实现）**：
 
 - **远程目录索引与官方上架审核**：插件市场目前展示内置目录与本地已装包；远程签名目录索引与官方审核流程按 `BL-058` 后续规划。
-- **非 macOS 跨平台沙箱**：当前沙箱依赖 macOS Seatbelt，非 darwin 平台失败即关闭（`sandbox.unsupported_platform`），跨平台沙箱属 C 端计划。
+- **非 macOS 平台**：装进来的代码包跑在 ExtensionHost 里，它现在只在 macOS 上启动（外层再套一层 Seatbelt）；别的系统上宿主不启动它，代码包不运行（`extension_host.unsupported_platform`，S-extension-host-isolation），跨平台属 C 端计划。
 - **完整第三方轮询集成（自定义 `service_id` 接入 Feed）**：第三方集成包声明自定义 `service_id` 尚不能直接接入 Feed 账号来源（见 [EXTENSION-POINTS.md](EXTENSION-POINTS.md) §3.3 V-BASE-01）。
 
 ## 2. 原则

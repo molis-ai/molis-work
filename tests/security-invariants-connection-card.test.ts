@@ -10,6 +10,7 @@ import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { partitionInstallation, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { person as installer, ref } from "./fixtures/home-sandbox.js";
+import { mac } from "./fixtures/signed-package-host.js";
 import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/code-package.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
@@ -302,7 +303,7 @@ function imagePackage() {
   });
 }
 
-test("S-plugin-connection-card ASC-68 C3-1 S-91 a code package in a project gets image generation; its card binds under the namespace the Host derives, and only while its installation holds image write", { timeout: 120_000 }, async t => {
+test("S-plugin-connection-card ASC-68 C3-1 S-91 a code package in a project gets image generation; its card binds under the namespace the Host derives, and only while its installation holds image write", { ...mac, timeout: 120_000 }, async t => {
   // The package is installed into the project (batch 109-3: no Home scope for a signed package); its pages and card are that project's, and
   // since the user decision of 2026-11-28 its project instance is given the person's image connections like any plugin there.
   const h = await openTestHome(t), project = await h.createProject("Sandbox connection card");

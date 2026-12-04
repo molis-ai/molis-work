@@ -8043,7 +8043,6 @@
     "workbench.settings-work-records.cause-compaction": "上下文压缩内部请求不由运行时单独上报",
     "workbench.settings-work-records.cause-owner-history": "同意记录由权限库自己保留完整历史",
     "workbench.settings-work-records.cause-dwell-minute": "停留与滚动按对象按分钟汇总，不记单次看了几秒",
-    "workbench.settings-work-records.cause-large-step": "超长步骤结果在交接里只记大小，完整结果留在动作记录",
     "workbench.settings-work-records.cause-report-self": "上报通道本身不再递归记一条记录",
     "workbench.settings-work-records.cause-truncated": "{count} 次超长内容只保留了前段与摘要",
     "workbench.settings-work-records.cause-redacted": "{count} 次参数里的凭据已换成钥匙名",

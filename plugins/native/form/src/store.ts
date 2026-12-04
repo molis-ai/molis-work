@@ -10,7 +10,7 @@ import type {
   FormSubmissionSource,
 } from "./contract.js";
 import { formErrors } from "./error.js";
-import { FORM_ANSWER_FORMAT, FORM_ANSWER_LIMIT } from "./fillpage.js";
+import { FORM_ANSWER_FORMAT } from "./fillpage.js";
 
 import { FORM_DATABASE } from "./database.js";
 export { FORM_DATABASE };
@@ -42,8 +42,6 @@ interface SubmissionRow {
 }
 
 /** What a form holds; a hand-over from another plugin is shaped to fit before it is received. */
-export const FORM_TITLE_LIMIT = 80;
-export const FORM_QUESTION_LIMIT = 40;
 
 const QUESTION_TYPES: readonly FormQuestionType[] = [
   "text", "singleChoice", "multiChoice", "dropdown", "rating", "date",
@@ -123,7 +121,7 @@ export class FormStore {
     const next: FormRecord = {
       ...current,
       title: patch.title !== undefined ? normalizeTitle(patch.title) : current.title,
-      description: patch.description !== undefined ? normalizeDescription(patch.description) : current.description,
+      description: patch.description ?? current.description,
       questions: patch.questions !== undefined ? normalizeQuestions(patch.questions) : current.questions,
       updated_at: new Date().toISOString(),
       version: current.version + 1,
@@ -187,12 +185,8 @@ export class FormStore {
       let imported = 0, skipped = 0;
       const rejected: { name: string; reason: string }[] = [];
       for (const file of files) {
-        const name = [...String(file.name ?? "")].slice(0, 200).join("") || "答卷";
+        const name = String(file.name ?? "") || "答卷";
         try {
-          // The store's own size guard counts UTF-8 bytes, the size the file has on disk; the import action's schema counts code points
-          // instead (content.maxLength 400,000, Ajv), so that layer is a little looser. A file of 40 questions whose answers are 4000
-          // 汉字 each has about 480,000 bytes, so this guard refuses it as too large rather than reading it.
-          if (Buffer.byteLength(file.content) > 400_000) throw formErrors.invalid("文件过大，不像一份答卷");
           const parsed = JSON.parse(file.content) as Record<string, unknown>;
           if (parsed.format !== FORM_ANSWER_FORMAT) throw formErrors.invalid("不是 Molis 问卷答卷文件");
           if (parsed.form_id !== form.id) throw formErrors.invalid("这份答卷属于另一份问卷");
@@ -286,7 +280,6 @@ export class FormStore {
   generateQuestions(id: string, prompt: string, expectedVersion?: number): FormRecord {
     const current = this.get(id);
     const title = prompt.trim() || "请填写你的回答";
-    if ([...title].length > 200) throw formErrors.invalid("出题提示须为 1 到 200 个字");
     const question: FormQuestion = {
       id: crypto.randomUUID(),
       type: "text",
@@ -383,14 +376,7 @@ function assertTakesAnswers(form: FormRecord, source: Exclude<FormSubmissionSour
 }
 
 function normalizeTitle(value: string): string {
-  const title = value.trim() || "未命名问卷";
-  if ([...title].length > FORM_TITLE_LIMIT) throw formErrors.invalid(`标题须为 1 到 ${FORM_TITLE_LIMIT} 个字`);
-  return title;
-}
-
-function normalizeDescription(value: string): string {
-  if ([...value].length > 2000) throw formErrors.invalid("说明须为 0 到 2000 个字");
-  return value;
+  return value.trim() || "未命名问卷";
 }
 
 function usesOptions(type: FormQuestionType): boolean {
@@ -399,11 +385,9 @@ function usesOptions(type: FormQuestionType): boolean {
 
 function normalizeQuestions(value: readonly FormQuestionInput[]): FormQuestion[] {
   if (!Array.isArray(value)) throw formErrors.invalid("题目须是列表");
-  if (value.length > FORM_QUESTION_LIMIT) throw formErrors.invalid(`最多 ${FORM_QUESTION_LIMIT} 题`);
   const normalized = value.map((question: FormQuestionInput, index) => {
     const type = question.type && QUESTION_TYPES.includes(question.type) ? question.type : "text";
     const title = String(question.title ?? "").trim() || `问题 ${index + 1}`;
-    if ([...title].length > 200) throw formErrors.invalid("题目标题须为 1 到 200 个字");
     const options = usesOptions(type)
       ? (question.options ?? []).map((option: Partial<FormOption>, optionIndex: number) => ({
         id: option.id || crypto.randomUUID(),
@@ -439,7 +423,6 @@ function normalizeAnswers(
     if (question.required && !value) {
       throw formErrors.invalid(`请回答：${question.title}`);
     }
-    if ([...value].length > FORM_ANSWER_LIMIT) throw formErrors.invalid("回答过长");
     if (value && usesOptions(question.type)) {
       const allowed = new Set((question.options ?? []).map(option => option.label));
       const values = question.type === "multiChoice" ? value.split("\n") : [value];
@@ -471,6 +454,6 @@ function carriedForm(record: PlacementRecord): Omit<FormRecord, "id" | "project_
     normalizeAnswers(normalizeQuestions(parse(row.questions_json) as FormQuestionInput[]), parse(row.answers_json) as Record<string, string>);
     return row as SubmissionRow;
   });
-  return { title: normalizeTitle(title), description: normalizeDescription(description), status: status as FormStatus, share_id: share_id as string | null,
+  return { title: normalizeTitle(title), description, status: status as FormStatus, share_id: share_id as string | null,
     questions: normalizeQuestions(parse(questions_json) as FormQuestionInput[]), created_at, updated_at, version: version as number, submissions: rows };
 }

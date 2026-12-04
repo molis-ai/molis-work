@@ -35,7 +35,7 @@ async function assertQuestionNames(b: Browser, nativeSelect = false, child?: Awa
   }
 }
 
-test("W2-18-FORM-ANSWER-01 / W2-18-FORM-LABEL-01: exported HTML creates an importable 4000 answer once; oversized text/multichoice retain input without a file, with browser question names", { timeout: 120_000 }, async t => {
+test("W2-18-FORM-ANSWER-01 / W2-18-FORM-LABEL-01: exported HTML creates an importable long answer once, keeping a 4001-character text and every one of 21 long choices whole (B2 F2), with browser question names", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, true, undefined, null); if (!b) return;
   const child = await pluginFrameBrowser(t,b,"form");
   const store = openFormStore(b.homeDirectory, b.projectId!);
@@ -65,18 +65,11 @@ test("W2-18-FORM-ANSWER-01 / W2-18-FORM-LABEL-01: exported HTML creates an impor
   await b.evaluate(`(() => { document.querySelector('input[name=one]').checked=true;document.querySelector('select[name=team]').value='Design';document.querySelector('input[name=date]').value='2026-11-03';document.querySelector('input[name=words]').value='';document.querySelector('#f').requestSubmit(); })()`);
   assert.match(await b.evaluate<string>("document.querySelector('#e').textContent"), /Required words/);
   assert.equal((await downloads(b)).length, 0);
-  await b.evaluate(`(() => { document.querySelector('input[name=words]').value='x'.repeat(4001);document.querySelector('#f').requestSubmit(); })()`);
-  assert.match(await b.evaluate<string>("document.querySelector('#e').textContent"), /4000/);
-  assert.equal(await b.evaluate("document.querySelector('input[name=words]').value.length"), 4001);
-  assert.equal((await downloads(b)).length, 0);
-  await b.evaluate(`(() => { document.querySelector('input[name=words]').value='x'.repeat(4000);document.querySelectorAll('input[name=several]').forEach(input=>input.checked=true);document.querySelector('#f').requestSubmit(); })()`);
-  assert.match(await b.evaluate<string>("document.querySelector('#e').textContent"), /Choose several/);
-  assert.equal((await downloads(b)).length, 0);
-  await b.evaluate(`(() => { document.querySelectorAll('input[name=several]').forEach((input,index)=>input.checked=index<2);document.querySelector('#f').requestSubmit(); })()`);
+  await b.evaluate(`(() => { document.querySelector('input[name=words]').value='x'.repeat(4001);document.querySelectorAll('input[name=several]').forEach(input=>input.checked=true);document.querySelector('#f').requestSubmit(); })()`);
   await b.waitFor("window.contentDownloads[0]?.content && document.querySelector('#ok').classList.contains('on')");
   const answer = (await downloads(b))[0]!;
   const parsed = JSON.parse(answer.content) as { answers: Record<string, string> };
-  assert.equal(parsed.answers.words, "x".repeat(4000)); assert.equal(parsed.answers.date, "2026-11-03"); assert.equal(parsed.answers.one, "Alpha"); assert.equal(parsed.answers.team, "Design");
+  assert.equal(parsed.answers.words, "x".repeat(4001), "no length bound cuts or refuses the text"); assert.equal(parsed.answers.several.split("\n").length, 21, "every long choice is kept"); assert.equal(parsed.answers.date, "2026-11-03"); assert.equal(parsed.answers.one, "Alpha"); assert.equal(parsed.answers.team, "Design");
   await open(b, "form", form.id, child); await child.click('[data-form-tab="results"]');
   const importAnswer = () => child.evaluate(`(() => { const data=new DataTransfer();data.items.add(new File([${JSON.stringify(answer.content)}],${JSON.stringify(answer.name)},{type:'application/json'}));const input=document.querySelector('[data-form-import-files]');input.files=data.files;input.dispatchEvent(new Event('change',{bubbles:true})); })()`);
   await importAnswer(); await child.waitFor("document.querySelector('[data-form-note]').textContent.includes('导入 1 份')");
@@ -136,26 +129,22 @@ test("W2-18-PAGES-SOURCES-01: actual multi-selection focus and Host prepare keep
   const after = openPagesStore(b.homeDirectory, b.projectId!); try { for (const page of pages) assert.deepEqual(after.get(page.id), page); assert.equal(after.list().length, 2); } finally { after.close(); }
 });
 
-test("RAC-1699: the exported fill page counts an answer's length in characters like the form does: 4000 emoji go in, 4001 do not", { timeout: 90_000 }, async t => {
-  // One 🟢 is one character but two UTF-16 units: the form takes in 4000 characters (store.ts normalizeAnswers), `.trim().length` in the page counts 8000 units.
-  // The input's maxLength counts units too, so the answers are set by script, as the "4001" part of W2-18-FORM-ANSWER-01 does.
+test("RAC-1699 B-F2: the exported fill page lets a 4001-emoji answer out whole, and the form takes it in", { timeout: 90_000 }, async t => {
+  // One 🟢 is one character but two UTF-16 units; the page and the form have no answer length bound (B2 F2), so the whole answer goes both ways.
   const wide = (count: number) => "🟢".repeat(count);
   const b = await openGoalBrowser(t, true, undefined, null); if (!b) return;
   const store = openFormStore(b.homeDirectory, b.projectId!);
   const form = (() => { try { return store.receive("emoji-answer", "Emoji answers", [{ id: "words", title: "Words", type: "text" }]); } finally { store.close(); } })();
   await b.navigate(() => b.command("Page.navigate", { url: "data:text/html;charset=utf-8," + encodeURIComponent(formFillPageHtml(form)) }, b.sessionId));
   await b.waitFor("document.querySelector('#qs input[name=words]')"); await captureDownloads(b);
-  const submit = (count: number) => b.evaluate<string>(`(() => { document.querySelector('input[name=words]').value='🟢'.repeat(${count});document.querySelector('#f').requestSubmit();return document.querySelector('#e').textContent; })()`);
-  assert.match(await submit(4001), /4000/, "4001 characters are over the limit");
-  assert.equal((await downloads(b)).length, 0, "and no answer file is made");
-  assert.equal(await submit(4000), "", "4000 characters, though 8000 UTF-16 units, are within the limit");
+  assert.equal(await b.evaluate<string>(`(() => { document.querySelector('input[name=words]').value='🟢'.repeat(4001);document.querySelector('#f').requestSubmit();return document.querySelector('#e').textContent; })()`), "", "no limit is spoken of");
   await b.waitFor("window.contentDownloads[0]?.content && document.querySelector('#ok').classList.contains('on')");
   const answer = (await downloads(b))[0]!;
-  assert.equal((JSON.parse(answer.content) as { answers: Record<string, string> }).answers.words, wide(4000), "the file carries the whole answer");
+  assert.equal((JSON.parse(answer.content) as { answers: Record<string, string> }).answers.words, wide(4001), "the file carries the whole answer");
   const after = openFormStore(b.homeDirectory, b.projectId!);
   try {
     assert.equal(after.importAnswers(form.id, [answer]).imported, 1, "the form takes in what the page let out");
-    assert.equal(after.listSubmissions(form.id)[0]!.answers.words, wide(4000));
+    assert.equal(after.listSubmissions(form.id)[0]!.answers.words, wide(4001));
   } finally { after.close(); }
 });
 

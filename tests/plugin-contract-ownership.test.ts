@@ -67,6 +67,9 @@ test("RAC-820: Form, Lingguang, PPT and Dataset each expose their own public con
     DATASET_PROJECT_PLUGIN_ID: "dataset",
     DATASET_ARTIFACT_TYPE_ID: "io.molis.work.dataset.table",
     DATASET_ARTIFACT_SCHEMA_VERSION: 1,
+    DATASET_BODY_BYTES: 1_000_000,
+    DATASET_TABLE_BODY_BYTES: 8_000_000,
+    datasetSaveBodyBytes: dataset.datasetSaveBodyBytes,
   });
 });
 

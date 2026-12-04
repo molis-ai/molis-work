@@ -7878,7 +7878,6 @@
     "workbench.settings-work-records.cause-compaction": "コンテキスト圧縮の内部リクエストはランタイムから個別報告しません",
     "workbench.settings-work-records.cause-owner-history": "同意履歴の完全な記録は権限ストア側で保持しています",
     "workbench.settings-work-records.cause-dwell-minute": "滞在とスクロールは対象ごと・1分単位で集計し、秒単位では記録しません",
-    "workbench.settings-work-records.cause-large-step": "長すぎる手順の結果は引き継ぎ時にサイズのみを記録し、全文はアクション記録に残します",
     "workbench.settings-work-records.cause-report-self": "報告チャネル自体を再帰的に記録することはありません",
     "workbench.settings-work-records.cause-truncated": "長すぎる内容{count}件は冒頭と要約のみを保持しました",
     "workbench.settings-work-records.cause-redacted": "{count}回の呼び出しで認証情報をキー名に置き換えました",

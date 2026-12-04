@@ -115,10 +115,13 @@ function log(stderr: string, directory: string, event: string, area: string, err
 // Each process entry loads its own module graph from the build, starting from itself: a module cycle that reads a value before its
 // module has run breaks only the entries that reach that module first (batch 113 W1-f ①b broke `im-server` this way). The material workers
 // start their one job as they load and answer it first; with no job given that answer is a refusal, and only the load is checked here.
+// The ExtensionHost is its own process, bundled on its own (`apps/local-host` build); its relay and per-plugin worker start from the data
+// their owner hands them and are loaded by the ExtensionHost tests, which start them for real.
 const processEntries = [
   cliEntry, webEntry, join(root, "dist/mcp/server.js"),
-  ...["index", "im-server", "upgrade-maintenance-worker", "project-statement-worker", "project-statement-sql-worker",
+  ...["index", "im-server", "upgrade-maintenance-worker",
     "material-pdf-worker", "material-documents-worker", "material-html-worker", "material-office-worker"].map(name => join(root, `apps/local-host/dist/${name}.js`)),
+  join(root, "apps/local-host/dist/extension-host-process/extension-host.js"),
 ];
 test("every Desktop and Host process entry loads from its build output, each from a fresh module graph", async () => {
   for (const entry of processEntries) {

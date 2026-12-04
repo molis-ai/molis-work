@@ -120,7 +120,9 @@ function startInput(request: AgentStartRequest, role: FrozenRole, model: Prologu
 
 /**
  * The round's pictures as the runtime holds them for this Run, from the bytes the Host read for the caller (`execution.images`).
- * A picture without its bytes refuses the round: it is never sent as a name alone. `release` lets every one go, once.
+ * A picture without its bytes refuses the round: it is never sent as a name alone. `release` lets every one go, once. Work sets no
+ * count or total of its own here (batch 113, BLIND-20): when the runtime will not take more, the round is refused with the runtime's
+ * own reason kept as it gave it, and the person is told in their language.
  */
 export async function takeImagesIn(runtime: PrologueRuntimePort, wanted: readonly AgentImageMaterial[], execution: AgentStartExecution | undefined) {
   const materials: Array<AgentImageMaterial & { resource: { id: string; revision: number } }> = [];

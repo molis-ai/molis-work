@@ -2192,13 +2192,6 @@
     "coding.images.kept": "{size} · saved",
     "coding.images.too-large": "{name} is {size}, over the 5 MB limit",
     "coding.images.shrink": "Shrink under 5 MB",
-    "coding.images.too-many": {
-      "plural_arg": "n",
-      "forms": {
-        "one": "A round takes at most {n} image; remove some first",
-        "other": "A round takes at most {n} images; remove some first"
-      }
-    },
     "coding.images.no-vision": "{model} can’t see images; it would get the text only",
     "coding.images.use-sighted": "Use a model that sees images",
     "coding.images.text-only": "Send without images",
@@ -2210,13 +2203,6 @@
     "coding.images.open": "View {name} larger",
     "coding.images.close": "Close",
     "coding.field.image": "Image",
-    "coding.server.images-too-many": {
-      "plural_arg": "n",
-      "forms": {
-        "one": "A round takes at most {n} image",
-        "other": "A round takes at most {n} images"
-      }
-    },
     "coding.server.image-reference": "That image reference isn’t right; add the image again",
     "coding.server.image-only": "Only PNG, JPEG, GIF and WebP images can be sent",
     "coding.server.images-unavailable": "Images can’t be kept here yet",

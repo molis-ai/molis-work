@@ -114,7 +114,7 @@ test("S-conversation-attachments CATT-05 a deleted project or a removed installa
   assert.ok(words);
 }));
 
-test("S-conversation-attachments CATT-06 a round's pictures come only from the caller's own attachments: other kinds, mismatched types and callers without a reader are refused", async () => {
+test("S-conversation-attachments CATT-06 a round's pictures come only from the caller's own attachments: other kinds, mismatched types, the same picture twice and callers without a reader are refused", async () => {
   const ref = (kind = "conversation_attachment"): MaterialRef => ({ subject: { kind, id: `ca_${"a".repeat(64)}` }, pin: { mode: "current", read_revision: "a".repeat(64) } });
   const image = (material_id: string, attachment = ref(), media_type = "image/png") => ({ material_id, title: `${material_id}.png`, attachment, media_type });
   const owned = { attachmentImage: async () => ({ media_type: "image/png", bytes: pixel }) };
@@ -123,8 +123,9 @@ test("S-conversation-attachments CATT-06 a round's pictures come only from the c
   await assert.rejects(attachedImages({ image_materials: [image("one", ref("project_file"))] }, owned), /不是这里添加的图片/);
   await assert.rejects(attachedImages({ image_materials: [image("one", ref(), "image/jpeg")] }, owned), /不是能给模型看的图片/);
   await assert.rejects(attachedImages({ image_materials: [image("one")] }, { attachmentImage: async () => { throw Object.assign(new Error("找不到这个附件"), { code: "material.attachment.not_found" }); } }), notFound);
-  await assert.rejects(attachedImages({ image_materials: [image("one"), image("one")] }, owned), /不同的图片/);
-  await assert.rejects(attachedImages({ image_materials: Array.from({ length: 7 }, (_, index) => image(`p${index}`)) }, owned), /最多带 6 张/);
+  await assert.rejects(attachedImages({ image_materials: [image("one"), image("one")] }, owned), /重复的图片/);
+  // Work counts no pictures of its own (BLIND-20): seven different ones are read for the round, and the runtime says if it takes fewer.
+  assert.equal((await attachedImages({ image_materials: Array.from({ length: 7 }, (_, index) => image(`p${index}`)) }, owned)).length, 7);
 });
 
 test("MR19-01 deleting the last owner while another project claims the same picture preserves the new copy", async () => inHome(async home => {

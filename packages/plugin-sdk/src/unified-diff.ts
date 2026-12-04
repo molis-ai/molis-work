@@ -10,7 +10,7 @@ import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/action
  * was given instead of pretending it has the whole file. That difference is visible in the view: a comparison built this way is
  * marked `partial`, because the rows are the hunks and not the file.
  *
- * Its refusals are Diff's (`diff.unified.*`), which wrote this reading first; tooling/gates/error-owners.json names this file Diff's.
+ * Its refusals are Diff's (`diff.unified.*`), which wrote this reading first.
  */
 
 export interface UnifiedHunk {

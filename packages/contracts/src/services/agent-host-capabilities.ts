@@ -3,7 +3,6 @@ import { MATERIAL_REF_SCHEMA } from "../platform/project-materials.js";
 import { BACKGROUND_TASK_MAX_HELD_REVIEWS, REVIEW_REFERENCE_SCHEMA } from "../platform/reviews.js";
 import { LOCALE_TAG } from "../platform/ui-text.js";
 import { CHARACTER_TASK_SELECTION_SCHEMA } from "../modules/character-role-scope.js";
-import { CONVERSATION_ATTACHMENT_LIMITS } from "./materials.js";
 import { memoryClassRestrictionsSchema } from "./memory.js";
 import { MEMORY_SCENE_SCHEMA } from "./memory-scene.js";
 import type { AgentDraftTextRequest, AgentDraftTextResult } from "./agent-host.js";
@@ -230,7 +229,7 @@ const startInput = { type: "object", required: ["session", "task", "role_id"], p
     { type: "object", required: ["material_id", "title", "text", "source_artifact_id", "source_version"],
       properties: { ...materialFields, text: text(1_000_000), instruction_prompt_id: entryId, ...materialSource } },
   ] } },
-  image_materials: { type: "array", maxItems: CONVERSATION_ATTACHMENT_LIMITS.round_images, items: { type: "object", required: ["material_id", "title", "attachment", "media_type"], properties: { material_id: entryId, title: text(2000),
+  image_materials: { type: "array", items: { type: "object", required: ["material_id", "title", "attachment", "media_type"], properties: { material_id: entryId, title: text(2000),
     attachment: MATERIAL_REF_SCHEMA, media_type: entryId } } },
   skills: { type: "array", maxItems: SKILL_REFS_MAX, items: skillRefSchema }, auto_skills: { const: false },
   mcp_tools: { type: "array", maxItems: 500, items: { type: "object", required: ["server", "tool", "version", "configuration_version"], properties: { ...mcpRef, tool: entryId, version: entryId } } },

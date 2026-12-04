@@ -340,7 +340,7 @@
     "tests/governance-provenance.test.ts": 5,
     "tests/graph-home-refinement.e2e.test.ts": 2,
     "tests/health-gates-app-import-sites.test.ts": 1,
-    "tests/health-gates-ci-conflict-records.test.ts": 4,
+    "tests/health-gates-ci-conflict-records.test.ts": 2,
     "tests/health-gates-host-lines.test.ts": 2,
     "tests/health-gates-impeccable.test.ts": 1,
     "tests/health-gates-lint.test.ts": 3,

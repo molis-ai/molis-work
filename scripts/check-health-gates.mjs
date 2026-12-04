@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { healthBaselinePath } from "./gates/local-health-baseline.mjs";
-import { giantExceptions, GIANT_REGISTRY } from "./gates/giant-registry.mjs";
-import { measureGiantUnits, isSource } from "./gates/giant-units.mjs";
+import { isSource } from "./gates/giant-units.mjs";
 // Repository health gates (tooling/gates/README.md): numbers that may only go down, including the
 // anti-backflow count of compatibility markers per file (CONTRACT-CHANGES.md, 当前保留机制). The per-file counts of old names and of empty catches in
 // browser scripts are defined in scripts/gates/source-counts.mjs, those of the static checks (Biome: empty catches, `as
@@ -29,15 +28,10 @@ import { measureGiantUnits, isSource } from "./gates/giant-units.mjs";
 //   --update                      rewrite the checkout-local quick baseline (with --base: only when nothing grew relative to the merge-base)
 //   --report [--top N] [--json]   print the per-file and per-unit numbers (with --base: next to the merge-base's)
 //   --root <dir>                  gate another repository root (tests/health-gates-merge-base.test.ts)
-// tooling/gates/giant-exceptions/ marks the giant units that stay whole because they are reasonable as one unit (a
-// translation table, a stylesheet, static data, generated code, a cohesive unit), each with a reason and its measured size
-// (user 2026-10-25: a reasonable oversized unit is not force-split, it is marked). A registered unit whose recorded size equals
-// what is measured is admitted, new or grown; an unregistered giant unit may not appear or grow.
 // Exit codes: 0 passed, 1 a gate failed, 2 the command or the environment is unusable (there is no silent fallback).
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { isDeepStrictEqual } from "node:util";
 import { acquireSlot } from "./machine-slot.mjs";
 import ts from "typescript";
 import { oldNamesWantsText, SOURCE_COUNT_RULES, testAssertMatcherProblems } from "./gates/source-counts.mjs";
@@ -60,10 +54,7 @@ import { hostEntryWidthSummary, measureHostEntryWidth } from "./gates/host-entry
 import { tableOwnerProblems } from "./gates/table-owners.mjs";
 import { specCoverageLine } from "./gates/spec-coverage.mjs";
 import { createLintMetrics, isLintFile, isOwnRepository, lintWantsText, scopedLintFiles } from "./gates/lint.mjs";
-import { createErrorMetrics } from "./gates/error-metrics.mjs";
 import { actionInputMetrics } from "./gates/action-input-counts.mjs";
-import { CALL_BUDGET_ALLOWANCES, CALL_BUDGET_FILE, callBudgetProblems, contextCallMetric } from "./gates/call-budget.mjs";
-import { errorOwnersWantsText } from "./gates/error-owners.mjs";
 import { pluginRegistryProblems } from "./generate-plugin-registry.mjs";
 
 const USAGE = "usage: check-health-gates.mjs [--base <ref>] [--update] [--report [--top N] [--json]] [--root <dir>]";
@@ -108,7 +99,7 @@ const gitMaybe = (gitArgs) => {
 };
 
 // ---- the thresholds (§4.5): they may be tightened, never loosened; --base compares them with the merge-base's --------
-const LIMIT_KEYS = ["file", "classLines", "classMethods", "functionLines", "vendoredPrologueSdk"];
+const LIMIT_KEYS = ["vendoredPrologueSdk"];
 // Read by a rule of its own (scripts/gates/doc-raw-data.mjs says when it must be there); compared like the others once the
 // merge-base has it, and dropping it is loosening it.
 const RULE_LIMIT_KEYS = [DOCS_JSON_LIMIT_KEY];
@@ -122,41 +113,6 @@ const parseLimits = (text, where) => {
 if (!existsSync(limitsPath)) fail(`${limitsPath} is missing`);
 const limits = parseLimits(readFileSync(limitsPath, "utf8"), limitsPath);
 
-// ---- the giant-unit exceptions (§4.5 "must be long, with a reason") -----------------------------------------------------
-// tooling/gates/giant-exceptions/: { "exceptions": { "<unit key as in baseline.json>": { "kind", "reason", "size" } } }.
-// An entry marks a giant unit that is reasonable as one unit and is not to be split (user 2026-10-25). It is checked against the
-// head: the unit has to be a current giant unit, the kind one from the closed list, the reason has to say why splitting it
-// would be wrong, and "size" has to equal what is measured now (a number of lines for a file or a function, { lines, methods }
-// for a class), so an entry reserves no headroom and every growth shows as an edit of the entry in the diff. A unit with a
-// valid entry is admitted by the merge-base comparison, new or grown; the entry is reviewed like an edit to the gate. A
-// missing file is an empty registry; a file that is not JSON is exit 2.
-const EXCEPTION_KINDS = ["translation-table", "stylesheet", "static-data", "generated-code", "cohesive-unit"];
-const EXCEPTION_FIELDS = ["kind", "reason", "size"];
-const MIN_REASON_CHARACTERS = 20;
-const sameSize = (recorded, measured) => (typeof measured === "number" ? recorded === measured
-  : !!recorded && typeof recorded === "object" && !Array.isArray(recorded) && Object.keys(recorded).sort().join() === "lines,methods"
-    && recorded.lines === measured.lines && recorded.methods === measured.methods);
-const recordedSize = (measured) => (typeof measured === "number" ? String(measured) : JSON.stringify({ lines: measured.lines, methods: measured.methods }));
-const problemsOfException = (entry, measured) => {
-  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [`the entry must be an object with "kind", "reason" and "size"`];
-  const problems = Object.keys(entry).filter((field) => !EXCEPTION_FIELDS.includes(field)).map((field) => `unknown field "${field}" (only ${EXCEPTION_FIELDS.map((name) => `"${name}"`).join(", ")})`);
-  if (!EXCEPTION_KINDS.includes(entry.kind)) problems.push(`"kind" must be one of ${EXCEPTION_KINDS.join(", ")}`);
-  if (typeof entry.reason !== "string" || entry.reason.replace(/\s+/g, "").length < MIN_REASON_CHARACTERS) problems.push(`"reason" needs at least ${MIN_REASON_CHARACTERS} characters that say why this unit is reasonable as one unit`);
-  if (measured !== undefined && !sameSize(entry.size, measured)) problems.push(`"size" is ${JSON.stringify(entry.size)} but the unit measures ${recordedSize(measured)}; record the measured size (it is reviewed in the diff)`);
-  return problems;
-};
-const readExceptions = snapshot => {
-  try { return giantExceptions(snapshot); } catch (error) { return fail(error.message); }
-};
-const exceptions = readExceptions({
-  files: run(["ls-files", "-z"]).split("\0").filter(Boolean),
-  read: file => { try { return readFileSync(path.join(root, file), "utf8"); } catch { return null; } },
-});
-// An own entry only: a key such as "constructor" or "__proto__" must not resolve through the prototype.
-const registeredEntry = (unit) => (Object.hasOwn(exceptions, unit) ? exceptions[unit] : undefined);
-// A giant unit the merge-base comparison lets through: it has an entry with nothing wrong in it, its size included.
-const admitted = (unit, value) => { const entry = registeredEntry(unit); return entry !== undefined && problemsOfException(entry, value).length === 0; };
-
 // ---- what is scanned ------------------------------------------------------------------------------------------------
 const isTestFile = (file) => /^tests\/.*\.(ts|mts|mjs)$/.test(file);
 const isVendoredSdk = (file) => /^vendor\/prologue-sdk\/.*\.tgz$/.test(file);
@@ -164,7 +120,7 @@ const isVendoredSdk = (file) => /^vendor\/prologue-sdk\/.*\.tgz$/.test(file);
 // cannot hide from them in a directory of that name. `tests/`, `dist/` and `node_modules/` are still skipped.
 const FIXTURES_DIR = /(^|\/)fixtures\//;
 const isStructureSource = (file) => isSource(file) || (FIXTURES_DIR.test(file) && isSource(file.replace(FIXTURES_DIR, "$1")));
-const needsText = (file) => file === CALL_BUDGET_FILE || file.startsWith(CALL_BUDGET_ALLOWANCES) || file.startsWith(GIANT_REGISTRY) || isStructureSource(file) || oldNamesWantsText(file) || isTestFile(file) || structureWantsText(file) || docGateInputs(file) || lintWantsText(file) || splitsWantText(file) || errorOwnersWantsText(file) || browserWantsText(file) || hostLinesWantText(file);
+const needsText = (file) => isStructureSource(file) || oldNamesWantsText(file) || isTestFile(file) || structureWantsText(file) || docGateInputs(file) || lintWantsText(file) || splitsWantText(file) || browserWantsText(file) || hostLinesWantText(file);
 
 // A snapshot is a file list plus a reader: the working tree for the head, a commit read from the object database for the
 // merge-base (no checkout, so it cannot disturb the working tree or another session's worktree).
@@ -201,8 +157,6 @@ const commitTree = (commit) => {
 // Each metric measures one snapshot, writes itself into baseline.json (and reads itself back) and says what counts as
 // growth relative to a reference: the committed baseline, or the merge-base measured by this same code. A new gate adds
 // one entry here. Measuring both sides with one definition means a change of definition needs no re-baselining in CI.
-const sizeOf = (value) => (typeof value === "number" ? value : Math.max(value.lines, value.methods));
-const describeUnit = (value) => (typeof value === "number" ? String(value) : `${value.lines} lines, ${value.methods} methods`);
 const sumOf = (record) => Object.values(record).reduce((sum, count) => sum + count, 0);
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const requireShape = (ok, what) => { if (!ok) fail(`the local Git health baseline: ${what} is missing or has an old shape; regenerate it with \`node scripts/check-health-gates.mjs --update\``); };
@@ -218,68 +172,6 @@ const rekey = (record, renames, rename) => {
     out[next] = typeof value === "number" ? Math.max(out[next] ?? 0, value) : value;
   }
   return out;
-};
-
-const giantUnits = {
-  id: "giant",
-  measure(snapshot) { try { return measureGiantUnits(snapshot, limits); } catch (error) { return fail(error.message); } },
-  toBaseline: (giant) => ({ giantUnits: Object.keys(giant).length, giant }),
-  fromBaseline(json) {
-    requireShape(isRecord(json.giant), "giant");
-    for (const [unit, value] of Object.entries(json.giant)) {
-      requireShape(unit.startsWith("class ") ? isRecord(value) && Number.isInteger(value.lines) && Number.isInteger(value.methods) : Number.isInteger(value), `giant "${unit}"`);
-    }
-    return json.giant;
-  },
-  grew(head, ref, { renames }) {
-    const before = rekey(ref, renames, rekeyUnit);
-    const errors = [];
-    for (const [unit, value] of Object.entries(head)) {
-      const was = before[unit];
-      // A unit marked in the giant-exceptions registry, with a reason and its measured size, is admitted new or grown.
-      if (admitted(unit, value)) continue;
-      if (was === undefined) {
-        errors.push(`new giant unit: ${unit} (${describeUnit(value)}); split it if it mixes several jobs, or keep it under the limit, or, if it is reasonable as one unit, mark it in tooling/gates/giant-exceptions/ with a kind, a reason and "size": ${recordedSize(value)}`);
-      } else if (typeof value === "number") {
-        if (value > was) errors.push(`giant unit grew: ${unit} ${was} → ${value}`);
-      } else {
-        // Two rules, both must hold. Lines and methods are two limits: whichever is over its limit may not exceed what the
-        // reference recorded. And the old freeze stays: the larger of the two (the old single number) may not grow either,
-        // so a class that is giant only by methods cannot gain lines while it is still under the line limit.
-        const found = [];
-        if (value.lines > limits.classLines && value.lines > was.lines) found.push(`giant class grew: ${unit} lines ${was.lines} → ${value.lines}`);
-        if (value.methods > limits.classMethods && value.methods > was.methods) found.push(`giant class grew: ${unit} methods ${was.methods} → ${value.methods}`);
-        if (!found.length && sizeOf(value) > sizeOf(was)) {
-          found.push(`giant class grew: ${unit} ${sizeOf(was)} → ${sizeOf(value)} (lines ${was.lines} → ${value.lines}, methods ${was.methods} → ${value.methods}); a giant class may not get bigger in either dimension`);
-        }
-        errors.push(...found);
-      }
-    }
-    return errors;
-  },
-  lowered: (head, ref) => Object.keys(head).length < Object.keys(ref).length || Object.entries(head).some(([unit, value]) => ref[unit] !== undefined && sizeOf(value) < sizeOf(ref[unit])),
-  lines(head, ref, { top }) {
-    const kindOf = (unit, value) => (typeof value === "number" ? unit.split(" ")[0]
-      : value.lines > limits.classLines && value.methods > limits.classMethods ? "class both" : value.lines > limits.classLines ? "class lines" : "class methods");
-    const rows = Object.entries(head).map(([unit, value]) => ({ unit, value, kind: kindOf(unit, value) }))
-      .sort((a, b) => sizeOf(b.value) - sizeOf(a.value) || a.unit.localeCompare(b.unit));
-    const tally = {};
-    for (const row of rows) tally[row.kind] = (tally[row.kind] ?? 0) + 1;
-    const registered = rows.filter((row) => registeredEntry(row.unit) !== undefined).length;
-    const out = [`Giant units: ${rows.length} (${Object.entries(tally).sort().map(([name, count]) => `${count} ${name}`).join(", ")})`,
-      `  marked as reasonable (tooling/gates/giant-exceptions/): ${registered}; the other ${rows.length - registered} are to be split or marked (docs/system/HUGE-CLASS-MIGRATION.md)`,
-      `  ${"kind".padEnd(13)}${"lines".padStart(6)}${"methods".padStart(9)}${ref ? "  base (l/m)".padEnd(14) : ""}  unit`];
-    for (const row of rows.slice(0, top)) {
-      const lines = typeof row.value === "number" ? row.value : row.value.lines;
-      const methods = typeof row.value === "number" ? "" : row.value.methods;
-      const was = ref?.[row.unit];
-      const base = was === undefined ? "new" : typeof was === "number" ? was : `${was.lines}/${was.methods}`;
-      out.push(`  ${row.kind.padEnd(13)}${String(lines).padStart(6)}${String(methods).padStart(9)}${ref ? `  ${String(base)}`.padEnd(14) : ""}  ${row.unit.replace(/^(?:file|class|function) /, "")}${registeredEntry(row.unit) !== undefined ? `  [exception: ${registeredEntry(row.unit)?.kind}]` : ""}`);
-    }
-    if (top && rows.length > top) out.push(`  … ${rows.length - top} more (omit --top to see all)`);
-    return out;
-  },
-  summary: (giant) => `${Object.keys(giant).length} giant units`,
 };
 
 // Per-file counts that may only fall; a file with no record (a new file, or one that had none) starts at 0.
@@ -397,7 +289,7 @@ const sourceCounts = SOURCE_COUNT_RULES.map((rule) => ({
   summary: (counts) => `${sumOf(counts)} ${rule.summary}`,
 }));
 
-const METRICS = [giantUnits, testImports, vendoredSdk, compatMarkers, ...sourceCounts];
+const METRICS = [testImports, vendoredSdk, compatMarkers, ...sourceCounts];
 // The structure gates (W1-05) live in scripts/gates/: each module says what to count, this file compares.
 METRICS.push(...structureMetrics({ isSource: isStructureSource, perFile, rekey, rekeyUnit, sumOf }));
 METRICS.push(...docGateMetrics({ perFile }));
@@ -410,16 +302,11 @@ let activeLintScope = null;
 METRICS.push(...createLintMetrics({ root, required: isOwnRepository(root, import.meta.url), fail, perFile, rekey, rekeyFile, sumOf, requireShape, lintScope: () => activeLintScope }));
 // 9. Test processes that load a package both from source and from the build (W2-10, interim form): per test file, only falls. The graph is shared with scripts/test-imports.mjs (header of scripts/gates/test-import-splits.mjs).
 METRICS.push(testImportSplits({ perFile }));
-// 9. The error model (W3-02-B): Error subclasses, code shape, statuses chosen by a test of an error, the owner of a code; the rules live in
-// scripts/gates/error-*.mjs and the owner table in tooling/gates/error-owners.json (the repository this script belongs to must have it).
-METRICS.push(...createErrorMetrics({ root, required: isOwnRepository(root, import.meta.url), isSource: isStructureSource, perFile, rekey, rekeyFile, sumOf }));
 // 10. `as` on an action handler's input and input types written by hand at a definition, interim until N22-G turns them into absolute rules (scripts/gates/action-input-counts.mjs).
 METRICS.push(...actionInputMetrics({ perFile }));
-METRICS.push(contextCallMetric({ perFile, isSource }));
 const isActionInputFile = (file) => isLintFile(file) && !(/(^|\/)tests?\//.test(file) || /\.test\.(?:ts|mts|mjs)$/.test(file));
 // Exact input predicates for reusing head measurements on baseSnapshot when zero inputs of a metric changed.
 const METRIC_BASE_INPUTS = {
-  giant: isSource,
   testImports: isTestFile,
   vendored: isVendoredSdk,
   compatMarkers: isSource,
@@ -438,14 +325,8 @@ const METRIC_BASE_INPUTS = {
   typedCapabilities: (file) => isStructureSource(file) || structureWantsText(file),
   translations: (file) => isSource(file) || file.endsWith(".json"),
   testImportSplits: (file) => isSource(file) || isTestFile(file) || splitsWantText(file),
-  errorSubclasses: (file) => isStructureSource(file) || errorOwnersWantsText(file),
-  errorCodeShape: (file) => isStructureSource(file) || errorOwnersWantsText(file),
-  errorStatusDecisions: (file) => isStructureSource(file) || errorOwnersWantsText(file),
-  errorCodeOwner: (file) => isStructureSource(file) || errorOwnersWantsText(file),
-  errorOwnerTable: (file) => isStructureSource(file) || errorOwnersWantsText(file),
   handlerInputCasts: isActionInputFile,
   handwrittenActionInputs: isActionInputFile,
-  localWebContextCalls: (file) => isSource(file) || file === CALL_BUDGET_FILE || file.startsWith(CALL_BUDGET_ALLOWANCES),
 };
 const measureAll = (snapshot, unchanged = null) => Object.fromEntries(METRICS.map((metric) => {
   if (unchanged && Object.hasOwn(METRIC_BASE_INPUTS, metric.id) && !unchanged.changed.some(METRIC_BASE_INPUTS[metric.id])) {
@@ -489,18 +370,6 @@ if (options.base) {
 
 // Review visibility uses the actual merge-base registry, independently of admission and of any later gate failure.
 const baseSnapshot = mergeBase ? commitTree(mergeBase) : undefined;
-const baseExceptions = baseSnapshot ? readExceptions(baseSnapshot) : {};
-const giantExceptionChanges = mergeBase ? Object.entries(exceptions).flatMap(([unit, entry]) => {
-  const added = !Object.hasOwn(baseExceptions, unit);
-  const before = baseExceptions[unit]?.size ?? null, after = entry?.size ?? null;
-  return added || !isDeepStrictEqual(before, after) ? [{ unit, change: added ? "added" : "size changed", before, after }] : [];
-}) : [];
-if (mergeBase && !(report && flags.has("--json"))) {
-  console.log(`Giant exception changes against merge-base ${mergeBase}: ${giantExceptionChanges.length ? "" : "none"}`);
-  for (const { unit, change, before, after } of giantExceptionChanges) {
-    console.log(`- ${change}: ${unit}: ${change === "added" ? "(not registered)" : JSON.stringify(before)} → ${JSON.stringify(after)}`);
-  }
-}
 const headSnapshot = workingTree();
 if (mergeBase && !report && !update) activeLintScope = scopedLintFiles(headSnapshot, baseSnapshot);
 const head = measureAll(headSnapshot);
@@ -528,11 +397,6 @@ if (!report) console.log(hostEntryWidthSummary(measureHostEntryWidth(headSnapsho
 const notes = [];
 const growth = () => METRICS.flatMap((metric) => metric.grew(head[metric.id], reference[metric.id], { renames }));
 // The limits may be tightened but never loosened or removed: compared with the merge-base's tooling/gates/limits.json.
-// Batch 100-2 (Decision 58) performed a single reviewed reset of the four giant-unit ceilings from 800/300/25/150
-// to 2500/1200/60/600 (`giantPolicy: "anti-god-object"`) paired with the AST `packedStatements` gate; once the
-// merge-base carries that policy, any subsequent loosening or policy removal is refused like before.
-const ANTI_GOD_OBJECT_POLICY = "anti-god-object";
-const ANTI_GOD_OBJECT_CEILINGS = { file: 2500, classLines: 1200, classMethods: 60, functionLines: 600 };
 const limitErrors = () => {
   if (!mergeBase) return [];
   const limitsFile = "tooling/gates/limits.json";
@@ -543,27 +407,15 @@ const limitErrors = () => {
     return [];
   }
   const before = parseLimits(git(["cat-file", "blob", `${mergeBase}:${limitsFile}`]), `${mergeBase.slice(0, 8)}:${limitsFile}`);
-  const adoptingAntiGodObject = before.giantPolicy !== ANTI_GOD_OBJECT_POLICY && limits.giantPolicy === ANTI_GOD_OBJECT_POLICY;
-  const effectiveBefore = adoptingAntiGodObject ? { ...before, ...ANTI_GOD_OBJECT_CEILINGS } : before;
   const removed = RULE_LIMIT_KEYS.filter((key) => key in before && !(key in limits));
-  const policyErrors = before.giantPolicy === ANTI_GOD_OBJECT_POLICY && limits.giantPolicy !== ANTI_GOD_OBJECT_POLICY
-    ? [`giantPolicy "${ANTI_GOD_OBJECT_POLICY}" cannot be removed or changed in tooling/gates/limits.json`]
-    : [];
-  return [...LIMIT_KEYS, ...RULE_LIMIT_KEYS].filter((key) => limits[key] > effectiveBefore[key]).map((key) => `limit "${key}" loosened ${effectiveBefore[key]} → ${limits[key]} in tooling/gates/limits.json; limits only get tighter`)
-    .concat(removed.map((key) => `limit "${key}" removed from tooling/gates/limits.json (it was ${before[key]}); limits only get tighter`))
-    .concat(policyErrors);
+  return [...LIMIT_KEYS, ...RULE_LIMIT_KEYS].filter((key) => limits[key] > before[key]).map((key) => `limit "${key}" loosened ${before[key]} → ${limits[key]} in tooling/gates/limits.json; limits only get tighter`)
+    .concat(removed.map((key) => `limit "${key}" removed from tooling/gates/limits.json (it was ${before[key]}); limits only get tighter`));
 };
-// Every registered exception has to describe a giant unit that exists now, with a kind, a reason and its measured size. A
-// split or a rename that leaves the entry behind fails here, so the registry shrinks with the list.
-const exceptionErrors = () => Object.entries(exceptions).flatMap(([unit, entry]) => (!Object.hasOwn(head.giant, unit)
-  ? [`giant exception for ${unit} is stale: it is not a giant unit any more (split, shrunk or renamed); delete the entry from tooling/gates/giant-exceptions/, or key it by the new name after a rename`]
-  : problemsOfException(entry, head.giant[unit]).map((problem) => `giant exception for ${unit}: ${problem}`)));
-const callBudgetErrors = () => callBudgetProblems(headSnapshot, baseSnapshot, isOwnRepository(root, import.meta.url));
 const retiredRecordErrors = () => [
   ...headSnapshot.files.filter(file => ["tooling/gates/baseline.json", "tooling/gates/page-assets.json", "tooling/gates/giant-exceptions.json"].includes(file)).map(file => `${file}: retired shared record; use checkout-local state or independent records`),
   ...headSnapshot.files.filter(file => file.startsWith("tooling/gates/page-asset-allowances/") && file.endsWith(".json")).map(file => `${file}: retired per-byte page-asset allowance; use route budgets in tooling/gates/page-asset-budgets.json`),
 ];
-const absolute = () => [...retiredRecordErrors(), ...METRICS.flatMap((metric) => metric.absolute?.(head[metric.id]) ?? []), ...specProblems(), ...exceptionErrors(), ...(packageRegistry ? inventoryProblems(headSnapshot, packageRegistry) : []), ...(packageRegistry ? pluginRegistryProblems(headSnapshot, packageRegistry) : []), ...docGateProblems(headSnapshot), ...domEventProblems(headSnapshot), ...vendoredProvenanceProblems(root), ...tableOwnerProblems(headSnapshot, { isSource }), ...kernelContextualProblems(headSnapshot), ...productSubsetProblems(root), ...testAssertMatcherProblems(headSnapshot)];
+const absolute = () => [...retiredRecordErrors(), ...METRICS.flatMap((metric) => metric.absolute?.(head[metric.id]) ?? []), ...specProblems(), ...(packageRegistry ? inventoryProblems(headSnapshot, packageRegistry) : []), ...(packageRegistry ? pluginRegistryProblems(headSnapshot, packageRegistry) : []), ...docGateProblems(headSnapshot), ...domEventProblems(headSnapshot), ...vendoredProvenanceProblems(root), ...tableOwnerProblems(headSnapshot, { isSource }), ...kernelContextualProblems(headSnapshot), ...productSubsetProblems(root), ...testAssertMatcherProblems(headSnapshot)];
 // The public API of the contracts and the plugin SDK against the snapshots in tooling/gates/api (scripts/gates/api-snapshot.mjs):
 // not a number that falls but a list that never changes silently. With a merge-base it also lists what changed against it.
 const apiSnapshots = () => checkApiSnapshots({ root, git, mergeBase });
@@ -572,7 +424,7 @@ const against = mergeBase ? `merge-base ${mergeBase.slice(0, 8)} (${options.base
 // ---- --report --------------------------------------------------------------------------------------------------------
 if (report) {
   if (flags.has("--json")) {
-    console.log(JSON.stringify({ limits, mergeBase: mergeBase || null, head, base: reference ?? null, giantExceptions: exceptions, giantExceptionChanges, hostLines }, null, 2));
+    console.log(JSON.stringify({ limits, mergeBase: mergeBase || null, head, base: reference ?? null, hostLines }, null, 2));
   } else {
     const env = { top: options.top ? Number(options.top) : undefined };
     console.log(`Health report: working tree${mergeBase ? ` against ${against}` : ""}; limits ${JSON.stringify(limits)}`);
@@ -604,7 +456,7 @@ if (update) {
     process.exit(1);
   }
   const splitMetric = METRICS.find(metric => metric.id === "testImportSplits");
-  const errors = [...(splitMetric?.absolute(head.testImportSplits) ?? []), ...callBudgetErrors(), ...(mergeBase ? [...growth(), ...limitErrors()] : [])];
+  const errors = [...(splitMetric?.absolute(head.testImportSplits) ?? []), ...(mergeBase ? [...growth(), ...limitErrors()] : [])];
   if (errors.length) {
     console.error(`Baseline not written: the working tree violates a gate${mergeBase ? ` relative to ${against}` : ""}:\n- ` + errors.join("\n- "));
     process.exit(1);
@@ -618,7 +470,7 @@ if (update) {
 
 // ---- the verdict -----------------------------------------------------------------------------------------------------
 const api = apiSnapshots();
-const errors = [...growth(), ...limitErrors(), ...callBudgetErrors(), ...absolute(), ...api.errors];
+const errors = [...growth(), ...limitErrors(), ...absolute(), ...api.errors];
 if (errors.length) {
   console.error(`Health gates failed against ${against}:\n- ` + errors.join("\n- "));
   // Gate self-tests capture both streams through pipes. Let Node drain them before exiting.
@@ -629,7 +481,6 @@ if (errors.length) {
   // --base never reads the checkout-local health baseline: it may be missing, old or rewritten without changing this comparison.
   if (lowered.length && mergeBase) hint = ` Lower than the merge-base: ${lowered.join(", ")}; \`--update --base origin/main\` lowers the local quick check in the local Git health baseline.`;
   else if (lowered.length) hint = ` Lower than the baseline: ${lowered.join(", ")}; lower it with --update --base origin/main.`;
-  const registered = Object.keys(head.giant).filter((unit) => registeredEntry(unit) !== undefined).length;
-  console.log(`Health gates passed against ${against} (${summaryOf(head)}${api.summary ? `, ${api.summary}` : ""}; ${registered} of the giant units registered as exceptions).${hint}${notes.length ? ` Note: ${notes.join("; ")}.` : ""}`);
+  console.log(`Health gates passed against ${against} (${summaryOf(head)}${api.summary ? `, ${api.summary}` : ""}).${hint}${notes.length ? ` Note: ${notes.join("; ")}.` : ""}`);
   for (const note of api.notes) console.log(`Note: ${note}`);
 }

@@ -76,6 +76,7 @@ function createFindView(translate: Translate | undefined): PluginView {
   input.type = "search";
   input.dataset.pagesFindQuery = "";
   input.placeholder = t(translate, "pages.editor.find-in-the-text");
+  input.setAttribute("aria-label", input.placeholder);
   // Its width is the widest two-digit position ("88/88" ghost), so typing a query never pushes the replace field.
   const count = document.createElement("span");
   count.className = "pages-find-count mw-num";
@@ -87,6 +88,7 @@ function createFindView(translate: Translate | undefined): PluginView {
   replaceInput.type = "search";
   replaceInput.dataset.pagesFindReplace = "";
   replaceInput.placeholder = t(translate, "pages.editor.replace-with");
+  replaceInput.setAttribute("aria-label", replaceInput.placeholder);
   const replaceOne = document.createElement("button");
   replaceOne.type = "button";
   replaceOne.textContent = t(translate, "pages.editor.replace");

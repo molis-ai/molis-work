@@ -140,7 +140,7 @@ test("工作台 HTML 挂上三个创作入口，确认与工具条不在 label �
   assert.doesNotMatch(html, /data-dataset-column-name|data-dataset-column-type/);
   assert.match(html, /data-dataset-filter-empty/);
   // The filter is a passing query, not text the page keeps: a reload or a language switch never asks about it.
-  assert.match(html, /type="search" data-dataset-filter /);
+  assert.match(html, /<input(?=[^>]*\stype="search")(?=[^>]*\sdata-dataset-filter[\s=>])[^>]*>/, "the filter box is a search field, whatever order its attributes are in");
   assert.match(html, /没有匹配的格子/);
   assert.match(html, /placeholder="可选"/);
   assert.match(html, /讲者备注/);

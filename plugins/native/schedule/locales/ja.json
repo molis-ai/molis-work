@@ -43,7 +43,7 @@
     "schedule.form.reads": "作成後にこのタスクが読み取れるデータを選べます。未選択の場合はプロジェクトファイルのみ読み取ります。",
     "schedule.form.save": "保存",
     "schedule.form.saving": "保存中…",
-    "schedule.form.time-hint": "このパソコンのローカル時刻で動きます。Molis Work が起動していないときは実行されません。",
+    "schedule.form.time-hint": "このパソコンのローカル時刻で動きます。Molis Work が起動していないときは、時刻になっても実行されません。",
     "schedule.form.title": "タイトル",
     "schedule.form.title-placeholder": "例：毎朝未読をまとめる",
     "schedule.hint.model": "利用できる AI モデルが未設定のため、予定時刻になっても自動実行できません。タスクだけ先に作成し、あとで「設定 › モデル」から設定できます。",

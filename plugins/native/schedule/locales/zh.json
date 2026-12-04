@@ -43,7 +43,7 @@
     "schedule.form.reads": "建好之后在这条任务里选它能读的数据；不选就只读项目文件。",
     "schedule.form.save": "保存",
     "schedule.form.saving": "正在保存…",
-    "schedule.form.time-hint": "按这台电脑的本地时间。本地服务没开时闹钟不响。",
+    "schedule.form.time-hint": "按这台电脑的本地时间。Molis Work 没开着的时候不会到点运行。",
     "schedule.form.title": "标题",
     "schedule.form.title-placeholder": "例如：每天早上汇总未读",
     "schedule.hint.model": "还没有设置可用的 AI 模型，到时间将无法自动运行。你可以先建好任务，稍后再到「设置 › 模型」配置。",

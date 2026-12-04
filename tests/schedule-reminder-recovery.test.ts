@@ -301,9 +301,11 @@ test("BL-missed-runs-never-expire a skipped reminder stays on Schedule's list ma
     await waitFor(`document.querySelector(${JSON.stringify(detail + " [data-schedule-action-status]")})?.textContent.includes(${JSON.stringify(hint)})`);
     assert.equal(schedule.get(record.jobId)?.enabled, false, `${value}: nothing changes`);
   };
-  const twoYearsOut = `${new Date().getFullYear() + 2}-01-01T09:00`;
-  await refused(twoYearsOut, "within a year");
-  for (const [lang, past, far] of [["zh", "已经过去", "一年以内"], ["ja", "過ぎています", "1 年以内"]] as const) {
+  // Counted from now, not from a calendar year, so it stays more than a year out on every day it runs.
+  const far = new Date(Date.now() + 400 * 86_400_000), pad = (n: number) => String(n).padStart(2, "0");
+  const beyondAYear = `${far.getFullYear()}-${pad(far.getMonth() + 1)}-${pad(far.getDate())}T09:00`;
+  await refused(beyondAYear, "within a year");
+  for (const [lang, past, tooFar] of [["zh", "已经过去", "一年以内"], ["ja", "過ぎています", "1 年以内"]] as const) {
     await open(lang, "light");
     if (!await evaluate<boolean>(`Boolean(document.querySelector(${JSON.stringify(detail + " [data-schedule-reminder-reschedule]")}))`)) {
       if (await evaluate<boolean>(`Boolean(document.querySelector(${JSON.stringify(detail)}))`)) await click("[data-schedule-collapse]");
@@ -312,7 +314,7 @@ test("BL-missed-runs-never-expire a skipped reminder stays on Schedule's list ma
       await waitFor(`document.querySelector(${JSON.stringify(detail + " [data-schedule-reminder-reschedule]")})?.getClientRects().length > 0`);
     }
     await refused("2020-01-01T09:00", past);
-    await refused(twoYearsOut, far);
+    await refused(beyondAYear, tooFar);
   }
   const at = await evaluate<string>(`(() => { const d = new Date(Date.now() + 2 * 3600000); d.setSeconds(0, 0); const pad = n => String(n).padStart(2, '0');
     document.querySelector(${JSON.stringify(detail + " [data-schedule-reschedule-at]")}).value = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
@@ -337,6 +339,8 @@ test("BL-missed-runs-never-expire a skipped reminder stays on Schedule's list ma
   assert.deepEqual(await evaluate(`(() => { const d = document.querySelector(${JSON.stringify(detail)});
     return [Boolean(d.querySelector('[data-schedule-reminder-recover]')), Boolean(d.querySelector('[data-schedule-reminder-reschedule]'))]; })()`),
   [true, false], "it waits for the plugin check before a new time, but not before deleting");
+  assert.equal(await evaluate<string>(`document.querySelector(${JSON.stringify(detail + " [data-schedule-detail-next]")}).previousElementSibling.textContent`),
+    "Was due", "its time has passed, so the detail calls it the time it was due, as its row does");
   await click(`${detail} [data-schedule-reminder-delete]`);
   await waitFor(`!document.querySelector(${JSON.stringify(goneRow)})`);
   assert.deepEqual([getScheduleReminder(store.db, unwanted), schedule.get(gone.jobId)], [null, null], "the skipped reminder and its alarm are deleted");

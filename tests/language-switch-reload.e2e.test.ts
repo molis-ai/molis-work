@@ -64,7 +64,7 @@ test("FSS-35 FSS-38 switching language reloads the project at the same address, 
   await v.until("$('[data-issue-composer] [name=description]').value === '问题描述：删除按钮没反应'");
 });
 
-test("FSS-35 typed text that would not survive asks once; keeping the page leaves the language, the preference and the text", { timeout: 90_000 }, async t => {
+test("FSS-35 typed text that would not survive asks once; keeping the page leaves the language, the preference and the text; words in a search box never ask", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "empty", undefined, null); if (!b) return;
   const { command, sessionId, origin, waitFor, evaluate } = b;
   await b.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=zh&next=%2Fsettings%2Fappearance" }, sessionId));
@@ -89,6 +89,18 @@ test("FSS-35 typed text that would not survive asks once; keeping the page leave
   await waitFor(reloadedIn("en"), 30_000);
   assert.equal(await evaluate<string>("location.pathname"), "/settings/appearance");
   assert.equal(await evaluate<string>("document.querySelector('a[data-ui-language=en]').getAttribute('aria-current')"), "true");
+  // A search box is a passing input: words typed into it never ask. Declining would keep the page, so only a page that did not ask reloads.
+  await waitFor("typeof molisWorkRequest === 'function' && document.querySelector('.settings-content')");
+  await evaluate(`(() => {
+    const find = document.createElement('input'); find.type = 'search';
+    document.querySelector('.settings-content').append(find);
+    find.value = 'typed words to look for'; find.dispatchEvent(new Event('input', { bubbles: true }));
+    sessionStorage.removeItem('languageAsked');
+    window.confirm = message => { sessionStorage.setItem('languageAsked', message); return false; };
+  })()`);
+  await b.navigate(() => evaluate(choose("zh")));
+  await waitFor(reloadedIn("zh-CN"), 30_000);
+  assert.equal(await evaluate<string | null>("sessionStorage.getItem('languageAsked')"), null, "typing in a search box does not count as unsaved input");
 });
 
 test("FSS-35 a preference the Host does not save leaves the page unlocked in its language with the text, says so plainly and can be tried again", { timeout: 90_000 }, async t => {

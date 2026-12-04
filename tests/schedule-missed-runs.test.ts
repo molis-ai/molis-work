@@ -244,23 +244,22 @@ test("BL-missed-runs-never-expire skipped reminders count toward an installation
 
 test("BL-missed-runs-never-expire reminders one round skips together make room by the time each was due, then by id", async t => {
   const h = harness(t), half = new Date(Date.parse(at) + 30 * MINUTE).toISOString();
-  const twins = [h.remind("同时到点"), h.remind("同时到点")].sort(), dueLater = h.remind("晚半小时到点", "none", half);
+  // Made first, so the order they were added, their ids and their due times all disagree: only the ordering under test passes.
+  const dueLater = h.remind("晚半小时到点", "none", half), twins = Array.from({ length: 5 }, () => h.remind("同时到点")).sort(), all = [...twins, dueLater];
   h.clock.now = Date.parse(half) + 3 * 3_600_000;
   await h.schedule.tick();
   h.clock.now = Date.parse(half) + RUN_MISSED_KEPT_MS;
   h.reconcile();
-  const skipped = [...twins, dueLater].map(id => getScheduleReminder(h.db, id)?.skippedAt);
-  assert.ok(skipped[0] && skipped.every(value => value === skipped[0]), "the seventh-day round skips all three at the same moment");
+  const skipped = all.map(id => getScheduleReminder(h.db, id)?.skippedAt);
+  assert.ok(skipped[0] && skipped.every(value => value === skipped[0]), "the seventh-day round skips all six at the same moment");
   const later = new Date(h.clock.now + DAY).toISOString();
-  Array.from({ length: REMINDERS_PER_INSTALLATION - 3 }, (_, index) => h.remind(`还会响的 ${index}`, "none", later));
+  Array.from({ length: REMINDERS_PER_INSTALLATION - all.length }, (_, index) => h.remind(`还会响的 ${index}`, "none", later));
 
-  const left = () => [...twins, dueLater].filter(id => getScheduleReminder(h.db, id));
-  h.remind("满了以后的第一条", "none", later);
-  assert.deepEqual(left(), [twins[1], dueLater], "of the two due at the same time, the one with the smaller id goes first");
-  h.remind("满了以后的第二条", "none", later);
-  assert.deepEqual(left(), [dueLater], "then the other one due earlier");
-  h.remind("满了以后的第三条", "none", later);
-  assert.deepEqual(left(), [], "the one due later goes last");
+  const left = () => all.filter(id => getScheduleReminder(h.db, id));
+  for (const index of all.keys()) {
+    h.remind(`满了以后的第 ${index + 1} 条`, "none", later);
+    assert.deepEqual(left(), all.slice(index + 1), "those due at the same time go first, smallest id first; the one due later goes last");
+  }
 });
 
 test("BL-missed-runs-never-expire 恢复 hands a skipped reminder over without counting it; a full installation makes room from its own oldest skipped, never the one handed over", async t => {
@@ -278,6 +277,8 @@ test("BL-missed-runs-never-expire 恢复 hands a skipped reminder over without c
     h.db.prepare("UPDATE schedule_plugin_reminders SET record_json = ? WHERE id = ?")
       .run(JSON.stringify({ ...record, skippedAt: new Date(Date.parse(handedSkippedAt) + minutes * MINUTE).toISOString() }), id);
   };
+  // The one handed over is never made room with here because the count is of the new installation's reminders; that the one being
+  // recovered never makes room with itself (exceptId, same installation) is held by the 恢复 test in schedule-reminder-recovery.
   const older = add("新安装里先跳过的"), newer = add("新安装里后跳过的");
   skip(older, 1); skip(newer, 2);
   const ringing = Array.from({ length: REMINDERS_PER_INSTALLATION - 2 }, (_, index) => add(`还会响的 ${index}`));

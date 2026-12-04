@@ -20,7 +20,7 @@ import { officialMethodsFor, type OfficialConnectorMethod } from "./methods.js";
 import { catalogPluginUuid } from "./plugin-uuids.js";
 import { providerLocale } from "./provider-locale.js";
 
-/** The version of the two types every catalog connector provides. The catalog's own manifest.json moves with the same two entries. */
+/** The version of the two types every catalog connector provides. */
 const CONNECTOR_DRIVER_VERSION = 1;
 const SIGNAL_ADAPTER_VERSION = 1;
 

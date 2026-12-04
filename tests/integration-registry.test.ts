@@ -20,7 +20,8 @@ import { integrationKeyOf } from "@molis-ai/molis-work-plugin-feed";
 import { pluginTextOwner, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { definePollingIntegrationPlugin, parsePluginManifest, pollingIntegrationBinding } from "@molis-ai/molis-work-plugin-sdk";
 import { githubIntegrationManifest, gmailIntegrationManifest, gmailSourcePresentation, rssIntegrationManifest, rssSourcePresentation } from "@molis-ai/molis-work-integration-catalog";
-import { drivers } from "@molis-ai/molis-work-integration-catalog/drivers";
+import { disjoint, drivers } from "@molis-ai/molis-work-integration-catalog/drivers";
+import ts from "typescript";
 
 // D5-07 (user decision 100: only the Manifest in code is kept): GitHub, Gmail and RSS came into the catalog's package with the plugin
 // identities they had, and the integrations stand in the order the separate packages were started in.
@@ -31,6 +32,32 @@ test("D5-07 one package declares RSS, GitHub and Gmail before the catalog's own 
   assert.deepEqual([rssIntegrationManifest, githubIntegrationManifest, gmailIntegrationManifest].map(manifest => manifest.plugin_uuid), uuids.slice(0, 3));
   assert.ok(uuids.length > 3, "the catalog's own services follow");
   assert.equal(new Set(uuids).size, uuids.length, "no two integrations share an identity");
+  for (const definition of started) assert.equal(definition.manifest.kind, "integration", `${definition.manifest.plugin_uuid} is an integration`);
+});
+
+test("D5-07 a service named twice inside the one package stops the Host as it starts, whichever kind declares it", () => {
+  assert.deepEqual(disjoint("account", { github: 1 }, { gmail: 2 }), { github: 1, gmail: 2 });
+  assert.throws(() => disjoint("account", { github: 1 }, { gmail: 2 }, { github: 3 }), /declare the account of github twice/);
+  assert.throws(() => disjoint("mark", { feishu: "a" }, { feishu: "b" }), /declare the mark of feishu twice/);
+});
+
+// GitHub, Gmail and RSS keep their own plugin identities inside the one package, so one service does not import another's code
+// (AGENTS.md: a plugin does not import another plugin's implementation); what they share sits at the package's top level.
+test("D5-07 each service of the one package imports no other service's files", () => {
+  const services = fileURLToPath(new URL("../plugins/official-integrations/catalog/src/services/", import.meta.url));
+  const names = readdirSync(services, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
+  assert.deepEqual([...names].sort(), ["github", "gmail", "rss"]);
+  const crossings: string[] = [];
+  for (const service of names) for (const file of readdirSync(join(services, service), { recursive: true, encoding: "utf8" })) {
+    if (!/\.[cm]?tsx?$/u.test(file)) continue;
+    for (const { fileName } of ts.preProcessFile(readFileSync(join(services, service, file), "utf8"), true, true).importedFiles) {
+      if (!fileName.startsWith(".")) continue;
+      const target = join(services, service, file, "..", fileName);
+      const other = names.find(name => name !== service && (target + "/").startsWith(join(services, name) + "/"));
+      if (other) crossings.push(`${service}/${file} imports ${fileName}`);
+    }
+  }
+  assert.deepEqual(crossings, []);
 });
 
 test("RAC-2507 pure presentations use the actual declaring integration, without binding a source or reading an account", async () => {

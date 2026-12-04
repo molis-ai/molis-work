@@ -442,27 +442,30 @@ function localesIn(snapshot, file, source, node) {
 // are declared by `CATALOG_TEXT`; each service that came into it declares its Manifest in `src/services/<id>/index.ts`, its words in
 // `providers/<id>/locales/`; and each connector of the catalog's table has its words in `providers/<id>/locales/`.
 function addOfficialConnectorOwners(snapshot, owners, problems) {
+  if (!snapshot.files.some(file => file.startsWith(CATALOG_PLUGIN))) return;
   const text = CATALOG_PLUGIN + "src/fallback-text.ts", textSource = snapshot.read(text);
-  if (textSource !== null) {
-    const source = sourceOf(text, textSource), declared = unwrap(constantIn(source, "CATALOG_TEXT"));
-    const locales = declared && ts.isObjectLiteralExpression(declared) ? localesIn(snapshot, text, source, byKey(declared, "locales")) : null;
-    if (locales) addConnectorOwner(owners, problems, CATALOG_PLUGIN + "locales", locales);
-    else problems.push(text + ": cannot read CATALOG_TEXT, the locale declaration of the package's own words");
-  }
+  const textTree = textSource === null ? null : sourceOf(text, textSource), declared = textTree && unwrap(constantIn(textTree, "CATALOG_TEXT"));
+  const ownLocales = declared && ts.isObjectLiteralExpression(declared) ? localesIn(snapshot, text, textTree, byKey(declared, "locales")) : null;
+  if (ownLocales) addConnectorOwner(owners, problems, CATALOG_PLUGIN + "locales", ownLocales);
+  else problems.push(text + ": cannot read CATALOG_TEXT, the locale declaration of the package's own words");
   for (const file of snapshot.files) {
     const service = new RegExp(`^${CATALOG_PLUGIN}src/services/([^/]+)/index\\.ts$`, "u").exec(file)?.[1];
     if (!service) continue;
     const source = sourceOf(file, snapshot.read(file) ?? "");
+    let manifests = 0;
     const visit = node => {
       if (ts.isObjectLiteralExpression(node) && byKey(node, "plugin_uuid")) {
+        manifests++;
         const ui = recordAt(node, "ui");
         if (ui && (byKey(ui, "messages") || byKey(ui, "translations"))) problems.push(file + ": retired ui text fields");
-        const declared = ui && byKey(ui, "locales");
-        if (declared) addConnectorOwner(owners, problems, CATALOG_PLUGIN + "providers/" + service + "/locales", localesIn(snapshot, file, source, declared));
+        const declared = ui && byKey(ui, "locales"), locales = declared && localesIn(snapshot, file, source, declared);
+        if (locales) addConnectorOwner(owners, problems, CATALOG_PLUGIN + "providers/" + service + "/locales", locales);
+        else problems.push(file + ": cannot read ui.locales of the service's Manifest");
       }
       ts.forEachChild(node, visit);
     };
     visit(source);
+    if (manifests === 0) problems.push(file + ": declares no Manifest (an object with plugin_uuid)");
   }
   const model = CATALOG_PLUGIN + "src/catalog.ts", factory = CATALOG_PLUGIN + "src/index.ts";
   const factorySource = sourceOf(factory, snapshot.read(factory) ?? "");

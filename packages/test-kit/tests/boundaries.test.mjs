@@ -733,7 +733,7 @@ test("rejects a Plugin importing a private UI package, and lets only Plugin Stud
   assert.deepEqual(PRIVATE_UI_EXEMPT_PLUGINS, ["horizontal/plugin-studio"]);
   assert.ok(!violationCodes(importing("horizontal/plugin-studio", "@molis-ai/molis-work-plugin-studio")).has("plugin-private-ui-dependency"));
   // An integration plugin is held to it too, and an App or the design system's own users are not.
-  const integration = { ...importing("plugins/integrations/gmail", "@molis-ai/molis-work-integration-gmail"), importer: boundaryPackage("@molis-ai/molis-work-integration-gmail", "plugins/integrations/gmail", "integration-plugin", [designSystem.name]) };
+  const integration = { ...importing("plugins/official-integrations/catalog", "@molis-ai/molis-work-integration-catalog"), importer: boundaryPackage("@molis-ai/molis-work-integration-catalog", "plugins/official-integrations/catalog", "integration-plugin", [designSystem.name]) };
   assert.ok(violationCodes(integration).has("plugin-private-ui-dependency"));
   const workbench = { importer: boundaryPackage("@molis-ai/molis-work-app-workbench", "apps/workbench", "app", [designSystem.name]), target: designSystem, specifier: designSystem.name, sourceFile: "apps/workbench/src/renderer.ts" };
   assert.ok(!violationCodes(workbench).has("plugin-private-ui-dependency"));

@@ -34,8 +34,11 @@ const webSearch = ({ id: connectorId, web_search }: CatalogConnectorSpec): WebSe
   failure: error => error instanceof CatalogLiveError ? error : null,
 };
 
-/** One package's services joined by name; the same name declared twice is a build mistake, as the Host's merge across packages treats it. */
-const disjoint = <T>(what: string, ...parts: readonly Readonly<Record<string, T>>[]): Readonly<Record<string, T>> => {
+/**
+ * One package's services joined by name; the same name declared twice is a build mistake that stops the Host as it starts, as the
+ * Host's merge across packages treats it (an object spread would let the later one silently win).
+ */
+export const disjoint = <T>(what: string, ...parts: readonly Readonly<Record<string, T>>[]): Readonly<Record<string, T>> => {
   const result: Record<string, T> = {};
   for (const part of parts) for (const [service, value] of Object.entries(part)) {
     if (Object.hasOwn(result, service)) throw new Error(`the official integrations declare the ${what} of ${service} twice`);

@@ -147,7 +147,8 @@ test("FSS-53 the build-free gate refuses the same malformed packs as the SDK", (
 
 // D5-07 (user decision 100): the official integrations are one package whose Manifests are only in code. The gate reads its own words'
 // declaration (`CATALOG_TEXT`), each service's Manifest under `src/services/<id>/`, and the catalog's table, and still refuses a missing
-// pack, two owners of one directory and a declaration without a prefix.
+// pack, two owners of one directory and a declaration without a prefix; a declaration it cannot read, or a service file with no Manifest,
+// is a problem too, as are the retired ui text fields.
 test("D5-07 FSS-53 the one integrations package: own words, each service's Manifest and each table connector own their packs", () => {
   const ROOT = "plugins/official-integrations/catalog/", OWN = "bbf17499-9103-410e-a91d-7f34b49bffb7", MAIL = "141b6974-4801-4c93-a485-4b4349aa2342";
   const pack = (directory: string, owner: string, key: string) => Object.fromEntries(["zh", "en"].map(tag => [`${ROOT}${directory}/${tag}.json`, messages(tag, { [key]: tag }, owner)]));
@@ -168,6 +169,20 @@ test("D5-07 FSS-53 the one integrations package: own words, each service's Manif
   assert.ok(service.some(problem => problem.includes(ROOT + "providers/mail/locales: declare ui.locales.text_prefix")), service.join("\n"));
   const own = read({ ...files, [ROOT + "src/fallback-text.ts"]: files[ROOT + "src/fallback-text.ts"].replace(', text_prefix: "catalog"', "") }).problems;
   assert.ok(own.some(problem => problem.includes(ROOT + "locales: declare ui.locales.text_prefix")), own.join("\n"));
+  // What the gate cannot read is a problem, never a pack it skips.
+  const noText = { ...files };
+  delete noText[ROOT + "src/fallback-text.ts"];
+  for (const tree of [noText, { ...files, [ROOT + "src/fallback-text.ts"]: "export const OTHER_TEXT = {};" }]) {
+    const unread = read(tree).problems;
+    assert.ok(unread.includes(ROOT + "src/fallback-text.ts: cannot read CATALOG_TEXT, the locale declaration of the package's own words"), unread.join("\n"));
+  }
+  const MAIL_INDEX = ROOT + "src/services/mail/index.ts";
+  const noManifest = read({ ...files, [MAIL_INDEX]: 'export const mailIntegrationManifest = { name: "Mail" };' }).problems;
+  assert.ok(noManifest.includes(MAIL_INDEX + ": declares no Manifest (an object with plugin_uuid)"), noManifest.join("\n"));
+  const noLocales = read({ ...files, [MAIL_INDEX]: `export const mailIntegrationManifest = { plugin_uuid: "${MAIL}", ui: { contributions: [], locales: languages() } };` }).problems;
+  assert.ok(noLocales.includes(MAIL_INDEX + ": cannot read ui.locales of the service's Manifest"), noLocales.join("\n"));
+  const retired = read({ ...files, [MAIL_INDEX]: files[MAIL_INDEX].replace("ui: { contributions: []", 'ui: { messages: {}, contributions: []') }).problems;
+  assert.ok(retired.includes(MAIL_INDEX + ": retired ui text fields"), retired.join("\n"));
 });
 
 test("FSS-53 the real working tree has registered packs and no translation violations", () => {

@@ -119,7 +119,9 @@ class PluginChannel {
     // A handle that outlives its call (a background run, a kept job): its functions are dropped when its life ends, or with the plugin.
     this.peer.table.outlive = (_binding, until) => {
       const kept = this.#hostCall();
-      const end = () => { this.peer.table.drop(kept); kept.close(); };
+      // Dropped a turn later: the promise the handle sent settles in the same turn, and what its settled value carries is bound to `kept`
+      // as it is encoded; dropped first, a function in that value would be held until the plugin stops.
+      const end = () => setImmediate(() => { this.peer.table.drop(kept); kept.close(); });
       Promise.resolve(until).then(end, end);
       return kept;
     };
@@ -271,7 +273,9 @@ export class ExtensionHost {
     const signal = new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT);
     const { port1, port2 } = new MessageChannel();
     const start: RelayStart = { ...this.options.launch, signal, mailslot: port1 };
-    const relay = new Worker(new URL("./host-relay.js", import.meta.url), { workerData: start, transferList: [port1] });
+    // The relay is the Host's own code and takes none of the flags the Host was started with (`--input-type`, a loader, an inspector):
+    // inherited, a Host started from `node -e` could start no plugin at all.
+    const relay = new Worker(new URL("./host-relay.js", import.meta.url), { workerData: start, transferList: [port1], execArgv: [] });
     let started!: RunningProcess["started"];
     const ready = new Promise<void>((resolve, reject) => { started = { ready: resolve, failed: reject }; });
     // Nobody may be waiting yet when the process fails to start; `load` sees the failure through `ready`.

@@ -9,7 +9,6 @@ export interface PluginEffects {
   artifacts?: Array<'read' | 'write'>;
   capabilities?: string[];
   events?: string[];
-  networkDomains?: string[];
   secretRefs?: string[];
   resources?: string[];
   /** The plugin's own tables in the project's library, which its Manifest declares (`databases.project`). */
@@ -26,8 +25,8 @@ export interface PluginEffects {
   connections?: string[];
   /**
    * `read`: the Host's document and file readers (`services.materials`); the plugin's package also declares `materials:read`.
-   * `fetch`: `readSource`, a public https page the Host reads and answers as text (`materials:fetch`); the action also names the page's host in
-   * `networkDomains`, because the person approves a page's host the way they approve a network request's.
+   * `fetch`: `readSource`, any public https page the Host reads and answers as text (`materials:fetch`); agreeing to that permission covers
+   * every public page, with no list of sites (user decision 2026-12-03). The plugin may narrow one read itself (`allowedDomains`).
    * `fetch_local`: `readLocalPage`, a page on this machine that the Host fetches and answers as extracted text (`materials:fetch_local`).
    * `original`: `claimOriginal`, `readOriginal` and `releaseOriginal`, the file the person handed the Host's entry, by the plugin's own key
    * (`materials:original`). The last two are never in a query.
@@ -45,16 +44,9 @@ export interface PluginEffects {
    */
   model?: Array<'read' | 'invoke'>;
   /**
-   * The Home's model settings of this package alone (`services.model.settings`, PG-017 BL-491): `read` the view of the models the person has enabled and
-   * the package's own selection; `save` chooses one of them, a command only. The package also declares nothing else: the Host derives the
-   * `model:read` / `model:invoke` rows of the Manifest from this key.
-   */
-  modelSettings?: Array<'read' | 'save'>;
-  /**
    * The Home's image generation of this package alone (`services.imageGeneration`, PG-017 BL-491): `read` lists the person's image connections and
    * inspects a slot; `generate` spends the person's image account and `bind` / `unbind` change which connection a slot uses, commands only. The Host
-   * derives the Manifest's rows from this key. A connection is used only at the address the person pinned it to, and `bind` / `generate`
-   * name an address among the action's approved `networkDomains`.
+   * derives the Manifest's rows from this key. A connection is used only at the address the person pinned it to in the connection card.
    */
   imageGeneration?: Array<'read' | 'generate' | 'bind'>;
   /**

@@ -203,7 +203,7 @@ export class SkillWorkshop {
     for (const release of this.chain(skill)) {
       const declaration = release.manifest.methods?.find(method => method.skill_id === skillId);
       if (!declaration) break;
-      const body = (release.agentBodies as readonly PluginAgentBody[] | undefined)?.find(item => item.kind === "method" && item.entry_id === skillId)?.body;
+      const body = (release.agentBodies as readonly PluginAgentBody[] | undefined)?.find(item => item.entry_id === skillId)?.body;
       if (body === undefined) continue;
       // Walking back, a version seen again is an older release that held it unchanged: it was adopted no later than that release.
       const at = saved.get(release.manifest.version);

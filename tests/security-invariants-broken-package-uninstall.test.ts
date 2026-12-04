@@ -7,13 +7,13 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginInstalledView, PluginUninstallTarget, ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { MolisWorkLocalHost, pluginControlActions, pluginInstallActions, PluginPackageStore } from "@molis-ai/molis-work-app-local-host";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage, type PackageFiles } from "./fixtures/code-package.js";
+import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage, withStage } from "./fixtures/code-package.js";
 import { homePackage, mac, operate, operationsOf, person, ref, runtimeStore } from "./fixtures/home-sandbox.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { installedPackageHost, projectInstallation } from "./fixtures/signed-package-host.js";
@@ -209,8 +209,6 @@ test("B27-UN-04 S-94 a clean-up that did not finish keeps the row listed with it
 });
 
 // A signed package with code is installed into a project's partition only (batch 109-3): the Home door's repair has no such package to repair.
-/** The package draws a stage, so the workbench has a place to put its repair card. */
-const withStage = (_files: PackageFiles, manifest: PluginManifest) => { manifest.ui = { ...manifest.ui, views: [{ view_id: "notes", slot: "stage", title: "Example notes" }] }; };
 for (const scope of ["project"] as Array<"home" | "project">) test(`B47-F3 S-94 ${scope} package repair keeps the exact installation and its data`, mac, async t => {
   const root = await openTestHome(t), publisher = newPublisher();
   const project = await root.createProject("Package recovery");

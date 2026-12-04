@@ -34,12 +34,10 @@ export interface PluginImageGenerationClient {
   }>;
 }
 /**
- * What a plugin's Manifest declares (`image_generation`, PG-102), like any plugin's: the binding namespace and the permissions
- * that read, bind and generate. The Host gives the service only to a definition on its start list, whose namespace its store
- * registry holds as this plugin's.
+ * What a plugin's Manifest declares (`image_generation`, PG-102), like any plugin's: the permissions that read, bind and generate.
+ * Its slots are bound under a namespace the Host derives from the plugin's UUID (`pluginImageNamespace`); the plugin names none.
  */
 export interface PluginImageGenerationDeclaration {
-  readonly store_name: string;
   readonly read_permission: string;
   readonly write_permission: string;
   readonly generate_permission: string;

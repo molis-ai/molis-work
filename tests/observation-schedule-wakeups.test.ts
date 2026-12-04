@@ -139,7 +139,7 @@ test("OCL-01 SMP-06 D-07: a plugin start that let undelivered state machines thr
   pluginStartNotices(home, "p1")({ code: "plugin.state_machines_undelivered", plugin_id: plugin, install_id: "notes-install", machines: 2 });
   pluginStartNotices(home, null)({ code: "plugin.state_machines_undelivered", plugin_id: plugin, install_id: "notes-home", machines: 1 });
   observation.layer.flush();
-  const records = readRecords(observation.layer.writer.database()!.db, { fact: "home.plugin_start_notice" });
+  const records = observed(observation.layer, db => readRecords(db, { fact: "home.plugin_start_notice" }))!.value;
   assert.deepEqual(records.map(record => [record.stage, record.outcome, record.project_id, record.actor.actor_id, record.detail]).sort(),
     [["plugin.state_machines_undelivered", "succeeded", "p1", `plugin:${plugin}`, { code: "plugin.state_machines_undelivered", machines: 2 }],
       ["plugin.state_machines_undelivered", "succeeded", null, `plugin:${plugin}`, { code: "plugin.state_machines_undelivered", machines: 1 }]].sort());

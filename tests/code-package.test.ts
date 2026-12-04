@@ -3,7 +3,7 @@
  * by: its code runs in the Home's ExtensionHost, one worker per running instance, started again on the next use when it ended.
  */
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -135,15 +135,15 @@ test("a code package's page code is served only at the address its Host handed o
   const source = "export default (host) => { host.ready?.(); };\n", sha = createHash("sha256").update(source).digest("hex");
   await writeFile(join(directory, PLUGIN_PACKAGE_FILES.client), source);
   const release = (code: Record<string, string>) => ({ pluginId: PLUGIN, directory, packaged: { manifest: manifest(), code } }) as unknown as Parameters<typeof installedCodeClient>[0];
-  const withClient = release({ entrySha256: "e", clientSha256: sha }), token = "control-token", key = codeClientKey(token, PLUGIN, sha);
-  const read = (version: string | null, given: string | null, controlToken = token, of = withClient) => installedCodeClient(of, { version, key: given, controlToken });
+  const withClient = release({ entrySha256: "e", clientSha256: sha }), key = codeClientKey(PLUGIN, sha);
+  const read = (version: string | null, given: string | null, of = withClient) => installedCodeClient(of, { version, key: given });
   assert.equal(read(sha, key)?.toString(), source);
   assert.equal(read(null, key), null, "no version, no code");
   assert.equal(read("0".repeat(64), key), null, "another version is not this one");
   assert.equal(read(sha, null), null, "an address without the key, as another site would have to guess it");
-  assert.equal(read(sha, key, "another-host-token"), null, "a key another Host handed out");
-  assert.equal(read(sha, codeClientKey(token, "7a1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", sha)), null, "another plugin's key");
-  assert.equal(read(sha, key, token, release({ entrySha256: "e" })), null, "a package without page code serves none");
+  assert.equal(read(sha, createHmac("sha256", "guessed-secret").update("client.mjs\0" + PLUGIN + "\0" + sha).digest("hex")), null, "a key made without this Host's secret");
+  assert.equal(read(sha, codeClientKey("7a1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", sha)), null, "another plugin's key");
+  assert.equal(read(sha, key, release({ entrySha256: "e" })), null, "a package without page code serves none");
   await writeFile(join(directory, PLUGIN_PACKAGE_FILES.client), source + "// changed\n");
   assert.equal(read(sha, key), null, "a kept file that changed since install is not served");
 });

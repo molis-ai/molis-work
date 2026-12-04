@@ -29,7 +29,7 @@ const MANAGEMENT = ["connectors:management:read", "connectors:management:write"]
 
 /** A plugin with image generation (`image_generation`), run per partition, and one action that binds its `cover` target at an address it names. */
 function imageProbe(name: string) {
-  const id = testPluginUuid(`com.example.${name}`), declaration = { store_name: name, read_permission: `${name}:read`, write_permission: `${name}:write`, generate_permission: `${name}:generate` };
+  const id = testPluginUuid(`com.example.${name}`), declaration = { read_permission: `${name}:read`, write_permission: `${name}:write`, generate_permission: `${name}:generate` };
   const permissions = ["storage:private", "model:invoke", declaration.read_permission, declaration.write_permission, declaration.generate_permission];
   const contexts: PluginStartContext[] = [];
   const rebind: ActionDefinition<{ base_url: string; connection_id: string }, { bound: true }> = { capability_id: `${name}.rebind`, version: 1, operation: "command", action: {
@@ -283,7 +283,7 @@ test("S-plugin-connection-card ASC-68 C3-8 a page that ends while the request is
 });
 
 /** The image permissions the code package below declares for its `image_generation`, as any plugin names its own. */
-const PACKAGE_IMAGE = { store_name: "images", read_permission: "image:read", write_permission: "image:write", generate_permission: "image:generate" };
+const PACKAGE_IMAGE = { read_permission: "image:read", write_permission: "image:write", generate_permission: "image:generate" };
 
 /** A signed code package that declares image generation (S-91) and reads its own `main` slot from its code in the ExtensionHost (`fixture.images.state`). */
 function imagePackage() {

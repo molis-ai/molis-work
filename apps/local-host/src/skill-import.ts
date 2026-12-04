@@ -95,7 +95,7 @@ const contentKey = (body: string | Uint8Array | undefined, resources: ReadonlyAr
 function versionOf(skill: FolderSkill, installed: NonNullable<InstalledRelease['packaged']> | undefined): number {
   const held = installed?.manifest.methods?.find(method => method.skill_id === skill.declaration.skill_id);
   if (!held) return 1;
-  const body = (installed!.agentBodies as readonly PluginAgentBody[] | undefined)?.find(item => item.kind === 'method' && item.entry_id === held.skill_id)?.body;
+  const body = (installed!.agentBodies as readonly PluginAgentBody[] | undefined)?.find(item => item.entry_id === held.skill_id)?.body;
   const same = contentKey(body, held.resources, held.applies_to, held.native_only_reason) === contentKey(skill.files.get(skill.declaration.body!), skill.declaration.resources, skill.declaration.applies_to, skill.declaration.native_only_reason);
   return same ? held.version : held.version + 1;
 }

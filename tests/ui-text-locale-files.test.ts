@@ -4,7 +4,7 @@ import { lstatSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, w
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
 import { PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions, readKeptPackage } from "@molis-ai/molis-work-app-local-host";
@@ -139,8 +139,10 @@ function withProject(run: (directory: string) => void | Promise<void>): () => Pr
 }
 
 function writeProject(directory: string, manifest: PluginManifest, files: Record<string, string> = GOOD): void {
-  writeFileSync(path.join(directory, "manifest.json"), JSON.stringify(manifest, null, 2));
-  writeFileSync(path.join(directory, "index.mjs"), "export default {};\n");
+  // The install format's entry is `index.mjs` (`PLUGIN_PACKAGE_FILES.entry`); the project's Manifest names it.
+  const entrypoints = [{ deployment: "local", entrypoint: "./" + PLUGIN_PACKAGE_FILES.entry }];
+  writeFileSync(path.join(directory, "manifest.json"), JSON.stringify({ ...manifest, entrypoints }, null, 2));
+  writeFileSync(path.join(directory, PLUGIN_PACKAGE_FILES.entry), "export default {};\n");
   mkdirSync(path.join(directory, "locales"), { recursive: true });
   for (const [name, text] of Object.entries(files)) writeFileSync(path.join(directory, name), text);
 }

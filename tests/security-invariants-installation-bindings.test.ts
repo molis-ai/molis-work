@@ -61,7 +61,7 @@ async function world(t: TestContext, projectCount: number) {
   const attempt = (index: number) => open(index).platform.runtime.install({ definition: probe.withoutFiles(), deployment: "local", grants: probe.permissions });
   /** The Runtime's records of the plugin in one project: what a refused install left there. */
   const records = (index: number) => open(index).platform.runtime.list().filter(record => record.plugin_id === probe.id);
-  /** Installs the package to run in the sandbox, without starting it: its models (image slots and model choice) are the Home's, per installation. */
+  /** Installs the package to run in the sandbox, without starting it: its image slots are the Home's, per installation. */
   const sandboxed = (index: number) => open(index).platform.runtime.install({ definition: { ...probe.withoutFiles(), execution: "sandbox" }, deployment: "local", grants: probe.permissions }).install;
   return { home, projects, probe, sandboxed, other, install, attempt, uninstall, bind, bound, account, records, closeProject, connection };
 }
@@ -252,12 +252,12 @@ test("S-71 UPP-15 only the person, the personal assistant, the person's workflow
   assert.equal(as({ actor_id: "member:someone", audience: "user", principal: { kind: "human", entry: "workbench" } }), false, "another member");
 });
 
-test("S-71 B27-UN-02 the models chosen for a package that an uninstall keeps because the Home could not be read are said to the person taking it off; none, nothing is said; read, they go; installed elsewhere, they stay unsaid", { timeout: 60_000 }, async t => {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "installation-model-choice-")));
+test("S-71 B27-UN-02 the image slots bound for a package that an uninstall keeps because the Home could not be read are said to the person taking it off; none, nothing is said; read, they go; installed elsewhere, they stay unsaid", { timeout: 60_000 }, async t => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "installation-image-slots-")));
   t.after(() => { rmSync(home, { recursive: true, force: true }); });
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: randomUUID() }));
   const projectId = randomUUID(), scope = { home: { directory: home }, project_id: projectId };
-  /** An installation with an image slot bound: what the uninstall of a package that keeps no data takes with the last place (the model a plugin uses is its image slot's). */
+  /** An installation with an image slot bound: what the uninstall of a package that keeps no data takes with the last place . */
   const chosen = () => {
     const id = randomUUID();
     withConnectorConnections(home, store => store.bind({ scopeId: "home", pluginId: pluginImageNamespace(id), slotId: "image", serviceId: "github", connectionId: connection.connection_id }));
@@ -268,9 +268,9 @@ test("S-71 B27-UN-02 the models chosen for a package that an uninstall keeps bec
     collectRetained(projectId, id, async () => { forgetHomeChoicesOf(scope, { install_id: id, plugin_id: id }, holders); });
 
   const unread = chosen();
-  assert.deepEqual(await uninstall(unread, null), [{ kind: "model_choice", reason: "inventory_unavailable" }], "the Home could not be read: the models chosen for it stay, and that is said");
+  assert.deepEqual(await uninstall(unread, null), [{ kind: "image_slot", reason: "inventory_unavailable" }], "the Home could not be read: its image slots stay, and that is said");
   assert.deepEqual(kept(unread), [true]);
-  assert.deepEqual(await uninstall(randomUUID(), null), [], "nothing was chosen for it: nothing is said");
+  assert.deepEqual(await uninstall(randomUUID(), null), [], "no image slot is bound: nothing is said");
   const read = chosen();
   assert.deepEqual(await uninstall(read, []), [], "installed nowhere, read: they go, and there is nothing to say");
   assert.deepEqual(kept(read), [false]);
@@ -281,7 +281,7 @@ test("S-71 B27-UN-02 the models chosen for a package that an uninstall keeps bec
     grants: [], execution: "sandbox", state: "running", recovery_count: 0, last_error_code: null, installed_at: at, updated_at: at, uninstalled_at: null, retain_private_data: false };
   assert.deepEqual(await uninstall(elsewhere, [{ record, manifest: null, scope: { kind: "home" } }]), [], "still installed elsewhere: nothing is said");
   assert.deepEqual(kept(elsewhere), [true], "and it stays for the place that has it");
-  // A check that cannot tell whether a model was chosen counts as one: what stays is said, never left unsaid. The bindings' table is set aside
+  // A check that cannot tell whether an image slot is bound counts as one: what stays is said, never left unsaid. The bindings' table is set aside
   // from another connection, so the Home's held one cannot read it.
   const unknown = randomUUID(), aside = (from: string, to: string) => {
     const db = new DatabaseSync(join(home, "connectors", "connectors.db"));
@@ -291,14 +291,14 @@ test("S-71 B27-UN-02 the models chosen for a package that an uninstall keeps bec
   const entries: HostLogEntry[] = [], stopLog = captureHostLog(entries);
   aside("connector_bindings", "connector_bindings_aside");
   try { unsure = await uninstall(unknown, null); } finally { stopLog(); aside("connector_bindings_aside", "connector_bindings"); }
-  assert.deepEqual(unsure, [{ kind: "model_choice", reason: "inventory_unavailable" }]);
-  assert.ok(entries.some(entry => entry.event === "model_choice_unreadable"), `the check that could not tell is logged: ${JSON.stringify(entries.map(entry => entry.event))}`);
+  assert.deepEqual(unsure, [{ kind: "image_slot", reason: "inventory_unavailable" }]);
+  assert.ok(entries.some(entry => entry.event === "image_slots_unreadable"), `the check that could not tell is logged: ${JSON.stringify(entries.map(entry => entry.event))}`);
 });
 
 // User 2026-12-02 chose that what an uninstall kept because the Home could not be read goes before the plugin is installed again. The Home has one
 // row per installation (batch 109-3), so a reinstall anywhere is that row's: its cleanup (`keptDataDiscarded`) takes both, and one that cannot is
 // refused rather than starting with them. An uninstall in one project is that row's too, so no other project still has it installed when they go.
-test("S-60 S-91 B27-UN-02 the models an uninstall kept because the Home could not be read go before the package is installed again, anywhere; a reinstall that cannot take them is refused and leaves both; an uninstall is the Home's one row, so no project still has it when they go", { timeout: 240_000 }, async t => {
+test("S-60 S-91 B27-UN-02 the image slots an uninstall kept because the Home could not be read go before the package is installed again, anywhere; a reinstall that cannot take them is refused and leaves both; an uninstall is the Home's one row, so no project still has it when they go", { timeout: 240_000 }, async t => {
   const w = await world(t, 3), first = w.sandboxed(0), id = first.install_id, here = w.projects[0]!.project_id;
   assert.equal(first.execution, "sandbox");
   const namespace = pluginImageNamespace(first.plugin_id);
@@ -310,11 +310,11 @@ test("S-60 S-91 B27-UN-02 the models an uninstall kept because the Home could no
   const unreadable = async <T>(run: () => Promise<T> | T): Promise<T> => { chmodSync(table, 0o000); try { return await run(); } finally { chmodSync(table, 0o600); } };
 
   choose();
-  assert.deepEqual(await collectRetained(here, id, async () => { await unreadable(() => w.uninstall(0, id, false)); }), [{ kind: "model_choice", reason: "inventory_unavailable" }],
-    "the Home could not be read: the models chosen for it stay, and the person taking it off is told");
+  assert.deepEqual(await collectRetained(here, id, async () => { await unreadable(() => w.uninstall(0, id, false)); }), [{ kind: "image_slot", reason: "inventory_unavailable" }],
+    "the Home could not be read: its image slots stay, and the person taking it off is told");
   assert.deepEqual(kept(), [true]);
 
-  // A reinstall whose cleanup cannot finish is refused: it never starts with the models chosen for the earlier installation.
+  // A reinstall whose cleanup cannot finish is refused: it never starts with the image slots bound for the earlier installation.
   const files = join(dirname(w.projects[1]!.database_path), "plugin-files");
   mkdirSync(join(files, id), { recursive: true }); writeFileSync(join(files, id, "left.json"), "{}");
   chmodSync(files, 0o500);
@@ -326,7 +326,7 @@ test("S-60 S-91 B27-UN-02 the models an uninstall kept because the Home could no
   assert.equal(w.sandboxed(1).install_id, id, "installed again in another project: the Home's one row");
   assert.deepEqual(kept(), [false], "the new installation starts with no image slot of the old one's");
 
-  // The premise: adding it to a second project is the same row, and an uninstall in either is that row's. When the models go, no project has it.
+  // The premise: adding it to a second project is the same row, and an uninstall in either is that row's. When the image slots go, no project has it.
   assert.equal(w.sandboxed(2).install_id, id);
   choose();
   await w.uninstall(1, id, false);

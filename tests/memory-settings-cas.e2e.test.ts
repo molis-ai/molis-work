@@ -423,33 +423,6 @@ test("D0225 memory promotion navigates with only an opaque reference, fills an u
   assert.equal(f.calls.length, 2, "reload cannot consume or restore the one-time draft again");
 });
 
-// D0246/D0247: production settings renderer and client, with the install action response as a protocol fixture.
-test("D0246/D0247 installation review reveals the full signed body as inert text before confirmation", { timeout: 40_000 }, async t => {
-  const excerpt = "🙂".repeat(200);
-  const body = excerpt + '<img src="/injected" onerror="globalThis.installInjected=true"> signed tail';
-  const f = await open(t, call => {
-    assert.ok(call.path.endsWith("/install/preview"), `review must not confirm installation: ${call.path}`);
-    return { body: { preview_id: "review", name: "审阅测试", runtime_scope: "project", publisher: { publisher_id: "测试发布者", key_id: "test-key" },
-      preview: { plugin_id: "884fd18d-8ea6-41e0-a481-49b57b410149", version: "1.0.0", permissions: [], jobs: [] }, skills: [], effects: {},
-      agent_bodies: [{ kind: "role", name: "签名角色", change: "changed", excerpt, body, truncated: true, total_chars: Array.from(body).length }] } };
-  }, false, "plugins");
-  if (!f) return;
-  const file = join(f.directory, "plugin.json"); await writeFile(file, JSON.stringify({ fixture: "signed package protocol" }));
-  const doc = await f.page.command<{root:{nodeId:number}}>("DOM.getDocument");
-  const input = await f.page.command<{nodeId:number}>("DOM.querySelector", {nodeId:doc.root.nodeId, selector:"[data-plugin-trust-pick]"});
-  await f.page.command("DOM.setFileInputFiles", {nodeId:input.nodeId, files:[file]});
-  await f.page.wait("document.querySelector('.plugin-trust-agent-body details')");
-  assert.equal(await f.page.evaluate("document.querySelector('.plugin-trust-agent-body > pre').textContent"), excerpt);
-  assert.match(await f.page.evaluate<string>("document.querySelector('.plugin-trust-agent-body').textContent"), /正文已截断/);
-  assert.equal(await f.page.evaluate("document.querySelector('.plugin-trust-agent-body details').open"), false);
-  await f.page.click(".plugin-trust-agent-body summary");
-  assert.equal(await f.page.evaluate("document.querySelector('.plugin-trust-agent-body details').open"), true);
-  assert.equal(await f.page.evaluate("document.querySelector('.plugin-trust-agent-body details pre').textContent"), body);
-  assert.equal(await f.page.evaluate("Boolean(document.querySelector('.plugin-trust-agent-body img') || globalThis.installInjected)"), false);
-  assert.equal(f.requests.some(r => r.url.includes("injected")), false);
-  assert.equal(f.calls.length, 1, "opening full text makes no install request");
-});
-
 // D0191 / D0225: the opaque one-time reference holds only the Memory identity/version; the owner refuses stale source content.
 test("D0191 D0225 Memory promotion resolves a one-time versioned reference and refuses a changed or deleted memory", { timeout: 60_000 }, async t => {
   const pending = new Map<string, string>(); let sequence = 0;

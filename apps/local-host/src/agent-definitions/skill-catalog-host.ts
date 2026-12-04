@@ -91,7 +91,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
         try {
           const kept = packages.load(record.plugin_id, record.publisher_signature, record.version).packaged;
           if (kept?.manifest.kind === "content" && pluginManifestDigest(kept.manifest) === record.manifest_digest) reader = kept.localePacks ?? null;
-          bodies = (kept?.agentBodies ?? []).filter(body => body.kind === "method").map(body => ({ skill_id: body.entry_id, version: manifest.methods!.find(method => method.skill_id === body.entry_id)!.version,
+          bodies = (kept?.agentBodies ?? []).map(body => ({ skill_id: body.entry_id, version: manifest.methods!.find(method => method.skill_id === body.entry_id)!.version,
             name: body.name, summary: body.purpose, tools: [], body: body.body, ...(body.body_by_locale ? { body_by_locale: body.body_by_locale } : {}) }));
         } catch { availability = { available: false, reason: "resource_invalid" }; bodies = []; }
       }
@@ -121,7 +121,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
       const locale = matchLocale(caller.locale ?? activeLocale(), manifest.ui.locales?.available ?? [], reader?.default ?? DEFAULT_WEB_LOCALE);
       const title = systemSkillPackWords(pack, caller.locale).name;
       for (const declaration of manifest.methods ?? []) {
-        const body = pack.bodies.find(item => item.kind === "method" && item.entry_id === declaration.skill_id);
+        const body = pack.bodies.find(item => item.entry_id === declaration.skill_id);
         const ready: SkillAvailability = body ? { available: true } : { available: false, reason: "resource_invalid" };
         result.push({ declaration, display: skillDisplayWords(declaration, reader, locale), body: body ? agentBodyIn(body, caller.locale) : "",
           availability: ready.available && declaration.connector_categories?.length ? categoryAvailability(declaration.connector_categories, accounts) ?? ready : ready,

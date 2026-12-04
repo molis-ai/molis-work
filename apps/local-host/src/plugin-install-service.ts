@@ -15,7 +15,7 @@ import { activeLocale } from './web-locale.js';
  */
 import { randomUUID } from 'node:crypto';
 import { ActionError, requireSynchronous, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
-import { pluginErrors, type PluginAgentBody, type PluginEffects, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { pluginErrors, type PluginEffects, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { hostLog } from "./host-log.js";
 import { assertPackageDiscardEntry } from "./plugin-consent-settings-entry.js";
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
@@ -32,14 +32,13 @@ import { RELEASE_PACKAGE_IDS } from './host-plugin-ids.js';
 import { assertUpgradeOf, upgradeRefusal } from './package-upgrade.js';
 import { isPendingUninstall } from './installed-plugin-lifecycle.js';
 import { installedPluginViews, jobViews, permissionViews, type InstalledPluginEntry } from './plugin-installed-view.js';
-import { assertConnectorText, connectorWords } from "./connector-words.js";
+import { assertConnectorText } from "./connector-words.js";
 import { validateInstalledHomeSchema } from './installed-plugin-libraries.js';
 import { assertSurfacePresentation, withSurfacePresentationCheck, type SurfaceInstallCatalog } from './surface-installation.js';
 import { bundledPackagesDirectory, readBundledPackages, releasePackageIds } from './bundled-packages.js';
 import type { InstallScope } from './plugin-holders.js';
 import { withDiscardCleanup } from './plugin-installation-cleanup.js';
 import type { PackageControlOutcome } from './uninstall-retained.js';
-import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** A preview waits this long for its confirmation, and at most this many wait at once. */
 const PREVIEW_TTL_MS = 15 * 60_000;
@@ -128,19 +127,12 @@ export interface PluginInstallPreviewResult {
   publisher: { publisher_id: string; key_id: string; local?: true };
   /** The keys the package's requests name (`effects.secretRefs`), each with whether one is saved where it installs; never a value. */
   secrets?: Array<{ name: string; saved: boolean }>;
-  /** The role materials the package ships, and in an upgrade how each changed. Its methods are Skills, listed in `skills`. */
-  agent_bodies?: Array<{ kind: 'role'; name: string; excerpt: string; body: string; total_chars: number; truncated: boolean; change?: 'added' | 'changed' | 'removed' }>;
   /** Every Skill the package declares (its Manifest's `methods`), and in an upgrade what changed (specs/skill-packs/contract-design.md §5). */
   skills?: SkillInstallPreview[];
   /** Active plugin scenes (plus this package's own declared scene, if any) for formatting `skills` in the install review. */
   skill_scenes?: SkillSceneChoice[];
   /** The actions the Manifest `requires`, each with whether a provider offers it in this project now. */
   requires?: PluginRequirementPreview[];
-  /**
-   * Only an integration package's: the exact origins its requests with the person's account may reach, per service it declared them for
-   * (S-95, BL-691). They are part of the signed package, so they stay what the person saw: another set comes only with another package and its own preview.
-   */
-  origins?: Array<{ service_id: string; title: string; origins: string[] }>;
   /** The package declares a scene this running Molis Work does not list yet: its memories in that scene start after the next restart (BL-b44-coding-scene-enum). */
   memory_scene_after_restart?: true;
 }
@@ -206,18 +198,6 @@ function requireHeldPreview(held: Held | undefined, who: PreviewOwner): Held {
 }
 
 const scopeOf = (manifest: KeptPackage['manifest']): 'home' | 'project' => manifest.runtime?.scope === 'home' ? 'home' : 'project';
-
-/** A package's role materials as the preview lists them, and in an upgrade how each changed against the installed package's. */
-function rolePreviews(bodies: readonly PluginAgentBody[], installed?: readonly PluginAgentBody[]): NonNullable<PluginInstallPreviewResult['agent_bodies']> {
-  const roles = (all: readonly PluginAgentBody[]) => all.filter(body => body.kind === 'role'), next = roles(bodies), old = installed && roles(installed);
-  const preview = (body: PluginAgentBody, change?: 'added' | 'changed' | 'removed') => ({ kind: 'role' as const, name: body.name, excerpt: Array.from(body.body).slice(0, 200).join(''), body: body.body, total_chars: Array.from(body.body).length, truncated: Array.from(body.body).length > 200, ...(change ? { change } : {}) });
-  const previews = next.map(body => {
-    const previous = old?.find(item => item.entry_id === body.entry_id);
-    return preview(body, old === undefined ? undefined : !previous ? 'added' : previous.body !== body.body ? 'changed' : undefined);
-  });
-  for (const body of old ?? []) if (!next.some(item => item.entry_id === body.entry_id)) previews.push(preview(body, 'removed'));
-  return previews;
-}
 
 function checkExistingInstall(entries: readonly InstalledPluginEntry[], manifest: KeptPackage['manifest'], keyId: string, inHome: boolean): InstalledPluginEntry | undefined {
   const present = entries.find(item => item.record.plugin_id === manifest.plugin_uuid && (!inHome || item.record.execution === 'sandbox'));
@@ -302,7 +282,7 @@ export class PluginInstallService {
     // pack replaces the installed one, so its Skills are compared with the installed pack's whatever the versions (user decision 2026-11-28).
     const skillPack = manifest.kind === 'content';
     const installed = current && (skillPack || !upgradeRefusal(manifest, current.record.version)) ? this.ports.packages.load(manifest.plugin_uuid, manifest.publisher.signature, current.record.version).packaged : undefined;
-    const skills = skillInstallPreviews(pkg, installed, !skillPack), agent_bodies = rolePreviews('agentBodies' in pkg ? pkg.agentBodies : [], installed && (installed.agentBodies ?? []));
+    const skills = skillInstallPreviews(pkg, installed, !skillPack);
     const locale = caller?.locale ?? activeLocale();
     const resolve = manifestWordResolver(pkg.localePacks, locale);
     const name = projectDirectoryWords(manifest, resolve).name;
@@ -327,17 +307,14 @@ export class PluginInstallService {
       satisfied: this.offers(who.project_id, { capability_id, version }) }));
     if (caller) await caller.beforeEffect();
     assertInstallAuthority(caller);
-    const word = connectorWords(pluginTextOwner(manifest), pkg.localePacks);
     const preview_id = randomUUID();
     const refs = pkg.permissions.secretRefs ?? [], saved = refs.length && current ? await this.ports.savedSecrets?.(who.project_id, manifest.plugin_uuid) ?? [] : [];
-    const view: PluginInstallPreviewResult = { preview_id, name, runtime_scope, kept_data_incompatible: Boolean(kept.home || kept.project), ...(agent_bodies.length ? { agent_bodies } : {}), ...(skills.length ? { skills } : {}), ...(skill_scenes ? { skill_scenes } : {}), ...(requires.length ? { requires } : {}),
+    const view: PluginInstallPreviewResult = { preview_id, name, runtime_scope, kept_data_incompatible: Boolean(kept.home || kept.project), ...(skills.length ? { skills } : {}), ...(skill_scenes ? { skill_scenes } : {}), ...(requires.length ? { requires } : {}),
       ...(this.ports.sceneAfterRestart?.(manifest.memory_scene) ? { memory_scene_after_restart: true as const } : {}),
       effects: pkg.permissions, publisher: { publisher_id: manifest.publisher.publisher_id, key_id, ...(this.ports.localSigner?.keyId() === key_id ? { local: true as const } : {}) },
       ...(refs.length ? { secrets: refs.map(name => ({ name, saved: saved.includes(name) })) } : {}),
       preview: { plugin_id: manifest.plugin_uuid, version: manifest.version, trust: 'pinned', publisher_signature: manifest.publisher.signature, publisher_pinned: true,
-        permissions: permissionViews(manifest, resolve), declarations: declarationsNeedingConsent(manifest, () => undefined), jobs: jobViews(manifest) },
-      ...manifest.connection_services?.length ? { origins: (manifest.connection_services ?? []).flatMap(service => service.origins
-        ? [{ service_id: service.service_id, title: word(service.title), origins: [...service.origins] }] : []) } : {} };
+        permissions: permissionViews(manifest, resolve), declarations: declarationsNeedingConsent(manifest, () => undefined), jobs: jobViews(manifest) } };
     const now = Date.now();
     for (const [id, entry] of this.held) if (entry.expires <= now) this.held.delete(id);
     if (this.held.size >= MAX_PREVIEWS) this.held.delete(this.held.keys().next().value!);

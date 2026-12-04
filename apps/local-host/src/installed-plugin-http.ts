@@ -79,8 +79,8 @@ export async function installedPluginStages(options: InstalledPluginHttpOptions)
 
 /**
  * The page a signed package installed in the Home draws its stage with, framed by the workbench (`?frame=workbench`): the same
- * renderer a project's installed plugin uses, with every call going to the package's own sandboxed process through the Home's
- * route. The page keeps the Home activation; a verified project entrance additionally binds its triggering project (S-15, S-107).
+ * page a project's installed plugin has, the package's own `client.mjs`, whose calls go to its code in the ExtensionHost through the
+ * Home's route. The page keeps the Home activation; a verified project entrance additionally binds its triggering project (S-15, S-107).
  */
 export function renderHomePackageDocument(input: Omit<Parameters<typeof installedPluginPage>[0], 'prefix' | 'scope'> & {
   controlToken: string; accountRegistration?: boolean; projection?: boolean;
@@ -105,7 +105,7 @@ function recoveryHtml(error: string): string {
  * address must name the installed file's hash and carry this Host's key for it (`codeClientKey`), which only the workbench's own page read
  * hands out; an address for another or a changed file, or without the key, finds nothing.
  */
-async function serveInstalledClient(request: IncomingMessage, response: ServerResponse, url: URL, options: InstalledPluginHttpOptions, pluginId: string, controlToken: string) {
+async function serveInstalledClient(request: IncomingMessage, response: ServerResponse, url: URL, options: InstalledPluginHttpOptions, pluginId: string) {
   const missing = () => { response.writeHead(404, { 'cache-control': 'no-store', vary: 'Origin' }); response.end(); return true; };
   // Checked before anything about the plugin is looked at, so a page that is not a plugin frame learns nothing from the answer.
   if (!codeClientRequest(request.headers) || !options.homeDirectory) return missing();
@@ -114,7 +114,7 @@ async function serveInstalledClient(request: IncomingMessage, response: ServerRe
   if (!record || record.state !== 'running') return missing();
   const release = installed.releaseFor(pluginId);
   if (!installedStageReleaseMatches(record, release, installed.platformFor(pluginId).supervisor.manifest(pluginId))) return missing();
-  const body = installedCodeClient(release, { version: url.searchParams.get('v'), key: url.searchParams.get('k'), controlToken });
+  const body = installedCodeClient(release, { version: url.searchParams.get('v'), key: url.searchParams.get('k') });
   if (!body) return missing();
   response.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'content-length': body.byteLength,
     'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff', 'access-control-allow-origin': 'null', vary: 'Origin' });
@@ -129,7 +129,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
   const pluginId = (installedPage ?? installedClient)?.[1];
   if (!pluginId || !isPluginUuid(pluginId)) return false;
   const method = request.method ?? 'GET', prefix = options.routePrefix ?? '';
-  if (installedClient) return method === 'GET' ? serveInstalledClient(request, response, url, options, pluginId, controlToken) : false;
+  if (installedClient) return method === 'GET' ? serveInstalledClient(request, response, url, options, pluginId) : false;
   // The page is a frame document: opened directly, it opens the workbench at its surface instead (specs/artifact-positioning S3).
   const framed = url.searchParams.get(FRAME_PARAM) === FRAME_VALUE;
   const projection = installedPage && framed && request.headers.accept === 'application/json';
@@ -196,7 +196,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     if (!owner) throw new ActionError("actions.provider_changed", "原舞台实例已变化，请重新打开");
     assertCurrent();
     const document = installedPluginPage({ home: options.homeDirectory, actorId: options.actorId ?? 'web-user', projectId: options.projectId,
-      prefix, release, controlToken, scope: 'project', running: current, selection: installedPageSelection(record, options.projectId, current, owner) });
+      prefix, release, scope: 'project', running: current, selection: installedPageSelection(record, options.projectId, current, owner) });
     if (projection) {
       sendLocalWebJson(response, 200, document);
       return true;

@@ -49,7 +49,7 @@ test("RAC-2636 SKP-08 SKC-03 a signed method keeps its own skill_id and body, an
   assert.deepEqual(read.manifest.methods![0]!.tools, []);
   assert.equal(read.manifest.methods![0]!.skill_id, METHOD);
   assert.ok(!read.manifest.permissions.some(item => item.permission === "agent:run"));
-  const body = read.agentBodies.find(row => row.kind === "method")!;
+  const body = read.agentBodies[0]!;
   assert.equal(body.entry_id, METHOD);
   assert.equal(body.body, "逐条核对可验证的事实。");
 });

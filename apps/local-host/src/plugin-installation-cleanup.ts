@@ -165,9 +165,9 @@ function forgetInstallationRules(home: string, record: PluginInstanceRecord, pro
 export function forgetHomeChoicesOf(scope: PluginOwnerFilesScope, record: Pick<PluginInstanceRecord, "install_id" | "plugin_id">, holders: InstallHolders): void {
   if (!scope.home) return;
   if (scope.project_id !== null && (holders === null || installedIn(holders).has(record.install_id))) {
-    // Kept because the Home could not be read: said to the person taking it off when there is a choice to keep (user 2026-12-02). Another place
+    // Kept because the Home could not be read: said to the person taking it off when there is an image slot to keep (user 2026-12-02). Another place
     // that still has it installed shares them; that is not said.
-    if (holders === null && hasHomeChoices(scope.home.directory, record)) noteRetained(scope.project_id, record.install_id, { kind: "model_choice", reason: "inventory_unavailable" });
+    if (holders === null && hasImageSlots(scope.home.directory, record)) noteRetained(scope.project_id, record.install_id, { kind: "image_slot", reason: "inventory_unavailable" });
     return;
   }
   forgetPluginImageBindings(scope.home.directory, record.plugin_id);
@@ -175,11 +175,11 @@ export function forgetHomeChoicesOf(scope: PluginOwnerFilesScope, record: Pick<P
 }
 
 /** Whether the plugin has an image slot bound. A check that cannot tell counts as having one: what is kept is said. */
-function hasHomeChoices(home: string, record: Pick<PluginInstanceRecord, "install_id" | "plugin_id">): boolean {
+function hasImageSlots(home: string, record: Pick<PluginInstanceRecord, "install_id" | "plugin_id">): boolean {
   try {
     return hasPluginImageBindings(home, record.plugin_id);
   } catch (error) {
-    hostLog.warn("plugins", "model_choice_unreadable", error, { install_id: record.install_id });
+    hostLog.warn("plugins", "image_slots_unreadable", error, { install_id: record.install_id });
     return true;
   }
 }

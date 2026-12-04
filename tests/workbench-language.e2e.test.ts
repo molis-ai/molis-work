@@ -16,7 +16,7 @@ import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-fra
 import { openPagesStore, openPptStore } from "./fixtures/plugin-home-stores.js";
 import { CODING_BOX, CODING_OPEN, codingAdd } from "./fixtures/coding-composer.js";
 import { signedContentPackage } from "./fixtures/content-package.js";
-import { PACKAGE_ACTIONS, newPublisher, signedPackage } from "./fixtures/code-package.js";
+import { PACKAGE_ACTIONS, newPublisher, signedPackage, withStage } from "./fixtures/code-package.js";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { renderAgentReviewRecovery, renderAgentReviewSurface } from "@molis-ai/molis-work-app-workbench";
 import type { AgentReviewRecoveryView, AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -1259,6 +1259,7 @@ export default host => {
       "access-team": "Team", "visibility-personal": "Visibility · Personal", "visibility-team": "Visibility · Team" },
   };
   return signedPackage(publisher, (files, manifest) => {
+    withStage(files, manifest);
     files[PLUGIN_PACKAGE_FILES.client] = client;
     for (const [locale, messages] of Object.entries(words)) files[PLUGIN_PACKAGE_FILES.locales + "/" + locale + ".json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale,
       messages: Object.fromEntries(Object.entries(messages).map(([slot, text]) => [P + "." + slot, text])) });
@@ -1297,7 +1298,8 @@ test("FSS-20 FSS-38 FSS-74 an installed code package switches its words in the s
   await navigate(prefix + "/?openSurface=" + encodeURIComponent(surface));
   const frame = `iframe[data-plugin-frame=${JSON.stringify(surface)}]`;
   await b.waitFor(`!!document.querySelector(${JSON.stringify(frame)})`, 15000);
-  await child.waitFor("globalThis.__molisPluginReady === true");
+  // The package's own page has drawn its form (its first words come through `t`).
+  await child.waitFor("!!document.querySelector('[type=submit]')?.textContent");
   assert.deepEqual(await child.evaluate(`[document.querySelector("h1").textContent,document.querySelector(".region").getAttribute("aria-label"),
     document.querySelector('[data-excerpt]').textContent, document.querySelector('[data-field=text]').closest('label').querySelector('.field-label').textContent,
     document.querySelector('[data-field=text]').placeholder,document.querySelector('[type=submit]').textContent,document.querySelector('[data-value=personal]').textContent]`),

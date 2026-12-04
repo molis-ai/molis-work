@@ -1,6 +1,6 @@
 import { assertJson, canonicalJsonText, type SettingSnapshot, type SettingsOwnerScope, type SettingsTransaction } from "@molis-ai/molis-work-plugin-sdk";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
-import type { ShelfAiPorts, ShelfDeviceSettings, ShelfSettingsPatch } from "./contract.js";
+import type { ShelfAiPorts, ShelfDeviceSettings } from "./contract.js";
 import { saveCatalog, type CatalogFile, type ShelfCatalogAccess } from "./catalog.js";
 import { shelfErrors } from "./errors.js";
 import { SHELF_PREFERENCE_FIELDS, shelfPreferenceKey, type ShelfPreferenceKey } from "./preference-keys.js";

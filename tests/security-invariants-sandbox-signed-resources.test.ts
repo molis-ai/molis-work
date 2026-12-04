@@ -14,7 +14,7 @@ import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { homeIntegrationRegistry, connectorPluginSlotActions, CONNECTOR_MANAGEMENT_WRITE, pluginInstallActions, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { newPublisher, signedPackage } from "./fixtures/code-package.js";
+import { newPublisher, packageFiles, payloadOf, signedPackage } from "./fixtures/code-package.js";
 import { fixture, mac, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
 import { projectInstallation } from "./fixtures/signed-package-host.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -119,6 +119,14 @@ const bundle = (publisher = newPublisher(), options: { id?: string; services?: b
 const partitionBundle = (publisher = newPublisher(), options: { id?: string; schema?: string; dependencies?: PluginManifest["dependencies"] } = {}, change?: (manifest: PluginManifest) => void) =>
   resourcePackage(publisher, { id: options.id, database: { schema: options.schema }, ...options.dependencies ? { dependencies: options.dependencies } : {} }, change);
 
+/** The same partition package left unsigned, as a packer hands it over: nothing has parsed its Manifest before the install preview does. */
+const unsignedPartitionBundle = (publisher: ReturnType<typeof newPublisher>, options: { id: string; schema: string }) => {
+  const { files, manifest } = packageFiles(publisher.identity, (files, manifest) => {
+    files[PLUGIN_PACKAGE_FILES.entry] = codeFor(manifest.plugin_uuid); resources(manifest, { id: options.id, database: { schema: options.schema } });
+  }, { pluginId: options.id });
+  return { payload: payloadOf(manifest, files), signature: null, publisher_key: null };
+};
+
 const writeFile = (text: string, path = "notes.txt", mode = "create") => ({ op: "files.write", changes: [{ path, data_base64: Buffer.from(text).toString("base64"), mode }] });
 
 
@@ -209,8 +217,9 @@ test("RAC2866 RAC2870 real signed partition libraries persist and remain isolate
   const homeLibrary = partitionBundle(publisher, { id: idFor("homelib") }, manifest => { manifest.databases = { home: { ...manifest.databases!.partition! } }; });
   await assert.rejects(r.install(homeLibrary), { code: "plugin.declaration_invalid" });
   assert.equal(existsSync(homeSqlitePath(r.h.home, partitionStore(idFor("homelib")))), false, "a refused Home library leaves no file");
-  // DDL that reaches outside its own file is refused at preview, before any record of the package exists.
-  await assert.rejects(r.install(partitionBundle(publisher, { id: idFor("bad"), schema: "CREATE TABLE own(id); ATTACH DATABASE '/tmp/forbidden' AS other;" })), { code: "plugin.project_database.declaration_invalid" });
+  // DDL that reaches outside its own file is refused at preview, before any record of the package exists: the preview's Manifest parse
+  // reads the DDL, so the package never gets as far as a library.
+  await assert.rejects(r.install(unsignedPartitionBundle(publisher, { id: idFor("bad"), schema: "CREATE TABLE own(id); ATTACH DATABASE '/tmp/forbidden' AS other;" })), { code: "plugin.manifest_invalid", message: /ATTACH DATABASE/u });
   assert.equal(existsSync("/tmp/forbidden"), false);
   await assert.rejects(r.install(partitionBundle(publisher, { id: idFor("foreign"), schema: "CREATE TABLE own(id REFERENCES project_root(project_id));" })), { code: "plugin.project_database.declaration_invalid" });
   for (const id of [idFor("home"), idFor("bad"), idFor("foreign")]) assert.equal(existsSync(r.library(id)), false, `${id} left no library`);

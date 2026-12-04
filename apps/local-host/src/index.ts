@@ -106,7 +106,6 @@ export { createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
 export { CATALOG_SCHEMA_VERSION, CATALOG_OWNER, CATALOG_UPGRADES, isOwnedCatalogOwner, catalogSchemaCompatibilityError } from "./project-catalog-contract.js";
 export { initializeProjectDatabase, validateManagedProject } from "./managed-project-database.js";
 // A model choice a plugin declares (a sandbox package's, or a test probe's), and the Prologue inference binding behind it.
-export { createConsumerModelConfiguration, type ConsumerModelConfigurationDeclaration } from "./model-configuration.js";
 export { bindPrologueInference } from "./prologue-inference-host.js";
 
 export { ManagedProjectFiles } from "./managed-project-files.js";
@@ -177,7 +176,7 @@ export { readKeptPackage } from "./plugin-package.js";
 export { PluginPackageStore } from "./plugin-package-store.js";
 export { HomeConsentLedger } from "./home-plugin-store.js";
 export { installedStageSection } from "./workbench-renderer.js";
-export { createPluginConnectionsPort, createCallConnectionsPort, mayUseInstallationSlot, pluginSlotScope } from "./connector-plugin-requests.js";
+export { createPluginConnectionsPort, mayUseInstallationSlot, pluginSlotScope } from "./connector-plugin-requests.js";
 export { createConnectorSourcePort } from "./connector-source-pull.js";
 export { activateConnectorConnection } from "./connector-activation.js";
 export { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, localOwnerPermissionsOver } from "./local-owner-permissions.js";

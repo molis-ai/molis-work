@@ -60,14 +60,11 @@ export const pluginInstallActions = {
       secrets: { type: "array", maxItems: 64, items: { type: "object", required: ["name", "saved"], properties: { name: text, saved: { type: "boolean" } } } },
       // The package declares a memory scene this running Molis Work lists only after a restart (BL-b44-coding-scene-enum).
       memory_scene_after_restart: { const: true },
-      agent_bodies: { type: "array", maxItems: 128, items: { type: "object", required: ["kind", "name", "excerpt", "body", "total_chars", "truncated"], properties: {
-        kind: { type: "string", enum: ["role"] }, name: { type: "string", maxLength: 80 }, excerpt: { type: "string", maxLength: 400 }, body: { type: "string", maxLength: 8000 }, total_chars: { type: "integer", minimum: 0, maximum: 8000 }, truncated: { type: "boolean" }, change: { type: "string", enum: ["added", "changed", "removed"] } } } },
       // An upgrade lists the Skills it removes besides the package's own, so twice the most one package declares.
       skills: { type: "array", maxItems: 2 * SKILL_LIMITS.skillsPerPackage, items: SKILL_INSTALL_PREVIEW_SCHEMA },
       skill_scenes: { type: "array", maxItems: 200, items: SKILL_SCENE_CHOICE_SCHEMA },
       requires: { type: "array", items: { type: "object", required: ["capability_id", "version", "optional", "reason", "satisfied"], properties: {
         capability_id: text, version: { type: "integer", minimum: 1 }, optional: { type: "boolean" }, reason: text, satisfied: { type: "boolean" } } } },
-      origins: { type: "array", items: { type: "object", required: ["service_id", "title", "origins"], properties: { service_id: text, title: text, origins: { type: "array", items: text } } } },
       preview: { type: "object", required: ["plugin_id", "version", "trust", "publisher_signature", "publisher_pinned", "permissions", "declarations", "jobs"], properties: {
         plugin_id: text, version: text, trust: { enum: ["host", "pinned", "unsigned"] }, publisher_signature: text, publisher_pinned: { type: "boolean" },
         permissions: { type: "array", items: permissionView },

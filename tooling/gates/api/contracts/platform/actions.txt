@@ -3035,20 +3035,20 @@ export declare const IMAGE_GENERATION_ROLES: readonly ["services.list", "generat
 
 export declare const IMAGE_GENERATION_SCHEMAS: {
     readonly "services.list": {
-        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
-        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly input: JsonSchema;
+        readonly output: JsonSchema;
     };
     readonly generate: {
-        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
-        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly input: JsonSchema;
+        readonly output: JsonSchema;
     };
     readonly "generations.get": {
-        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
-        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly input: JsonSchema;
+        readonly output: JsonSchema;
     };
     readonly "image.read": {
-        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
-        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly input: JsonSchema;
+        readonly output: JsonSchema;
     };
 };
 

@@ -38,7 +38,7 @@ async function hostWith(t: TestContext, projects: string[]) {
     seedBoard(databasePath, projectId);
     return molisWorkHostProjectReference({ projectId, databasePath });
   });
-  const host = new MolisWorkLocalHost({ homeDirectory: directory, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: directory, membersWithoutCatalog: "every shipped plugin", completeText: null });
   t.after(async () => { try { await host.close(); } finally { await rm(directory, { recursive: true, force: true }); } });
   for (const [index, reference] of refs.entries()) await host.inspectActions(person(projects[index]!), reference);
   const install = async (bundle: ReturnType<typeof signedPackage>, index = 0) => {
@@ -75,8 +75,9 @@ function codePackage(pluginId: string, options: { permissions: string[]; consume
 function waitProvider(host: MolisWorkLocalHost, reference: Projects[number]) {
   const entered = gate(), release = gate(), finished = gate();
   const state = { serviceCalls: 0, externalEffects: 0, entered, release, finished };
+  // It waits on an outside response, so it declares itself concurrent, as such an action must: it does not hold the project's line.
   const wait: ActionDefinition = { capability_id: 'fixture.wait', version: 1, operation: 'command', action: {
-    title: 'Wait', description: 'An external effect after an asynchronous response', kind: 'operation', effect: 'local_write', scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [],
+    title: 'Wait', description: 'An external effect after an asynchronous response', kind: 'operation', effect: 'local_write', scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [], scheduling: 'concurrent',
     input_schema: { type: 'string' }, output_schema: { type: 'string' } } };
   host.actionRegistry(reference).registerProvider({ provider: { provider_id: 'fixture', title: 'Fixture', kind: 'system', project_id: DEMO_PROJECT_ID }, definitions: [wait],
     handlers: [{ ...wait, handle: async (context, input) => {
@@ -171,8 +172,9 @@ for (const mode of ['cancelled', 'revoked'] as const) test(`PLIB-10 S-18 an inst
 const SCOPE_ID = '6137c695-09d3-4efc-8ef2-ebd9ff7dbe92';
 
 // An identity a plugin writes into its input is an undeclared field: the Action service drops it before any handler (#2413, W1-b),
-// so the call goes ahead as the plugin itself: the identity is always the caller's, never the input's.
-test('W3-07-8-02 PG-006 an installed code package reaches the Goal actions only as itself: an identity in its input never reaches a handler or a record, and its progress is its own', mac, async t => {
+// so the call goes ahead as the plugin itself: the identity is always the caller's, never the input's. Like a built-in plugin's
+// (goal-progress-plugin-identity W3-07-8-02), what it records names the person whose call it made it in, never a forged one.
+test('W3-07-8-02 PG-006 an installed code package reaches the Goal actions only as itself: an identity in its input never reaches a handler or a record, and its progress names the person who ran it, as a built-in plugin\'s does', mac, async t => {
   const { host, refs: [reference], install } = await hostWith(t, [DEMO_PROJECT_ID]);
   const goal_id = 'SANDBOX-GOAL', ids = [goalPluginActions.contract, goalPluginActions.state, goalPluginActions.progress, goalPluginActions.receipt].map(item => item.capability_id);
   const initial = await host.withProject(reference!, runtime => {
@@ -182,9 +184,9 @@ test('W3-07-8-02 PG-006 an installed code package reaches the Goal actions only 
   // A provider on the same dispatch path that keeps what its handler was given: the forged identity must not be in it.
   const probe: ActionDefinition = { capability_id: 'fixture.input-probe', version: 1, operation: 'command', action: { title: '记下输入', description: '记下处理器收到的输入与调用者', kind: 'operation', effect: 'local_write',
     scope: 'project', audiences: ['plugin'], permissions: [], subject_kinds: [], input_schema: { type: 'object', properties: { goal_id: { type: 'string' } }, required: ['goal_id'] } } };
-  const probed: Array<{ actor_id: string; input: unknown }> = [];
+  const probed: Array<{ actor_id: string; principal: unknown; input: unknown }> = [];
   host.actionRegistry(reference!).registerProvider({ provider: { provider_id: 'fixture-probe', title: 'Fixture', kind: 'system', project_id: DEMO_PROJECT_ID }, definitions: [probe],
-    handlers: [{ ...probe, handle: async (context, input) => { probed.push({ actor_id: context.actor_id, input }); return {}; } }] });
+    handlers: [{ ...probe, handle: async (context, input) => { probed.push({ actor_id: context.actor_id, principal: context.principal, input }); return {}; } }] });
   const forged = { plugin_id: '4195638c-0ef3-4d89-9f95-e97baad5e8c8', actor_id: 'person', install_id: 'builtin' };
   await install(codePackage(SCOPE_ID, { permissions: ['storage:private', 'goals:read', 'goals:write'], consumes: [goalPluginActions.list.capability_id, ...ids, probe.capability_id], actions: {
     'goalscope.goals.run': { input_schema: { type: 'object', properties: { goal_id: { type: 'string' }, cursor: { type: 'integer', minimum: 0 } }, required: ['goal_id', 'cursor'] }, body: `
@@ -203,14 +205,14 @@ test('W3-07-8-02 PG-006 an installed code package reaches the Goal actions only 
   } }));
   const client = host.actionClient(reference!), caller = revocableCaller(['storage:private']).caller;
   const result = await operate(client, caller, await operationsOf(client, caller, SCOPE_ID), 'goals.run', { goal_id, cursor: initial.cursor });
-  const self = 'plugin:' + SCOPE_ID;
+  const self = LOCAL_PERSON_ACTOR_ID;
   assert.deepEqual(result, { listed: true, actor: self, forgedActor: self, calls: ids.map(id => ({ id, code: 'allowed' })) },
-    'a call with a Host caller named in its input goes ahead as the plugin itself, and what it records is recorded as the plugin, never as the person or a builtin plugin');
-  assert.deepEqual(probed, [{ actor_id: self, input: { goal_id } }], 'the forged identity never reached the handler; the caller is the plugin');
+    'a call with a Host caller named in its input goes ahead as the plugin itself, and what it records names the person who ran it, never the forged actor or a builtin plugin');
+  assert.deepEqual(probed, [{ actor_id: self, principal: { kind: 'plugin', plugin_uuid: SCOPE_ID }, input: { goal_id } }], 'the forged identity never reached the handler; the caller is the plugin');
   const { after, history } = await host.withProject(reference!, runtime => ({ after: goalApplicationOf(runtime).goalEvents.readState(DEMO_PROJECT_ID, goal_id),
     history: goalApplicationOf(runtime).goalEvents.listEvents(DEMO_PROJECT_ID, goal_id) }));
-  assert.equal(after.goal_event_cursor, initial.cursor + 2, 'two progress events, the forged-input one and its own, both recorded as the plugin');
-  assert.equal(after.progress_summary?.actor_id, self, 'the latest progress is the plugin\'s own');
+  assert.equal(after.goal_event_cursor, initial.cursor + 2, 'two progress events, the forged-input one and its own, both naming the person');
+  assert.equal(after.progress_summary?.actor_id, self, 'the latest progress names the person, not the forged actor');
   for (const forgedValue of [forged.plugin_id, forged.install_id]) {
     assert.equal(JSON.stringify({ after, history }).includes(forgedValue), false, `neither the Goal nor its event history holds ${forgedValue}`);
   }
@@ -263,10 +265,12 @@ test('PG006-01 PG006-02 PG006-03 PG006-05 S-15 an installed code package reaches
   assert.equal((await record(granted, { ...input('hidden'), id: agentsOnly.capability_id })).refused, 'actions.dependency_missing',
     'PG006-01 one not open to plugins is refused even when consumed: the directory a plugin asks does not show it');
   assert.equal(agentsOnlyCalls, 0, 'PG006-01 and never reaches its provider');
-  assert.equal((await record(undeclared, input('undeclared'))).refused, 'actions.forbidden', 'PG006-02 one whose permission its Manifest does not declare is refused');
+  // It names the action by reference only, so its permission is not known before the directory is asked, and the directory a plugin
+  // asks hides what the plugin may not use: refused as not there, as a built-in plugin naming it by reference is.
+  assert.equal((await record(undeclared, input('undeclared'))).refused, 'actions.dependency_missing', 'PG006-02 one whose permission its Manifest does not declare is refused');
   assert.deepEqual(await cursors(), initial, 'PG006-01 PG006-02 no refusal wrote');
 
-  assert.deepEqual(await record(granted, input('own')), { actor: 'plugin:' + GRANTS_ID }, 'PG006-03 consumed and declared, it is recorded as the plugin itself');
+  assert.deepEqual(await record(granted, input('own')), { actor: LOCAL_PERSON_ACTOR_ID }, 'PG006-03 consumed and declared, it goes ahead and names the person who ran it, as a built-in plugin\'s call does');
   const recorded = await cursors();
   assert.deepEqual(recorded, [initial[0]! + 1, initial[1]], 'PG006-03 one progress event, in its own project only');
 

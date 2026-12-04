@@ -14,10 +14,6 @@ import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { lingguangActions, LINGGUANG_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-lingguang";
 import { feedInformationPlanAction } from "@molis-ai/molis-work-plugin-feed";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
-import { createConsumerModelConfiguration } from "../apps/local-host/dist/model-configuration.js";
-/** A plugin's model choice as its Manifest declares it (a sandbox plugin's is the same shape). */
-const PROBE_MODEL_CONFIGURATION = { preference: { store_name: "probe", file_name: "preferences.json" }, reserved_provider_id: "probe-text",
-  actions: { read: { capability_id: "probe.model.settings", version: 1 }, save: { capability_id: "probe.model.configure", version: 1 } } };
 import { asideReply } from "./fixtures/ending-review.js";
 import { AGENT_PROMPT_MAX_CHARS } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PERMISSIONS, skillAuthoringActions, skillDraftActions } from "@molis-ai/molis-work-contracts/services/skills";
@@ -260,25 +256,17 @@ test("production settings HTTP -> shared connection -> Lingguang action actually
   } finally { await close(web); }
 }));
 
-test("discovery and a plugin's model settings never decrypt; explicit selections stay invalid rather than changing account", async t => fixture(async f => {
+test("discovery never decrypts; an explicit selection stays invalid rather than changing account", async t => fixture(async f => {
   const first = configure(f, "a"), second = configure(f, "b");
-  const configuration = createConsumerModelConfiguration(f.home, PROBE_MODEL_CONFIGURATION);
-  configuration.save({ provider_id: "a", model_id: "a-model" });
+  const selection = { provider_id: "a", model_id: "a-model" };
   const secrets = runWithMolisWorkHome(f.home, () => createFileSecretStore());
   const spy = t.mock.method(secrets, "get", () => { throw new Error("Directory attempted to decrypt a key"); });
-  const closure = hostCompleteText({ homeDirectory: f.home }); assert.ok(closure);
-  assert.equal(configuration.read().effective_selection?.provider_id, "a");
+  const closure = hostCompleteText({ homeDirectory: f.home, selection }); assert.ok(closure);
   assert.equal(spy.mock.callCount(), 0);
   spy.mock.restore();
   withConnectorConnections(f.home, store => store.disconnect(first.connection_id));
   process.env.MOLIS_WORK_TEXT_API_KEY = "legacy-environment-must-not-override-selection";
-  const settings = configuration.read();
-  assert.equal(settings.configured, false);
-  assert.deepEqual(settings.selection, { provider_id: "a", model_id: "a-model" });
-  assert.equal(settings.effective_selection, undefined);
-  assert.equal(hostCompleteText({ homeDirectory: f.home, selection: configuration.selection() }), undefined);
-  assert.throws(() => configuration.save({ provider_id: "a", model_id: "a-model" }), /原选择已保留/);
-  assert.deepEqual(configuration.read().selection, settings.selection);
+  assert.equal(hostCompleteText({ homeDirectory: f.home, selection }), undefined);
   await assert.rejects(closure("must not switch to b"), { code: "actions.connection_required" });
   assert.equal(f.requests.length, 0);
   withConnectorConnections(f.home, store => store.replaceToken(first.connection_id, "restored-fixture-key"));

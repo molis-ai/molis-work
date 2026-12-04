@@ -17,11 +17,12 @@ export const PACKAGE_ACTIONS = { list: "fixture.notes.list", add: "fixture.notes
 const note = { type: "object", properties: { id: { type: "string" }, text: { type: "string" } }, required: ["id", "text"] };
 
 function declaredActions(): NonNullable<PluginManifest["actions"]> {
-  const common = { scope: "project", audiences: ["user", "agent", "workflow", "mcp"], permissions: ["storage:private"], subject_kinds: [] } as const;
+  // A caller needs no permission of its own: the private storage the code reads and writes is the installation's grant, not the caller's.
+  const common = { scope: "project", audiences: ["user", "agent", "workflow", "mcp"], permissions: [], subject_kinds: [] } as const;
   return [
-    { capability_id: PACKAGE_ACTIONS.list, version: 1, operation: "query", action: { ...common, title: "List notes", description: "Read the notes this plugin keeps.",
+    { capability_id: PACKAGE_ACTIONS.list, version: 1, operation: "query", action: { ...common, local_id: "notes.list", title: "List notes", description: "Read the notes this plugin keeps.",
       kind: "query", effect: "read", input_schema: { type: "object", properties: {} }, output_schema: { type: "array", items: note } } },
-    { capability_id: PACKAGE_ACTIONS.add, version: 1, operation: "command", action: { ...common, title: "Add a note", description: "Keep one more note.",
+    { capability_id: PACKAGE_ACTIONS.add, version: 1, operation: "command", action: { ...common, local_id: "notes.add", title: "Add a note", description: "Keep one more note.",
       kind: "operation", effect: "local_write", input_schema: { type: "object", properties: { text: { type: "string", maxLength: 200 } }, required: ["text"] },
       output_schema: { type: "boolean" } } },
   ] as unknown as NonNullable<PluginManifest["actions"]>;
@@ -65,6 +66,38 @@ export function packageFiles(publisher: string, change?: (files: PackageFiles, m
   const replaced = change?.(files, manifest);
   return { files, manifest: replaced && typeof replaced === "object" ? replaced : manifest };
 }
+
+/**
+ * Gives the package a stage page (view `notes`): its Manifest declares the view and its contribution, and its code renders it, as every
+ * declared view must be. Its page is the package's `client.mjs`, when it has one.
+ */
+export function withStage(files: PackageFiles, manifest: PluginManifest): void {
+  const contribution_id = manifest.plugin_uuid + ".notes";
+  const descriptor = { contribution_id, kind: "primary-page", label: manifest.name, surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }], slots: [] };
+  files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!.replace("views: []", `views: [{ descriptor: ${JSON.stringify(descriptor)}, render: () => "" }]`);
+  manifest.ui = { ...manifest.ui, contributions: [contribution_id], views: [{ view_id: "notes", slot: "stage", title: manifest.name }] };
+}
+
+/**
+ * Names the package's actions under `namespace` in place of `fixture.notes`, in its code, page and Manifest alike: two packages in one
+ * project each register their own actions, and an action name is registered once.
+ */
+export function withActionNamespace(files: PackageFiles, manifest: PluginManifest, namespace: string): void {
+  for (const [path, text] of Object.entries(files)) if (text !== undefined) files[path] = text.replaceAll("fixture.notes.", namespace + ".");
+  for (const row of manifest.actions ?? []) (row as { capability_id: string }).capability_id = row.capability_id.replace("fixture.notes.", namespace + ".");
+}
+
+/** A stage page (`client.mjs`) for the notes: a text field and an 「添加」 button that keeps one, and the notes kept so far. */
+export const NOTES_CLIENT = `const LIST = { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.list)}, version: 1 }, ADD = { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.add)}, version: 1 };
+export default host => {
+  const field = document.createElement("input"), submit = document.createElement("button"), form = document.createElement("form"), list = document.createElement("ul");
+  field.setAttribute("data-field", "text"); submit.type = "submit"; submit.textContent = "添加"; form.append(field, submit);
+  const draw = notes => list.replaceChildren(...notes.map(note => Object.assign(document.createElement("li"), { textContent: note.text })));
+  form.onsubmit = async event => { event.preventDefault(); await host.invokeAction(ADD, { text: field.value }); draw(await host.invokeAction(LIST, {})); };
+  host.root.replaceChildren(form, list);
+  host.invokeAction(LIST, {}).then(draw);
+};
+`;
 
 /** The payload: the files with `manifest.json` written from the Manifest. */
 export function payloadOf(manifest: PluginManifest, files: PackageFiles): PluginPackagePayload {

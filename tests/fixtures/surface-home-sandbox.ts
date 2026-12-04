@@ -1,65 +1,62 @@
-import { defineSubjectContextAction, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineSubjectContextAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePresentationOverviewAction, definePresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { newPublisher, signedPackage } from "./code-package.js";
+import { newPublisher, PACKAGE_ACTIONS, signedPackage } from "./code-package.js";
 
 /**
- * A signed code package that presents its notes: an overview with a starting point (the add command's `intake.start`, whose form opens
- * on the stage's `editor` panel), and with `editorDialog` the subject context and field readers for its notes. Each delegated action is
- * consumed, and the command calls it before it appends. The page itself is the plugin's own `client.mjs` (none here): the old component
- * tree with its dialog editor and component submit went with the sandbox format (batch 113 X-2a).
+ * A signed code package that presents its notes: an overview on the project's first page, and with `editorDialog` the subject context and
+ * field readers for its notes. Its page (`client.mjs`) lists the notes it keeps and, when the workbench opens one of them
+ * (`molis-work:select-item`), marks and focuses that record. The old component tree with its dialog editor, component submit and
+ * homepage start forms went with the sandbox format (batch 113 X-2a): a note is kept by calling the package's own action.
  */
-export function presentingPackage(scope: "project" | "home", delegated: readonly ActionDefinition[], options: { editorDialog?: boolean; distinctForms?: boolean; objectCard?: boolean } = {}) {
+export function presentingPackage(scope: "project" | "home", options: { editorDialog?: boolean; distinctForms?: boolean; objectCard?: boolean } = {}) {
   const { editorDialog, distinctForms, objectCard } = options;
   const kind = "sandbox-home-note", secondKind = "sandbox-home-appendix";
-  const prefix = "fixture.notes", alternate = delegated[1];
-  const start = (id: string) => ({ capability_id: prefix + "." + id, version: 1 });
-  const output = { summary: { literal: "Add your first note" }, subjects: [], start: [start("add")] };
+  const prefix = "fixture.notes";
+  const start = { capability_id: PACKAGE_ACTIONS.add, version: 1 };
+  const output = { summary: { literal: "Add your first note" }, subjects: [], start: [start] };
   return signedPackage(newPublisher(), (files, manifest) => {
     const [list, add] = manifest.actions!;
-    const intake = (id: string, title: string, hint: string, panel: string) => ({ intake_id: id, item_kind: kind, title, verb: title, describe: hint,
-      accepts: [], examples: [], start: { title, hint, open: { view_id: "app", panel } } });
-    const writer = (id: string, title: string, hint: string, panel: string) =>
-      ({ ...add!, capability_id: prefix + "." + id, action: { ...add!.action, scope, intake: intake(id, title, hint, panel) } });
     const overview = definePresentationOverviewAction(prefix + ".overview", 1, "Notes overview", [], scope);
-    const actions: unknown[] = [{ ...list!, action: { ...list!.action, scope } }, writer("add", "New note", "Write a note", "editor"), overview];
-    if (alternate) actions.push(writer("alternate", "Another note", "Write it another way", "alternate-editor"));
+    // The overview's starting point is the add action: its intake says the stage opens to write one (the stage's own page decides how).
+    const intake = { intake_id: "add", item_kind: kind, title: "New note", verb: "New note", describe: "Write a note", accepts: [], examples: [],
+      start: { title: "New note", hint: "Write a note", open: { view_id: "app", panel: "editor" } } };
+    const actions: unknown[] = [{ ...list!, action: { ...list!.action, scope } }, { ...add!, action: { ...add!.action, scope, intake } }, overview];
     if (editorDialog) {
       actions.push(defineSubjectContextAction(prefix + ".context", 1, kind, "Note context", [], scope),
         definePresentationValuesAction(prefix + ".values", 1, distinctForms ? [kind, secondKind] : [kind], "Note fields", [], scope));
       if (distinctForms) actions.push(defineSubjectContextAction(prefix + ".appendix", 1, secondKind, "Appendix context", [], scope));
     }
     manifest.actions = actions as PluginManifest["actions"];
-    manifest.capabilities = { ...manifest.capabilities, consumes: delegated.map(definition => definition.capability_id) };
-    manifest.ui = { contributions: [], views: [{ view_id: "app", slot: "stage", title: "Notes" }] } as unknown as PluginManifest["ui"];
+    const contributionId = manifest.plugin_uuid + ".app";
+    manifest.ui = { contributions: [contributionId], views: [{ view_id: "app", slot: "stage", title: "Notes", contribution_id: contributionId }] } as PluginManifest["ui"];
     manifest.presentation = {
       objects: editorDialog ? [{ kind, fields: [{ key: "title", role: "title" }], forms: { row: { fields: ["title"] }, ...(objectCard ? { card: { fields: ["title"] } } : {}) } },
         ...(distinctForms ? [{ kind: secondKind, fields: [{ key: "title", role: "title" }, { key: "summary", role: "summary" }], forms: { row: { fields: ["title", "summary"] } } }] : [])] : [],
-      overview: { capability_id: overview.capability_id, version: overview.version, start: [start("add"), ...(alternate ? [start("alternate")] : [])] },
+      overview: { capability_id: overview.capability_id, version: overview.version, start: [start] },
     } as PluginManifest["presentation"];
-    files[PLUGIN_PACKAGE_FILES.entry] = `const P = ${JSON.stringify(prefix)}, declared = new Set(${JSON.stringify((actions as Array<{ capability_id: string }>).map(action => action.capability_id))});
+    const descriptor = { contribution_id: contributionId, kind: "primary-page", label: "Notes",
+      surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }], slots: [] };
+    files[PLUGIN_PACKAGE_FILES.entry] = `const P = ${JSON.stringify(prefix)}, descriptor = ${JSON.stringify(descriptor)}, declared = new Set(${JSON.stringify((actions as Array<{ capability_id: string }>).map(action => action.capability_id))});
 const noteKind = ${JSON.stringify(kind)}, appendixKind = ${JSON.stringify(distinctForms ? secondKind : null)};
-const overview = ${JSON.stringify(output)}, delegated = ${JSON.stringify(delegated.map(definition => ({ capability_id: definition.capability_id, version: definition.version })))};
+const overview = ${JSON.stringify(output)};
 export default {
   start(context) {
-    const { storage, actions } = context.services;
+    const { storage } = context.services;
     const notes = () => JSON.parse(storage.get("notes") ?? "[]");
-    const writer = delegate => async (_caller, input) => {
-      if (delegate) await actions.invoke(delegate, null);
-      const rows = notes();
-      rows.push({ id: String(rows.length + 1), text: input.text });
-      storage.set("notes", JSON.stringify(rows));
-      return true;
-    };
     const noteContext = (_caller, { subject_id }) => {
       const note = notes().find(note => note.id === subject_id);
       if (!note) throw Error("Note not found");
       return { subject: { kind: noteKind, id: note.id }, revision: note.id, title: note.text, content: note.text, truncated: false, open: { surface: "workbench", id: note.id } };
     };
-    return { kind: "app", views: [], actions: [
+    return { kind: "app", views: [{ descriptor, render: () => "" }], actions: [
       { capability_id: P + ".list", version: 1, handle: () => notes() },
-      { capability_id: P + ".add", version: 1, handle: writer(delegated[0]) },
-      { capability_id: P + ".alternate", version: 1, handle: writer(delegated[1]) },
+      { capability_id: P + ".add", version: 1, handle: (_caller, input) => {
+        const rows = notes();
+        rows.push({ id: String(rows.length + 1), text: input.text });
+        storage.set("notes", JSON.stringify(rows));
+        return true;
+      } },
       { capability_id: P + ".overview", version: 1, handle: () => ({ ...overview, subjects: ${editorDialog ? "notes().slice(-2).flatMap(note => [noteKind, appendixKind].filter(Boolean).map(kind => ({ kind, id: note.id })))" : "[]"} }) },
       { capability_id: P + ".context", version: 1, handle: noteContext },
       { capability_id: P + ".values", version: 1, handle: (_caller, { subjects, fields }) => {
@@ -78,6 +75,29 @@ export default {
       } },
     ].filter(action => declared.has(action.capability_id)) };
   },
+};
+`;
+    files[PLUGIN_PACKAGE_FILES.client] = `const LIST = { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.list)}, version: 1 };
+export default host => {
+  const list = document.createElement("ul");
+  host.root.replaceChildren(list);
+  let wanted = null;
+  const mark = () => {
+    for (const item of list.children) {
+      const current = item.dataset.recordId === wanted;
+      item.toggleAttribute("aria-current", current);
+      if (current) { item.setAttribute("aria-current", "true"); item.focus(); }
+    }
+  };
+  host.root.addEventListener("molis-work:select-item", event => { wanted = event.detail?.itemId ?? null; event.preventDefault(); mark(); });
+  host.invokeAction(LIST, {}).then(notes => {
+    list.replaceChildren(...notes.map(note => {
+      const item = document.createElement("li");
+      item.tabIndex = -1; item.textContent = note.text; item.dataset.recordId = note.id;
+      return item;
+    }));
+    mark();
+  });
 };
 `;
   }, { scope });

@@ -18,8 +18,8 @@ function sample(more: Partial<PackageInstallSheet> = {}): PackageInstallSheet {
   const s = uiText.text;
   return { preview_id: "specimen", kept_data_incompatible: false, plugin_id: "ac5bc63a-9ccd-4c70-a340-730fbb917e5a", name: s("workbench.package-install-specimens.meeting-check-in"), version: "1.0.0", from_version: null,
     runtime_scope: "project", publisher: { label: "molis-samples", local: true },
-    permissions: [row("storage:private", ""), row("capabilities:call", s("workbench.package-install-specimens.note-absences-in-goals")), row("network:request", "")],
-    jobs: [{ reason: s("workbench.package-install-specimens.monday-reminder-to-import-the-list") }], secrets: [], network: ["calendar.example.com"], ...more };
+    permissions: [row("storage:private", ""), row("network:calendar.example.com", "")],
+    jobs: [{ reason: s("workbench.package-install-specimens.monday-reminder-to-import-the-list") }], secrets: [], ...more };
 }
 
 const view = (stage: PackageInstallView["stage"], sheet: PackageInstallSheet | null, more: Partial<PackageInstallView> = {}): PackageInstallView =>
@@ -35,10 +35,10 @@ const figure = (caption: string, body: string) => `<figure class="mw-catalog__sp
 /** The section the board places after 原处的连接卡. */
 export function renderPackageInstallSection(readText: Say): string {
   const s = uiText.text, first = sample();
-  const upgrade = sample({ version: "1.1.0", from_version: "1.0.0", permissions: [row("storage:private", ""), row("capabilities:call", s("workbench.package-install-specimens.note-absences-in-goals")),
-    row("network:request", ""), row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"), { fresh: true })] });
-  const home = sample({ runtime_scope: "home", publisher: { label: s("workbench.package-install-specimens.molis-samples"), local: false }, permissions: [row("storage:private", "")], network: [] });
-  const keyed = sample({ permissions: [row("storage:private", ""), row("network:request", ""), row("secret:use", "")], secrets: [{ name: "calendar-key", saved: false }] });
+  const upgrade = sample({ version: "1.1.0", from_version: "1.0.0", permissions: [row("storage:private", ""), row("network:calendar.example.com", ""),
+    row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"), { fresh: true })] });
+  const home = sample({ runtime_scope: "home", publisher: { label: s("workbench.package-install-specimens.molis-samples"), local: false }, permissions: [row("storage:private", "")] });
+  const keyed = sample({ permissions: [row("storage:private", ""), row("network:calendar.example.com", ""), row("secret:calendar-key", "")], secrets: [{ name: "calendar-key", saved: false }] });
   const stages: Array<[string, PackageInstallView, number[]]> = [
     [s("workbench.package-install-specimens.first-install-into-the-project"), view("review", first), [720, 560, 375]],
     [s("workbench.package-install-specimens.upgrade-one-more-permission-asked"), view("review", upgrade), [720, 375]],

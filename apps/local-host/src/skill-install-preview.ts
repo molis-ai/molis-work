@@ -22,7 +22,7 @@ export interface PackagedSkillSet {
 type Skill = { declaration: PluginMethodDeclaration; body: string; reader: PluginLocaleReader | null };
 
 const skillsOf = (pkg: PackagedSkillSet): Map<string, Skill> => new Map((pkg.manifest.methods ?? []).map(declaration => [declaration.skill_id,
-  { declaration, body: pkg.agentBodies?.find(item => item.kind === 'method' && item.entry_id === declaration.skill_id)?.body ?? '', reader: pkg.manifest.kind === 'content' ? pkg.localePacks ?? null : null }]));
+  { declaration, body: pkg.agentBodies?.find(item => item.entry_id === declaration.skill_id)?.body ?? '', reader: pkg.manifest.kind === 'content' ? pkg.localePacks ?? null : null }]));
 
 const resourceKey = (skill: Skill) => JSON.stringify((skill.declaration.resources ?? []).map(item => [item.path, item.sha256]).sort());
 

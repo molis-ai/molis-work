@@ -44,7 +44,7 @@ test("real Native AI declarations reach the plugin capability catalog as metered
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "a.sqlite"), projectId: "a" });
   try {
     for (const audience of ["user", "agent", "workflow", "mcp", "plugin"] as const) {
-      const views = await host.inspectActions({ actor_id: "web-user", project_id: "a", audience, permissions: [] }, ref);
+      const views = await host.inspectActions({ actor_id: "web-user", project_id: "a", audience, permissions: [], principal: simulatedPrincipal(audience) }, ref);
       for (const id of ["pages.ai", "pages.generate", "form.questions.draft", "dataset.columns.ai", "lingguang.conversation.message", "cognia.knowledge.query", "images.jobs.start"]) {
         const entries = views.filter(item => item.capability_id === id); assert.ok(entries.length, `${id} for ${audience}`);
         for (const entry of entries) assert.equal(entry.action.execution?.cost, "metered", `${id} for ${audience}`);

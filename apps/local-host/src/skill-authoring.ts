@@ -97,7 +97,7 @@ export class SkillAuthoringService {
   /** The scope's own Skills as kept, read back from the installed package; none when the scope has no such package. */
   private held(installed: Packaged | undefined): FolderSkill[] {
     return (installed?.manifest.methods ?? []).map(method => {
-      const body = (installed!.agentBodies as readonly PluginAgentBody[] | undefined)?.find(item => item.kind === 'method' && item.entry_id === method.skill_id)?.body;
+      const body = (installed!.agentBodies as readonly PluginAgentBody[] | undefined)?.find(item => item.entry_id === method.skill_id)?.body;
       if (body === undefined || method.resources?.length) throw skillErrors.authored_unknown('这个范围里的「我的技能」包不是在设置里写的，不能在这里改；请到插件设置里处理它');
       return folderSkill(method, body);
     });

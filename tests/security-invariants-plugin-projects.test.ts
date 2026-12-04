@@ -209,7 +209,7 @@ test("S-96 RAC-1065-SIGNED a real package queries projects only while its instal
   await client.invoke(person(kept.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const installed = await client.invoke(person(kept.project_id), ref(pluginInstallActions.installed), {}) as { plugins: Array<{ install_id: string; plugin_id: string }> };
   const install = installed.plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID); assert.ok(install);
-  // The caller holds only the action's own declared permission (`storage:private`), not projects:exist: that comes from the installation's grant.
+  // The caller does not hold projects:exist: that comes from the installation's grant.
   const caller = { ...person(kept.project_id), permissions: ["storage:private"] };
   const views = await operationsOf(client, caller);
   const query = (input = {}) => operate(client, caller, views, "notes.list", input);

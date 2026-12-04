@@ -144,7 +144,18 @@ async function enableInstalled(c: InstalledLifecycleContext, release: InstalledR
   grants.assertCurrent?.();
   const state = await withPendingPluginEnable(enable ? record.installation_generation : undefined,
     () => platform.supervisor.enable(pluginId, enable && { ...enable, assertCurrent: check }));
-  if (state.status !== 'running') throw new Error('启用没有完成：' + (c.recoveryErrors.get(pluginId) ?? state.message ?? ''));
+  if (state.status !== 'running') {
+    // The Runtime exposes a code package's actions while it starts it: what refused them is this installation's error in the settings too,
+    // and the installation is off again (not crashed), so the person can switch it on once more.
+    if (state.message && !c.recoveryErrors.has(pluginId)) c.recoveryErrors.set(pluginId, state.message);
+    if (c.recordFor(pluginId)) {
+      c.withdraw(pluginId); platform.supervisor.revoke(pluginId);
+      await platform.runtime.stop(record.install_id).catch((error: unknown) => {
+        if (!(error instanceof ActionError && error.code === 'plugin.state_invalid')) throw error;
+      });
+    }
+    throw new Error('启用没有完成：' + (c.recoveryErrors.get(pluginId) ?? ''));
+  }
   const generation = enable && platform.supervisor.generation(pluginId);
   const assertRunning = enable && (() => {
     if (check().state !== 'running' || generation === undefined || generation !== platform.supervisor.generation(pluginId))

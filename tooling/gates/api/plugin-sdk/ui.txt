@@ -763,11 +763,6 @@ export declare function assertPluginLocales(manifest: PluginLocaleManifest, read
 
 export declare function calendarTitle(year: number, month: number): string;
 
-export declare const contractTextOwner: (contract: {
-    readonly pluginId: string;
-    readonly ui?: unknown;
-}) => TextOwner;
-
 export declare function createTextReader(input: TextReaderInput): UiSayTool;
 
 export declare function cx(...parts: Array<string | false | null | undefined>): string;
@@ -1537,8 +1532,6 @@ export declare function resolveSkin(spec: UiSpecFile, baseline: UiSkinFile, skin
 export declare function resolveUiEnvironment(input: UiEnvironmentInput): UiEnvironmentSnapshot;
 
 export declare function ringSegmentPath(points: number[][]): string;
-
-export declare function sandboxHelpDeclarationProblems(contract: Pick<SandboxPluginContract, "pluginId" | "help" | "ui">): string[];
 
 export declare const say: UiSayTool;
 

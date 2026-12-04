@@ -5,32 +5,12 @@ export interface PluginPackageFile {
   content_base64: string;
 }
 
-/** A role material the signed app package declares (`agent`): a text resource, not executable Agent permissions. */
-export interface PluginAgentBodyDeclaration {
-  name: string;
-  purpose: string;
-  body: string;
-}
-
 /**
- * Wire bytes are signed before the Host projects the role materials into a runtime Manifest. `methods` are the Manifest's own Skill
- * declarations (`PluginMethodDeclaration`), each with its body's path `skills/<skill_id>/SKILL.md` in the package; nothing is derived.
- */
-export type PluginAgentPackageManifest = Omit<PluginManifest, "agent"> & {
-  agent?: PluginAgentBodyDeclaration[];
-};
-
-/** What a package's `manifest.json` holds: a plain Manifest, or one whose `agent` lists role bodies. */
-export type PluginPackageManifest = PluginManifest | PluginAgentPackageManifest;
-
-/**
- * A decoded text resource with its identity: a role material's derived id, or a method's own `skill_id`, and a method's `summary` as
- * its purpose. Trust comes from the installation, not this text.
+ * A method's body as its package ships it (`skills/<skill_id>/SKILL.md`), with the method's own `skill_id` as its id and its `summary`
+ * as its purpose. Trust comes from the installation, not this text.
  */
 export interface PluginAgentBody {
-  kind: "role" | "method";
   entry_id: string;
-  prompt_id?: string;
   name: string;
   purpose: string;
   body: string;
@@ -39,7 +19,7 @@ export interface PluginAgentBody {
 }
 
 export interface PluginPackagePayload {
-  manifest: PluginPackageManifest;
+  manifest: PluginManifest;
   files: PluginPackageFile[];
 }
 

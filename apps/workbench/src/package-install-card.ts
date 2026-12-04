@@ -18,7 +18,7 @@ export interface PackageInstallSheet {
   preview_id: string; kept_data_incompatible: boolean; plugin_id: string; name: string; version: string; from_version: string | null;
   runtime_scope: "home" | "project";
   publisher: { label: string; local: boolean };
-  permissions: PackageInstallPermission[]; jobs: Array<{ reason: string }>; secrets: Array<{ name: string; saved: boolean }>; network: string[];
+  permissions: PackageInstallPermission[]; jobs: Array<{ reason: string }>; secrets: Array<{ name: string; saved: boolean }>;
 }
 /** What the markup reads. */
 export interface PackageInstallView {
@@ -45,8 +45,10 @@ function words(t: Say, sheet: PackageInstallSheet, row: PackageInstallPermission
   const kind = row.permission.slice(0, row.permission.indexOf(":") >= 0 ? row.permission.indexOf(":") : row.permission.length), said = row.reason || row.meaning || "";
   if (kind === "storage") return { icon: "database", tint: "blue", name: t("workbench.package-install-card.keep-its-own-data"),
     note: sheet.runtime_scope === "home" ? t("workbench.package-install-card.one-copy-for-all-projects") : t("workbench.package-install-card.stays-in-this-project") };
-  if (kind === "network") return { icon: "globe", tint: "amber", tag: t("workbench.package-install-card.online"), name: t("workbench.package-install-card.reach-websites"),
-    note: sheet.network.length ? t("workbench.package-install-card.only-sites", { sites: sheet.network.join(", ") }) : said };
+  if (kind === "network") return { icon: "globe", tint: "amber", tag: t("workbench.package-install-card.online"), name: t("workbench.package-install-card.reach-websites"), note: said };
+  // Agreeing lets it read any public web page, with no list of sites (user decision 2026-12-03): the sheet says so plainly.
+  if (row.permission === "materials:fetch") return { icon: "globe", tint: "amber", tag: t("workbench.package-install-card.online"),
+    name: t("workbench.package-install-card.read-public-pages"), note: said };
   if (kind === "secret") return { icon: "key", tint: "amber", name: t("workbench.package-install-card.use-keys-you-save"),
     note: sheet.secrets.length ? t("workbench.package-install-card.keys-named", { count: sheet.secrets.length, names: sheet.secrets.map(item => item.name).join(", ") }) : said };
   if (kind === "capabilities") return { icon: "target", tint: "green", name: t("workbench.package-install-card.use-other-plugins"), note: said };

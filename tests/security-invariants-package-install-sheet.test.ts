@@ -75,10 +75,10 @@ test("S-package-install-sheet PBU-47-2 the sheet shows what the verified package
   // Batch 113 X-1a: there are no trust tiers; the sheet names the publisher the Manifest declares, and whether this Home signed it.
   assert.deepEqual(view.publisher, { label: "example", local: false });
   // Install means grant: the sheet lists every permission the package asks for, with no switch; agreeing allows them all.
-  assert.deepEqual(view.permissions.map(row => [row.permission, row.fresh]), [["storage:private", false], ["network:request", false], ["secret:use", false]]);
+  // The rows are the package's own Manifest permissions (batch 113 X-2a), each with the platform's meaning of its kind.
+  assert.deepEqual(view.permissions.map(row => [row.permission, row.fresh]), [["storage:private", false], ["network:api.example.test", false]]);
   for (const row of view.permissions) assert.deepEqual(Object.keys(row).sort(), ["fresh", "meaning", "permission", "reason"], `${row.permission} carries no switch`);
-  assert.deepEqual(view.secrets, [{ name: "calendar-key", saved: false }]);
-  assert.deepEqual(view.network, ["api.example.test"]);
+  assert.deepEqual(view.secrets, []);
 });
 
 // Confirming installs and starts the package, and a signed package runs only under macOS Seatbelt (`sandbox.unsupported_platform` elsewhere).
@@ -104,39 +104,35 @@ test("S-package-install-sheet PBU-47-3 a preview is confirmed only by the page w
     await refusedWith(await c.sheet(page, { operation: "confirm", preview_id: view.preview_id, secrets }), 400, "actions.input_invalid");
   }
   // A confirmation that names switches (the retired `optional` field) is refused before anything is asked of the install provider.
-  for (const optional of [["model:invoke"], ["network:request"]]) {
+  for (const optional of [["model:invoke"], ["network:api.example.test"]]) {
     const view = await previewed(await c.sheet(page, { operation: "preview", bundle: sheetPackage(publisher) }));
     await refusedWith(await c.sheet(page, { operation: "confirm", preview_id: view.preview_id, optional }), 400, "actions.input_invalid");
   }
   assert.equal(await c.state(), before, "nothing was installed");
 });
 
-test("S-package-install-sheet PBU-47-4 the person's one consent installs with every permission the package asks for and seals the keys they typed; an upgrade keeps them all", mac, async t => {
+test("S-package-install-sheet PBU-47-4 the person's one consent installs with every permission the package asks for; an upgrade keeps them all", mac, async t => {
   const c = await sheetHome(t), publisher = newPublisher();
   const page = await c.open();
   const view = await previewed(await c.sheet(page, { operation: "preview", bundle: sheetPackage(publisher) }));
-  const confirmed = await c.sheet(page, { operation: "confirm", preview_id: view.preview_id,
-    secrets: [{ name: "calendar-key", header: "Authorization", value: KEY_VALUE }] });
+  const confirmed = await c.sheet(page, { operation: "confirm", preview_id: view.preview_id });
   const text = await confirmed.text();
   assert.equal(confirmed.status, 200, text);
   // What the page may hear is the plugin and its version; where it opens (`open_surface`) is for the shell's own 「打开」.
   const { open_surface: _open, ...done } = JSON.parse(text) as Record<string, unknown>;
   assert.deepEqual(done, { plugin_id: ID, version: "1.0.0", publisher_key_id: publisher.identity });
-  assert.ok(!text.includes(KEY_VALUE), "a key never comes back");
   const granted = async () => [...(await partitionInstallation(c.f.host, c.project, ID)).install.grants].sort();
-  assert.deepEqual(await granted(), ["network:request", "secret:use", "storage:private"]);
+  assert.deepEqual(await granted(), ["network:api.example.test", "storage:private"]);
 
-  // The next version asks for nothing new. Its sheet lists the same permissions and that the key is saved; upgrading keeps every one.
+  // The next version asks for nothing new. Its sheet lists the same permissions; upgrading keeps every one.
   const next = await previewed(await c.sheet(page, { operation: "preview", bundle: sheetPackage(publisher, "1.1.0") }));
   assert.deepEqual([next.version, next.from_version], ["1.1.0", "1.0.0"]);
-  assert.deepEqual(next.permissions.map(row => [row.permission, row.fresh]), [["storage:private", false], ["network:request", false], ["secret:use", false]]);
-  assert.deepEqual(next.secrets, [{ name: "calendar-key", saved: true }]);
-  assert.ok(!JSON.stringify(next).includes(KEY_VALUE));
+  assert.deepEqual(next.permissions.map(row => [row.permission, row.fresh]), [["storage:private", false], ["network:api.example.test", false]]);
   const upgraded = await c.sheet(page, { operation: "confirm", preview_id: next.preview_id });
   assert.equal(upgraded.status, 200, await upgraded.clone().text());
   const { open_surface: _again, ...moved } = await upgraded.json() as Record<string, unknown>;
   assert.deepEqual(moved, { plugin_id: ID, version: "1.1.0", publisher_key_id: publisher.identity });
-  assert.deepEqual(await granted(), ["network:request", "secret:use", "storage:private"]);
+  assert.deepEqual(await granted(), ["network:api.example.test", "storage:private"]);
   assert.equal((await c.overview()).plugins.find(row => row.plugin_id === ID)!.version, "1.1.0");
 });
 

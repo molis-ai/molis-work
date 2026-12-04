@@ -2,6 +2,7 @@ import { projectInstallation } from "./fixtures/signed-package-host.js";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { execFileSync } from "node:child_process";
 import { openTestHome } from "./fixtures/test-home.js";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { packageMethod, signedMethodPackage, signedPackage, newPublisher, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { person } from "./fixtures/home-sandbox.js";
@@ -420,10 +421,14 @@ test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold r
     await assert.rejects(install(a, later("1.3.0", "1.2.0", 3, "失败的新正文", true)));
     complete(); assert.equal(bodyNow(), "新的默认做法", "a failed upgrade keeps the running version's method");
     await h.close(); await host.close();
+    // Like the resident Host's next start, each later Host binds the Home's project catalog, so the partition reads its members (UPP-21).
+    const reopened = () => { const next = new MolisWorkLocalHost({ homeDirectory: h.home, completeText: null }); next.configurePersonalPlanning(h.home, withMolisWorkProjectCatalog); return next; };
     const cold = execFileSync(process.execPath, ["--input-type=module", "-e", `
       import { MolisWorkLocalHost, homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
+      import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
       const [home, reference] = process.argv.slice(1);
       const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+      host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
       try {
         const ref = JSON.parse(reference);
         await host.inspectActions({ actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: ref.project_id, permissions: [] }, ref);
@@ -432,13 +437,13 @@ test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold r
     `, h.home, JSON.stringify(a.reference)], { encoding: "utf8", timeout: 30_000, maxBuffer: 4 * 1024 * 1024 });
     const persisted = JSON.parse(cold.split("\n").find(line => line.startsWith('{"recovered":'))!);
     assert.equal(persisted.methods.filter((item: { owner_id: string }) => item.owner_id === PACKAGE_PLUGIN_ID).length, 1);
-    host = new MolisWorkLocalHost({ homeDirectory: h.home, completeText: null });
+    host = reopened();
     await host.inspectActions(person(a.project_id), a.reference); complete(); assert.equal(bodyNow(), "新的默认做法");
     const directory = new PluginPackageStore(h.home).load(PACKAGE_PLUGIN_ID, publisher.identity, "1.2.0").directory;
     await host.close();
     const stored = join(directory, "bundle.json"); chmodSync(stored, 0o600);
     const changed = JSON.parse(readFileSync(stored, "utf8")); changed.payload.files.find((item: { path: string }) => item.path === "skills/proofread/SKILL.md").content_base64 = Buffer.from("被篡改的正文").toString("base64"); writeFileSync(stored, JSON.stringify(changed)); chmodSync(stored, 0o400);
-    host = new MolisWorkLocalHost({ homeDirectory: h.home, completeText: null }); await host.inspectActions(person(a.project_id), a.reference);
+    host = reopened(); await host.inspectActions(person(a.project_id), a.reference);
     assert.equal(methods().length, 0, "a tampered kept package registers no method");
   } finally { await host.close(); }
 });

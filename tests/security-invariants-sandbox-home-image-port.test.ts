@@ -24,12 +24,12 @@ const refused = (code: string) => (error: unknown) => (error as { code?: string 
 const IMAGE = { read_permission: "image:read", write_permission: "image:write", generate_permission: "image:generate" } as const;
 
 /** A Manifest that declares image generation, with `permissions` declared (all four by default). */
-function imageManifest(pluginId: string, options: { store_name?: string; permissions?: readonly string[] } = {}): PluginManifest {
+function imageManifest(pluginId: string, options: { permissions?: readonly string[] } = {}): PluginManifest {
   const permissions = options.permissions ?? [IMAGE.read_permission, IMAGE.write_permission, IMAGE.generate_permission, "model:invoke"];
   return { plugin_uuid: pluginId, version: "1.0.0", name: "image port", kind: "app", publisher: { publisher_id: "example", signature: "probe-image" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "probe" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [],
-    image_generation: { store_name: options.store_name ?? "images", ...IMAGE } } as PluginManifest;
+    image_generation: IMAGE } as PluginManifest;
 }
 
 function platformHome(directory: string): Parameters<typeof pluginImageGenerationFor>[0] {
@@ -63,7 +63,7 @@ test("BL-491 RAC-2631 a Manifest that declares image generation without each per
 });
 
 /** A Home with an inference owner and a provider on this machine, and the image client the Host builds for a plugin that declared generation. */
-async function rig(t: test.TestContext, options: { store_name?: string } = {}) {
+async function rig(t: test.TestContext) {
   const previous = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();
   const home = await mkdtemp(join(tmpdir(), "plugin-image-port-"));
   const owner = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
@@ -76,7 +76,7 @@ async function rig(t: test.TestContext, options: { store_name?: string } = {}) {
   });
   const address = provider.address(); assert.ok(address && typeof address === "object");
   const origin = `http://127.0.0.1:${address.port}`, url = `${origin}/v1`;
-  const manifest = imageManifest(PLUGIN, options);
+  const manifest = imageManifest(PLUGIN);
   const definition: PluginDefinition = { manifest, async start() { return { kind: "app", views: [], actions: [] }; } };
   const grants = manifest.permissions.map(entry => entry.permission);
   const context = startContext(PLUGIN, grants);
@@ -149,15 +149,6 @@ test("BL-491 RAC-2632 bind and unbind need a command, generate a concurrent acti
   await assert.rejects(r.inAction(image => image.generate(request), undefined, serial), refused("plugin.image_concurrent_required"), "generate in a serial action");
   await assert.rejects(r.inAction(image => image.generate(request), r.grants.filter(item => item !== "model:invoke")), refused("plugin.image_permission_undeclared"), "generate without model:invoke");
   assert.deepEqual(r.requests, [], "nothing was sent to the provider");
-});
-
-test("BL-491 RAC-2631 what a declaration names does not move a plugin's slots: one that names another plugin's namespace still binds only under its own", async t => {
-  const r = await rig(t, { store_name: pluginImageNamespace(OTHER) });
-  const pinned = r.account("pinned", r.origin);
-  await r.inAction(image => image.bind({ slot_id: "main", base_url: r.url }, pinned));
-  assert.equal(r.bound(), pinned, "bound under the name derived from its own UUID");
-  assert.equal(r.boundUnder(pluginImageNamespace(OTHER)), null, "never under the name it declared");
-  assert.equal(r.boundUnder("images"), null);
 });
 
 test("BL-491 RAC-2655 a connection the person pinned is bound by the plugin and used to generate, and an action without the permission cannot even ask", async t => {

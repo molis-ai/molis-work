@@ -94,7 +94,7 @@ test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, the sheet 
 
   // Made-up opens from the frame: a target with a name more, a message with a field more, no package, a bad id.
   await child.evaluate(`(() => { const port = window.isPort, bundle = ${JSON.stringify(bundle)};
-    port.postMessage({ type: "package-install-open", id: 90, target: { bundle, optional: ["network:request"] } });
+    port.postMessage({ type: "package-install-open", id: 90, target: { bundle, optional: ["network:api.example.test"] } });
     port.postMessage({ type: "package-install-open", id: 91, target: { bundle }, consent: true });
     port.postMessage({ type: "package-install-open", id: 92, target: { bundle: "text" } });
     port.postMessage({ type: "package-install-open", id: -1, target: { bundle } });

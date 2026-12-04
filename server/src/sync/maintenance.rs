@@ -1,4 +1,5 @@
-use super::protocol::{ApiResult, Failure, string};
+use crate::error::{ApiResult, Failure};
+use crate::validation::string;
 use serde_json::{Value, json};
 use wasm_bindgen::JsValue;
 use worker::{Bucket, D1Database, Env};
@@ -24,7 +25,7 @@ pub(crate) async fn claim(
         db.prepare("DELETE FROM sync_events WHERE space=?1 AND namespace=?2 AND key=?3 AND revision<>?4 AND EXISTS(SELECT 1 FROM sync_heads h WHERE h.space=?1 AND h.namespace=?2 AND h.key=?3 AND h.revision=?4 AND h.purged_at IS NOT NULL)").bind(&args)?,
     ]).await?;
     let purged=db.prepare("SELECT 1 FROM sync_heads WHERE space=?1 AND namespace=?2 AND key=?3 AND revision=?4 AND purged_at IS NOT NULL").bind(&args)?.first::<Value>(None).await?;
-    super::protocol::require(purged.is_some(), 409, "SYNC_RETENTION_CONFLICT")?;
+    crate::error::require(purged.is_some(), 409, "SYNC_RETENTION_CONFLICT")?;
     cascade_expired_projects(db, Some(space)).await?;
     Ok(())
 }
@@ -190,9 +191,9 @@ async fn collect_generation(
     Ok(())
 }
 pub(crate) async fn sweep(env: &Env, scope: Option<&str>) -> ApiResult<Value> {
-    super::write_mode::require_write(env)?;
+    crate::write_mode::require_write(env)?;
     let db = env.d1("DB")?;
-    super::quota::validate_schema(&db).await?;
+    super::schema::validate(&db).await?;
     db.prepare("DELETE FROM sync_rate_windows WHERE window<unixepoch()/60-1440")
         .run()
         .await?;
@@ -247,5 +248,15 @@ async fn scan_orphans(db: &D1Database, bucket: &Bucket) -> ApiResult<()> {
         JsValue::NULL
     };
     db.prepare("INSERT INTO sync_maintenance_state VALUES(1,?) ON CONFLICT(id) DO UPDATE SET cursor=excluded.cursor").bind(&[cursor])?.run().await?;
+    Ok(())
+}
+
+/// Maintenance keeps a strict shared limit across Cloudflare locations.
+pub(crate) async fn admit_maintenance(db: &D1Database, bucket: &str) -> ApiResult<()> {
+    let row=db.prepare("INSERT INTO sync_rate_windows VALUES (?,unixepoch()/60,1) ON CONFLICT(bucket) DO UPDATE SET hits=CASE WHEN sync_rate_windows.window=unixepoch()/60 THEN sync_rate_windows.hits+1 ELSE 1 END,window=unixepoch()/60 RETURNING hits")
+        .bind(&[bucket.into()])?.first::<Value>(None).await?.ok_or(Failure(503,"SYNC_UNAVAILABLE"))?;
+    if row["hits"].as_i64().is_none_or(|hits| hits > 20) {
+        return Err(Failure(429, "SYNC_RATE_LIMITED"));
+    }
     Ok(())
 }

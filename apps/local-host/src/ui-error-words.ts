@@ -20,6 +20,7 @@ const COMMON_ERROR_KEYS = [
   "common.error.too-large",
   "common.error.image-over-runtime-size",
   "common.error.images-over-runtime-total",
+  "common.error.runtime-room-full",
   "common.error.rate-limited",
   "common.error.cancelled",
   "common.error.internal",
@@ -253,6 +254,8 @@ function classifyTechnicalMessage(message: string): CommonErrorKey | null {
   if (/\bEFFECT_RECONCILE_REQUIRED\b/u.test(trimmed)) return "common.error.outcome-unknown";
   if (/\bROOT_PATH_PROTECTED\b/u.test(trimmed)) return "common.error.path-protected";
   if (/\bSTORAGE_UNAVAILABLE\b/u.test(trimmed)) return "common.error.storage-unavailable";
+  // Only the pool's own message names the total capacity; the runtime's other size limits share the code.
+  if (/\bRESOURCE_LIMIT_EXCEEDED\b[\s\S]*\btotal (?:resource )?capacity limit\b/u.test(trimmed)) return "common.error.runtime-room-full";
 
   // Prologue / model codes
   if (/\bMODEL_AUTH\b/u.test(trimmed) || (/\bMODEL_HTTP_ERROR\b/u.test(trimmed) && /\b(?:401|403)\b/u.test(trimmed))) {

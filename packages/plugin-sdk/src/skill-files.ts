@@ -4,7 +4,7 @@ import type { PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/pl
 import { skillTranslationPath } from "./skill-declarations.js";
 
 // The files Manifest `methods` declare, read from a signed package's files: each Skill's body at `skills/<skill_id>/SKILL.md` and each
-// of its resources. A content package and a sandbox app package ship them the same way and are read by this one function
+// of its resources. A content package and a code package ship them the same way and are read by this one function
 // (specs/skill-packs/contract-design.md §4); which other files each package may hold is the caller's.
 
 /** One Skill's body as the package ships it, read and checked against its declaration. */

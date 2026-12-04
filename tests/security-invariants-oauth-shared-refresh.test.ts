@@ -12,7 +12,7 @@ import { completeApiOAuth, connectorProtocolSecrets, createPluginConnectionsPort
   pluginSlotScope, readConnectorAccount, startApiOAuth, startSharedRefresh, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration } from "@molis-ai/molis-work-app-local-host";
 import { createCatalogIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { createCallConnectionsClient, createPluginConnectionsClient, type PluginConnectionDispatch, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
+import { createPluginConnectionsClient, type PluginConnectionDispatch, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { connectionsProbe, grantConnections } from "./fixtures/connections-runtime.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
@@ -30,10 +30,8 @@ import { alternateAsanaIntegration } from "./fixtures/alternate-asana.js";
 // - RAC-2458～2461 (T-218): the person closing a plugin page, its request ending, and an in-process plugin aborting its own request are
 //   the caller leaving: the platform aborts them as `actions.cancelled`, so the rotated tokens are kept. Only while the call still has its
 //   authority: one that has lost it is aborted for that, and keeps nothing (a page whose activation is withdrawn, a plugin without its grant).
-// - RAC-2462～2464 (T-218 M1): a sandboxed integration hands in no signal of its own; the one its request carries is the broker's lifetime
-//   of the call, whose reason (`sandbox.stopped`) is the platform's and passed on as it is, so a stopped integration keeps nothing.
 // - RAC-2420 (T-296): a call whose authority is withdrawn while the shared refresh is out, its signal never aborted, is a withdrawal,
-//   not a cancellation: `outcome()` says `discard` and nothing of the answer is written. No broker, so it runs on every platform.
+//   not a cancellation: `outcome()` says `discard` and nothing of the answer is written. It runs on every platform.
 //   Covered by the RAC-1085 case below ("a call that lost its authority while its refresh was out keeps nothing of the answer, even
 //   with another caller cancelled"), whose `alone` subcase walks the same path; its own duplicate case was removed (T-342).
 // - RAC-1087: a connection bound to another plugin, publisher or token endpoint, or to none, is marked for reauthorization before its
@@ -544,27 +542,6 @@ test("S-95 RAC-2460 RAC-2461 a plugin aborting its own request is a cancellation
       assert.deepEqual(net.reads, []);
     } finally { net.releaseAll(); }
   });
-});
-
-// T-218 M1: a sandboxed plugin cannot hand in a signal of its own (broker.ts); the one a sandboxed integration's request carries is the broker's
-// lifetime of the call, ended by the platform (`sandbox.stopped` when the integration is switched off or removed). Its reason is passed on as
-// it is, current call or not, so a shared refresh reads it as the platform's and keeps nothing (RAC-2463 runs the real broker on darwin).
-test("S-95 RAC-2462 a sandboxed integration's request ended by the broker carries the broker's own reason, never made a cancellation", async () => {
-  for (const lost of [false, true]) {
-    let current = true, reason: unknown;
-    const control = connectorControl({ current: () => { if (!current) throw new ActionError("actions.forbidden", "这次拉取已失去授权"); } });
-    const port = { request: (_connection: unknown, dispatch: PluginConnectionDispatch) => new Promise<never>((_resolve, reject) => {
-      dispatch.signal.addEventListener("abort", () => { reason = dispatch.signal.reason; reject(reason); }, { once: true });
-    }), describe: () => ({ bound: true }) };
-    const client = createCallConnectionsClient(port, { plugin_id: "e885332e-5efa-47ca-a77d-45afe93fba22", service_id: "asana", connection_id: "connection" }, "source", control);
-    const broker = new AbortController(), answered = client.request("source", { url: ASANA_ME, signal: broker.signal });
-    await turn();
-    if (lost) current = false;
-    const stopped = new ActionError("sandbox.stopped", "沙箱已停止");
-    broker.abort(stopped);
-    await assert.rejects(answered);
-    assert.equal(reason, stopped, lost ? "a call no longer current still carries the broker's reason" : "a current call ended by the broker is not a cancellation");
-  }
 });
 
 // #1479 second review, advice 1 (W5-11 §7 slice 6): once the answer of a sent refresh is to be dropped because a call lost its authority,

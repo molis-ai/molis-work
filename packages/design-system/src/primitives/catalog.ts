@@ -1,7 +1,7 @@
 import { renderCatalogExamples } from "../catalog-examples.js";
 import { escapeHtml, icon, renderButton, renderDirectoryRow, renderStatusMark, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ICON_LIBRARY } from "../icons.js";
-import { baselineToken } from "../baseline.js";
+import { BASELINE_SPEC, baselineToken } from "../baseline.js";
 import { renderStateRingCatalog } from "./status-ring-catalog.js";
 import { renderProjectMonogram } from "../monogram.js";
 import { MW_ACTION_TONES, MW_CONTENT_MARKS, MW_CONTENT_SURFACES, MW_HUES, MW_STATUS_TONES, MW_SURFACES, MW_TYPE_TONES, type MwContentMarkId, type MwHueId } from "../palette.js";
@@ -20,7 +20,7 @@ import { lookSections } from "./catalog-appearance.js";
 import { APPEARANCE_BOARD_STYLES } from "./catalog-appearance-styles.js";
 import { PRESENTATION_BOARD_STYLES, presentationSection, type CatalogPresentationPlugin } from "./catalog-presentation.js";
 import { PRESENTATION_FORM_STYLES } from "../styles/presentation.js";
-import { componentText, PLUGIN_COMPONENTS } from "../plugin-components.js";
+import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SKILL_SELECTION_BOARD_STYLES, skillLineSection, skillWhySection } from "./catalog-skill-selection.js";
 import { itemChoiceSection, itemDetailsSection, listDetailSection, SKILL_PACK_BOARD_STYLES, statusLinkSection } from "./catalog-skill-packs.js";
 import { CAPABILITY_PACK_BOARD_STYLES, adoptBarSection, askRowSection, cellGridSection, detailTrailSection, iconCountsSection, itemGroupSection, leaveBarSection, nowBlockSection, placeholderListSection, replayGridSection, stateRowsSection, stickyDetailSection, textCountSection, usageSection } from "./catalog-capability-packs.js";
@@ -30,8 +30,11 @@ import { RECOVERY_BOARD_STYLES, recoverySections } from "./recovery-parts.js";
 import { CODING_BASICS_BOARD_STYLES, codingBasicsSection } from "./coding-basics.js";
 import { HOME_PAGE_ADOPTION_BOARD_STYLES, homePageAdoptionSections } from "./catalog-home-page-adoption.js";
 
-export const PRIMITIVE_CATALOG_IDS = PLUGIN_COMPONENTS.map(({ kind }) => kind);
-const catalogComponents = new Map(PLUGIN_COMPONENTS.map(component => [component.kind, component]));
+/** The baseline's UI catalog components (`BASELINE_SPEC.components`): the board lists one entry per kind. */
+const CATALOG_COMPONENTS = BASELINE_SPEC.components;
+export const PRIMITIVE_CATALOG_IDS = CATALOG_COMPONENTS.map(({ kind }) => kind);
+const catalogComponents = new Map(CATALOG_COMPONENTS.map(component => [component.kind, component]));
+const componentText = (ref: TextRef, read: (key: string) => string): string => "literal" in ref ? ref.literal : read(ref.key);
 
 const SURFACE_ROLE_KEY: Record<typeof MW_SURFACES[number]["token"], string> = {
   "--page": "workbench.catalog-board.ds.pal-surf-page",

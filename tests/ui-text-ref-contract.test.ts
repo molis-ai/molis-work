@@ -10,21 +10,25 @@ import {
   type TextDateStyle,
   type TextRef,
 } from "@molis-ai/molis-work-contracts/platform/ui";
-import { assertMatches, assertSchema } from "@molis-ai/molis-work-plugin-sandbox";
+import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
+import { assertJsonMatches, assertJsonSchema, type JsonSchemaFailure } from "@molis-ai/molis-work-plugin-sdk";
 
 // The schema half of FSS-42 and FSS-45 (specs/font-and-skin-system/spec.md §11). The other half belongs to the SDK's
 // `textRefProblems` and is proved with it (slice T4): `{ literal: false }`, `{}`, `{ key, literal }`, an argument without its value.
 
 const OWNER = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
+const fail: JsonSchemaFailure = (kind, reason) => { throw Object.assign(new Error(reason), { kind }); };
+const assertSchema = (schema: unknown): void => assertJsonSchema(schema, fail);
+const assertMatches = (schema: JsonSchema, value: unknown): void => assertJsonMatches(schema, value, fail);
 
 const refused = (schema: typeof TEXT_REF_SCHEMA, value: unknown, reason: RegExp) =>
-  assert.throws(() => assertMatches(schema, value), (error: Error & { code?: string }) => {
-    assert.equal(error.code, "sandbox.schema_mismatch");
+  assert.throws(() => assertMatches(schema, value), (error: Error & { kind?: string }) => {
+    assert.equal(error.kind, "schema_mismatch");
     assert.match(error.message, reason);
     return true;
   });
 
-test("FSS-45: both schemas are valid SandboxSchemas, and the owned one is the declared one plus an optional owner", () => {
+test("FSS-45: both schemas are valid JSON schemas, and the owned one is the declared one plus an optional owner", () => {
   assertSchema(TEXT_REF_SCHEMA);
   assertSchema(OWNED_TEXT_REF_SCHEMA);
   const { owner, ...others } = OWNED_TEXT_REF_SCHEMA.properties ?? {};

@@ -15,7 +15,6 @@ type SurfaceSample = {
   pending: boolean;
   catalog: ReturnType<typeof surfaceHomeDirectory>;
   catalogRetained?: true;
-  formOnly: (view: ActionView) => boolean;
   deadline?: ReturnType<typeof startSurfaceRead>;
   readonly views: Set<ActionView>;
   readonly fallbacks: Map<string, SurfaceFallbackProof>;
@@ -31,11 +30,11 @@ const reading = new AsyncLocalStorage<SurfaceSample>();
 
 /** The protected entry receives the original sample, not a later lookup by returned action or installation ids. */
 export async function withSurfaceSample<Result>(store: LocalProjectDatabase, position: SurfaceSample["position"],
-  catalog: SurfaceSample["catalog"], formOnly: SurfaceSample["formOnly"], deadline: SurfaceSample["deadline"], compose: () => Promise<Result>,
+  catalog: SurfaceSample["catalog"], deadline: SurfaceSample["deadline"], compose: () => Promise<Result>,
   discussionViews?: NonNullable<SurfaceComposePorts["discussion"]>["views"], request?: SurfaceSample["request"]) {
   let discussionGroups: readonly SurfaceGroup[] | undefined;
   let discussionReasons: readonly (OwnedTextRef | undefined)[] | undefined;
-  const sample: SurfaceSample = { store, position, catalog, formOnly, deadline, request, pending: true, views: new Set(), fallbacks: new Map(),
+  const sample: SurfaceSample = { store, position, catalog, deadline, request, pending: true, views: new Set(), fallbacks: new Map(),
     ...(discussionViews ? { discussion: { views: discussionViews, keep(groups, reasons) { discussionGroups = groups; discussionReasons = reasons; } } } : {}) };
   try {
     const description = await reading.run(sample, compose);
@@ -67,7 +66,7 @@ export async function withSurfaceSample<Result>(store: LocalProjectDatabase, pos
 
 /** A trusted slot correction uses the same single-contribution catalog as its rendering. */
 export function withSlotCorrectionCatalog<Result>(store: LocalProjectDatabase, catalog: SurfaceSample["catalog"], correct: () => Promise<Result>) {
-  return reading.run({ store, position: "plugin-slot", pending: true, catalog, formOnly: () => false, views: new Set(), fallbacks: new Map() }, correct);
+  return reading.run({ store, position: "plugin-slot", pending: true, catalog, views: new Set(), fallbacks: new Map() }, correct);
 }
 
 export function surfaceSampleFor(store: LocalProjectDatabase, position: SurfaceSample["position"]) {

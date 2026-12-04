@@ -7,7 +7,7 @@ import {
 } from "../platform/blueprints.js";
 import { objectSchema } from "../platform/object-schema.js";
 import type { ContractDescriptor } from "../platform/package.js";
-import type { SandboxSchema } from "../platform/plugin-sandbox.js";
+import type { JsonSchema } from "../platform/json.js";
 
 /** The homepage service's public contract (specs/scene-and-page-contract/spec.md §6): the basic homepage, generated page versions, approval, and runtime isolation. */
 export const servicesHomeContract = {
@@ -140,17 +140,17 @@ const exactAction = {
   ...ACTION_REFERENCE_SCHEMA,
   properties: { ...ACTION_REFERENCE_SCHEMA.properties, version },
   required: [...exactFields],
-} satisfies SandboxSchema;
+} satisfies JsonSchema;
 const actions = { type: "array", maxItems: 100, items: exactAction } as const;
-const fileIdentity = { path: text, media_type: { type: "string", enum: [...mediaTypes] } satisfies SandboxSchema };
+const fileIdentity = { path: text, media_type: { type: "string", enum: [...mediaTypes] } satisfies JsonSchema };
 const sourceFile = objectSchema({ ...fileIdentity, text: { type: "string" } });
-const sandboxFile = { ...sourceFile, required: [...sourceFile.required] } satisfies SandboxSchema;
+const sandboxFile = { ...sourceFile, required: [...sourceFile.required] } satisfies JsonSchema;
 const pageContent = { title: text, entry: text, actions };
 const draftShape = objectSchema({ ...pageContent, files: fileList(sandboxFile) });
-const draft = { ...draftShape, required: [...draftShape.required] } satisfies SandboxSchema;
+const draft = { ...draftShape, required: [...draftShape.required] } satisfies JsonSchema;
 
 /** Also the body schema of the homepage content proposal. The SDK checks paths, bytes, and exact references. */
-export const HOME_PAGE_DRAFT_SCHEMA: SandboxSchema = draft;
+export const HOME_PAGE_DRAFT_SCHEMA: JsonSchema = draft;
 
 const metadata = objectSchema({
   ...fileIdentity, bytes: { type: "integer", minimum: 0, maximum: HOME_PAGE_LIMITS.fileBytes }, sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },

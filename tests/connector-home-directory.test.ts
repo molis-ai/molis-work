@@ -7,7 +7,7 @@ import type { ConnectorDirectoryEntry } from "@molis-ai/molis-work-contracts/ser
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { connectorDirectory, connectorManagementActions, connectorSetupAction, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 
 // RAC-2466 to RAC-2470 (BL-740, T-119): the settings cards and the new-connection paths read the Home's integration registry, so a service an

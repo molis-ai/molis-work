@@ -7,7 +7,6 @@ import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_METHOD_ACTIONS, ASSISTANT_RULE_A
 import { assistantThreadActions } from "./assistant/assistant-thread-actions.js";
 import { computerRecordActions } from "./computer/computer-record-source.js";
 import { HOME_PROVIDER_DEFINITIONS, HOME_SCENES } from "./home-actions.js";
-import { PLATFORM_CAPABILITY_ACTIONS } from "./installed-plugin-catalog.js";
 import { PROJECT_GUIDANCE_DEFINITIONS } from "./project-guidance-actions.js";
 import { RUNTIME_SETTING_DEFINITIONS } from "./project-runtime-setting-actions.js";
 import { PROJECT_WORKSPACE_DEFINITIONS } from "./project-workspace-actions.js";
@@ -33,7 +32,7 @@ type Identity = Pick<ActionDefinition, "capability_id" | "version">;
  */
 export const platformActions = (): readonly Identity[] => [
   ...SURFACE_ACTION_DEFINITIONS, ...RUNTIME_SETTING_DEFINITIONS, ...PROJECT_WORKSPACE_DEFINITIONS, ...ARTIFACT_ACTIONS, ...SYSTEM_MATERIALS_DEFINITIONS,
-  ...PROJECT_GUIDANCE_DEFINITIONS, ...CHARACTERS_ACTIONS, ...HOME_PROVIDER_DEFINITIONS, ...PLATFORM_CAPABILITY_ACTIONS,
+  ...PROJECT_GUIDANCE_DEFINITIONS, ...CHARACTERS_ACTIONS, ...HOME_PROVIDER_DEFINITIONS,
   ...Object.values(ASSISTANT_RULE_ACTIONS), ...Object.values(ASSISTANT_FOLLOW_UP_ACTIONS), ...Object.values(ASSISTANT_METHOD_ACTIONS),
   ...Object.values(ASSISTANT_RUNS_ACTIONS), ...Object.values(assistantThreadActions), assistantRelatedAction,
   ...Object.values(ASSISTANT_LINE_ACTIONS), ASSISTANT_TASK_TABLE_ACTION, ...Object.values(computerRecordActions),

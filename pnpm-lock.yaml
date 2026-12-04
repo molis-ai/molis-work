@@ -136,9 +136,6 @@ importers:
       '@molis-ai/molis-work-plugin-runtime':
         specifier: workspace:*
         version: link:packages/plugin-runtime
-      '@molis-ai/molis-work-plugin-sandbox':
-        specifier: workspace:*
-        version: link:packages/plugin-sandbox
       '@molis-ai/molis-work-plugin-schedule':
         specifier: workspace:*
         version: link:plugins/native/schedule
@@ -423,9 +420,6 @@ importers:
       '@molis-ai/molis-work-plugin-runtime':
         specifier: workspace:*
         version: link:../../packages/plugin-runtime
-      '@molis-ai/molis-work-plugin-sandbox':
-        specifier: workspace:*
-        version: link:../../packages/plugin-sandbox
       '@molis-ai/molis-work-plugin-schedule':
         specifier: workspace:*
         version: link:../../plugins/native/schedule
@@ -1090,18 +1084,6 @@ importers:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@molis-ai/molis-work-plugin-sdk':
-        specifier: workspace:*
-        version: link:../plugin-sdk
-
-  packages/plugin-sandbox:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@molis-ai/molis-work-kernel':
-        specifier: workspace:*
-        version: link:../kernel
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk

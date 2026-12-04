@@ -1,9 +1,6 @@
 import type { GeneratedImage, ImageApiFormat, ImageConnection, ImageJob } from "../contract.js";
-import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 
 export type { GeneratedImage, ImageApiFormat, ImageConnection, ImageJob };
-/** The service connection that holds a key (managed in Connectors); the page lists the ones it may point a service at. */
-export type AuthConnection = ConnectorConnectionView;
 export type { UiClientTranslate as Translate } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { UiClientScope, UiClientTranslate as Translate, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 
@@ -52,21 +49,18 @@ export interface Elements {
   readonly connectionName: HTMLInputElement;
   readonly connectionUrl: HTMLInputElement;
   readonly connectionModel: HTMLInputElement;
-  readonly connectionAuth: HTMLSelectElement;
   readonly serviceMenu: HTMLDetailsElement;
 }
 
 export interface ImagesState {
   context: string;
   conns: ImageConnection[];
-  authConnections: AuthConnection[];
   jobs: ImageJob[];
   cid: string;
   jobId: string;
   editingId: string;
   creatingId?: string;
   editingFormat: ImageApiFormat;
-  editingAuth: string;
   pending: Pending | null;
   resumeConnection: string | null;
   submitting: boolean;

@@ -5,11 +5,9 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { LocalSqliteStorage, LocalCatalogMetadata, createFileSecretStore, runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { ModelProviderStore, initializeCatalog, hostCompleteText, CATALOG_SCHEMA_VERSION, createConsumerModelConfiguration, bindPrologueInference } from "@molis-ai/molis-work-app-local-host";
-/** A consumer's declaration: where its choice is kept and its own provider. The Host derives one for each Home package (`sandboxModelDeclaration`, BL-491). */
-const PROBE_MODEL_CONFIGURATION = { preference: { store_name: "probe", file_name: "preferences.json" }, reserved_provider_id: "probe-text" };
-const configuration = (home: string) => createConsumerModelConfiguration(home, PROBE_MODEL_CONFIGURATION);
-const completion = (home: string) => hostCompleteText({ homeDirectory: home, selection: configuration(home).selection() });
+import { ModelProviderStore, initializeCatalog, hostCompleteText, CATALOG_SCHEMA_VERSION, bindPrologueInference } from "@molis-ai/molis-work-app-local-host";
+type Selection = { provider_id: string; model_id: string };
+const completion = (home: string, selection?: Selection) => hostCompleteText({ homeDirectory: home, ...(selection ? { selection } : {}) });
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 
 type InferenceRequest = { protocol: string; endpoint: string; model: string; credential_ref: string; resolveCredential(ref: string): unknown };
@@ -53,11 +51,10 @@ function providerStore(home: string, action: (store: ModelProviderStore, storage
   try { const secrets = runWithMolisWorkHome(home, () => createFileSecretStore()); action(new ModelProviderStore({ db: storage.db, secrets }), storage); } finally { storage.close(); }
 }
 
-test("A consumer's empty model settings do not create a catalog, preferences, secret files or send a request", t => {
+test("An empty Home's model lookup creates no catalog or secret files and sends no request", t => {
   const home = homeFor(t, false); let requests = 0; t.mock.method(globalThis, "fetch", async () => { requests++; throw new Error("unexpected network"); });
-  assert.deepEqual(configuration(home).read(), { configured: false, providers: [], source: "none" }); assert.equal(completion(home), undefined); assert.equal(requests, 0);
-  assert.equal(existsSync(join(home, "projects")), false); assert.equal(existsSync(join(home, "probe")), false); assert.equal(existsSync(join(home, "security")), false);
-  assert.throws(() => configuration(home).save({ provider_id: "existing", model_id: "model" }), /尚未初始化/); assert.equal(existsSync(join(home, "projects")), false);
+  assert.equal(completion(home), undefined); assert.equal(completion(home, { provider_id: "existing", model_id: "model" }), undefined); assert.equal(requests, 0);
+  assert.equal(existsSync(join(home, "projects")), false); assert.equal(existsSync(join(home, "security")), false);
 });
 
 test("W1-18-MODEL-SCHEMA-01 standalone model consumers refuse old, future and invalid catalogs without changing them", t => {
@@ -67,9 +64,7 @@ test("W1-18-MODEL-SCHEMA-01 standalone model consumers refuse old, future and in
     try { new LocalCatalogMetadata(storage.db).setVersion(version); } finally { storage.close(); }
     const before = readFileSync(file);
     assert.throws(() => completion(home), /schema|版本/i);
-    assert.throws(() => configuration(home).read(), /schema|版本/i);
     assert.deepEqual(readFileSync(file), before, "a rejected read does not repair or rewrite the catalog");
-    assert.equal(existsSync(join(home, "probe")), false, "no preference or material store is created");
     const after = new LocalSqliteStorage(file);
     try { assert.ok(Object.is(new LocalCatalogMetadata(after.db).version(), version)); } finally { after.close(); }
   }
@@ -77,28 +72,23 @@ test("W1-18-MODEL-SCHEMA-01 standalone model consumers refuse old, future and in
   try { new LocalCatalogMetadata(current.db).setVersion(CATALOG_SCHEMA_VERSION); } finally { current.close(); }
   const before = readFileSync(file);
   assert.equal(completion(home), undefined);
-  assert.deepEqual(configuration(home).read(), { configured: false, providers: [], source: "none" });
   assert.deepEqual(readFileSync(file), before, "the current empty catalog can be read without mutation");
 });
 
-test("QEA-185: a consumer's existing-provider selection changes no shared record or key, and scoped home credentials remain isolated", async t => {
+test("QEA-185: a call with an existing-provider selection changes no shared record or key", async t => {
   const home = homeFor(t); const shared = modelConnection(home, "已有供应商", "shared-test-key", "https://shared.example.com/v1");
   providerStore(home, store => { store.upsert({ credential_ref: shared.credential_ref!, provider_id: "shared", display_name: "已有供应商", base_url: "https://shared.example.com/v1", api_format: "openai-chat-completions", models: [{ model_id: "existing-model", enabled: true }] }); });
-  assert.equal(configuration(home).read().source, "provider"); let before = ""; providerStore(home, store => { before = JSON.stringify(store.get("shared")); });
-  configuration(home).save({ provider_id: "shared", model_id: "existing-model" }); providerStore(home, store => assert.equal(JSON.stringify(store.get("shared")), before));
-  assert.throws(() => configuration(home).save({ provider_id: "shared", model_id: "existing-model", api_key: "replacement" } as never), {
-    code: "host.model_configuration_invalid",
-    message: "只能选择已启用的供应商和模型",
-  });
+  let before = ""; providerStore(home, store => { before = JSON.stringify(store.get("shared")); });
   const seen = inferenceAt(t, home, "完成");
-  const complete = completion(home); assert.ok(complete); assert.equal(await complete("用户明确请求的一次摘要"), "完成");
+  const complete = completion(home, { provider_id: "shared", model_id: "existing-model" }); assert.ok(complete); assert.equal(await complete("用户明确请求的一次摘要"), "完成");
   assert.deepEqual(seen, [{ protocol: "openai-compatible", endpoint: "https://shared.example.com/v1/chat/completions", model: "existing-model", key: "shared-test-key" }]);
+  providerStore(home, store => assert.equal(JSON.stringify(store.get("shared")), before));
 });
 
 test("An empty Home can use its environment model", async t => {
   const home = homeFor(t);
   const emptyHome = join(home, "another-home"); mkdirSync(emptyHome); process.env.MOLIS_WORK_TEXT_API_KEY = "env-test-key"; process.env.MOLIS_WORK_TEXT_API_FORMAT = "anthropic-messages"; process.env.MOLIS_WORK_TEXT_BASE_URL = "https://env.example.com"; process.env.MOLIS_WORK_TEXT_MODEL = "env-model";
   const environment = inferenceAt(t, emptyHome, "Anthropic结果");
-  assert.equal(configuration(emptyHome).read().source, "environment"); assert.equal(await completion(emptyHome)!("生成"), "Anthropic结果");
+  assert.equal(await completion(emptyHome)!("生成"), "Anthropic结果");
   assert.equal(environment.at(-1)?.key, "env-test-key"); assert.equal(environment.at(-1)?.endpoint, "https://env.example.com/v1/messages");
 });

@@ -11,7 +11,7 @@ import { verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtim
 import { parseLocalePack, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { parseContentPackage } from "@molis-ai/molis-work-plugin-sdk";
 import { BUNDLED_PACK_OPTIONS_FILE, packBundledContent } from "@molis-ai/molis-work-plugin-cli";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 
 // The design and accessibility pack (BL-165, batch 08 slice 08-10): five Skills in a plugin with only declarations, shipped with the
 // installer uninstalled. Its source is `plugins/content/design-accessibility/` (`skills/` plus the publishing choices in

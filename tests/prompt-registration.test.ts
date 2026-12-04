@@ -13,7 +13,7 @@ import { agentBodyIn } from "@molis-ai/molis-work-contracts/platform/model-promp
 import { homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome, createPackageProject } from "./fixtures/test-home.js";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
 
 const ROOT = new URL("..", import.meta.url).pathname;
@@ -292,9 +292,7 @@ const INSTRUCTIONS_RESOLVERS = new Set([
   "registeredInstructionBody",
   "declaredInstructionBody",
 ]);
-const PLUGIN_PROMPT_RESOLVERS = new Set(["resolvePluginPrompt"]);
 const INSTRUCTIONS_OWNER_MODULE = join(ROOT, "apps/local-host/src/agent-definitions/instructions.js");
-const PLUGIN_PROMPTS_OWNER_MODULE = join(ROOT, "apps/local-host/src/installed-plugin-prompts.js");
 const MODEL_PROMPTS_CONTRACT = "@molis-ai/molis-work-contracts/platform/model-prompts";
 
 interface ModelCallSite {
@@ -416,8 +414,6 @@ function inspectModelCallSites(filePath: string, sourceText: string): { calls: s
       const importedName = (element.propertyName ?? element.name).text;
       const localName = element.name.text;
       if (resolved === INSTRUCTIONS_OWNER_MODULE && INSTRUCTIONS_RESOLVERS.has(importedName)) {
-        registryResolvers.add(localName);
-      } else if (resolved === PLUGIN_PROMPTS_OWNER_MODULE && PLUGIN_PROMPT_RESOLVERS.has(importedName)) {
         registryResolvers.add(localName);
       } else if (resolved === MODEL_PROMPTS_CONTRACT && importedName === "instructed") {
         instructedWrappers.add(localName);

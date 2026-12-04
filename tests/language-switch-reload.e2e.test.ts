@@ -246,8 +246,8 @@ test("FSS-35 QEA-168 typed text in a split pane asks once; going ahead reloads t
 });
 
 test("FSS-35 typed text in a signed-in side view asks once in the language's words, shows no account notice, and declining keeps the text", { timeout: 120_000 }, async () => {
-  // A same-origin side page (a carrier document) joins the top window's preparation only while an account is signed in
-  // (personal-account.ts → account-frame-cohort.ts): sign in, open one, type in it, then choose another language.
+  // A same-origin side page (a carrier document) joins the top window's preparation (account-frame-cohort.ts), and a signed-in
+  // page also has the account notice and confirm a language change must never show: sign in, open one, type in it, then choose another language.
   const home = mkdtempSync(join(tmpdir(), "molis-language-carrier-"));
   const previous = process.env.MOLIS_WORK_ACCOUNT_CONFIG, auth = v2AccountPeer();
   await new Promise<void>(resolve => auth.server.listen(0, "127.0.0.1", resolve));
@@ -303,6 +303,51 @@ test("FSS-35 typed text in a signed-in side view asks once in the language's wor
     if (previous === undefined) delete process.env.MOLIS_WORK_ACCOUNT_CONFIG; else process.env.MOLIS_WORK_ACCOUNT_CONFIG = previous;
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+test("FSS-35 typed text in a signed-out side view, in the side page or in its plugin view, asks once in the language's words and declining keeps the text", { timeout: 150_000 }, async t => {
+  // Without an account the side page (a carrier document) still joins the top window's preparation as soon as it loads
+  // (account-frame-cohort.ts): its own typed text, and what its plugin view reports when its drafts are flushed, make the switch ask.
+  const b = await openGoalBrowser(t, "user", undefined, null); if (!b) return;
+  const { command, sessionId, origin, waitFor, evaluate } = b;
+  const side = '[data-side-panel]:not([hidden]) [data-side-body="plugin:issues/capture"]:not([hidden]) iframe', carrier = `document.querySelector(${JSON.stringify(side)})`;
+  const view = await pluginFrameBrowser(t, b, "issues", side);
+  await addProjectPlugin(b.web, "personal", "issues");
+  await b.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=zh&next=%2F" }, sessionId));
+  await waitFor("document.documentElement?.lang === 'zh-CN' && document.querySelector('[data-side-tabs]') && document.readyState === 'complete' && Boolean(globalThis.molisWorkAccountTransition)", 25_000);
+  assert.equal(await evaluate("molisWorkRequest('/api/personal/status').then(state => state.identity ?? null)"), null, "no account is signed in");
+  await evaluate(`(() => { const transition = globalThis.molisWorkAccountTransition, join = transition.page; window.carrierJoined = 0;
+    transition.page = (root, ...rest) => { try { if (root.tagName === 'IFRAME' && root.contentDocument) carrierJoined++; } catch {} return join(root, ...rest); }; })()`);
+  await evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'plugin', view: 'issues/capture' }, cancelable: true }))");
+  await waitFor("carrierJoined > 0", 25_000);
+  await waitFor(`'loaded' in (document.querySelector(${JSON.stringify(side)})?.dataset ?? {})`, 25_000);
+  await view.waitFor("document.querySelector('[data-issue-composer] [name=description]') && document.readyState === 'complete'", 25_000);
+  await evaluate(`(() => { const win = (${carrier}).contentWindow, doc = win.document;
+    const loose = win.looseField = doc.createElement('textarea'); doc.body.append(loose);
+    loose.value = '右侧栏里没保存的字'; loose.dispatchEvent(new win.Event('input', { bubbles: true }));
+    win.asked = []; win.confirm = message => { win.asked.push(message); return false; };
+    ${watchAccountNotice("win")};
+    window.asked = []; window.confirm = message => { asked.push(message); return false; };
+  })()`);
+  await evaluate(watchAccountNotice());
+  const outcome = `(() => { const win = (${carrier}).contentWindow;
+    return [asked, document.documentElement.lang, window.beforeLanguageSwitch, accountNoticeShown, win.asked, win.accountNoticeShown]; })()`;
+
+  await evaluate(choose("en"));
+  await waitFor("asked.length === 1 && !globalThis.molisWorkAccountTransition.preparing", 20_000);
+  assert.deepEqual(await evaluate(outcome), [[LANGUAGE_ASK], "zh-CN", true, 0, [], 0], "the side page's typed text is asked about once, by the top window, in the language's words");
+  assert.deepEqual(await evaluate(`[(${carrier}).contentWindow.looseField.value, (${carrier}).contentWindow.looseField.isConnected]`), ["右侧栏里没保存的字", true], "declined, the side page keeps its text");
+
+  // Only the plugin view inside the side page holds typed text now: the switch asks because flushing that view's drafts reports it.
+  await evaluate(`(${carrier}).contentWindow.looseField.remove()`);
+  await view.evaluate(`(() => { const loose = window.looseField = document.createElement('textarea'); document.body.append(loose);
+    loose.value = '插件视图里没保存的字'; loose.dispatchEvent(new Event('input', { bubbles: true })); })()`, undefined, "person");
+  await evaluate("asked.length = 0");
+  await evaluate(choose("en"));
+  await waitFor("asked.length === 1 && !globalThis.molisWorkAccountTransition.preparing", 20_000);
+  assert.deepEqual(await evaluate(outcome), [[LANGUAGE_ASK], "zh-CN", true, 0, [], 0], "the plugin view's flushed drafts report its typed text, and the top window asks once");
+  assert.deepEqual(await view.evaluate("[looseField.value, looseField.isConnected, document.body.inert]"), ["插件视图里没保存的字", true, false],
+    "declined, the plugin view is released with its text");
 });
 
 test("FSS-35 a standalone discussion window stays put for its own language, asks once before reloading over typed text, and declining keeps the text", { timeout: 120_000 }, async t => {

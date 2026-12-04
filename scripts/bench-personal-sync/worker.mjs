@@ -1,0 +1,104 @@
+// Run the compiled Rust service in an isolated JS realm. Local bindings record each
+// awaited D1 operation and R2 read against the originating (possibly concurrent) request.
+import assert from 'node:assert/strict';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
+
+class DigestStream extends WritableStream {
+  constructor(algorithm) {
+    assert.equal(algorithm.toUpperCase(), 'SHA-256');
+    const hash = createHash('sha256');
+    const done = Promise.withResolvers();
+    super({ write: bytes => hash.update(bytes), close: () => done.resolve(Uint8Array.from(hash.digest()).buffer) });
+    this.digest = done.promise;
+  }
+}
+
+export async function openWorker(auth, origin, application) {
+  const sql = new DatabaseSync(':memory:');
+  const trace = new AsyncLocalStorage();
+  const calls = [];
+  sql.exec(readFileSync('server/migrations/0001_sync.sql', 'utf8'));
+  class Statement {
+    constructor(query, args = []) { this.query = query; this.args = args; }
+    bind(...args) { return new Statement(this.query, args); }
+    execute() {
+      const stmt = sql.prepare(this.query);
+      const numbered = [...this.query.matchAll(/\?(\d+)/g)].map(match => match[1]);
+      const args = numbered.length
+        ? [Object.fromEntries(numbered.map(index => ['?' + index, this.args[Number(index) - 1]]))]
+        : this.args;
+      const results = stmt.all(...args).map(row => ({ ...row }));
+      const changes = sql.prepare('SELECT changes() AS changes').get().changes;
+      return { success: true, results, meta: { changes } };
+    }
+    async first(column) {
+      trace.getStore().d1++;
+      const row = this.execute().results[0];
+      return (column ? row?.[column] : row) ?? null;
+    }
+    async all() { trace.getStore().d1++; return this.execute(); }
+    async run() { return this.all(); }
+  }
+  class D1Database {
+    prepare(query) { return new Statement(query); }
+    async batch(statements) {
+      trace.getStore().d1++;
+      sql.exec('BEGIN');
+      try {
+        const results = statements.map(stmt => stmt.execute());
+        sql.exec('COMMIT');
+        return results;
+      } catch (error) { sql.exec('ROLLBACK'); throw error; }
+    }
+  }
+  class R2Bucket {
+    objects = new Map();
+    async put(key, body) {
+      const bytes = await new Response(body).arrayBuffer();
+      this.objects.set(key, bytes);
+      return { key, size: bytes.byteLength };
+    }
+    async get(key) {
+      trace.getStore().r2Gets++;
+      const bytes = this.objects.get(key);
+      return bytes ? new Response(bytes) : null;
+    }
+  }
+  class Ratelimit { async limit() { return { success: true }; } }
+  class WorkerEntrypoint { constructor(env) { this.env = env; this.ctx = {}; } }
+  const context = createContext({
+    Request, Response, Headers, ReadableStream, WritableStream, TransformStream, URL, URLSearchParams,
+    TextEncoder, TextDecoder, ArrayBuffer, Uint8Array, WebAssembly, AbortController, atob, btoa,
+    crypto: { DigestStream }, console, queueMicrotask, addEventListener() {}, fetch: auth,
+  });
+  const dist = new URL('../../apps/sync-worker/dist/', import.meta.url);
+  const module = new SourceTextModule(readFileSync(new URL('index.js', dist), 'utf8'), { context });
+  const wasm = new WebAssembly.Module(readFileSync(new URL('index_bg.wasm', dist)));
+  await module.link(specifier => {
+    if (specifier === 'cloudflare:workers')
+      return new SyntheticModule(['WorkerEntrypoint'], function () { this.setExport('WorkerEntrypoint', WorkerEntrypoint); }, { context });
+    assert.equal(specifier, './index_bg.wasm');
+    return new SyntheticModule(['default'], function () { this.setExport('default', wasm); }, { context });
+  });
+  await module.evaluate();
+  const worker = new module.namespace.default({ DB: new D1Database(), FILES: new R2Bucket(), SYNC_RATE_LIMIT: new Ratelimit(),
+    DEPLOYMENT_MODE: 'local', AUTH_ORIGIN: origin, APPLICATION_ID: application });
+  return { calls, close: () => sql.close(), fetch: async (url, init) => {
+    const headers = new Headers(init.headers);
+    if (init.body instanceof Uint8Array) headers.set('content-length', String(init.body.byteLength));
+    const request = new Request(url, { ...init, headers });
+    const route = request.method + ' ' + new URL(url).pathname;
+    const entry = { route, d1: 0, r2Gets: 0 };
+    calls.push(entry);
+    const response = await trace.run(entry, () => worker.fetch(request));
+    const bytes = await response.arrayBuffer();
+    entry.responseBytes = bytes.byteLength;
+    entry.endMs = performance.now();
+    assert.equal(response.status, 200, route + ' ' + (response.ok ? '' : new TextDecoder().decode(bytes)));
+    return new Response(bytes, { status: response.status, headers: response.headers });
+  } };
+}

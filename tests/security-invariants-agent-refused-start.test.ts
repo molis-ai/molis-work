@@ -223,6 +223,27 @@ test("S-18 C-09 a refused start's move whose write failed is not used up: writte
   assert.deepEqual([node.state, node.attempts.map(one => [one.id, one.state]), node.continuation.state], ["waiting", [["a0", "settled"], ["a1", "refused"]], "eligible"]);
 });
 
+test("S-18 C-09 the first batch of a refused start's bookkeeping names its one step even when that write fails: another step's moves stay refused after it", async () => {
+  const fake = seeded();
+  const at = { board: "b1", cell: "b1.1" };
+  const a2 = { id: "a2", state: "dispatching", requestKey: "start:req-2" };
+  const second = { ...before, id: "n2", title: "发邮件", attempts: [], continuation: { ...continuation, requestKey: "req-2" } };
+  fake.seed(BOARDS, at.cell, 1, { kind: "cell", board: "b1", cell: 1, node: second });
+  const settledSecond = (node: Body) => ({ ...node, attempts: [{ ...a2, state: "refused", settledAtMs: 8, reason: { code: "ACTION_REVOKED" } }] });
+  await refusedStart(fake, async storage => {
+    fake.conflictOnce();
+    await assert.rejects(storage.commitBatch(batch(fake, settle("a1"))), /STORAGE_CONFLICT/);
+    await assert.rejects(storage.commitBatch(batch(fake, waiting, {}, at)), /授权已撤回/, "the second step left waiting after the first step's write failed");
+    await storage.commitBatch(batch(fake, settle("a1")));
+  }, async storage => {
+    await storage.commitBatch(batch(fake, opened));
+    await storage.commitBatch(batch(fake, node => ({ ...node, attempts: [a2] }), {}, at));
+    await storage.commitBatch(batch(fake, settledSecond, {}, at));
+  });
+  assert.deepEqual(fake.writes, ["app~taskboards/b1", "app~taskboards/b1.0"]);
+  assert.equal((fake.rows.get(`${BOARDS}/${at.cell}`)!.body.node as Body).state, "running");
+});
+
 test("S-18 C-09 the refusal's bookkeeping is no pass outside a refused start: a start still allowed asks its authority for every write", async () => {
   const fake = seeded();
   let asked = 0;

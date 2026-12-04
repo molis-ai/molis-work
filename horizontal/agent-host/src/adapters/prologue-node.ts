@@ -229,7 +229,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const platformMemory = createPrologueMemory(runtime, effects, memoryAuthority.binding);
   const pluginOperations = createNodePluginOperations(options, effects.host, runtime, decisions);
   const closePluginOperations = onFailureClose(() => pluginOperations?.close());
-  const conversationBoards: ConversationBoards = createNodeConversationBoards(options, host, runtime, index, state);
+  const conversationBoards: ConversationBoards = createNodeConversationBoards(options, effects.host, runtime, index, state);
   boardRule = conversationBoards.access(options.boardPermission);
   // Board events live only in the process: each conversation board is matched with its project cell again.
   const boardFailures = await conversationBoards.resync();

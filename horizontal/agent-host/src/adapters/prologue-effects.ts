@@ -47,7 +47,10 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
   // exception the user set on 2026-12-03): the attempt this start opened (`opened`) settled refused, its step back to
   // waiting, the continuation it claimed given back — each once (`kept`: `done` once written, `pending` while a batch carrying
   // it is in flight, given up again if that write fails), on that one step. Leaving the claim held would let a recovery run
-  // the work by itself. Everything else meets the refusal again.
+  // the work by itself. Everything else meets the refusal again. A refusal whose bookkeeping does not fit (its reason not
+  // one error code, say) writes nothing here: the attempt stays open on the board until the runtime's next recovery closes
+  // it under the Host's own authority (`refused` with `DISPATCH_INTERRUPTED` before a Run was bound, `settled` with
+  // `RUN_INTERRUPTED` after, the step back to `blocked`), so nothing is left for the refused caller to write.
   type Frame = { control: AgentMemoryExecutionControl; active: boolean; accepted: boolean; memory?: true; start?: true; refused?: true;
     opened?: Set<string>; kept?: { row: string; done: Set<string>; pending: Set<string> } };
   const calls = new AsyncLocalStorage<Frame>();
@@ -102,9 +105,10 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
     // Only the step whose attempt this start opened, once that attempt stands refused, and none of this start's attempts still live.
     const own = ((now.attempts as Row[] | undefined) ?? []).filter(one => frame.opened?.has(one.id as string));
     if (!own.some(one => one.state === "refused") || own.some(one => one.state === "dispatching" || one.state === "running")) return undefined;
+    // The first batch that fits names the one step for the whole refusal, whether or not its write then goes through: a
+    // failed write gives back its moves, never the step, so a later batch cannot settle another step instead.
     const where = `${inputs[1]!.kind}/${inputs[1]!.id}`;
-    const held = frame.kept !== undefined && (frame.kept.done.size > 0 || frame.kept.pending.size > 0);
-    if (held && frame.kept!.row !== where) return undefined;
+    if (frame.kept !== undefined && frame.kept.row !== where) return undefined;
     // At least one refusal move really happens, and none twice: a batch that only moves the version on, or repeats a move
     // already written (or in flight) for this refusal, is not bookkeeping, and is refused.
     const moves = ["attempts", "state", "continuation"].filter(key => !isDeepStrictEqual(was[key], now[key]));
@@ -112,8 +116,7 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
     const fits = moved("attempts", settled) && moved("state", (before, after) => before === "running" && after === "waiting") && moved("continuation", givenBack)
       && isDeepStrictEqual(without(now, "attempts", "state", "continuation", "changedAt"), without(was, "attempts", "state", "continuation", "changedAt"));
     if (!fits) return undefined;
-    if (!held) frame.kept = { row: where, done: new Set(), pending: new Set() };
-    const kept = frame.kept!;
+    const kept = frame.kept ??= { row: where, done: new Set(), pending: new Set() };
     for (const key of moves) kept.pending.add(key);
     return written => {
       for (const key of moves) {

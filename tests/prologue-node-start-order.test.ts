@@ -46,11 +46,11 @@ test("W4-06-01: refusing overlapping child directories leaves no durable plan or
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test("RT-1/2 the Node adapter releases each round once, including a terminal event replayed before setup completes", async () => {
+test("RT-1/2 C-09 the Node adapter releases each round once, including a terminal event replayed before setup completes; a withdrawn caller settles no letters", async () => {
   for (const [type, end, letterEnd] of [
     ["completed", "completed", "completed"], ["failed", "failed", "failed"], ["cancelled", "stopped", "delivered"],
     ["tripped", "stopped", "stopped"],
-  ] as const) for (const registration of ["registered", "begin-fails", "no-inbox"]) {
+  ] as const) for (const registration of ["registered", "begin-fails", "no-inbox", "withdrawn"]) {
     const projectDirectory = registration === "no-inbox" ? undefined : "/tmp/fixture";
     const state = createRoundState(), actionController = new AbortController();
     const runRef = { kind: "run", id: "round", revision: 1 } as const, session = { ref: { kind: "session", id: "holder", revision: 1 } as const };
@@ -73,7 +73,8 @@ test("RT-1/2 the Node adapter releases each round once, including a terminal eve
     const guard = { reader: "person" as const, writing: true, business: true, task: "", materials: [], runs: new Map([["round", { held: new Set<"announce">(["announce"]), announcedAt: 0 }]]) };
     state.stopGuards.set("holder", guard);
     watchRoundFacts(state, run, true);
-    const input = { session_id: "holder" };
+    // A caller withdrawn by the time its round ends: the round's own releases still happen, its letters are left as they were.
+    const input = { session_id: "holder", ...(registration === "withdrawn" ? { assertBeforeDispatch() { throw new Error("授权已撤回"); } } : {}) };
     const at = { session, started: { run, control: { state: "running" } }, actionController, attemptIndex: 0, stepBoard: { ref: { id: "board" } },
       projectDirectory, project: "project", hasActions: true, scopePaths: [], stopping: () => false,
       surface: { noteRun() {}, release: async (phase: string) => { releases.push(["surface", phase]); } },
@@ -84,7 +85,7 @@ test("RT-1/2 the Node adapter releases each round once, including a terminal eve
     await attachStartedRound(deps as never, input as never, at as never);
     assert.equal(state.liveSessions.get("holder"), projectDirectory ? "round" : undefined);
     // What the round covers goes on its conversation's scope; a failed save leaves the round running (a courtesy to the other conversations).
-    assert.equal(begun, registration === "registered", registration);
+    assert.equal(begun, registration === "registered" || registration === "withdrawn", registration);
     lifecycle.markReady(); emit(); lifecycle.dispose("cancelled");
     assert.equal(lifecycle.isSettled(), true);
     await new Promise<void>(resolve => setImmediate(resolve));
@@ -94,12 +95,11 @@ test("RT-1/2 the Node adapter releases each round once, including a terminal eve
     assert.deepEqual([state.liveSessions.size, state.activeRuns.size, state.runRefs.size, state.actionControllers.size], [0, 0, 0, 0]);
     if (type === "completed") assert.equal(endedOnPromise(state, "round", "holder"), true, "the completed view consumes its final guard facts");
     assert.deepEqual([state.roundFacts.size, guard.runs.size], [0, 0]);
-    assert.equal(letterEvent, projectDirectory ? letterEnd : "delivered", registration);
+    assert.equal(letterEvent, projectDirectory && registration !== "withdrawn" ? letterEnd : "delivered", `${type} ${registration}`);
     // The round held its conversation's project cell. One that finished lets go of it once, so whoever queued behind can start;
     // one that was stopped leaves the cell as it was, so what it had in hand waits for the person's next step (S-18, C-09).
-    assert.equal(cellReleases, projectDirectory && (type === "completed" || type === "failed") ? 1 : 0, `${type} ${registration}`);
-    if (projectDirectory && type === "failed") assert.equal(note, "mail.recipient_failed");
-    if (projectDirectory && type === "tripped") assert.equal(note, "mail.recipient_tripped");
+    assert.equal(cellReleases, projectDirectory && registration !== "withdrawn" && (type === "completed" || type === "failed") ? 1 : 0, `${type} ${registration}`);
+    assert.equal(note, !projectDirectory || registration === "withdrawn" ? "" : type === "failed" ? "mail.recipient_failed" : type === "tripped" ? "mail.recipient_tripped" : "", `${type} ${registration}`);
   }
 });
 

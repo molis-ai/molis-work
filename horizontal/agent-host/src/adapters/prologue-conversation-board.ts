@@ -102,6 +102,16 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     }
     return held;
   };
+  // Saves go through the Host's write fence: one it refuses (its caller no longer current) leaves the scopes as stored, so the
+  // cached copy, already changed in place, is dropped and the next read loads them again.
+  const persist = async (projectId: string, held: Record<string, ConversationScope>): Promise<void> => {
+    try {
+      await store.save(projectId, held);
+    } catch (error) {
+      scopes.delete(projectId);
+      throw error;
+    }
+  };
   const opening = new Map<string, Promise<ExactRef<"task-board">>>();
   const open = (key: string, keepFinished: number, owner: BoardOwner) => {
     let held = opening.get(key);
@@ -203,7 +213,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         const title = round.title ?? before?.title;
         held[session] = { run_id: round.run_id, ...(title ? { title } : {}), task: round.task.slice(0, 200), directory: round.directory, paths: round.paths.slice(0, MAX_PATHS),
           touched: before?.directory === round.directory ? before.touched : [] };
-        await store.save(projectId, held);
+        await persist(projectId, held);
       });
       await project.sync(projectId, session);
     },
@@ -218,7 +228,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         const held = await scopesOf(projectId), scope = held[session];
         if (!scope || scope.touched.includes(path) || scope.paths.includes(path)) return;
         scope.touched = [...scope.touched, path].slice(-MAX_PATHS);
-        await store.save(projectId, held);
+        await persist(projectId, held);
       });
     },
     /**
@@ -240,7 +250,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         const held = await scopesOf(projectId);
         held[session] = { task: input.task.slice(0, 200), directory: input.directory, paths: input.paths.slice(0, MAX_PATHS), touched: held[session]?.touched ?? [],
           queue: { cell, after: input.after } };
-        await store.save(projectId, held);
+        await persist(projectId, held);
       });
       await project.sync(projectId, session);
       return { board: ref, cell, target: { board: projectRef.id, node: target.id, title: target.title } };
@@ -257,7 +267,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         const held = await scopesOf(projectId), scope = held[session];
         if (!scope?.queue) return;
         scope.queue = { ...scope.queue, wait_id: waitId };
-        await store.save(projectId, held);
+        await persist(projectId, held);
       });
       return (await project.read(projectId)).items.find(item => item.session_id === session);
     },
@@ -274,7 +284,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         const now = await scopesOf(projectId), scope = now[session];
         if (scope?.queue?.cell !== cell) return;
         delete scope.queue;
-        await store.save(projectId, now);
+        await persist(projectId, now);
       });
       await project.sync(projectId, session);
     },
@@ -321,15 +331,6 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       const saved = await indexOf(session);
       return { conversation: (await conversation(session)).id, project: (await projectBoard(saved.owner.project_id)).id };
     },
-    /** The person cancels one cell of their own conversation's board: reversible, it stays on the board as cancelled. */
-    async cancelCell(session: string, nodeId: string, actor: string): Promise<void> {
-      const ref = await conversation(session), node = runtime.boards.get(ref).nodes.find(one => one.id === nodeId);
-      if (!node) throw agentErrors.collaboration_unknown("这张任务板上没有这一格");
-      if (ENDED_CELL.includes(node.state)) return;
-      await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId, by: undefined,
-        human: { kind: "human", id: actor }, override: true, note: "你取消了这一格", atMs: Date.now(), to: "cancelled" });
-      await project.sync((await indexOf(session)).owner.project_id, session);
-    },
     /**
      * A conversation ends (its last tab closed, archived or deleted): the caller's `stopRound` stops its running round (the
      * board never stops a run), then every unfinished cell is cancelled and its project cell cancelled with them, so a round
@@ -356,7 +357,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         const held = await scopesOf(saved.owner.project_id);
         if (held[session]) {
           delete held[session];
-          await store.save(saved.owner.project_id, held);
+          await persist(saved.owner.project_id, held);
         }
       });
     },
@@ -368,7 +369,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       opening.delete(projectBoardKey(projectId));
       await serial(projectId, async () => {
         scopes.set(projectId, {});
-        await store.save(projectId, {});
+        await persist(projectId, {});
       });
     },
     /**

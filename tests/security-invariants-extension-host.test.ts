@@ -365,6 +365,24 @@ test("SEC: a plugin's transaction handle kept past its commit is refused, and a 
   assert.equal(count(), 1);
 });
 
+test("a plugin that committed its transaction and then waits past the silence bound in the same call is not stopped", async () => {
+  const { client, writer, count } = await database();
+  const { plugin, definition } = await load(`export default {
+    async write(db) {
+      await db.transaction(async () => {}, tx => {
+        tx.run("INSERT INTO notes (body) VALUES ('kept')");
+      });
+      // What a concurrent action does after its commit: wait on a model or an outside service, longer than the silence bound.
+      await new Promise(resolve => setTimeout(resolve, 2_600));
+      return "done";
+    },
+  };`);
+  assert.equal(await definition.write(client), "done");
+  assert.ok(!exits.some(exit => exit.plugin === plugin), "the closed transaction starts no wait on the plugin");
+  assert.equal(writer.isTransaction, false);
+  assert.equal(count(), 1);
+});
+
 test("SEC: C-09 a plugin whose transaction body never returns is stopped, its transaction rolled back, and the Host and other plugins go on", async () => {
   const { client, writer, count } = await database();
   const { plugin, definition } = await load(`export default {

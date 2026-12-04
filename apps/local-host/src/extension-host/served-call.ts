@@ -27,18 +27,21 @@ export function onServedCallEnd(end: () => void): void {
  * Bound the plugin's synchronous silence while it holds something open of the Host's that only its synchronous code can close (a
  * database transaction run step by step: its body is synchronous by contract, so between two steps the plugin is running code that
  * nothing else interrupts, and the plugin's write connection waits on it). `step` at every word from the plugin starts the wait over;
- * `done` when it closed. How long the whole lasts is not bounded: only a silence of `silenceMs`.
+ * `done` when it closed, after which `step` starts nothing. How long the whole lasts is not bounded: only a silence of `silenceMs`.
  */
 export function watchServedSilence(): { step(): void; done(): void } {
   const call = served();
-  let timer: NodeJS.Timeout | undefined;
+  let timer: NodeJS.Timeout | undefined, closed = false;
   const arm = () => {
+    // Once closed, nothing the plugin holds waits on it: a word after that (the step that closed it, its call going on) starts no wait.
+    if (closed) return;
     clearTimeout(timer);
     timer = setTimeout(() => call.notAnswering(), call.silenceMs);
     timer.unref();
   };
   arm();
   return { step: arm, done: () => {
+    closed = true;
     clearTimeout(timer);
     timer = undefined;
   } };

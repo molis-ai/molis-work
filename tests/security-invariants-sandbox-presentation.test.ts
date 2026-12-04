@@ -71,9 +71,11 @@ test("SCS-15 a code package action's external flag survives signature verificati
   assert.equal(kept.manifest.actions?.find(action => action.capability_id === PACKAGE_ACTIONS.add)?.action.external, true);
   assert.equal(kept.manifest.actions?.find(action => action.capability_id === PACKAGE_ACTIONS.list)?.action.external, undefined);
   // What the type forbids, written by hand into a copy: the Host reads whatever bytes the package carries.
-  const invalid = structuredClone(manifest);
-  Object.assign(invalid.actions!.find(definition => definition.capability_id === PACKAGE_ACTIONS.add)!.action, { external: false });
-  assert.throws(() => readKeptPackage(payloadOf(invalid, files)), (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid");
+  for (const external of [false, "true", 1, null]) {
+    const invalid = structuredClone(manifest);
+    Object.assign(invalid.actions!.find(definition => definition.capability_id === PACKAGE_ACTIONS.add)!.action, { external });
+    assert.throws(() => readKeptPackage(payloadOf(invalid, files)), (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid", `external: ${JSON.stringify(external)}`);
+  }
 });
 
 test("SCS-11 the fixed presentation protocol refuses a values action that writes, goes out, calls a model, costs or changes its schema", () => {

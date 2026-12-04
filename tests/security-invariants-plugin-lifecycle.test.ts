@@ -96,8 +96,9 @@ test("S-84 X-2a a newer package asking for one more permission adds nothing whil
     // (c) confirming the held preview from an entry that is not the person's own
     const { user_action: _entry, ...withoutEntry } = h.person;
     await assert.rejects(h.client.invoke(withoutEntry, confirm, { preview_id: held, consent: true }), refused("actions.forbidden"), "(c) a user call without the protected entry's user_action");
-    for (const audience of ["agent", "mcp", "workflow", "plugin"] as const)
-      await assert.rejects(h.client.invoke({ ...h.person, audience }, confirm, { preview_id: held, consent: true }), error => error instanceof ActionError, `(c) ${audience}`);
+    // Confirming is the person's own: an agent, MCP or workflow call is forbidden, and a plugin call without a plugin caller is not a caller.
+    for (const [audience, code] of [["agent", "actions.forbidden"], ["mcp", "actions.forbidden"], ["workflow", "actions.forbidden"], ["plugin", "host.plugin_caller_invalid"]] as const)
+      await assert.rejects(h.client.invoke({ ...h.person, audience }, confirm, { preview_id: held, consent: true }), refused(code), `(c) ${audience}`);
     await unchanged("(c) confirmed from another entry");
     // The management "upgrade" (POST /api/plugins/<id>/upgrade calls the platform's upgrade with no definition) replays the registered
     // definition: the held package does not come in through it.

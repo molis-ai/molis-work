@@ -49,12 +49,15 @@ function databaseBridge(database: PluginDatabase, steps: PluginDatabaseSteps): E
         if (!open) throw new ActionError("actions.forbidden", "事务已结束，不能继续访问");
         try { return step(...args); } finally { silence.step(); }
       };
-      const handle = session.handle as typeof session.handle & { journal?: unknown };
+      const handle = session.handle as typeof session.handle & { journal?: Record<string, unknown> };
+      // The journal writes in the same transaction: its calls are words from the plugin like a statement, and refused once it is over.
+      const journal = handle.journal && Object.fromEntries(Object.entries(handle.journal).map(([name, member]) =>
+        [name, typeof member === "function" ? live((...args: unknown[]) => (member as (...a: unknown[]) => unknown).apply(handle.journal, args)) : member]));
       return {
         get: live((sql, parameters) => handle.get(sql, parameters as never)),
         all: live((sql, parameters) => handle.all(sql, parameters as never)),
         run: live((sql, parameters) => handle.run(sql, parameters as never)),
-        ...(handle.journal ? { journal: handle.journal } : {}),
+        ...(journal ? { journal } : {}),
         decision: live(() => (handle as { decision?: unknown }).decision),
         savepoint_open: live(() => session.savepointOpen()),
         savepoint_close: live((point: string, keep: boolean) => session.savepointClose(String(point), keep === true)),

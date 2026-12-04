@@ -27,6 +27,10 @@ export interface ActionErrorBody {
   readonly code: string;
   /** Owner data about the failure; the only place an owner puts anything. */
   readonly details?: Readonly<Record<string, unknown>>;
+  /** The shared words the failure names for itself (`ActionError` `text_key`/`text_args`), so an exit on the far side of a process or
+   * HTTP boundary can still answer in the page's language. */
+  readonly text_key?: string;
+  readonly text_args?: Readonly<Record<string, string | number>>;
   /** The Host's diagnostic number of the call, stamped by the Host's exits, never by this SDK. */
   readonly call_id?: string;
 }
@@ -41,6 +45,8 @@ interface CodedFailure {
   readonly message: string;
   readonly kind?: unknown;
   readonly details?: unknown;
+  readonly text_key?: unknown;
+  readonly text_args?: unknown;
 }
 
 /** A code of ours: `<owner>.<reason>`. A system or driver code (`ENOENT`, `ERR_SQLITE_ERROR`) is not, whoever raised it. */
@@ -86,7 +92,17 @@ export function actionErrorBody(error: unknown, options: ActionErrorBodyOptions 
     error: options.translate ? options.translate(message) : message,
     code: failure?.code ?? FALLBACK_CODE,
     ...(failure && isRecord(failure.details) ? { details: { ...failure.details } } : {}),
+    ...textOf(failure),
   };
+}
+
+/** The failure's own words, kept only as a key and plain string or number arguments. */
+function textOf(source: { text_key?: unknown; text_args?: unknown } | undefined): Pick<ActionErrorBody, "text_key" | "text_args"> {
+  if (typeof source?.text_key !== "string" || source.text_key === "") return {};
+  const args = isRecord(source.text_args)
+    ? Object.fromEntries(Object.entries(source.text_args).filter(([, value]) => typeof value === "string" || typeof value === "number")) as Record<string, string | number>
+    : {};
+  return { text_key: source.text_key, ...(Object.keys(args).length ? { text_args: args } : {}) };
 }
 
 export function actionErrorResponse(error: unknown, options: ActionErrorBodyOptions = {}): { status: number; body: ActionErrorBody } {
@@ -100,5 +116,5 @@ export function actionErrorFromResponse(status: number, body: unknown): ActionEr
   const code = isModelCode(answer.code) ? answer.code : FALLBACK_CODE;
   const raw = typeof answer.error === "string" && answer.error !== "" ? answer.error : "";
   const message = !raw || raw === FALLBACK_MESSAGE ? fallbackMessage() : raw;
-  return new ActionError(code, message, { kind, ...(isRecord(answer.details) ? { details: answer.details } : {}) });
+  return new ActionError(code, message, { kind, ...(isRecord(answer.details) ? { details: answer.details } : {}), ...textOf(answer) });
 }

@@ -173,7 +173,7 @@ export function fixtureDeclarationsFor(homeDirectory: string | undefined, scope:
 export function pluginFixtureEntries(fixtures: readonly PluginFixture[]): PluginPlatformEntry[] {
   return pluginFixtureDeclarations(fixtures).map(entry => {
     const { definition } = entry;
-    if (definition.execution === "sandbox") throw new Error(`夹具插件 ${definition.manifest.plugin_uuid} 是沙箱执行的；夹具是宿主自己运行的测试插件`);
+    if (definition.execution === "sandbox") throw new Error(`夹具插件 ${definition.manifest.plugin_uuid} 是装进来的代码包；夹具是宿主自己运行的测试插件`);
     return { ...entry };
   });
 }

@@ -39,10 +39,3 @@ export interface BuildGate {
 }
 
 export type BuildGateId = 'G1' | 'G2' | 'G3' | 'G4' | 'G5' | 'G6';
-
-export interface BuildManifest {
-    version: 1;
-    pluginId: string;
-    revision: string;
-    effects: SandboxEffects;
-}

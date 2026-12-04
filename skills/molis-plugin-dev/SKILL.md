@@ -40,7 +40,7 @@ description: The single standard for building Molis Work plugins, hand-written o
 | 个人空间同步集合、快照试点与后续增量边界 | [sync.md](sync.md) |
 | 给助理和 Coding 一份做法（技能）、只做技能的内容包；插件在「设置 › 能力包」里怎样出现 | [skills-and-kits.md](skills-and-kits.md) |
 | 调模型、跑 Agent、改提示词或模型设置 | [molis-prologue-ai](../molis-prologue-ai/SKILL.md)（纯非 AI 功能不用读） |
-| AI 要人补信息、确认一步或挑一个对象：问卷卡、操作卡、对象引用，动作先问再做（`needs_input`）；让自己的对象能被 AI 的问题引用 | [molis-prologue-ai](../molis-prologue-ai/SKILL.md) 的「交互」一节、[search.md](search.md)。生成插件按 [generated-ai.md](generated-ai.md) 的边界：`model.generate` 只承诺一次文字生成，没有 Agent 的 `ask-user` 与 `suggest-action`，也不能 `needs_input`，要先问的做成提交部件的字段 |
+| AI 要人补信息、确认一步或挑一个对象：问卷卡、操作卡、对象引用，动作先问再做（`needs_input`）；让自己的对象能被 AI 的问题引用 | [molis-prologue-ai](../molis-prologue-ai/SKILL.md) 的「交互」一节、[search.md](search.md)。生成插件按 [generated-ai.md](generated-ai.md) 的边界：`services.model.complete` 只承诺一次文字生成，没有 Agent 的 `ask-user` 与 `suggest-action`，也不能 `needs_input`，要先问的做成提交部件的字段 |
 | 外部世界、OAuth、secret | [integrations.md](integrations.md) |
 | 同一件工作在助理、插件页面和手动操作之间连续：对象读取、版本前提、页面声明、通知 | [continuity.md](continuity.md) |
 | 放在哪里：个人空间与项目、用于项目、移动/复制/转成、位置条与完成提示 | [placement.md](placement.md) |
@@ -84,7 +84,7 @@ description: The single standard for building Molis Work plugins, hand-written o
 
 ## 按这个顺序写
 
-下面列出仓库内维护插件时经常需要的模块。外部作者按上表选择源码、沙箱或内容包；宿主登记和工作台构建步骤由内置插件维护者处理。
+下面列出仓库内维护插件时经常需要的模块。外部作者按上表选择代码包或内容包；宿主登记和工作台构建步骤由内置插件维护者处理。
 
 1. 对象与时刻（上面四问）。
 2. Manifest 身份（决定 70 统一目标）：每个插件以**唯一 UUID** 识别身份，写在 Manifest 的 `plugin_uuid`（小写 UUID，版本位 1–8、标准变体；随宿主发布的 UUID 与平台的 `system.` 前缀不给安装包用，第 113 批 W1-c）（官方内置插件保留固定 UUID，展示层可带可选 `official` 标签；创作台与外部插件发布即分配新 UUID），**取消插件版本号与发布者签名**（不再要求 `version`、`publisher.signature`、`upgrade_compatibility` 或反向域名命名空间锁）。`name` 仅作展示且**允许同名**——内部一律通过 UUID 路由、建库与记权，助理/AI 发现或调用遇到同名插件或同名能力时，平台一并返回全部候选（含唯一 ID、名称、官方标签、摘要与能力）交由 AI 结合上下文判断。声明 `entrypoints` 与必要外部边界 `permissions`（要用侧栏浏览器的网站可写 `surface:browser` 并列 `origins`，见 [ui.md](ui.md)）；**同分区已启用插件调用其他已启用插件、工具或平台服务默认以插件权限为准放行（`scope_default`），不再要求写 `capabilities.consumes` 二次白名单或重复申报目标权限**（仅 `C-01..C-12` 硬安全底线设门）；清单读取采用宽容字段解析，不再设运行期 `output_schema` 强拦或 `additionalProperties: false` 硬锁。

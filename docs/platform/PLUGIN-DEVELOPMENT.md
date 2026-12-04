@@ -42,19 +42,18 @@
 - 用到未启用的插件时，构建停在决定卡片：启用后接着构建；不启用，就把"不要用它"交回主线设计修订。
 - 试用与验收时，别处的写入与读取都由替身按输出 schema 代答：列表里有一条文字为「示例」的记录。
 - 安装授权分"它自己的数据 / 会读取 / 会替你改动"列出；不可撤销的动作不开放。
-- 安装后，生成插件的每项功能登记为统一目录里的动作：提供方是插件的 `plugin_uuid`（不带前缀），能力 id 是 `generated.<构建号前 8 位>.<功能 id>`，受众为用户、agent、workflow、MCP 和插件。停用或卸载时撤回，升级时换成新版本的。调用在插件自己的沙箱里运行，身份是插件本身。
-- 公开操作的事实来源是已发布 `SandboxContract.operations`，安装 Host 派生注册；合成 Runtime Manifest 负责执行容器身份，不重复保存操作表。不要修改同版本 Manifest 指纹或替换旧 provider 来实现形式上的统一。发现与调用准备会按当前依赖目录刷新 `execution.cost`，包含生成插件之间的传递依赖；本地操作为 none，声明的收费依赖为 metered，网络、缺失或循环依赖无法确认费用时为 unknown。费用变化不扩大授权，只替换相关动作的注册；普通查询目录不撤销在途执行。
-- 同一安装 owner 复用每个已发布版本的唯一执行定义，升级后回滚使用原定义；不能为绕过冲突而放宽 Runtime 的同版本校验。版本切换先核对批准覆盖发布所需权限，沙箱只持有该发布所需集合；卸载清理定义，重新安装创建新实例（可以是别的已发布版本：保留了数据的，目标版本须声明兼容被卸载的版本，否则要人确认放弃旧数据后全新安装；停用的安装可以升级或回滚，版本换了仍停用，重启后也一样）。
+- 安装后，生成插件的每项功能登记为统一目录里的动作：提供方是插件的 `plugin_uuid`（不带前缀），能力 id 是 `generated.<构建号前 8 位>.<功能 id>`，受众为用户、agent、workflow、MCP 和插件。停用或卸载时撤回，升级时换成新版本的。调用在 ExtensionHost 里本插件的 worker 中运行，身份是插件本身。
+- 同一安装 owner 复用每个已发布版本的唯一执行定义，升级后回滚使用原定义；不能为绕过冲突而放宽 Runtime 的同版本校验。版本切换先核对批准覆盖发布所需权限，插件只持有该发布所需集合；卸载清理定义，重新安装创建新实例（可以是别的已发布版本：保留了数据的，目标版本须声明兼容被卸载的版本，否则要人确认放弃旧数据后全新安装；停用的安装可以升级或回滚，版本换了仍停用，重启后也一样）。
 - 生成插件命名提示词按可信项目/安装上下文选择当前发布声明，再应用 Home/owner/prompt 用户覆盖；创作台实时试运行使用构建声明的正文。未知 id 在当前版本中拒绝，不能借其他项目或已安装版补全。设置页聚合多安装登记，优先展示启用安装中的最新 prompt 默认；各次执行仍保留自己的默认版本。停用/升级/卸载只更新该安装登记，用户修改在重装后继续有效。
-- 生成式动作声明 `concurrent`，由各自沙箱的有界队列串行执行；不能占住项目动作队列再反向调用平台能力。Host 通过独立的 `execution` 参数把原调用的 signal/beforeEffect 传到 route、Runner、Broker 和服务适配器。它不是 JSON 字段或 actor 名称授权；页面仍只调用声明的组件绑定。存储 CAS、嵌套 Action、DNS/密钥解析后的网络派出均须复查。排队取消不影响别人的执行，执行中取消终止该通道；结果可能已产生的调用不自动重试。任务自己的持久授权由任务 owner 重建，不能保存当前回调供下次运行。
+- 生成式动作声明 `concurrent`，由插件自己的 worker 执行；不能占住项目动作队列再反向调用平台能力。Host 通过独立的 `execution` 参数把原调用的 signal/beforeEffect 传到 route、Runner、Broker 和服务适配器。它不是 JSON 字段或 actor 名称授权；页面仍只调用声明的组件绑定。存储 CAS、嵌套 Action、DNS/密钥解析后的网络派出均须复查。排队取消不影响别人的执行，执行中取消终止该通道；结果可能已产生的调用不自动重试。任务自己的持久授权由任务 owner 重建，不能保存当前回调供下次运行。
 - 安装后的每次 operation 使用当前依赖目录的版本与执行声明，按该操作的实际依赖计算通道和超时。query 在运行时也不能调用 metered 或写入能力，避免依赖升级后页面刷新产生收费/写入。等待中提供方、版本、可用性或策略改变，原调用停止提交，新调用重新读取；不要求重启安装来刷新策略。未知费用仍是 unknown。
-- Host 服务或嵌套 Action 超时后，外部结果可能未知。可信 Host 将 unknown 保留到沙箱调用、安装 HTTP、公开 Action（`actions.outcome_unknown`）及 Schedule 恢复记录；插件 catch 错误或返回替代值不能清除该状态，也不能继续写入。worker 不能伪造这个标记；用户下一次明确调用使用独立状态，旧操作不自动重放。
-- 到点提醒（`reminders.*`）由 Schedule 在公共目录提供，按项目和安装实例隔离；到点将文字放入收件箱，不运行插件代码，也不依赖打开创作台。定时执行（`schedules.*`）同样由 Schedule 保存计划和每次执行记录，实际 operation 由当前安装的沙箱执行，结果可进收件箱。Host 在项目恢复和发现时登记执行入口，关闭 Studio 不影响安装运行；登记本身不清空队列或补跑，真正派出必须取得新的 Scheduler lease。
+- Host 服务或嵌套 Action 超时后，外部结果可能未知。可信 Host 将 unknown 保留到插件调用、安装 HTTP、公开 Action（`actions.outcome_unknown`）及 Schedule 恢复记录；插件 catch 错误或返回替代值不能清除该状态，也不能继续写入。worker 不能伪造这个标记；用户下一次明确调用使用独立状态，旧操作不自动重放。
+- 到点提醒（`reminders.*`）由 Schedule 在公共目录提供，按项目和安装实例隔离；到点将文字放入收件箱，不运行插件代码，也不依赖打开创作台。定时执行（`schedules.*`）同样由 Schedule 保存计划和每次执行记录，实际 operation 由当前安装的插件执行，结果可进收件箱。Host 在项目恢复和发现时登记执行入口，关闭 Studio 不影响安装运行；登记本身不清空队列或补跑，真正派出必须取得新的 Scheduler lease。
 - `schedules.add` 的插件/安装身份来自调用上下文，每个安装世代最多 20 个未完成计划；daily/weekly 保持固定 24 小时/7 天。尚未派出的 pending 可以等待执行入口，running 中断后的未知结果停止后续排期，不能当普通失败自动重放。输入、计划、结果与 Inbox 的事务规则属于 Schedule；Scheduler 只管排期和 lease，插件仍拥有实际业务实现。
 - 旧创作台提醒与定时执行不再导入 Schedule（用户已定旧数据不留兼容路径）。重装插件后，旧安装留下的提醒由管理者在提醒详情核对内容和当前安装，用 `schedule.reminders.recover` 明确交给当前安装并恢复原排期；定时执行里的未知结果，先通过 `schedule.tasks.list` 或页面核对，再用 `schedule.operations.recover` 明确恢复、重试或跳过。Action 拒绝过期的任务/历史 revision 与安装世代/版本，声明 `plugin: false`，新插件不能借此继承旧任务。重试可能重复外部副作用，决定及原说明保留；确认只调整计划，不在管理请求中运行插件代码。
-- `installed-plugin-host.ts` 复用原发布版本、批准记录、Manifest 指纹和 Action id，恢复已安装插件不初始化创作 Workflow。正常 Host 关闭使用 Runtime.stop 的 `preserve_enabled`，保留 startable 的 installed 状态；显式停用留下 disabled，重启不自动启用。批准或发布记录缺失会报告恢复失败，不能改用 release.permissions 自动补权；缺少批准记录时可卸载并保留数据，再重新确认安装。
+- `installed-plugin-host.ts` 复用原发布版本、Manifest 指纹和 Action id，恢复已安装插件不初始化创作 Workflow。正常 Host 关闭使用 Runtime.stop 的 `preserve_enabled`，保留 startable 的 installed 状态；显式停用留下 disabled，重启不自动启用。发布记录缺失或读不出会报告恢复失败；可卸载并保留数据，再重新确认安装。能力 = Manifest 权限 ∩ 安装时授予的 grants，安装行只在确认链（同意、持有预览、本人入口）走完后才写。
 - 通用提醒的提供方是 Host 装配的 `schedule.reminders`，不要求启用可选的 Schedule 对话页面；调用仍检查真实安装身份与原能力授权。不要把可发现误当成已授权。
-- 联网（`networkDomains`）：只能 https、访问批准的确切域名、公网地址；安装前只读，写入用替身。本机代理用 fake-IP 模式时，域名会解析到 198.18.0.0/15；按用户决定，这一段放行（插件只能按批准的域名访问，不能直接写地址）。
+- 联网读资料（`materials:fetch`）：本人同意后能读任何公开网页，确认单不列网站（用户 2026-12-03 定）；仍只能 https、公网地址、不带账号密码，跳转逐跳再查（S-93）。插件想收窄一次读取，自己给 `allowedDomains`。本机代理用 fake-IP 模式时，带名单的读取把 198.18.0.0/15 当正常地址（用户 2026-09-27 定）。
 - 和模型的连接中断（fetch failed、terminated 等）时，主线设计与代码 Agent 都会自动重问两次，不计入修复轮数；已经写下的文件保留。
 - 设计答卷里的常见笔误由宿主整理并在构建记录里写明：方案草图里各页重复的组件名按页改名；类型提示里带空格（`string(YYYY-MM-DD HH:mm)`）照常识别；读记录列表却写了 `{{字段}}` 的文字块，改为显示刚执行的命令结果。命令输入里的幂等键、请求号从表单去掉，由代码生成；同页刚得到的一句文字结果，预填到下一张表单对应的文字字段。写在列表 `actions` 里的按钮移到页面上和列表并列；例子里只写了字段名或类型名的期望值（`"loggedAt": "loggedAt"`），只检查字段存在。模型长时间连不上时，重问三次后构建停下并说明原因，不占修复轮数。完整设计里的组件名仍须唯一，由主线设计修正。
 
@@ -92,7 +91,7 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample" "$plugin_dev_dir/state
 
 平台语言目录由 `apps/workbench/resources/languages.json` 驱动（当前并行支持 `zh` / `en` / `ja` 三语，结构面向 N 语种扩展，禁止在业务或界面代码中写二元 `zh`/`en` 分支）。插件的界面文字写在自己的语言文件里，每种语言一个 `locales/<语言>.json`，在 Manifest 的 `ui.locales` 声明（`{ "default": "en", "available": ["en", "zh", "ja"], "text_prefix": "<键前缀>" }`。声明了 `ui.locales` 就必须写 `text_prefix`，不写会被 Manifest 校验拒绝；前缀只写在 Manifest 这一处，语言文件不写）；代码里用 SDK `/ui` 的 `t("<键前缀>.<位置>.<元素>", 参数)`、`format`、`dateArg`、`numberArg`、`dateTimeLocale()` 与 `htmlLang()`，语言由平台给。五条校准语感标尺（温和友好、克制不聒噪、精准、中性、克制信息暴露）、中/英/日三语写作准则、黑话禁词表、符号与英文 Sentence case / 日语 `です・ます` 规范统一见 [文字与外观](../../skills/molis-plugin-dev/text-and-appearance.md)。`create` 生成的样例已默认带 `en`/`zh`/`ja` 三语词包。
 
-**切语言与存盘引用。** 切语言时平台先让每个框存草稿，再整页重新加载，插件按新语言从头渲染，不需要也没有语言变化事件；提交前要写的正文、标题、名称、回复与规则文字接 `host.drafts`，重新加载后取回（搜索、筛选等瞬时输入不接）；插件自己已在每次输入时存下的字段，在它或容器上写 `data-draft-kept`，切语言就不会为它多问一次。禁止在闭包里缓存译文字符串，也禁止裸拼接半句（如 `t("prefix") + kind` 须改为带 `{kind}` 的整句键）或写死中文顿号 `.join("、")`、固定区域 `Intl.DateTimeFormat("zh-CN")` / `.toLocaleString("en-US")` 与 `<html lang="zh-CN">`。存下来稍后显示的通知、状态或错误记录使用 `OwnedTextRef`（键 + 参数），不在业务表或逻辑中存储/比较译文。
+**切语言与存盘引用。** 切语言时平台先让每个框存草稿，再整页重新加载，插件按新语言从头渲染，不需要也没有语言变化事件；提交前要写的正文、标题、名称、回复与规则文字接 `host.drafts`，重新加载后取回（搜索、筛选等瞬时输入不接）；插件自己已在每次输入时存下的字段，在它或容器上写 `data-draft-kept`，切语言就不会为它多问一次；自己停手一会儿才存的输入，在 `document` 上听 `molis-work:draft-flush`，收到就立即存，并把这次保存交给 `event.detail.waitUntil(...)`（`UiDraftFlushDetail`），平台等它落定才判断哪些字没保住（截止时间只由顶层页面定，最多等 10 秒，到点按没存下处理：切语言问一次、确定后照常切换，切换账号与退出登录也先问一次「有的字还没存好，离开当前账号后会丢」、取消就留在当前账号，之后再落定的结果不算；自己不必再设计时器）；`host.drafts.write` 要在监听里同步调用（派发返回后草稿即关闭），写失败时这次切换不进行、可重试：切换账号与退出登录提示「草稿保存未完成」，切语言提示「界面语言未能切换」；存失败就去掉 `data-draft-kept`（统一输入框已自带）。禁止在闭包里缓存译文字符串，也禁止裸拼接半句（如 `t("prefix") + kind` 须改为带 `{kind}` 的整句键）或写死中文顿号 `.join("、")`、固定区域 `Intl.DateTimeFormat("zh-CN")` / `.toLocaleString("en-US")` 与 `<html lang="zh-CN">`。存下来稍后显示的通知、状态或错误记录使用 `OwnedTextRef`（键 + 参数），不在业务表或逻辑中存储/比较译文。
 
 **清单展示字段本地化。** 现行合同统一支持 `name_text`、`summary_text`、视图 `title_text`、成果 `title_text`、创建入口与连接服务 `TextRef`，以及可选的 `permissions[].reason_text`、`read_groups[].title_text/description_text` 与 `actions[].action.title_text/description_text`（内置、创作台与第三方插件同等开放；静态无参短句与字数上限由 `packages/plugin-sdk` 统一校验）。
 
@@ -173,7 +172,7 @@ Schedule 是这些服务的生产消费者，工厂见 `plugins/native/schedule/
 
 第 109 批起，所有插件（内置、本机自造、创作台生成、签名包）都按分区运行：每个项目是一个分区，个人空间是分区 `personal`。插件在哪个分区启用，就在那个分区起一个实例（内置插件按分区主库组实例运行，签名包按（包, 分区）各起一个），由 `PartitionPluginHost` 装配（`apps/local-host/src/partition-plugin-host.ts`）。没有 Home 级插件、双实例或跨项目的 `project_reach`；跨分区汇总只经平台总览（`overview_projection` 与 `overview.read@1`，见 [partitions.md](../../skills/molis-plugin-dev/partitions.md)）。
 
-Home 只有一张安装表 `{home}/plugin-runtime/plugin-runtime.db`：安装、升级、卸载在这里记一次，对整个 Home 生效，别的分区随之跟上；在哪个分区启用、停用记在目录库的 `partition_plugins`，本人点的「停用」重启后仍停用（用户 2026-11-28）。安装即授权（用户 2026-11-28）：装上就是允许 Manifest 申报的全部权限，之后没有逐项开关；权限行不写 `required`（写了解析拒绝，`plugin.permission_invalid`）；同一安装在另一个分区启用时沿用已批准的权限。
+Home 只有一张安装表 `{home}/plugin-runtime/plugin-runtime.db`：安装、升级、卸载在这里记一次，对整个 Home 生效，别的分区随之跟上；在哪个分区启用、停用记在目录库的 `partition_plugins`，本人点的「停用」重启后仍停用（用户 2026-11-28）。安装即授权（用户 2026-11-28）：装上就是允许 Manifest 申报的全部权限，之后没有逐项开关；权限行不写 `required`（写了解析拒绝，`plugin.permission_invalid`）；同一安装在另一个分区启用时沿用已授予的权限。
 
 Manifest 写 `runtime: { scope: "home" }` 的带代码包安装时拒绝（`plugin.home_scope_unavailable`）。唯一的例外是只含技能、不带代码的内容包：选「个人空间」时在安装表里装一次，平台把它加进每个项目（含之后新建的项目）；技能包不分版本，同一个插件再装一次就取代旧包（`pack-content --scope home`，见 [skills-and-kits.md](../../skills/molis-plugin-dev/skills-and-kits.md)）。
 
@@ -185,7 +184,7 @@ Manifest 写 `runtime: { scope: "home" }` 的带代码包安装时拒绝（`plug
 - 跨分区的移动与复制经平台搬运：源分区 `exportRecord` 出记录，目标分区 `putRecord` 放进去，移动再由源分区 `removeCarried` 按版本删掉；中途失败平台回滚（placement 合同，S-partition-isolation 不放宽）。
 - 成果库固定版本记在 `databases.partition.pinned_rows`；成果移到别的分区之后，成果库比对时向平台的放置服务问它现在在哪里（答「已移走」）。
 
-签名沙箱包同样用 `databases.partition`：操作合同写 `effects.database: ["read" | "write"]`，用 `sdk.database`（`get`、`all`、`transaction`，与 `projectDatabase` 同一套检查，S-91）；语句在宿主杀得掉的子进程里跑，宿主不留连接（`apps/local-host/src/plugin-sandbox-partition-library.ts`）。换版时各分区的库一起切换；换版中断后下次启动按换版前的副本放回（用户 2026-11-28）。
+装好的代码包同样用 `databases.partition`，经 `context.services.database` 拿到同一份库、同一套检查（S-91）；代码在 ExtensionHost 的 worker 里，`transaction` 的语句经库桥按步在宿主那边、这个插件自己的连接上跑（`apps/local-host/src/extension-host/host-adapters.ts`）。
 
 插件的 Manifest 路由在 `/projects/<项目>/api/plugins/<plugin_id>/` 转调公共动作，经过统一 Host / Origin / token 检查；读体上限是路由声明的 `max_body_bytes`，没声明时 12 MiB（用户 2026-11-28）。插件的命令成功完成后，宿主让它在这个项目里打开的页面重新读取，插件不必自己通知（用户 2026-11-28）；插件仍可在别的时候调 `services.ui.invalidate()`。
 
@@ -212,12 +211,12 @@ Manifest 写 `runtime: { scope: "home" }` 的带代码包安装时拒绝（`plug
 - 平台第一次为这个插件打开项目库时建表，在账本 `plugin_project_databases` 记下插件、发布者签名、库名、版本和表名；之后每次打开核对。账本每个插件一行（`plugin_id` 主键、`publisher_signature`、`store_name` 唯一、`version`、`tables_json`、`created_at`），打开函数 `openPluginProjectDatabase`（`packages/plugin-runtime/src/project-database.ts`）在一个 `BEGIN IMMEDIATE` 事务里按下面的结果办，任何拒绝都回滚、库原样不动：库里已有同名的表或索引（名字比较时 ASCII 不分大小写）、库名归了别的插件是 `plugin.project_database.object_taken`；发布者签名与账本不同是 `publisher_mismatch`（卸载不删表也不删行，同一个 id 换了发布者拿不走数据）；版本不同是 `version_mismatch`；版本相同但库名、对象名单或表的形状与声明不同（比如库被手改过）是 `shape_mismatch`；都一致就打开。被拒的插件只停它自己，项目与别的插件照常，库不修补、不重建、不补账本。
 - **开发前阶段内置插件表固定为版本 1（2026-11-26 定）：** 内置插件改表结构直接原地修改 v1 `schema`，`version` 保持 `1`、`upgrades` 保持空（开发规范约定，门禁已随 `113-2` G1 退役），旧开发 Home 直接清空重建，不写迁移段；新增或删除库时同步更新 [HOME-DATA.md](../system/HOME-DATA.md)。面向第三方签名包与未来 1.0 发布的升级段机制 `upgrades: [{ from, sql, reduces_rows? }]` 随平台休眠保留（[升级链设计](../../specs/upgrade-continuity/upgrade-chain-design.md) §2.4）：段只允许确定的 SQL 变更（禁 `IF [NOT] EXISTS`、库名、`AS SELECT`、触发器、`PRAGMA` 与非确定函数），在升级事务内受范围检查约束（`plugin.project_database.upgrade_out_of_scope`），已装签名包在用户确认换版时由有界 SQL Worker 执行。
 
-宿主开库时为 `BUILTIN_PLUGIN_CATALOG` 里声明了它的条目建表、核对（Coding、Feed、Goals、Inbox、Risk、Schedule；项目指导、项目审批规则与逐项认可分别由平台模块或服务管理）；经 Plugin Runtime 启动的插件（含装进项目的与沙箱插件）启动时由平台用同一个打开函数建表或核对，被拒就不启动。Home 实例只使用 Home 范围的存储；Feed 的项目实例按同一 Manifest 的 `databases.project` 使用项目库。恢复路径（`existingOnly`）只读已经在现行结构上的库，不给它建表也不写账本；这个插件平台的项目库不是文件（内存库、别的驱动）时，声明了 `databases.project` 的插件不启动，不退回到别的路。
+宿主开库时为 `BUILTIN_PLUGIN_CATALOG` 里声明了它的条目建表、核对（Coding、Feed、Goals、Inbox、Schedule；项目指导、项目审批规则与逐项认可分别由平台模块或服务管理）；经 Plugin Runtime 启动的插件（含装进项目的与沙箱插件）启动时由平台用同一个打开函数建表或核对，被拒就不启动。Home 实例只使用 Home 范围的存储；Feed 的项目实例按同一 Manifest 的 `databases.project` 使用项目库。恢复路径（`existingOnly`）只读已经在现行结构上的库，不给它建表也不写账本；这个插件平台的项目库不是文件（内存库、别的驱动）时，声明了 `databases.project` 的插件不启动，不退回到别的路。
 
 - 运行时读写：`context.services.project_database`（`PluginDatabase`，与 Home 库的 `services.database` 同一个接口、同一份客户端），只给经 Plugin Runtime 启动、声明了 `databases.project` 的插件。读 `get`、`all` 只认 `SELECT`、`WITH`，走只读连接；写只在 `transaction(caller.beforeEffect, tx => …)` 里，回调同步，`tx.run` 一次一句，只认 `INSERT`、`UPDATE`、`DELETE`，走宿主自己的连接（同一个文件只用一份 SQLite 库）。
-- 项目日志：`services.project_database.journal` 是项目事件日志和幂等记录的端口（`events`、`idempotency_records` 属于 `packages/storage`，语句读写不了）。要在 Manifest 声明并获授 `journal:project`。读 `eventCursor`、`readEventsDescending` 在数据库对象上，只读到、数到本插件自己写的事件；写 `appendEvent`、`getIdempotency`、`putIdempotency` 只在 `transaction` 的 `tx.journal` 上，和 `tx.run` 同一个 SQLite 事务。每次调用再问授权、原调用者和事务是否仍在（S-63）；一行的行为人只能是调用者的 `actor_id` 或 `audit_actor_id`，动作外只能是宿主给的行为人；项目号由库给，`appendEvent` 里多带的 `projectId` 无效。事件的 `type`、`objectType` 和幂等的 `operation` 写本插件自己的裸名：平台存成「插件号、一个冒号、名字」（插件号里不会有冒号，所以一个插件号是另一个的点分段前缀时也互不相干），读回来再去掉，所以插件读不到别的主人的事件、数不到它们的游标，两个主人用同一个操作名也撞不上；要别的主人的事件，调那个主人的动作。沙箱里的插件暂时没有它。
+- 项目日志：`services.project_database.journal` 是项目事件日志和幂等记录的端口（`events`、`idempotency_records` 属于 `packages/storage`，语句读写不了）。要在 Manifest 声明并获授 `journal:project`。读 `eventCursor`、`readEventsDescending` 在数据库对象上，只读到、数到本插件自己写的事件；写 `appendEvent`、`getIdempotency`、`putIdempotency` 只在 `transaction` 的 `tx.journal` 上，和 `tx.run` 同一个 SQLite 事务。每次调用再问授权、原调用者和事务是否仍在（S-63）；一行的行为人只能是调用者的 `actor_id` 或 `audit_actor_id`，动作外只能是宿主给的行为人；项目号由库给，`appendEvent` 里多带的 `projectId` 无效。事件的 `type`、`objectType` 和幂等的 `operation` 写本插件自己的裸名：平台存成「插件号、一个冒号、名字」（插件号里不会有冒号，所以一个插件号是另一个的点分段前缀时也互不相干），读回来再去掉，所以插件读不到别的主人的事件、数不到它们的游标，两个主人用同一个操作名也撞不上；要别的主人的事件，调那个主人的动作。
 - 逐句检查（`pluginStatementGuard`）：关键字过后，平台用 `EXPLAIN` 带着参数读这一句的步骤。名单外的步骤（建、删、改表与索引，`PRAGMA`，`VACUUM`，事务控制）、不是本插件表与索引的根页（`project_root` 只许读）、`temp` 或附加的库、读里的写步、两个 JSON 函数之外的虚表，都以 `plugin.project_database.statement_refused` 拒绝，语句一步也不运行。步骤名单按 SQLite 3.51.3 写成，宿主的 SQLite 换了版本就全拒，直到重新核对。这份 SQLite 是 Node 官方构建自带的：没有 `DELETE … LIMIT`、`UPDATE … LIMIT`（语法错误），`LIKE` 会匹配 BLOB。
-- 沙箱插件：操作的 effects 写 `projectDatabase: ["read"]` 或 `["read", "write"]`（查询不能声明写），人批准后经 `sdk.projectDatabase.get`、`all`、`transaction` 跨通道读写，宿主一侧是同一份客户端与检查。通道上参数只许 null、有限数、字符串，BLOB 与超出 2^53 的整数不传回；一个事务 1 到 64 句，在宿主一侧整个提交或整个不写；宿主的拒绝码原样交给插件。创作台生成的 Manifest 写不出 `databases.project`，创作台防腐收尾后删除（BL-377）。宿主一侧的语句跑在子进程的 SQL Worker 里（S-59），子进程主线程独立处理截止时间、总 RSS 和宿主断线，即使宿主同步写在等待锁也会按时杀整个子进程：一句读超过 5 秒、一句写超过 2 秒、一个事务超过 3 秒是 `plugin.project_database.statement_timeout`，语句让进程用掉超过 256 MB 内存是 `plugin.project_database.statement_memory`，进程被杀，未提交的事务不留，下一句照常跑；若正在提交时被中断则返回结果未知；`get` 和 `all` 都至多回 512 KiB，`all` 另有 1000 行上限（再多是 `sandbox.database_result_too_large`，用 `LIMIT`/`OFFSET` 翻页），递归查询（CTE 读自己）一律被拒（`plugin.project_database.statement_refused`）。
+- 装好的代码包与自带插件同一套：代码在 ExtensionHost 的 worker 里，`get`、`all` 与 `transaction` 的语句经库桥（`apps/local-host/src/extension-host/host-adapters.ts`）在宿主那边、本插件的连接上跑，检查与拒绝码同上，原样交给插件。
 
 ## 统一工作分区的声明（第 106 批起）
 
@@ -240,9 +239,7 @@ SDK 导出的 `PLUGIN_ROUTE_STREAM_LIMITS` 固定进度上限：单行 65,536 UT
 
 ## 已受理的后台执行
 
-宿主自己运行的 Home/项目插件可在本安装的活跃并发 command 里 `await services.background.start(async control => …, { signal? })`。动作必须声明 `background_job`，否则拒绝；升级预检没有该服务；沙箱包不收回调，用 `sdk.background.start(operation, input)` 起自己某条命令的一次运行，它在同一个包的第二个沙箱进程里一次一个地跑，结果不回给包（S-67；生成的插件要等创作台一侧接线，BL-377）；启动钩子、直接路由、过期处理器和其他安装也不能借它开始工作。返回句柄的 `result` 是结果 Promise，`cancel()` 只取消这次执行；插件自己保存任务、幂等键、状态与恢复决定，平台不重试、不在重启后重放。
-
-已签名安装的沙箱包在 contract 的 launcher 上写 `effects.background: ["job.work"]` 及 `background_job: { status: "job.status", id: "job_id", input: "job_id", state: "state", done: ["done"], failed: ["failed"] }`。状态是本包同范围的实际 query；输入、输出字段须能从 schema 解析，终态互斥且在状态枚举中；状态的实际依赖闭包也须可用、只读、不收费。SDK 从同一 contract 派生签名动作、精确状态引用和权限，运行目录另按当前提供方、版本、费用与授权刷新；launcher 承担自己及所有允许目标的权限和费用，不把动态环境写回签名内容。目标不能再声明 background。一次操作 10 分钟、服务 60 秒，quick/slow 共用一个后台 lane；未结束执行上限 4 按 broker 计算。`sdk.background.cancel(execution_id)` 仅取消原 broker 的实际句柄。
+宿主自己运行的 Home/项目插件可在本安装的活跃并发 command 里 `await services.background.start(async control => …, { signal? })`。动作必须声明 `background_job`，否则拒绝；升级预检没有该服务；装好的代码包同样用它（S-67）；启动钩子、直接路由、过期处理器和其他安装也不能借它开始工作。返回句柄的 `result` 是结果 Promise，`cancel()` 只取消这次执行；插件自己保存任务、幂等键、状态与恢复决定，平台不重试、不在重启后重放。
 
 包先写自己的持久 job，再 start；目标可能在 start 返回前已经完成，因此受理状态须用原子条件更新：只把仍为 pending 的状态变成 accepted，附加临时 execution_id 时也不覆盖 running 或终态。返回已确认的业务状态。授权失效不再补写成功或失败。重启后 status 只读已确认事实，没有终态或当前存活证据时展示最后状态及「待核对」，不凭 broker 缺少旧句柄推断失败或重放。DB、文件与连接没有总事务：保留已经发生的部分结果；COMMIT 或 HTTPS 已派出但回执丢失时保留结果未知，不能捕获后写 failed 来伪称未发生。
 
@@ -305,33 +302,14 @@ SDK 导出的 `PLUGIN_ROUTE_STREAM_LIMITS` 固定进度上限：单行 65,536 UT
 
 ## 插件版本升级
 
-签名沙箱包（面向第三方已装包及未来 1.0；开发前阶段内置库一律固定 v1、不写升级段）用打包命令的 `--project-database`（分区主库里自己的表）或 `--partition-database`（每个分区一份的独立库，代码里是 `sdk.database`，第 109-3 批起取代已删的 `--home-database`）提供 `version`、`schema` 与可选的 `upgrades`。改变已落库的结构时保留库名、提高库版本并给出从旧库版起的连续 SQL。包用 `--migratable-from` 列可以迁移的精确旧发行版本，合同声明 `validateUpgrade` 查询，输入原发行版字符串，返回布尔值。沙箱只给这个校验提供旧安装的私有 KV 读取；返回 false 或失败时拒绝提交。兼容来源可用 `--compatible-from`，沿用原结构。打包命令的 `--state-machines` 保留经同一规则校验的状态机元数据。
+本节只写现行事实；终态（不设插件版本号、升级即装新 UUID 插件、可选 `supersedes` 迁移）随 `113-5` ⑦ 整节重写，见 [elements.md · 升级与可选迁移](../../skills/molis-plugin-dev/elements.md#版本升级)。
 
+- **随 Host 发布的插件**：启动时安装记录跟随这个构建的清单（版本更高、更低或同版本内容不同都一样），保留 `install_id` 与数据，不写 `upgrade_compatibility`（[发布策略](../releases/POLICY.md)第 7 节）。它们的库开发前阶段固定 v1、不写升级段。
+- **装进来的代码包换版**：新包的 `version` 要高于已装的，且新清单 `upgrade_compatibility` 列出已装的版本，否则拒（`plugin.upgrade_required`，`apps/local-host/src/package-upgrade.ts`）。`compatible_from_versions` 表示新代码直接用已有数据；`migratable_from_versions` 要求包的代码导出 `validateUpgrade({ from, context })`，换版前在单独的 worker 里只读检查已有数据能否接着用，抛错就不换（`apps/local-host/src/installed-code-definition.ts`）。换版由用户在确认单上确认；新版多要的权限在确认单上标「新」，同意换版即给出。
+- **装进来的代码包没有库升级段**：新版代码包不改已装库的结构，任何结构变化在动手前就拒（S-installed-database-upgrade UPG-04/UPG-09）。库名、库版本与 `schema` 三项都要和已装的一字不差，已有数据原样带到新版（UPG-02）。
+- **作者要改库结构时**：现在不支持在原插件上改。新版只能沿用同一份库结构；确实要换结构，只能用新的 `plugin_uuid` 作为另一个插件安装，旧插件和它的库原样留着，旧数据不会自动带过去（平台的 `supersedes` 迁移工具还没有提供）。
 
-插件发布新版本时，递增 Manifest `version`。`upgrade_compatibility` 只接受精确的 SemVer 来源版本；较高目标版本的来源必须早于目标版本，每个来源版本只能列在以下一项：
-
-```json
-{
-  "upgrade_compatibility": {
-    "compatible_from_versions": ["1.2.0"],
-    "migratable_from_versions": ["1.1.0"]
-  }
-}
-```
-
-`compatible_from_versions` 表示新实现能直接使用该版本的私人数据和既有 grant。为同一版本修正文档时，也可精确声明兼容当前已安装版本；这只允许插件继续运行，不改变已保存的 Manifest 指纹，也不会产生市场升级候选。重新打开项目可以用已声明兼容的新实现恢复旧安装，但不会改写已安装版本；市场会列出更高版本的升级候选，只有用户点「升级」才提交新版本。内置插件是例外（随 Host 发布，是宿主构建拥有的代码：`HOST_CODE_OWNERS` 认出的定义对象）：启动时安装记录改成这个构建的清单，版本更高、更低或同版本摘要不同都一样，保留 `install_id` 与私有数据，也不进市场候选，所以不写 `upgrade_compatibility`（[发布策略](../releases/POLICY.md)第 7 节）；本节其余关于启动不改写安装记录、市场确认升级和发行物恢复的说明，都针对宿主构建不拥有的插件。
-
-Runtime 管理的首方 Native 工厂会保存为单文件发行物，写入当前项目已有 SQLite 的 `plugin_runtime_release_artifacts` 表，身份由插件 ID、发布者签名、版本和 Manifest 指纹确定。内置插件（宿主构建拥有的代码）启动时跟随当前构建，不从这张表恢复旧版：当前构建的发行物照旧写入，但恢复只对宿主构建不拥有的条目生效，此外只有 Schedule 提醒读这张表，按安装记录的版本与摘要取插件显示名。宿主构建不拥有的条目在 Host 重启时，不兼容的新版候选不会顶替旧实现；Runtime 会加载已安装版本的发行物，或加载一份明确兼容该已安装版本的留存实现。兼容实现恢复时安装记录仍保持原版本。首次安装、明确兼容的新版实现首次运行，以及用户点击「升级」前都会归档对应代码；保存的是可执行代码，不属于 `storage:private`，也不会创建独立代码目录。
-
-`install_id` 是稳定的数据命名空间，重装可沿用保留的数据；持久任务还必须绑定 Runtime 的 `installation_generation`。后者在确认重装时更新，重启、停用/启用和版本升级保持不变。Host 直接读安装记录的 `installation_generation`，不从任务输入接受安装世代。Schedule 提醒与定时操作都按此规则隔离：世代不符的记录保留，不自动投递或执行，等重装后确认归属。
-
-`migratable_from_versions` 表示发布者允许从列出的旧版本手动升级，但不能据此直接启动新实现。目标 `PluginDefinition` 必须实现 `validateUpgrade({ from, context })`：在切换前只读检查 `storage:private` 数据能否被目标实现处理。校验上下文只提供只读的 `get` 和必要身份，不暴露其他 Host 服务。签名沙箱包以只读 `validateUpgrade` 查询声明同一项预检；该查询仅供升级入口使用。通过后，Host 按目标版本执行连续 SQL 升级段并核对结构。换版和 SQL 升级在同一个提交点保存；提交前失败时，旧安装版本、grant 与数据得以保留，失败的库对应插件显示暂不可用。提交后无法激活时保留新库和新安装版本，现有卡片显示 `plugin.upgrade_activation_failed` 对应的原因。
-
-无论升级方式，目标 Manifest 都必须保留旧安装的全部 grant 声明；升级不会另外询问授权（新版本多要的权限在升级单上标「新」，同意升级即给出）、改变签名身份或创建新私人库。常规启动不会把新 Manifest 写成已安装版本；未声明支持的来源版本可在市场显示为不可升级，不会在项目启动时被静默替换。显式升级目标必须高于当前版本。项目包在当前项目升级，声明 Home 作用域的签名包在 Home Runtime 升级。
-
-Native 作者必须让实现代码变化对应到新的 Manifest 版本或 Manifest 指纹；相同的版本和指纹表示同一发行物。不要把未声明兼容关系的新版代码依赖于启动时替换旧安装。发行物表现在只为 Runtime 管理的、宿主构建不拥有的 Native 插件恢复旧版；全部内置插件均已走 Plugin Runtime（第 44B 批起构建期组合已清零），启动时跟随当前构建，不靠发行物表恢复。Native Plugin 与 Host 在同一进程运行，版本归档不构成 JavaScript 沙箱。
-
-Plugin Builder 将每次发布保存为独立版本记录。发布新版只产生候选，不会启动新版本；作者需要明确选择直接兼容，或要求升级时校验数据。库页会显示 Runtime 实际安装版本和最新发布，用户选择「升级」后才调用同一套 Runtime 校验与回滚流程。Host 重启后按安装记录恢复对应的 Builder 发布版本；不要用 Builder 的最新发布覆盖尚未确认升级的版本。
+`install_id` 是稳定的数据命名空间，重装可沿用保留的数据；持久任务还必须绑定 Runtime 的 `installation_generation`。后者在确认重装时更新，重启、停用/启用和换版保持不变。Host 直接读安装记录的 `installation_generation`，不从任务输入接受安装世代。Schedule 提醒与定时操作都按此规则隔离：世代不符的记录保留，不自动投递或执行，等重装后确认归属。
 
 ## 统一动作与消费场景
 
@@ -421,11 +399,10 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 - 在插件的 `src/prompts.ts` 用 `defineInstructionPrompt`（`@molis-ai/molis-work-contracts/platform/model-prompts`）声明，写明 `title`、`purpose`、`used_by`，从包入口导出 `<插件>_INSTRUCTIONS`。
 - 调用时传 `instructed(指令, 数据)`：指令只写要求，用户材料、本次参数放在数据里（数据不会被当成指令）。模型端口类型写 `InstructedPrompt` 或 `ModelPromptInput`，不收裸字符串。
 - Host 适配器经 `resolveModelPrompt` 取有效正文；插件不分内置还是安装的，都把指令放在自己定义的 `instructions`（`PluginDefinition.instructions`），运行时由 Host 登记，调用只能发送定义里带的指令（PG-051）。`builtin-instructions.ts` 的 `BUILTIN_INSTRUCTIONS` 只列平台自己的：Host 的 `system:*` 题面与插件创作台（平台能力，PG-051 Q2）。改指令正文要升 `version`，用户已改过的会显示“默认已更新”，不会被静默覆盖。
-- Runtime 插件调模型用 `context.services.model`（沙箱执行的包不直接拿它，经 broker 的 `sdk.model` 用同一份：合同里声明 `effects.model`，请求只写自己登记的指令 id 和这次的数据，不带提示词文字，PG-017 P1、S-66；生成的插件还没有接上这条路，见 `specs/archive/repository-anti-corruption/slices/pg017-sandbox-services.md` §4；签名包（装在项目里也一样，用户 2026-11-28 定）另可在合同里写 `effects.modelSettings: ["read", "save"]` 选自己用的模型（`sdk.model.settings.read()` 只见供应商名与模型，`save({ provider_id, model_id })` 只能在人已启用的里选，不能写地址、连接或接口格式），写 `effects.imageGeneration: ["read", "bind", "generate"]`（要带 `networkDomains`）用 `sdk.imageGeneration`：连接要人先在图片设置里用在同一个 https 来源上，包只能绑定、生成，不能第一个钉住地址；生成结果最多 4 张、合计 ≤ 360 KiB，调用按计量算；Manifest 的权限行由 effects 派生，包里不写 `settings_entries.model_configuration`、`image_generation`，项目里的实例不提供，BL-491、S-60），不写宿主绑定文件：Manifest 声明 `model:invoke`（只列模型、问能不能用、不发请求的插件声明只读的 `model:read`，它只开 `choices()` 与 `availability()`）；`complete()` 只在插件自己的、声明了 `model:invoke` 且 `scheduling: "concurrent"` 的动作处理器里能调；传 `instructed(自己的指令, 数据)`，发送用户改过的版本；发出前、返回后宿主各问一次这次调用的 `beforeEffect()`，动作返回之后再调是 `actions.expired`。没有目录条目的插件在 `PluginDefinition.instructions` 里声明自己的指令（SDK 导出 `defineInstructionPrompt`、`instructed`）；有目录条目的内置插件仍在条目上声明；目录已经为某个主人登记了角色或方法而没有指令（Schedule、助理、Issues）的，也算有条目，`PluginDefinition.instructions` 对它启动失败。一个主人的定义只在一处。交给模型的材料（用户的文件、网页，含 `services.materials` 读到的）放在数据里，用 contracts 的 `fencedMaterials(材料, "MATERIALS_" + randomUUID())` 围起来：「不可信」声明写在代码里，用户怎么改指令它都在，指令里不再写这句（`@molis-ai/molis-work-contracts/platform/model-prompts`）。限额、错误码和不做的事见 [Prologue AI 手册第 4 节](PROLOGUE-AI.md)。
+- Runtime 插件调模型用 `context.services.model`（装好的代码包同样用它），不写宿主绑定文件：Manifest 声明 `model:invoke`（只列模型、问能不能用、不发请求的插件声明只读的 `model:read`，它只开 `choices()` 与 `availability()`）；`complete()` 只在插件自己的、声明了 `model:invoke` 且 `scheduling: "concurrent"` 的动作处理器里能调；传 `instructed(自己的指令, 数据)`，发送用户改过的版本；发出前、返回后宿主各问一次这次调用的 `beforeEffect()`，动作返回之后再调是 `actions.expired`。没有目录条目的插件在 `PluginDefinition.instructions` 里声明自己的指令（SDK 导出 `defineInstructionPrompt`、`instructed`）；有目录条目的内置插件仍在条目上声明；目录已经为某个主人登记了角色或方法而没有指令（Schedule、助理、Issues）的，也算有条目，`PluginDefinition.instructions` 对它启动失败。一个主人的定义只在一处。交给模型的材料（用户的文件、网页，含 `services.materials` 读到的）放在数据里，用 contracts 的 `fencedMaterials(材料, "MATERIALS_" + randomUUID())` 围起来：「不可信」声明写在代码里，用户怎么改指令它都在，指令里不再写这句（`@molis-ai/molis-work-contracts/platform/model-prompts`）。限额、错误码和不做的事见 [Prologue AI 手册第 4 节](PROLOGUE-AI.md)。
 - 模型请求可带 `selection: { provider_id, model_id }`，可用性用 `services.model.availability(selection)`；明确选择失败不改用默认模型。仅指定已有目录项，地址、凭据和供应商配置仍由 Host 管理。
 - `services.model.choices()` 只返回当前可用模型的名称与能力，不解密或联网。原图输入用 `images: [{ bytes, label? }]`，首次等待前复制，最多 50 张、单张 32 MiB、合计 128 MiB，不收路径或 URL；Host 临时副本和 SDK intake 各自清理。成功结果带真实 `execution` 回执和同步 `validateResult()`，失败及 JSON 解码失败在已有推理事实时也保留回执；未知用量保持未知。写业务前先 `await caller.beforeEffect()`，随后立即 `result.validateResult()` 再同步提交；失败记账用相同检查，不能借另一动作或新模型绑定提交旧结果。细节与示例见 Prologue AI 手册第 4 节。
 - 门禁 `tests/prompt-registration.test.ts`：没登记的指令、收裸字符串的端口、绕开登记直接调模型的 Host 模块都会失败；确需过渡的写进清单并写明原因。
-- 插件创作台生成的插件同样如此：要求在操作代码里 `export const prompts = [{ id, title, purpose, body }]` 声明，`model.generate` 传 `{ prompt: id, input }`；安装时登记、卸载时撤下（用户的修改保留）。检查 G4 会拒绝未声明的 id 和仍传 `instructions` 的调用。
 - 设置“Prompt 与 Character”底部的“开发者诊断”列出每个来源登记了什么、哪些没有生效及原因。
 
 ## 给 Agent 用的技能（`methods`）
@@ -435,7 +412,7 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 - 声明写在 Manifest 的 `methods`（`PluginMethodDeclaration`）：`skill_id`、`version`、`name`、`summary`、`tools`、`description`（什么时候用）和 `applies_to`（`assistant`／插件在 Manifest `memory_scene` 申报的场景名，如 Coding 的 `coding`／`both`）必填，可选 `when_to_use`、`when_not_to_use`、`user_invocable`、`argument_hint`、`native_only_reason`、`resources`、`connector_categories`；声明之外的键点名拒绝。内置插件、沙箱包、只有声明的插件写的是同一种，过 SDK 的同一个检查（`parsePluginManifest` 里那一份）。
 - `tools` 只能是 `SKILL_TOOLS`（能力网关 find/read/change-capability、suggest-action，加上 ask-user、update-todo 等不碰目录的工具），而且只是说明：一轮开始时宿主只取「技能写的 ∩ 角色有的」，技能永远不扩大角色的工具。
 - 正文：内置插件与按源码装的插件放在 `PluginDefinition.methods`（`AgentSkillDefinition[]`），标识、版本与 Manifest 一致，插件启动时登记、停用和卸载时收回、升级后登记新版本（`apps/local-host/src/plugin-instructions.ts` 的 `registerPluginAgentDefinitions`，用例 `tests/plugin-methods-runtime.test.ts`）。签名包（沙箱包、内容包）的正文是包里的 `skills/<skill_id>/SKILL.md`，由 SDK 的 `readPackagedSkills` 读。声明了却没有正文的不登记，开发者诊断里会说明；主人是平台自己登记的（助理、插件创作台）时，定义被拒绝启动。
-- 只做技能、不带代码的，打成只有声明的插件的内容包：`"$molis_cli" plugin pack-content`（见[沙箱包格式与安装](#沙箱包格式与安装)与 [CLI 文档](../../tooling/plugin-cli/README.md#内容包)），frontmatter 的读法是 SDK 的 `skillDeclarationFromFrontmatter`。
+- 只做技能、不带代码的，打成只有声明的插件的内容包：`"$molis_cli" plugin pack-content`（见[插件包格式与安装](#插件包格式与安装)与 [CLI 文档](../../tooling/plugin-cli/README.md#内容包)），frontmatter 的读法是 SDK 的 `skillDeclarationFromFrontmatter`。
 - 与 `agent.skills` 的区别：`agent.skills` 是插件自己的 Agent 用的方法；`methods` 给别的 Agent 用。
 - 装上以后进这个范围的技能目录（`system.skills`：`skills.catalog.list@1`、`skills.body.read@1`、`skills.settings.set@1` 等），每项带精确引用 `SkillRef`。默认关，本人在「设置 › 能力包」里选自动（助理、Coding 按适用条件自己选用，只把名称和说明放进每轮）或仅手动（只有本人点名那一轮用：助理里 `/`，Coding 里「选择方法」）。开轮时宿主按 `SkillRef` 冻结这一版正文；升级、停用、卸载后要重选，不自动换新版本。助理交活给 Coding 时，这一轮点名的技能随委派带过去。
 - 技能 `scripts/` 里的脚本今天不执行（[BL-skill-scripts-sandbox](../../specs/backlog/BL-skill-scripts-sandbox.md)）。
@@ -503,45 +480,41 @@ Inbox → Pages 通过 Host 组合各插件公开能力，输入快照与幂等�
 
 用 `molis_cli="$HOME/.molis-work/bin/molis-work"` 指向安装版应用。可复制的开发与发布副本、Ed25519 密钥和独立验签命令见[随包签名配方](../../skills/molis-plugin-dev/authoring.md#打包与签名)。
 
-`molis-work plugin pack <source> <bundle.json>` 只包含 package.json 的显式 files 以及 package.json/manifest.json，拒绝目录跳转和符号链接；不执行安装脚本、不自动收集依赖。样例运行依赖同版本的公开 SDK 分发包，bundle 本身不是独立安装器。JSON bundle 上限 64 MiB，输出文件不覆盖已有文件。
+`molis-work plugin pack <source> <bundle.json>` 只按安装格式取文件：`manifest.json`、构建好的 `index.mjs`、有页面时的 `client.mjs`、清单声明的语言文件和方法用到的文件，不读 package.json，拒绝目录跳转和符号链接；不执行安装脚本、不自动收集依赖。样例运行依赖同版本的公开 SDK 分发包，bundle 本身不是独立安装器。JSON bundle 上限 64 MiB，输出文件不覆盖已有文件。
 
 对真正要签名的包，先用 `molis-work plugin identity <public.pem>` 取得 Ed25519 公钥绑定身份，作为 create 的 binding-signature；再 pack。`sign <bundle.json> <private.pem> <signed.json>` 必须显式指定私钥文件，身份须与 Manifest 一致。`verify <signed.json> <trusted-public.pem>` 使用调用者信任的公钥校验全部包内文件与 Manifest；没有签名、内容被改、发布者不符都会失败。也可用 Runtime 的 `PluginPackageSigner` 对接发布环境，避免把密钥暴露给应用。
 
 签名只证明内容和发布者身份，不代表官方审核；验证 bundle 不授权执行另一份源码目录。示例中的 local-development-binding 不具备密码学签名含义。本轮测试只使用新生成的临时密钥，没有接触用户密钥或发布 registry。
 
-## 沙箱包格式与安装
+## 插件包格式与安装
 
-上面 `pack` 打的是在 Host 进程之外自己运行的插件源码包。另一种包在 Home 里跑在**沙箱**里：代码是一个入口文件，界面由 Host 按声明画，不带任何页面脚本。它是公开格式，任何作者都可以做：创作台发布只是其中一个作者，Host 读它的代码里没有创作台的任何实现。类型在 `@molis-ai/molis-work-contracts/platform/plugin`（`SANDBOX_PACKAGE_FILES`、`SandboxPackageManifest`、`SandboxPackageInterface`、`SandboxPackagePrompt`），沙箱合同的类型在 `platform/plugin-sandbox`。
+插件包有两种，Host 按 Manifest 的 `kind` 选读法，签名核对方式相同：带代码的是**代码包**，只有声明的是内容包。代码包是所有带代码插件的同一格式，自带、自造、创作台生成与第三方插件没有区别：代码在 ExtensionHost 里运行，拿与自带插件同一份 `PluginStartContext` 服务（`services.database`、`services.model`、`services.connections` 等），页面走同一个 `srcdoc` iframe。格式公开，任何作者都可以做，创作台只是其中一个作者。类型在 `@molis-ai/molis-work-contracts/platform/plugin`（`PLUGIN_PACKAGE_FILES`、`PluginManifest`）；JSON 值与 schema 的类型在 `platform/json`（`JsonValue`、`JsonSchema`），SDK 的 `assertJson`、`assertJsonSchema`、`assertJsonMatches` 做核对。作者只需 contracts 和 plugin-sdk。
 
-作者可用 `"$molis_cli" plugin pack-sandbox <源目录> <输出.json> --name <名称> --version <版本> --publisher-id <发布者> --publisher-key-id <指纹> [--project-database <JSON> | --partition-database <JSON>]` 生成 wire 清单和未签名包（应用包按分区运行，没有 Home 范围，`--scope home` 已删），再沿既有 `sign` / `verify` 签验。可选图标、兼容版本和文字声明参数见 [CLI 文档](../../tooling/plugin-cli/README.md#沙箱包)。SDK 的 `sandboxPluginManifest`、`sandboxIntegrationManifest` 和 `effectsFromContract` 是 Host、CLI 与创作台共用的生成实现；作者只需 contracts 和 plugin-sdk。
+代码包用上面的 `pack` 打，再沿既有 `sign` / `verify` 签验，见 [CLI 文档](../../tooling/plugin-cli/README.md#代码包)。
 
 只带技能、不带代码的插件（只有声明的插件，`kind: "content"`）用 `"$molis_cli" plugin pack-content <技能目录> <输出.json> --plugin-id <id> --name <名称> --version <版本> --publisher-id <发布者> --publisher-key-id <指纹> [--scope home]` 打成内容包，同样用 `sign` / `verify` 签验，见 [CLI 文档](../../tooling/plugin-cli/README.md#内容包)。打包函数是 SDK 的 `skillFromFolder` / `contentPackagePayload`，宿主「从本机导入技能」（`skills.import.preview`／`confirm`）用的是同一个，签名用这个 Home 的发布身份。内容包装上后已声明、不启动：没有执行进程，技能由宿主按声明登记。
 
-创作台首次发布前可选择项目或个人空间。切换范围会作废旧范围的通过结果，并按新范围重新检查已有源码和界面；不会为重验调用模型。首份发布固定该草稿的范围。发布在原五文件旁保存独立签名分发包，下载后在插件设置中导入，查看指纹、范围和权限，再由本人命名固定并确认；本机生成不等于已经信任。已有 agent-built 项目安装沿用原身份和数据，签名包不自动替换它。每个 Home 的签名私钥归现有 SecretStore，公开身份记录在 `config/plugin-publisher.json`；删除项目和普通卸载保留，显式 Home purge 才移除。身份缺失、不匹配或已撤销时拒绝发布，不能自动换钥绕过。
+创作台首次发布前可选择项目或个人空间。切换范围会作废旧范围的通过结果，并按新范围重新检查已有源码和界面；不会为重验调用模型。首份发布固定该草稿的范围。发布另存一份独立签名分发包，下载后在插件设置中导入，查看指纹、范围和权限，再由本人命名固定并确认；本机生成不等于已经信任。已有 agent-built 项目安装沿用原身份和数据，签名包不自动替换它。每个 Home 的签名私钥归现有 SecretStore，公开身份记录在 `config/plugin-publisher.json`；删除项目和普通卸载保留，显式 Home purge 才移除。身份缺失、不匹配或已撤销时拒绝发布，不能自动换钥绕过。
 
-包就是一个 `PluginPackageBundle`（`payload` + `signature` + `publisher_key`，签名方式同上），`payload.files` 包含下面五个文件，以及 Manifest `ui.locales` 声明的 `locales/<语言>.json`（支持 `zh`/`en`/`ja` 及 N 语种同包签名；缺词回退默认语言）、`agent` 逐项引用的 `agent/` 资源、`methods` 每项声明的正文 `skills/<skill_id>/SKILL.md` 与资源；缺文件、重复路径或未声明的额外文件均拒绝（现行公开合同已在 `SandboxPluginContract` 中支持 `permission_reasons`、`read_groups[].title_text/description_text` 与 `operations[].title_text/description_text`，由 SDK 投影为 Manifest 的权限、读取分组与动作 `*_text` 声明，内置、创作台与第三方沙箱包同等待遇）：
+包就是一个 `PluginPackageBundle`（`payload` + `signature` + `publisher_key`，签名方式同上），`payload.files` 包含下表文件（相对包根），以及 Manifest `ui.locales.available` 声明的 `locales/<语言>.json`（N 语种同包签名，缺词回退默认语言）、`agent` 逐项引用的 `agent/` 资源、`methods` 每项声明的正文 `skills/<skill_id>/SKILL.md` 与资源：
 
 | 文件 | 内容 |
 | --- | --- |
 | `manifest.json` | 与 `payload.manifest` 逐字段相同的清单 |
-| `plugin.mjs` | 沙箱里运行的入口代码，不超过 8 MiB |
-| `contract.json` | `SandboxPluginContract`：插件有哪些操作（读 `query`、写 `command`）、每个操作的输入输出 schema 和要的权限；`pluginId` 与清单的 `plugin_id` 相同；输入输出的对象 schema 都写 `properties` 和 `required`；对象是开放的，没声明的字段宽容忽略，不报错（第 113 批 W1-b） |
-| `interface.json` | `{ parts, nodes, presentation?, acceptance?, ui? }`：界面零件（`parts`，1–100 个）、每个零件选用的组件（`nodes`）、可选的整体呈现、验收步骤和对象挂载位；零件读写的操作必须是合同里有的 |
-| `prompts.json` | 数组（可为空，至多 64 项），每项 `{ id, title, purpose, body }`，`id` 为小写字母数字与连字符，`body` 不超过 8000 字 |
+| `index.mjs` | 插件代码：一个自包含的 ES module，默认导出它的 `PluginDefinition`，与自带插件同一写法；只在 ExtensionHost 里运行 |
+| `client.mjs` | 可选：插件页面的脚本，一个自包含的 ES module，载入每个页面的 `srcdoc` iframe |
 
-应用型沙箱包用 `kind: "app"`，入口为 `./plugin.mjs`。SDK 从操作的实际效果派生权限，平台提供 `POST /call` 及声明的界面。作者可以提供发布身份、版本、名称和摘要的翻译、兼容来源、作用域、图标、个人库或项目库、状态机、角色资料与方法。四个 app 源文件和选项见 `"$molis_cli" plugin --help` 与[打包器](../../tooling/plugin-cli/src/pack-sandbox.ts)；三文件集成包使用下文的集成合同和 SDK 的 `sandboxIntegrationManifest`。
+动作、库、后台作业、设置与界面都照本手册前面各节在 Manifest 与 `PluginDefinition` 里写，和自带插件一样；安装确认列出 Manifest 的 `permissions`（同意即授予全部），插件要用的密钥只在连接卡片里填（S-57）。
 
-可选的 `interface.ui` 只收 `slots`。同一贡献派生方法用于项目或个人空间的原 stage；运行时从已验证的签名发行物登记，未声明挂载位的包沿用原页。挂载位的读操作提供引用，真实值及操作由工作台父区域处理；隔离页只得预留结果。完整部件与节点写法见[插件界面开发说明](../../skills/molis-plugin-dev/ui.md#生成插件的页面组合)。
+**Agent 声明**：代码包的 `agent` 就是 Manifest 的标准 Agent 声明，与自带插件写的是同一种，过同一个检查（`parsePluginManifest`）；包里没有另一种角色资料写法。
 
-**签名角色资料**：app 包的 wire 清单可写 `agent: [{ name, purpose, body }]`，每项只收这三个键。名字为 1–80、用途为 1–300 个 UTF-16 单元，`body` 是 `agent/` 下无跳转的包内相对资源路径。资源先限 32,000 字节，再按严格 UTF-8 解码，正文非空白且至多 8000 个 UTF-16 单元，保留原始文字与空白。不同条目可共用资源，名字不能重复。
+**方法**：`methods` 就是 Manifest 的方法声明（`PluginMethodDeclaration`），与内置插件、只有声明的插件写的是同一种，过同一个检查（[技能包合同稿](../../specs/skill-packs/contract-design.md)第 4.2 节）。每项必须写 `skill_id`（小写字母、数字与连字符，至多 64 字）、从 1 起的整数 `version`、`name`、`summary`、`tools`、`description`（什么时候用，1–1024 字）和 `applies_to`（`assistant`、`both` 或插件声明的 `memory_scene`，如 `coding`）；可选 `when_to_use`、`when_not_to_use`、`user_invocable`、`argument_hint`、`resources`、`connector_categories`；声明之外的键点名拒绝。代码包另有一条：`body` 必须写，且就是 `skills/<skill_id>/SKILL.md`。方法声明的 `tools` 与别的插件一样，调用时照常走声明与授权。正文按 Skill 的上限读：严格 UTF-8、非空白、至多 500 行与 20,000 个 UTF-16 单元；`resources` 里的文件必须在包里，大小与 SHA-256 与声明相符。宿主不替方法派生 id、不编版本或默认值，id 和版本就是包写的。早先的 `methods: [{ name, purpose, body }]` 不是方法声明，以 `plugin.declaration_invalid` 拒绝，不读也不转换。
 
-**方法**：`methods` 就是 Manifest 的方法声明（`PluginMethodDeclaration`），与内置插件、只有声明的插件写的是同一种，过同一个检查（[技能包合同稿](../../specs/skill-packs/contract-design.md)第 4.2 节）。每项必须写 `skill_id`（小写字母、数字与连字符，至多 64 字）、从 1 起的整数 `version`、`name`、`summary`、`tools`、`description`（什么时候用，1–1024 字）和 `applies_to`（`assistant`、`both` 或插件声明的 `memory_scene`，如 `coding`）；可选 `when_to_use`、`when_not_to_use`、`user_invocable`、`argument_hint`、`resources`、`connector_categories`；声明之外的键点名拒绝。签名沙箱包另有两条：`body` 必须写，且就是 `skills/<skill_id>/SKILL.md`；`tools` 必须是空列表，沙箱包的方法不带工具。正文按 Skill 的上限读：严格 UTF-8、非空白、至多 500 行与 20,000 个 UTF-16 单元；`resources` 里的文件必须在包里，大小与 SHA-256 与声明相符。角色资料与方法合计至多 64 项。宿主不替方法派生 id、不编版本或默认值，id 和版本就是包写的。早先的 `methods: [{ name, purpose, body }]` 不是方法声明，以 `plugin.declaration_invalid` 拒绝，不读也不转换。
+`parsePluginPackageManifest` 按 `parsePluginManifest` 校验 `manifest.json`，返回原对象，签名与 `manifest.json` 都保留包写的形状；宿主不替包派生角色、提示词或方法。
 
-`parsePluginPackageManifest` 校验原 wire；签名和 `manifest.json` 都保留该形状。宿主读取资源后用 SDK 的唯一派生 helper（`sandboxAgentDeclarations`）生成 workspace:none 的 roles/prompts，方法按包写的原样带上，整份有效清单再经 `parsePluginManifest`。角色资料的 id 为 UTF-8 JSON tuple `[plugin_id,"role",name]` 的完整 SHA-256（`sandboxRoleIdentity`），展示名字不截断，数字 version 固定为 1；来源版本以完整包 SemVer 为准。包不能塞入完整 AgentManifest、工具、目录、MCP、子 Agent 或执行权限；没有新增 `agent:run`。
+安装预览在 `skills` 里列出每个方法的名字及正文前 200 个 Unicode 码点。升级按 `skill_id` 全文比较，标明新增、正文已变化、移除，摘要相同也显示尾部变化。确认使用原 held 签名包；取消不安装或登记。方法进技能目录，与别的技能一样按 `SkillRef` 用 `skills.body.read@1` 读或开轮冻结（见[给 Agent 用的技能](#给-agent-用的技能methods)），正文及包内元数据都以固定不可信说明后的 JSON 数据进入上下文，不加入 system/role prompt；方法不增加编辑账。精确来源含 plugin_id、完整 plugin_version、publisher_signature、entry_id 与当前安装/世代/范围；失效需重选，不自动换最新版。**外装包暂时带不了角色**（第 113 批 X-2a）：代码包里的旧角色正文写法已删，角色由后续 PR 接回：代码包在 `agent` 声明里写提示词、正文是包内文件，和自带插件同一机制；在那之前安装确认单不显示角色预览。真实模型质量须另验。
 
-安装预览列出每项 kind、名字及前 200 个 Unicode 码点。升级按同身份条目（角色资料按派生 id，方法按 `skill_id`）全文比较，标明新增、正文已变化、移除，摘要相同也显示尾部变化。确认使用原 held 签名包；取消不安装或登记。角色资料沿助理现有材料入口选择，用 `assistant.methods.read@1` 读取，它及包内元数据都以固定不可信说明后的 JSON 数据进入上下文，不加入 system/role prompt；方法进技能目录，与别的技能一样按 `SkillRef` 用 `skills.body.read@1` 读或开轮冻结（见[给 Agent 用的技能](#给-agent-用的技能methods)）。角色资料允许用户覆盖，返回 effective/user_revision；方法不增加编辑账。精确来源含 plugin_id、完整 plugin_version、publisher_signature、kind/entry_id 与当前安装/世代/范围；失效需重选，不自动换最新版。本次 handoff 得到接受回执后才记角色使用，后续撤销保留当时历史，新的读取和交付仍复核。真实模型质量须另验。
-
-**集成包**（BL-530）：给 Feed 当来源的外部集成也是沙箱包，`payload.files` 只有 `manifest.json`、`contract.json`、`plugin.mjs` 三个文件，没有界面和提示词。清单是 Integration Plugin 的：`kind: "integration"`，入口 `./plugin.mjs`，权限只有 `storage:private`，运行范围写 `runtime: { scope: "home" }`（集成的来源是 Home 的，与 BL-628 的 Home 包同一条），没有路由和视图，作者另外写自己的一个连接服务和它的一个集成（`connection_services`、`integrations` 各一项，现在只收 `kind: "source"`）。平台请求表（`CONNECTOR_REQUEST_SERVICES`）里有的服务不写 `origins`，没有的必须写：一到八个正好是 `https://主机[:端口]` 的公开域名，带账号的请求只能发到这些来源（S-95）。合同只有平台定的操作，`kind`、输入输出 schema 和权限与 contracts 的 `SANDBOX_INTEGRATION_CONTRACT` 一字不差：`integration.health`、`integration.poll`，可选 `integration.account`；`errors` 和 `examples` 是作者的。拉取时插件经 `sdk.connections.request("source", …)` 用来源的账号，只能 GET 或 HEAD，这次调用结束就不能再用；游标是插件自己的文字，Feed 存着、下次原样交回。装的时候走与别的签名包同一条预览、确认：预览列出包写的来源，并拿包的插件 ID、服务 ID、集成 ID 对 Home 的集成登记查一遍，撞了内置或已装的就拒（`plugin.integration_declaration_conflict`，点名撞的 id 和占着它的插件），确认时再查一次。装上后代码在 Home 的沙箱实例里跑，它运行时登记才有它的来源；停用、卸载、发布者被撤销时它的 id 放掉，用它的 Feed 来源拉取得 `plugin.integration_unavailable`，人的连接记录和 Feed 来源都留着，再启用就接着拉。集成包不出动作、不进个人插件名单。设置页的服务卡片、粘贴凭据的新建连接读这个 Home 的集成登记，所以包声明的服务有它的卡片、能新建连接，卸载后卡片随之消失（人建好的连接记录留着）。
+**集成包**（BL-530）：给 Feed 当来源的外部集成也是代码包，`payload.files` 只有 `manifest.json`、`index.mjs` 与声明的语言文件，没有页面。清单是 Integration Plugin 的：`kind: "integration"`，权限只有 `storage:private`，运行范围写 `runtime: { scope: "home" }`（集成的来源是 Home 的），没有路由和视图，作者另外写自己的一个连接服务和它的一个集成（`connection_services`、`integrations` 各一项，现在只收 `kind: "source"`）。平台请求表（`CONNECTOR_REQUEST_SERVICES`）里有的服务不写 `origins`，没有的必须写：一到八个正好是 `https://主机[:端口]` 的公开域名。`index.mjs` 与自带集成同一写法：默认导出 `definePollingIntegrationPlugin({ manifest, createProvider, … })` 的结果；游标是插件自己的文字，Feed 存着、下次原样交回。**现状（第 113 批 X-2a 起）**：撤下沙箱时，拉取时由宿主按这次调用给来源账号的那条路一并删掉，装好的集成包现在拉取用不了来源的账号，包自己声明的服务也发不出请求（S-95）；按调用给连接与包写来源的发送由 C7 驱动加载 PR 重建。装的时候走与别的签名包同一条预览、确认：预览列出包写的来源，并拿包的插件 ID、服务 ID、集成 ID 对 Home 的集成登记查一遍，撞了内置或已装的就拒（`plugin.integration_declaration_conflict`，点名撞的 id 和占着它的插件），确认时再查一次。装上后代码在 ExtensionHost 里跑，它运行时登记才有它的来源；停用、卸载、发布者被撤销时它的 id 放掉，用它的 Feed 来源拉取得 `plugin.integration_unavailable`，人的连接记录和 Feed 来源都留着，再启用就接着拉。集成包不出动作、不进个人插件名单。设置页的服务卡片、粘贴凭据的新建连接读这个 Home 的集成登记，所以包声明的服务有它的卡片、能新建连接，卸载后卡片随之消失（人建好的连接记录留着）。
 
 Host 解析 MCP 账号时可交出可信的同步 `assertCurrent`，闭包固定本次原声明与安装世代，不序列化进 SDK 配置。Agent 库让同一闭包覆盖凭据桥的等待、连接/刷新、工具调用后续配置和工作区读取、调用者等待、实际 SDK 网络派发及结果交付；validate 返回或缓存 revision 相同都不代表后续自动获准。旧调用不能在末尾换捕新世代；失效前已发出的外部请求不回滚，但晚到正文不交付且不通知 succeeded。回归：`tests/connector-mcp.test.ts` 的「RAC2885 Agent source withdrawal after validate」「RAC2885 Agent source withdrawal during an actual in-flight tool」。
 
@@ -569,8 +542,6 @@ Host 解析 MCP 账号时可交出可信的同步 `assertCurrent`，闭包固定
 
 记录要算在某个 Runtime 会话名下的写入动作声明 `authorship: "session"`（Goals 的写入都是）：经 MCP 调用时宿主要求客户端给出稳定会话，否则拒绝（动作服务在派发处检查，经包装动作发起的嵌套调用同样被拒），并把 `runtime:<客户端>:<会话>` 作为审计作者传进 `caller.audit_actor_id`。没有声明的动作，客户端有会话时同样带上，没有也照常执行。
 
-生成式公开动作的费用是可能收费的声明，不是实际用量或预算。其沙箱 operation 时限从排队头开始，lane 频率按安装计数；公共 Action 时限从处理器开始、频率按调用者与安装计数。两者含义不同，不能直接复制沙箱限额到公共动作。实际依赖仍逐次受提供方的授权、时限和频率约束。
-
 ## 单次 AI 能力与 Host 取消
 
 Coding 草稿、Cognia 知识生成等工具为空的调用使用 Home 共享推理入口；插件拥有提示词和领域校验，Host 拥有模型/凭据绑定。需要结构结果、执行引用、进度或 typed usage 时使用 `hostTextGeneration`，标准接线见 [Prologue AI 手册](PROLOGUE-AI.md) 与 [开发 Skill](../../skills/molis-prologue-ai/SKILL.md)。
@@ -592,7 +563,7 @@ Coding 固定计划 `coding.plan.v1` 保存原任务、计划与会话/轮次引
 Coding 的未发送文本及待答草稿由 `CodingSessionStore.inputs` 单一 SQL owner 维护。正常 `coding.sessions.read` 返回 `input_revision`；`coding.sessions.update@1` 在写入任一草稿字段时要求原 `expected_input_revision`，缺失或过期返回冲突，不能同时写入请求内其他偏好。页面保留原编辑基线（包括刷新后的窗口缓存），后台新版本不替旧编辑补权；冲突通过标准对比对话框明确采用或按所见版本保存。已接受 Run 只清除启动前捕获的同版本、同正文草稿，不清除后来的输入或待答内容。现行动作固定 v1，既有调用须补充原编辑版本；该修改动作仍仅本人 LOCAL 使用，不新增 MCP 工具。
 
 
-Runtime 插件用 `context.services.materials` 读取材料：Manifest 声明 `materials:read` 才有 `extract({ file_name, bytes }, options)` 与按上传文件批量读文档的 `readDocuments([{ file_name, data_base64 }], options)`（文本、Markdown、HTML、CSV、Word 等文档文件，返回名字、格式、内容、覆盖情况和警告，格式或体积不合格直接以 `material.*` 码拒绝），另声明 `materials:fetch` 才有 `readSource(url, options)`（只许公网地址）。`readSource(url, { allowedDomains })` 可以把整次读取限在最多 20 个精确的小写域名内：首个请求、每次重定向、来源的接口、字幕与图片请求都只许这些主机，别的主机在查找和连接之前就以 `material.source.domain_not_allowed` 拒绝，列表不合格以 `plugin.materials_domains_invalid` 拒绝；不给就是所有公网主机。同在 `materials:read` 下还有 `imageTextAvailable()`，只回答本机能不能识别图片文字。声明 `materials:fetch_local` 才有 `readLocalPage(url)`，读本机 HTTP 页面：地址只是 `127.0.0.1`、`[::1]`、`localhost`，不带账号密码，宿主自己的端口不在内，重定向每一跳再查；没声明或没授权，本机地址仍然读不了。声明 `materials:original` 才有 `claimOriginal(recordKey)`、`readOriginal(recordKey, { maxBytes })`、`releaseOriginal(recordKey)`：用户导入文件时，宿主入口把那个文件的路径交给这一次路由请求，插件在导入的动作里用自己的记录键 `claimOriginal` 把它登记下来（插件拿不到路径，也给不出路径；不是宿主入口交来的导入调用一律 `plugin.materials_original_not_offered`），之后 `readOriginal` 只读这份登记，读之前宿主重新解析真实路径，与登记值不同（文件被换成符号链接、移走、变成目录）就拒，上限 32 MiB，不列目录、不写。登记按插件、安装和记录键存，同一个安装重装后仍在。升级预检没有这项服务；沙箱执行的包经 broker 的 `sdk.materials` 用同一份（操作的 `effects.materials` 写 `read`、`fetch`、`fetch_local`、`original`，`fetch` 读的网页主机还要写进该操作的 `networkDomains` 并由人批准，读取只会到这些主机，PG-017 P2、S-93）；调用必须位于自己安装、声明对应权限的并发动作。上传解析用 SDK `decodeMaterialUpload`（安全文件名、支持格式、规范 Base64、非空且最多 25 MiB），不再复制检查。公共材料提取遵守 `contracts/services/materials`：Host 负责 UTF-8/HTML、PDF worker 与原生 OCR（识别语言为简体中文、繁体中文、英文、日文）；音视频不转写（第 112 批），上传会以 `material.unsupported` 拒绝；插件持有原件身份和业务引用。检查覆盖信息与容量截断，传递取消，在等待后复查执行权限。灵光和 onboarding 已共用提取口；生成摘要继续走 Prologue。
+Runtime 插件用 `context.services.materials` 读取材料：Manifest 声明 `materials:read` 才有 `extract({ file_name, bytes }, options)` 与按上传文件批量读文档的 `readDocuments([{ file_name, data_base64 }], options)`（文本、Markdown、HTML、CSV、Word 等文档文件，返回名字、格式、内容、覆盖情况和警告，格式或体积不合格直接以 `material.*` 码拒绝），另声明 `materials:fetch` 才有 `readSource(url, options)`（只许公网地址）。`readSource(url, { allowedDomains })` 可以把整次读取限在最多 20 个精确的小写域名内：首个请求、每次重定向、来源的接口、字幕与图片请求都只许这些主机，别的主机在查找和连接之前就以 `material.source.domain_not_allowed` 拒绝，列表不合格以 `plugin.materials_domains_invalid` 拒绝；不给就是所有公网主机。同在 `materials:read` 下还有 `imageTextAvailable()`，只回答本机能不能识别图片文字。声明 `materials:fetch_local` 才有 `readLocalPage(url)`，读本机 HTTP 页面：地址只是 `127.0.0.1`、`[::1]`、`localhost`，不带账号密码，宿主自己的端口不在内，重定向每一跳再查；没声明或没授权，本机地址仍然读不了。声明 `materials:original` 才有 `claimOriginal(recordKey)`、`readOriginal(recordKey, { maxBytes })`、`releaseOriginal(recordKey)`：用户导入文件时，宿主入口把那个文件的路径交给这一次路由请求，插件在导入的动作里用自己的记录键 `claimOriginal` 把它登记下来（插件拿不到路径，也给不出路径；不是宿主入口交来的导入调用一律 `plugin.materials_original_not_offered`），之后 `readOriginal` 只读这份登记，读之前宿主重新解析真实路径，与登记值不同（文件被换成符号链接、移走、变成目录）就拒，上限 32 MiB，不列目录、不写。登记按插件、安装和记录键存，同一个安装重装后仍在。升级预检没有这项服务；沙箱执行的包经 broker 的 `sdk.materials` 用同一份（第 113 批 X-2a 起代码包在 ExtensionHost 里拿到同一份宿主客户端，同意 `materials:fetch` 即可读任何公开网页，S-93）；调用必须位于自己安装、声明对应权限的并发动作。上传解析用 SDK `decodeMaterialUpload`（安全文件名、支持格式、规范 Base64、非空且最多 25 MiB），不再复制检查。公共材料提取遵守 `contracts/services/materials`：Host 负责 UTF-8/HTML、PDF worker 与原生 OCR（识别语言为简体中文、繁体中文、英文、日文）；音视频不转写（第 112 批），上传会以 `material.unsupported` 拒绝；插件持有原件身份和业务引用。检查覆盖信息与容量截断，传递取消，在等待后复查执行权限。灵光和 onboarding 已共用提取口；生成摘要继续走 Prologue。
 
 声明 Agent 的插件可用 `services.savedHistory.view(json)` 校验并展示已持有的 SDK 归档。该服务是纯解析，不读会话文件、不启动 Runtime、不导入会话；停止的实例不能调用。
 
@@ -695,7 +666,7 @@ await caller.beforeEffect(); // 写业务记录之前
 - 绑了账号时宿主按该服务要的写法加凭据（多数是 `Bearer`；Discord 令牌 `Bot`、GitLab 令牌 `PRIVATE-TOKEN`、Figma 令牌 `X-Figma-Token`、Linear/ClickUp/monday.com 令牌不带前缀、Jira/Confluence 令牌 `Basic`），插件看不到凭据，`authenticated` 说这次带没带；绑的账号断开或不能用时拒绝（`connector.plugin_requests.connection_unavailable`），不改成匿名发。
 - 跳转只跟到这个请求本身能去的地方：该服务的来源之内（按租户分地址或钉住站点的账号只在同一个来源内），每一跳重新检查，离开原来源就不带凭据；去别处的跳转不跟，3xx 原样交回（`location` 在头里），所以写请求被服务端收下后跳去别处，你拿到的就是那个 3xx；写请求派出后下一跳才失败的，是 `actions.outcome_unknown`，先核对再重试；返回的头只留内容类型、缓存、`link`、`x-ratelimit-*` 等固定的一组；15 秒超时，1 MB 上限；令牌过期的 401 原样交回。
 - 只能在本实例自己的动作或保留的后台作业里用；`start`、路由、场景回调、别的安装的调用都拒（`plugin.connections_call_required`）。授权每次都重查，取消、撤权、停用后不发也不交回。
-- 沙箱插件经 broker 用同一份客户端（`sdk.connections.request`、`describe`、`release`）：操作要在 `effects.connections` 里写出用的槽，人批准后才能用；查询操作只能发 GET/HEAD、不能 `release`；宿主的客户端再按上面各条查一遍（`docs/system/SECURITY-INVARIANTS.md` S-60）。
+- 装好的代码包与自带插件同一套：在 Manifest 声明、经 `context.services.connections` 拿到同一份客户端，宿主按上面各条查（`docs/system/SECURITY-INVARIANTS.md` S-60）。
 
 规则与拒绝测试见 `docs/system/SECURITY-INVARIANTS.md` S-57。
 
@@ -709,15 +680,15 @@ await caller.beforeEffect(); // 写业务记录之前
 
 插件在自己的 Manifest 里声明 `owner_files: { store_name, entries, read_permission, write_permission }`（PG-102，和 `databases.home` 一样写在 Manifest、不写在宿主条目上；读写权限和 `storage:private` 都要在 Manifest 的 permissions 里）。根目录沿唯一 HomeStoreRegistry 验证 owner；同一根可以同时放这个插件自己 Manifest 声明的库（`databases.home`，如 Images 的 `images/images.db` 与 `images/assets/`），但条目不能叫库文件（`<库名>.db*`）或分区目录 `projects`，别的插件的库、第二份 owner_files 不行；完整声明校验在受管开库之前完成。声明绑定宿主启动名单上的实际 definition 并深复制冻结：声明了文件却不在名单上的定义（装在名单之外的）启动被拒，码 `plugin.declaration_invalid`；项目插件声明文件被拒，双实例插件在项目里的那一半与 Home 那一半共用 Manifest、不拿服务；沙箱、升级预检不能获得服务。Images 插件与平台置物架都使用此服务。
 
-`services.ownerFiles.stat/read/list(relative)` 在本安装正在执行的真实动作里需要动作和原调用者的读权限。`write(run)` 需要 command 和原写权限，等待原 `beforeEffect()` 后才给同步 writer；每个原语继续复核原调用、安装与取消，退出或 Promise 回调后 writer 永久失效。Writer 内读取沿写权限，不借新动作延长旧句柄。动作之外（`start`、`start` 里设的定时器、路由）没有原调用者可问，凭这个安装当前的授权决定：`storage:private` 加文件权限都在现行授权里才读写（与其他服务在动作之外的规则一致，`assertPluginActionCurrent`）；停用、卸载、撤权、停止之后不能写（停止后的调用静默失效，BL-411），别的实例的动作里、场景里一律拒绝。初始文件由实例在自己的 `start` 里写（平台置物架的首次示例也走这条路径），不再有宿主启动钩子。新建文件和目录只有 Host 的用户可读写（0o600/0o700），`setAccess` 的只读是 0o400/0o500、读写是 0o600/0o700，不留组和其他人的权限位（V-30）。
+`services.ownerFiles.stat/read/list(relative)` 在本安装正在执行的真实动作里需要动作和原调用者的读权限。`write(run)` 需要 command 和原写权限，等待原 `beforeEffect()` 后才给 writer；回调可以是异步的，writer 活到回调落定为止，每个原语继续复核原调用（仍在进行）、安装与取消，回调返回、抛错或 Promise 落定后 writer 永久失效。每次调用各自是一笔写入，回调在等待中被结束时之前已写的留着，要紧的写用 `replaceFileAtomic` 或放在等待之前。Writer 内读取沿写权限，不借新动作延长旧句柄。动作之外（`start`、`start` 里设的定时器、路由）没有原调用者可问，凭这个安装当前的授权决定：`storage:private` 加文件权限都在现行授权里才读写（与其他服务在动作之外的规则一致，`assertPluginActionCurrent`）；停用、卸载、撤权、停止之后不能写（停止后的调用静默失效，BL-411），别的实例的动作里、场景里一律拒绝。初始文件由实例在自己的 `start` 里写（平台置物架的首次示例也走这条路径），不再有宿主启动钩子。新建文件和目录只有 Host 的用户可读写（0o600/0o700），`setAccess` 的只读是 0o400/0o500、读写是 0o600/0o700，不留组和其他人的权限位（V-30）。
 
 路径是已声明顶层下的严格相对路径，可包含 Unicode；软硬链接、特殊节点和不安全子树均拒绝。create/copy 独占，replace 要已有文件；replaceFileAtomic 使用同目录独占临时文件，rename 前失败保留原字节并清本次临时文件。removeTree 先预检且不删除声明目录顶层。读写无额外32MiB限制，仍受运行环境字节上限约束。没有多文件事务、掉电持久或同 OS 用户并发替换父目录防护的承诺；同步成功后又抛错不会回滚此前合法写入。
 
 ## 生图与项目清理
 
-插件在自己的 Manifest 里声明 `image_generation`（PG-102，和 `databases.home`、`owner_files` 一样写在 Manifest、不写在宿主条目上；`storage:private`、`model:invoke` 和声明里的权限都要在 Manifest 的 permissions 里），得到 `services.imageGeneration`。Home 实例的服务只给宿主启动名单上的那个 definition 对象：声明了却不在名单上的定义（装在名单之外的）启动被拒，码 `plugin.declaration_invalid`。装在项目里的插件同样拿到这项服务（用户 2026-11-28 定，第 109 批），用的是本人在设置里配好的生图服务，连接与绑定在 Home、跟着本人；签名沙箱包不写 `image_generation`，在 `contract.json` 声明 `effects.imageGeneration`，宿主按安装派生命名空间与权限、安装即授权（S-60、S-91）。升级预检没有这项服务。
+插件在自己的 Manifest 里声明 `image_generation`（PG-102，和 `databases.home`、`owner_files` 一样写在 Manifest、不写在宿主条目上；`storage:private`、`model:invoke` 和声明里的权限都要在 Manifest 的 permissions 里），得到 `services.imageGeneration`。声明只写读、绑定、生成三项权限（`read_permission`、`write_permission`、`generate_permission`）；生图槽绑定在宿主按插件 UUID 派生的命名空间下，插件不写名字。Home 实例的服务只给宿主启动名单上的那个 definition 对象：声明了却不在名单上的定义（装在名单之外的）启动被拒，码 `plugin.declaration_invalid`。装在项目里的插件同样拿到这项服务（用户 2026-11-28 定，第 109 批），用的是本人在设置里配好的生图服务，连接与绑定在 Home、跟着本人；装好的代码包同样在 Manifest 写 `image_generation`。升级预检没有这项服务。
 
-插件不在 Manifest 里自报模型选择。设置声明里的 `settings_entries.model_configuration` 已随最后一个主人 Jelly（第 112-2 批）退役，Manifest 写了它会被拒。签名包要自己的模型选择（装在项目里的也可以，第 109 批起），在 `contract.json` 里声明 `effects.modelSettings`，由宿主派生存放位置和专用供应商，经 `services.model.configuration` 在人启用的模型里选（BL-491，S-60）。也可以把模型选择当作普通的个人设置，由插件自己的设置动作读写。
+插件不在 Manifest 里自报模型选择，平台也不替插件存模型选择（第 113 批 X-2a 删去了 `effects.modelSettings` 与 `services.model.configuration`）。要让人给插件选模型，把选择当作普通的个人设置，由插件自己的设置动作读写，调用时把它作为 `services.model` 的 `selection` 传入：所选模型不可用就拒绝，不替换；`availability(selection)` 先问能不能用。
 
 生图服务提供 connections/inspect/bind/unbind/generate，命名空间与权限来自 Manifest 的声明；只读发现不解密或 pin 目标。连接、凭据及派出归 Host/Connector/agent-host，插件保留任务调度、业务记录与字节验证。generate 返回当次结果和不透明 revision；调用方在后续文件/任务提交前按这一 revision 再检查，不能读取新 revision 来替代旧结果的版本。模型/连接/安装授权变化后，成功与失败业务记录均不写入。
 

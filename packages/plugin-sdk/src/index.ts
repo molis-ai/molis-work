@@ -12,14 +12,8 @@ import { createHash } from "node:crypto";
 export { createExecutionLifetime, type ExecutionLifetime, type ExecutionLifetimeOptions } from "./execution-lifetime.js";
 import { parsePluginManifest } from "./manifest.js";
 
-export { SANDBOX_VALIDATE_UPGRADE, assertSandboxUpgradeValidator, sandboxUpgradeOperation } from "./sandbox-actions.js";
-export { sandboxPluginManifest, sandboxIntegrationManifest, sandboxDerivedPermissions, sandboxOperationPermissions, sandboxProjectedPermissions, SANDBOX_IMAGE_PERMISSIONS, effectsFromContract, type SandboxManifestInput, type SandboxIntegrationManifestInput } from "./sandbox-manifest.js";
 export { parseConnectionSlots } from "./connection-declarations.js";
-export { parseSandboxUi, sandboxUiContribution, sandboxUiDeclaration, type SandboxUiContribution } from "./sandbox-ui.js";
-export { sandboxScenes, sandboxSceneId } from "./sandbox-scenes.js";
-export { sandboxOperationActions, sandboxActionId, sandboxPackageBuildId, sandboxOperationEffects, sandboxBackgroundProblems, sandboxStartProblems } from "./sandbox-actions.js";
-export { sandboxStateMachineDeclarations, sandboxStateMachineProblems } from "./sandbox-state-machines.js";
-export { assertJson as assertSandboxJson, assertSchema as assertSandboxSchema, assertMatches as assertSandboxMatches, type SandboxSchemaFailure } from "./sandbox-schema.js";
+export { assertJson, assertJsonSchema, assertJsonMatches, type JsonSchemaFailure } from "./json-schema.js";
 export { parsePluginManifest, comparePluginVersions } from "./manifest.js";
 export { inspectContentPlugin } from "./content-plugin.js";
 export { completeContentPackagePayload, parseContentPackage, type ContentPackage } from "./content-package.js";
@@ -43,7 +37,7 @@ export { SYNC_DOCUMENT_MAX_BYTES, createSyncDocument, type SyncDocument, type Sy
 export { syncTupleLocation } from './sync-location.js';
 export { createSyncConflictState } from './sync-conflict.js';
 export type { PluginSyncDeclaration, PluginSyncCollection, PluginSyncIdentity, PluginSyncSnapshot, PluginSyncSnapshotAdapter, PluginSyncBinding, PluginSyncContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-export { assertSandboxAgentDefinition, parsePluginPackageManifest, sandboxPromptId, sandboxRoleIdentity, sandboxAgentDeclarations } from "./sandbox-agent-declarations.js";
+export { parsePluginPackageManifest } from "./package-manifest.js";
 export { inspectActionDeclarations, isProjectReadQuery } from "./action-declarations.js";
 export { extractActionDelegation } from "./action-delegation.js";
 export { inspectActionCrossReferences } from "./action-cross-references.js";
@@ -51,7 +45,6 @@ export { inspectActionCrossReferences } from "./action-cross-references.js";
 export { DIFF_STEP_BUDGET, splitLines, joinLines, reconstructSides, compareTexts, textDiffRow, alignSplitRows } from "./text-diff.js";
 /** A message's `{name}` values filled in, with `{count|one|other}` for a word that agrees with a number. */
 export { fillMessage } from "./message-text.js";
-export { sandboxLocaleProblems } from "./locale-declarations.js";
 /**
  * Copied credentials masked in external text before it goes to a model or back on screen. Code colouring and rich text are
  * subpaths (`/highlight`, `/rich-text`), so an entry that does not use them loads neither the tokenizer nor the Markdown parser.
@@ -182,7 +175,7 @@ export function definePollingIntegrationPlugin(input: {
 
 /**
  * One source's driver and adapter over a polling provider: what `definePollingIntegrationPlugin` gives each binding, and what the Host
- * gives a sandboxed integration's source over the operations it calls in the sandbox (BL-530), so both read a pull the same way.
+ * gives a code package's integration source, so both read a pull the same way.
  */
 export function pollingIntegrationBinding({ manifest, provider, presentAccount, now }: {
   manifest: PluginManifest;

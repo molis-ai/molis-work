@@ -606,7 +606,7 @@ export type ProjectCharacterVersionRef = ProjectCharacterMemberRef & {
 export declare const ROLE_TEMPLATE_SCHEMA: {
     readonly type: "object";
     readonly properties: {
-        readonly title: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly title: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
         readonly instructions: {
             readonly type: "string";
             readonly maxLength: 20000;
@@ -657,8 +657,8 @@ export declare const ROLE_TEMPLATE_SCHEMA: {
                 readonly required: readonly ["pack", "skill_id"];
             };
         };
-        readonly materials: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
-        readonly outputs: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly materials: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
+        readonly outputs: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
         readonly works_with: {
             readonly type: "array";
             readonly items: {

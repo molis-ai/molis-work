@@ -1,7 +1,7 @@
 import { inputSchemaFor, type InferActionInput } from "./action-input.js";
 import type { ActionReference } from "./actions.js";
 import { objectSchema } from "./object-schema.js";
-import type { SandboxJson } from "./plugin-sandbox.js";
+import type { JsonValue } from "./json.js";
 import { SETTINGS_CONSEQUENCES, SETTINGS_LAYERS, type SettingConsequence, type SettingEntryDeclaration, type SettingLayer } from "./setting-entry.js";
 
 export { SETTINGS_CONSEQUENCES, SETTINGS_LAYERS, type SettingConsequence, type SettingEntryDeclaration, type SettingLayer };
@@ -9,7 +9,7 @@ export { SETTINGS_CONSEQUENCES, SETTINGS_LAYERS, type SettingConsequence, type S
 export const SETTINGS_SOURCES = [...SETTINGS_LAYERS, "provider_default"] as const;
 
 export type SettingSource = (typeof SETTINGS_SOURCES)[number];
-export type SettingLayers = Partial<Record<SettingSource, SandboxJson>>;
+export type SettingLayers = Partial<Record<SettingSource, JsonValue>>;
 
 export type SettingLayerRevisions = Partial<Record<SettingLayer, string>>;
 
@@ -26,7 +26,7 @@ export const SETTINGS_READ_OUTPUT_TYPE = "molis.settings.values.v1";
 export interface SettingsReadInput { keys: string[] }
 
 export type EffectiveSetting = { key: string; revision: string } & (
-  | { state: "ok"; value_unavailable?: string; value: SandboxJson; source: SettingSource; layers?: SettingLayers; layer_revisions?: SettingLayerRevisions }
+  | { state: "ok"; value_unavailable?: string; value: JsonValue; source: SettingSource; layers?: SettingLayers; layer_revisions?: SettingLayerRevisions }
   | { state: "unavailable"; reason: string }
 );
 
@@ -38,9 +38,9 @@ type SettingRecovery<T> = { previous: LayerChange<T> } | { undo_of: string };
 export interface SettingsWriteInput {
   key: string;
   layer: SettingLayer;
-  change: LayerChange<SandboxJson>;
+  change: LayerChange<JsonValue>;
   /** An original write binds the observed layer. Its undo names that verified request. */
-  recovery?: SettingRecovery<SandboxJson>;
+  recovery?: SettingRecovery<JsonValue>;
   expected_revision: string;
   request_id: string;
 }

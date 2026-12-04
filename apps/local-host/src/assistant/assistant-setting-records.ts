@@ -1,6 +1,6 @@
 import { rollbackPreservingError, type openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { SettingSnapshot, SettingsOwnerScope, SettingsRequestIdentity, SettingsTransaction, SettingsWriteReceipt } from "@molis-ai/molis-work-plugin-sdk";
-import type { SandboxJson } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { OverviewIndexRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OverviewGrant } from "@molis-ai/molis-work-service-search";
 import { assistantErrors } from "./assistant-errors.js";
@@ -77,7 +77,7 @@ export class AssistantSettingRecords {
     const fallback = key === REPORT_SCHEDULE_KEY ? defaultReportSchedule() : key === LOOKBACK_KEY ? LOOKBACK_DEFAULT : key === OVERVIEW_GRANTS_KEY ? OVERVIEW_GRANTS_DEFAULT : 0;
     if (!row || this.get(actor, "inherited/" + name) === revision) return { ...observed, state: "ok", layers: { provider_default: fallback } };
     try {
-      const value: SandboxJson = key === DAILY_CAP_KEY ? dailyTokenLimit(row.value) ?? 0 : JSON.parse(String(row.value));
+      const value: JsonValue = key === DAILY_CAP_KEY ? dailyTokenLimit(row.value) ?? 0 : JSON.parse(String(row.value));
       if (key === LOOKBACK_KEY) lookbackHours(value);
       if (key === REPORT_SCHEDULE_KEY) validateReportSchedule(value);
       if (key === OVERVIEW_GRANTS_KEY) overviewGrants(value);

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { ActionError, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE,
-  type ActionAvailability, type ActionReference, type ActionView, type ActionDefinition, type SubjectOfferChoice } from "@molis-ai/molis-work-contracts/platform/actions";
+  sceneMismatchTextKey, type ActionAvailability, type ActionSceneMismatch, type ActionReference, type ActionView, type ActionDefinition, type SubjectOfferChoice } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /** Finite output choices are required so binding can validate every possible recommendation. */
 export function judgmentRecommendationKeys(definition: ActionDefinition): string[] | null {
@@ -9,17 +9,23 @@ export function judgmentRecommendationKeys(definition: ActionDefinition): string
   return Array.isArray(choices) && choices.length > 0 && choices.every(choice => typeof choice === "string") ? [...new Set(choices)] : null;
 }
 
-export function subjectOfferCompatibilityReason(definition: ActionDefinition, directory: readonly ActionView[]): string | undefined {
+/** Why a judgment's recommendations do not all name a subject offer the caller may use now; `undefined` when they do. */
+export function subjectOfferMismatch(definition: ActionDefinition, directory: readonly ActionView[]): ActionSceneMismatch | undefined {
   const keys = judgmentRecommendationKeys(definition);
-  if (!keys) return "判断规则尚未声明完整的推荐选项";
+  if (!keys) return { code: "choices_undeclared" };
   const choices = subjectOfferChoices(directory);
   for (const key of keys) {
     const choice = choices.find(choice => choice.key === key);
-    if (!choice) return "规则引用的动作选项已不存在或当前授权不可访问，请重新配置";
-    if (!choice.availability.available) return `${choice.title}：${choice.availability.reason}`;
-    if (definition.action.subject_kinds.length && !choice.subject_kinds.some(kind => definition.action.subject_kinds.includes(kind))) return `${choice.title} 不适用于此规则声明的对象`;
+    if (!choice) return { code: "choice_missing" };
+    if (!choice.availability.available) return { code: "choice_unavailable", choice: choice.title };
+    if (definition.action.subject_kinds.length && !choice.subject_kinds.some(kind => definition.action.subject_kinds.includes(kind))) return { code: "choice_subjects", choice: choice.title };
   }
   return undefined;
+}
+
+/** A judgment that cannot serve a scene, as a refusal under `code`: `reason` for logs, the shared words (`common.scene-mismatch.*`) for the person. */
+export function sceneMismatchUnavailable(code: string, mismatch: ActionSceneMismatch): ActionAvailability {
+  return { available: false, code, reason: `scene mismatch: ${mismatch.code}`, text_key: sceneMismatchTextKey(mismatch), ...(mismatch.choice ? { text_args: { choice: mismatch.choice } } : {}) };
 }
 
 export interface SubjectOfferChoiceView extends SubjectOfferChoice {

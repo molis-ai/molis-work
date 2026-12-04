@@ -1,7 +1,7 @@
 import { objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler as bind, ActionError, IMAGE_GENERATION_PROTOCOL, isFileCopyIntakeAction, type ImageGenerationRole, type ActionAvailability, type ActionDefinition, type ActionSchema, type ActionHandlerBinding, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { defineConnectorUsagesAction, type ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { defineConnectorUsagesAction } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { IMAGES_PLUGIN_ID, type ImageConnection, ImageConnectionInput, ImageGenerateInput, ImageJob } from "./contract.js";
 import type { ImagesService } from "./service.js";
 import { createImagesSearchHandlers, imagesSearchActions } from "./search.js";
@@ -11,7 +11,6 @@ const text = {type:"string"}, id = {...text,minLength:1,pattern:"\\S"};
 const format={enum:["openai-images","gemini"]},mime={enum:["image/png","image/jpeg","image/webp"]};
 const connectionFields={id,name:text,api_format:format,base_url:text,model:text,has_key:{type:"boolean"},created_at:text,updated_at:text};
 const connection=object({...connectionFields,auth_connection_id:id,available:{type:"boolean"},unavailable_reason:text},Object.keys(connectionFields));
-const auth=object({connection_id:id,service_id:text,display_name:text,account_label:{type:["string","null"]},auth_method:text,source:text,enabled:{type:"boolean"},state:text,target_origin:text},["connection_id","service_id","display_name","account_label","auth_method","source","enabled","state"]);
 const image=object({id,mime_type:mime,byte_length:{type:"integer",minimum:0},filename:text});
 // A restored terminal record has no local service binding; active execution still requires one.
 const job={...object({id,project_id:id,request_id:id,connection_id:{anyOf:[id,{const:""}]},connection_name:text,api_format:format,model:text,prompt:text,size:text,aspect_ratio:text,
@@ -28,8 +27,8 @@ const saveCopyInput = { type: "object", properties: { id: { type: "string", minL
 const saveCopyDef = createActionDefinition<InferActionInput<typeof saveCopyInput>, { item: Record<string, unknown>; surface?: string; subject_kind?: string }>("images.images.save_copy", "local_write", { title: "保存图片副本", description: "按文件收纳角色发现目标插件并将生成的图片副本保存进去", scope: "project", audiences: ["user"], scheduling: "concurrent", subject_kinds: ["image"], input_schema: saveCopyInput, output_schema: { type: "object", properties: { item: { type: "object" }, surface: { type: "string" }, subject_kind: { type: "string" } }, required: ["item"] }, permissions: ["images:read"] }, 1);
 export const imagesActions={
   connectionUsages:defineConnectorUsagesAction("images.connection.usages", 1,"生图配置使用的连接",["images:connections:read"],"project"),
-  connections:role(define<Record<string,never>,{connections:ImageConnection[];auth_connections:ConnectorConnectionView[]}>("connections.list", 1,"生图服务列表","读取本人的生图配置及当前服务连接状态，不返回凭据","query","project",object({}),object({connections:array(connection),auth_connections:array(auth)}),["images:connections:read"]),"services.list"),
-  saveConnection:define<ImageConnectionInput,{connection:ImageConnection}>("connections.save", 1,"保存生图服务","保存协议、地址、模型及已有系统连接引用；API Key 在服务连接中管理","local_write","project",object({id,create_id:{type:"string",format:"uuid"},name:id,api_format:format,base_url:id,model:id,auth_connection_id:text},["name","api_format","base_url","model"]),object({connection}),["images:connections:write"]),
+  connections:role(define<Record<string,never>,{connections:ImageConnection[]}>("connections.list", 1,"生图服务列表","读取本人的生图配置及当前服务连接状态，不返回凭据","query","project",object({}),object({connections:array(connection)}),["images:connections:read"]),"services.list"),
+  saveConnection:define<ImageConnectionInput,{connection:ImageConnection}>("connections.save", 1,"保存生图服务","保存协议、地址与模型；账号由本人在平台连接卡里连接","local_write","project",object({id,create_id:{type:"string",format:"uuid"},name:id,api_format:format,base_url:id,model:id},["name","api_format","base_url","model"]),object({connection}),["images:connections:write"]),
   deleteConnection:define<{id:string},{deleted:true}>("connections.delete", 1,"删除生图服务","删除生图配置及其绑定，保留生成历史和图片","destructive","project",object({id}),object({deleted:{const:true}}),["images:connections:write"]),
   list:define<Record<string,never>,{jobs:ImageJob[]}>("jobs.list", 1,"生成记录","读取当前项目的生成状态、提示和图片记录","query","project",object({}),object({jobs:array(job)}),["images:read"]),
   get:role(define<{id:string},{job:ImageJob}>("jobs.get", 1,"读取生图任务","按任务 ID 读取当前状态，不重新调用厂商","query","project",object({id}),changed,["images:read"]),"generations.get"),
@@ -53,7 +52,7 @@ export function createImagesActionHandlers(ports:ImagesActionPorts):ActionHandle
       usage_id:connection.id,title:connection.name,detail:connection.unavailable_reason??`生图模型：${connection.model}`,enabled:connection.available??connection.has_key,
       actions:[{action:{capability_id:imagesActions.start.capability_id,version:imagesActions.start.version,provider_id:IMAGES_PLUGIN_ID},input:{connection_id:connection.id}}],
     }))})),
-    bind(imagesActions.connections,()=>({connections:ports.service().listConnections(),auth_connections:ports.service().authConnections()})),
+    bind(imagesActions.connections,()=>({connections:ports.service().listConnections()})),
     bind(imagesActions.saveConnection,async (input,caller)=>({connection:await ports.service().saveConnection(input,caller)})),
     bind(imagesActions.deleteConnection,async (input,caller)=>{await ports.service().deleteConnection(input.id,caller);return {deleted:true as const};}),
     bind(imagesActions.list,(_,caller)=>({jobs:ports.service().listJobs(project(caller))})),

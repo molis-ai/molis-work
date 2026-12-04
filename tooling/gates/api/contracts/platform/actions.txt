@@ -113,6 +113,8 @@ export declare const ACTION_REFERENCE_SCHEMA: {
     readonly required: readonly ["capability_id", "version"];
 };
 
+export declare const ACTION_SCENE_MISMATCHES: readonly ["judgment_missing", "judgment_provider_changed", "not_judgment", "other_scene", "subject_kinds", "input_type", "result_type", "input_schema", "result_schema", "choices_undeclared", "choice_missing", "choice_unavailable", "choice_subjects"];
+
 export declare const ACTION_SCENE_TARGETS_SCHEMA: {
     readonly type: "object";
     readonly properties: {
@@ -384,6 +386,8 @@ export type ActionAvailability = {
     readonly code: string;
     readonly reason: string;
     readonly kind?: ActionErrorKind;
+    readonly text_key?: string;
+    readonly text_args?: Readonly<Record<string, string | number>>;
 };
 
 export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSource {
@@ -819,6 +823,13 @@ export interface ActionSceneHandlerBinding {
     configuration_availability?(context: ActionCallContext): ActionAvailability;
 }
 
+export interface ActionSceneMismatch {
+    readonly code: ActionSceneMismatchCode;
+    readonly choice?: string;
+}
+
+export type ActionSceneMismatchCode = (typeof ACTION_SCENE_MISMATCHES)[number];
+
 export interface ActionSceneReference {
     readonly scene_id: string;
     readonly version: number;
@@ -864,7 +875,7 @@ export interface ActionSceneView {
     readonly provider: ActionProvider;
     readonly availability: ActionAvailability;
     readonly compatible: boolean;
-    readonly reason?: string;
+    readonly mismatch?: ActionSceneMismatch;
 }
 
 export type ActionSchema = Readonly<Record<string, unknown>>;
@@ -3036,20 +3047,20 @@ export declare const IMAGE_GENERATION_ROLES: readonly ["services.list", "generat
 
 export declare const IMAGE_GENERATION_SCHEMAS: {
     readonly "services.list": {
-        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
-        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly input: JsonSchema;
+        readonly output: JsonSchema;
     };
     readonly generate: {
-        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
-        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly input: JsonSchema;
+        readonly output: JsonSchema;
     };
     readonly "generations.get": {
-        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
-        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly input: JsonSchema;
+        readonly output: JsonSchema;
     };
     readonly "image.read": {
-        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
-        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly input: JsonSchema;
+        readonly output: JsonSchema;
     };
 };
 
@@ -6430,6 +6441,8 @@ export declare function sceneConfigurationActions(scene: ActionSceneDefinition):
         ok: true;
     }>;
 };
+
+export declare const sceneMismatchTextKey: (mismatch: ActionSceneMismatch) => string;
 
 export declare function searchEntriesPage(entries: readonly SearchEntry[], input: SearchEntriesInput): SearchEntriesPage;
 

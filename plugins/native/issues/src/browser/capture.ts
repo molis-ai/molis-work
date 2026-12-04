@@ -71,7 +71,7 @@ export function installCapture(page: IssuesPage): void {
     if (!el.desc.value.trim() && !state.images.length) {
       el.desc.value = item.text;
       const restored = page.pictures(() => item.images);
-      remembered(() => localStorage.setItem(page.storageKey, el.desc.value));
+      page.composerDraft.save();
       page.paint();
       page.fit(el.desc);
       el.desc.focus();
@@ -124,13 +124,13 @@ export function installCapture(page: IssuesPage): void {
     }
   };
   page.submit = async () => {
-    if (state.importing || state.restoring || state.pictureWrites || (!el.desc.value.trim() && !state.images.length)) return;
+    if (state.importing || state.restoring || (!el.desc.value.trim() && !state.images.length)) return;
     const item: Pending = { id: crypto.randomUUID(), text: el.desc.value, images: state.images, page: where(host), at: Date.now() };
     const cleared = page.pictures(() => []);
     state.pending.unshift(item);
     el.desc.value = "";
     state.images = [];
-    remembered(() => localStorage.removeItem(page.storageKey));
+    void page.composerDraft.clear();
     page.paint();
     page.fit(el.desc);
     el.desc.focus();

@@ -12,7 +12,7 @@
 对照 main `885728c79` 的现状：
 
 - 对象离开自己的插件，多半只剩名字或链接。平台已经有「这个对象是谁」（`packages/contracts/src/platform/action-subjects.ts`）、「对它能做什么」（`action-offers.ts`、`action-fragments.ts`）、「它在搜索里怎样列出、在哪打开」（`search-sources.ts`），但没有「它在这里该长什么样、带哪几个操作」的声明。Inbox、目标页、对话、项目讨论、首页、Shelf、等你、通知各写一套，或者只给文字。
-- 生成插件的页面布局有 `ui.plugin-presentation`（`packages/design-system/src/plugin-presentation.ts`）：只排插件自己页面上的部件，不管它的对象在别处的样子。
+- 生成插件的页面布局有 `ui.plugin-presentation`：只排插件自己页面上的部件，不管它的对象在别处的样子（随旧组件树页面在第 113 批 X-2a 删去）。
 - 助理里的交互卡（补充信息、方案与决定、对象选择、预览确认、结果，见 [ai-interaction-experience](../ai-interaction-experience/spec.md) §5）只在对话里，一次讲一件事。按此刻任务把几个插件的对象、MCP 工具与 Skill 的结果拼成一个操作面，现在没有。
 - 同一个对象，在不同位置长得不同、能做的事不同；没有声明的插件（含生成插件和第三方插件）在别处只剩一个名字。
 

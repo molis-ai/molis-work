@@ -23,8 +23,35 @@ function toolResponse(): Response {
 for (const mode of ["output", "thinking", "total", "turns", "duration"] as const) test(`real Prologue SDK enforces the declared ${mode} budget`, { timeout: 15_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "agent-budget-")); await writeFile(join(home, "note.txt"), "Original file");
   const requests: any[] = []; let aborted = false;
+  // The duration case counts its 100 ms from the moment the first request goes out, not from a setup whose length depends
+  // on how loaded the machine is (CI run 47217721069 spent them before it could send anything: requests 0≠1). Until then
+  // the Runtime's monotonic clock stands still and a timer armed for the whole budget waits; once the request is in flight
+  // both run on real time from there, so the budget still has to stop a model call that hangs.
+  let release: (() => void) | undefined;
+  if (mode === "duration") {
+    const realNow = performance.now.bind(performance), realSetTimeout = globalThis.setTimeout, realClearTimeout = globalThis.clearTimeout;
+    const frozenAt = realNow(); let sentAt: number | undefined;
+    t.mock.method(performance, "now", () => sentAt === undefined ? frozenAt : frozenAt + (realNow() - sentAt));
+    const held = new Map<object, { run: () => void; timer?: ReturnType<typeof setTimeout>; cleared: boolean }>();
+    t.mock.method(globalThis, "setTimeout", ((callback: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+      if (sentAt !== undefined || ms !== 100) return realSetTimeout(callback, ms, ...args);
+      const handle = { ref: () => handle, unref: () => handle, hasRef: () => true, refresh: () => handle };
+      held.set(handle, { run: () => callback(...args), cleared: false });
+      return handle;
+    }) as typeof setTimeout);
+    t.mock.method(globalThis, "clearTimeout", ((handle?: unknown) => {
+      const entry = held.get(handle as object);
+      if (!entry) return realClearTimeout(handle as Parameters<typeof clearTimeout>[0]);
+      entry.cleared = true; if (entry.timer) realClearTimeout(entry.timer);
+    }) as typeof clearTimeout);
+    release = () => {
+      sentAt = realNow();
+      for (const entry of held.values()) if (!entry.cleared) entry.timer = realSetTimeout(entry.run, 100);
+    };
+  }
   t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)); requests.push(body);
+    if (requests.length === 1) release?.();
     if (mode === "duration") return new Promise<Response>((resolve, reject) => {
       const timer = setTimeout(() => resolve(cogniaModelResponse("Too late")), 2_000);
       const abort = () => { aborted = true; clearTimeout(timer); reject(new DOMException("Aborted", "AbortError")); };

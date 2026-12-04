@@ -17,7 +17,7 @@ const row = (permission: string, reason: string, more: Partial<PackageInstallPer
 function sample(more: Partial<PackageInstallSheet> = {}): PackageInstallSheet {
   const s = uiText.text;
   return { preview_id: "specimen", kept_data_incompatible: false, plugin_id: "ac5bc63a-9ccd-4c70-a340-730fbb917e5a", name: s("workbench.package-install-specimens.meeting-check-in"), version: "1.0.0", from_version: null,
-    runtime_scope: "project", publisher: { label: null, local: true, trusted: true },
+    runtime_scope: "project", publisher: { label: "molis-samples", local: true },
     permissions: [row("storage:private", ""), row("capabilities:call", s("workbench.package-install-specimens.note-absences-in-goals")), row("network:request", "")],
     jobs: [{ reason: s("workbench.package-install-specimens.monday-reminder-to-import-the-list") }], secrets: [], network: ["calendar.example.com"], ...more };
 }
@@ -37,7 +37,7 @@ export function renderPackageInstallSection(readText: Say): string {
   const s = uiText.text, first = sample();
   const upgrade = sample({ version: "1.1.0", from_version: "1.0.0", permissions: [row("storage:private", ""), row("capabilities:call", s("workbench.package-install-specimens.note-absences-in-goals")),
     row("network:request", ""), row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"), { fresh: true })] });
-  const home = sample({ runtime_scope: "home", publisher: { label: s("workbench.package-install-specimens.molis-samples"), local: false, trusted: true }, permissions: [row("storage:private", "")], network: [] });
+  const home = sample({ runtime_scope: "home", publisher: { label: s("workbench.package-install-specimens.molis-samples"), local: false }, permissions: [row("storage:private", "")], network: [] });
   const keyed = sample({ permissions: [row("storage:private", ""), row("network:request", ""), row("secret:use", "")], secrets: [{ name: "calendar-key", saved: false }] });
   const stages: Array<[string, PackageInstallView, number[]]> = [
     [s("workbench.package-install-specimens.first-install-into-the-project"), view("review", first), [720, 560, 375]],
@@ -48,7 +48,6 @@ export function renderPackageInstallSection(readText: Say): string {
     [s("workbench.package-install-card.cannot-read-kept-data"), view("discard", sample({ kept_data_incompatible: true })), [720, 375]],
     [s("workbench.package-install-specimens.installed"), view("done", first, { answered: true, openable: true }), [720, 375]],
     [s("workbench.package-install-specimens.not-installed-where-it-stopped"), view("failed", first, { step: 2, failure: s("workbench.package-install-specimens.the-plugin-would-not-start") }), [720, 375]],
-    [s("workbench.package-install-specimens.publisher-not-trusted-yet"), view("untrusted", sample({ publisher: { label: null, local: false, trusted: false } })), [720, 375]],
   ];
   const small = card(readText, view("loading", null), 560) + card(readText, view("line", first, { answered: true, line: s("workbench.package-install-specimens.kept-for-later-line") }), 560);
   return `<section class="mw-catalog__section" id="install-sheet" data-primitive="install-sheet"><h2>${escapeHtml(s("workbench.package-install-specimens.install-sheet-in-place-platform-area"))}</h2>

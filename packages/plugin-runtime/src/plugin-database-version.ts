@@ -11,7 +11,7 @@ const sameDatabase = (old: PluginDatabaseDeclaration, next: PluginDatabaseDeclar
 /** Check only installed editions here. Shipped libraries already go through Home maintenance before activation. */
 export function installedDatabaseChange(current: PluginInstanceRecord, target: PluginManifest, previous: PluginManifest | undefined,
   rollback: boolean, migratable: boolean): PluginManifest | undefined {
-  if (current.publisher_trust !== "pinned" || current.execution !== "sandbox") return undefined;
+  if (current.execution !== "sandbox") return undefined;
   if (!target.databases && !previous?.databases) return undefined;
   if (!previous || pluginManifestDigest(previous) !== current.manifest_digest) {
     throw pluginErrors.upgrade_validation_failed("缺少当前安装的已验证清单，不能核对插件库");
@@ -57,7 +57,7 @@ export async function commitInstalledVersion(executor: PluginExecutor, repositor
 }
 
 export function holdsFailedDatabaseUpgrade(record: PluginInstanceRecord): boolean {
-  if (record.publisher_trust !== "pinned" || record.execution !== "sandbox" || record.state !== "crashed") return false;
+  if (record.execution !== "sandbox" || record.state !== "crashed") return false;
   const code = record.last_error_code;
   return code !== null && (code.startsWith("plugin.project_database.") || code.startsWith("plugin.home_database.") ||
     code.startsWith("storage.") || code.startsWith("plugin.upgrade_"));

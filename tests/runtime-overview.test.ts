@@ -171,7 +171,7 @@ test("BL-missed-runs-never-expire /api/runtime/expired/seen isolates homes, igno
   const create = createLocalWebCoreFactory({
     withCatalog: withMolisWorkProjectCatalog,
     desktopRenderer: desktopWorkbenchRendererPorts,
-    cliAvailability: () => ({}),
+    cliAvailability: async () => ({}),
     isDesktopShellRequest,
     nativeDesktopBootstrapScript: NATIVE_DESKTOP_BOOTSTRAP_SCRIPT,
     ptyClientFilePath: () => "unused.js",

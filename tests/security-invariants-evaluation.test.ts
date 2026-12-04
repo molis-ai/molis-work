@@ -20,6 +20,7 @@ import { createHostObservation, installHostUiText } from "@molis-ai/molis-work-a
 import { EvaluationService } from "@molis-ai/molis-work-service-evaluation";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
+import { observed } from "./fixtures/observation-block.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
 installHostUiText();
@@ -93,10 +94,8 @@ function setupHarness(t: test.TestContext) {
     beforeEffect: (_caller, reference) => {
       if (cancelBeforeEffectCapability !== null && reference.capability_id === cancelBeforeEffectCapability) {
         cancelBeforeEffectCalls += 1;
-        const db = observation.layer.writer.database()?.db;
-        beforeEffectHoldCounts.push(db
-          ? Number((db.prepare("SELECT COUNT(*) AS n FROM evaluation_holds").get() as { n: number }).n)
-          : -1);
+        beforeEffectHoldCounts.push(observed(observation.layer, db =>
+          Number((db.prepare("SELECT COUNT(*) AS n FROM evaluation_holds").get() as { n: number }).n))?.value ?? -1);
         if (cancelBeforeEffectOnCall === 0 || cancelBeforeEffectCalls === cancelBeforeEffectOnCall) {
           if (beforeEffectAction) {
             beforeEffectAction();

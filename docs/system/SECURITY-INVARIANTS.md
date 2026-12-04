@@ -14,7 +14,7 @@
 
 ## 1. 独立记录
 
-子任务重启接续的授权边界见 [S-subtask-resume-original-directory](security-invariants/S-subtask-resume-original-directory.md)；受保护安全门控提示词防覆盖及未登记提示词拒绝边界见 [S-protected-prompt-override](security-invariants/S-protected-prompt-override.md)。统一工作分区的保留分区与分区隔离见 [S-personal-partition-reserved](security-invariants/S-personal-partition-reserved.md)、[S-partition-isolation](security-invariants/S-partition-isolation.md)，跨分区读与提醒不叫醒不相干的分区见 [S-partition-wake-scope](security-invariants/S-partition-wake-scope.md)，随本人设置不出本机见 [S-person-settings-private](security-invariants/S-person-settings-private.md)。
+子任务重启接续的授权边界见 [S-subtask-resume-original-directory](security-invariants/S-subtask-resume-original-directory.md)；受保护安全门控提示词防覆盖及未登记提示词拒绝边界见 [S-protected-prompt-override](security-invariants/S-protected-prompt-override.md)。统一工作分区的保留分区与分区隔离见 [S-personal-partition-reserved](security-invariants/S-personal-partition-reserved.md)、[S-partition-isolation](security-invariants/S-partition-isolation.md)，跨分区读与提醒不叫醒不相干的分区见 [S-partition-wake-scope](security-invariants/S-partition-wake-scope.md)，随本人设置不出本机见 [S-person-settings-private](security-invariants/S-person-settings-private.md)。非本人调用方（外部工具、内置 Agent、工作流）在「执行前先问」接上前到不了删除类与对外发送动作，见 [S-irreversible-callers](security-invariants/S-irreversible-callers.md)。
 
 每条不变量独立放在 [security-invariants/](security-invariants/)。旧 ID 保留；新增使用 `S-<语义名称>.md`，例如 `S-plugin-route-origin.md`，不再争用连续编号。文件里保留一行五列记录；修改只触及该不变量的文件。跨边界同一事实仍须共同评审，不能通过拆文件放宽断言。
 
@@ -33,11 +33,11 @@
 <a id="沙箱"></a>
 <a id="s-15-代码位置"></a>
 
-S-15 原章节入口：[调用者](security-invariants/S-15.md#调用者)、[权限交集](security-invariants/S-15.md#权限交集)、[内置与信任](security-invariants/S-15.md#内置与信任)、[沙箱](security-invariants/S-15.md#沙箱)、[代码位置](security-invariants/S-15.md#s-15-代码位置)。
+S-15 原章节入口：[调用者](security-invariants/S-15.md#调用者)、[权限交集](security-invariants/S-15.md#权限交集)、[随宿主发布的代码](security-invariants/S-15.md#随宿主发布的代码)、[沙箱](security-invariants/S-15.md#沙箱)、[代码位置](security-invariants/S-15.md#s-15-代码位置)。
 
 ### 内容包签名与安装
 
-本人签名、预览的有效期和确认安装见 [S-84](security-invariants/S-84.md)。发布者撤销对本机签名与已装插件的影响见 [S-87](security-invariants/S-87.md)。本机账号环境切换与测试打包隔离（ENV-12/13）见 [S-account-environment-isolation](security-invariants/S-account-environment-isolation.md)。
+本人签名、预览的有效期和确认安装见 [S-84](security-invariants/S-84.md)。本机账号环境切换与测试打包隔离（ENV-12/13）见 [S-account-environment-isolation](security-invariants/S-account-environment-isolation.md)。
 
 ## 2. 怎么跑
 

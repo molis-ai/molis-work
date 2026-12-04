@@ -113,7 +113,6 @@ test("RAC2880 signed data-MCP is refused by the real preview and attach, includi
     assert.equal(contributions, 0);
     assert.deepEqual(registry.connectionServices(), before);
     assert.equal(registry.mcpOwner("example-feed"), undefined);
-    assert.deepEqual(ledger.publishers(), []);
     assert.deepEqual(installs, []);
     assert.deepEqual(readdirSync(home), [], "preview/attach created no package, installation, protocol or secret file");
     assert.deepEqual(withConnectorConnections(home, store => store.list()), []);

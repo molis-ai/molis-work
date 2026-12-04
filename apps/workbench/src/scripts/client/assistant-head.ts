@@ -75,7 +75,10 @@ export const ASSISTANT_HEAD_PART = String.raw`  /* ─── What the conversati
   /* A new work's conversation is where to begin: this page's starting points and the works to go back to. */
   const emptyList = island.querySelector("[data-assistant-empty-list]");
   function paintEmpty() {
-    if (!emptyList || curId || curEvent) return;
+    if (!emptyList) return;
+    // With a work or an event in front the details are about it: the starting points go (an empty list is not drawn), not left
+    // standing with the works' states of when they were painted. They are painted afresh on the way back to a new conversation.
+    if (curId || curEvent) { if (emptyList.dataset.signature !== undefined) { delete emptyList.dataset.signature; emptyList.replaceChildren(); } return; }
     const starters = startersFor();
     const recent = works.filter((work) => !work.archived && !work.delegated_by).slice().sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || ""))).slice(0, 3);
     const signature = JSON.stringify([project?.id || "", starters.map((one) => [one.label, one.key || "", one.kind || ""]), recent.map((work) => [work.work_id, work.title, work.state, markOf(work)])]);

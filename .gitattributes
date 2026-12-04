@@ -2,7 +2,6 @@
 # scripts/setup-merge-drivers.mjs has registered them, which `pnpm install` does (the root `prepare` script).
 
 # JSON tables and dictionaries: three-way merge by key, a conflict only where both sides gave one key different values.
-tooling/gates/error-owners.json merge=molis-json
 **/locales/**/*.json merge=molis-json
 tests/fixtures/goals-page-golden/golden.json merge=molis-json
 

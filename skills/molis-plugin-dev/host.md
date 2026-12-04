@@ -105,7 +105,7 @@ Agent 会话等平台审批时，任务行用 `held_reviews: { session_id, ids }
 10. **构建**：`pnpm --filter @molis-ai/molis-work-plugin-<id> build`。根目录 `pnpm build` 含 workspace。
 11. **会点名插件名单的测试**：`tests/plugin-declarative-mounting.test.ts`（插件切换/常驻/内置插件名单 `BUILTIN_PLUGIN_IDS`）、`tests/creative-tools-plugins.test.ts` 的市场分类、`tests/uninstall.test.ts` 的 `{home}` 库名、有列表时 `tests/list-silent-refresh.test.ts` 的 factory 表。按需改 `tests/plugin-catalog-companions.test.ts`。
 12. **动作定义**：用 SDK 的 `defineAction` 写一份定义，同一份既进 Manifest 的 `actions`，也绑定运行实例的 `actions` 处理器（`packages/plugin-sdk/README.md`）；注册后自动进共同目录，UI、编排、Agent、MCP 共用它，没有另外的适配。
-13. **快照与预算**：改了动作或场景，在 PR 里写明对固定引用的影响；改了 contracts 子路径或 SDK 的公开 API，跑 `pnpm api:update`；页面静态资源与首屏字节按 `tooling/gates/page-asset-budgets.json` 预算表由 `pnpm page-assets:check` 与 `node scripts/gates/first-screen.mjs --base origin/main` 验收（原 `tooling/gates/page-asset-allowances/` 目录已于第 100 批退役，新增 `.json` 会直接导致 `pnpm health:check` 失败）；预算内变动无需逐字节许可，调高上限、把资源移出路由或新增路由资产须先问用户（`scripts/gates/page-assets.mjs`）。
+13. **快照与预算**：改了动作或场景，在 PR 里写明对固定引用的影响；改了 contracts 子路径或 SDK 的公开 API，跑 `pnpm api:update`；页面静态资源与首屏字节是按需工具：想看时跑 `pnpm page-assets:check` 与 `node scripts/gates/first-screen.mjs --base origin/main`，对照 `tooling/gates/page-asset-budgets.json` 的参考值（`113-2` G2 起不卡 CI，调高上限或把资源移出路由仍先问用户；原 `tooling/gates/page-asset-allowances/` 目录已于第 100 批退役，新增 `.json` 会直接导致 `pnpm health:check` 失败）。
 
 导航、设置位置、项目启用由 catalog 和 Manifest 推导；客户端与 i18n 仍需接线。公共动作注册后自动进入 MCP 目录，没有另外的 MCP 适配。
 
@@ -288,7 +288,7 @@ HTML 解析也通过既有 Host worker 生命周期执行，不能让主线程�
 **同分区已启用插件互调与委托调用默认以插件权限为准放行（`scope_default`，决定 70）**：插件（含工作流、定时任务、子代理等）经 `context.services.actions.directory`（`discover` / `invoke` / `check`）或 `services.actions.invoke` 调用同分区内其他已启用插件、工具、平台服务、技能或已连 MCP 时，统一由 `UnifiedPermissionService.check()` 一次裁决：
 
 - **默认放行同域常规读写与本地操作**：彻底取消 `actions:delegate` 微权限、`capabilities.consumes` 二次白名单、目标权限重复申报、`workflow` 受众降级、`allowed_actions` 逐跳窄化链与自闭墙（self-only walls）；子代理、工作流、定时与后台任务默认继承父级与当前分区已启用能力集（绝不静默清零）。
-- **只守 Bucket C 硬安全底线**：密钥隔离（`C-02`）、敏感路径与目录穿越（`C-03`）、SSRF（`C-04`）、可信调用主体 `CallPrincipal`（`C-05`）、真正不可逆外部写 `external_send`/`destructive` 确认（`C-08`）、用户手动撤权/停用/取消经 `onRevoked` 与 `beforeEffect()` 立即中止写入（`C-09`）、跨分区/跨账号物理隔离且子级绝不越权扩权（`C-11`）。嵌套调用沿用原调用号 `call_id` 便于审计追踪，详见 `docs/system/SECURITY-INVARIANTS.md` S-43。
+- **只守 Bucket C 硬安全底线**：密钥隔离（`C-02`）、敏感路径与目录穿越（`C-03`）、SSRF（`C-04`）、可信调用主体 `CallPrincipal`（`C-05`）、真正不可逆外部写 `external_send`/`destructive` 确认（`C-08`；在 `check()` 第 5 步接上工作流之前，所有 `workflow` 受众的调用——流程站点、`actions:delegate` 代调、平台通知投递与演示数据初始化——直接到不了这两类动作，可用性返回 `actions.unavailable` 与一句原因，流程编辑器也不列出它们，见 S-irreversible-callers）、用户手动撤权/停用/取消经 `onRevoked` 与 `beforeEffect()` 立即中止写入（`C-09`）、跨分区/跨账号物理隔离且子级绝不越权扩权（`C-11`）。嵌套调用沿用原调用号 `call_id` 便于审计追踪，详见 `docs/system/SECURITY-INVARIANTS.md` S-43。
 
 ### 跨分区读取与统一分区（`project_reach` 已退役）
 

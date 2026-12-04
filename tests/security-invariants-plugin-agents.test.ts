@@ -2,7 +2,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test, { type TestContext } from "node:test";
-import { createPluginPlatform, homeStores } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, homeStores, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -69,7 +69,7 @@ async function fixture(t: TestContext, hold = false, interaction = false) {
       } })) };
     },
   };
-  const installed = await platform.start([{ definition, trust: { level: "host" } }]);
+  const installed = await platform.start([{ definition: registerHostCode(definition) }]);
   assert.deepEqual(installed.failed, []); assert.ok(installed.running.includes(id));
   close = async () => { release.resolve(); await platform.closeCoordination(); for (const record of platform.runtime.list()) if (record.plugin_id === id && record.state === "running") await platform.runtime.stop(record.install_id); };
   const installation = () => platform.runtime.list().find(row => row.plugin_id === id)!;

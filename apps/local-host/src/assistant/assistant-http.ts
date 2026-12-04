@@ -212,7 +212,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
         // One read of each record source for every installation a list names (09 §3.4), never one per role.
         const projectRows = project ? await ports.localHost.withProject(project, runtime => pluginInstallRecords(runtime.store.db)) : undefined;
         const homeRows = () => ports.localHost.homePlugins?.installations() ?? [];
-        return bindSignedRoleInstallations(ports.homeDirectory, project?.project_id ?? null, projectRows, homeRows, installs,
+        return bindSignedRoleInstallations(project?.project_id ?? null, projectRows, homeRows, installs,
           () => assistantErrors.invalid("角色资料的安装来源已失效，请重新选择"));
       },
       skills: async project => (await skillReader(project, [])).invoke(skillCatalogActions.list, { applies_to: "assistant", states: ["auto", "manual"] }).then(found => found.skills),

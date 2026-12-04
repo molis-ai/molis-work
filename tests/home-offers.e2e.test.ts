@@ -69,7 +69,7 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
     await mkdir(captures, { recursive: true });
     await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
-    const choiceKey = subjectOfferChoiceKey({ ...offers, provider_id: installed.install_id }, offers.action.subject_offer_choices![0]!);
+    const choiceKey = subjectOfferChoiceKey({ ...offers, provider_id: installed.plugin_id }, offers.action.subject_offer_choices![0]!);
     const draft = withFunctionsService(browser.homeDirectory, service => {
       const created = service.createChoice({ name: "材料核查规则", function_key: "browser_offer_rule" });
       return service.updateDraft(created.id, { instructions: "保留原条件", scene_id: "home.dock", subject_kinds: ["inbox_entry"],

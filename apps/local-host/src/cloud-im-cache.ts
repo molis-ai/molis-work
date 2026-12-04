@@ -53,6 +53,7 @@ export interface Queued {
   payload: string;
 }
 export const CLOUD_IM_TABLES: HomeTables = {
+  block: "home",
   owner: "apps/local-host",
   schema: `
 CREATE TABLE IF NOT EXISTS cloud_im_links(project TEXT PRIMARY KEY,room TEXT NOT NULL,tenant TEXT NOT NULL,remote TEXT NOT NULL,title TEXT NOT NULL,cursor INTEGER NOT NULL,revoked INTEGER NOT NULL);

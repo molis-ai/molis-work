@@ -3,15 +3,11 @@ import type { SignedAgentInstallation, SignedAgentReference } from "@molis-ai/mo
 import { characterErrors } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { CharactersActionPorts } from "@molis-ai/molis-work-module-characters";
 import { homeAgentDefinitions } from "./agent-definitions/builtin-registrations.js";
-import { HomeConsentLedger } from "./home-plugin-store.js";
 
-export function bindSignedRoleInstallations(home: string, projectId: string | null, projectRows: PluginRuntimeRepository | undefined,
+export function bindSignedRoleInstallations(projectId: string | null, projectRows: PluginRuntimeRepository | undefined,
   homeRows: () => readonly PluginInstanceRecord[], installs: readonly { install_id: string; source: SignedAgentReference["source"] }[], invalid: () => Error) {
   const bound = new Map<string, { installation: SignedAgentInstallation; assertCurrent(): void }>();
   if (!installs.length) return bound;
-  const ledger = new HomeConsentLedger(home);
-  const trustedPublishers = () => new Set(ledger.observedPublishers().filter(pin => !pin.revoked_at).map(pin => pin.key_id));
-  const pins = trustedPublishers();
   const projectRecords = new Map(projectRows?.list().map(row => [row.install_id, row]));
   const homeRecords = new Map(homeRows().map(row => [row.install_id, row]));
   for (const { install_id: installId, source } of installs) {
@@ -19,14 +15,13 @@ export function bindSignedRoleInstallations(home: string, projectId: string | nu
     const inProject = projectRecords.get(installId);
     const original = inProject ?? homeRecords.get(installId);
     if (!original) continue;
-    const matches = (row: PluginInstanceRecord | null | undefined, publishers: ReadonlySet<string>) =>
+    const matches = (row: PluginInstanceRecord | null | undefined) =>
       row?.state === "running" && row.installation_generation === original.installation_generation && row.plugin_id === source.plugin_id
-      && row.version === source.plugin_version && row.publisher_signature === source.publisher_signature
-      && row.publisher_trust === "pinned" && publishers.has(source.publisher_signature);
-    if (!matches(original, pins)) continue;
+      && row.version === source.plugin_version && row.publisher_signature === source.publisher_signature;
+    if (!matches(original)) continue;
     const assertCurrent = () => {
       const record = inProject ? projectRows!.get(installId) : homeRows().find(row => row.install_id === installId);
-      if (!matches(record, trustedPublishers())) throw invalid();
+      if (!matches(record)) throw invalid();
     };
     bound.set(installId, { installation: { install_id: installId, installation_generation: original.installation_generation, project_id: inProject ? projectId : null }, assertCurrent });
   }
@@ -39,7 +34,7 @@ export function characterSignedTemplates(home: string, project: string, rows: Pl
   const candidates = (selection?: { install_id: string; role_id: string }) => {
     const definitions = homeAgentDefinitions(home);
     const roles = definitions.signedRoles().filter(role => !selection || role.install_id === selection.install_id && role.role_id === selection.role_id);
-    const bindings = bindSignedRoleInstallations(home, project, rows, homeRows, roles.map(role => ({ install_id: role.install_id, source: role.default_ref.source })), invalid);
+    const bindings = bindSignedRoleInstallations(project, rows, homeRows, roles.map(role => ({ install_id: role.install_id, source: role.default_ref.source })), invalid);
     return roles.flatMap(role => {
       const binding = bindings.get(role.install_id);
       if (!binding) return [];

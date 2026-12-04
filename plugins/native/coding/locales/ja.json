@@ -2161,12 +2161,6 @@
     "coding.images.kept": "{size} · 保存済み",
     "coding.images.too-large": "{name} は {size} あり、上限の 5 MB を超えています",
     "coding.images.shrink": "5 MB 未満に縮小",
-    "coding.images.too-many": {
-      "plural_arg": "n",
-      "forms": {
-        "other": "1 ターンに添付できる画像は最大 {n} 枚です。何枚か外してください"
-      }
-    },
     "coding.images.no-vision": "{model} は画像に対応していません。このまま送信するとテキストのみ届きます",
     "coding.images.use-sighted": "画像対応モデルに切り替え",
     "coding.images.text-only": "画像なしで送信",
@@ -2178,12 +2172,6 @@
     "coding.images.open": "{name} を拡大表示",
     "coding.images.close": "閉じる",
     "coding.field.image": "画像",
-    "coding.server.images-too-many": {
-      "plural_arg": "n",
-      "forms": {
-        "other": "1 ターンに添付できる画像は最大 {n} 枚までです。"
-      }
-    },
     "coding.server.image-reference": "画像の参照が正しくありません。この画像を追加し直してください。",
     "coding.server.image-only": "送信できるのは PNG、JPEG、GIF、WebP 形式の画像のみです。",
     "coding.server.images-unavailable": "ここではまだ画像を保存できません。",

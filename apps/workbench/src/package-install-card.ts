@@ -8,7 +8,7 @@ import { escapeHtml as escape, renderStateRing } from "@molis-ai/molis-work-plug
  * every line is one line, and only a package asking for more than a screen holds makes the middle scroll.
  */
 
-export type PackageInstallStage = "loading" | "review" | "discard" | "keys" | "working" | "done" | "failed" | "untrusted" | "line";
+export type PackageInstallStage = "loading" | "review" | "discard" | "keys" | "working" | "done" | "failed" | "line";
 type Say = (text: string, values?: Record<string, string | number>) => string;
 
 /** One permission the package asks for, as the Host's sheet route answers it. */
@@ -17,7 +17,7 @@ export interface PackageInstallPermission { permission: string; reason: string; 
 export interface PackageInstallSheet {
   preview_id: string; kept_data_incompatible: boolean; plugin_id: string; name: string; version: string; from_version: string | null;
   runtime_scope: "home" | "project";
-  publisher: { label: string | null; local: boolean; trusted: boolean };
+  publisher: { label: string; local: boolean };
   permissions: PackageInstallPermission[]; jobs: Array<{ reason: string }>; secrets: Array<{ name: string; saved: boolean }>; network: string[];
 }
 /** What the markup reads. */
@@ -69,7 +69,7 @@ export function packageInstallHeight(view: PackageInstallView, width: number): n
   if (view.stage === "line") return PACKAGE_INSTALL_HEIGHTS.line;
   if (view.stage === "loading" || !sheet) return view.stage === "failed" ? (wide ? 344 : 388) : PACKAGE_INSTALL_HEIGHTS.loading;
   if (view.stage === "done") return wide ? 322 : 364;
-  if (view.stage === "untrusted" || view.stage === "discard") return wide ? 322 : 372;
+  if (view.stage === "discard") return wide ? 322 : 372;
   if (view.stage === "failed") return wide ? 344 : 388;
   const gap = wide ? 8 : 6, title = 18 + gap, head = wide ? 76 : sheet.from_version ? 98 : 70, foot = wide ? 60 : 96, pad = wide ? 20 : 12;
   let body: number;
@@ -123,8 +123,6 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   const name = { name: sheet.name };
   if (view.stage === "discard") return result("warn", t("workbench.package-install-card.cannot-read-kept-data"), t("workbench.package-install-card.discard-consequence", { name: sheet.name, version: sheet.version }), "",
     button("later", t("workbench.package-install-card.not-installing-now")) + button("discard", t("workbench.package-install-card.discard-and-install"), "danger"));
-  if (view.stage === "untrusted") return result("warn", t("workbench.package-install-card.publisher-not-trusted-yet"), t("workbench.package-install-card.import-in-settings-to-trust"), "",
-    button("dismiss", t("workbench.package-install-card.got-it")) + button("settings", t("workbench.package-install-card.open-plugin-settings"), "primary"));
   if (view.stage === "failed") return result("bad", upgrade ? t("workbench.package-install-card.not-upgraded") : t("workbench.package-install-card.not-installed"),
     view.failure || t("workbench.package-install-card.nothing-installed-no-data-changed"), packageInstallSteps(t, sheet, view.step, "failed"),
     button("dismiss", t("workbench.package-install-card.got-it")) + button("retry", t("workbench.package-install-card.try-again"), "primary"));
@@ -138,7 +136,7 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   const versions = upgrade ? `<span class="${PART}ver">${escape(sheet.from_version!)}</span><span class="${PART}arrow" aria-hidden="true">${icon("arrow")}</span><span class="${PART}ver" data-new>${escape(sheet.version)}</span>`
     : `<span class="${PART}ver" data-new>${escape(sheet.version)}</span>`;
   const head = `<div class="${PART}head" data-chips="${upgrade ? 3 : 2}"><span class="${PART}app" aria-hidden="true">${icon("package")}</span><div class="${PART}id"><div class="${PART}name"><strong title="${escape(sheet.name)}">${escape(sheet.name)}</strong>${versions}</div>`
-    + `<div class="${PART}chips">${chip("user", sheet.publisher.local ? t("workbench.package-install-card.made-by-you-this-computer") : t("workbench.package-install-card.from-publisher", { publisher: sheet.publisher.label ?? "" }))}`
+    + `<div class="${PART}chips">${chip("user", sheet.publisher.local ? t("workbench.package-install-card.made-by-you-this-computer") : t("workbench.package-install-card.from-publisher", { publisher: sheet.publisher.label }))}`
     + (sheet.runtime_scope === "home" ? chip("home", t("workbench.package-install-card.into-personal-space-all-projects")) : chip("folder", t("workbench.package-install-card.into-this-project")))
     + `${upgrade ? chip("check", t("workbench.package-install-card.data-kept"), "green") : ""}</div></div></div>`;
   const fresh = sheet.permissions.filter(row => row.fresh).length;

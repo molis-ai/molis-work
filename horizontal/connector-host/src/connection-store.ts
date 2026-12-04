@@ -23,7 +23,6 @@ export interface ConnectorConnectionSecrets {
   get(reference: string): string | null;
   put(reference: string, plaintext: string): void;
   delete(reference: string): void;
-  has?(reference: string): boolean;
 }
 
 /** The exact owner key of one binding, not the account it happens to name. */

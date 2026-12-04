@@ -371,3 +371,23 @@ test("S-95 C7: the install preview lists the exact origins of each service the p
   const table = await install.preview({ bundle: integrationPackage(publisher, { pluginId: "2b8c1f5e-9a7d-4c3b-8e6f-1d2a3b4c5d6e", serviceId: "github" }) }, caller);
   assert.equal("origins" in table, false, "a service the table has is sent only by the table's definition, so the preview names no origins for it");
 });
+
+test("S-95 C7: an upgrade's preview marks the origins the installed version lacks, and until the person confirms it they receive nothing while the installed origins keep working", { timeout: 60_000 }, async t => {
+  const f = await rig(t), publisher = newPublisher(), ADDED = "https://other.example-feed.com";
+  const next = integrationPackage(publisher, { pluginId: f.plugin_id, version: "1.1.0", origins: [ORIGIN, ADDED] });
+  const signature = next.payload.manifest.publisher.signature;
+  const installedRow = { record: { plugin_id: f.plugin_id, publisher_signature: signature, version: "1.0.0", state: "enabled" } };
+  const install = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(),
+    packages: { load: () => ({ packaged: { manifest: { ...f.manifest, publisher: { ...f.manifest.publisher, signature } } } }) } as unknown as PluginPackageStore,
+    assertIntegrationsFree: async () => {}, installed: async () => [installedRow] as never, control: async () => ({ state: "disabled" }),
+    installInProject: async () => undefined, installInHome: async () => undefined });
+  const preview = await install.preview({ bundle: next }, { project_id: PROJECT, actor_id: "person" });
+  assert.deepEqual(preview.origins, [{ service_id: SERVICE, title: "Example feed", origins: [ORIGIN, ADDED], added: [ADDED] }]);
+  // The preview is held, not confirmed: the installation still has only what its installed version declared.
+  const added = await f.within(account => account.request({ url: `${ADDED}/feed` }));
+  assert.ok(code("connector.plugin_requests.origin_refused")(added.error), String(added.error));
+  assert.deepEqual(f.seen, [], "a newly declared origin receives nothing before the person has seen and confirmed it");
+  const kept = await f.within(account => account.request({ url: `${ORIGIN}/feed` }));
+  assert.equal(kept.error, undefined, String(kept.error));
+  assert.deepEqual(f.seen.map(({ host, authorization }) => ({ host, authorization })), [{ host: HOST, authorization: `Bearer ${BEARER}` }]);
+});

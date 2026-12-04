@@ -65,6 +65,8 @@ test("RAC-2619 S-95 C7 real signed File previews show exact origins for initial 
     await select(next, "upgrade-" + locale);
     assert.match(await text(), /1\.1\.0/);
     assert.ok((await text()).includes(locale === "zh" ? "可访问的服务地址" : "Service addresses it may access"));
+    for (const origin of ["https://new.example.com", "https://second.example.com"]) assert.ok((await text()).includes(locale === "zh" ? origin + "（新增）" : origin + " (new)"), "an origin the installed version lacks is marked new");
+    assert.ok(!(await text()).includes("https://api.example-feed.com"), "the upgrade's own list is shown, not the installed one's");
     for (const width of [1440, 1024, 390]) {
       await page.viewport(width, 1000, width === 390);
       for (const theme of ["light", "dark"]) {

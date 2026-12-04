@@ -48,8 +48,8 @@ async sync({ cursor }, control) {
 }
 ```
 
-- 只发 GET、HEAD（别的方法报 `plugin.connections_read_only`），凭据由宿主加，插件看不到令牌和连接 ID；不能自己写 `Authorization`、`Cookie` 一类的头，也不带自己的 `signal` 或 `record_key`。
-- 地址只能是这个服务的来源：平台请求表（`CONNECTOR_REQUEST_SERVICES`）里有的服务用表里的；表里没有的，在 `connection_services[].origins` 写精确的 `https://主机[:端口]`，安装确认单会逐个列给人看，跟着这次安装固定下来。跳转到别的来源不带凭据。
+- 只发 GET、HEAD（别的方法报 `plugin.connections_read_only`；这是过渡写法，C7 驱动加载那一刀改为在集成块里逐项声明方法），凭据由宿主加，插件看不到令牌和连接 ID；不能自己写 `Authorization`、`Cookie` 一类的头，也不带自己的 `signal` 或 `record_key`。
+- 地址只能是这个服务的来源：平台请求表（`CONNECTOR_REQUEST_SERVICES`）里有的服务名一律按表的定义发，包对同名服务写的 `origins` 不生效、也收不到带凭据的请求；表里没有的，在 `connection_services[].origins` 写精确的 `https://主机[:端口]`，安装确认单会逐个列给人看，跟着这次安装固定下来。换版时新增的来源在确认单上标「新增」，本人确认之前收不到请求。跳转到别的来源不带凭据。（平台请求表在 N9 随服务定义进 Manifest 删掉，之后所有插件同一种写法。）
 - Manifest 声明 `connections:use`；写了 `integrations` 的集成包可以不写 `connections.slots`（账号在来源上选，不在槽里）。
 - 调用结束、被取消、集成停用或卸载，或本人给来源换了账号、断开时，整次调用随之结束，`account` 以这次调用自己的原因拒绝，不再发请求。
 - 现在只有拉取（`sync`）拿到 `account`；`health` 在 N9 拿到。自带集成的 `credential()` 同在 N9 删除，届时统一走 `account`。

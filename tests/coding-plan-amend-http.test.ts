@@ -17,7 +17,7 @@ test("plan changes are checked, applied through the Host's revise action, and to
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "app", runtime_id: "prologue", at: new Date().toISOString() });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "app", "sdk", new Date().toISOString());
   const ref = { session_id: "sdk", run_id: "r" };
-  const board = { project_id: "b1", version: 4, terminal: false, nodes: [
+  const board = { taskboard_id: "b1", plan: 1, version: 4, terminal: false, nodes: [
     { id: "step-1", state: "running", reports: [], title: "读取代码" }, { id: "step-2", state: "not-started", reports: [], title: "实现功能" }] };
   const amendments: unknown[] = [], steers: string[] = []; let steerFails = false;
   // The live round hears of the change through agent.inputs.send, as the Host's note (never the person's words).

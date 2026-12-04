@@ -1,7 +1,7 @@
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { RECEIPT_TEXT_KEYS } from "@molis-ai/molis-work-design-system";
-import type { AgentInputModelClaim, AgentInputQuestion, AgentQueuedInput, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import type { AgentInputQuestion, AgentQueuedInput, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { AssistantActivity, AssistantRound, AssistantWorkObject, AssistantWorkState, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { NEXT_STEP, type NextStep, type NextStepSay } from "../agent-next-steps.js";
 
@@ -13,7 +13,7 @@ export function isOpenable(object: AssistantWorkObject): boolean {
 /** How the latest round ended, as the delivery note says it. */
 type DeliveryEnd = "completed" | "failed" | "stopped";
 
-/** One supplement of the person, as the runtime's ledger and the AI's own statement have it. Facts only; the words are `deliveryNoteHtml`'s. */
+/** One supplement of the person, as the runtime's ledger has it. Facts only; the words are `deliveryNoteHtml`'s. */
 interface DeliverySupplement {
   id: string;
   text: string;
@@ -21,7 +21,6 @@ interface DeliverySupplement {
   /** The earlier supplement this one corrects: its words when that one is shown, null when only the ledger names it. */
   about: { text: string | null } | null;
   questions: AgentInputQuestion[];
-  claim: AgentInputModelClaim | null;
 }
 
 interface DeliveryResult {
@@ -79,7 +78,7 @@ export function deliveryNote(view: AssistantWorkView): DeliveryNote | null {
   for (const round of view.rounds) for (const turn of round.turns) if (turn.kind === "user" && turn.steer) sent.set(turn.steer.id, { text: turn.text, steer: turn.steer });
   if (!sent.size) return null;
   const supplements = [...sent.values()].map(({ text, steer }): DeliverySupplement => ({
-    id: steer.id, text, state: steer.state, questions: steer.questions ?? [], claim: steer.model_claim ?? null,
+    id: steer.id, text, state: steer.state, questions: steer.questions ?? [],
     about: steer.about ? { text: sent.get(steer.about)?.text ?? null } : null,
   }));
   return {
@@ -119,7 +118,7 @@ function resultState(result: DeliveryResult, say: (text: string, values?: Record
  * supplement was followed or a thing completed.
  */
 export function deliveryNoteHtml(note: DeliveryNote, say: (text: string, values?: Record<string, string | number>) => string): string {
-  const { FACT, TREATMENT, IMPACT, QUESTION, STEP } = RECEIPT_TEXT_KEYS, states = workWords(say);
+  const { FACT, QUESTION, STEP } = RECEIPT_TEXT_KEYS, states = workWords(say);
   // The AI's report of its own steps: done is only "the model reports done".
   const stepWords = { pending: say("workbench.assistant-delivery.not-started"), "in-progress": say("workbench.assistant-delivery.progress"), done: say(STEP.succeeded), abandoned: say(STEP.cancelled) };
   const quoted = (text: string) => say("workbench.assistant-delivery.quoted-supplement", { text: clip(text) });
@@ -140,10 +139,7 @@ export function deliveryNoteHtml(note: DeliveryNote, say: (text: string, values?
   const recorded = note.supplements.map(one => line(supplement(one), esc(say(FACT[one.state])),
     ...one.about ? [esc(say("workbench.assistant-delivery.corrects") + (one.about.text === null ? say("workbench.assistant-delivery.earlier-one") : quoted(one.about.text)))] : [],
     ...one.questions.map(question => esc(say("workbench.assistant-delivery.question-about") + say(QUESTION[question.state])))));
-  const statements = note.supplements.flatMap(one => one.claim
-    ? [line(supplement(one), esc(say(TREATMENT[one.claim.treatment]) + (one.claim.impacts.length ? say("workbench.assistant-delivery.affects") + one.claim.impacts.map(impact => say(IMPACT[impact])).join(say("common.list.separator")) : "")))]
-    : one.state === "read" ? [line(supplement(one), esc(say("workbench.assistant-delivery.read-ai-no-word-how-handles-them")))] : []);
-  const claimed = [...statements, ...note.steps.map(item => esc(say("workbench.assistant-delivery.step-ai-reports") + clip(item.text, 80) + DOT + stepWords[item.state]))];
+  const claimed = note.steps.map(item => esc(say("workbench.assistant-delivery.step-ai-reports") + clip(item.text, 80) + DOT + stepWords[item.state]));
   const missing = [
     ...note.supplements.filter(one => one.state !== "read" && one.state !== "withdrawn").map(one => line(supplement(one), esc(say(FACT[one.state])))),
     ...note.supplements.flatMap(one => one.questions.filter(question => question.state === "open" || question.state === "unresolved")

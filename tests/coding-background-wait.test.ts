@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { readyWithin } from "./fixtures/continuation-ready.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
   const events: string[] = [], emit = (type: string, value: any) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -27,20 +29,22 @@ test("a round leaves a long command running in the background and parks on it: n
   const seen: Record<string, string[]> = {};
   let releaseLive!: () => void; const holdLive = new Promise<void>(resolve => { releaseLive = resolve; });
   const handleIn = (messages: string) => messages.match(/started (\S+) in the background/)?.[1] ?? "";
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = bodyOf(init), messages = JSON.stringify(body.messages);
     const who = body.messages.filter((message: any) => message.role === "user").map(opening).reverse().map((text: string) => text.match(/^(PARK|QUICK|BLOCK|LIVE|CUT|LEAVE|STOP)_TASK/)?.[1]).find(Boolean);
     if (!who) return response("其他。");
     const turns = (seen[who] ??= []); turns.push(messages);
     const turn = turns.length;
+    // A round waits with its run over only on a step it holds (SDK board-open): the rounds that park take one up first.
+    const takeUp = (id: string) => response("", { name: "board-open", input: { id, title: id, onFailure: "block-for-human" } });
     const script: Record<string, (turn: number) => Response | Promise<Response>> = {
       // Starts the long check, parks on it and ends the round.
-      PARK: n => n === 1 ? response("", { name: "start-command", input: { executable: "sh", argv: ["-c", "sleep 1; echo tests-done"] } })
-        : n === 2 ? response("", { name: "await-commands", input: { handles: [handleIn(messages)], park: true, reason: "等完整测试跑完再修" } })
+      PARK: n => n === 1 ? takeUp("check") : n === 2 ? response("", { name: "start-command", input: { executable: "sh", argv: ["-c", "sleep 1; echo tests-done"] } })
+        : n === 3 ? response("", { name: "await-commands", input: { handles: [handleIn(messages)], park: true, reason: "等完整测试跑完再修" } })
         : response("在等完整测试。"),
       // The command has ended by the time it would park: it is told so and goes on.
-      QUICK: n => n === 1 ? response("", { name: "start-command", input: { executable: "sh", argv: ["-c", "echo quick"] } })
-        : n === 2 ? new Promise(resolve => setTimeout(() => resolve(response("", { name: "await-commands", input: { handles: [handleIn(messages)], park: true, reason: "等它" } })), 500))
+      QUICK: n => n === 1 ? takeUp("quick") : n === 2 ? response("", { name: "start-command", input: { executable: "sh", argv: ["-c", "echo quick"] } })
+        : n === 3 ? new Promise(resolve => setTimeout(() => resolve(response("", { name: "await-commands", input: { handles: [handleIn(messages)], park: true, reason: "等它" } })), 500))
         : response("接着做完了。"),
       // Waits in place, without a model call in between.
       BLOCK: n => n === 1 ? response("", { name: "start-command", input: { executable: "sh", argv: ["-c", "sleep 0.5; echo built"] } })
@@ -48,16 +52,16 @@ test("a round leaves a long command running in the background and parks on it: n
         : response("构建好了。"),
       // Parks, but is still in its round when the command ends: the round hears it with its next tool's result (the SDK
       // hands what a wait brought to a run under way that way).
-      LIVE: async n => n === 1 ? response("", { name: "start-command", input: { executable: "sh", argv: ["-c", "sleep 1; echo live-done"] } })
-        : n === 2 ? response("", { name: "await-commands", input: { handles: [handleIn(messages)], park: true, reason: "等 live" } })
-        : n === 3 ? (await holdLive, response("", { name: "list", input: {} }))
+      LIVE: async n => n === 1 ? takeUp("live") : n === 2 ? response("", { name: "start-command", input: { executable: "sh", argv: ["-c", "sleep 1; echo live-done"] } })
+        : n === 3 ? response("", { name: "await-commands", input: { handles: [handleIn(messages)], park: true, reason: "等 live" } })
+        : n === 4 ? (await holdLive, response("", { name: "list", input: {} }))
         : response("收到结果，接着做。"),
       // One round leaves a long command running; a later round of the same session stops it.
       LEAVE: n => n === 1 ? response("", { name: "start-command", input: { executable: "sh", argv: ["-c", "sleep 30"] } }) : response("留着它跑。"),
       STOP: n => n === 1 ? response("", { name: "command-stop", input: { handle: handleIn(messages) } }) : response("停掉了。"),
       // A command that would run for long; the service restarts under it.
-      CUT: n => n === 1 ? response("", { name: "start-command", input: { executable: "sh", argv: ["-c", "sleep 30"] } })
-        : n === 2 ? response("", { name: "await-commands", input: { handles: [handleIn(messages)], park: true, reason: "等长任务" } })
+      CUT: n => n === 1 ? takeUp("long") : n === 2 ? response("", { name: "start-command", input: { executable: "sh", argv: ["-c", "sleep 30"] } })
+        : n === 3 ? response("", { name: "await-commands", input: { handles: [handleIn(messages)], park: true, reason: "等长任务" } })
         : response("挂起了。"),
     };
     return script[who]!(turn);
@@ -67,8 +71,8 @@ test("a round leaves a long command running in the background and parks on it: n
   const reviews: any[] = [];
   const open = async () => {
     const queue = new AgentReviewQueue();
-    const adapter = await createPrologueNodeAdapter({ app: { appId: "c1a0b6d8-33e8-4b16-a3c5-f3bc9184b287", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
-      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "c1a0b6d8-33e8-4b16-a3c5-f3bc9184b287", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
     const host = new AgentHost({ reviews: queue }); host.register(adapter);
     return { adapter, host, queue };
   };
@@ -93,25 +97,25 @@ test("a round leaves a long command running in the background and parks on it: n
     assert.equal(park.view.phase, "completed");
     assert.deepEqual([reviews[0].kind, reviews[0].command, reviews[0].background, reviews[0].outlives_run], ["command", "sh", true, true]);
     // Parking is the SDK's wait on the session's step (specs/prologue-adoption §4.6.10): the step waits, the run is over.
-    assert.match(seen.PARK![2]!, /the step waits \(wait /);
+    assert.match(seen.PARK![3]!, /the step waits \(wait /);
     const waits = await adapter.collaboration!.read("b", park.session.session_id);
     assert.deepEqual(waits.map(view => [view.wait?.by, view.wait?.state, view.wait?.reason, view.wait?.conditions.map(one => one.label), view.continuation?.state]),
       [["agent", "waiting", "等完整测试跑完再修", ["后台命令 sh -c sleep 1; echo tests-done结束"], "armed"]]);
     assert.equal((await adapter.background!.read("b", park.session.session_id))[0]!.state, "running");
-    assert.equal(seen.PARK!.length, 3, "no model call while it runs");
+    assert.equal(seen.PARK!.length, 4, "no model call while it runs");
     // Its end ends the wait: the step's continuation may go on, and the App learns it without polling.
     const fired = await readyWithin(adapter.collaboration!, "b", 10_000);
     assert.deepEqual(fired.map(view => [view.session_id, view.wait?.state, view.wait?.conditions[0]?.last.status, view.continuation?.state]),
       [[park.session.session_id, "satisfied", "satisfied", "eligible"]]);
     assert.equal((await adapter.background!.read("b", park.session.session_id))[0]!.exit_code, 0);
-    assert.equal(seen.PARK!.length, 3, "nothing starts by itself");
+    assert.equal(seen.PARK!.length, 4, "nothing starts by itself");
     // The session's next round takes it up, told what the wait came to.
     await run("跑测试", "PARK_TASK 测试跑完了，接着修", undefined, park.session);
-    assert.match(seen.PARK![3]!, /the wait on your step is over; go on from here\.(?:\\+n)+You were waiting for: 等完整测试跑完再修/);
+    assert.match(seen.PARK![4]!, /the wait on your step is over; go on from here\.(?:\\+n)+You were waiting for: 等完整测试跑完再修/);
     assert.deepEqual(await adapter.collaboration!.read("b", park.session.session_id), [{ session_id: park.session.session_id }], "taken up, nothing is left to go on");
     // Already ended when it would park: told so, nothing parked.
     const quick = await run("快速命令", "QUICK_TASK 跑一下");
-    assert.match(seen.QUICK![2]!, /already decided, nothing to wait for; go on/);
+    assert.match(seen.QUICK![3]!, /already decided, nothing to wait for; go on/);
     assert.deepEqual(await adapter.collaboration!.read("b", quick.session.session_id), [{ session_id: quick.session.session_id }]);
     // Waiting in place: one model call before and one after, none in between.
     await run("就地等", "BLOCK_TASK 构建一下");
@@ -120,18 +124,18 @@ test("a round leaves a long command running in the background and parks on it: n
     // Still in its round when the command ends: that round hears it, and nothing else is started for it.
     const live = await run("还在这一轮", "LIVE_TASK 等一下", async () => (await adapter.collaboration!.read("b")).some(view => view.wait?.reason === "等 live" && view.wait.state === "satisfied"));
     releaseLive();
-    await until("the live round goes on", () => (seen.LIVE?.length ?? 0) >= 4);
-    assert.match(seen.LIVE![3]!, /the wait on your step is over; go on from here\.(?:\\+n)+You were waiting for: 等 live/);
+    await until("the live round goes on", () => (seen.LIVE?.length ?? 0) >= 5);
+    assert.match(seen.LIVE![4]!, /the wait on your step is over; go on from here\.(?:\\+n)+You were waiting for: 等 live/);
     assert.deepEqual(await adapter.collaboration!.read("b", live.session.session_id), [{ session_id: live.session.session_id }], "the round under way took it up");
     assert.deepEqual(await readyWithin(adapter.collaboration!, "b", 0), []);
-    // A later round stops what an earlier one left running: the card names the command, and it stops.
+    // A later round stops what an earlier one left running. Stopping is a read in the SDK's effect tiers (rc.4): no card, it just stops.
     const left = await run("留着跑", "LEAVE_TASK 起一条长命令");
     const stopping = await host.start("prologue", { ...owner, session: left.session, directory, role_id: "builder", task: "STOP_TASK 停掉上一轮留下的命令", session_title: "留着跑" } as never, authority);
     for (const deadline = Date.now() + 30_000; !["completed", "failed", "cancelled"].includes((await adapter.read(stopping.ref)).phase);) {
       await approve(); if (Date.now() > deadline) throw new Error("the stopping round timed out"); await new Promise(resolve => setTimeout(resolve, 20));
     }
-    const card = reviews.find(document => document.tool === "command-stop");
-    assert.deepEqual([card?.kind, card?.summary, card?.fields[0]], ["tool-operation", "停止一条后台命令", { label: "命令", value: "sh -c sleep 30" }]);
+    assert.equal((await adapter.read(stopping.ref)).phase, "completed");
+    assert.equal(reviews.find(document => document.tool === "command-stop"), undefined, "stopping a background command asks no one");
     assert.equal((await adapter.background!.read("b", left.session.session_id))[0]!.state, "stopped");
     // A restart cuts the long command off; the session waiting on it learns it was cut off.
     const cut = await run("长任务", "CUT_TASK 跑很久");

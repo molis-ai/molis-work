@@ -1,7 +1,7 @@
 import { bindPluginTransaction } from "./plugin-transaction.js";
 import { hostLog } from "./host-log.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { readSqlStatementShape } from "@molis-ai/molis-work-storage";
+import { openLibraryTransaction, readSqlStatementShape } from "@molis-ai/molis-work-storage";
 import type {
   PluginDatabase, PluginDatabaseDeclaration, PluginDatabaseReader, PluginDatabaseTransaction, PluginProjectDatabase, PluginProjectDatabaseTransaction,
   PluginSqlRow, PluginSqlValue,
@@ -171,8 +171,6 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
       const decision = projectReviewForWrite(connections.projectId, instance);
       if (decision && !connections.joinProjectDecision) throw new ActionError("actions.forbidden", "本人决定需要项目库事务");
       const decisionControl = decision && projectReviewCommitControl(instance);
-      // Before the session exists: a writer already in someone else's transaction refuses this one and is not rolled back for it.
-      writer.exec("BEGIN IMMEDIATE");
       let active = true;
       const check = () => {
         if (!active) throw new ActionError("actions.forbidden", "事务已结束，不能继续访问");
@@ -182,45 +180,19 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
         permitWrite();
       };
       // A transaction that touched no row is no change to tell the pages about (Schedule reconciles every few seconds).
-      let savepoints = 0, wrote = false;
+      let wrote = false;
       let record: ProjectTrustedDecision | undefined;
-      /** The open savepoints, innermost last, and where the after-commit effects stood when each opened. */
-      const points: Array<{ readonly name: string; readonly effects: number }> = [];
-      const innermost = (name: string) => {
-        if (points.at(-1)?.name !== name) throw new ActionError("actions.forbidden", "只能结束最内层的保存点");
-        return points.at(-1)!;
-      };
-      const undo = (point: { readonly name: string; readonly effects: number }) => {
-        binding.rewind(point.effects);
-        writer.exec(`ROLLBACK TO ${point.name}`);
-      };
-      const savepointOpen = () => {
-        check();
-        // The point's name is the platform's: nothing the plugin passes reaches the SQL text.
-        const point = { name: `plugin_savepoint_${++savepoints}`, effects: binding.mark() };
-        writer.exec(`SAVEPOINT ${point.name}`);
-        points.push(point);
-        return point.name;
-      };
-      const savepointAbandon = (name: string) => {
-        const point = innermost(name);
-        points.pop();
-        try {
-          if (connections.inTransaction()) { undo(point); writer.exec(`RELEASE ${point.name}`); }
-        } catch (rollbackError) { hostLog.error("plugin_database", "savepoint_rollback_failed", rollbackError); }
-      };
-      const savepointClose = (name: string, keep: boolean) => {
-        const point = innermost(name);
-        try {
-          check();
-          if (!keep) undo(point);
-          writer.exec(`RELEASE ${point.name}`);
-          points.pop();
-        } catch (error) {
-          savepointAbandon(name);
-          throw error;
-        }
-      };
+      let binding: ReturnType<typeof bindPluginTransaction> | undefined;
+      // `BEGIN IMMEDIATE` comes first: a writer already in someone else's transaction refuses this one and is not rolled back for it.
+      const library = openLibraryTransaction({ exec: sql => writer.exec(sql), inTransaction: () => connections.inTransaction() }, {
+        check,
+        rollbackFailed: error => hostLog.error("plugin_database", "rollback_failed", error),
+        ended: () => { active = false; binding?.close(); },
+        committed: () => {
+          if (wrote || record) try { connections.committed?.(); } catch { /* the write is done */ }
+          decisionControl?.submit();
+        },
+      });
       const handle: PluginDatabaseTransaction | PluginProjectDatabaseTransaction = Object.freeze({ ...reads(writer, check),
         ...(journal ? { journal: journal.writer(check) } : {}),
         get decision() { check(); return record === undefined ? undefined : structuredClone(record); },
@@ -232,53 +204,31 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
           if (Number(result.changes) > 0) wrote = true;
           return result;
         },
-        savepoint<T>(body: () => { readonly keep: boolean; readonly value: T }): T {
-          const point = savepointOpen();
-          let result: { readonly keep: boolean; readonly value: T };
-          try {
-            result = body();
-            requireSynchronous(result, "插件数据库保存点必须同步完成，不能包含异步等待");
-          } catch (error) {
-            savepointAbandon(point);
-            throw error;
-          }
-          savepointClose(point, result.keep);
-          return result.value;
+        savepoint<V>(body: () => { readonly keep: boolean; readonly value: V }): V {
+          check();
+          return library.hooks.savepoint(body);
         },
       });
-      const binding = bindPluginTransaction(handle, client, check);
-      const finish = () => {
-        active = false;
-        binding.close();
-      };
-      const rollback = () => {
-        if (!active) return;
-        try { if (connections.inTransaction()) writer.exec("ROLLBACK"); }
-        catch (rollbackError) { hostLog.error("plugin_database", "rollback_failed", rollbackError); }
-        finish();
-      };
+      binding = bindPluginTransaction(handle, client, check, library.hooks.afterCommit);
       try {
         if (decision) record = connections.joinProjectDecision!(decision, check);
       } catch (error) {
-        rollback();
+        library.rollback();
         throw error;
       }
       return {
-        handle, savepointOpen, savepointClose, savepointAbandon, rollback,
+        handle, rollback: library.rollback,
+        savepointOpen: () => { check(); return library.savepointOpen(); },
+        savepointClose: library.savepointClose,
+        savepointAbandon: library.savepointAbandon,
         commit() {
           try {
-            if (points.length > 0) throw new ActionError("actions.forbidden", "保存点未结束，不能提交事务");
             if (record) connections.freezeProjectOutcome?.(record);
-            check();
-            writer.exec("COMMIT");
-            if (wrote || record) try { connections.committed?.(); } catch { /* the write is done */ }
           } catch (error) {
-            rollback();
+            library.rollback();
             throw error;
           }
-          finish();
-          decisionControl?.submit();
-          binding.committed();
+          library.commit();
         },
       };
     },

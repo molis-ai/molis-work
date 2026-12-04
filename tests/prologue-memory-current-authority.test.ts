@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { AgentMemoryCaller, AgentMemoryExecutionControl, AgentMemoryMeta } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { createPrologueNodeAdapter, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
+import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { currentMemoryOptions } from "./fixtures/current-memory.ts";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const APP = { appId: "io.molis.memory-current-authority-test", appVersion: "1.0.0" };
 const alice: AgentMemoryCaller = { actor_id: "alice", project_id: "project-a", consumer: "ui", current_scene: "coding", purpose: "management", person: true };
@@ -47,7 +48,7 @@ function records(directory: string): Record<string, string> {
   }));
 }
 
-async function fixture(t: TestContext, options: { configured?: boolean; beforeAuthorize?: NonNullable<PrologueNodeAdapterOptions["memory"]>["authorize"] } = {}) {
+async function fixture(t: TestContext, options: { configured?: boolean; beforeAuthorize?: Parameters<typeof currentMemoryOptions>[0]["beforeAuthorize"] } = {}) {
   const root = mkdtempSync(join(tmpdir(), "molis-memory-current-authority-")), storageRoot = join(root, "sdk");
   const revoked = new Set<string>();
   const memory = currentMemoryOptions({ appId: APP.appId,
@@ -55,7 +56,7 @@ async function fixture(t: TestContext, options: { configured?: boolean; beforeAu
     allowed: caller => !revoked.has(caller.actor_id), beforeAuthorize: options.beforeAuthorize });
   let networkCalls = 0;
   t.mock.method(globalThis, "fetch", async () => { networkCalls++; throw new Error("Memory persistence must not call a model"); });
-  const open = (configured = options.configured !== false) => createPrologueNodeAdapter({ app: APP, storageRoot,
+  const open = (configured = options.configured !== false) => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: APP, storageRoot,
     modelConfiguration: async () => { throw new Error("Memory persistence must not resolve a model"); }, ...(configured ? { memory } : {}) });
   let adapter = await open();
   t.after(async () => { await adapter.close(); rmSync(root, { recursive: true, force: true }); assert.equal(networkCalls, 0); });
@@ -83,8 +84,8 @@ test("two concurrent callers with the same consumer and scene keep their distinc
   const entered = new Map<string, ReturnType<typeof deferred>>([["alice", deferred()], ["bob", deferred()]]);
   const released = new Map<string, ReturnType<typeof deferred>>([["alice", deferred()], ["bob", deferred()]]);
   const first = new Set<string>();
-  const f = await fixture(t, { beforeAuthorize: async (caller, requests) => {
-    if (requests.some(request => request.action === "save") && !first.has(caller.actor_id)) {
+  const f = await fixture(t, { beforeAuthorize: async (caller, request) => {
+    if (request.operation === "save" && !first.has(caller.actor_id)) {
       first.add(caller.actor_id); entered.get(caller.actor_id)!.resolve(); await released.get(caller.actor_id)!.promise;
     }
     return true;
@@ -97,8 +98,9 @@ test("two concurrent callers with the same consumer and scene keep their distinc
   await entered.get("bob")!.promise; released.get("bob")!.resolve(); await b;
   assert.deepEqual((await f.bound(alice).list("project", "project-a")).map(entry => entry.text), [save.text]);
   assert.deepEqual((await f.bound(bob).list("project", "project-b")).map(entry => entry.text), ["Archive the project notes."]);
-  assert.deepEqual(await f.bound(alice).list("project", "project-b"), [], "list exposes only individually authorized entries");
-  assert.deepEqual(await f.bound(bob).list("project", "project-a"), []);
+  // One question per operation: a list of a project the caller holds no grant for is refused as a whole.
+  await assert.rejects(f.bound(alice).list("project", "project-b"), { code: "MEMORY_SCOPE_DENIED" }, "list exposes nothing of a foreign project");
+  await assert.rejects(f.bound(bob).list("project", "project-a"), { code: "MEMORY_SCOPE_DENIED" });
   const before = f.bytes();
   await assert.rejects(f.bound(alice).write({ ...save, owner: "project-b", operation_id: "alice-foreign-project" }));
   assert.deepEqual(f.bytes(), before);
@@ -120,8 +122,8 @@ for (const order of ["caller-first", "execution-first"] as const) test(`${order}
 
 test("current authority revoked while admission waits refuses the append with zero durable records", async t => {
   const entered = deferred(), release = deferred();
-  const f = await fixture(t, { beforeAuthorize: async (_caller, requests) => {
-    if (requests.some(request => request.action === "save")) { entered.resolve(); await release.promise; }
+  const f = await fixture(t, { beforeAuthorize: async (_caller, request) => {
+    if (request.operation === "save") { entered.resolve(); await release.promise; }
     return true;
   } });
   const before = f.bytes(), pending = f.bound().write(save);
@@ -159,7 +161,7 @@ test("classification, trusted session identity and disabled state survive the pu
   assert.deepEqual(entry.meta, meta);
   const disabled = await f.bound(caller).disable({ ...where, memory_id: entry.memory_id, reason: "The person switched it off", expected_version: entry.version, operation_id: "disable" });
   assert.equal(disabled.version, entry.version + 1); assert.equal(disabled.disabled!.reason, "The person switched it off");
-  assert.ok(disabled.disabled!.at_ms > 0); assert.equal(disabled.paused, undefined);
+  assert.ok(disabled.disabled!.at_ms > 0);
   assert.deepEqual(await f.bound(caller).recall({ ...where, keywords: ["release"] }), []);
   await f.reopen();
   const restored = (await f.bound(caller).list(where.scope, where.owner))[0]!;
@@ -171,7 +173,7 @@ test("classification, trusted session identity and disabled state survive the pu
 test("settling a versioned candidate changes formal text and metadata with one CAS and replays only the same decision", async t => {
   const f = await fixture(t), formal = await f.bound().write(save);
   const proposed = await f.bound().candidates.propose({ ...where, text: "Use a short release checklist", origin: "person", expected_version: 0, operation_id: "propose-checklist" });
-  assert.ok(proposed.version > 0); assert.equal(proposed.state, "pending");
+  assert.ok(proposed.version > 0);
   const command = { ...where, candidate_id: proposed.candidate_id, candidate_expected_version: proposed.version, operation_id: "settle-checklist",
     target: { memory_id: formal.memory_id, expected_version: formal.version,
       change: { text: "Publish a short release checklist before the release.", meta: { kind: "convention", classification: { scenes: ["coding"], lifecycle: "long-term" } } } },
@@ -179,12 +181,10 @@ test("settling a versioned candidate changes formal text and metadata with one C
   const settled = await f.bound().candidates.settleInto(command);
   assert.equal(settled.memory_id, formal.memory_id); assert.equal(settled.version, formal.version + 1);
   assert.equal(settled.text, command.target.change.text); assert.equal(settled.meta.kind, "convention");
-  const candidate = (await f.bound().candidates.list(where.scope, where.owner)).find(item => item.candidate_id === proposed.candidate_id)!;
-  assert.ok(candidate.version > proposed.version); assert.equal(candidate.state, "accepted"); assert.equal(candidate.memory_id, formal.memory_id);
+  assert.equal((await f.bound().candidates.list(where.scope, where.owner)).some(item => item.candidate_id === proposed.candidate_id), false, "the settled suggestion is no longer pending");
   await f.reopen();
   assert.equal((await f.bound().candidates.settleInto(command)).version, settled.version);
-  const again = (await f.bound().candidates.list(where.scope, where.owner)).find(item => item.candidate_id === proposed.candidate_id)!;
-  assert.equal(again.version, candidate.version);
+  assert.equal((await f.bound().candidates.list(where.scope, where.owner)).some(item => item.candidate_id === proposed.candidate_id), false);
   await assert.rejects(f.bound().candidates.settleInto({ ...command, operation_id: "different-decision" }));
   assert.equal((await f.bound().list(where.scope, where.owner))[0]!.version, settled.version);
 });

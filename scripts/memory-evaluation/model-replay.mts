@@ -19,8 +19,8 @@ const manifest: AgentManifest = { roles: [{ role_id: "reader", version: 1, name:
 type ModelPorts = Pick<PrologueNodeAdapterOptions, "modelConfiguration" | "resolveCredential">;
 type Environment = Awaited<ReturnType<typeof memoryEvaluationEnvironment>>;
 
-export { observeEvaluationRequests } from "./network-observation.mjs";
-import { observeEvaluationRequests, type DispatchObservation } from "./network-observation.mjs";
+export { openEvaluationGate } from "./network-observation.mjs";
+import { openEvaluationGate, type DispatchObservation, type EvaluationAttempt } from "./network-observation.mjs";
 
 async function ended(env: Environment, handle: AgentRunHandle, timeoutMs: number, started: number): Promise<{ view: AgentRunView | null; error: string | null; firstVisibleResponseMs: number | null }> {
   return new Promise(resolve => {
@@ -91,14 +91,16 @@ export async function replayMemoryModelCase(arm: EvaluationArm, item: MemoryEval
 type CalibrationRow = (Awaited<ReturnType<typeof replayMemoryModelCase>> | { arm: EvaluationArm; case: string; phase: "not-run" | "failed"; error: string }) & { attemptRange: { startInclusive: number; endExclusive: number } };
 export interface CalibrationProgress {
   attempts: number;
-  requests: ReturnType<typeof observeEvaluationRequests>["requests"];
+  requests: EvaluationAttempt[];
   rows: readonly CalibrationRow[];
 }
 
 /** Only the root-approved small calibration batch; failures consume attempts and are never silently rerun. */
 export async function replayMemoryModelCalibration(config: PrologueModelConfiguration, resolveCredential: NonNullable<ModelPorts["resolveCredential"]>,
   onProgress?: (progress: CalibrationProgress) => Promise<void>, observation: DispatchObservation = {}) {
-  const observer = observeEvaluationRequests(config.endpoint, MEMORY_MODEL_CALIBRATION.maxAttempts, () => MEMORY_MODEL_CALIBRATION, observation);
+  const observer = await openEvaluationGate(config.endpoint, MEMORY_MODEL_CALIBRATION.maxAttempts, () => MEMORY_MODEL_CALIBRATION, observation);
+  // The Runtime reaches the Provider only through the gate; the report names the Provider itself.
+  const gated = { ...config, endpoint: observer.endpoint };
   const rows: CalibrationRow[] = [];
   try {
     for (const id of MEMORY_MODEL_CALIBRATION.cases) for (const arm of ["B0", "B2"] as const) {
@@ -107,13 +109,13 @@ export async function replayMemoryModelCalibration(config: PrologueModelConfigur
       const attemptRange = () => ({ startInclusive, endExclusive: observer.requests.length });
       if (observer.requests.length >= MEMORY_MODEL_CALIBRATION.maxAttempts) rows.push({ arm, case: id, phase: "not-run", error: "网络 attempt 总预算已耗尽", attemptRange: attemptRange() });
       else {
-        try { rows.push({ ...await replayMemoryModelCase(arm, item, { modelConfiguration: async () => config, resolveCredential }), attemptRange: attemptRange() }); }
+        try { rows.push({ ...await replayMemoryModelCase(arm, item, { modelConfiguration: async () => gated, resolveCredential }), attemptRange: attemptRange() }); }
         catch (error) { rows.push({ arm, case: id, phase: "failed", error: error instanceof Error ? error.message : String(error), attemptRange: attemptRange() }); }
       }
       // A failed checkpoint stops the batch before another billable request.
       await onProgress?.({ attempts: observer.requests.length, requests: observer.requests, rows });
     }
-  } finally { observer.restore(); }
+  } finally { await observer.close(); }
   return { schema: "molis-memory-model-calibration-v2", recordedAt: new Date().toISOString(), source: currentEvaluationSource(), budget: MEMORY_MODEL_CALIBRATION,
     model: config.model, endpoint: config.endpoint, attempts: observer.requests.length, requests: observer.requests, rows,
     limitations: ["四个任务成对运行仅校准真实调用与用量链，不是代表性验证集或稳定收益证据", "任务质量需独立人工核对；尚未测形成、晋升、维护和按需展开成本", "Runtime memory receipt 与实际发出的请求分别保留，未推定二者等价", "Provider用量是整次调用，不把字符或请求字节当作记忆token", "当前 B2 的工程观测不证明收益；新 SDK 旧配方归因对照尚未执行"],

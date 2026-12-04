@@ -5,9 +5,9 @@ import {agentErrors} from '../errors.js';
 
 export interface SavedHistoryOwner {project_id:string;plugin_id:string;actor_id:string}
 export interface PrologueSavedHistoryPort {read(sessionId:string,owner:SavedHistoryOwner,authorize:()=>void):Promise<string>}
-/** Canonical SDK integrity validation is shared by source, SQL validation and passive display. */
+/** The SDK's canonical export reader (shape, one terminal event per run) is shared by source, SQL validation and passive display. */
 export function readSavedAgentHistory(json:string):SessionExport {
- if(typeof json!=='string'||Buffer.byteLength(json)>100000000)throw agentErrors.history_invalid('会话历史内容无效');
+ if(typeof json!=='string')throw agentErrors.history_invalid('会话历史内容无效');
  try {const input:unknown=JSON.parse(json),value=readExport(input),ids=new Set<string>();
   for(const run of value.runs){if(typeof run.runId!=='string'||!run.runId||run.runId.length>500||ids.has(run.runId))throw agentErrors.history_invalid('会话历史引用无效');ids.add(run.runId);
    if(run.events.some(event=>!event||typeof event.type!=='string'))throw agentErrors.history_invalid('会话历史事件无效');}
@@ -37,7 +37,7 @@ export function createPrologueSavedHistory(runtime:Runtime,index:SessionIndexSto
   for(const run of exported.runs){
    if(!saved.attempts.some(attempt=>attempt.run_id===run.runId))throw agentErrors.history_invalid('会话历史缺少原启动归属');
    const events=await session.replay({kind:'run',id:run.runId,revision:1});authorize();
-   // Preserve non-enumerable Error facts before the SDK's own export redaction and integrity seal.
+   // Preserve non-enumerable Error facts before the SDK's own export redaction.
    const portable=JSON.parse(JSON.stringify(events,(_key,value)=>value instanceof Error?{name:value.name,message:value.message,...('code' in value?{code:value.code}:{}),...('safeMessage' in value?{safeMessage:value.safeMessage}:{})}:value)) as ModelEvent[];
    runs.push({runId:run.runId,events:portable});
   }

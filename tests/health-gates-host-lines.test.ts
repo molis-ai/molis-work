@@ -47,7 +47,7 @@ test("HOSTLN-01 counts physical lines in all tracked Host source directories", (
   });
 });
 
-test("HOSTLN-02 HOSTLN-03 health compares both trees, reports growth, and still rejects a giant unit", (context) => {
+test("HOSTLN-02 HOSTLN-03 health compares both trees, reports growth without blocking it", (context) => {
   const repo = mkdtempSync(path.join(tmpdir(), "molis-health-host-lines-"));
   context.after(() => rmSync(repo, { recursive: true, force: true }));
   const git = (...args: string[]) => execFileSync("git", [
@@ -136,13 +136,12 @@ test("HOSTLN-02 HOSTLN-03 health compares both trees, reports growth, and still 
   assert.equal(quick.status, 0, quick.stdout + quick.stderr);
   assert.match(quick.stdout, /^Host source lines \(report only\) 10 in 5 files$/m);
 
-  const giant = `${HOST}/too-long.ts`;
-  put(giant, "// a line\n".repeat(21));
-  git("add", giant);
-  const blocked = gate("--base", "main");
-  assert.equal(blocked.status, 1, blocked.stdout + blocked.stderr);
-  assert.ok(blocked.stderr.includes(`new giant unit: file ${giant}`), blocked.stderr);
-  assert.match(blocked.stdout, /^Host source lines \(report only\) 7 → 31 \(\+24\) in 6 files$/m);
+  const long = `${HOST}/long.ts`;
+  put(long, "// a line\n".repeat(21));
+  git("add", long);
+  const longer = gate("--base", "main");
+  assert.equal(longer.status, 0, longer.stdout + longer.stderr);
+  assert.match(longer.stdout, /^Host source lines \(report only\) 7 → 31 \(\+24\) in 6 files$/m);
 
   // A reader that pipes the JSON must get the complete report even when it exceeds the pipe buffer.
   const deep = `${HOST}/fixtures/${"nested-".repeat(14)}/${"entries-".repeat(14)}/${"comparison-".repeat(10)}`;

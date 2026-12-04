@@ -73,7 +73,7 @@ export function pluginTerminalFor(options: { home: string | undefined; manifest:
         ? () => { check(); context.requireGrant(WORKSPACE_READ_PERMISSION); } : check);
       const { host, webUrl } = terminalHost(home);
       const panelId = terminalPanelId(owner, request.key);
-      const searchPath = terminalSearchPath();
+      const searchPath = await terminalSearchPath();
       check();
       const started = await withTerminalCatalog(home, check, projects => projects.commit(() => {
         // Everything below is one transaction: a call stopped here (revoked, cancelled, stopped) leaves no record and starts nothing.

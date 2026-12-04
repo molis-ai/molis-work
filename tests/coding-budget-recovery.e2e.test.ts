@@ -61,19 +61,10 @@ test("QEA-48 · real exhausted subagents extend only their own budget from both 
   await frame.waitFor(CODING_MODELS_LISTED);
   await frame.evaluate(codingSetting(CODING_MODEL, JSON.stringify(["fixture", "fixture-model"]))); await choose("intent", "collaborate");
   await b.evaluate(codingType("派出两个只读子任务检查模块边界")); await b.click(CODING_SEND);
-  const approve = "[data-host-review-slot] [data-agent-review-approve]";
-  for (let index = 1; index <= 2; index++) {
-    await untilSetup(async () => dispatched >= index ? true : undefined, "coordinator requests child dispatch");
-    await b.waitFor(`document.querySelector(${JSON.stringify(approve)})`);
-    const reviewId = await b.evaluate<string>(`document.querySelector(${JSON.stringify(approve)}).dataset.agentReviewApprove`);
-    // Press only once the page has stopped moving (a click measured mid-motion lands on a neighbour), then wait for the confirm dialog it
-    // opens rather than pressing at once: main's run 46197774124 failed here too.
-    await b.waitFor("document.getAnimations().every(motion => motion.playState !== 'running' || motion.effect?.getComputedTiming().endTime === Infinity)");
-    await b.click(approve); await b.waitFor("document.querySelector('[data-page-dialog=confirm] [type=submit]')");
-    await b.click("[data-page-dialog=confirm] [type=submit]");
-    await b.waitFor(`!document.querySelector('[data-agent-review-approve="${reviewId}"]')`);
-  }
+  // Dispatching a child is the coordinator's own move and opens no review (D-70-UNIFY): both go out without a card.
+  await untilSetup(async () => dispatched >= 2 ? true : undefined, "coordinator requests both child dispatches");
   await frame.waitFor("document.querySelector('[data-coding-workbench]').textContent.includes('两个子任务已派出')", 30_000);
+  assert.equal(await b.evaluate<boolean>("Boolean(document.querySelector('[data-host-review-slot] [data-agent-review-approve]'))"), false, "no dispatch review card");
   const api = `/projects/${b.projectId}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${sid}`;
   const session = await b.web.get<{ runs: Array<{ ref: AgentRunRef }> }>(api);
   const ref = session.runs.at(-1)!.ref;

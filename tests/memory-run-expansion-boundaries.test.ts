@@ -94,7 +94,7 @@ test("C1 actual Assistant HTTP list returns ids and text as tool output, without
     }
     assert.ok(!canonical(request).some(entry => entry.text === "ASSISTANT_BODY_ONLY_CONTEXT"), "disabled canonical block leaves the next actual payload");
     return cogniaScriptedResponse(undefined, "已停用那条记忆。");
-  }, { loopbackProvider: true });
+  });
   const manager = bindActionClient(f.host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   await manager.invoke(memoryActions.write, { scope: "personal", kind: "fact", text: "ASSISTANT_BODY_ONLY_CONTEXT" });
   await manager.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { class_restrictions: [{ selector: { consumer: "assistant", current_scene: "assistant", kind: "fact" }, read: "explicit-only", form: "inherit" }] } });
@@ -118,7 +118,7 @@ test("C1 actual generic gateway Memory Action uses the same body-free expansion 
     return seen.length === 1 ? cogniaScriptedResponse({ name: "read-capability", input: {
       capability_id: memoryActions.list.capability_id, version: memoryActions.list.version, provider_id: MEMORY_PROVIDER_ID, input: { scope: "project" },
     } }) : cogniaScriptedResponse(undefined, "完成。");
-  }, { loopbackProvider: true });
+  });
   const reference = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id });
   const service = f.host.actionClient(reference), manager = bindActionClient(service, () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   await manager.invoke(memoryActions.write, { scope: "project", kind: "convention", text: "GATEWAY_BODY_ONLY_CONTEXT" });
@@ -159,7 +159,8 @@ test("C1 nonempty readable parent does not grant its undeclared child canonical 
       assert.equal(JSON.stringify(request).includes(text), false);
       assert.ok(!request.tools?.some(tool => tool.name === actionName), "child effective tools exclude the parent's custom Action");
       if (childCalls === 1) return cogniaScriptedResponse({ name: actionName, input: { scope: "project" } });
-      assert.match(JSON.stringify(toolResults(request)), /TOOL_UNAVAILABLE|not allowed|not available|unknown tool/i);
+      // The SDK refuses a tool the child was not offered, and says nothing ran.
+      assert.match(JSON.stringify(toolResults(request)), /AGENT_TOOL_NOT_ALLOWED.*nothing ran/);
       return cogniaScriptedResponse(undefined, "子任务没有读取父记忆。");
     }
     parentCalls++; seenParent.push(request);
@@ -171,7 +172,7 @@ test("C1 nonempty readable parent does not grant its undeclared child canonical 
     const child = /sub-[a-z0-9-]+/.exec(JSON.stringify(request.messages))?.[0];
     if (child && childCalls < 2) return cogniaScriptedResponse({ name: "await-subagents", input: { refs: [child], mode: "all", timeoutMs: 1000 } });
     return cogniaScriptedResponse(undefined, "父任务已核对限制。");
-  }, { loopbackProvider: true });
+  });
   const reference = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id }), service = f.host.actionClient(reference);
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] };
   const view = (await service.discover(caller)).find(row => row.capability_id === memoryActions.list.capability_id)!; assert.ok(view);
@@ -233,7 +234,7 @@ test("C1 same text kept personally and in the project is listed by its actual sc
       return cogniaScriptedResponse({ name: "forget-memory", input: { memory_id: entries.find(entry => entry.scope === "project")!.memory_id } });
     }
     return cogniaScriptedResponse(undefined, "已停用项目那条，个人那条保留。");
-  }, { loopbackProvider: true });
+  });
   const project = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id });
   const manager = bindActionClient(f.host.actionClient(project), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID,
     project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
@@ -268,7 +269,7 @@ test("C1 Assistant remember replaces an explicit-only target whose id list-memor
       return cogniaScriptedResponse({ name: "remember", input: { scope: "personal", text: newText, said: newText, replaces: target.memory_id } });
     }
     return cogniaScriptedResponse(undefined, "已核对结果。");
-  }, { loopbackProvider: true });
+  });
   const manager = bindActionClient(f.host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null,
     audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   await manager.invoke(memoryActions.write, { scope: "personal", kind: "preference", text: oldText });
@@ -295,7 +296,7 @@ async function memory35Business(t: TestContext, business: Memory35Business, resp
     const request = given as Request, review = endingReviewAnswer(request, () => []);
     if (review !== undefined) return cogniaScriptedResponse(undefined, review);
     seen.push(request); return respond(request);
-  }, { loopbackProvider: true });
+  });
   let host = f.host, web = f.web;
   const prefix = `/projects/${f.project.project_id}`;
   const manager = (operation?: string) => bindActionClient(host.actionClient(molisWorkHostProjectReference({

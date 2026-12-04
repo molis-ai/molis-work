@@ -24,7 +24,7 @@ async function adapterFor(options: { steer: (input: Steer) => unknown; queue?: b
         run: { ref: { id: "run-1" }, subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); }, async cancel() {} },
         control: { state: "running", stop() {}, pause() {}, resume() {}, subscribe() { return () => {}; },
           async steer(input) { steered.push(input); return options.steer(input) as never; },
-          async withdrawSteer(id) { if (id !== "steer-1") throw Object.assign(new Error("no such input"), { code: "AGENT_STEER_NOT_FOUND" }); taken.push({ from: "run", id }); } },
+          async withdrawSteer(id) { if (id !== "steer-1") return { steerId: id, outcome: "not-found" as const }; taken.push({ from: "run", id }); return { steerId: id, outcome: "withdrawn" as const }; } },
       };
     },
     async shutdown() { return {}; },

@@ -357,7 +357,7 @@ export interface GoalEventAcknowledgementReference {
     journal_seq: number;
 }
 
-export type GoalEventAcknowledgementTreatment = MustBeTrue<[AgentInputTreatment] extends [ListedAcknowledgementTreatment] ? true : false> extends true ? ListedAcknowledgementTreatment : never;
+export type GoalEventAcknowledgementTreatment = (typeof goalEventAcknowledgementTreatments)[number];
 
 export interface GoalEventAcknowledgementsApi {
     acknowledge(input: AcknowledgeGoalEventInput): GoalEventMutationResult;
@@ -1997,8 +1997,8 @@ export declare const goalEntryActions: {
         } | undefined;
         operation: "query" | "command";
         provider_id?: string;
-        capability_id: string;
         version: number;
+        capability_id: string;
         action_provider?: import("@molis-ai/molis-work-contracts/platform/actions").ActionProvider;
     };
     readonly treeReview: {
@@ -2087,8 +2087,8 @@ export declare const goalEntryActions: {
         } | undefined;
         operation: "query" | "command";
         provider_id?: string;
-        capability_id: string;
         version: number;
+        capability_id: string;
         action_provider?: import("@molis-ai/molis-work-contracts/platform/actions").ActionProvider;
     };
     readonly active: ActionDefinition<{
@@ -2187,8 +2187,8 @@ export declare const goalEntryActions: {
         } | undefined;
         operation: "query" | "command";
         provider_id?: string;
-        capability_id: string;
         version: number;
+        capability_id: string;
         action_provider?: import("@molis-ai/molis-work-contracts/platform/actions").ActionProvider;
     };
     readonly eventReview: {
@@ -2277,8 +2277,8 @@ export declare const goalEntryActions: {
         } | undefined;
         operation: "query" | "command";
         provider_id?: string;
-        capability_id: string;
         version: number;
+        capability_id: string;
         action_provider?: import("@molis-ai/molis-work-contracts/platform/actions").ActionProvider;
     };
     readonly create: ActionDefinition<GoalCreateActionInput, CreateGoalIntentResult>;
@@ -2375,8 +2375,8 @@ export declare const goalEntryActions: {
         } | undefined;
         readonly operation: "query" | "command";
         readonly provider_id?: string;
-        readonly capability_id: string;
         readonly version: number;
+        readonly capability_id: string;
         readonly action_provider?: import("@molis-ai/molis-work-contracts/platform/actions").ActionProvider;
     };
     readonly inputsReviewChange: {
@@ -2486,8 +2486,8 @@ export declare const goalEntryActions: {
         } | undefined;
         readonly operation: "query" | "command";
         readonly provider_id?: string;
-        readonly capability_id: string;
         readonly version: number;
+        readonly capability_id: string;
         readonly action_provider?: import("@molis-ai/molis-work-contracts/platform/actions").ActionProvider;
     };
     readonly inputsConfirm: ActionDefinition<{
@@ -2681,7 +2681,3 @@ interface GoalWorkEventBase {
     journal_seq: number;
     config_version: number | null;
 }
-
-type ListedAcknowledgementTreatment = (typeof goalEventAcknowledgementTreatments)[number];
-
-type MustBeTrue<T extends true> = T;

@@ -29,7 +29,7 @@ async function open(t: TestContext, answer: (request: Request) => { status?: num
   const requests: Array<{method:string;url:string}> = [];
   const visits: string[] = [];
   const prefs = defaultPrefs("project", "reviewed"), defaultSetting = { ...prefs, plugins: [] };
-  const overview = { items: [entry("active", 7), entry("disabled", 11, "disabled"), entry("paused", 19, "paused")],
+  const overview = { items: [entry("active", 7), entry("disabled", 11, "disabled"), { ...entry("basis-gone", 19, "disabled"), state_reason: "basis-gone" }],
     candidates: [{ candidate_id: "proposal", version: 13, text: "建议", kind: "preference" }], changes: [], pairs: [],
     prefs, preference_setting: { key: MEMORY_SETTING_KEYS.project, state: "ok", source: "provider_default", revision: "prefs-1",
       value: defaultSetting, layers: { provider_default: defaultSetting } }, counts: { project: 3 }, exhausted: true, stopped: "end", total: { kind: "exact", value: 3 },
@@ -94,7 +94,7 @@ test("Memory settings sends the displayed formal/candidate version for every exi
   const cases = [
     { name: "disable", version: 7, run: () => page.click(item() + " " + textButton("停用")) },
     { name: "enable", version: 11, run: () => page.click(item("disabled") + " " + textButton("启用")) },
-    { name: "resume", version: 19, run: () => page.click(item("paused") + " " + textButton("恢复使用")) },
+    { name: "enable after its basis was gone", version: 19, run: () => page.click(item("basis-gone") + " " + textButton("启用")) },
     { name: "update", version: 7, run: async () => { await page.click(item() + " " + textButton("修改")); await page.fill(item() + " textarea", "新的表达"); await page.click(item() + " button[type=submit]"); } },
     { name: "move", version: 7, run: () => more("改为个人记忆") },
     { name: "restore", version: 7, run: async () => { await more("历史版本"); await page.wait("document.querySelector('.memory-history button')"); await page.click(".memory-history button");

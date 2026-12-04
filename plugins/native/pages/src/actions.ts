@@ -381,8 +381,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       caller.signal?.throwIfAborted();
       const result = await runPagesAi(input, ports.complete ? async prompt => (await ports.complete!(prompt, { signal: caller.signal, beforeDispatch: caller.beforeEffect })).text : undefined);
       caller.signal?.throwIfAborted();
-      const current = ports.read(store => store.get(input.id));
-      if (current.version !== snapshot.version) throw pagesErrors.conflict("生成期间文档已改变，请重新生成");
+      // The result is a candidate the editor offers at the selection; a body edited meanwhile keeps both (decision 70).
       return result;
     }, () => ports.modelAvailability()),
     bind(pagesActions.promote, (input, caller) => promote(input.id, caller, input.goal_id, input.expected_version), publishable),

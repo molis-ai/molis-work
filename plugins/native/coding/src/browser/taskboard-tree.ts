@@ -1,7 +1,7 @@
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { stepActorText } from "./step-actor.js";
-import type { PlanEntry, StepNode } from "./shapes.js";
+import { planKey, type PlanEntry, type StepNode } from "./shapes.js";
 import { clip, firstLine, oneLine, when } from "./taskboard-format.js";
 import { activeLeafSteps, formatBoardProgressSummary, scopeRemoved, settled, skipped, stepOf, stepPointsBadge } from "./taskboard-steps.js";
 import type { Board, BoardChild, BoardGroup, BoardRow, BoardRun, BoardSubagents, Executor, StateMark, TreeInput } from "./taskboard-types.js";
@@ -189,11 +189,11 @@ function roundRows(input: TreeInput): BoardRow[] {
   const runs = input.data.runs || [], plans = input.data.taskboard_plans || [], spans = new Map<string, number[]>(), rows: BoardRow[] = [];
   const entryOf = (run: BoardRun) => plans.find(item => item.run_id === run.ref.run_id && item.board);
   runs.forEach((run, index) => {
-    const project = entryOf(run)?.board?.project_id;
-    if (project) spans.set(project, [...(spans.get(project) || []), index]);
+    const plan = planKey(entryOf(run)?.board);
+    if (plan) spans.set(plan, [...(spans.get(plan) || []), index]);
   });
   runs.forEach((run, index) => {
-    const entry = entryOf(run), span = (entry?.board && spans.get(entry.board.project_id)) || [index];
+    const entry = entryOf(run), span = (entry?.board && spans.get(planKey(entry.board)!)) || [index];
     if (span.at(-1) !== index) return;
     const row = roundRow(input, index, entry, span);
     if (row) rows.unshift(row);

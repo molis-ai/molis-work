@@ -1,29 +1,26 @@
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginDatabaseTransaction, PluginProjectRowTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { AfterCommit } from "@molis-ai/molis-work-storage";
 
 interface Transaction {
   readonly owner: PluginDatabase;
   readonly check: () => void;
-  readonly committed: Array<() => void>;
+  readonly afterCommit: AfterCommit;
 }
 const active = new WeakMap<PluginDatabaseTransaction | PluginProjectRowTransaction, Transaction>();
 
-/** Only the database owner opens this binding, for the lifetime of its synchronous write body. */
-export function bindPluginTransaction(handle: PluginDatabaseTransaction, owner: PluginDatabase, check: () => void) {
-  const transaction: Transaction = { owner, check, committed: [] };
-  active.set(handle, transaction);
-  return {
-    close() { active.delete(handle); },
-    committed() { for (const effect of transaction.committed) effect(); },
-    /** Where the after-commit effects stand; `rewind` drops those a rolled-back savepoint registered. */
-    mark: () => transaction.committed.length,
-    rewind(mark: number) { transaction.committed.length = mark; },
-  };
+/**
+ * Only the database owner opens this binding, for the lifetime of its synchronous write body. The after-commit effects are the library
+ * transaction's own (`runLibraryTransaction`): a rollback or a rolled-back savepoint drops them there.
+ */
+export function bindPluginTransaction(handle: PluginDatabaseTransaction, owner: PluginDatabase, check: () => void, afterCommit: AfterCommit) {
+  active.set(handle, { owner, check, afterCommit });
+  return { close() { active.delete(handle); } };
 }
 
 /** Platform services join the exact live transaction, without handing out its connection. */
 export function joinPluginTransaction<T>(owner: PluginDatabase, handle: PluginDatabaseTransaction | PluginProjectRowTransaction,
-  write: (afterCommit: (effect: () => void, once?: boolean) => void, check: () => void) => T): T {
+  write: (afterCommit: AfterCommit, check: () => void) => T): T {
   const transaction = active.get(handle);
   const check = () => {
     if (!transaction || transaction.owner !== owner || active.get(handle) !== transaction) {
@@ -34,7 +31,7 @@ export function joinPluginTransaction<T>(owner: PluginDatabase, handle: PluginDa
   check();
   const result = write((effect, once) => {
     check();
-    if (!once || !transaction!.committed.includes(effect)) transaction!.committed.push(effect);
+    transaction!.afterCommit(effect, once);
   }, check);
   requireSynchronous(result, "调度写入必须在当前事务内同步完成");
   check();

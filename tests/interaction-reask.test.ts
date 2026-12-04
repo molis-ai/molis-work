@@ -17,6 +17,8 @@ import { codingReaskMaterial } from "@molis-ai/molis-work-plugin-coding";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 // specs/ai-interaction-experience D5: a question that closed before it was answered (it expired, or it was closed with the
 // round a restart cut off) is asked again by a new round of the person's, carrying the question and their draft as one
@@ -47,14 +49,14 @@ async function assistant(t: import("node:test").TestContext, name: string) {
   const home = await mkdtemp(join(tmpdir(), `interaction-reask-${name}-`));
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const bodies: string[] = [];
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
     bodies.push(await new Request(input, init).text());
     return bodies.length === 1 ? reply({ name: "ask-user", input: ASKED }) : reply(undefined, "好的。");
   });
   const open = async () => {
     const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-    const adapter = await createPrologueNodeAdapter({ app: { appId: `25f49cd5-5a52-465f-8b21-12b513106f8e${name}-test`, appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-      questionTypes: hostQuestionTypes(), modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: `25f49cd5-5a52-465f-8b21-12b513106f8e${name}-test`, appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+      questionTypes: hostQuestionTypes(), modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "fixture-only" });
     host.register(adapter);
     return { host, adapter };
@@ -101,6 +103,9 @@ test("D5: an expired question is asked again by a new round that carries the per
   const fixture = await assistant(t, "expiry");
   const { workId, runId, pending } = await fixture.asked();
   await fixture.closed(workId, pending.pending_id);
+  // The expired ask-user goes back to the model as a failed call: the closed round answers once more and has its ending
+  // reviewed after its card closed. Its requests are not the new round's, so the count starts once it has ended.
+  await until(async () => (await fixture.service.read(workId)).rounds.find(round => round.run_id === runId)?.phase === "completed", "the closed round's end");
   await reasked(fixture, workId, runId, pending.pending_id);
 });
 

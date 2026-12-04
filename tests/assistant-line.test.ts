@@ -18,7 +18,7 @@ function harness() {
   const base = (id: string, title: string, minute: number, more: Partial<Work> = {}): Work => ({ work_id: id, revision: 1, title, scope: { kind: "project", project_id: "p1" }, origin: null,
     executor: { kind: "assistant" }, session_id: `s-${id}`, draft: "", draft_revision: 1, created_at: at(0), updated_at: at(minute), archived: false, actor_id: "local-person",
     project_ref: { project_id: "p1", storage_key: "memory:p1" }, ...more });
-  const delegated = (node: string) => ({ delegated_by: { graph_id: "g-chat", node_id: node, title: "起草通知", acceptance: "完成" } });
+  const delegated = (node: string) => ({ delegated_by: { taskboard_id: "g-chat", node_id: node, title: "起草通知", acceptance: "完成" } });
   const works: Works = [
     // A question asked and answered: the conversation stays, and is not on the line.
     { work: base("chat", "今天周几", 50), state: "completed" },

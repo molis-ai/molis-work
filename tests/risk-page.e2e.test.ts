@@ -260,15 +260,16 @@ test("F-plugins-rest-w2-14 F-plugins-rest-w2-15: Risk preserves unsaved drafts a
   })()`);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=risk` }, sessionId));
   await browser.surfaceReady("risk");
-  const reloaded = await pluginFrameBrowser(t, browser, "risk");
-  await reloaded.waitFor("document.querySelector('[data-risk-row]')");
-  await reloaded.evaluate(`document.querySelector('[data-risk="workbench"]').dispatchEvent(new CustomEvent('molis-work:select-item', { detail: { itemId: ${JSON.stringify(ids["低影响风险"])} } }))`);
-  await reloaded.waitFor(`document.querySelector(${JSON.stringify(noteInput)})?.value === "等供应商回复"`);
-  assert.match(await reloaded.evaluate<string>("document.querySelector('form[data-rk-form=note] + [role=status]')?.textContent ?? ''"), / · /,
+  // The same frame helper follows the reloaded frame: its listeners see the new frame attach and its context start. A second helper
+  // made now would miss them, because this one already turned on reporting for that frame before the second was listening.
+  await waitFor("document.querySelector('[data-risk-row]')");
+  await evaluate(`document.querySelector('[data-risk="workbench"]').dispatchEvent(new CustomEvent('molis-work:select-item', { detail: { itemId: ${JSON.stringify(ids["低影响风险"])} } }))`);
+  await waitFor(`document.querySelector(${JSON.stringify(noteInput)})?.value === "等供应商回复"`);
+  assert.match(await evaluate<string>("document.querySelector('form[data-rk-form=note] + [role=status]')?.textContent ?? ''"), / · /,
     "one line says the note came back and when it was written");
 
   // Adding the note takes its draft away: the words are not kept to come back as unwritten.
-  await reloaded.evaluate("document.querySelector('form[data-rk-form=note] button[type=submit]').click()");
+  await evaluate("document.querySelector('form[data-rk-form=note] button[type=submit]').click()");
   await browser.evaluate(`(async () => {
     for (let tries = 0; tries < 600; tries++) {
       let kept = false;

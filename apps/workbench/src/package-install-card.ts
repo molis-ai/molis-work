@@ -77,9 +77,10 @@ export function packageInstallHeight(view: PackageInstallView, width: number): n
   return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + news + 4 + body + pad - 4 + foot);
 }
 
-/** 同意后可以用 3 项权限: the foot's one line. */
+/** 同意后可以用 3 项权限: the foot's one line, and 不需要额外权限 for a package that asks for none. */
 export function packageInstallSummary(say: Say, view: PackageInstallView): string {
-  return say("workbench.package-install-card.permission-count", { count: view.sheet!.permissions.length });
+  const count = view.sheet!.permissions.length;
+  return count ? say("workbench.package-install-card.permission-count", { count }) : say("workbench.package-install-card.asks-for-nothing-extra");
 }
 
 const STEP_STATES = ["idle", "doing", "done", "failed"] as const;
@@ -120,7 +121,7 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     view.failure || t("workbench.package-install-card.nothing-installed-no-data-changed"), packageInstallSteps(t, sheet, view.step, "failed"),
     button("dismiss", t("workbench.package-install-card.got-it")) + button("retry", t("workbench.package-install-card.try-again"), "primary"));
   if (view.stage === "done") {
-    const chips = chip("shield", t("workbench.package-install-card.permission-count", { count: sheet.permissions.length }));
+    const chips = chip("shield", packageInstallSummary(t, view));
     return result("ok", upgrade ? t("workbench.package-install-card.upgraded-to-version", { version: sheet.version }) : t("workbench.package-install-card.installed"),
       view.cleanupIncomplete ? t("workbench.package-install-card.cleanup-incomplete") : upgrade ? t("workbench.package-install-card.your-data-is-kept-carry-on") : sheet.runtime_scope === "home" ? t("workbench.package-install-card.open-it-from-any-project") : t("workbench.package-install-card.open-it-in-this-project"),
       `<div class="${PART}chips" data-center>${chips}</div>`,

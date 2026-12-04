@@ -9,7 +9,7 @@ import { connectorProtocolSecrets, type ConnectorProtocolConfiguration } from ".
 import { withConnectorConnections } from "./connector-connection-store.js";
 import { McpProcessGroupTransport, startupCodeVariableRefused } from "./connector-mcp-stdio.js";
 import { PRODUCT_VERSION } from "./product-version.js";
-import { isStartupCodeVariable } from "@molis-ai/molis-work-service-runtime-host";
+import { isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 
 export interface LocalMcpLaunch {
   executable: string;

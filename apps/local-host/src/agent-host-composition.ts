@@ -47,6 +47,7 @@ import { pluginInstallRecords } from "./plugin-install-records.js";
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
 import type { PluginReviewsHostPorts } from "./plugin-reviews-service.js";
+import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 
 /**
  * Wires the Agent Host into a running Host.
@@ -144,8 +145,9 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
         ...options.prologue,
         // File, owner and background-job waits each recheck the authority of their own source.
         checks: hostConditionChecks(options),
-        // The person's language servers for the coding pack's `coding.find-symbol` (see the Home's language-servers.json).
-        ...(codeServers === undefined ? {} : { codeIntelligence: codeServers }),
+        // The person's language servers for the coding pack's `coding.find-symbol` (see the Home's language-servers.json), found on
+        // the Host's search path the way every local program is (C-06).
+        ...(codeServers === undefined ? {} : { codeIntelligence: { ...codeServers, findProgram: (name: string) => resolveLocalExecutable(name, process.env.PATH ?? "") } }),
         reviewQueue: agentHost.reviews,
         app: { appId: "io.molis.work", appVersion: "0.0.0" },
       });

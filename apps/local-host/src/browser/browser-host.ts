@@ -3,6 +3,7 @@ import { spawn, execFile, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
+import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import type { BrowserProblemCode } from "@molis-ai/molis-work-contracts/services/browser";
 import { BrowserPage } from "./browser-page.js";
 export { BrowserPage, browserAddress, safeFilename, shortcutCommands } from "./browser-page.js";
@@ -127,7 +128,8 @@ export class BrowserHost {
       // 1x frames stretched to 2x. Each page still reports the viewer's own ratio (setDeviceMetricsOverride).
       "--force-device-scale-factor=2",
       "about:blank",
-    ], { stdio: ["ignore", "ignore", "pipe"] });
+    // A program the platform names and starts itself: the person's environment without the Host's own variables (S-103).
+    ], { stdio: ["ignore", "ignore", "pipe"], env: hostChildEnvironment(process.env) });
     if (child.pid !== undefined) fs.writeFileSync(this.pidFile, String(child.pid), { mode: 0o600 });
     const endpoint = await new Promise<string>((resolve, reject) => {
       let log = "";

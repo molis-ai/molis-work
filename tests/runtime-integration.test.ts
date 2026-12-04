@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import {
@@ -289,6 +289,22 @@ test("Codex App user data is sufficient detection when no codex CLI is on PATH",
     assert.equal(codex.connection_state, "not_connected");
     assert.equal((await integration.prepare("codex", "connect")).status, "ready");
     assert.equal((await integration.detect("claude-code")).connection_state, "not_detected");
+  });
+});
+
+test("C-06 a Runtime is found only in an absolute PATH entry: one in a relative entry, resolved against the Host's working directory, is not", async () => {
+  await withFixture(async (fixture) => {
+    const detect = (pathEnvironment: string) => new RuntimeIntegrationService({ homeDirectory: fixture.home, userHomeDirectory: fixture.userHome,
+      pathEnvironment, validateConnection: () => true }).detect("claude-code");
+    const previous = process.cwd();
+    process.chdir(fixture.directory);
+    try {
+      // `bin` here is the fixture's own `bin`, where `claude` is: a shell would find it through each of these entries.
+      for (const relative of ["bin", "./bin", `.${sep}bin`]) assert.equal((await detect(relative)).executable_path, null, relative);
+      assert.equal((await detect(`bin${delimiter}${join(fixture.directory, "bin")}`)).executable_path, fixture.executables["claude-code"]);
+    } finally {
+      process.chdir(previous);
+    }
   });
 });
 

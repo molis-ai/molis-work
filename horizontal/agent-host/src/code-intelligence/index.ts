@@ -15,7 +15,7 @@ import type { ToolRunner } from "@prologue/sdk";
 import { fileUri, startLanguageServer, type LanguageServerSpec, type LspClient } from "./lsp-client.js";
 import { ensureTool, type ToolInstallSpec } from "./tool-fetcher.js";
 import { checkProposedWrite, type ServerCapabilities } from "./write-check.js";
-import { codeIntelligenceReadiness, localCommand } from "./readiness.js";
+import { codeIntelligenceReadiness, type FindProgram } from "./readiness.js";
 
 export type { LanguageServerSpec } from "./lsp-client.js";
 export { ensureTool } from "./tool-fetcher.js";
@@ -162,14 +162,16 @@ async function insideRootForWrite(rootPath: string, requested: string): Promise<
 async function resolveSpec(
   spec: LanguageServerSpec,
   tools: { readonly root: string; readonly allow: () => boolean | Promise<boolean>; readonly registry?: string } | undefined,
+  findProgram: FindProgram,
 ): Promise<LanguageServerSpec> {
-  const local = localCommand(spec.command);
-  if (local !== undefined) return { ...spec, command: local };
+  const local = findProgram(spec.command);
+  if (local !== null) return { ...spec, command: local };
   if (spec.install === undefined) throw new Error(`${spec.command} is not on this machine`);
   if (tools === undefined) throw new Error(`no ${spec.install.package} is installed and this Host has no tools directory to fetch it into`);
   const tool = await ensureTool(spec.install, {
     toolsRoot: tools.root,
     allow: tools.allow,
+    findProgram,
     ...(tools.registry === undefined ? {} : { registry: tools.registry }),
   });
   return { ...spec, command: tool.command };
@@ -204,6 +206,8 @@ export function createCodeIntelligence(input: {
   readonly timeoutMs?: number;
   /** Q5: where a not-yet-installed server is fetched to, and whether the person allows it. */
   readonly tools?: { readonly root: string; readonly allow: () => boolean | Promise<boolean>; readonly registry?: string };
+  /** Finds a server's program, and npm for a download, on this machine; the Host's `resolveLocalExecutable`. */
+  readonly findProgram: FindProgram;
 }): CodeIntelligence {
   const clients = new Map<string, LspClient>();
   const starting = new Map<string, Promise<LspClient>>();
@@ -266,7 +270,7 @@ export function createCodeIntelligence(input: {
     if (found === undefined) {
       throw new Error(`no language server is configured for ${path.extname(file) || "this file"}; coding.find-symbol reports itself unavailable`);
     }
-    const resolved = await resolveSpec(found.spec, input.tools);
+    const resolved = await resolveSpec(found.spec, input.tools, input.findProgram);
     if (closed) throw new Error("this round has ended; code intelligence is closed");
     const key = `${resolved.command}\u0000${(resolved.args ?? []).join("\u0000")}`;
     const client = await ensureClient(key, resolved, found.spec);
@@ -329,7 +333,7 @@ export function createCodeIntelligence(input: {
 
   return {
     symbolIndex,
-    readiness: () => codeIntelligenceReadiness({ servers: input.servers, rootPath: input.rootPath,
+    readiness: () => codeIntelligenceReadiness({ servers: input.servers, rootPath: input.rootPath, findProgram: input.findProgram,
       ...(input.tools === undefined ? {} : { tools: { root: input.tools.root, ...(input.tools.registry === undefined ? {} : { registry: input.tools.registry }) } }) }),
     checkWrite: async ({ path: requested, before, after }) => {
       const absolute = await insideRootForWrite(input.rootPath, requested);

@@ -9,6 +9,10 @@ import {
 } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+
+/** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */
+const findProgram = (name: string): string | null => resolveLocalExecutable(name, process.env.PATH ?? "");
 
 const renderPendingReviewCard: typeof drawPendingReviewCard = (...args) => withPageText("zh", ["coding"], () => drawPendingReviewCard(...args));
 
@@ -158,6 +162,7 @@ test("A4-1 Coding index → 审查卡：真实 writer 轮次调用 coding.find-s
     storageRoot: join(runtimeDir, "sdk"),
     reviewQueue: queue,
     codeIntelligence: {
+      findProgram,
       servers: languageServersFrom({ servers: [{ extensions: [".ts"], command: process.execPath, args: [fakeLsp], languageId: "typescript" }] }),
     },
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),

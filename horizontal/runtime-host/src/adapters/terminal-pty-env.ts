@@ -3,7 +3,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { absoluteSearchPath, isExecutableFile, isStartupCodeVariable } from "../local-executable.js";
+import { absoluteSearchPath, isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
+
+import { isExecutableFile, LOCAL_SEARCH_PATH_SYNTAX } from "../local-executable.js";
 
 const UNIX_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
@@ -253,7 +255,7 @@ function mergePath(...parts: Array<string | undefined>): string {
  */
 export async function localSearchPath(): Promise<string> {
   await loadLoginShellEnvironment();
-  return absoluteSearchPath(buildPtyEnvironment().PATH ?? "");
+  return absoluteSearchPath(buildPtyEnvironment().PATH ?? "", LOCAL_SEARCH_PATH_SYNTAX);
 }
 
 /**
@@ -284,7 +286,10 @@ export function buildPtyEnvironment(overlay: Record<string, string> = {}, login:
   delete env.PWD;
   delete env.OLDPWD;
   for (const [key, value] of Object.entries(overlay)) {
-    if (!isStartupCodeVariable(key) && !isTerminalExcludedKey(key)) env[key] = value;
+    if (isStartupCodeVariable(key) || isTerminalExcludedKey(key)) continue;
+    // A caller's search path keeps only absolute entries, as the login one is merged above (C-06).
+    if (key.toUpperCase() === "PATH") env.PATH = absoluteSearchPath(value, LOCAL_SEARCH_PATH_SYNTAX);
+    else env[key] = value;
   }
   return env;
 }

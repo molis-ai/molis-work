@@ -151,11 +151,13 @@ for (const operation of ["create", "extract"] as const) test(`W2-18-PAGES-CREATE
     // Roadmap item 75 (decision 70, §5.9 item 52): the save after the extraction is merged block by block rather than refused,
     // so the acknowledged extraction stays and the words typed meanwhile are saved beside it, in the store and in the editor.
     await b.frame.waitFor("document.querySelector('[data-pages-editor] .ProseMirror .pages-card--task') && document.querySelector('[data-pages-editor] .ProseMirror').textContent.includes('NEW LOCAL WORDS') && document.querySelector('[data-pages-editor-status]').dataset.mwState === 'saved'");
-    const cards = (body: PagesRecord["body"]) => (body.content ?? []).filter(node => (node as { type?: string }).type === "task_card");
-    assert.ok(cards(committed.document.body).length > 0, "the extraction made a task card");
-    const saved = readPage(b, page.id);
-    assert.match(JSON.stringify(saved.body), /NEW LOCAL WORDS/, "the words typed while the extraction ran are saved");
-    assert.deepEqual(cards(saved.body), cards(committed.document.body), "the acknowledged extraction stays");
+    // Extraction adds a card after the source list and keeps the list (extractFromPagesBody); the words were typed into that list's task.
+    // The whole saved document is compared, so nothing is lost, doubled or overwritten: "Original words" as it was, the list once with
+    // the typed words in its one task, and the acknowledged card once, each block keeping its id.
+    const extracted = committed.document.body.content as Array<{ type: string; attrs?: { id?: string } }>;
+    assert.deepEqual(extracted.map(node => node.type), ["paragraph", "task_list", "task_card"], "the extraction kept the list and made one card");
+    const [words, list, card] = extracted;
+    assert.deepEqual(readPage(b, page.id).body, { type: "doc", content: [{ ...words!, content: paragraph("Original words").content }, { type: "task_list", attrs: list!.attrs, content: [{ type: "task_item", attrs: { checked: false }, content: [{ type: "paragraph", attrs: { note: "" }, content: [{ type: "text", text: "Actual extracted task NEW LOCAL WORDS" }] }] }] }, card] });
   }
   await b.frame.evaluate("window.restoreContentFetch();window.restoreContentTimers()");
 });

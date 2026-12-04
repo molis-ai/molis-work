@@ -4,15 +4,16 @@ import { createRequire } from "node:module";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { pagesSchema as s } from "@molis-ai/molis-work-plugin-pages";
 import { pagesInputRules, confirmCodeFence } from "../plugins/native/pages/dist/input-rules.js";
+import { blockIdsPlugin } from "../plugins/native/pages/dist/editor-block-ids.js";
 
 const localRequire = createRequire(new URL('../plugins/native/pages/package.json', import.meta.url));
 const { undoInputRule } = localRequire('prosemirror-inputrules');
 const { history, undo, redo, closeHistory } = localRequire('prosemirror-history');
 
-function editor(doc = s.node('doc', null, [s.node('paragraph')]), pos = 1) {
+function editor(doc = s.node('doc', null, [s.node('paragraph')]), pos = 1, extra: any[] = []) {
   const rules = pagesInputRules();
   const view: any = {
-    state: EditorState.create({ doc, selection: TextSelection.create(doc, pos), plugins: [history(), rules] }),
+    state: EditorState.create({ doc, selection: TextSelection.create(doc, pos), plugins: [history(), rules, ...extra] }),
     composing: false,
     dispatch(tr: any) { view.state = view.state.apply(tr); },
   };
@@ -129,4 +130,21 @@ test('inline mentions and inline code keep their literal syntax intact', () => {
   code.type('**code**');
   assert.equal(code.view.state.doc.textContent, '**code**');
   assert.deepEqual(code.view.state.doc.firstChild.firstChild.marks.map((m: any) => m.type.name), ['code']);
+});
+
+test('giving a block its id after a shortcut keeps the shortcut undoable and stays out of history (roadmap item 75)', () => {
+  // The paragraph has no id yet, and the heading the shortcut makes replaces it: the block-id plugin answers both edits with a
+  // transaction of its own. That transaction carries the input rule's state, so Backspace still turns "# " back, and is not an undo step.
+  for (const [input, made] of [['# ', 'heading'], ['> ', 'blockquote'], ['[ ] ', 'task_list']]) {
+    const { view, type } = editor(undefined, 1, [blockIdsPlugin(undefined)]);
+    type(input);
+    assert.equal(view.state.doc.firstChild.type.name, made);
+    const id = view.state.doc.firstChild.attrs.id;
+    assert.equal(typeof id, 'string', 'the new block has its id');
+    assert.equal(undoInputRule(view.state, view.dispatch), true);
+    assert.deepEqual([view.state.doc.firstChild.type.name, view.state.doc.textContent], ['paragraph', input]);
+    assert.equal(view.state.doc.firstChild.attrs.id, id, 'the block keeps its id when turned back');
+    assert.equal(undo(view.state, view.dispatch), true);
+    assert.equal(view.state.doc.textContent, '', 'undo goes back over the typing alone, not over an id step');
+  }
 });

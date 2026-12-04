@@ -237,10 +237,10 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
     const stageDiscard = (previous: PluginInstanceRecord) => {
       const database = c.discardDatabase(previous, packaged.manifest);
       if (database) staged.push(database);
-      staged.push(stageOwnerFiles(ownerFilesRoot(c.home, c.project_id), previous.install_id));
+      staged.push(stageOwnerFiles(ownerFilesRoot(c.home, c.project_id), previous.plugin_id));
       // The discarded installation is installed nowhere, so the image slots it kept in the Home (S-91, keyed by plugin UUID) go whichever scope installs again.
       staged.push(stagePluginImageBindings(c.home, previous.plugin_id));
-      if (c.project_id !== null) staged.push(stageOwnerFiles(ownerFilesRoot(c.home, null), previous.install_id));
+      if (c.project_id !== null) staged.push(stageOwnerFiles(ownerFilesRoot(c.home, null), previous.plugin_id));
       c.privateStorage.deleteInstallationData(previous.install_id);
     };
     let startedGeneration: number | undefined;

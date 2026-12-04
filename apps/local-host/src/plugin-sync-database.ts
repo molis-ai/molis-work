@@ -16,7 +16,7 @@ export function pluginSyncNamespace(manifest: PluginManifest, collectionId: stri
 /** A collection is admitted against exactly one declared physical library; two-library plugins must name it. */
 export function pluginSyncLibraryManifest(manifest: PluginManifest, declaration: PluginDatabaseDeclaration): PluginManifest {
   const libraries = (['home', 'project', 'partition'] as const).flatMap(scope => manifest.databases?.[scope] ? [[scope, manifest.databases[scope]!] as const] : []);
-  const matches = (candidate: PluginDatabaseDeclaration) => candidate.store_name === declaration.store_name && candidate.version === declaration.version && candidate.schema === declaration.schema;
+  const matches = (candidate: PluginDatabaseDeclaration) => candidate.version === declaration.version && candidate.schema === declaration.schema;
   const same = libraries.find(([, candidate]) => candidate === declaration), alike = libraries.filter(([, candidate]) => matches(candidate));
   const database = same?.[0] ?? (alike.length === 1 ? alike[0]![0] : undefined);
   if (!database) throw new Error('SYNC_LIBRARY_NOT_DECLARED');

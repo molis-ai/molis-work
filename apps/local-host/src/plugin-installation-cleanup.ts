@@ -10,7 +10,7 @@ import { forgetInstallationAttachments } from "./material-attachments.js";
 import { hostLog } from "./host-log.js";
 import { installedIdentities, installedIn, readHolders, sameInstallScope, type InstallHolders, type InstallScope } from "./plugin-holders.js";
 import { forgetPluginImageBindings, hasPluginImageBindings } from "./plugin-image-generation-service.js";
-import { removeInstallationFiles, type PluginOwnerFilesScope } from "./plugin-sandbox-owner-files.js";
+import { removePluginOwnerFiles, type PluginOwnerFilesScope } from "./plugin-sandbox-owner-files.js";
 import { noteRetained } from "./uninstall-retained.js";
 import { forgetInstallationPlatformRecords, forgetRetainedPlatformRecords } from "./partition-platform-services.js";
 
@@ -171,7 +171,7 @@ export function forgetHomeChoicesOf(scope: PluginOwnerFilesScope, record: Pick<P
     return;
   }
   forgetPluginImageBindings(scope.home.directory, record.plugin_id);
-  removeInstallationFiles(scope.home.directory, null, record.install_id);
+  removePluginOwnerFiles(scope.home.directory, null, record.plugin_id);
 }
 
 /** Whether the plugin has an image slot bound. A check that cannot tell counts as having one: what is kept is said. */
@@ -188,10 +188,10 @@ function hasImageSlots(home: string, record: Pick<PluginInstanceRecord, "install
 export function discardInstallationOwnerData(scope: PluginOwnerFilesScope, record: PluginInstanceRecord, deleteInstallationData?: (installId: string) => void): void {
   if (!record.retain_private_data && !deleteInstallationData) throw pluginErrors.state_invalid("Plugin 的宿主没有本安装的 KV 数据清理能力，暂不能重装");
   if (scope.home) {
-    removeInstallationFiles(scope.home.directory, scope.project_id, record.install_id);
+    removePluginOwnerFiles(scope.home.directory, scope.project_id, record.plugin_id);
     // An uninstalled installation is installed nowhere (the Home's one install row), so its image slots in the Home go in any scope.
     forgetPluginImageBindings(scope.home.directory, record.plugin_id);
-    if (scope.project_id !== null) removeInstallationFiles(scope.home.directory, null, record.install_id);
+    if (scope.project_id !== null) removePluginOwnerFiles(scope.home.directory, null, record.plugin_id);
   }
   if (!record.retain_private_data) deleteInstallationData?.(record.install_id);
   // This discard's one read of the Home, for every decision its clean-up makes (B27-UN-02).

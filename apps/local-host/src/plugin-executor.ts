@@ -10,7 +10,7 @@ import type { PluginPlatformHome } from "./home-side.js";
 import { openHostSession, pluginTextViews, type HostSession } from "./plugin-host-services.js";
 import { runWithPluginText } from "./web-locale.js";
 import { forgetPluginAgentDefinitions } from "./plugin-instructions.js";
-import { removeInstallationFiles } from "./plugin-sandbox-owner-files.js";
+import { removePluginOwnerFiles } from "./plugin-sandbox-owner-files.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { discardInstallationOwnerData, forgetInstallationRecords, forgetLeftoverInstallationBindings, forgetHomeChoicesOf } from "./plugin-installation-cleanup.js";
 import { readHolders, type InstallHolders } from "./plugin-holders.js";
@@ -144,7 +144,7 @@ export class PluginHostExecutor implements PluginExecutor {
     if (this.options.home) directoryForHome(this.options.home.directory).forgetInstallation(record.install_id, this.options.project_id);
     // An installation that keeps no data keeps no files either (S-64); one that keeps it leaves its folder to the same installation id.
     if (!record.retain_private_data) {
-      if (this.options.home) removeInstallationFiles(this.options.home.directory, this.options.project_id, record.install_id);
+      if (this.options.home) removePluginOwnerFiles(this.options.home.directory, this.options.project_id, record.plugin_id);
       // Its image slots are the plugin's, in the Home: they go once no project has it installed (RAC-2631).
       forgetHomeChoicesOf({ home: this.options.home, project_id: this.options.project_id }, record, holders);
     }

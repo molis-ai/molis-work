@@ -2,7 +2,6 @@ import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, realpa
 import { join } from "node:path";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOwnerFilesDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PLUGIN_LIBRARY_NAME } from "./plugin-database-entries.js";
 
 export const ownerFileErrors = defineErrorCodes("host", {
   owner_file_invalid: "invalid", owner_file_unsafe: "forbidden", owner_file_exists: "conflict",
@@ -40,21 +39,23 @@ export function withOwnerFile<Result>(file: string, flags: number, kind: "file" 
   } finally { closeSync(fd); }
 }
 
-/** Binding is read-only. Only an authorized writer asks for directory creation. */
-export function ownerFilePaths(home: string, declaration: PluginOwnerFilesDeclaration) {
-  if (!PLUGIN_LIBRARY_NAME.test(declaration.store_name)) throw ownerFileErrors.owner_file_invalid("文件根名称无效");
-  const root = realpathSync(home);
+/**
+ * The declared entries under one owner's folder (`base`, `<root>/plugin-files/<owner>/` from `packages/storage`). Binding is read-only. Only
+ * an authorized writer asks for directory creation.
+ */
+export function ownerFilePaths(base: string, declaration: PluginOwnerFilesDeclaration) {
+  const root = realpathSync(base);
   const entries = new Map(declaration.entries.map(entry => [entry.name, entry.kind]));
   const parse = (relative: string, kind?: "file" | "directory") => {
     const parts = ownerFileSegments(relative), top = entries.get(parts[0]!);
     if (!top || (top === "file" && parts.length > 1) || (parts.length === 1 && kind && top !== kind)) {
       throw ownerFileErrors.owner_file_invalid("路径或节点类型不在文件声明中");
     }
-    return { parts, path: join(root, declaration.store_name, ...parts), top };
+    return { parts, path: join(root, ...parts), top };
   };
   const directories = (parts: readonly string[], create: boolean): boolean => {
     let current = root;
-    for (const part of [declaration.store_name, ...parts]) {
+    for (const part of parts) {
       current = join(current, part);
       let stat = ownerFileNode(current);
       if (!stat && create) {

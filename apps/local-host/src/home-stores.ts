@@ -95,7 +95,6 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
       const declared = entry.manifest.databases?.home;
       const library = declared && pluginSyncDatabaseDeclaration(entry.manifest, declared);
       return [
-        ...entry.home_store ? [{ ...entry.home_store, owner: entry.manifest.plugin_uuid }] : [],
         ...library ? [{ path: library.store_name, owner: entry.manifest.plugin_uuid,
           // The plugin's steps go with its library: the upgrade process runs them through the plugin's checks (platform-upgrade-stores.ts).
           library: { baseline: { version: library.version, schema: library.schema, ...library.upgrades ? { upgrades: library.upgrades } : {} } } }] : [],

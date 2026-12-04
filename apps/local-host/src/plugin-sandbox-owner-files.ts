@@ -1,5 +1,4 @@
 import { realpathSync } from "node:fs";
-import { join } from "node:path";
 import { pluginErrors, type PluginDefinition, type PluginOwnerFilesClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginOwnerFilesClient } from "@molis-ai/molis-work-plugin-runtime";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
@@ -8,10 +7,10 @@ import { ensureOwnerFilesBase, isOwnerFilesSegment, removeOwnerFiles } from "@mo
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 
 // The declared files of a plugin (`owner_files`, S-64): the one path rule for an owner's files, `<root>/plugin-files/<owner>/` in `packages/storage`
-// (`ownerFilesBase`), with the installation id as the owner and `<store_name>/` inside. In a partition the root is the partition (`partitionRoot`:
-// personal-space/ or projects/<project>/; deleting it deletes the files with it); for a Home instance it is the Home. An uninstall that keeps no data
-// removes the installation's folder (`removeOwnerFiles`, from the executors' `uninstalled`); one that keeps it leaves the folder to the same
-// installation id, which a reinstall reuses, as it does the private data.
+// (`ownerFilesBase`), with the plugin's UUID as the owner and the declared entries directly inside. In a partition the root is the partition
+// (`partitionRoot`: personal-space/ or projects/<project>/; deleting it deletes the files with it); for a Home instance it is the Home. A root holds
+// one install record per UUID, so the folder is that installation's. An uninstall that keeps no data removes the folder (`removeOwnerFiles`, from
+// the executors' `uninstalled`); one that keeps it leaves the folder to the same UUID, which a reinstall reuses, as it does the private data.
 
 /** Where an installation runs: a partition, or the Home (`project_id: null`). */
 export interface PluginOwnerFilesScope {
@@ -31,31 +30,33 @@ export function ownerFilesRoot(homeDirectory: string, projectId: string | null):
 }
 
 /**
- * A plugin's declared files (`owner_files`, S-64), for every plugin alike: under `<root>/plugin-files/<installation>/<store_name>/`, where the
- * root is the partition the instance runs in (the Home for a Home instance); deleting the partition deletes them with it. A per-partition
- * instance's are its own partition's, never another's. Code run in the ExtensionHost is not told where they are: its `rootPath()` is refused (RAC-354).
+ * A plugin's declared files (`owner_files`, S-64), for every plugin alike, shipped or installed: under `<root>/plugin-files/<plugin_uuid>/`, where
+ * the root is the partition the instance runs in (the Home for a Home instance); deleting the partition deletes them with it. A per-partition
+ * instance's are its own partition's, never another's. The UUID is the one the Host started this definition under, never one the plugin names.
+ * Code run in the ExtensionHost is not told where they are: its `rootPath()` is refused (RAC-354). `base` is for the trusted shell only.
  */
 export function pluginOwnerFilesFor(scope: PluginOwnerFilesScope & { readonly partitionScope?: { readonly install_id: string; readonly partition_id: string } },
-  definition: PluginDefinition, context: Pick<PluginStartContext, "install_id" | "installation_generation" | "requireGrant">, assertActive: () => void): { readonly client: PluginOwnerFilesClient } | undefined {
+  definition: PluginDefinition, context: Pick<PluginStartContext, "install_id" | "installation_generation" | "requireGrant">, assertActive: () => void): { readonly client: PluginOwnerFilesClient; readonly base: string } | undefined {
   const declaration = definition.manifest.owner_files;
   if (declaration === undefined) return undefined;
   if (scope.partitionScope && (scope.partitionScope.install_id !== context.install_id || scope.partitionScope.partition_id !== scope.project_id)) {
     throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_uuid} 的文件只给它在这个分区里的实例`);
   }
   if (!scope.home) throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_uuid} 声明了主人文件，但这个插件平台没有 Home`);
-  const base = ensureOwnerFilesBase(ownerFilesRoot(scope.home.directory, scope.project_id), context.install_id);
-  return createPluginOwnerFilesClient(definition.manifest, declaration, openPluginOwnerFiles(base, declaration),
+  const base = ensureOwnerFilesBase(ownerFilesRoot(scope.home.directory, scope.project_id), definition.manifest.plugin_uuid);
+  const { client } = createPluginOwnerFilesClient(definition.manifest, declaration, openPluginOwnerFiles(base, declaration),
     { install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: permission => context.requireGrant(permission) },
-    definition.execution === "sandbox" ? undefined : join(base, declaration.store_name));
+    definition.execution === "sandbox" ? undefined : base);
+  return { client, base };
 }
 
 /**
- * The platform's cleanup when an installation is uninstalled and keeps no private data: its folder goes, and nothing else (S-64). A folder
- * that is not where the Host made it is refused as this installation's to fix, so the uninstall record stays and a retry can finish it.
+ * The platform's cleanup when an installation is uninstalled and keeps no private data: the plugin's folder in that root goes, and nothing else
+ * (S-64). A folder that is not where the Host made it is refused as this installation's to fix, so the uninstall record stays and a retry can finish it.
  */
-export function removeInstallationFiles(homeDirectory: string, projectId: string | null, installId: string): void {
+export function removePluginOwnerFiles(homeDirectory: string, projectId: string | null, pluginUuid: string): void {
   try {
-    removeOwnerFiles(ownerFilesRoot(homeDirectory, projectId), installId);
+    removeOwnerFiles(ownerFilesRoot(homeDirectory, projectId), pluginUuid);
   } catch (error) {
     if (error instanceof ActionError && error.code === "actions.forbidden") throw pluginErrors.declaration_invalid(error.message);
     throw error;

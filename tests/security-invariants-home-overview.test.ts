@@ -27,7 +27,12 @@ test("S-49 UPP-37 services.overview stamps the installation, writes only declare
   const record = () => ({ install_id: installId, plugin_id: codingManifest.plugin_uuid, state }) as PluginInstanceRecord;
   const context = { install_id: installId };
   const changed: string[] = [];
-  const overview = pluginOverviewFor(codingManifest, context, library, store.db, () => {}, record, id => changed.push(id));
+  // As the overview index joins: one copy of its read per transaction, after the commit; a rolled-back savepoint drops what it registered.
+  const read = () => changed.push(installId);
+  const overview = pluginOverviewFor(codingManifest, context, library, store.db, () => {}, record, (id, hooks) => {
+    assert.equal(id, installId);
+    hooks.afterCommit(read, true);
+  });
   assert.ok(overview, "a plugin that keeps its data in the main database and declares overview kinds is given the client");
   const rows = () => store.db.prepare("SELECT install_id, kind, row_id, state FROM plugin_overview_rows ORDER BY install_id, row_id").all() as Array<{ install_id: string; kind: string; row_id: string; state: string }>;
   const write = (body: Parameters<NonNullable<typeof overview>["join"]>[1]) => library.transaction(async () => {}, tx => overview!.join(tx, body));

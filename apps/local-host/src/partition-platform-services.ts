@@ -6,7 +6,10 @@ import { DUE_REGISTRY_STORE, DueTimer, openDueRegistry, type DueEntryOwner, type
 import { EVIDENCE_STORE, openEvidenceLedger } from "@molis-ai/molis-work-service-evidence";
 import { PERSON_SETTINGS_STORE, openPersonSettings, type PersonSettingsInstallation } from "@molis-ai/molis-work-service-person-settings";
 import { OverviewService, overviewReach, type OverviewGrant, type OverviewLibrary } from "@molis-ai/molis-work-service-search";
-import { createEvidenceContentStore, createLazyFileSecretStore, homeSqlitePath, openHomeSqliteFile, openOverviewIndex, runWithMolisWorkHome, TEXT_SEARCH_STORE } from "@molis-ai/molis-work-storage";
+import {
+  createEvidenceContentStore, createLazyFileSecretStore, derivedIndex, homeSqlitePath, openHomeSqliteFile, openOverviewIndex, runWithMolisWorkHome, TEXT_SEARCH_STORE,
+  type DerivedIndex, type DerivedStanding, type LibraryTransactionHooks,
+} from "@molis-ai/molis-work-storage";
 import { attentionOverviewRows } from "@molis-ai/molis-work-module-attention-resumption";
 import { partitionPluginScope, type PartitionPluginLease } from "./partition-plugin-assembly.js";
 import { liveObservation } from "./observation-live.js";
@@ -185,7 +188,11 @@ export interface PartitionPlatformServicesOptions {
   readonly assembly: { acquire(pluginId: string, partitionId: string, reason: "due"): Promise<PartitionPluginLease> };
   /** Hands the due entry to the woken instance; batch 108 gives the plugins their handler. Without it, waking the instance is the whole of it. */
   readonly deliverDue?: (lease: PartitionPluginLease, entry: DueEntryRecord) => Promise<void>;
-  /** Resolves read-only overview libraries for a changed partition so synced reminder times arm the due timer without waking any plugin (V11). */
+  /**
+   * The overview libraries that stand now in a partition (one installation's, when given), read-only, waking nothing: a changed partition's
+   * are read at once so synced reminder times arm the due timer (V11), and a library is read only while it is among them (C-09). Throws
+   * when that cannot be told now (the catalog cannot be read); an empty answer means none stands. Without it, every library handed in stands.
+   */
   readonly libraries?: (partitionId: string, installId?: string) => readonly OverviewLibrary[];
   readonly expired?: (entries: readonly DueExpiredRecord[]) => void;
   readonly failed?: (entry: DueEntryRecord, error: unknown) => void;
@@ -208,10 +215,14 @@ export function registerPartitionDue(home: string, owner: DueEntryOwner, entry: 
   try { return due.register(owner, entry); } finally { due.close(); }
 }
 
+const overviewKey = (library: OverviewLibrary) => JSON.stringify([library.partition_id, library.install_id]);
+
 export class PartitionPlatformServices {
   readonly due: DueRegistry;
   readonly timer: DueTimer;
   readonly overview: OverviewService;
+  /** The overview index's one scheduler: marks before a plugin's commit, reads after it, and on a read rebuilds what is stale. */
+  private readonly overviewIndex: DerivedIndex<OverviewLibrary>;
   private readonly resolveLibraries?: PartitionPlatformServicesOptions["libraries"];
   private readonly home: string;
 
@@ -240,7 +251,21 @@ export class PartitionPlatformServices {
         this.timer.arm();
       },
       readAttention: library => readAttentionLibrary(this.home, library),
-      rebuilt: (refreshed, failed) => {
+    });
+    this.overviewIndex = derivedIndex<OverviewLibrary>({
+      key: overviewKey,
+      stale: library => this.overview.stale(library),
+      mark: library => this.overview.markDirty(library.partition_id, library.install_id),
+      standing: library => this.overviewStanding(library),
+      derive: library => this.overview.refresh(library) !== null,
+      // Only what the index derived: its rows, and the reminder times it read (`source = overview`); the plugin's own due entries stay.
+      forget: library => {
+        this.overview.removeInstall(library.install_id, library.partition_id);
+        this.due.replaceOverview({ install_id: library.install_id, plugin_id: library.plugin_id, partition_id: library.partition_id }, []);
+        this.timer.arm();
+      },
+    }, {
+      drained: (refreshed, failed) => {
         liveObservation(this.home)?.sink("home").bind({ kind: "background", entry: "background", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null })
           .record({ fact: "home.overview_rebuild", outcome: failed ? "failed" : "succeeded", stage: "rebuild", detail: { refreshed, failed } });
       },
@@ -263,28 +288,48 @@ export class PartitionPlatformServices {
   }
 
   /**
-   * A synchronized write or a restore reached a partition: mark its overview dirty, and when read-only libraries are supplied (either on
-   * this call or via options.libraries), read them immediately on a read-only connection without waking any plugin so synced reminders
-   * update the due registry and arm the timer right away (V11).
+   * Whether `library` stands now: among the libraries the Host resolves for its partition and installation (`current`), known not to be
+   * (`gone`: the partition was deleted, the plugin disabled or uninstalled there), or not known (`unknown`: the catalog cannot be read).
    */
-  partitionChanged(partitionId: string, installId?: string, libraries?: readonly OverviewLibrary[]): void {
-    this.overview.markDirty(partitionId, installId);
-    const source = libraries ?? this.resolveLibraries?.(partitionId, installId);
-    if (!source?.length) return;
-    const matched = source.filter(library => library.partition_id === partitionId && (installId === undefined || library.install_id === installId));
-    if (matched.length > 0) this.overview.refreshDirty(matched);
+  private overviewStanding(library: OverviewLibrary): DerivedStanding {
+    if (!this.resolveLibraries) return "current";
+    const standing = this.resolveLibraries(library.partition_id, library.install_id);
+    return standing.some(other => overviewKey(other) === overviewKey(library)) ? "current" : "gone";
   }
 
   /**
-   * The overview for `caller`: checks what the caller may read now, refreshes only dirty libraries among those allowed partitions
-   * (read-only, starting nothing), then answers what the caller may see. `now` is asked before the read and again before the rows are
-   * handed over (`overview-readers`).
+   * A plugin's write transaction on a library with overview rows (its partition library, or its rows in the partition's main database): the
+   * library is marked before the write commits and read again right after, read-only and waking nothing, so a reminder time it just wrote
+   * arms the timer. Host-only: the hooks are the transaction's, never on the plugin's handle. Nothing here fails the plugin's write.
+   */
+  joinOverview(hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">, library: OverviewLibrary): void {
+    this.overviewIndex.join(hooks, library);
+  }
+
+  /**
+   * A synchronized write or a restore reached a partition: mark its overview dirty, and read the libraries that stand there now at once,
+   * read-only and waking nothing, so synced reminders update the due registry and arm the timer right away (V11). When the libraries cannot
+   * be told now, they stay marked and are read on the next open.
+   */
+  partitionChanged(partitionId: string, installId?: string): void {
+    this.overview.markDirty(partitionId, installId);
+    const matches = (library: OverviewLibrary) => library.partition_id === partitionId && (installId === undefined || library.install_id === installId);
+    this.overviewIndex.retry(matches);
+    let source: readonly OverviewLibrary[];
+    try { source = this.resolveLibraries?.(partitionId, installId) ?? []; } catch { return; }
+    for (const library of source.filter(matches)) this.overviewIndex.derive(library);
+  }
+
+  /**
+   * The overview for `caller`: checks what the caller may read now, reads only the stale libraries among those allowed partitions (read-only,
+   * starting nothing: one now, more one per turn, while the answer says `refreshing`), then answers what the caller may see. `now` is asked
+   * before the read and again before the rows are handed over (`overview-readers`).
    */
   readOverview(caller: ActionCallContext, libraries: readonly OverviewLibrary[], now: () => { readonly readable: readonly string[]; readonly grants: readonly OverviewGrant[] },
     query: { readonly kinds?: readonly OverviewKind[]; readonly limit?: number } = {}): OverviewReadResult & { refreshing?: string[]; unavailable?: string[] } {
     const initial = overviewReach(caller, now());
     const allowed = new Set(initial.map(entry => entry.partition_id));
-    const { pending, unavailable } = this.overview.refreshForRead(libraries.filter(library => allowed.has(library.partition_id)));
+    const { pending, unavailable } = this.overviewIndex.refresh(libraries.filter(library => allowed.has(library.partition_id)));
     let reach = initial;
     const rows = this.overview.read(() => {
       reach = overviewReach(caller, now());
@@ -296,9 +341,18 @@ export class PartitionPlatformServices {
     return { rows, ...(refreshing.length && { updating: true, refreshing }), ...(missing.length && { unavailable: missing }) };
   }
 
+  /** The overview row behind a reminder: the library is read first when it is stale; one that cannot be read now is tried again later. */
+  overviewRow(library: OverviewLibrary, kind: string, rowId: string) {
+    if (this.overview.stale(library) && this.overviewIndex.derive(library) === "failed") {
+      throw new ActionError("actions.plugin_unavailable", "暂时无法读取提醒");
+    }
+    return this.overview.row(library, kind, rowId);
+  }
+
   /** The plugin was disabled in this partition: its due entries and overview rows there go now. */
   pluginDisabled(installId: string, partitionId: string): void {
     this.due.clearInstall(installId, partitionId);
+    this.overviewIndex.drop(library => library.install_id === installId && library.partition_id === partitionId);
     this.overview.removeInstall(installId, partitionId);
     this.timer.arm();
   }
@@ -307,6 +361,7 @@ export class PartitionPlatformServices {
     if (running.get(this.home) === this) running.delete(this.home);
     this.timer.close();
     this.due.close();
+    this.overviewIndex.close();
     this.overview.close();
   }
 }

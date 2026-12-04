@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { nativeSqliteOwnerBoundary, snapshotFileStat, sqliteBaselineTriggers } from '@molis-ai/molis-work-storage';
+import { nativeSqliteOwnerBoundary, snapshotFileStat, sqliteBaselineTriggers, type LibraryTransactionHooks } from '@molis-ai/molis-work-storage';
 import { pluginSyncLibraryManifest, pluginSyncBusinessRecord, pluginSyncDatabaseDeclaration, pluginSyncTriggers, bindPluginSyncProject } from './plugin-sync-database.js';
 import { pluginSyncForVerifiedLibrary } from './plugin-sync-verified-library.js';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-storage';
@@ -15,6 +15,7 @@ import { artifactRowReplication } from "./plugin-artifact-row-sql.js";
 import { openHomePluginDatabaseConnection } from "./plugin-database.js";
 import { openPartitionPluginLibrary, type PartitionPluginScope } from "./partition-plugin-assembly.js";
 import { partitionOverviewLibraries, runningPartitionPlatformServices } from "./partition-platform-services.js";
+import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
 
 /** A plugin library the Host opened, with the services it gives: the client every call goes through, its sync and its pins, if any. */
 export interface OpenedPluginDatabase {
@@ -60,12 +61,20 @@ export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: s
     if (root) pinnedJournal(connections.writer, path);
     else connections.writer.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 1000;");
   } catch (error) { connections.close(); throw error; }
-  // A committed write of a plugin with an overview table, whatever made it (a command, a due handler, its own background work), marks that
-  // partition's overview changed and reads it again at once, read-only and waking nothing, so a reminder time it just wrote arms the timer.
-  const overviewWritten = manifest.overview_projection?.kinds.length ? () => runningPartitionPlatformServices(realHome)?.partitionChanged(scope.partition_id,
-    scope.install_id, partitionOverviewLibraries(realHome, [{ partition_id: scope.partition_id, plugins: [{ install_id: scope.install_id, manifest }] }])) : undefined;
+  // A write of a plugin with an overview table, whatever made it (a command, a due handler, its own background work), joins the overview
+  // index: the library is marked before the write commits and read again right after, read-only and waking nothing, so a reminder time it
+  // just wrote arms the timer.
+  let overview: OverviewLibrary | null | undefined;
+  const overviewChanged = manifest.overview_projection?.kinds.length ? (hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">) => {
+    const services = runningPartitionPlatformServices(realHome);
+    if (!services) return;
+    // Nothing here fails the plugin's write: a library that cannot be told now is marked by the next write, sync or restore.
+    try { overview ??= partitionOverviewLibraries(realHome, [{ partition_id: scope.partition_id, plugins: [{ install_id: scope.install_id, manifest }] }])[0] ?? null; }
+    catch { return; }
+    if (overview) services.joinOverview(hooks, overview);
+  } : undefined;
   return libraryServices({ home: realHome, declaration, business, writer: connections.writer, reader: connections.reader, root, path,
-    partitionId: scope.partition_id, manifest, authorize, instance, close: connections.close, ...(overviewWritten ? { committed: overviewWritten } : {}) });
+    partitionId: scope.partition_id, manifest, authorize, instance, close: connections.close, ...(overviewChanged ? { changed: overviewChanged } : {}) });
 }
 
 /** A library whose rows record pins joins the partition's main database in one commit: SQLite does that only in rollback-journal mode. */
@@ -81,8 +90,8 @@ function libraryServices(options: {
   writer: ReturnType<typeof openReadOnlyHomeSqlite>; reader: ReturnType<typeof openReadOnlyHomeSqlite>;
   root: ProjectArtifactRoot | undefined; path?: string; partitionId?: string; manifest: PluginManifest | undefined;
   authorize: (permission: string) => void; instance: PluginInstance; close(): void;
-  /** Told after a transaction that changed rows committed; never fails the write. */
-  committed?(): void;
+  /** Told of every statement that changed rows, inside the transaction, with its hooks; never fails the write. */
+  changed?(hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">): void;
 }): OpenedPluginDatabase {
   const { home, declaration, business, writer, reader, root, manifest, authorize, instance } = options;
   let closed = false;
@@ -93,7 +102,7 @@ function libraryServices(options: {
     const businessTriggers = business ? sqliteBaselineTriggers(business.schema) : new Map<string,string>();
     const reads = record ? nativeSqliteOwnerBoundary(reader, new Set(record.objects), triggers, businessTriggers) : undefined;
     const writes = record ? nativeSqliteOwnerBoundary(writer, new Set(record.objects), triggers, businessTriggers) : undefined;
-    const client = pluginDatabaseClient({ reader, writer, inTransaction: () => writer.isTransaction, ...(options.committed ? { committed: options.committed } : {}),
+    const client = pluginDatabaseClient({ reader, writer, inTransaction: () => writer.isTransaction, ...(options.changed ? { changed: options.changed } : {}),
       ...(reads && writes ? {perform: <T>(connection: typeof writer, sql: string, parameters: readonly import("@molis-ai/molis-work-contracts/platform/plugin").PluginSqlValue[], mode: 'read' | 'write', run: () => T) => (connection === reader ? reads : writes)(sql, parameters, mode, run)} : {}),
     }, declaration, authorize, instance, () => closed);
     const assertActive = () => { if (closed) throw new Error('PLUGIN_LIBRARY_CLOSED'); authorize('storage:private'); };

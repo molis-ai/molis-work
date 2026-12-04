@@ -113,12 +113,12 @@ test("QEA-14/16 Home attention keeps partial failure, invalid-answer and timeout
     }
     return answer(id);
   };
-  const index = runningPartitionPlatformServices(home.home)!.overview, readSources = index.refreshForRead.bind(index);
+  const services = runningPartitionPlatformServices(home.home)!, readSources = services.readOverview.bind(services);
   const scheduled = Promise.withResolvers<void>();
-  index.markDirty(a.project_id);
-  t.mock.method(index, "refreshForRead", (libraries: Parameters<typeof readSources>[0]) => {
-    const progress = readSources(libraries);
-    if (progress.pending.some(library => library.partition_id === a.project_id)) scheduled.resolve();
+  services.overview.markDirty(a.project_id);
+  t.mock.method(services, "readOverview", (...args: Parameters<typeof readSources>) => {
+    const progress = readSources(...args);
+    if (progress.refreshing?.includes(a.project_id)) scheduled.resolve();
     return progress;
   });
   const pending = read();

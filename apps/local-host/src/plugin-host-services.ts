@@ -359,8 +359,13 @@ function projectServices(options: PluginHostExecutorOptions, manifest: PluginMan
   const attention = pluginAttentionFor(manifest, context, database, ports, assertActive, record);
   const contextLedger = pluginContextLedgerFor(manifest, context, database, ports, assertActive, record);
   const home = options.home?.directory;
-  const overview = pluginOverviewFor(manifest, context, database, ports.connection, assertActive, record, installId => {
-    if (home) runningPartitionPlatformServices(home)?.partitionChanged(options.project_id, installId, [mainOverviewLibrary(home, options.project_id, installId, manifest)]);
+  const overview = pluginOverviewFor(manifest, context, database, ports.connection, assertActive, record, (installId, hooks) => {
+    const services = home ? runningPartitionPlatformServices(home) : undefined;
+    if (!services) return;
+    // Nothing here fails the plugin's write: a library that cannot be told now is marked by the next write, sync or restore.
+    let library;
+    try { library = mainOverviewLibrary(home!, options.project_id, installId, manifest); } catch { return; }
+    services.joinOverview(hooks, library);
   });
   return { ...(attention ? { attention } : {}), ...(contextLedger ? { contextLedger } : {}), ...(overview ? { overview } : {}) };
 }

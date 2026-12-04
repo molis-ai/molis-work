@@ -147,12 +147,14 @@ export function partitionPluginMembershipChanged(home: string, pluginId: string,
   }
 }
 
-/** Reads `partitionId`'s enabled built-in plugin keys read-only without creating `catalog.db` or waking any plugin (`undefined` when no catalog exists; `null` when absent). */
+/**
+ * Reads `partitionId`'s enabled built-in plugin keys read-only without creating `catalog.db` or waking any plugin: `undefined` when no catalog
+ * exists, `null` when the catalog says the partition is not there. A catalog that cannot be read throws: that tells nothing of the partition.
+ */
 function readPartitionReachSync(home: string, partitionId: string): ReadonlySet<string> | null | undefined {
   const catalogPath = path.join(home, "projects", "catalog.db");
   if (!existsSync(catalogPath)) return undefined;
-  let storage: LocalSqliteStorage;
-  try { storage = new LocalSqliteStorage(catalogPath, { readonly: true }); } catch { return null; }
+  const storage = new LocalSqliteStorage(catalogPath, { readonly: true });
   try {
     const projects = new ProjectsModule({
       db: storage.db,
@@ -161,8 +163,6 @@ function readPartitionReachSync(home: string, partitionId: string): ReadonlySet<
       plugins: BUILTIN_PLUGIN_REGISTRY,
     });
     return projectReachablePlugins({ projectPluginMembership: id => projects.query.projectPluginMembership(id) }, partitionId);
-  } catch {
-    return null;
   } finally {
     storage.close();
   }
@@ -328,15 +328,18 @@ export class PartitionPluginHost {
     if (at < 1 || !this.services) return null;
     const [library] = partitionOverviewLibraries(this.home, [{ partition_id: entry.partition_id, plugins: [{ install_id: entry.install_id, manifest }] }]);
     if (!library) throw new ActionError("actions.plugin_unavailable", "暂时无法读取提醒");
-    const row = this.services.overview.row(library, entry.entry_key.slice(0, at), entry.entry_key.slice(at + 1));
+    const row = this.services.overviewRow(library, entry.entry_key.slice(0, at), entry.entry_key.slice(at + 1));
     return typeof row?.fields.title === "string" && typeof row.fields.remind_at === "string" && Date.parse(row.fields.remind_at) === Date.parse(entry.due_at)
       ? { title: row.fields.title } : null;
   }
 
-  /** Resolves enabled read-only overview libraries for one changed partition without waking any plugin or creating any database (V11). */
+  /**
+   * The overview libraries that stand in a partition now (one installation's, when given), resolved read-only without waking any plugin or
+   * creating any database (V11). Empty when the catalog says the partition is not there. Throws when that cannot be told: the catalog cannot be
+   * read, or the Home's install list cannot be read and the installation asked about is not one the Host knows without it.
+   */
   private overviewLibrariesFor(partitionId: string, installId?: string): OverviewLibrary[] {
     const reachable = readPartitionReachSync(this.home, partitionId);
-    // Partition was deleted or does not exist in catalog: never read libraries for it.
     if (reachable === null) return [];
     const libraries: OverviewLibrary[] = [];
     if (installId === undefined || installId === ATTENTION_OVERVIEW_SOURCE) {
@@ -361,7 +364,8 @@ export class PartitionPluginHost {
         offer(installed.install_id, installed.manifest);
       }
     } catch (error) {
-      if (!isHomePluginStoreRefusal(error)) throw error;
+      // The Home's install list cannot be read: what the Host knows without it still stands; the installation asked about is not known.
+      if (!isHomePluginStoreRefusal(error) || (installId !== undefined && ![...candidates.values()].some(entry => entry.install_id === installId))) throw error;
     }
     if (candidates.size > 0) {
       libraries.push(...partitionOverviewLibraries(this.home, [{ partition_id: partitionId, plugins: [...candidates.values()] }]));

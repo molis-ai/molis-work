@@ -14,7 +14,7 @@ export async function writeMainOverviewRows(home: string, store: Pick<LocalProje
   const record = { install_id: installId, plugin_id: manifest.plugin_uuid, state: "running" } as PluginInstanceRecord;
   const context = { install_id: installId };
   const client = pluginOverviewFor(manifest, context, library, store.db, () => {}, () => record,
-    id => runningPartitionPlatformServices(home)?.partitionChanged(projectId, id, [mainOverviewLibrary(home, projectId, id, manifest)]));
+    (id, hooks) => runningPartitionPlatformServices(home)?.joinOverview(hooks, mainOverviewLibrary(home, projectId, id, manifest)));
   if (!client) throw new Error(`${manifest.plugin_uuid} 没有声明主库总览`);
   await library.transaction(async () => {}, tx => client.join(tx, write));
 }

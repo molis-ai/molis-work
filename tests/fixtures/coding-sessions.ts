@@ -25,6 +25,6 @@ export function codingSessions(store: Pick<LocalProjectDatabase, "db" | "path">,
   const record = { install_id: installId, plugin_id: codingManifest.plugin_uuid, state: "running" } as PluginInstanceRecord;
   const context = { install_id: installId };
   const client = pluginOverviewFor(codingManifest, context, library, store.db, () => {}, () => record,
-    id => runningPartitionPlatformServices(overview.home)?.partitionChanged(overview.project_id, id, [mainOverviewLibrary(overview.home, overview.project_id, id, codingManifest)]));
+    (id, hooks) => runningPartitionPlatformServices(overview.home)?.joinOverview(hooks, mainOverviewLibrary(overview.home, overview.project_id, id, codingManifest)));
   return new CodingSessionStore(library, client);
 }

@@ -404,10 +404,10 @@ test("UPP-34 overview index preserves rows on non-ENOENT read errors, clears onl
     assert.equal(services.overview.refresh(libraries[0]!), null, "corrupt library returns null instead of wiping rows");
     assert.deepEqual(services.readOverview(localPerson, libraries, () => ({ readable: ["project-a"], grants: [] })),
       { rows: [], unavailable: ["project-a"] }, "a failed source stays out of the answer and stops the progress poll");
-    assert.throws(() => services.overview.row(libraries[0]!, "task", "keep-me"), { code: "actions.plugin_unavailable" });
+    assert.throws(() => services.overviewRow(libraries[0]!, "task", "keep-me"), { code: "actions.plugin_unavailable" });
     assert.equal(services.due.entries().length, 1, "existing reminder preserved");
     writeFileSync(libraries[0]!.path, original);
-    assert.equal(services.overview.row(libraries[0]!, "task", "keep-me")?.fields.title, "保留", "due delivery recovers without a UI read");
+    assert.equal(services.overviewRow(libraries[0]!, "task", "keep-me")?.fields.title, "保留", "due delivery recovers without a UI read");
     // Remove the library file (genuine ENOENT): refresh clears rows and reminders.
     rmSync(libraries[0]!.path, { force: true });
     assert.equal(services.overview.refresh(libraries[0]!), 0, "missing library (ENOENT) treated as empty");

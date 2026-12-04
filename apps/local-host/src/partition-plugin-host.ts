@@ -196,13 +196,26 @@ export function partitionCommandCompleted(home: string | undefined, partitionId:
   existingPartitionPluginHost(home)?.invalidateProviderViews(partitionId, providerId, askedByPage);
 }
 
+/** The partitions whose roots are on disk, by id. */
+function partitionIdsOnDisk(home: string): string[] {
+  return partitionRootsOnDisk(home).flatMap(root => {
+    const name = path.basename(root);
+    if (name.startsWith(".")) return [];
+    return [root === path.join(home, PERSONAL_SPACE_DIRECTORY) ? PERSONAL_SPACE_PROJECT_ID : name];
+  });
+}
+
 /** A restore replaced the Home's files: every partition's libraries are read into the overview again on its next open, and nothing starts. */
 export function homeRestored(home: string): void {
-  for (const root of partitionRootsOnDisk(home)) {
-    const name = path.basename(root);
-    if (name.startsWith(".")) continue;
-    partitionChanged(home, root === path.join(home, PERSONAL_SPACE_DIRECTORY) ? PERSONAL_SPACE_PROJECT_ID : name);
-  }
+  for (const partitionId of partitionIdsOnDisk(home)) partitionChanged(home, partitionId);
+}
+
+/**
+ * An installation's package was switched (113 item 20 S2): the install id stays, the code and whatever its upgrade wrote do not, so its
+ * libraries are read into the overview again in every partition, as after a synchronized write. Nothing starts.
+ */
+export function installationChanged(home: string, installId: string): void {
+  for (const partitionId of partitionIdsOnDisk(home)) partitionChanged(home, partitionId, installId);
 }
 
 /** The provider its instance in a partition registers, by the one rule every installation's provider follows (`resolveActionProviderId`). */

@@ -146,7 +146,7 @@ test("B42-F01 a Prologue preflight refusal has no usage, and a response held bac
     // Prologue's own code (`assertSchemaSupported` checks nesting before anything is sent), so an earlier throw on the Work side cannot pass this.
     await assert.rejects(actions.invoke(skillAuthoringActions.draft, { intent: "wire preflight" }), { name: "PrologueInferenceError", code: "MODEL_STRUCTURED_UNSUPPORTED" });
     assert.equal(f.requests.length, 0);
-    assert.deepEqual(receipts, [], "a start Prologue refuses leaves no execution record, so there is no receipt and no usage");
+    assert.equal(receipts.length, 0, "a start Prologue refuses leaves no execution record, so there is no receipt and no usage");
 
     f.answer(async () => {
       f.catalog.models.upsert({ ...provider, enabled: false });

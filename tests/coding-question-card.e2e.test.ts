@@ -225,7 +225,7 @@ test("AC-27-5: Coding answers words, a number, a date and a date and time, and a
 const MOD = process.platform === "darwin" ? 4 : 2, SHIFT = 8;
 const KEYS: Record<string, [code: string, keyCode: number, text?: string]> = { Tab: ["Tab", 9], Enter: ["Enter", 13, "\r"], " ": ["Space", 32, " "], ArrowDown: ["ArrowDown", 40] };
 /** A key as the browser takes typing: Tab moves focus, Enter and Space press a button. */
-async function press({ command, sessionId }: { command: <T>(method: string, params: object, session?: string) => Promise<T>; sessionId: string }, key: string, modifiers = 0) {
+async function press({ command, sessionId }: { command: <T>(method: string, params: Record<string, unknown>, session?: string) => Promise<T>; sessionId: string }, key: string, modifiers = 0) {
   const [code, windowsVirtualKeyCode, text] = KEYS[key]!;
   await command("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode, modifiers, ...(text && !modifiers ? { text } : {}) }, sessionId);
   await command("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode, modifiers }, sessionId);

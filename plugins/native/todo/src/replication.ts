@@ -21,7 +21,6 @@ const changeColumns = [
   "after_json", "revision_after", "reverted_by",
 ] as const;
 const requestColumns = ["request_id", "item_id", "created_at"] as const;
-const LIMIT = 100000000;
 
 const todoTracking: PluginSyncCollectionDefinition["tracking"] = [{table:"todo_items",key:[{scope:"projectId"},{literal:"todo"},{column:"id"}],
   revision:{table:"todo_editor_versions",key:[{column:"id",rowColumn:"id"}],column:"revision",rowColumn:"revision"}}];
@@ -66,7 +65,6 @@ export function todoCollection(projectId: string): PluginSyncCollectionDefinitio
       const requests = db.prepare("SELECT * FROM todo_requests WHERE item_id=? ORDER BY request_id").all(id) as Row[];
       const value = { format: 1, spaceId: context.spaceId, item, changes, requests };
       validate(value, id, context.spaceId);
-      size(value);
       return value;
     },
     apply(key, value) {
@@ -78,7 +76,6 @@ export function todoCollection(projectId: string): PluginSyncCollectionDefinitio
         removeTodoOverview(overview, id);
         return;
       }
-      size(value);
       const wire = validate(value, id, context.spaceId);
       const old = db.prepare("SELECT revision FROM todo_items WHERE id=?").get(id) as { revision: number } | undefined;
       const high = db.prepare("SELECT revision FROM todo_editor_versions WHERE id=?").get(id) as { revision: number } | undefined;
@@ -175,9 +172,6 @@ function stamp(value: unknown): boolean { return typeof value === "string" && Nu
 function optionalInstant(value: unknown): boolean { return value === null || typeof value === "string" && isTodoInstant(value); }
 function optionalDate(value: unknown): boolean { return value === null || typeof value === "string" && isTodoDate(value); }
 function optionalTime(value: unknown): boolean { return value === null || typeof value === "string" && isTodoTime(value); }
-function size(value: unknown): void {
-  if (Buffer.byteLength(JSON.stringify(value)) > LIMIT) invalid("待办及历史超过账号容量上限（100 MB），原数据仍保留在本机", "limit");
-}
 function invalid(message = "待办同步数据不合法", code: Parameters<typeof syncError>[0] = "invalid"): never {
   throw syncError(code, message);
 }

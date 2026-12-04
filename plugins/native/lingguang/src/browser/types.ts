@@ -1,10 +1,12 @@
-import type { LingguangConversation, LingguangMessage, LingguangSpark } from "../contract.js";
+import type { LingguangConversation, LingguangMessage, LingguangSpark, LingguangSparkSummary } from "../contract.js";
 import type { UiClientScope, UiClientTranslate as Translate, UiPageView, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 // The type brings `window.molisCopy` and `window.molisFit`, which the workbench page provides; nothing of the package is bundled.
 import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
 
 export type { Translate };
 export type Spark = LingguangSpark;
+/** A list row: the spark without its body, which is read when the spark is opened. */
+export type SparkSummary = LingguangSparkSummary;
 export type Conversation = LingguangConversation;
 export type Message = LingguangMessage;
 /** The view's lifetime, from the browser Host's mount scope: what is started with it ends with it. */
@@ -59,7 +61,7 @@ export interface Elements {
 }
 
 export interface LingguangState {
-  records: Spark[];
+  records: SparkSummary[];
   picks: Set<string>;
   /** The spark open in the editor, and the copy the Host last gave for it (what a save is judged against). */
   selected: Spark | null;
@@ -104,6 +106,8 @@ export interface LingguangPage {
   publishContext(unsaved: boolean): void;
   closingBlank(): void;
   fillEditor(record: Spark): void;
+  /** Reads the whole spark and opens it in the editor; false when it is no longer there. */
+  openRecord(id: string): Promise<boolean>;
   resumeEditor(id: string): void;
   closeWorkspace(): void;
   save(): Promise<Spark | null>;
@@ -121,7 +125,7 @@ export interface LingguangPage {
   syncSelectionBar(): void;
   openWanted(): Promise<void>;
   listFailed(error: unknown): void;
-  selectedRecords(): Spark[];
+  selectedRecords(): SparkSummary[];
   // Installed by the material part.
   readMaterial(path: string, payload: Record<string, unknown>): Promise<Reading | null>;
   askLink(): Promise<string | null>;

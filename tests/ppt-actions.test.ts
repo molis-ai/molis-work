@@ -105,6 +105,14 @@ test("PPT outline: pasted Markdown becomes slides locally; the model path needs 
   assert.deepEqual(appended.presentation.slides.map(slide => slide.title), ["结果", "计划", "风险"]);
   const replaced = await f.bound.invoke(actions.outline, { id: created.id, text: "## 只剩这页\n- 一条", replace: true });
   assert.deepEqual(replaced.presentation.slides.map(slide => slide.title), ["只剩这页"]);
+  // B2 PP1: a deck has no page cap; a 45-page outline lands whole and still appends past 40 (decision 70).
+  const long = Array.from({ length: 45 }, (_, i) => `## 第 ${i + 1} 页\n- 要点`).join("\n");
+  const big = await f.bound.invoke(actions.outline, { id: created.id, text: long, replace: true });
+  assert.equal(big.slide_count, 45);
+  assert.equal(big.presentation.slides.length, 45);
+  const more = await f.bound.invoke(actions.outline, { id: created.id, text: "## 第 46 页\n- 收尾" });
+  assert.equal(more.presentation.slides.length, 46);
+  assert.equal(more.presentation.slides.at(-1)!.title, "第 46 页");
   await assert.rejects(f.bound.invoke(actions.outline, { id: created.id, text: "   " }), { code: "ppt.invalid" });
   await assert.rejects(f.bound.invoke(actions.outline, { id: created.id, text: "## 晚了", expected_version: 1 }), { code: "ppt.conflict" });
   await assert.rejects(f.bound.invoke(actions.outlineAi, { id: created.id, text: "整理一下" }), { code: "actions.connection_required" });

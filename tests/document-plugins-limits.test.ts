@@ -212,7 +212,7 @@ test("extracting tasks again adds no card for a task item longer than the card t
   assert.equal(await cards(), 2);
 });
 
-test("an outline for a deck that already has 40 pages is refused before anything is written or asked of the model", async t => {
+test("B2 PP1: a deck of 40 pages still takes an outline, typed or from the model, with no page cut", async t => {
   const f = await fixture(t);
   const { presentation } = await f.bound.invoke(pptActions.create, { title: "Deck" });
   const full = (await f.bound.invoke(pptActions.update, { id: presentation.id, slides: Array.from({ length: 40 }, (_, index) => ({ title: "S" + index, bullets: ["b"] })) })).presentation;
@@ -221,17 +221,11 @@ test("an outline for a deck that already has 40 pages is refused before anything
   t.after(() => store.close());
   const handlers = createPptActionHandlers({ ...ownPptStores(run => run(store)), modelAvailability: () => ({ available: true }), complete: completeModel(state, "## New\n- point") });
   const caller = { ...f.caller, beforeEffect: async () => {} } as ActionExecutionContext;
-  await assert.rejects(f.bound.invoke(pptActions.outline, { id: full.id, text: "## New\n- point" }), { code: "ppt.invalid" });
-  await assert.rejects(handle(handlers, pptActions.outlineAi.capability_id).handle(caller, { id: full.id, text: "new" }), { code: "ppt.invalid" });
-  assert.equal(state.dispatched, 0, "no model call is spent on an outline that cannot be added");
-  const after = (await f.bound.invoke(pptActions.get, { id: full.id })).presentation;
-  assert.equal(after.version, full.version, "a refused outline is not a new version");
-  assert.equal(after.slides.length, 40);
-  // Replacing still works on a full deck, and a deck with room takes as many pages as fit.
-  const replaced = await f.bound.invoke(pptActions.outline, { id: full.id, text: "## Only\n- one", replace: true });
-  assert.equal(replaced.slide_count, 1);
-  const nearly = (await f.bound.invoke(pptActions.update, { id: full.id, slides: Array.from({ length: 38 }, (_, index) => ({ title: "S" + index, bullets: ["b"] })) })).presentation;
-  const appended = await f.bound.invoke(pptActions.outline, { id: nearly.id, text: "## A\n- 1\n## B\n- 2\n## C\n- 3" });
-  assert.equal(appended.slide_count, 2);
-  assert.equal(appended.presentation.slides.length, 40);
+  const typed = await f.bound.invoke(pptActions.outline, { id: full.id, text: "## A\n- 1\n## B\n- 2" });
+  assert.equal(typed.slide_count, 2);
+  assert.equal(typed.presentation.slides.length, 42);
+  const drafted = await handle(handlers, pptActions.outlineAi.capability_id).handle(caller, { id: full.id, text: "new" }) as { slide_count: number; presentation: { slides: unknown[] } };
+  assert.equal(state.dispatched, 1);
+  assert.equal(drafted.slide_count, 1);
+  assert.equal(drafted.presentation.slides.length, 43);
 });

@@ -288,12 +288,17 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
       };
       box.querySelector('[data-connector-local]')?.addEventListener('submit', event => {
         event.preventDefault(); const form = event.currentTarget;
-        return perform(form.querySelector('button[type=submit]'), resultFor(form), async () => {
+        const submit = form.querySelector('button[type=submit]');
+        return perform(submit, resultFor(form), async () => {
           const environment = Object.fromEntries([...form.querySelectorAll('[data-local-secret]')].map(input => [input.dataset.localSecret, input.value]));
-          output(resultFor(form), globalThis.t.text("workbench.connectors-settings.installing-checking-local-tool-closing-page-does-not"));
-          const result = await api('methods/' + form.dataset.protocol + (form.dataset.protocol === 'cli' ? '/install' : '/connect'), { setup_id: box.dataset.setupId, environment }, 'POST', 600000);
-          form.querySelectorAll('input').forEach(input => { input.value = ''; });
-          await completed(result, form.dataset.protocolService, globalThis.t.text(result.status === 'needs_person' ? "workbench.connectors-settings.client-ready-can-sign" : "workbench.connectors-settings.connection-saved-check-use-its-capabilities-verify-what"));
+          output(resultFor(form), globalThis.t.text("workbench.connectors-settings.starting-checking-local-program-closing-page-does-not"));
+          // D5-04: the program is the person's own; when it is not on this machine the request stays prepared, so the same button
+          // checks again once they have installed it.
+          try {
+            const result = await api('methods/local/connect', { setup_id: box.dataset.setupId, environment }, 'POST', 600000);
+            form.querySelectorAll('input').forEach(input => { input.value = ''; });
+            await completed(result, form.dataset.protocolService, globalThis.t.text("workbench.connectors-settings.connection-saved-check-use-its-capabilities-verify-what"));
+          } catch (error) { if (error?.body?.details?.missing === 'program') submit.textContent = submit.dataset.recheckLabel; throw error; }
         });
       });
       click('[data-connection-check], [data-connection-preview]', async button => {
@@ -389,7 +394,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
       connectionAction('[data-connection-disconnect], [data-connection-manage]', async (scope, button) => {
         const action = button.dataset.connectionManage;
         const result = await api(connectionPath(scope.dataset.connectionScope) + (action ? '/manage' : ''), action ? { action, expected_revision: scope.dataset.connectionRevision } : undefined, action ? 'POST' : 'DELETE');
-        await reload(scope.dataset.connectionService, { message: result.cleanup?.message || result.verification?.reason || globalThis.t.text(action ? "workbench.connectors-settings.connection-status-updated" : "workbench.connectors-settings.account-disconnected-other-accounts-unaffected-sources-that-used") });
+        await reload(scope.dataset.connectionService, { message: result.verification?.reason || globalThis.t.text(action ? "workbench.connectors-settings.connection-status-updated" : "workbench.connectors-settings.account-disconnected-other-accounts-unaffected-sources-that-used") });
       });
       // After a new MCP login or another account added to switch to (§13.2, ASC-59), the new connection offers to take over the old one's
       // uses; the pair only decides what is offered, the switch and removal check both connections themselves.
@@ -564,8 +569,22 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
         advanced.before(note);
       });
       const connectCli = async area => completed(await api('methods/cli/connect', protocolBody(area)), area.dataset.protocolService, globalThis.t.text("workbench.connectors-settings.local-account-check-passed-connection-saved"));
+      // D5-04: the person installs the client; the page only shows which of the states in the markup is true (settings-connector-guide).
+      const showCli = (area, status) => {
+        const view = area.querySelector('[data-cli-state]'); if (!view) return;
+        view.dataset.cliState = status.installed ? 'ready' : status.missing || 'checking';
+        view.querySelector('[data-cli-version]').textContent = status.version || '';
+        if (status.module_command) view.querySelector('[data-cli-module-command]').textContent = status.module_command;
+        area.querySelectorAll('[data-cli-login], [data-cli-connect], [data-cli-configure]').forEach(b => { b.disabled = !status.installed; });
+      };
       protocolAction('[data-cli-detect]', async area => {
-        const status = await api('methods/cli/status', protocolBody(area)); area.querySelector('[data-cli-availability]').textContent = status.binary + ' · ' + globalThis.t.text(status.installed ? "workbench.connectors-settings.installed" : "workbench.connectors-settings.not-installed"); area.querySelectorAll('[data-cli-login], [data-cli-connect], [data-cli-configure]').forEach(b => { b.disabled = !status.installed; }); output(resultFor(area), globalThis.t.text(status.installed ? "workbench.connectors-settings.client-ready-can-sign" : "workbench.connectors-settings.client-wasn-t-detected-install-following-official-instructions"), !status.installed);
+        const status = await api('methods/cli/status', protocolBody(area)); showCli(area, status);
+        output(resultFor(area), globalThis.t.text(status.installed ? "workbench.connectors-settings.client-ready-can-sign" : "workbench.connectors-settings.still-not-found-install-then-recheck"), !status.installed);
+      });
+      // A module client is only known once it has run, and an installed one shows the version it reports.
+      box.querySelectorAll('[data-cli-state="checking"], [data-cli-state="ready"]').forEach(view => {
+        const area = view.closest('[data-protocol]');
+        api('methods/cli/status', protocolBody(area)).then(status => showCli(area, status), error => fail(resultFor(area), error));
       });
       protocolAction('[data-cli-connect]', connectCli);
       const watchCli = (area, id) => perform(null, resultFor(area), async () => {

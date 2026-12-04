@@ -2,7 +2,6 @@
   "exec": [
     "characters.launch",
     "connectors.cli.connect",
-    "connectors.cli.install",
     "connectors.connection.check",
     "connectors.local.execute",
     "work_terminals.open"

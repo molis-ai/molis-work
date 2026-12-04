@@ -565,6 +565,12 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **助理动作网关：** 本条不改。`version` 仍须是整数、本轮找过与调用过的身份照旧记账、停止前的内部编号检查照旧；不经查找按身份直接调用、`version` 可省与 `find-capabilities` 分页，留到 W3 去版本窗口，带 spec 依据另行登记。
   - **对调用方：** 平台自己的调用与自建的 allowlist 一律带提供方（#2563 PR 正文列表）；插件作者引用别的插件的动作时在 `required_actions` 或调用里写对方的 `plugin_uuid` 作 `provider_id`（不写只能到平台动作）；按 `provider_id: "plugin:<id>"` 写死的调用改为裸 UUID。
   - **快照：** `contracts/platform/actions`、`contracts/platform/plugin` 重生成（去掉 `actions.mcp_name_conflict`）；kernel、plugin-runtime、mcp 不在快照范围。
+- **2026-12-03 第 113 批 N-f：Host 不再代装连接用的程序（总规范 D5-04「自研多生态包管理器」整套删）**（开发前阶段，原地改、不留兼容）。
+  - **`platform/integration-drivers`：** 删 `CliDistribution`、`CliReleasePort`、`CliNativeSource`、`CliNativeDistribution`，删 `CliDriver.distribution`、`CliDriver.managed_environment` 与集成包的 `cli_release_hosts`、`cli_release_file_hosts`；新增 `CliDriver.powershell_module`（客户端 `pwsh` 需要的模块，本人用 `Install-Module <模块> -Scope CurrentUser` 自己装）。`install` 只是官方安装说明页，`version` 打印版本（带模块的还须加载该模块）。
+  - **`services/connector-host`：** `ConnectorMethodOption.cli` 多 `missing`（`"program"` 缺程序、`"module"` 缺模块）、`powershell_module`、`module_command`、`version`；需要模块又既无 `installed` 也无 `missing` 的，表示还没检查过（`methods/cli/status` 运行一次才知道）。
+  - **动作：** 删 `connectors.cli.install` 与 `connectors.local.cleanup`；`connectors.cli.prepare` 只收 `service_id`、`display_name`（不再收版本、运行时版本与包源）；`connectors.local.prepare` 的 `source` 只收 `kind: "executable"`（本机已有的程序），别的来源一律 `connector.mcp.configuration`；授权读取结果里不再有 `installation_id`。`npx`、`uvx` 这类本机程序作为 `executable` 照旧放行，它们自己取包、跑不跑安装脚本归本人的工具配置（S-36）。
+  - **对调用方：** 助理、MCP、工作流不再能让 Host 下载或安装客户端，动作说明会让模型请本人自己装；页面按 `missing` 显示缺什么、官方安装入口或一行安装命令，并能「再检查」。Home 不再有 `runtime/connectors/`（原受管安装目录），旧的不读取、不迁移。
+  - **快照：** `contracts/platform/integration-drivers`、`contracts/services/connector-host` 与动作目录重生成。
 - **第 113 批 U 线：每页一个读屏播报口 `window.molisAnnounce`**（#2524；`packages/plugin-sdk/src/page-globals.ts`，S-47）。
   - **新增类型与参数：** `AnnounceOptions = { urgent?: boolean }`；`molisAnnounce(text, options?)` 多一个可选参数，`urgent` 时立即读（assertive），否则礼貌地读一次。
   - **行为：** 页面的两块朗读区由共用反馈脚本建好，复制按钮、`molisToast` 等都经它读；提示条自身的字不再单独朗读。插件画面里的 `molisAnnounce` 转给宿主页读，只认已连接且可见的当前帧，空的不读。

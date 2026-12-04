@@ -89,7 +89,19 @@ export const CONNECTOR_EXPERIENCE_STYLES = `${SERVICE_CONNECTION_ITEM_STYLES}${S
   .settings-connector-copy { display: flex; align-items: center; gap: 12px; padding: 12px 12px; border-radius: 8px; background: var(--rail); }
   .settings-connector-copy code { overflow-wrap: anywhere; font: 12px/1.6 var(--font-mono, monospace); min-width: 0; flex: 1; }
   .settings-connector-copy button { flex: none; }
+  /* One command on one line (D5-04 缺模块): it scrolls sideways rather than breaking, so what is copied is what is read. */
+  .settings-connector-copy--line code { white-space: nowrap; overflow-x: auto; overflow-wrap: normal; }
+  /* The official client's state on this machine (settings-connector-guide renderCliState): every state is in the markup, one shows. */
+  .settings-connector-cli { display: grid; gap: 12px; justify-items: start; }
+  .settings-connector-cli > * { margin: 0; }
+  .settings-connector-cli > [data-cli-when] { display: none; justify-self: stretch; }
+  .settings-connector-cli > [data-cli-when] > p { margin: 0 0 8px; }
+  .settings-connector-cli[data-cli-state="program"] > [data-cli-when="program"], .settings-connector-cli[data-cli-state="module"] > [data-cli-when="module"],
+  .settings-connector-cli[data-cli-state="checking"] > [data-cli-when="checking"], .settings-connector-cli[data-cli-state="ready"] > [data-cli-when="ready"] { display: block; }
+  .settings-connector-cli[data-cli-state="ready"] > [data-cli-detect] { display: none; }
+  .settings-connector-cli__version { color: var(--muted); font-variant-numeric: tabular-nums; }
   .settings-connector-help { border-top: 1px solid var(--line); padding-top: 12px; }
+  .settings-connector-request__footer { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 16px; }
   [data-connectors-settings] summary { cursor: pointer; min-height: 40px; align-content: center; font-size: 13px; color: var(--ink-soft); }
   .settings-connector-help[open] > :not(summary) { margin-top: 12px; }
   .settings-connector-pending { display: grid; gap: 8px; }
@@ -120,6 +132,7 @@ export const CONNECTOR_EXPERIENCE_STYLES = `${SERVICE_CONNECTION_ITEM_STYLES}${S
     [data-connectors-settings] .mw-btn, [data-connectors-settings] summary { min-height: 44px; }
     .settings-connector-search { max-width: none; }
     .settings-connector-copy { align-items: start; flex-direction: column; }
+    .settings-connector-copy--line { align-items: center; flex-direction: row; }
     .settings-connector-alternative > summary small { display: block; margin: 4px 0 8px 16px; }
     [data-connectors-settings] .settings-connector-steps > li { padding-left: 24px; }
     [data-connectors-settings] .settings-connection-row:not(.settings-connection-item > *) { grid-template-columns: 40px minmax(0, 1fr); }

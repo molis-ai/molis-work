@@ -112,7 +112,13 @@ export interface ConnectorMethodOption {
   readonly links: readonly ConnectorSetupLink[];
   readonly mcp?: { readonly endpoint: string; readonly client_registration?: "dynamic" | "manual"; readonly note?: string };
   readonly oauth?: { readonly client_secret_required: boolean; readonly fields: readonly { key: string; label: string; placeholder?: string; required?: boolean }[]; readonly note?: string; /** The local path the sign-in returns to by default; absent for the generic callback. */ readonly callback_path?: string; /** The loopback name that address is registered under, for a provider that takes no numeric IP (the page shows `http://<host>:<port><path>`). */ readonly callback_host?: string; /** Present when the service also declares the device grant: the person types a code on the service's page, and `login_ready` says whether the product has a client for it. */ readonly device?: { readonly login_ready: boolean } };
-  readonly cli?: { readonly binary: string; readonly installed: boolean; readonly install_url: string; readonly setup_available?: boolean; readonly environment_fields?: readonly { readonly name: string; readonly label: string; readonly secret: boolean }[]; readonly note?: string };
+  /**
+   * The service's official client, only ever the one already on this machine: the Host never downloads or installs it (D5-04). `missing`
+   * says what the person still has to install (the program from `install_url`, or the PowerShell module with `module_command`); a client that
+   * needs a module and has neither `installed` nor `missing` has not been checked yet (`methods/cli/status` runs it). `version` is the first
+   * line its version command printed.
+   */
+  readonly cli?: { readonly binary: string; readonly installed: boolean; readonly missing?: "program" | "module"; readonly install_url: string; readonly powershell_module?: string; readonly module_command?: string; readonly version?: string; readonly setup_available?: boolean; readonly environment_fields?: readonly { readonly name: string; readonly label: string; readonly secret: boolean }[]; readonly note?: string };
 }
 
 /**

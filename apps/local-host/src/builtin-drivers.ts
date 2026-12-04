@@ -3,7 +3,7 @@ import type { AccountDriver, CliDriver, DocumentDriver, IntegrationDriverDefinit
 import { INTEGRATION_DRIVERS } from "./plugin-registry.generated.js";
 import type { PublicFeedDriver } from "./public-feed-driver.js";
 
-export type { CliApiBridge, CliDriver, CliNativeDistribution, CliReleasePort, RepositoryGit as ResearchGit } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+export type { CliApiBridge, CliDriver, RepositoryGit as ResearchGit } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 
 function once<T>(make: () => T): () => T {
   let made: { value: T } | undefined;
@@ -34,8 +34,6 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
       return found[0]!;
     };
   }
-  const listed = (pick: (drivers: IntegrationDrivers) => readonly string[] | undefined): readonly string[] =>
-    Object.freeze([...new Set(declared.flatMap(drivers => pick(drivers) ?? []))]);
   function callbackAliases(): readonly OAuthCallbackAlias[] {
     const aliases = declared.flatMap(drivers => drivers.oauth_callback_aliases ?? []), paths = new Set<string>();
     for (const alias of aliases) {
@@ -86,14 +84,6 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
   const localMcpServers = merged<LocalMcpServerDeclaration>(drivers => drivers.local_mcp_servers, "local MCP server");
   const cli = merged<CliDriver>(drivers => drivers.cli, "CLI"), publicFeed = single(drivers => drivers.public_feed, "public-feed driver");
   const documents = collectDocuments();
-  const managedCliEnvironment = (() => {
-    const result: Record<string, string> = {};
-    for (const driver of Object.values(cli)) for (const [key, value] of Object.entries(driver.managed_environment ?? {})) {
-      if (Object.hasOwn(result, key)) throw new Error(`two integrations declare the managed CLI environment variable ${key}`);
-      result[key] = value;
-    }
-    return Object.freeze(result);
-  })();
   const mailboxes = (() => {
     const byService: Record<string, MailboxDriver> = {};
     const ordered: MailboxDriver[] = [];
@@ -125,12 +115,6 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
     marks,
     /** The official CLI drivers, by service: the Host runs only their fixed commands. */
     cli: () => cli,
-    /** The variables every client the Host installed is run with. */
-    managedCliEnvironment: (): Readonly<Record<string, string>> => managedCliEnvironment,
-    /** The PowerShell modules the drivers run: the only ones installed. */
-    powerShellModules: once((): ReadonlySet<string> => new Set(Object.values(cli).flatMap(({ distribution }) => distribution?.kind === "powershell" ? [distribution.module] : []))),
-    cliReleaseHosts: once(() => listed(drivers => drivers.cli_release_hosts)),
-    cliReleaseFileHosts: once(() => listed(drivers => drivers.cli_release_file_hosts)),
     /** The public-feed driver: the platform's source pull asks it, never a package. Its transport and routes are the search layer's types. */
     publicFeed: once((): PublicFeedDriver => publicFeed()() as PublicFeedDriver),
     /** The OAuth return addresses the integrations' services were registered under; every one leads to the same callback handler. */
@@ -160,10 +144,6 @@ export const builtinIntegrationDrivers = DIRECTORY.integrations;
 export const builtinDocumentDriver = DIRECTORY.documents;
 export const builtinDocumentDriverFor = DIRECTORY.documentDriver;
 export const builtinCliDrivers = DIRECTORY.cli;
-export const builtinManagedCliEnvironment = DIRECTORY.managedCliEnvironment;
-export const builtinPowerShellModules = DIRECTORY.powerShellModules;
-export const builtinCliReleaseHosts = DIRECTORY.cliReleaseHosts;
-export const builtinCliReleaseFileHosts = DIRECTORY.cliReleaseFileHosts;
 export const builtinPublicFeedDriver = DIRECTORY.publicFeed;
 export const builtinOAuthCallbackAliases = DIRECTORY.oauthCallbackAliases;
 export const builtinLocalMcpServers = DIRECTORY.localMcpServers;

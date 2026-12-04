@@ -2,14 +2,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assistantConnectionCard, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorSetupAction, connectorSetupExecuteAction, ensureSystemAgentService, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, presentActionResult, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantCard } from "@molis-ai/molis-work-contracts/services/assistant";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
-import { createCliPackageFixture } from "./fixtures/connector-cli-package.js";
+import { useLocalVercel } from "./fixtures/connector-local-cli.js";
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -50,15 +50,19 @@ test("S-37 a prepared local launch continues only for the person, project and se
   assert.equal(result.status, "connected", "the refusals left the request for its own preparer");
 });
 
-test("S-37 a prepared CLI installs and connects only for the person, project and session that prepared it", { timeout: 60_000 }, async t => {
-  const home = await openTestHome(t), source = await createCliPackageFixture(t, home.home), actions = home.host.homeActionClient();
-  const { fromHome, refused } = await continuations(home, (client, caller) => client.invoke(caller, connectorCliActions.prepare, source.input));
-  for (const { who, client, caller, request } of refused) for (const step of [connectorCliActions.install, connectorCliActions.connect])
-    await assert.rejects(client.invoke(caller, step, request), { code: "connector.setup.foreign_request" }, `${who}: ${step.capability_id}`);
-  assert.equal(source.downloads(), 0, "a refused install downloads nothing");
+test("S-37 a prepared CLI connects only for the person, project and session that prepared it", { timeout: 60_000 }, async t => {
+  const home = await openTestHome(t), cli = useLocalVercel(t, home.home), actions = home.host.homeActionClient();
+  const { fromHome, refused } = await continuations(home, (client, caller) => client.invoke(caller, connectorCliActions.prepare, cli.input));
+  for (const { who, client, caller, request } of refused)
+    await assert.rejects(client.invoke(caller, connectorCliActions.connect, request), { code: "connector.setup.foreign_request" }, who);
+  assert.deepEqual(cli.calls(), [], "a refused continuation runs nothing");
   assert.deepEqual(withConnectorConnections(home.home, store => store.list()), [], "a refused continuation connects and saves nothing");
-  const installed = await actions.invoke(preparer, connectorCliActions.install, fromHome) as { status: string };
-  assert.equal(installed.status, "needs_person"); assert.equal(source.downloads(), 1);
+  // The preparer gets past the initiator check and only then fails on the client's account check (nobody has signed in yet): without
+  // this, a request that stopped recording its initiator would be refused for everyone, and every refusal above would still pass.
+  await assert.rejects(actions.invoke(preparer, connectorCliActions.connect, fromHome), (error: { code?: string }) => {
+    assert.notEqual(error.code, "connector.setup.foreign_request", "the request was left for its own preparer"); return true;
+  });
+  assert.ok(cli.calls().length > 0, "its own preparer reached the person's client");
 });
 
 test("S-37 a prepared credential-free MCP connects only for the person, project and session that prepared it", { timeout: 60_000 }, async t => {
@@ -90,26 +94,17 @@ test("S-37 a prepared request is read only for the person, project and session t
   assert.ok(read.setup, "the preparer still reads the setup it prepared");
 });
 
-// RAC-1479: a refused cancel leaves the request prepared and its managed install directory and staged material in place; only its
-// preparer cancels it, which is what removes the managed directory.
+// RAC-1479: a refused cancel leaves the request prepared; only its preparer cancels it.
 test("S-37 a prepared request is cancelled only for the person, project and session that prepared it", { timeout: 60_000 }, async t => {
-  const home = await openTestHome(t), source = await createCliPackageFixture(t, home.home), actions = home.host.homeActionClient();
-  const { fromHome, refused } = await continuations(home, (client, caller) => client.invoke(caller, connectorCliActions.prepare, source.input));
-  assert.equal((await actions.invoke(preparer, connectorCliActions.install, fromHome) as { status: string }).status, "needs_person");
-  const installations = join(home.home, "runtime", "connectors", "installs"), [installation] = readdirSync(installations);
-  assert.ok(installation, "installing left the managed directory behind");
-  const directory = join(installations, installation!), downloads = source.downloads();
-  const state = () => actions.invoke(preparer, connectorManagementActions.authorization, fromHome) as Promise<{ status: string; installation_ready?: boolean }>;
-  assert.equal((await state()).status, "prepared"); assert.equal((await state()).installation_ready, true);
+  const home = await openTestHome(t), cli = useLocalVercel(t, home.home), actions = home.host.homeActionClient();
+  const { fromHome, refused } = await continuations(home, (client, caller) => client.invoke(caller, connectorCliActions.prepare, cli.input));
+  const state = () => actions.invoke(preparer, connectorManagementActions.authorization, fromHome) as Promise<{ status: string }>;
+  assert.equal((await state()).status, "prepared");
   for (const { who, client, caller, request } of refused)
     await assert.rejects(client.invoke(caller, connectorManagementActions.cancel, request), { code: "connector.setup.foreign_request" }, who);
   assert.equal((await state()).status, "prepared", "a refused cancel did not end the request of its own preparer");
-  assert.equal((await state()).installation_ready, true, "a refused cancel kept the installation");
-  assert.equal(existsSync(directory), true, "a refused cancel left the managed install directory in place");
-  assert.equal(source.downloads(), downloads, "a refused cancel installed nothing more");
   assert.equal((await actions.invoke(preparer, connectorManagementActions.cancel, fromHome) as { status: string }).status, "cancelled",
     "the preparer still cancels its own request");
-  assert.deepEqual(readdirSync(installations), [], "its own cancel removed the managed install directory");
 });
 
 // ASC-69: the action snapshot leaves `result_view` out of its hash, so this pins the declaration that makes the Assistant draw a

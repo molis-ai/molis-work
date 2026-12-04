@@ -6,7 +6,8 @@ import { delimiter, join } from "node:path";
  * An official client the person already installed: a program on `PATH`. It keeps its sign-in and call history in its own state directory
  * (`CLI_FIXTURE_STATE`, inherited like any other setting of the person's), and exits when it runs inside the Home or sees an inherited
  * `*_SECRET` (the marker this sets) or any `MOLIS_WORK_*` name, so a test that reaches its account proves the client ran in the person's directory with the person's
- * environment and without the Host's own.
+ * environment and without the Host's own. Every start is recorded before those checks, so a test that expects no start sees one even
+ * when the client was also given the wrong directory or environment.
  */
 export function useLocalCli(t: TestContext, home: string, binary: string, script: string) {
   const bin = join(home, "person-bin"), state = join(home, "person-cli-state"); mkdirSync(bin, { recursive: true }); mkdirSync(state, { recursive: true });
@@ -14,9 +15,9 @@ export function useLocalCli(t: TestContext, home: string, binary: string, script
   writeFileSync(program, `#!${realpathSync(process.execPath)}
 import fs from 'node:fs';import path from 'node:path';
 const own=process.env.CLI_FIXTURE_STATE,args=process.argv.slice(2),command=args.join(' ');
+fs.appendFileSync(path.join(own,'calls.jsonl'),JSON.stringify(args)+'\\n');
 if(process.env.ASC_PRIVATE_HOST_SECRET||Object.keys(process.env).some(name=>name.startsWith('MOLIS_WORK_')))process.exit(9);
 if(${JSON.stringify(homes)}.includes(path.resolve(process.cwd())))process.exit(8);
-fs.appendFileSync(path.join(own,'calls.jsonl'),JSON.stringify(args)+'\\n');
 ${script}`, { mode: 0o755 });
   // A second client in the same Home shares the directory and the environment the first one set (and restores).
   if (process.env.CLI_FIXTURE_STATE !== state) {

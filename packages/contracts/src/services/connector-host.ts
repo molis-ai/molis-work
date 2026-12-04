@@ -117,7 +117,8 @@ export interface ConnectorMethodOption {
    * `ready`, or what the person still has to install (`missing_program`: the program from `install_url`; `missing_module`: the PowerShell
    * module with `module_command`), `unchecked` for a client that needs a module the person has not asked to check, or `check_failed` when
    * that check ran but could not tell (a crash, a timeout, a blocked script). Reading a method or `methods/cli/status` never runs the client;
-   * only the person's `methods/cli/check` (or signing in) does. `version` is the first line its version command printed, after a check.
+   * only the person's `methods/cli/check` runs this check (signing in runs the client's own login command, never the check). `version` is
+   * the first line its version command printed, after a check.
    */
   readonly cli?: { readonly binary: string; readonly state: "ready" | "missing_program" | "missing_module" | "unchecked" | "check_failed"; readonly install_url: string; readonly powershell_module?: string; readonly module_command?: string; readonly version?: string; readonly setup_available?: boolean; readonly environment_fields?: readonly { readonly name: string; readonly label: string; readonly secret: boolean }[]; readonly note?: string };
 }

@@ -56,6 +56,15 @@ export function expireConnectorAuthorizations(home: string, now = Date.now()): v
   const rows = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET status='expired' WHERE status IN ('prepared','pending') AND expires_at<? RETURNING id").all(now)) as Array<{ id: string }>;
   for (const row of rows) { invalidateConnectorRequests(home, row.id); clearConnectorAuthorizationPresentation(home, row.id); }
 }
+/**
+ * A CLI request that was mid-check when the Host stopped has no client left to finish it, and it keeps its original lifetime: at Host
+ * start it reads as failed, so the person can retry it within that lifetime or start again instead of waiting for it to run out.
+ */
+export function failInterruptedCliAuthorizations(home: string): void {
+  if (!existsSync(homeSqlitePath(home, "connectors"))) return;
+  const rows = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET status='failed' WHERE status='pending' AND json_extract(setup_json,'$.method')='cli' RETURNING id").all()) as Array<{ id: string }>;
+  for (const row of rows) { invalidateConnectorRequests(home, row.id); clearConnectorAuthorizationPresentation(home, row.id); }
+}
 export function finishConnectorAuthorization(home: string, state: string, status: "connected" | "cancelled" | "failed" | "expired", connectionId?: string) {
   const rows = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET status=?, connection_id=COALESCE(?,connection_id) WHERE state_hash=? AND status='pending' AND expires_at>=? RETURNING id").all(status, connectionId ?? null, hash(state), Date.now())) as Array<{ id: string }>;
   for (const row of rows) {

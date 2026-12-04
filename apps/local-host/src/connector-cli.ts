@@ -79,7 +79,7 @@ function versionCommand(spec: CliDriver): readonly string[] {
     : spec.version ?? ["--version"];
 }
 /**
- * {@link cliAvailability} after running the client's version command, only when the person asks (the check button, or signing in): the
+ * {@link cliAvailability} after running the client's version command, only from the person's check ({@link checkCli}; signing in never runs it): the
  * client's version, and whether its PowerShell module loads. Only PowerShell's own "no such module" answer is `missing_module`; a crash,
  * a timeout or a blocked script is `check_failed`, with no install command. A plain client whose version command fails stays `ready`.
  */

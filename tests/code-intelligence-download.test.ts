@@ -8,6 +8,10 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createCodeIntelligence, ensureTool, languageServerSettings } from "@molis-ai/molis-work-service-agent-host";
+import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+
+/** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */
+const findProgram = (name: string): string | null => resolveLocalExecutable(name, process.env.PATH ?? "");
 
 // A test builds the executable it "installed"; the fetcher itself is exercised with an injected installer.
 function toolHome(): { readonly root: string; readonly tools: string; close(): void } {
@@ -29,6 +33,7 @@ test("Q5 CLS-01: a tool already installed is reused, and the install runs once",
   try {
     let installs = 0;
     const options = {
+      findProgram,
       toolsRoot: home.tools,
       allow: () => true,
       install: async ({ destination }: { readonly destination: string }) => { installs += 1; installFake(destination); },
@@ -53,9 +58,10 @@ test("Q5 CLS-01: a tool already installed is reused, and the install runs once",
 test("Q5 CLS-02: downloads off is a refusal, and a failed install leaves nothing behind", async () => {
   const home = toolHome();
   try {
-    await assert.rejects(ensureTool(spec, { toolsRoot: home.tools, allow: () => false, install: async () => undefined }), /downloads are off/u);
+    await assert.rejects(ensureTool(spec, { findProgram, toolsRoot: home.tools, allow: () => false, install: async () => undefined }), /downloads are off/u);
     let run = 0;
     await assert.rejects(ensureTool(spec, {
+      findProgram,
       toolsRoot: home.tools, allow: () => true,
       install: async ({ destination }: { readonly destination: string }) => { run += 1; installFake(destination); throw new Error("the registry hung up"); },
     }), /could not install fake-lsp@1\.2\.3: the registry hung up/u);
@@ -92,7 +98,7 @@ test("Q5: a downloaded server is actually started for a round and closed with it
     writeFileSync(join(workspace, "src/a.ts"), "export function greet(): string {\n  return 'hi';\n}\n");
     process.env.FAKE_LSP_LOG = join(home.root, "server.log");
     let installs = 0;
-    const intelligence = createCodeIntelligence({
+    const intelligence = createCodeIntelligence({ findProgram,
       servers: [{ extensions: [".ts"], command: "/nonexistent/fake-lsp", languageId: "typescript", install: spec }],
       rootPath: workspace,
       tools: { root: home.tools, allow: () => true, registry: "https://registry.npmjs.org" },
@@ -112,6 +118,7 @@ test("Q5: scoped packages and build versions can be installed; a local command i
     const scoped = { package: "@scope/fake-lsp", version: "1.2.3+build.7", bin: "fake-lsp" } as const;
     let installs = 0;
     const downloaded = await ensureTool(scoped, {
+      findProgram,
       toolsRoot: home.tools, allow: () => true,
       install: async ({ destination }: { readonly destination: string }) => { installs += 1; installFake(destination); },
     });
@@ -132,7 +139,7 @@ test("Q5: scoped packages and build versions can be installed; a local command i
       mkdirSync(join(workspace, "src"), { recursive: true });
       writeFileSync(join(workspace, "src/a.ts"), "export function greet(): string {\n  return 'hi';\n}\n");
       process.env.FAKE_LSP_LOG = join(home.root, "local.log");
-      const intelligence = createCodeIntelligence({
+      const intelligence = createCodeIntelligence({ findProgram,
         servers: [{ extensions: [".ts"], command: "fake-lsp-local", languageId: "typescript",
           install: { package: "not-downloaded", version: "9.9.9", bin: "not-downloaded" } }],
         rootPath: workspace,
@@ -165,7 +172,7 @@ chmod +x "$DEST/node_modules/.bin/fake-lsp"
   process.env.PATH = `${bin}${process.env.PATH ? `:${process.env.PATH}` : ""}`;
   process.env.MOLIS_WORK_ENCRYPTION_KEY = "must-not-reach-npm";
   try {
-    const tool = await ensureTool(spec, { toolsRoot: home.tools, allow: () => true, registry: "https://registry.example.test" });
+    const tool = await ensureTool(spec, { findProgram, toolsRoot: home.tools, allow: () => true, registry: "https://registry.example.test" });
     assert.equal(tool.source, "downloaded");
     const recorded = readFileSync(log, "utf8").split("\n");
     assert.ok(recorded.includes("--ignore-scripts"), recorded.join(" "));

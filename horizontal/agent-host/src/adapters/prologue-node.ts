@@ -24,6 +24,7 @@ import { createNodeConversationBoards, createNodeCoordination, createNodeInferen
 import type { ConversationBoards } from "./prologue-conversation-board.js";
 import { createWorkGraphs } from "./prologue-work-graphs.js";
 import { createContinuationStarts } from "./prologue-collaboration.js";
+import { createRoundResourceExpiry } from "./prologue-round-resources.js";
 import { createNodePluginOperations, createNodePort, createNodeRuntime, directoriesIdle } from "./prologue-node-port.js";
 import { createPrologueRecovery } from "./prologue-recovery.js";
 import { actionDispatchReceipts } from "./prologue-review-effects.js";
@@ -182,7 +183,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const starts = createContinuationStarts(async id => (await index.read(id).catch(() => undefined))?.owner);
   // The board rule needs the boards, and the boards need the runtime: the rule reads them once they exist, and refuses before.
   let boardRule: ((who: { session: import("@prologue/sdk").ExactRef<"session"> }, board: string, action: "read" | "write") => boolean) | undefined;
-  runtime = await createNodeRuntime(options, host, effects.storageGuard, task => dispatchGuards.exit(() => schedule.run(task)), () => surfaceHost, {
+  runtime = await createNodeRuntime(options, effects, task => dispatchGuards.exit(() => schedule.run(task)), () => surfaceHost, {
     forRun: runId => state.dispatchChecks.get(runId),
     onAdmitted: async request => {
       const { parentRunId, parentSessionId, childSessionId, node } = request;
@@ -229,7 +230,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const platformMemory = createPrologueMemory(runtime, effects, memoryAuthority.binding);
   const pluginOperations = createNodePluginOperations(options, effects.host, runtime, decisions);
   const closePluginOperations = onFailureClose(() => pluginOperations?.close());
-  const conversationBoards: ConversationBoards = createNodeConversationBoards(options, host, runtime, index, state);
+  const conversationBoards: ConversationBoards = createNodeConversationBoards(options, effects.host, runtime, index, state);
   boardRule = conversationBoards.access(options.boardPermission);
   // Board events live only in the process: each conversation board is matched with its project cell again.
   const boardFailures = await conversationBoards.resync();
@@ -257,10 +258,12 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const closeCheckpoints = onFailureClose(() => checkpoints?.close());
   const { inference, close: stopInference } = createNodeInference(runtime, credentials, dispatchGuards);
   const closeInference = onFailureClose(stopInference);
+  const roundResources = createRoundResourceExpiry(runtime);
+  const closeRoundResources = onFailureClose(() => roundResources.close());
   const recovery = createPrologueRecovery({ runtime, index, state, checkpoints });
   const readQuestion = questionReader(runtime);
   const port = createNodePort({ runtime, starts, effects, memoryAuthority, host, options, state, index, dispatchGuards, surfaces, mcpLibrary, platformMemory, credentials, stepBoards, conversationBoards, workGraphs, delegations,
-    messages, waitsPort, checkpoints, approvals, schedule, recovery, readQuestion,
+    messages, waitsPort, checkpoints, approvals, schedule, recovery, readQuestion, roundResources,
     shutdown: async () => {
       await closeReceipts();
       for (const controller of state.actionControllers.values()) controller.abort();
@@ -268,7 +271,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       state.childActionControllers.clear(); state.childAdmissions.clear(); state.subagentListeners.clear();
       state.actionControllers.clear();
       await closeNodeResources(closeSurfaces, [closeMemoryAuthority, closeEffects, closeMcp, closeInference, closeStepBoards, closeBoardFollowing, closeMessages, closeChecks,
-        closeReviews, closeCheckpoints, closePluginOperations, closeDelegations, closeRuntime]);
+        closeReviews, closeCheckpoints, closePluginOperations, closeDelegations, closeRoundResources, closeRuntime]);
     } });
 
   return Object.assign(new PrologueAgentAdapter({

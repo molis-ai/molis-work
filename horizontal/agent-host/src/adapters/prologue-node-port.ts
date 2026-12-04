@@ -3,6 +3,7 @@ import { personalContinuationOpenings } from "./prologue-session-opening.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
 import { childRoleRestorer } from "./prologue-child-setup.js";
 import { stopSdkRun } from "./prologue-stop-run.js";
+import { parentsFirst, purgeConversation } from "./prologue-session-purge.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { bindExistingWorkDelegation } from "./prologue-work-delegation.js";
 import { subagentAuthorityProblem } from "./prologue-subagent-conversation.js";
@@ -10,7 +11,7 @@ import { answerPending, readPendingQuestion, childQuestionScope } from "./prolog
 import { readOriginalInput, resolveOriginalInput, originalInputIdByKey, sessionNotifier } from "./prologue-original-inputs.js";
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
-import { WORKSPACE_COMMAND_RECEIPT_KIND, isTerminalEventType, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type ModelRequestObserved, type QueuedTask, type Runtime, type SessionOpeningReader, type StorageGuard, type SubagentHandle } from "@prologue/sdk";
+import { WORKSPACE_COMMAND_RECEIPT_KIND, isTerminalEventType, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type ModelRequestObserved, type QueuedTask, type Runtime, type SessionOpeningReader, type SubagentHandle } from "@prologue/sdk";
 import { AGENT_TEXT_MATERIAL_CHARS, type AgentCommandOutput, type AgentReviewReceipt, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MAX_SKILL_BODY_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { GATEWAY_TOOLS, HOST_GOVERNED_TOOLS } from "./prologue-action-gateway.js";
@@ -50,12 +51,17 @@ const RESOURCE_ITEM_MAX_BYTES = 32 * 1024 * 1024;
 export const SUBAGENT_DEFAULT_TURNS = 20;
 
 /** The Prologue runtime on the Node host, with the Host's limits, posture and the rules every round runs under. */
-export function createNodeRuntime(options: PrologueNodeAdapterOptions, host: NodeHost, storageGuard: StorageGuard, runScheduled: (task: QueuedTask) => Promise<void>, surfaceHost: () => PrologueSurfaces | undefined, dispatchChecks: DispatchChecks, conditionCheckers: ConditionCheckers, memoryAccess: ReturnType<typeof createPrologueMemoryAuthority>, modelRequests: RoundState["modelRequests"], starts: ContinuationStarts,
+/**
+ * The Runtime is given the effects layer's own host and guard, never the Node host underneath: a refused start's board
+ * write is judged in `runtimeHost` (S-18), so a Runtime on the bare host would let it through. Taking the effects
+ * whole keeps the bare host out of reach here.
+ */
+export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: Pick<PrologueEffects, "runtimeHost" | "storageGuard">, runScheduled: (task: QueuedTask) => Promise<void>, surfaceHost: () => PrologueSurfaces | undefined, dispatchChecks: DispatchChecks, conditionCheckers: ConditionCheckers, memoryAccess: ReturnType<typeof createPrologueMemoryAuthority>, modelRequests: RoundState["modelRequests"], starts: ContinuationStarts,
   boardAccess: NonNullable<Parameters<typeof createRuntime>[0]["boardAccess"]>, sessionsReach: (from: ExactRef<"session">, to: ExactRef<"session">) => boolean) {
   return createRuntime({
     app: options.app,
-    host,
-    storageGuard,
+    host: effects.runtimeHost,
+    storageGuard: effects.storageGuard,
     memoryAuthority: memoryAccess.authority,
     ...(memoryAccess.promotion ? { memoryPromotion: memoryAccess.promotion } : {}),
     ...(memoryAccess.sources ? { memorySources: memoryAccess.sources } : {}),
@@ -84,7 +90,7 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, host: Nod
     // at a time; a step waits up to a week, like a request.
     // One intake batch holds the 50 originals one call may send (Prologue's default is 30; images from one folder are one batch).
     config: { ...(options.memory ? { memory: options.memory.policy } : {}), delivery: { defaultTtlMs: 7 * 24 * 60 * 60 * 1000, maxPeopleBodyChars: 24_000 }, background: { outliveRun: true, maxPerSession: 4 }, waits: { maxDeadlineMs: 7 * 24 * 60 * 60 * 1000 }, agent: { maxTurns: SUBAGENT_DEFAULT_TURNS }, skill: { maxBodyChars: MAX_SKILL_BODY_CHARS }, tool: { deferToolSchemasBeyond: 32, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: 1000, maxBytes: 64 * 1024 }, inputWaitTtlMs: 24 * 60 * 60 * 1000, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
-      ...(options.referenceKinds?.length && options.questionTypes?.includes("reference") ? { askUserReferenceKinds: options.referenceKinds } : {}) }, context: { maxInstructionChars: MAX_COMPOSED_INSTRUCTION_CHARS, maxUntrustedChars: AGENT_TEXT_MATERIAL_CHARS }, resource: { publish: { maxBytes: RESOURCE_ITEM_MAX_BYTES, maxTotalBytes: 128 * 1024 * 1024 }, intake: { maxItemsPerBatch: 50, maxItemBytes: RESOURCE_ITEM_MAX_BYTES, maxBatchBytes: 128 * 1024 * 1024 } }, model: { images: { maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: 4 } } },
+      ...(options.referenceKinds?.length && options.questionTypes?.includes("reference") ? { askUserReferenceKinds: options.referenceKinds } : {}) }, context: { maxInstructionChars: MAX_COMPOSED_INSTRUCTION_CHARS, maxUntrustedChars: AGENT_TEXT_MATERIAL_CHARS }, resource: { publish: { maxBytes: RESOURCE_ITEM_MAX_BYTES, maxTotalBytes: 512 * 1024 * 1024 }, intake: { maxItemsPerBatch: 50, maxItemBytes: RESOURCE_ITEM_MAX_BYTES, maxBatchBytes: 128 * 1024 * 1024 } }, model: { images: { maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: 4 } } },
     network: { model: true, mcp: true, loopback: true },
     posture: { sandbox: options.reviewQueue ? "workspace-write" : "read-only" },
     // A step's wait only says what the step waits for and ends the run; what it rests on is checked when it is registered (prologue-checkers.ts).
@@ -279,6 +285,12 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
       if (active?.live()) await active.stop?.();
     });
   };
+  const purge = async (sessionId: string) => {
+    const index = await deps.index.read(sessionId);
+    if (!index) return;
+    await purgeConversation(deps, index);
+    deps.state.sessions.delete(sessionId);
+  };
   return {
     lifecycle: {
       async readOwner(ref) {
@@ -307,6 +319,19 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
         const ended = await end(ref);
         await deps.conversationBoards.remove(ref.session_id);
         return ended;
+      },
+      async removeProject(projectId) {
+        const owned = parentsFirst(await deps.index.ownedBy(projectId));
+        // Every conversation still open ends and loses its board first; the purges after take the sub-tasks along.
+        for (const index of owned) {
+          const ref = { runtime_id: PROLOGUE_RUNTIME_ID, session_id: index.ref.id };
+          const session = await deps.runtime.sessions.open(index.ref);
+          if (!session || session.state === "purged") continue;
+          await end(ref);
+          await deps.conversationBoards.remove(index.ref.id);
+        }
+        for (const index of owned) await purge(index.ref.id);
+        await deps.conversationBoards.removeProject(projectId);
       },
     },
     create: (input, execution) => deps.effects.start(execution, async () => {

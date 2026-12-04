@@ -31,7 +31,7 @@ function initialState(): TodoState {
   return {
     view: "today", query: "", items: [], counts: {}, today: "", listSeq: 0, selected: null, works: [], worksTimer: 0,
     watchWorksUntil: 0, history: [], backlinks: [], linkPool: [], picked: new Set(), undo: null, noteView: null, noteTimer: 0, saveTimer: 0,
-    saving: null, dirtyKeys: new Set(), busy: false, quickAttempt: null, dropped: new Set(), detailTicket: 0, reminders: [],
+    saving: null, dirtyKeys: new Set(), read: null, busy: false, quickAttempt: null, dropped: new Set(), detailTicket: 0, reminders: [],
     reminderSeq: 0, batchSeq: 0, batches: [], focusBatch: "", choices: new Map(), linkRelation: "blocked_by",
   };
 }

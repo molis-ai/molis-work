@@ -28,7 +28,7 @@ pub(super) async fn handle(
         "/v1/im/shares" => {
             let local = string(input, "localProjectId", 500)?;
             let title = string(input, "title", 200)?;
-            let id = crate::sync::blob_store::checksum(
+            let id = crate::digest::checksum(
                 json!([auth.origin, auth.application, user.id, local])
                     .to_string()
                     .as_bytes(),

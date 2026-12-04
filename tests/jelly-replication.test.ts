@@ -10,7 +10,7 @@ import type { SyncEvent } from "@molis-ai/molis-work-contracts/platform/sync-tra
 import type { JellyItem, JellyNote } from "@molis-ai/molis-work-plugin-jelly";
 
 const at = "2026-10-01T08:00:00.000Z";
-const note = (id: string, title: string): JellyNote => ({ id, title, body: `${title} 的正文`, day: null, revision: 1, created_at: at, updated_at: at });
+const note = (id: string, title: string): JellyNote => ({ id, title, body: `${title} 的正文`, day: null, revision: 1, created_at: at, updated_at: at, other_title: null, body_marks: [] });
 const item = (id: string, title: string): JellyItem => ({ id, title, kind: "event", category_id: "uncategorized", notes: "", start_date: "2026-10-20", end_date: "2026-10-20",
   start_time: null, end_time: null, time_zone: "Asia/Shanghai", reminder_minutes: null, completed_at: null, revision: 1, created_at: at, updated_at: at });
 
@@ -48,7 +48,7 @@ test("Jelly syncs one row per key, a note and an entry travelling on their own, 
   events.forEach(event => f.replicas[1]!.receive(event));
   const received = b!.read(store => ({ note: store.get("note", "n1"), item: store.get("item", "i1") }));
   assert.equal(received.note?.title, "计划"); assert.equal(received.item?.title, "评审");
-  // An arriving row is a new revision here, so a page holding the old one meets a conflict instead of writing over it.
+  // An arriving row is a new revision here, so a page holding the old one merges by line instead of writing over it (#75).
   assert.ok(received.note!.revision > 1);
   assert.equal(f.replicas[1]!.next(), null, "what arrived is not sent back");
   // UPP-35: an entry that arrived is in the receiving partition's overview as it would be had it been written there (batch 108).

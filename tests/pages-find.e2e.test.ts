@@ -225,7 +225,9 @@ test("QA-033: Pages find remains usable under the real workbench tabs and after 
   await frame.waitFor("document.querySelector('[data-pages-editor-status]')?.dataset.mwState === 'saved'");
   const after = openPagesStore(b.homeDirectory, projectId);
   try {
-    assert.deepEqual(after.get(record.id).body.content, [paragraph("Saved replacement at the start"), ...content.slice(1)]);
+    // Compared with the document as the store keeps it: each top-level block carries its id (roadmap item 75), kept by the replacement.
+    const [first, ...rest] = record.body.content ?? [];
+    assert.deepEqual(after.get(record.id).body.content, [{ ...(first as Record<string, unknown>), content: paragraph("Saved replacement at the start").content }, ...rest]);
   } finally { after.close(); }
   await closeFind();
   await b.reloadPage();

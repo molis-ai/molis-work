@@ -100,6 +100,7 @@ export type PrologueStopCategory =
   | "outcome-unknown"
   | "path-protected"
   | "storage-unavailable"
+  | "room-full"
   | "model-error";
 
 /** Classify a Prologue stop reason / error string into a stable stop category for localized UI presentation. */
@@ -110,6 +111,10 @@ export function classifyPrologueStopReason(reason: string): PrologueStopCategory
   if (/\bEFFECT_RECONCILE_REQUIRED\b|\breconcile-required\b/u.test(trimmed)) return "outcome-unknown";
   if (/\bROOT_PATH_PROTECTED\b/u.test(trimmed)) return "path-protected";
   if (/\bSTORAGE_UNAVAILABLE\b/u.test(trimmed)) return "storage-unavailable";
+  // What this Home is handling at once has filled the pool: not the model, and not this round's own limit. The runtime
+  // reports this and its other size limits (one resource too large, too many staged, an import too big) under one code;
+  // only the pool's own message names the total capacity, so the others keep their earlier words.
+  if (/\bRESOURCE_LIMIT_EXCEEDED\b[\s\S]*\btotal (?:resource )?capacity limit\b/u.test(trimmed)) return "room-full";
   if (/^MEMORY_SCOPE_DENIED(?:\b|:)/u.test(trimmed)) return "memory-permission";
   if (/too many tool turns|AGENT_BUDGET_EXCEEDED.*turn|maxTurns|of its \d+ turns/iu.test(trimmed)) return "turn-limit";
   if (/MODEL_CONTEXT_OVERFLOW|CONTEXT_BUDGET_EXCEEDED|context.?length.?exceeded|maximum context length|prompt is too long/iu.test(trimmed)) return "context-overflow";

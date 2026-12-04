@@ -1,5 +1,5 @@
 import { NO_FAVICON_LINK, activeUiIntlLocale, activeUiLocale, escapeHtml as esc, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { FormRecord, FormSubmissionRecord } from "./contract.js";
+import { questionContent, type FormRecord, type FormSubmissionRecord } from "./contract.js";
 
 function localized(key: string, fallback: string): string {
   return tryUiText(key) ?? fallback;
@@ -23,7 +23,7 @@ function resolveFillHtmlLang(locale?: string): string {
  * (specs/archive/work-placement §6: forms are shared without a hosted collector).
  */
 export function formFillPageHtml(form: FormRecord, locale?: string): string {
-  const data = { format: FORM_ANSWER_FORMAT, form_id: form.id, form_version: form.version, title: form.title, description: form.description, questions: form.questions };
+  const data = { format: FORM_ANSWER_FORMAT, form_id: form.id, form_version: form.version, title: form.title, description: form.description, questions: form.questions.map(questionContent) };
   const initialLang = resolveFillHtmlLang(locale);
   return `<!doctype html>
 <html${initialLang ? ` lang="${esc(initialLang)}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

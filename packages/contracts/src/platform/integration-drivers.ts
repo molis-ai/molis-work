@@ -212,10 +212,13 @@ export interface PublicFeedDriver<Transport = unknown, Routes = unknown> {
   routeResolver(): Routes;
 }
 
-/** Git as a repository snapshot runs it: the arguments after `-C <directory>`. Tests pass their own. */
+/**
+ * Git as a repository snapshot runs it: the arguments after `-C <directory>`, resolving to its standard output. The Host starts it (no
+ * shell, its own environment, C-06); a driver never starts a program itself. Tests pass their own.
+ */
 export type RepositoryGit = (directory: string, args: readonly string[]) => Promise<string>;
 export interface RepositoryDriver {
-  read(home: string, request: RepositoryReadRequest, options?: { signal?: AbortSignal; git?: RepositoryGit }): Promise<RepositoryReadResult>;
+  read(home: string, request: RepositoryReadRequest, options: { readonly signal?: AbortSignal; readonly git: RepositoryGit }): Promise<RepositoryReadResult>;
 }
 
 /**

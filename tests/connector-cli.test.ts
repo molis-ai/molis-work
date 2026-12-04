@@ -8,15 +8,19 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import { withConnectorConnections, connectorRecordActions, connectorCliActions, CONNECTOR_RECORDS_READ, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
 
-// C-06: a client on PATH gets the Host's environment without C-06's list, an inherited *_SECRET or the Host's own MOLIS_WORK_* settings; the
-// rest, and a variable its driver sets, reach it.
-test("C-06 a CLI client gets the Host's environment without C-06's list, an inherited *_SECRET or MOLIS_WORK_* settings", async () => {
+// C-06: a client on PATH gets the Host's environment without C-06's launch group, an inherited *_SECRET, the Host's own MOLIS_WORK_* settings
+// or a relative PATH entry; the redirect group the person set (their gitconfig, cargo home, npmrc: user decisions 95 and 96) and the rest,
+// and a variable its driver sets, reach it.
+test("C-06 a CLI client gets the Host's environment without C-06's launch group, an inherited *_SECRET or MOLIS_WORK_* settings; the person's redirect settings are kept", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-cli-env-"));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
-  const seen = join(home, "env.json"), names = ["PATH", "NODE_OPTIONS", "HOST_INHERITED_SECRET", "MOLIS_WORK_CLI_PROBE", "CLI_KEPT_PROBE"] as const;
+  const seen = join(home, "env.json"), names = ["PATH", "NODE_OPTIONS", "HOST_INHERITED_SECRET", "MOLIS_WORK_CLI_PROBE", "CLI_KEPT_PROBE", "GIT_CONFIG_GLOBAL",
+    "CARGO_HOME", "NPM_CONFIG_USERCONFIG"] as const;
   const prior = Object.fromEntries(names.map(name => [name, process.env[name]]));
   writeFileSync(join(home, "gh"), `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(seen)},JSON.stringify(process.env));process.stdout.write(JSON.stringify({id:1,login:'Alex'}));`, { mode: 0o755 });
-  Object.assign(process.env, { PATH: `${home}:${prior.PATH}`, NODE_OPTIONS: "--no-warnings", HOST_INHERITED_SECRET: "must-not-inherit", MOLIS_WORK_CLI_PROBE: "host-only", CLI_KEPT_PROBE: "kept" });
+  Object.assign(process.env, { PATH: `${home}:./relative-bin:${prior.PATH}`, NODE_OPTIONS: "--no-warnings", HOST_INHERITED_SECRET: "must-not-inherit",
+    MOLIS_WORK_CLI_PROBE: "host-only", CLI_KEPT_PROBE: "kept", GIT_CONFIG_GLOBAL: "/person/.gitconfig", CARGO_HOME: "/person/.cargo",
+    NPM_CONFIG_USERCONFIG: "/person/.npmrc" });
   try {
     await connectCli(home, { serviceId: "github", displayName: "Env" });
     const env = JSON.parse(readFileSync(seen, "utf8")) as Record<string, string>;
@@ -24,6 +28,10 @@ test("C-06 a CLI client gets the Host's environment without C-06's list, an inhe
     assert.equal(env.HOST_INHERITED_SECRET, undefined);
     assert.equal(env.MOLIS_WORK_CLI_PROBE, undefined);
     assert.equal(env.CLI_KEPT_PROBE, "kept");
+    assert.equal(env.GIT_CONFIG_GLOBAL, "/person/.gitconfig");
+    assert.equal(env.CARGO_HOME, "/person/.cargo");
+    assert.equal(env.NPM_CONFIG_USERCONFIG, "/person/.npmrc");
+    assert.equal(env.PATH?.split(":").includes("./relative-bin"), false, "a relative PATH entry does not reach the client");
     assert.equal(env.NO_COLOR, "1");
   } finally {
     for (const name of names) if (prior[name] === undefined) delete process.env[name]; else process.env[name] = prior[name];

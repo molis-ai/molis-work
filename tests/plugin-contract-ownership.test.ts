@@ -48,6 +48,8 @@ test("RAC-820: Form, Lingguang, PPT and Dataset each expose their own public con
     FORM_PROJECT_PLUGIN_ID: "form",
     FORM_ARTIFACT_TYPE_ID: "io.molis.work.form.questionnaire",
     FORM_ARTIFACT_SCHEMA_VERSION: 1,
+    formContent: form.formContent,
+    questionContent: form.questionContent,
   });
   assert.deepEqual({ ...lingguang }, {
     LINGGUANG_PLUGIN_ID: "1664eed4-14e6-4a1d-816d-0583cff24bab",
@@ -61,6 +63,8 @@ test("RAC-820: Form, Lingguang, PPT and Dataset each expose their own public con
     PPT_SUBJECT_KIND: "presentation",
     PPT_ARTIFACT_TYPE_ID: "io.molis.work.ppt.deck",
     PPT_ARTIFACT_SCHEMA_VERSION: 1,
+    deckContent: ppt.deckContent,
+    slideContent: ppt.slideContent,
   });
   assert.deepEqual({ ...dataset }, {
     DATASET_PLUGIN_ID: "2c190cf4-acdf-4090-b805-ddfbc6327da3",
@@ -70,6 +74,7 @@ test("RAC-820: Form, Lingguang, PPT and Dataset each expose their own public con
     DATASET_BODY_BYTES: 1_000_000,
     DATASET_TABLE_BODY_BYTES: 8_000_000,
     datasetSaveBodyBytes: dataset.datasetSaveBodyBytes,
+    datasetContent: dataset.datasetContent,
   });
 });
 
@@ -94,6 +99,7 @@ test("RAC-823: Todo and Pages each expose their own public contract (PG-111)", (
     PAGES_PROJECT_PLUGIN_ID: "pages",
     PAGES_ARTIFACT_TYPE_ID: "io.molis.work.pages.document",
     PAGES_ARTIFACT_SCHEMA_VERSION: 1,
+    pagesBodyContent: pages.pagesBodyContent,
   });
 });
 

@@ -7,6 +7,7 @@ import { extractActionDelegation, inspectActionDeclarations, parsePluginManifest
 import { actionDelegationMatches } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionDelegationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createPagesActionHandlers, ownPagesStores, pagesActions, pagesManifest, PagesStore, PAGES_DATABASE, PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS, PAGES_SUBJECT_KIND, PAGES_FOLDER_KIND, type PagesSql } from "@molis-ai/molis-work-plugin-pages";
+import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
 import { goalsDeliverableActions, goalsArtifactInputActions } from "@molis-ai/molis-work-plugin-goals";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -157,7 +158,7 @@ test("APR-07/08: publication pins the document's current association, and an exp
   assert.deepEqual(version?.payload, { title: edited.title, page_id: edited.id, goal_id: "", body: edited.body });
 });
 
-test("APR-07/08: actual Pages writes still reject wrong targets and stale versions without side effects, and ignore undeclared fields", async t => {
+test("APR-07/08: actual Pages writes still reject wrong targets without side effects, never overwrite a later body from an older read, and ignore undeclared fields", async t => {
   const f = fixture(); t.after(() => f.close());
   const document = (await f.bound.invoke(pagesActions.create, { title: "Original", markdown: "Original" })).document;
   const other = fixture(); t.after(() => other.close());
@@ -167,11 +168,19 @@ test("APR-07/08: actual Pages writes still reject wrong targets and stale versio
   ]) await assert.rejects(f.bound.invoke(pagesActions.update, input), { code: "pages.not_found" });
   assert.deepEqual(f.store.get(document.id), document);
   // An undeclared field is dropped before the handler (batch 113 W1-b): the update is the declared one.
-  const edited = (await f.service.invoke(caller, pagesActions.update, { id: document.id, markdown: "Later body", expected_version: document.version, extra: "not declared" }) as { document: typeof document }).document;
+  const edited = (await f.service.invoke(caller, pagesActions.update, { id: document.id, markdown: "Later body", read_version: document.version, extra: "not declared" }) as { document: typeof document }).document;
   const persisted = f.store.get(document.id);
-  await assert.rejects(f.bound.invoke(pagesActions.update, { id: document.id, markdown: "Must not overwrite", expected_version: document.version }), { code: "pages.conflict" });
-  assert.deepEqual(f.store.get(document.id), persisted);
-  assert.deepEqual(persisted.body, { type: "doc", content: [{ type: "paragraph", attrs: { note: "" }, content: [{ type: "text", text: "Later body" }] }] });
+  const later = { type: "paragraph", attrs: { note: "" }, content: [{ type: "text", text: "Later body" }] };
+  assert.deepEqual(pagesBodyContent(persisted.body), { type: "doc", content: [later] });
   assert.equal(persisted.version, edited.version);
   assert.equal(JSON.stringify(persisted).includes("not declared"), false, "the dropped field is stored nowhere in the page");
+  // Roadmap item 75 (保存合并): was "a save on an older read is refused (pages.conflict)". Now it lands without overwriting:
+  // both saves changed the one block that read had, so both are kept: this save's where the block stood, the later body right
+  // after it as a marked copy of it.
+  const merged = (await f.bound.invoke(pagesActions.update, { id: document.id, markdown: "Must not overwrite", read_version: document.version })).document;
+  const stored = f.store.get(document.id).body;
+  assert.deepEqual(pagesBodyContent(stored), { type: "doc", content: [{ ...later, content: [{ type: "text", text: "Must not overwrite" }] }, later] });
+  const blocks = stored.content as { attrs: { id: string; copy_of?: string } }[];
+  assert.equal(blocks[1]?.attrs.copy_of, blocks[0]?.attrs.id, "the later body is kept and marked as the other version");
+  assert.equal(merged.version, edited.version + 1);
 });

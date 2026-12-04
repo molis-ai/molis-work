@@ -113,3 +113,21 @@ test('S-136 PCSYNC-06/25 stopping a plugin while awaiting a token cannot dispatc
   assert.match(f.service.status().error!, /实例或授权已变化/); assert.equal(f.service.status().unavailable.length, 1);
   f.tokenGate(async () => {}); f.enabled(true); await f.service.run(); assert.equal(f.calls().mutations, 1); assert.equal(f.service.status().collections[0]!.pending, 0);
 });
+
+test('PCSYNC-06 stopping a round releases a pending token wait and ignores its late completion', {timeout:5000}, async t => {
+  const f=fixture(t);
+  const {promise:waiting,resolve:arrived}=Promise.withResolvers<void>();
+  const {promise:token,resolve:finish}=Promise.withResolvers<void>();
+  f.tokenGate(async()=>{arrived();await token;});
+  const first=f.service.run();
+  assert.equal(f.service.run(),first);
+  await waiting;
+  await f.service.setDevice(false);
+  finish();
+  await first;
+  assert.equal(f.calls().networkCalls,0);
+  assert.equal(f.pending(),1);
+  f.tokenGate(async()=>{});
+  await f.service.run();
+  assert.equal(f.calls().networkCalls,1);
+});

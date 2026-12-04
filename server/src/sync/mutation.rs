@@ -1,0 +1,220 @@
+use super::change_store;
+use crate::error::{ApiResult, Failure, require};
+use crate::validation::{fields, integer, string};
+use serde_json::{Value, json};
+use worker::D1Database;
+
+pub(super) struct Mutation<'a> {
+    pub namespace: &'a str,
+    pub policy_revision: i64,
+    pub operation: &'a str,
+    pub key: &'a str,
+    pub base: i64,
+    pub payload: String,
+    pub attachments: String,
+    pub action: &'static str,
+    pub source: Option<i64>,
+    pub fingerprint: String,
+}
+
+impl<'a> Mutation<'a> {
+    pub async fn parse(
+        value: &'a Value,
+        action: &'static str,
+        source: Option<i64>,
+    ) -> ApiResult<Self> {
+        fields(
+            value,
+            &["namespace", "policyRevision", "mutation", "attachments"],
+        )?;
+        let references = value["attachments"]
+            .as_array()
+            .ok_or(Failure(400, "INVALID_BLOBS"))?;
+        require(references.len() <= 2000, 400, "INVALID_BLOBS")?;
+        let mut seen = std::collections::HashSet::new();
+        for reference in references {
+            fields(reference, &["digest", "size"])?;
+            let digest = super::protocol::digest_field(reference, "digest")?;
+            require(seen.insert(digest), 400, "INVALID_BLOBS")?;
+            require(
+                (1..=100000000).contains(&integer(reference, "size")?),
+                400,
+                "INVALID_BLOBS",
+            )?;
+        }
+        let namespace = string(value, "namespace", 2500)?;
+        let policy_revision = integer(value, "policyRevision")?;
+        let m = &value["mutation"];
+        fields(m, &["operationId", "key", "base", "value"])?;
+        require(
+            !m["value"].is_null() || references.is_empty(),
+            400,
+            "INVALID_BLOBS",
+        )?;
+        let operation = string(m, "operationId", 150)?;
+        let key = string(m, "key", 500)?;
+        let base = integer(m, "base")?;
+        let payload = m["value"].to_string();
+        require(payload.len() <= 524288, 413, "ITEM_TOO_LARGE")?;
+        let identity = fingerprint_input(m, &value["attachments"], action, source)?;
+        let fingerprint = crate::digest::checksum(identity.as_bytes()).await?;
+        Ok(Self {
+            namespace,
+            policy_revision,
+            operation,
+            key,
+            base,
+            payload,
+            attachments: value["attachments"].to_string(),
+            action,
+            source,
+            fingerprint,
+        })
+    }
+
+    pub async fn replay(&self, db: &D1Database, space: &str) -> ApiResult<Option<i64>> {
+        change_store::replay(db, space, self.namespace, self.operation, &self.fingerprint).await
+    }
+
+    pub async fn commit(&self, db: &D1Database, space: &str) -> ApiResult<Value> {
+        // A new event returns its revision from the guarded insert. Only replays
+        // need to load and verify the original fingerprint, even after pruning.
+        let inserted = change_store::prepare_insert(db, space, self)?
+            .first::<i64>(Some("revision"))
+            .await;
+        let revision = match inserted {
+            Ok(Some(revision)) => revision,
+            result => {
+                if let Some(revision) = self.replay(db, space).await? {
+                    return Ok(json!({"accepted":true,"revision":revision}));
+                }
+                return Err(match result {
+                    Err(error) => write_failure(&error.to_string()),
+                    Ok(_) => Failure(503, "SYNC_UNAVAILABLE"),
+                });
+            }
+        };
+        if self.action == "write" && self.payload != "null" && self.base > 0 {
+            change_store::fold_continuous_edit(
+                db,
+                space,
+                self.namespace,
+                self.key,
+                self.base,
+                revision,
+            )
+            .await?;
+        }
+        Ok(json!({"accepted":true,"revision":revision}))
+    }
+}
+
+// Existing receipts hash a five-element array, with a sixth element only for historical restores.
+fn fingerprint_input(
+    m: &Value,
+    attachments: &Value,
+    action: &str,
+    source: Option<i64>,
+) -> ApiResult<String> {
+    let (key, base, value) = (&m["key"], &m["base"], &m["value"]);
+    Ok(match source {
+        Some(revision) => {
+            serde_json::to_string(&(key, base, value, attachments, action, revision))?
+        }
+        None => serde_json::to_string(&(key, base, value, attachments, action))?,
+    })
+}
+
+fn write_failure(text: &str) -> Failure {
+    if text.contains("SYNC_RECOVERY_MISSING") {
+        return Failure(404, "SYNC_RECOVERY_MISSING");
+    }
+    if text.contains("SYNC_ITEM_PURGED") {
+        return Failure(409, "SYNC_ITEM_PURGED");
+    }
+    if text.contains("SYNC_ITEM_EXPIRED") {
+        return Failure(409, "SYNC_ITEM_EXPIRED");
+    }
+    if text.contains("SYNC_BLOB_NOT_READY") {
+        return Failure(409, "SYNC_BLOB_NOT_READY");
+    }
+    if text.contains("SYNC_QUOTA_EXCEEDED") {
+        return Failure(413, "SYNC_QUOTA_EXCEEDED");
+    }
+    if text.contains("SYNC_VERSION_CONFLICT")
+        || text.contains("SYNC_POLICY_CONFLICT")
+        || text.contains("UNIQUE constraint")
+    {
+        return Failure(409, "SYNC_CONFLICT");
+    }
+    Failure(503, "SYNC_UNAVAILABLE")
+}
+
+pub(super) async fn restore(
+    db: &D1Database,
+    space: &str,
+    request: &Value,
+    row: &Value,
+    base: i64,
+    source: Option<i64>,
+) -> ApiResult<Value> {
+    let policy_revision = integer(request, "policyRevision")?;
+    let value: Value = serde_json::from_str(string(row, "value", 524288)?)?;
+    let attachments: Value = serde_json::from_str(string(row, "attachments", 524288)?)?;
+    let input = json!({
+        "namespace": request["namespace"],
+        "policyRevision": policy_revision,
+        "mutation": {"operationId": request["operationId"], "key": request["key"], "base": base, "value": value},
+        "attachments": attachments,
+    });
+    Mutation::parse(&input, "restore", source)
+        .await?
+        .commit(db, space)
+        .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fingerprints_match_stored_write_archive_and_restore_receipts() {
+        let mutation = json!({"operationId":"op","key":"键","base":2,"value":{"a":1}});
+        let attachments = json!([{"digest":"abc","size":7}]);
+        for (action, source) in [
+            ("write", None),
+            ("archive", None),
+            ("restore", None),
+            ("restore", Some(1)),
+        ] {
+            let mut stored = json!(["键", 2, {"a":1}, [{"digest":"abc","size":7}], action]);
+            if let Some(revision) = source {
+                stored.as_array_mut().unwrap().push(json!(revision));
+            }
+            assert_eq!(
+                fingerprint_input(&mutation, &attachments, action, source).unwrap(),
+                stored.to_string()
+            );
+        }
+    }
+
+    #[test]
+    fn rejected_writes_keep_trigger_status_and_public_code() {
+        for (trigger, status, code) in [
+            ("SYNC_RECOVERY_MISSING", 404, "SYNC_RECOVERY_MISSING"),
+            ("SYNC_ITEM_PURGED", 409, "SYNC_ITEM_PURGED"),
+            ("SYNC_ITEM_EXPIRED", 409, "SYNC_ITEM_EXPIRED"),
+            ("SYNC_BLOB_NOT_READY", 409, "SYNC_BLOB_NOT_READY"),
+            ("SYNC_QUOTA_EXCEEDED", 413, "SYNC_QUOTA_EXCEEDED"),
+            ("SYNC_VERSION_CONFLICT", 409, "SYNC_CONFLICT"),
+            ("SYNC_POLICY_CONFLICT", 409, "SYNC_CONFLICT"),
+            ("UNIQUE constraint failed", 409, "SYNC_CONFLICT"),
+            ("other storage failure", 503, "SYNC_UNAVAILABLE"),
+        ] {
+            assert_eq!(
+                write_failure(&format!("D1_ERROR: {trigger}")),
+                Failure(status, code)
+            );
+        }
+    }
+}

@@ -1,5 +1,5 @@
 use crate::auth::Credentials;
-use crate::sync::protocol::{ApiResult, Failure, require};
+use crate::error::{ApiResult, Failure, require};
 use serde_json::Value;
 use worker::*;
 

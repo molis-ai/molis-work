@@ -1,3 +1,5 @@
+import { liveMarks } from "@molis-ai/molis-work-plugin-sdk/merge";
+import { renderNote } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TodoItem } from "../contract.js";
 import { paintDraft } from "./detail-head.js";
 import { installWorks, renderHistory, renderLinks, renderSources, renderWorks } from "./detail-panels.js";
@@ -43,6 +45,20 @@ function patchFromEditor(page: TodoPage): Record<string, unknown> {
     else patch[name] = page.field(name).value || null;
   }
   return patch;
+}
+
+/**
+ * What another writer changed that the person had not seen, kept beside the field the save merged it into: the other
+ * title under the title, and each run of their lines in the notes (as long as those lines still stand) under the notes.
+ */
+function paintOtherEdits(page: TodoPage): void {
+  const item = page.state.selected;
+  const title = item?.other_title ? [uiText.text("todo.detail.other-title", { title: item.other_title })] : [];
+  const notes = item ? liveMarks(page.field("notes").value, item.notes_marks).map((mark) => uiText.text("todo.detail.other-edit", { line: mark.start + 1, text: mark.text.trim() })) : [];
+  for (const [box, lines] of [[page.$("[data-todo-title-other]"), title], [page.$("[data-todo-notes-marks]"), notes]] as const) {
+    const html = lines.map((text) => renderNote({ text })).join("");
+    if (box.innerHTML !== html) box.innerHTML = html;
+  }
 }
 
 async function readDetail(page: TodoPage, id: string) {
@@ -92,6 +108,7 @@ export function installDetail(page: TodoPage): void {
   const fillEditor = (item: TodoItem) => {
     const switching = !state.selected || state.selected.id !== item.id;
     state.selected = item;
+    state.read = { revision: item.revision, title: item.title, notes: item.notes };
     state.dirtyKeys = new Set();
     clearTimeout(state.saveTimer);
     state.saveTimer = 0;
@@ -122,6 +139,7 @@ export function installDetail(page: TodoPage): void {
     renderSources(page, item);
     renderLinks(page, item);
     renderHistory(page);
+    paintOtherEdits(page);
     if (switching) state.works = [];
     renderWorks(page);
     void page.loadWorks(item);
@@ -169,16 +187,39 @@ export function installDetail(page: TodoPage): void {
     }
     titleError(false);
     const patch = patchFromEditor(page);
+    const read = state.read ?? { revision: target.revision, title: target.title, notes: target.notes };
     const sent = new Set(state.dirtyKeys);
     state.dirtyKeys = new Set();
     const run = async () => {
       try {
-        // Carries the revision the fields were typed against: Todo refuses a title or notes rewrite if the todo changed since.
-        const payload = await page.post(target, "", { ...patch, expected_revision: target.revision });
+        // Carries what the title and notes were typed against: what another writer changed since is merged in by line,
+        // not overwritten and not refused (roadmap item 75).
+        const payload = await page.post(target, "", { ...patch, read_revision: read.revision, read_title: read.title, read_notes: read.notes });
         const detail = await page.request<DetailPayload>("GET", `/items/${encodeURIComponent(target.id)}`);
         if (!state.selected || state.selected.id !== target.id) return;
-        state.selected = payload.item;
-        el.heading.textContent = payload.item.title;
+        const item = payload.item;
+        state.selected = item;
+        // A merged text is put in place in the field, unless the person typed on while it saved: then what they typed
+        // stays, and the next save merges it against what this one sent.
+        const next = { ...read };
+        for (const name of ["title", "notes"] as const) {
+          if (state.dirtyKeys.has(name)) {
+            if (typeof patch[name] === "string") next[name] = patch[name];
+            continue;
+          }
+          const area = name === "title" ? title : notes;
+          if (area.value !== item[name]) {
+            const start = area.selectionStart ?? 0, end = area.selectionEnd ?? start;
+            area.value = item[name];
+            area.setSelectionRange(Math.min(start, area.value.length), Math.min(end, area.value.length));
+            fitArea(area);
+          }
+          next[name] = item[name];
+        }
+        if (!state.dirtyKeys.has("title") && !state.dirtyKeys.has("notes")) next.revision = item.revision;
+        state.read = next;
+        el.heading.textContent = item.title;
+        paintOtherEdits(page);
         state.history = detail.history || [];
         state.backlinks = detail.backlinks || [];
         renderHistory(page);
@@ -204,6 +245,7 @@ export function installDetail(page: TodoPage): void {
     state.saveTimer = window.setTimeout(() => { state.saveTimer = 0; void page.flush().catch(() => undefined); }, ["title", "notes", "waiting"].includes(name) ? 600 : 50);
   };
   page.queueSave = queueSave;
+  page.paintOtherEdits = () => paintOtherEdits(page);
 
   page.closeDetail = async () => {
     state.detailTicket++;

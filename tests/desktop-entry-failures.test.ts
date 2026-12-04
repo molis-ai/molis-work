@@ -113,16 +113,22 @@ function log(stderr: string, directory: string, event: string, area: string, err
 }
 
 // Each process entry loads its own module graph from the build, starting from itself: a module cycle that reads a value before its
-// module has run breaks only the entries that reach that module first (batch 113 W1-f ①b broke `im-server` this way).
+// module has run breaks only the entries that reach that module first (batch 113 W1-f ①b broke `im-server` this way). The material workers
+// start their one job as they load and answer it first; with no job given that answer is a refusal, and only the load is checked here.
 const processEntries = [
   cliEntry, webEntry, join(root, "dist/mcp/server.js"),
-  ...["index", "im-server", "upgrade-maintenance-worker", "project-statement-worker", "project-statement-sql-worker"].map(name => join(root, `apps/local-host/dist/${name}.js`)),
+  ...["index", "im-server", "upgrade-maintenance-worker", "project-statement-worker", "project-statement-sql-worker",
+    "material-pdf-worker", "material-documents-worker", "material-html-worker", "material-office-worker"].map(name => join(root, `apps/local-host/dist/${name}.js`)),
 ];
 test("every Desktop and Host process entry loads from its build output, each from a fresh module graph", async () => {
   for (const entry of processEntries) {
     const worker = new Worker(`import(${JSON.stringify(pathToFileURL(entry).href)}).then(() => require("node:worker_threads").parentPort.postMessage("loaded"))`,
       { eval: true, workerData: { homes: [] }, stdout: true, stderr: true });
-    const loaded = await new Promise<unknown>(resolve => { worker.once("message", resolve); worker.once("error", resolve); });
+    const loaded = await new Promise<unknown>(resolve => {
+      worker.on("message", message => { if (message === "loaded") resolve(message); });
+      worker.once("error", resolve);
+      worker.once("exit", code => resolve(`exited with code ${code} while loading`));
+    });
     await worker.terminate();
     assert.equal(loaded, "loaded", `${entry} does not load: ${loaded instanceof Error ? loaded.message : String(loaded)}`);
   }

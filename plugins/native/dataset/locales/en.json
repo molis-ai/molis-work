@@ -163,7 +163,7 @@
     "dataset.cap.snapshot.title": "Save version",
     "dataset.cap.subject-read.description": "Read a data table’s current content, version, and linked items for explicit reference. Read-only.",
     "dataset.cap.subject-read.title": "Read table details and links",
-    "dataset.cap.update.description": "Update a data table’s title, columns, or rows. Checks the version you read to avoid overwriting other edits.",
+    "dataset.cap.update.description": "Update a data table’s title, columns, or rows. With the version you read, columns, rows, and cells added or changed elsewhere since are kept, and a cell changed on both sides takes this edit; with the version but no list of edits, every difference counts as your change.",
     "dataset.cap.update.title": "Update data table",
     "dataset.cap.versions.description": "List all local saved versions and their stable version IDs for the current data table. Read-only.",
     "dataset.cap.versions.title": "List saved versions",

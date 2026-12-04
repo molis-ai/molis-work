@@ -1,4 +1,5 @@
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import { mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { PPT_SUBJECT_KIND, type PptRecord, type PptSlide, type PptSlideInput } from "./contract.js";
 import { pptErrors } from "./error.js";
 import { PPT_DATABASE } from "./database.js";
@@ -21,8 +22,8 @@ type PptRow = {
 };
 
 const DEFAULT_PRIMARY = "#5e6ad2";
-const DEFAULT_BACKGROUND = "#FCFCFB";
-const DEFAULT_TEXT = "#292A2E";
+const DEFAULT_BACKGROUND = "#fcfcfb";
+const DEFAULT_TEXT = "#292a2e";
 
 /** The SQL the store runs: its own connection, or the library the Runtime gives the plugin, read or inside one write transaction. */
 export type PptSqlValue = string | number | null;
@@ -71,7 +72,7 @@ export class PptStore {
       color_primary: DEFAULT_PRIMARY,
       color_background: DEFAULT_BACKGROUND,
       color_text: DEFAULT_TEXT,
-      slides: [blankSlide(1)],
+      slides: stampItems([], [blankSlide(1)], 1, sameSlide),
       created_at: now,
       updated_at: now,
       version: 1,
@@ -89,10 +90,13 @@ export class PptStore {
     color_background?: string;
     color_text?: string;
     slides?: readonly PptSlideInput[];
-    expected_version?: number;
+    /** The deck version the page or tool read; slides saved with it keep what was added or changed after it. */
+    read_version?: number;
+    /** The slides the person added or changed since that read; without it, every sent slide that differs counts. */
+    edited?: readonly string[];
   }): PptRecord {
     const current = this.get(id);
-    assertPptVersion(current, patch.expected_version);
+    const version = current.version + 1;
     const next: PptRecord = {
       ...current,
       title: patch.title !== undefined ? normalizeTitle(patch.title) : current.title,
@@ -100,9 +104,9 @@ export class PptStore {
       color_primary: patch.color_primary !== undefined ? normalizeColor(patch.color_primary) : current.color_primary,
       color_background: patch.color_background !== undefined ? normalizeColor(patch.color_background) : current.color_background,
       color_text: patch.color_text !== undefined ? normalizeColor(patch.color_text) : current.color_text,
-      slides: patch.slides !== undefined ? normalizeSlides(patch.slides) : current.slides,
+      slides: patch.slides !== undefined ? mergeSlides(current.slides, patch.slides, patch.read_version, patch.edited, version) : current.slides,
       updated_at: new Date().toISOString(),
-      version: current.version + 1,
+      version,
     };
     this.write(next, false, current.version);
     return next;
@@ -137,7 +141,8 @@ export class PptStore {
         if (prior) return this.get(String(prior.target_id));
         const now = new Date().toISOString();
         const copy: PptRecord = { ...carried, id: crypto.randomUUID(), project_id: this.partition, created_at: now, updated_at: now, version: 1,
-          artifact_id: "", artifact_version: 0, slides: carried.slides.map(slide => ({ ...slide, id: crypto.randomUUID() })) };
+          artifact_id: "", artifact_version: 0,
+          slides: stampItems([], carried.slides.map(slide => ({ ...slide, id: crypto.randomUUID() })), 1, sameSlide) };
         this.write(copy, true);
         this.db.run("INSERT INTO presentation_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", ["copy:" + requestId, "", copy.id, now]);
         return copy;
@@ -197,9 +202,21 @@ export class PptStore {
   }
 }
 
+/** Whether two slides say the same thing: position, stamps and the copy marker are not content. */
+function sameSlide(a: PptSlide, b: PptSlide): boolean {
+  return a.title === b.title && a.notes === b.notes && JSON.stringify(a.bullets) === JSON.stringify(b.bullets);
+}
 
-export function assertPptVersion(current: PptRecord, expectedVersion?: number): void {
-  if (expectedVersion !== undefined && expectedVersion !== current.version) throw pptErrors.conflict("演示稿已被其他窗口修改，请重新读取；当前草稿未覆盖服务器内容");
+/**
+ * A saved slide list on the latest record (decision 70): what another writer added or changed after the read stays, a
+ * slide both changed is kept twice (the person's, then the other as a marked copy), and every slide is stamped.
+ */
+function mergeSlides(current: readonly PptSlide[], input: readonly PptSlideInput[], readVersion: number | undefined, edited: readonly string[] | undefined, version: number): PptSlide[] {
+  const body = normalizeSlides(input);
+  // A slide sent without an id is new: the id the store gives it counts as edited.
+  const fresh = body.filter((_, index) => !input[index]?.id).map(slide => slide.id);
+  const merged = mergeUnseenItems({ server: current, body, readVersion, edited: edited && new Set([...edited, ...fresh]), same: sameSlide, bothChanged: "keep_both", newId: () => crypto.randomUUID() }).items;
+  return stampItems(current, merged.map((slide, index) => ({ ...slide, order: index + 1 })), version, sameSlide);
 }
 
 export function fromRow(row: PptRow, partition: string): PptRecord {
@@ -242,6 +259,8 @@ function normalizeColor(value: string): string {
   return value.toLowerCase();
 }
 
+const stamp = (key: "added_at_version" | "changed_at_version", value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? { [key]: value as number } : {};
+
 function normalizeSlides(value: readonly PptSlideInput[]): PptSlide[] {
   if (!Array.isArray(value)) throw pptErrors.invalid("幻灯片须是列表");
   if (value.length === 0) throw pptErrors.invalid("至少保留一页");
@@ -253,6 +272,9 @@ function normalizeSlides(value: readonly PptSlideInput[]): PptSlide[] {
     bullets: normalizeBullets(slide.bullets),
     notes: [...String(slide.notes ?? "")].slice(0, 2000).join(""),
     order: index + 1,
+    // A carried or stored list keeps its stamps; a save restamps through `stampItems`.
+    ...stamp("added_at_version", slide.added_at_version), ...stamp("changed_at_version", slide.changed_at_version),
+    ...(typeof slide.copy_of === "string" && slide.copy_of ? { copy_of: slide.copy_of } : {}),
   }));
 }
 

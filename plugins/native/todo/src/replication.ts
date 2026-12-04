@@ -3,7 +3,7 @@ import { syncError } from './sync-errors.js';
 import type { PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { TODO_STATUSES } from "./contract.js";
 import { removeTodoOverview, writeTodoOverview } from "./overview.js";
-import { fromRow, itemRows } from "./store-support.js";
+import { fromRow, isTodoMarks, itemRows } from "./store-support.js";
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isTodoDate, isTodoInstant, isTodoTime } from "./dates.js";
 
@@ -14,7 +14,7 @@ const itemColumns = [
   "id", "title", "notes", "status", "due_date", "due_time",
   "planned_date", "remind_at", "important", "waiting_json", "sources_json", "links_json",
   "edited_fields_json", "archived_at", "completed_at", "created_at", "updated_at", "revision",
-  "reminder_acknowledged_at",
+  "reminder_acknowledged_at", "other_title", "notes_marks_json",
 ] as const;
 const changeColumns = [
   "change_id", "item_id", "batch_id", "kind", "actor", "at", "before_json",
@@ -110,13 +110,15 @@ function validate(value: unknown, id: string, spaceId: string): { item: Row; cha
     !optionalDate(item.due_date) || !optionalDate(item.planned_date) ||
     !optionalTime(item.due_time) || !optionalInstant(item.remind_at) ||
     !optionalInstant(item.reminder_acknowledged_at) || !optionalInstant(item.archived_at) ||
-    !optionalInstant(item.completed_at)) invalid();
+    !optionalInstant(item.completed_at) ||
+    (item.other_title !== null && (typeof item.other_title !== "string" || exceedsCharacters(item.other_title, 200)))) invalid();
   if (item.due_time && !item.due_date) invalid();
   const waiting = item.waiting_json === null ? null : parse(item.waiting_json);
   if (waiting !== null && (!waiting || typeof waiting !== "object" || Array.isArray(waiting))) invalid();
   for (const field of ["sources_json", "links_json", "edited_fields_json"] as const) {
     if (!Array.isArray(parse(item[field]))) invalid();
   }
+  if (!isTodoMarks(parse(item.notes_marks_json))) invalid();
   if (!Array.isArray(wire.changes) || !Array.isArray(wire.requests)) invalid();
   const changes = wire.changes.map(row => object(row) as Row);
   const requests = wire.requests.map(row => object(row) as Row);

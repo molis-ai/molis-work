@@ -44,7 +44,10 @@ export const formAggregates:readonly SyncAggregateDefinition[]=[{
 function questions(value:unknown):string[]{
   check(Array.isArray(value));const ids=new Set<string>();
   value.forEach((q,i)=>{
-    check(q&&typeof q==='object'&&!Array.isArray(q)&&Object.keys(q).every(k=>['id','type','title','required','order','options'].includes(k)));
+    check(q&&typeof q==='object'&&!Array.isArray(q)&&Object.keys(q).every(k=>['id','type','title','required','order','options','added_at_version','changed_at_version','copy_of'].includes(k)));
+    // The merge stamps (packages/plugin-sdk item-merge) and the mark on a copy kept from a save both sides changed.
+    for(const k of ['added_at_version','changed_at_version'])check(q[k]===undefined||(Number.isSafeInteger(q[k])&&q[k]>=0));
+    check(q.copy_of===undefined||(typeof q.copy_of==='string'&&q.copy_of.length>0));
     check(typeof q.id==='string'&&q.id.length>0&&!exceedsCharacters(q.id,80)&&!ids.has(q.id));ids.add(q.id);
     check(['text','singleChoice','multiChoice','dropdown','rating','date'].includes(q.type)&&typeof q.title==='string'&&q.title.trim().length>0&&typeof q.required==='boolean'&&q.order===i+1);
     if(['singleChoice','multiChoice','dropdown'].includes(q.type)){

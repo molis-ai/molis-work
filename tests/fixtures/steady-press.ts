@@ -22,9 +22,15 @@ interface Page {
 
 /**
  * The framed area's steady time, `FRAMED_AREA_STEADY_MS` in `apps/workbench/src/browser/plugin-frame/framed-area.ts` (a browser module
- * the tests cannot import). Waits in tests that hinge on it are worked out from this one number.
+ * the browser tests cannot import; `tests/plugin-frame-browser-diagnostics.test.ts` checks the two agree). Waits in tests that hinge on
+ * it are worked out from this one number.
  */
 export const STEADY_MS = 500;
+/**
+ * The framed area's floor, `FRAMED_AREA_BODY_LEAST` in the same module: below it a scrolling part of the area shows less than this
+ * (or less than all it holds) and the area is cramped. Tests work out the heights around the floor from this and what they measure.
+ */
+export const BODY_LEAST = 80;
 /** Well inside the steady time, leaving room for a frame between the guard's measure and the page's own. */
 const INSIDE_MS = STEADY_MS * 0.6;
 /** A point away from every framed area, where a release clicks nothing. */

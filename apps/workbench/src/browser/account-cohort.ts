@@ -12,6 +12,8 @@ export function accountCohort(prepare: (signal: AbortSignal) => Promise<boolean>
   let waiting: {id: string; resolve(value: string): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout>} | null = null;
   const request = (action: string, id?: string, intent?: string) => molisWorkRequest<AccountPreparation | {preparation: null}>(
     '/api/personal/prepare?' + new URLSearchParams({action,page:pageId,...(id?{id}:{}),...(intent?{intent}:{})}), {method:'POST',body:{}});
+  // The 30 seconds are for the other windows to answer (the Host's participant set); see observe for this page's own wait.
+  const unanswered = (reject: (error: Error) => void) => setTimeout(() => {reject(new Error(globalThis.t.text('workbench.personal-account.window-not-responding')));void cancel().catch(failure);},30000);
   const rejectWaiting = () => {
     if (waiting) {clearTimeout(waiting.timer); waiting.reject(new Error(globalThis.t.text('workbench.personal-account.cancelled'))); waiting = null;}
   };
@@ -42,6 +44,9 @@ export function accountCohort(prepare: (signal: AbortSignal) => Promise<boolean>
       try {
         if (!await prepare(controller.signal)) {if (current?.id === value.id)await cancel();return;}
         if (controller.signal.aborted || current?.id !== value.id) return;
+        // This page's own wait (its views' saves up to the deadline, then its person reading a confirm, which stops every timer here)
+        // is no other window failing to answer: the 30 seconds start again once it is done, before an overdue timer can run.
+        if (waiting?.id === value.id) {clearTimeout(waiting.timer); waiting.timer = unanswered(waiting.reject);}
         const acknowledgedRevision = revision;
         const answer = await request('ack',value.id);
         if (current?.id === value.id && revision === acknowledgedRevision && 'id' in answer) observe(answer);
@@ -64,10 +69,7 @@ export function accountCohort(prepare: (signal: AbortSignal) => Promise<boolean>
       if (!('id' in answer)) throw new Error(globalThis.t.text('workbench.personal-account.preparation-incomplete'));
       if (current?.id !== answer.id) observe(answer);
       if (current?.id === answer.id && current.ready) return answer.id;
-      return new Promise<string>((resolve,reject) => {
-        const timer = setTimeout(() => {reject(new Error(globalThis.t.text('workbench.personal-account.window-not-responding')));void cancel().catch(failure);},30000);
-        waiting = {id:answer.id,resolve,reject,timer};
-      });
+      return new Promise<string>((resolve,reject) => { waiting = {id:answer.id,resolve,reject,timer:unanswered(reject)}; });
     },
     close() {
       preparationAbort?.abort(); preparationAbort = null;

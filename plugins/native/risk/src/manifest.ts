@@ -1,6 +1,6 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { RISK_READ, riskActions } from "./actions.js";
-import { RISK_PROJECT_DATABASE } from "./database.js";
+import { RISK_DATABASE } from "./database.js";
 import { RISK_PLUGIN_ID } from "./identity.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
@@ -39,7 +39,7 @@ export const riskManifest: PluginManifest = {
   read_groups: [{ group_id: "risk", title: "风险", title_text: { key: "risk.read-group.risk.title" },
     description: "项目里的风险、它们的关联与进展", description_text: { key: "risk.read-group.risk.description" },
     actions: [riskActions.list.capability_id, riskActions.get.capability_id, riskSearchActions.subject.capability_id, riskSearchActions.entries.capability_id] }],
-  databases: { project: RISK_PROJECT_DATABASE },
+  databases: { partition: RISK_DATABASE },
   sync: riskSync,
   // A risk's review is a Schedule task (review.ts); called as the risk action's caller.
   capabilities: { provides: [], consumes: [...Object.values(SCHEDULE_TASKS).map(reference => reference.capability_id), "search.query"] },

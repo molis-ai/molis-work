@@ -1,14 +1,25 @@
 import { installAccountCache } from './account-cache.js';
 import { accountCacheOwner, missingAccountCacheScope } from '../account-cache-owner.js';
 import { pageSessionScope } from '../account-cache-key.js';
+import { flushTypedDrafts } from './page-drafts.js';
+/**
+ * How long a preparation waits for drafts to be saved: the one deadline for handed saves (`molis-work:draft-flush` waitUntil) and for
+ * views that do not answer, set by the top document only (a nested carrier is one of its pages). Past it the preparation ends as
+ * `'late'`: the language switch, the account switch and sign-out each ask the person once before going on without that text
+ * (user decision 102, 2026-12-04); results that come later are ignored.
+ */
+const DRAFT_SAVE_DEADLINE_MS = 10000;
 /** Why the page is prepared: the account changes, or the page loads again in the same account (a language change). */
 export type TransitionPurpose = 'account' | 'reload';
 interface AccountTransition {
   readonly preparing: boolean;
   page(root: HTMLElement, flush: (purpose: TransitionPurpose) => Promise<boolean | void>, dispose: () => void | Promise<void>, resume: () => void): () => void;
   changed(listener: () => void): () => void;
-  /** Locks the page and saves every view's drafts; true when a view still holds typed text it does not keep across a reload. */
-  prepare(purpose?: TransitionPurpose): Promise<boolean>;
+  /**
+   * Saves every view's drafts and locks the page; true when a view still holds typed text it does not keep across a reload, `'late'`
+   * when the page's deadline passed before every save settled (that text counts as not kept).
+   */
+  prepare(purpose?: TransitionPurpose): Promise<boolean | 'late'>;
   hasDrafts(): Promise<boolean>;
   lock(): void;
   resume(): void;
@@ -57,8 +68,18 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
     lock: () => lock(),
     async prepare(purpose = 'account') {
       if (invalidated) throw new Error('Account page has expired');
+      // The shell's own inputs (composers, Shelf) write their drafts too, asked before the page locks: a draft saved over HTTP starts
+      // while requests outside /api/personal/ still go through (personal-account.ts). The caller reads what is still unsaved after this.
+      const handed = flushTypedDrafts(document);
       lock(purpose);
-      return (await Promise.all([...pages.values()].map(page => page.flush(purpose)))).some(edited => edited === true);
+      const saved = Promise.all([handed, ...[...pages.values()].map(page => page.flush(purpose))])
+        .then(([, ...edited]) => edited.some(value => value === true));
+      if (window.parent !== window) return await saved;
+      // A save that never settles, or a view that never answers, cannot hold the page forever.
+      let deadline: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<'late'>(resolve => { deadline = setTimeout(() => resolve('late'), DRAFT_SAVE_DEADLINE_MS); });
+      try { return await Promise.race([saved, late]); }
+      finally { clearTimeout(deadline); }
     },
     resume() {
       if (invalidated) return; preparing = false; for (const page of pages.values()) page.resume();

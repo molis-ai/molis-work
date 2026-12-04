@@ -3,8 +3,17 @@ import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/
 /** What runs once a library's transaction has committed; `once` keeps a single copy of the same function. */
 export type AfterCommit = (effect: () => void, once?: boolean) => void;
 
-/** What a transaction body is handed: after-commit effects, and savepoints that drop the effects they registered when rolled back. */
+/**
+ * What a transaction body is handed: before-commit and after-commit effects, and savepoints that drop the effects they registered when
+ * rolled back.
+ */
 export interface LibraryTransactionHooks {
+  /**
+   * Runs after `check` and right before `COMMIT`, in the order registered, still inside the transaction: one that throws rolls the
+   * transaction back. For the host's own bookkeeping that must be on disk before the library's write is (a derived index's dirty mark);
+   * the host never hands it to a plugin.
+   */
+  readonly beforeCommit: AfterCommit;
   readonly afterCommit: AfterCommit;
   /** A savepoint around a synchronous `body`: rolled back (with its effects) when `keep` is false or when it throws. */
   savepoint<T>(body: () => { readonly keep: boolean; readonly value: T }): T;
@@ -33,15 +42,20 @@ export type LibraryTransactionResult<T> = T extends PromiseLike<unknown> ? never
 
 /**
  * The one place a library's write transaction begins, commits and rolls back: `BEGIN IMMEDIATE`, the synchronous `body`, `COMMIT`; on a throw or
- * a body that returns a promise, `ROLLBACK`. Effects registered with `afterCommit` run only after `COMMIT` succeeded, in the order registered;
- * a rollback drops them all and a rolled-back savepoint drops those registered inside it. Hooks used once the transaction is over are refused.
+ * a body that returns a promise, `ROLLBACK`. Effects registered with `beforeCommit` run after `check` and before `COMMIT` (a throw rolls back);
+ * those registered with `afterCommit` run only after `COMMIT` succeeded, in the order registered; a rollback drops them all and a rolled-back
+ * savepoint drops those registered inside it. Hooks used once the transaction is over are refused.
  * The type refuses a body that returns a promise; one that gets through anyway is refused when it returns. An effect that throws stops
  * the ones after it and reaches the caller as is, with the library already committed.
  */
 export function runLibraryTransaction<T>(connection: LibraryCommitConnection, body: (hooks: LibraryTransactionHooks) => LibraryTransactionResult<T>,
   options: LibraryTransactionOptions = {}): T {
-  const effects: Array<() => void> = [];
+  const before: Array<() => void> = [], effects: Array<() => void> = [];
   let open = true, savepoints = 0;
+  const register = (list: Array<() => void>) => (effect: () => void, once?: boolean) => {
+    live();
+    if (!once || !list.includes(effect)) list.push(effect);
+  };
   const live = () => {
     if (!open) throw new ActionError("actions.forbidden", "事务已结束，不能继续访问");
   };
@@ -50,16 +64,15 @@ export function runLibraryTransaction<T>(connection: LibraryCommitConnection, bo
     catch (error) { options.rollbackFailed?.(error); }
   };
   const hooks: LibraryTransactionHooks = Object.freeze({
-    afterCommit(effect: () => void, once?: boolean) {
-      live();
-      if (!once || !effects.includes(effect)) effects.push(effect);
-    },
+    beforeCommit: register(before),
+    afterCommit: register(effects),
     savepoint<V>(savepointBody: () => { readonly keep: boolean; readonly value: V }): V {
       live();
       // The point's name is the primitive's: nothing a caller passes reaches the SQL text.
-      const name = `library_savepoint_${++savepoints}`, mark = effects.length;
+      const name = `library_savepoint_${++savepoints}`, beforeMark = before.length, mark = effects.length;
       connection.exec(`SAVEPOINT ${name}`);
       const undo = () => {
+        before.length = beforeMark;
         effects.length = mark;
         connection.exec(`ROLLBACK TO ${name}`);
       };
@@ -88,6 +101,7 @@ export function runLibraryTransaction<T>(connection: LibraryCommitConnection, bo
     result = body(hooks) as T;
     requireSynchronous(result, "事务必须同步完成，不能包含异步等待");
     options.check?.();
+    for (const effect of before) effect();
     connection.exec("COMMIT");
   } catch (error) {
     rollBack("ROLLBACK");

@@ -15,10 +15,14 @@ const INTAKE_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
  * once) and let go when the Run is over. The picture itself stays the caller's conversation attachment, read again for every Run.
  */
 export function createPrologueImageIntake(runtime: Runtime, storageRoot: string | undefined, itemMaxBytes: number): NonNullable<PrologueRuntimePort["images"]> {
-  // One picture is one batch of one, so the runtime refuses it either for its own size or for all it already holds (every Run's pictures together).
-  const refusal = (reason: string, input: { bytes: Uint8Array; name: string }) => input.bytes.byteLength > itemMaxBytes
-    ? agentErrors.image_over_runtime_size(`模型运行时不收这张图片：${reason}`, { reason, image: input.name })
-    : agentErrors.images_over_runtime_total(`这个个人空间同时在处理的内容合计已满：${reason}`, { reason, image: input.name });
+  // One picture is one batch of one, so the runtime refuses it either for all it already holds (every Run's pictures together,
+  // its own code) or for its own size; any other refusal is passed on as it came.
+  const refusal = (error: unknown, input: { bytes: Uint8Array; name: string }) => {
+    const reason = refusedFor(error);
+    if (reason?.code === "RESOURCE_CAPACITY_FULL") return agentErrors.images_over_runtime_total(`这个个人空间同时在处理的内容合计已满：${reason.message}`, { reason: reason.message, image: input.name });
+    if (reason?.code === "RESOURCE_LIMIT_EXCEEDED" && input.bytes.byteLength > itemMaxBytes) return agentErrors.image_over_runtime_size(`模型运行时不收这张图片：${reason.message}`, { reason: reason.message, image: input.name });
+    return error;
+  };
   let intakeRoot: Promise<{ path: string; ref: ExactRef<"authorized-root"> }> | undefined;
   return {
     intake: async input => {
@@ -48,14 +52,16 @@ export function createPrologueImageIntake(runtime: Runtime, storageRoot: string 
           if (!item.mediaType || !(CONVERSATION_ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(item.mediaType)) throw agentErrors.capability_unavailable("只能带 PNG、JPEG、GIF 或 WebP 图片");
           await batch.publish();
           return { resource: { id: item.ref.id, revision: item.ref.revision }, media_type: item.mediaType };
-        } catch (error) { await batch.cancel(); throw overRuntimeLimit(error) ? refusal(error.message, input) : error; }
+        } catch (error) { await batch.cancel(); throw refusal(error, input); }
       } finally { await rm(path.join(dir.path, file), { force: true }); }
     },
     release: async resource => { await runtime.resources.revoke({ kind: "resource", id: resource.id, revision: resource.revision } as ExactRef<"resource">); },
   };
 }
 
-/** The runtime's refusal of what it would hold. Its only code says no more than that, so the reason is told from this Host's own facts. */
-function overRuntimeLimit(error: unknown): error is { code: "RESOURCE_LIMIT_EXCEEDED"; message: string } {
-  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "RESOURCE_LIMIT_EXCEEDED" && typeof (error as { message?: unknown }).message === "string";
+/** The runtime's refusal of what it would hold: the shared pool is full, or one item or batch is over its own limit. */
+function refusedFor(error: unknown): { code: "RESOURCE_CAPACITY_FULL" | "RESOURCE_LIMIT_EXCEEDED"; message: string } | null {
+  if (typeof error !== "object" || error === null) return null;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  return (code === "RESOURCE_CAPACITY_FULL" || code === "RESOURCE_LIMIT_EXCEEDED") && typeof message === "string" ? { code, message } : null;
 }

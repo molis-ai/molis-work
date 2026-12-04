@@ -370,3 +370,72 @@ test('ASR-04/05 account switching waits for the Host preparation and cancellatio
   await evaluate("const probe=window.preparationProbe;probe.preparation.ready=true;probe.events.onmessage({data:JSON.stringify({type:'changed',preparation:probe.preparation})})");
   await waitFor("window.preparationProbe.logins===1");
 });
+
+// User decision 102 (2026-12-04): when some text has still not finished saving at the page's deadline (account-transition.ts,
+// shortened here), switching accounts and signing out each ask once; cancelling keeps account A and editing, going ahead continues.
+for (const intent of ['switch', 'logout'] as const) test(`ASR-04 ${intent} asks once when a draft save is still running at the page's deadline; cancel keeps A, confirm goes on`, {timeout:90_000}, async t => {
+  const browser=await openGoalBrowser(t,true);if(!browser)return;
+  const {command,sessionId,navigate,origin,projectId,evaluate,waitFor,click,setViewport}=browser;
+  await setViewport(1280, 900);
+  // Presentation harness as in ASR-04/05 above; the Host's participant set and lease are covered by the HTTP/cohort tests.
+  await command('Page.addScriptToEvaluateOnNewDocument',{source:`{
+    const original=window.fetch.bind(window), Source=window.EventSource;
+    const probe=window.preparationProbe={confirm:false,asked:[],acks:0,cancels:0,sent:0};
+    window.confirm=message=>{probe.asked.push(message);if(probe.confirm)probe.dwell?.();return probe.confirm;};
+    // A Cache write that never lands, before the page wraps Cache.put for its account (account-cache.ts).
+    const put=Cache.prototype.put;Cache.prototype.put=function(request,response){return String(request).endsWith('/stuck-draft')?new Promise(()=>{}):put.call(this,request,response);};
+    window.open=()=>({closed:false,opener:null,location:{replace(){}},close(){this.closed=true;}});
+    window.EventSource=function(url,options){
+      if(new URL(url,location.href).pathname==='/api/personal/events')return probe.events={close(){}};
+      return new Source(url,options);
+    };
+    window.fetch=(input,init)=>{
+      const url=new URL(String(input),location.href);
+      if(url.pathname==='/api/personal/status')return Promise.resolve(Response.json({configured:true,identity:{userId:'alice',displayName:'Alice',email:null},pageBinding:'synthetic-page-binding',accountGeneration:1,ready:true,space:'account'}));
+      if(url.pathname==='/api/personal/prepare'){
+        const action=url.searchParams.get('action');
+        if(action==='start')probe.preparation={id:'test-preparation',ownerPageId:url.searchParams.get('page'),intent:url.searchParams.get('intent'),ready:false};
+        if(action==='ack')probe.acks++;
+        if(action==='cancel'){probe.cancels++;probe.preparation=null;}
+        return Promise.resolve(Response.json(probe.preparation||{preparation:null}));
+      }
+      // The account request itself is held: reaching it is what going ahead means here.
+      if(url.pathname==='/api/personal/${intent}'){probe.sent++;return new Promise(()=>{});}
+      return original(input,init);
+    };
+  }`},sessionId);
+  await navigate(()=>command('Page.navigate',{url:origin+'/projects/'+projectId+'/'},sessionId));
+  await waitFor("document.querySelector('[data-personal-name]')?.textContent==='Alice' && window.preparationProbe.events");
+  // An input that saves to the page's draft cache hands a Cache write that never lands; nothing else on the page is unsaved. The page's deadline
+  // is shortened to now; the 30 seconds other windows have to answer (account-cohort.ts) are kept, and the person going ahead
+  // reads the question for longer than that: every such wait already running is overdue the moment they answer, as a real
+  // confirm leaves it.
+  await evaluate(`(() => {
+    document.addEventListener('molis-work:draft-flush', event => event.detail.waitUntil(caches.open('molis-plugin-page:probe:drafts').then(cache => cache.put('/stuck-draft', new Response('typed')))));
+    const later = window.setTimeout, stop = window.clearTimeout, armed = new Map();
+    window.setTimeout = (job, wait, ...rest) => {
+      if (wait !== 30000) return later(job, wait === 10000 ? 0 : wait, ...rest);
+      const id = later(() => { armed.delete(id); job(); }, wait);
+      armed.set(id, {job, real: id});
+      return id;
+    };
+    window.clearTimeout = id => { const record = armed.get(id); armed.delete(id); stop(record ? record.real : id); };
+    window.preparationProbe.dwell = () => { for (const [id, record] of armed) { stop(record.real); record.real = later(() => { armed.delete(id); record.job(); }, 0); } };
+  })()`);
+  const late = await evaluate<string>("globalThis.t.text('workbench.personal-account.some-text-not-saved-yet-lost-leave')");
+  await click('.bar-account [data-account-link]');
+  await click(`[data-personal-action=${intent}]`);
+  await waitFor("window.preparationProbe.cancels===1 && !molisWorkAccountTransition.preparing");
+  assert.deepEqual(await evaluate("window.preparationProbe.asked"),[late],"the person is asked once, about text that has not finished saving");
+  assert.deepEqual(await evaluate("[window.preparationProbe.acks, window.preparationProbe.sent]"),[0,0],"cancelling keeps account A: nothing is acknowledged or sent");
+  assert.equal(await evaluate("document.querySelector('[data-account-transition-notice]').hidden"),true,"editing is available again");
+  assert.equal(await evaluate("[...document.body.children].some(node => node.inert)"),false,"the page lock is released");
+  await waitFor(`!document.querySelector('[data-personal-action=${intent}]')?.disabled`);
+  await evaluate("window.preparationProbe.confirm=true");
+  await click(`[data-personal-action=${intent}]`);
+  await waitFor("window.preparationProbe.acks===1");
+  assert.deepEqual(await evaluate("window.preparationProbe.asked"),[late,late],"going ahead is asked the same way");
+  await evaluate("const probe=window.preparationProbe;probe.preparation.ready=true;probe.events.onmessage({data:JSON.stringify({type:'changed',preparation:probe.preparation})})");
+  await waitFor("window.preparationProbe.sent===1");
+  assert.equal(await evaluate("window.preparationProbe.cancels"),1,"the person's own time on the question is not another window failing to answer");
+});

@@ -9,6 +9,7 @@ import { PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions } from "@molis-ai/moli
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { newPublisher, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, signedPackage } from "./fixtures/code-package.js";
 import { servicesCode } from "./fixtures/code-package-services.js";
+import { homeSqlitePath, openOverviewIndex } from "@molis-ai/molis-work-storage";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
 
 const schema1 = "CREATE TABLE upgrade_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);";
@@ -91,6 +92,29 @@ async function offered(home: TestHome, project: TestProject) {
     .filter((entry: Listed) => entry.provider.plugin_id === PACKAGE_PLUGIN_ID).map((entry: Listed) => entry.capability_id).sort();
 }
 
+/**
+ * The overview index's mark on the installation in this project's partition (113 item 20 S2). `clean` first puts it there as read and current,
+ * so a mark the version switch leaves shows.
+ */
+function overviewMarked(home: TestHome, project: TestProject, clean = false) {
+  const db = new DatabaseSync(join(home.home, "plugin-runtime", "plugin-runtime.db"), { readOnly: true });
+  const installId = (() => {
+    try { return String((db.prepare("SELECT json_extract(record_json, '$.install_id') AS id FROM plugin_runtime_installs WHERE json_extract(record_json, '$.plugin_id') = ?").get(PACKAGE_PLUGIN_ID) as { id: string }).id); }
+    finally { db.close(); }
+  })();
+  // Opening the index makes its tables.
+  openOverviewIndex({ homeDirectory: realpathSync(home.home), partitionRoot }).close();
+  const search = new DatabaseSync(homeSqlitePath(realpathSync(home.home), "search"));
+  try {
+    if (clean) {
+      search.prepare(`INSERT INTO overview_libraries (partition_id, install_id, plugin_id, dirty) VALUES (?, ?, ?, 0)
+        ON CONFLICT (partition_id, install_id) DO UPDATE SET dirty = 0`).run(project.project_id, installId, PACKAGE_PLUGIN_ID);
+    }
+    const row = search.prepare("SELECT dirty FROM overview_libraries WHERE partition_id = ? AND install_id = ?").get(project.project_id, installId) as { dirty: number } | undefined;
+    return row?.dirty === 1;
+  } finally { search.close(); }
+}
+
 /** Calls one of the package's own actions in the project, as a person would. */
 async function call(home: TestHome, project: TestProject, id: string, input: Record<string, unknown>) {
   const client = home.host.actionClient(project.reference), caller = reader(project);
@@ -109,7 +133,10 @@ for (const scope of ["project", "partition"] as const) {
     // what it lists, so the listing right after the switch and the call through it can only be the new edition's.
     for (let warm = 0; warm < 2; warm += 1) assert.deepEqual(await call(home, project, PACKAGE_ACTIONS.list, {}), [{ id: "1", text: "kept" }]);
     assert.deepEqual(await offered(home, project), [PACKAGE_ACTIONS.add, PACKAGE_ACTIONS.list].sort());
+    assert.equal(overviewMarked(home, project, true), false);
     assert.equal((await install(home, project, packageAt(publisher, scope, "1.2.0", { from: "compatible", listOnly: true })) as { version: string }).version, "1.2.0");
+    // What the new edition wrote is read into the overview again (113 item 20 S2): the switch marks the installation in its partition.
+    assert.equal(overviewMarked(home, project), true, "the switched installation is marked in its partition");
     assert.equal(installRow(home)?.version, "1.2.0", "the Home's install table names the new edition");
     assert.deepEqual(await offered(home, project), [PACKAGE_ACTIONS.list], "the old edition's add is no longer offered");
     assert.deepEqual(await call(home, project, PACKAGE_ACTIONS.list, {}), [{ id: "1", text: "kept", edition: "1.2.0" }]);

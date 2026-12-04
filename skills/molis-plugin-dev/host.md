@@ -40,9 +40,9 @@ Manifest 写完不等于底栏插件切换里有入口：内置插件还要在�
 
 ### 主人文件树
 
-在 Manifest 里声明 `owner_files: { store_name, entries, read_permission, write_permission }`（宿主条目上不再写），其中 entries 固定顶层文件或目录；文件夹在实例所在分区的 `<分区根>/plugin-files/<安装>/<store_name>/`，路径只由平台求，删分区随之删除，别的分区的文件夹拿不到（S-partition-isolation）。条目不能叫库文件（`<库名>.db*`）。`services.ownerFiles` 提供 `stat/read/list` 与 `await write(writer => …)`；写回调同步完成，动作之内每个原语重查原动作和原调用者的权限，不能保存 writer 或跨 await 使用；动作之外（`start`、`start` 里设的定时器、路由）凭当前授权决定，手动撤权、停用、卸载后拒绝，别的实例的动作里和场景里一律拒绝。Writer 支持 mkdir、独占 create/copy、存在文件 replace、原子替换、树删除与固定访问模式（只读 0o400/0o500、读写 0o600/0o700，不留组和其他人的位），接受 Unicode 相对路径但拒绝链接、硬链接和特殊节点。声明目录顶层不能删除。
+在 Manifest 里声明 `owner_files: { store_name, entries, read_permission, write_permission }`（宿主条目上不再写），其中 entries 固定顶层文件或目录；文件夹在实例所在分区的 `<分区根>/plugin-files/<安装>/<store_name>/`，路径只由平台求，删分区随之删除，别的分区的文件夹拿不到（S-partition-isolation）。条目不能叫库文件（`<库名>.db*`）。`services.ownerFiles` 提供 `stat/read/list` 与 `await write(writer => …)`；写回调可以是异步的，writer 活到回调落定为止，动作之内每个原语重查原动作和原调用者的权限，原调用结束、取消、撤权、停用或卸载后即拒，回调落定后保存下来的 writer 也一律失效；动作之外（`start`、`start` 里设的定时器、路由）凭当前授权决定，手动撤权、停用、卸载后拒绝，别的实例的动作里和场景里一律拒绝。Writer 支持 mkdir、独占 create/copy、存在文件 replace、原子替换、树删除与固定访问模式（只读 0o400/0o500、读写 0o600/0o700，不留组和其他人的位），接受 Unicode 相对路径但拒绝链接、硬链接和特殊节点。声明目录顶层不能删除。
 
-没有启动钩子：初始文件由插件在自己的 `start` 里用 `await services.ownerFiles.write(…)` 写（写 grant 有效才写）。写回调同步完成，失败不回滚已写入的字节。原子替换在 rename 前失败保留原文件，树删除先预检；没有多文件事务或抵御同 OS 用户并发替换父目录的承诺。平台置物架也使用此服务，Home 实例在自己的 `start` 里放一次首次示例（见[置物架的 Home 实例](../../modules/shelf/src/surface/home-plugin.ts)）；Images 用它存生成的图片（`images:files:write`），在自己的 `start` 里回收没人引用的图片。详情见 [开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#home-主人的私有文件树)。
+没有启动钩子：初始文件由插件在自己的 `start` 里用 `await services.ownerFiles.write(…)` 写（写 grant 有效才写）。Writer 的每次调用各自是一笔写入，失败或在等待中被结束都不回滚之前已写的字节：异步回调可能在两步之间被取消、撤权或停用打断，要紧的写用 `replaceFileAtomic` 一步完成，或放在等待之前。原子替换在 rename 前失败保留原文件，树删除先预检；没有多文件事务或抵御同 OS 用户并发替换父目录的承诺。平台置物架也使用此服务，Home 实例在自己的 `start` 里放一次首次示例（见[置物架的 Home 实例](../../modules/shelf/src/surface/home-plugin.ts)）；Images 用它存生成的图片（`images:files:write`），在自己的 `start` 里回收没人引用的图片。详情见 [开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#home-主人的私有文件树)。
 
 ### 生图
 

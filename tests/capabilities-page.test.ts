@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -89,6 +89,16 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     assert.doesNotMatch(await read(selected), /测试服务已断开/);
     stop();
     assert.match(await read(selected), /能力已不可访问/);
+    // The same judgment back with subject kinds the scene does not cover: the saved use and the scene say why in the shared words, never the internal code.
+    const narrowed: ActionDefinition = { ...definition, action: { ...definition.action, subject_kinds: ["feed_item"] } };
+    const stopNarrowed = host.actionRegistry().registerProvider({ provider: { provider_id: "24f0bbe3-43dd-4308-9a25-cd1040e01b82", title: "测试服务", kind: "plugin" },
+      definitions: [narrowed], handlers: [{ ...narrowed, handle: () => { calls++; return { status: "ok", suggested_behavior_ids: [] }; } }] });
+    try {
+      const words = (JSON.parse(await readFile(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8")) as { messages: Record<string, string> }).messages["common.scene-mismatch.subject_kinds"]!;
+      const mismatched = await read(`${selected}&project=${project.project_id}`);
+      assert.doesNotMatch(mismatched, /scene mismatch:/);
+      assert.match(mismatched, new RegExp(`实际入箱绑定</strong><span>[^<]*(<[^>]*>[^<]*)*? · ${words}</span>`), "the saved use reads the shared words");
+    } finally { stopNarrowed(); }
     const globalHistory = await read("/capabilities/history");
     assert.match(globalHistory, /global-record/);
     assert.doesNotMatch(globalHistory, /selected-record|other-record/);

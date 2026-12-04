@@ -424,9 +424,35 @@ async function startGroupInstance(ports: ProjectPluginPorts, entries: readonly P
   } };
 }
 
-/** The forwarders every instance has: its installations hear their settled reviews and continuations (X-6). */
+/**
+ * A partition's running instances, by the event log they share (its main library) and the partition: an event one instance accepts is
+ * offered to the others, whose own subscribers hear it from their own cursors. Nothing crosses to another partition or another log.
+ */
+const partitionEventBuses = new WeakMap<object, Map<string, Set<PluginPlatform["events"]>>>();
+function joinPartitionEvents(ports: ProjectPluginPorts, events: PluginPlatform["events"]): () => void {
+  const byPartition = partitionEventBuses.get(ports.store.db) ?? new Map<string, Set<PluginPlatform["events"]>>();
+  partitionEventBuses.set(ports.store.db, byPartition);
+  const buses = byPartition.get(ports.projectId) ?? new Set<PluginPlatform["events"]>();
+  byPartition.set(ports.projectId, buses);
+  buses.add(events);
+  const stopObserving = events.observeAccepted(record => {
+    for (const other of buses) {
+      if (other === events) continue;
+      // One instance's trouble is not the publisher's: its event stays in the log for that instance's own resume.
+      try { other.offer(record); } catch { /* left for that instance's resume */ }
+    }
+  });
+  return () => {
+    stopObserving();
+    buses.delete(events);
+    if (buses.size === 0) byPartition.delete(ports.projectId);
+  };
+}
+
+/** The forwarders every instance has: its installations hear their settled reviews and continuations (X-6), and the partition's plugin events. */
 function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts): { update(): void; stop(): void } {
   const settlements = reviewSettlementForwarder(platform.hostEvents), continuations = continuationForwarder(platform.hostEvents);
+  const leaveEvents = joinPartitionEvents(ports, platform.events);
   let closed = false;
   const update = () => {
     if (closed) return;
@@ -436,6 +462,7 @@ function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts):
   update();
   const stop = () => {
     closed = true;
+    leaveEvents();
     settlements.stop();
     continuations.stop();
   };

@@ -52,7 +52,7 @@ export const ACTION_ERROR_KINDS = {
   "actions.forbidden": K_FORBIDDEN, "actions.scope_mismatch": K_FORBIDDEN, "actions.owner_mismatch": K_FORBIDDEN, "actions.plugin_permission": K_FORBIDDEN,
   "actions.home_mismatch": K_FORBIDDEN, "actions.plugin_disabled": K_FORBIDDEN, "actions.unauthenticated": K_FORBIDDEN,
   // The thing asked for is not there (any more).
-  "actions.missing": K_NOT_FOUND, "actions.binding_missing": K_NOT_FOUND, "actions.judgment_missing": K_NOT_FOUND, "actions.scene_missing": K_NOT_FOUND,
+  "actions.missing": K_NOT_FOUND, "actions.binding_missing": K_NOT_FOUND, "actions.judgment_deleted": K_NOT_FOUND, "actions.scene_missing": K_NOT_FOUND,
   "actions.recommendation_missing": K_NOT_FOUND, "actions.subject_unavailable": K_NOT_FOUND,
   // It changed under the caller, or two things claim the same place: read again and decide again. The whole `actions.event_*` and
   // `actions.offer_*` families are here because the Home dock has always answered 409 for them.

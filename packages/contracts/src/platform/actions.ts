@@ -561,7 +561,7 @@ export interface ActionSceneDefinition {
  * shared key `common.scene-mismatch.<code>` (`sceneMismatchTextKey`), and `choice` names the subject offer the `choice_*` codes are about.
  */
 export const ACTION_SCENE_MISMATCHES = [
-  "judgment_missing", "judgment_provider_changed", "not_judgment", "other_scene", "subject_kinds", "input_type", "result_type", "input_schema",
+  "judgment_missing", "judgment_deleted", "judgment_provider_changed", "not_judgment", "other_scene", "subject_kinds", "input_type", "result_type", "input_schema",
   "result_schema", "choices_undeclared", "choice_missing", "choice_unavailable", "choice_subjects",
 ] as const;
 export type ActionSceneMismatchCode = (typeof ACTION_SCENE_MISMATCHES)[number];
@@ -684,6 +684,13 @@ export interface ActionProviderRegistration {
   readonly scenes?: readonly ActionSceneDefinition[];
   readonly scene_handlers?: readonly ActionSceneHandlerBinding[];
   availability?(context: ActionCallContext): ActionAvailability;
+  /**
+   * Opt-in, for a provider that keeps its capabilities as facts of its own (a store of judgment rules): whether the capability `reference`
+   * names, of this provider, is gone from that store. Asked only for a saved scene binding whose judgment no longer resolves, so the binding
+   * can say `judgment_deleted`; true only when the owner's store truly has no such fact, never for one hidden from the caller or merely not
+   * registered now. A provider that does not answer leaves every such binding `judgment_missing`. Synchronous and read-only.
+   */
+  deleted?(reference: ActionReference, context: ActionCallContext): boolean;
 }
 
 /** Host lifecycle registers and disposes contributions; clients cannot register implementations. */

@@ -104,6 +104,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
    * never shared with a plugin, so no plugin takes one before the platform registers it or while it reloads.
    */
   private readonly systemScenes = new Set<string>();
+  /** Active providers that answer whether one of their capabilities was deleted (`ActionProviderRegistration.deleted`). */
+  private readonly deletionOwners = new Set<{ readonly provider: ActionProvider; readonly deleted: NonNullable<ActionProviderRegistration["deleted"]> }>();
   private sceneGeneration = 0;
   /** Availability is synchronous; this stack exists only during a directory/execution check. */
   private readonly checkingDependencies = new WeakMap<ActionCallContext, Set<string>>(); // per context: a delegated caller's authority check reads its original's own, which is not a cycle
@@ -173,6 +175,11 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       for (let i = disposers.length - 1; i >= 0; i--) disposers[i]!();
     };
     try {
+      if (registration.deleted) {
+        const owner = { provider: freezeActionDeclaration(structuredClone(provider)), deleted: registration.deleted.bind(registration) };
+        this.deletionOwners.add(owner);
+        disposers.push(() => { this.deletionOwners.delete(owner); });
+      }
       for (const original of registration.definitions) {
         const definition = structuredClone(original);
         const handler = handlers.get(actionKey(definition))!;
@@ -441,11 +448,10 @@ export class ActionService implements ActionClient, ActionRegistryPort {
         // Read only after the first ordinary binding callback, using the original caller's current authority.
         const directory = scene.definition.recommendation_source === "subject-offers" ? known ??= this.discover(context) : undefined;
         const fn = directory ? (first ??= actionDirectoryLookup(directory))(binding.function) : this.discoverForProviderCheck(context, binding.function);
-        const mismatch = binding.function.provider_id ? actionSceneMismatch(scene.definition, fn, binding.function, directory, scene.provider) : undefined;
+        const mismatch = this.storedBindingMismatch(context, scene, fn, binding.function, directory);
         const state = scene.availability(context);
         const availability = !binding.enabled ? unavailable("actions.binding_disabled", "此使用位置已停用")
-          : !state.available ? state : !binding.function.provider_id ? sceneMismatchUnavailable("actions.binding_invalid", { code: "judgment_provider_changed" })
-            : mismatch ? sceneMismatchUnavailable("actions.binding_invalid", mismatch) : fn!.availability;
+          : !state.available ? state : mismatch ? storedBindingUnavailable(mismatch) : fn!.availability;
         result.push({ ...structuredClone(binding), scene_provider_id: scene.provider.provider_id, availability });
       }
     }
@@ -484,9 +490,9 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       (definition, provider) => metadataVisible(definition, provider, context));
     const fn = metadata ? { ...metadata, availability: this.registry.metadataAvailability(context, target) }
       : directory?.find(value => value.capability_id === reference.capability_id && value.version === reference.version && value.provider.provider_id === reference.provider_id);
-    const mismatch = actionSceneMismatch(scene.definition, fn, reference, directory, scene.provider), state = scene.availability(context);
+    const mismatch = this.storedBindingMismatch(context, scene, fn, reference, directory), state = scene.availability(context);
     const availability = !binding.enabled ? unavailable("actions.binding_disabled", "此使用位置已停用")
-      : !state.available ? state : mismatch ? sceneMismatchUnavailable("actions.binding_invalid", mismatch) : fn!.availability;
+      : !state.available ? state : mismatch ? storedBindingUnavailable(mismatch) : fn!.availability;
     check();
     return { ...binding, scene_provider_id: scene.provider.provider_id, ...(fn ? { function_title: fn.action.title } : {}), availability };
   }
@@ -604,6 +610,9 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     const storedBinding = (await scene.handler.bindings(context)).find(b => b.binding_id === bindingId && bindingBelongsTo(b, scene, context));
     if (!storedBinding || !storedBinding.enabled) throw new ActionError("actions.binding_missing", "未找到启用的场景绑定");
     if (!storedBinding.function.provider_id) assertAvailable(sceneMismatchUnavailable("actions.binding_invalid", { code: "judgment_provider_changed" }));
+    if (!this.discoverForProviderCheck(context, storedBinding.function) && this.ownerDeleted(context, storedBinding.function)) {
+      assertAvailable(storedBindingUnavailable({ code: "judgment_deleted" }));
+    }
     const binding = structuredClone(storedBinding);
     this.requireCompatible(context, scene, binding.function);
     const functionDefinition = this.actionDefinition(context, binding.function);
@@ -750,6 +759,26 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     } finally { checking.delete(key); }
   }
 
+  /**
+   * Why a saved binding's judgment cannot serve its scene now. A judgment that no longer resolves is `judgment_deleted` only when its own
+   * provider says its store has no such fact (`ActionProviderRegistration.deleted`); hidden from the caller, its plugin stopped, or not
+   * registered now (a rule still being filled in) stays `judgment_missing`.
+   */
+  private storedBindingMismatch(context: ActionCallContext, scene: RegisteredScene, fn: ActionView | undefined, reference: ActionReference,
+    directory?: readonly ActionView[]): ActionSceneMismatch | undefined {
+    if (!reference.provider_id) return { code: "judgment_provider_changed" };
+    if (!fn && this.ownerDeleted(context, reference)) return { code: "judgment_deleted" };
+    return actionSceneMismatch(scene.definition, fn, reference, directory, scene.provider);
+  }
+
+  private ownerDeleted(context: ActionCallContext, reference: ActionReference): boolean {
+    for (const { provider, deleted } of this.deletionOwners) {
+      if (provider.provider_id !== reference.provider_id || (provider.project_id && provider.project_id !== context.project_id)) continue;
+      if (requireSynchronous(deleted(structuredClone(reference), context), "删除查询必须同步完成") === true) return true;
+    }
+    return false;
+  }
+
   private requireCompatible(context: ActionCallContext, scene: RegisteredScene, ref: ActionReference): ActionView {
     const directory = scene.definition.recommendation_source === "subject-offers" ? this.discover(context) : undefined;
     const fn = directory ? actionDirectoryLookup(directory)(ref) : this.discoverForProviderCheck(context, ref);
@@ -842,6 +871,11 @@ function matchesStageMetadata(caller: ActionCallContext, scene: RegisteredScene,
     && metadata.scenes.some(value => value.scene_id === scene.definition.scene_id && value.version === scene.definition.version)
     && !!binding.function.provider_id && metadata.actions.some(ref => ref.capability_id === binding.function.capability_id && ref.version === binding.function.version && ref.provider_id === binding.function.provider_id);
 }
+/** A saved binding that cannot serve its scene: `actions.judgment_deleted` when its rule was deleted, else `actions.binding_invalid`. */
+function storedBindingUnavailable(mismatch: ActionSceneMismatch): ActionAvailability {
+  return sceneMismatchUnavailable(mismatch.code === "judgment_deleted" ? "actions.judgment_deleted" : "actions.binding_invalid", mismatch);
+}
+
 /** Why `fn` cannot serve `scene`, as a code a page words through `t()` (`ActionSceneMismatch`); `undefined` when it can. */
 export function actionSceneMismatch(scene: ActionSceneDefinition, fn?: ActionView, reference?: ActionReference, directory: readonly ActionView[] = [], provider?: Pick<ActionProvider, "provider_id">): ActionSceneMismatch | undefined {
   const mismatch = (code: ActionSceneMismatch["code"]): ActionSceneMismatch => ({ code });

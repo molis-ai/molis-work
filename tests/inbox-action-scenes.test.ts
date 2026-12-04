@@ -191,8 +191,14 @@ test("FI-1 RAC-482 binding a saved rule goes through the plugin's own scene and 
     const trigger = async () => (await actions.discover(caller)).find(action => action.capability_id === inboxActions.evaluateJudgment.capability_id)!.availability;
     const bound = await trigger();
     const { id: _id, config_hash: _hash, last_preview: _trial, updated_at: _at, created_at: _created, samples, ...definition } = service.delete(target.id);
-    assert.equal((await trigger() as { code?: string }).code, "actions.judgment_missing");
+    // M1: "deleted" is the rule store's answer, not a guess from the rule being unregistered.
+    assert.deepEqual(await trigger(), { available: false, code: "actions.judgment_deleted", reason: "scene mismatch: judgment_deleted",
+      text_key: "common.scene-mismatch.judgment_deleted" });
     assert.deepEqual((await read()).binding, binding, "deleting the rule leaves the binding as it was");
+    const unfinished = service.createChoice({ function_key: target.function_key });
+    assert.deepEqual(await trigger(), { available: false, code: "actions.binding_invalid", reason: "scene mismatch: judgment_missing",
+      text_key: "common.scene-mismatch.judgment_missing" }, "a rule of this key still being filled in is not deleted");
+    service.delete(unfinished.id);
     const again = service.createFrom({ definition, samples });
     assert.notEqual(again.id, target.id);
     assert.deepEqual(await trigger(), bound, "the same key under a new id is the same rule to the binding");
@@ -353,8 +359,8 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     assert.equal(orphan.availability.available, false);
     assert.equal((await actions.discover(caller)).find(action => action.capability_id === inboxActions.evaluateJudgment.capability_id)!.availability.available, false,
       "the trigger action reflects the missing judgment, not just the saved binding");
-    // Coordinator ruling 3: a binding whose rule is gone says so, rather than looking broken.
-    await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_ids: [entry.entry_id] }), { code: "actions.judgment_missing" });
+    // M1: a plugin judgment that stopped is not a deleted rule; nothing but the rule store says "deleted".
+    await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_ids: [entry.entry_id] }), { code: "actions.binding_invalid" });
     await assert.rejects(scenes.runScene(caller, inboxNextScene, binding.binding_id, { entry_id: entry.entry_id }), { code: "actions.scene_incompatible" });
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });

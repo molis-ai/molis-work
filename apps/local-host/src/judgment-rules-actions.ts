@@ -1,4 +1,4 @@
-import { FUNCTIONS_PROVIDER_ID, functionsActionProvider, publishedFunctionProvider, publishedFunctionAction, publishedFunctionReference, functionContextActions, isReadyToEvaluate, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
+import { FUNCTIONS_PROVIDER_ID, functionsActionProvider, publishedFunctionKey, publishedFunctionProvider, publishedFunctionAction, publishedFunctionReference, functionContextActions, isReadyToEvaluate, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { isDeepStrictEqual } from "node:util";
 import { sceneConfigurationActions, retainActionAuthority, ActionError, type ActionRegistryPort, type ActionCallContext, type ActionClient, type ActionSceneClient, type ActionSceneReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_MCP_DESTINATION_ID, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
@@ -110,6 +110,11 @@ export class SystemFunctionsActions {
     };
     const management = functionsActionProvider(this.ports);
     this.removeManagement = registry.registerProvider({ ...management,
+      // A rule is deleted when this Home's rule store has no rule of its key; one still being filled in is kept, only not registered.
+      deleted: reference => {
+        const key = publishedFunctionKey(reference);
+        return key !== null && !this.ports.read(service => service.list()).some(rule => rule.function_key === key);
+      },
       definitions: [...management.definitions, ...Object.values(functionContextActions)],
       handlers: [...management.handlers,
         { ...functionContextActions.history, handle: caller => {

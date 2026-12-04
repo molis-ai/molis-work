@@ -114,16 +114,15 @@ test("config hash ignores criteria order and changes when instructions change", 
   }));
 });
 
-test("a draft Choice can be saved with empty instructions, then published only after a matching preview", async () => {
+test("D-16 a Choice can be saved with empty instructions, and each later save is the rule in effect, with or without a trial", async () => {
   await withHome(async (home) => {
     const functions = createFunctionsService({ home, credential: () => "sk-test", provider: fixtureProvider({ choice: "billing" }) });
     const created = functions.createChoice({ name: "账单分流" });
-    assert.equal(created.status, "draft");
+    assert.equal(created.instructions, "");
     assert.equal(created.scene_id, null);
     assert.deepEqual({ ...created.scene_map }, {});
-    assert.equal(created.version, null);
     assert.match(created.function_key, /^fn_|[a-z]/);
-    const updated = functions.updateDraft(created.id, {
+    const updated = functions.update(created.id, {
       instructions: "这是账单吗？",
       criteria: [
         { key: "billing", description: "钱、发票、退款" },
@@ -131,27 +130,22 @@ test("a draft Choice can be saved with empty instructions, then published only a
       ],
       scene_id: "agent.mcp",
       subject_kinds: ["mcp_invoke"],
-    }, functions.get(created.id).updated_at);
+    });
     assert.equal(updated.instructions, "这是账单吗？");
     assert.equal(updated.scene_id, "agent.mcp");
     assert.deepEqual([...updated.subject_kinds], ["mcp_invoke"]);
     assert.equal(updated.last_preview, null);
-    assert.throws(() => functions.publish(created.id, functions.get(created.id).updated_at), (error: unknown) => (
-      error instanceof ActionError && error.code === "functions.preview_required"
-    ));
-    const previewed = await functions.preview(created.id, "请退款", functions.get(created.id).updated_at);
+    assert.deepEqual(functions.get(created.id), updated, "an untried rule reads back as saved");
+    const previewed = await functions.preview(created.id, "请退款");
     assert.equal(previewed.last_preview?.choice, "billing");
-    const published = functions.publish(previewed.id, functions.get(previewed.id).updated_at);
-    assert.equal(published.status, "published");
-    assert.equal(published.version, 1);
-    assert.throws(() => functions.updateDraft(published.id, { name: "改名" }, functions.get(published.id).updated_at), (error: unknown) => (
-      error instanceof ActionError && error.code === "functions.published_immutable"
-    ));
+    const renamed = functions.update(previewed.id, { name: "改名" });
+    assert.equal(renamed.name, "改名");
+    assert.equal(renamed.last_preview?.choice, "billing", "a rename keeps the trial of what the rule decides");
     functions.close();
     const reopenedService = createFunctionsService({ home, credential: () => null });
     try {
       const reopened = reopenedService.get(created.id);
-      assert.equal(reopened.status, "published");
+      assert.deepEqual(reopened, renamed);
       assert.equal(reopened.function_key, updated.function_key);
     } finally {
       reopenedService.close();
@@ -163,22 +157,22 @@ test("custom Choice options survive an Inbox destination and bind through a scen
   await withHome(async (home) => {
     const functions = createFunctionsService({ home, credential: () => null });
     const created = functions.createChoice({ name: "急不急" });
-    const drafted = functions.updateDraft(created.id, {
+    const drafted = functions.update(created.id, {
       instructions: "这封邮件急吗？",
       criteria: [
         { key: "urgent", description: "急" },
         { key: "later", description: "不急" },
       ],
       subject_kinds: ["inbox_entry"],
-    }, functions.get(created.id).updated_at);
+    });
     const hash = drafted.config_hash;
-    const mapped = functions.updateDraft(created.id, {
+    const mapped = functions.update(created.id, {
       scene_id: INBOX_NEXT_SCENE_ID,
       scene_map: {
         urgent: INBOX_DONE_OPTION_ID,
         later: INBOX_DISMISS_OPTION_ID,
       },
-    }, functions.get(created.id).updated_at);
+    });
     assert.equal(mapped.scene_id, INBOX_NEXT_SCENE_ID);
     assert.equal(mapped.config_hash, hash);
     assert.deepEqual(mapped.criteria, drafted.criteria);
@@ -188,13 +182,13 @@ test("custom Choice options survive an Inbox destination and bind through a scen
     });
     const noul = functions.create({ primitive: "noul", name: "材料够不够" });
     assert.equal(noul.scene_id, null);
-    const noulMapped = functions.updateDraft(noul.id, {
+    const noulMapped = functions.update(noul.id, {
       scene_id: INBOX_NEXT_SCENE_ID,
       scene_map: { true: INBOX_DONE_OPTION_ID, false: INBOX_DISMISS_OPTION_ID },
-    }, functions.get(noul.id).updated_at);
+    });
     assert.equal(noulMapped.scene_id, INBOX_NEXT_SCENE_ID);
     const score = functions.create({ primitive: "score", name: "相关程度" });
-    assert.throws(() => functions.updateDraft(score.id, { scene_id: INBOX_NEXT_SCENE_ID }, functions.get(score.id).updated_at), (error: unknown) => (
+    assert.throws(() => functions.update(score.id, { scene_id: INBOX_NEXT_SCENE_ID }), (error: unknown) => (
       error instanceof ActionError && error.code === "functions.invalid"
     ));
     functions.close();
@@ -212,20 +206,19 @@ test("preview uses the injected provider once, stores last_preview, and does not
     });
     try {
       const created = service.createChoice({ name: "urgent" });
-      service.updateDraft(created.id, {
+      service.update(created.id, {
         instructions: "急吗？",
         criteria: [
           { key: "yes", description: "急" },
           { key: "no", description: "不急" },
         ],
-      }, service.get(created.id).updated_at);
-      const previewed = await service.preview(created.id, "三天没人回", service.get(created.id).updated_at);
+      });
+      const previewed = await service.preview(created.id, "三天没人回");
       assert.equal(calls.count, 1);
       assert.equal(previewed.last_preview?.outcome, "ok");
       assert.equal(previewed.last_preview?.choice, "yes");
       assert.equal(previewed.last_preview?.input, "三天没人回");
-      const published = service.publish(created.id, service.get(created.id).updated_at);
-      assert.equal(published.version, 1);
+      assert.deepEqual(service.get(created.id), previewed);
     } finally {
       service.close();
     }
@@ -241,11 +234,11 @@ test("preview without a key is a configured-state, not a TypeSafe call", async (
       provider: fixtureProvider({ choice: "yes" }, calls),
     });
     const created = service.createChoice({ name: "urgent" });
-    service.updateDraft(created.id, {
+    service.update(created.id, {
       instructions: "急吗？",
       criteria: [{ key: "yes", description: "急" }, { key: "no", description: "不急" }],
-    }, service.get(created.id).updated_at);
-    await assert.rejects(() => service.preview(created.id, "hello", service.get(created.id).updated_at), (error: unknown) => (
+    });
+    await assert.rejects(() => service.preview(created.id, "hello"), (error: unknown) => (
       error instanceof ActionError && error.code === "functions.provider_not_configured"
     ));
     assert.equal(calls.count, 0);
@@ -262,16 +255,14 @@ test("changing instructions invalidates the previous preview", async () => {
       provider: fixtureProvider(),
     });
     const created = service.createChoice({ name: "route" });
-    service.updateDraft(created.id, {
+    service.update(created.id, {
       instructions: "第一版",
       criteria: [{ key: "yes", description: "是" }, { key: "no", description: "否" }],
-    }, service.get(created.id).updated_at);
-    await service.preview(created.id, "input", service.get(created.id).updated_at);
-    const changed = service.updateDraft(created.id, { instructions: "第二版" }, service.get(created.id).updated_at);
+    });
+    await service.preview(created.id, "input");
+    const changed = service.update(created.id, { instructions: "第二版" });
     assert.equal(changed.last_preview, null);
-    assert.throws(() => service.publish(created.id, service.get(created.id).updated_at), (error: unknown) => (
-      error instanceof ActionError && error.code === "functions.preview_required"
-    ));
+    assert.deepEqual(service.get(created.id), changed, "the changed rule is in effect untried");
   });
 });
 
@@ -295,7 +286,7 @@ test("TYPESAFE_API_KEY wins over the stored secret and settings JSON never inclu
   });
 });
 
-test("route table lists, previews, publishes, and maps missing functions to 404", async () => {
+test("route table lists, saves, previews, and maps missing functions to 404", async () => {
   await withHome(async (home) => {
     const service = createFunctionsService({
       home,
@@ -305,13 +296,12 @@ test("route table lists, previews, publishes, and maps missing functions to 404"
     const routes = new FunctionsHttpRouteTable(createFunctionsRouteHandlers({ actions: registeredFunctionActions(service) }));
     const created = await routes.handle({ method: "POST", pathname: "/api/functions", query: new URLSearchParams(), body: { name: "复核" } });
     assert.equal(created?.status, 200);
-    const { id, updated_at } = (created?.body as { function: { id: string; updated_at: string } }).function;
+    const { id } = (created?.body as { function: { id: string } }).function;
     const saved = await routes.handle({
       method: "POST",
       pathname: `/api/functions/${id}`,
       query: new URLSearchParams(),
       body: {
-        expected_updated_at: updated_at,
         instructions: "要不要人看？",
         criteria: [{ key: "yes", description: "要" }, { key: "no", description: "不要" }],
       },
@@ -320,16 +310,11 @@ test("route table lists, previews, publishes, and maps missing functions to 404"
       method: "POST",
       pathname: `/api/functions/${id}/preview`,
       query: new URLSearchParams(),
-      body: { input: "unclear", expected_updated_at: (saved?.body as { function: { updated_at: string } }).function.updated_at },
+      body: { input: "unclear" },
     });
+    assert.equal(saved?.status, 200);
     assert.equal((preview?.body as { function: { last_preview: { outcome: string } } }).function.last_preview.outcome, "needs_review");
-    const published = await routes.handle({
-      method: "POST",
-      pathname: `/api/functions/${id}/publish`,
-      query: new URLSearchParams(),
-      body: { expected_updated_at: (saved?.body as { function: { updated_at: string } }).function.updated_at },
-    });
-    assert.equal((published?.body as { function: { status: string } }).function.status, "published");
+    assert.equal(await routes.handle({ method: "POST", pathname: `/api/functions/${id}/publish`, query: new URLSearchParams(), body: {} }), null, "there is no publish step");
     const missing = actionErrorResponse(functionsErrors.not_found("函数不存在"));
     assert.equal(missing.status, 404);
 
@@ -567,9 +552,9 @@ test("catalog HTTP saves a TypeSafe key without echoing it and keeps Functions o
     body: JSON.stringify({ name: "工单分流" }),
   });
   assert.equal(created.status, 200);
-  const record = (await created.json() as { function: { name: string; status: string } }).function;
+  const record = (await created.json() as { function: { name: string; instructions: string } }).function;
   assert.equal(record.name, "工单分流");
-  assert.equal(record.status, "draft");
+  assert.equal(record.instructions, "");
   const runtimes = await (await fetch(`${origin}/settings/runtimes`)).text();
   assert.match(runtimes, /data-settings-section="runtimes"/);
   assert.match(runtimes, /href="\/capabilities\/library/);
@@ -624,7 +609,7 @@ test("config hash changes across primitives with the same instructions", () => {
   assert.notEqual(choice, noul);
 });
 
-test("Noul preview stores probability without confidence, and publish pins the resolved model", async () => {
+test("Noul preview stores probability without confidence and the model that answered, and the rule keeps the model it was written for", async () => {
   await withHome(async (home) => {
     const service = createFunctionsService({
       home,
@@ -634,50 +619,45 @@ test("Noul preview stores probability without confidence, and publish pins the r
     const created = service.create({ primitive: "noul", name: "材料是否够" });
     assert.equal(created.primitive, "noul");
     assert.equal(created.model, "jev-latest");
-    service.updateDraft(created.id, {
+    service.update(created.id, {
       instructions: "这些材料能否支持这个结论？",
       criteria: { true_description: "证据充分", false_description: "证据不够" },
-    }, service.get(created.id).updated_at);
-    const previewed = await service.preview(created.id, "只有一句口号", service.get(created.id).updated_at);
+    });
+    const previewed = await service.preview(created.id, "只有一句口号");
     assert.equal(previewed.last_preview?.outcome, "ok");
     assert.equal(previewed.last_preview?.noul, 0.91);
     assert.equal(previewed.last_preview?.confidence, null);
-    const published = service.publish(created.id, service.get(created.id).updated_at);
-    assert.equal(published.status, "published");
-    assert.equal(published.model, "jev-1.13.0");
-    assert.equal(published.version, 1);
+    assert.equal(previewed.last_preview?.model, "jev-1.13.0");
+    assert.equal(service.get(created.id).model, "jev-latest");
   });
 });
 
-test("samples do not change config_hash, drafts can be deleted, published cannot", async () => {
+test("samples do not change config_hash, and any rule can be deleted, tried or not", async () => {
   await withHome(async (home) => {
     const functions = createFunctionsService({ home, credential: () => "sk-test", provider: fixtureProvider({ choice: "yes" }) });
     const created = functions.create({ primitive: "score", name: "相关程度" });
-    const updated = functions.updateDraft(created.id, {
+    const updated = functions.update(created.id, {
       instructions: "材料与主题有多相关",
       criteria: ["无关", "相关"],
-    }, functions.get(created.id).updated_at);
+    });
     const hash = updated.config_hash;
-    const withSample = functions.addSample(updated.id, { label: "清楚", input: "完全对题" }, functions.get(updated.id).updated_at);
+    const withSample = functions.addSample(updated.id, { label: "清楚", input: "完全对题" });
     assert.equal(withSample.samples.length, 1);
     assert.equal(withSample.config_hash, hash);
-    functions.deleteDraft(updated.id, functions.get(updated.id).updated_at);
+    functions.delete(updated.id, { actor_id: "owner", project_id: null });
     assert.throws(() => functions.get(updated.id), (error: unknown) => error instanceof ActionError && error.code === "functions.not_found");
     const again = functions.createChoice({ name: "可发布" });
-    functions.updateDraft(again.id, {
+    functions.update(again.id, {
       instructions: "急吗？",
       criteria: [{ key: "yes", description: "急" }, { key: "no", description: "不急" }],
-    }, functions.get(again.id).updated_at);
-    await functions.preview(again.id, "三天没人回", functions.get(again.id).updated_at);
-    functions.publish(again.id, functions.get(again.id).updated_at);
-    assert.throws(() => functions.deleteDraft(again.id, functions.get(again.id).updated_at), (error: unknown) => (
-      error instanceof ActionError && error.code === "functions.published_immutable"
-    ));
-    assert.equal(functions.get(again.id).status, "published");
+    });
+    await functions.preview(again.id, "三天没人回");
+    functions.delete(again.id, { actor_id: "owner", project_id: null });
+    assert.throws(() => functions.get(again.id), (error: unknown) => error instanceof ActionError && error.code === "functions.not_found");
   });
 });
 
-test("invoke uses published config once and does not overwrite last_preview", async () => {
+test("invoke uses the saved config once and does not overwrite last_preview", async () => {
   await withHome(async (home) => {
     const calls = { count: 0 };
     const service = createFunctionsService({
@@ -686,17 +666,16 @@ test("invoke uses published config once and does not overwrite last_preview", as
       provider: fixtureProvider({ choice: "yes" }, calls),
     });
     const created = service.createChoice({ name: "急单" });
-    service.updateDraft(created.id, {
+    service.update(created.id, {
       instructions: "急吗？",
       criteria: [{ key: "yes", description: "急" }, { key: "no", description: "不急" }],
-    }, service.get(created.id).updated_at);
-    await assert.rejects(() => service.invokePublished(created.function_key, "三天没人回"), (error: unknown) => (
-      error instanceof ActionError && error.code === "functions.not_found"
-    ));
-    const previewed = await service.preview(created.id, "预览输入", service.get(created.id).updated_at);
-    const published = service.publish(created.id, service.get(created.id).updated_at);
-    const invoked = await service.invokePublished(published.function_key, "调用输入");
-    assert.equal(calls.count, 2);
+    });
+    // D-16: the saved rule answers before any trial.
+    assert.equal((await service.invoke(created.function_key, "三天没人回")).status, "ok");
+    const previewed = await service.preview(created.id, "预览输入");
+    const published = service.get(created.id);
+    const invoked = await service.invoke(published.function_key, "调用输入");
+    assert.equal(calls.count, 3);
     assert.equal(invoked.status, "ok");
     assert.equal(invoked.data.choice, "yes");
     assert.equal(invoked.model, "jev-1.13.0");
@@ -705,7 +684,7 @@ test("invoke uses published config once and does not overwrite last_preview", as
   });
 });
 
-test("invoke by key goes through the Functions actions, drafts stay hidden, and the by-key HTTP routes are gone (BL-081 ②, RAC-1021)", async () => {
+test("invoke by key goes through the Functions actions, unfinished rules stay hidden, and the by-key HTTP routes are gone (BL-081 ②, RAC-1021)", async () => {
   await withHome(async (home) => {
     await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
     const service = createFunctionsService({
@@ -713,18 +692,14 @@ test("invoke by key goes through the Functions actions, drafts stay hidden, and 
       credential: () => "sk-test",
       provider: fixtureProvider({ choice: "no" }),
     });
-    const draft = service.createChoice({ name: "草稿" });
-    service.updateDraft(draft.id, {
+    // D-16: what is listed is every rule that says what it decides, tried or not; one still being written is saved but not offered.
+    const draft = service.createChoice({ name: "还没写完" });
+    service.update(draft.id, { criteria: [{ key: "yes", description: "要" }, { key: "no", description: "" }] });
+    const live = service.createChoice({ name: "已保存" });
+    service.update(live.id, {
       instructions: "要不要？",
       criteria: [{ key: "yes", description: "要" }, { key: "no", description: "不要" }],
-    }, service.get(draft.id).updated_at);
-    const live = service.createChoice({ name: "已发" });
-    service.updateDraft(live.id, {
-      instructions: "要不要？",
-      criteria: [{ key: "yes", description: "要" }, { key: "no", description: "不要" }],
-    }, service.get(live.id).updated_at);
-    await service.preview(live.id, "input", service.get(live.id).updated_at);
-    service.publish(live.id, service.get(live.id).updated_at);
+    });
     const routes = new FunctionsHttpRouteTable(createFunctionsRouteHandlers({ actions: registeredFunctionActions(service) }));
     const listed = await routes.handle({
       method: "GET",

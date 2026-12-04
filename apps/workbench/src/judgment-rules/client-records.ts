@@ -1,34 +1,29 @@
-/** Functions workbench, part of FUNCTIONS_CLIENT_FACTORY_SCRIPT joined in place: the editor, the list, loading and saving of rules. */
+/**
+ * Functions workbench, part of FUNCTIONS_CLIENT_FACTORY_SCRIPT joined in place: the editor, the list, loading and saving of rules.
+ * A rule is live once saved (D-16): there is no draft, version or lock, and a save is not checked against an earlier read.
+ */
 export const FUNCTIONS_CLIENT_RECORDS_PART = `  const fillEditor = (rec) => {
     const switching = sel?.id !== rec.id;
-    sel = rec; base = rec;
+    sel = rec;
     if (switching) {
-      dirty = false; reset(); show("");
+      dirty = false;
       bench.querySelector("[data-functions-subject-details]").open = Boolean(rec.subject_kinds?.length);
       paletteInfo.open = false;
-      setStep(rec.status === "published" ? "use" : "look");
+      setStep("look");
       paletteFind.value = "";
     }
-    saveStatus.textContent = rec.status === "published" ? globalThis.t.text("workbench.client-records.published-read-only-rules") : globalThis.t.text("workbench.client-records.drafts-save-automatically");
+    saveStatus.textContent = globalThis.t.text("workbench.client-records.saves-automatically");
     bench.querySelector("[data-functions-kind-description]").textContent = prim(rec) === "noul"
       ? globalThis.t.text("workbench.client-records.yes-no-returns-probability-statement-such-whether-material")
       : prim(rec) === "score" ? globalThis.t.text("workbench.client-records.rating-returns-score-scale-such-urgency")
       : globalThis.t.text("workbench.client-records.choice-picks-one-results-such-follow-up-save");
-    releaseHint.textContent = rec.status === "published" ? globalThis.t.text("workbench.client-records.rules-locked-can-still-test-manage-usage") : globalThis.t.text("workbench.client-records.publishing-locks-name-rules-use-check-test-result");
     bench.setAttribute("data-expanded", "true");
     workspace.hidden = false;
     titleEl.textContent = rec.name;
-    statusEl.textContent = rec.status === "published" ? "v" + (rec.version || 1) : globalThis.t.text("workbench.client-records.draft");
     nameInput.value = rec.name;
     keyInput.value = rec.function_key;
-    const locked = rec.status === "published";
-    nameInput.disabled = locked;
-    keyInput.disabled = locked;
-    promptInput.disabled = locked;
     promptInput.value = rec.instructions;
-    deleteBtn.hidden = locked;
-    pubBtn.hidden = locked;
-    if (pubActivateBtn) pubActivateBtn.hidden = locked;
+    deleteBtn.hidden = false;
     if (switching) sampleText.value = rec.last_preview?.input || "";
     renderRoute(rec);
     renderCriteria(rec);
@@ -36,13 +31,12 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  const fillEditor = (rec) => {
     renderPreview(rec);
     renderReleaseFacts(rec);
     void paintUses(rec);
-    showNote(locked ? globalThis.t.text("workbench.client-records.published") : "", false);
+    showNote("", false);
     list.querySelectorAll("[data-function-id]").forEach((row) => {
       const on = row.dataset.functionId === rec.id;
       row.classList.toggle("is-selected", on);
       row.setAttribute("aria-selected", String(on));
     });
-    if (switching) restore(rec);
   };
   const closeEditor = () => {
     sel = null;
@@ -81,16 +75,11 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  const fillEditor = (rec) => {
       title.textContent = rec.name;
       leading.append(title);
       const primitive = rec.primitive === "noul" ? globalThis.t.text("workbench.client-records.yes-no") : rec.primitive === "score" ? globalThis.t.text("workbench.client-records.rating") : globalThis.t.text("workbench.client-records.choice");
-      const published = rec.status === "published";
-      const status = document.createElement("span");
-      status.className = "mw-status mw-status--" + (published ? "done" : "quiet") + " mw-entry-status";
-      status.dataset.mwState = published ? "ready" : "draft"; status.textContent = published ? "v" + (rec.version || 1) : globalThis.t.text("workbench.client-records.draft");
       row.append(
         leading,
         kindChip(rec.primitive || "choice", primitive),
         textCell("plugin-stage-fact", destTitle(rec)),
         textCell("plugin-stage-meta", functionMeta(rec)),
-        status,
       );
       item.append(row);
       rowsEl.append(item);
@@ -126,21 +115,15 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  const fillEditor = (rec) => {
     renderList();
     if (!sel) return;
     const next = records.find((item) => item.id === sel.id);
-    // Gone from the list: unsaved input keeps the editor open (client-keep); otherwise it closes and says why.
-    if (opts.preserveForm) {
-      if (!next) gone();
-      return;
-    }
     if (next) {
       if (opts.remount) fillEditor(next);
-      else {
-        sel = next; base = next;
-        titleEl.textContent = next.name;
-      }
+      else if (!opts.preserveForm) { sel = next; titleEl.textContent = next.name; }
+      return;
     }
-    else gone();
+    // Deleted elsewhere. A save that just failed keeps what you wrote on the page, with its note; otherwise the editor closes and says why.
+    if (opts.preserveForm) return;
+    closeEditor(); showNote(globalThis.t.text("workbench.client-records.rule-was-deleted"), false);
   };
-  const revisionOf = (rec) => ({ expected_updated_at: rec.updated_at });
   const draftBody = () => ({
     name: nameInput.value,
     function_key: keyInput.value,
@@ -150,22 +133,18 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  const fillEditor = (rec) => {
     subject_kinds: readKinds(),
     scene_map: sceneMap(),
     action_map: actionMap(),
-    ...revisionOf(sel),
   });
   const savingById = new Map();
   let saving = null;
+  /** Saves what the form holds; saves of one rule go one after another, so the last one written is the last one made. */
   const saveDraft = async () => {
     clearTimeout(saveTick); saveTick = 0;
     const rec = sel, revision = editRevision;
-    if (!rec || rec.status === "published") return rec;
+    if (!rec) return rec;
     const body = draftBody();
     const prev = savingById.get(rec.id) || null;
     const operation = (async () => {
-      if (prev) {
-        const prior = await prev.catch(() => null);
-        if (prior?.id === rec.id) Object.assign(body, revisionOf(prior));
-        else if (sel?.id === rec.id) Object.assign(body, revisionOf(sel));
-      }
+      if (prev) await prev.catch(() => null);
       return persistDraft(rec.id, body, revision);
     })();
     savingById.set(rec.id, operation);
@@ -176,39 +155,33 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  const fillEditor = (rec) => {
       if (saving === operation) saving = savingById.values().next().value || null;
     }
   };
-  const persistDraft = async (savingId, body, revision, again = true) => {
+  const persistDraft = async (savingId, body, revision) => {
     if (sel?.id === savingId) saveStatus.textContent = globalThis.t.text("workbench.client-records.saving");
     try {
       const payload = await req("POST", "/api/functions/" + encodeURIComponent(savingId), body);
       const saved = payload.function;
       rememberRecord(saved);
       if (sel?.id !== savingId) return saved;
-      sel = saved; base = saved;
+      sel = saved;
       if (revision === editRevision) dirty = false;
       saveStatus.textContent = dirty ? globalThis.t.text("workbench.client-records.changes-waiting-save") : globalThis.t.text("workbench.client-records.saved");
       titleEl.textContent = sel.name;
+      renderPreview(sel); paintTrial(sel);
       showNote("", false);
       return sel;
     } catch (error) {
       if (sel?.id === savingId) {
-        const outcome = await recover(error);
-        // Changed elsewhere and back again: the same content goes onto the new version, once.
-        if (outcome === "retry" && again && sel?.id === savingId) return persistDraft(savingId, { ...body, ...revisionOf(sel) }, revision, false);
-        if (outcome) throw answered(error);
         saveStatus.textContent = globalThis.t.text("workbench.client-records.not-saved-fix-issue-retry");
         await loadList({ preserveForm: true }).catch(() => {});
       }
       throw error;
     }
   };
-  const queueSave = (quiet = false) => {
-    if (!sel || sel.status === "published") return;
+  const queueSave = () => {
+    if (!sel) return;
     const savingId = sel.id;
     dirty = true;
     editRevision++;
-    // While a change elsewhere waits on you, auto-save rests and what you write is kept for this tab (client-keep).
-    if (owes()) { mineDef = formDef(); store(); return; }
-    if (!quiet && ["clean", "settled", "saved-new", "loaded"].includes(phase)) enter("");
     saveStatus.textContent = globalThis.t.text("workbench.client-records.changes-waiting-save");
     clearTimeout(saveTick);
     saveTick = setTimeout(() => {
@@ -221,7 +194,7 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  const fillEditor = (rec) => {
     rememberRecord(rec);
     if (origin && sel?.id !== origin.id) return;
     if (origin && editRevision !== origin.revision) {
-      sel = { ...sel, updated_at: rec.updated_at, samples: rec.samples };
+      sel = { ...sel, samples: rec.samples };
       renderSamples(sel); return;
     }
     const next = page.address(); next.searchParams.set("rule", rec.id); next.searchParams.delete("key");

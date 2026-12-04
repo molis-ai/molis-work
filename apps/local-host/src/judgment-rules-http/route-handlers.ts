@@ -16,11 +16,11 @@ export function createFunctionsRouteHandlers(
     "functions.published": call(functionsActions.list, () => ({})),
     "functions.get": call(functionAuthoringActions.get, ({ params }) => ({ id: params.id })),
     "functions.update": call(functionAuthoringActions.update, ({ params, request }) => {
-      const { expected_updated_at, ...patch } = request.body;
-      return { id: params.id, expected_updated_at, patch };
+      // Undoing a delete saves the whole rule back under its id (`definition`); every other save is a patch.
+      const { definition, ...patch } = request.body;
+      return definition === undefined ? { id: params.id, patch } : { id: params.id, definition };
     }),
     "functions.preview": call(functionAuthoringActions.preview, revision),
-    "functions.publish": call(functionAuthoringActions.publish, revision),
     "functions.delete": call(functionAuthoringActions.delete, revision),
     "functions.sample.add": call(functionAuthoringActions.addSample, revision),
     "functions.sample.delete": call(functionAuthoringActions.removeSample, revision),

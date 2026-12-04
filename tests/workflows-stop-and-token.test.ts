@@ -35,7 +35,7 @@ async function setup() {
     ...ownWorkflowsStores(run => run(store)), content: () => content, textModel: () => ({ available: false, code: "actions.connection_required", reason: "还没有可用的文字模型" }),
     actions: () => ({
       discover: async () => [judgment],
-      invoke: async () => ({ status: "ok", function_key: "worth-handling", version: 1, data: { choice: state.choice }, confidence: 0.9 }),
+      invoke: async () => ({ status: "ok", function_key: "worth-handling", data: { choice: state.choice }, confidence: 0.9 }),
     }),
   } as unknown as WorkflowsActionPorts;
   const handlers = createWorkflowsActionHandlers(PROJECT, ports);

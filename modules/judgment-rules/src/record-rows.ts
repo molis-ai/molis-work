@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
+  FUNCTIONS_DEFAULT_MODEL,
   type ChoiceCriterion,
   type JudgmentRuleActionMap,
   type JudgmentRuleCriteria,
@@ -11,17 +12,20 @@ import {
   isJudgmentRuleDestinationId,
   type NoulCriteria,
 } from "@molis-ai/molis-work-contracts/modules/functions";
+import { isDeepStrictEqual } from "node:util";
 import { hashFunctionConfig } from "./hash.js";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { defaultCriteria, normalizeCriteria, normalizeSubjectKinds } from "./record-rules.js";
+import { isRecord, readFields } from "@molis-ai/molis-work-plugin-sdk";
+import { assertFunctionKey, functionsErrors, isPinnedJevModel } from "./keys.js";
+import {
+  assertPrimitive, assertSceneReference, defaultCriteria, normalizeActionMap, normalizeCriteria, normalizeDraftInstructions, normalizeName,
+  normalizeSceneId, normalizeSceneMap, normalizeSubjectKinds,
+} from "./record-rules.js";
 
 export interface FunctionRow {
   id: string;
   name: string;
   function_key: string;
   primitive: string;
-  status: string;
-  version: number | null;
   model: string;
   instructions: string;
   criteria_json: string;
@@ -34,7 +38,6 @@ export interface FunctionRow {
   config_hash: string;
   last_preview_json: string | null;
   samples_json: string | null;
-  published_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -42,16 +45,14 @@ export interface FunctionRow {
 export function insert(db: DatabaseSync, record: JudgmentRuleRecord): void {
   db.prepare(`
     INSERT INTO functions (
-      id, name, function_key, primitive, status, version, model, instructions, criteria_json,
-      scene_id, scene_version, scene_provider_id, subject_kinds_json, scene_map_json, action_map_json, config_hash, last_preview_json, samples_json, published_at, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      id, name, function_key, primitive, model, instructions, criteria_json,
+      scene_id, scene_version, scene_provider_id, subject_kinds_json, scene_map_json, action_map_json, config_hash, last_preview_json, samples_json, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     record.id,
     record.name,
     record.function_key,
     record.primitive,
-    record.status,
-    record.version,
     record.model,
     record.instructions,
     JSON.stringify(record.criteria),
@@ -64,11 +65,46 @@ export function insert(db: DatabaseSync, record: JudgmentRuleRecord): void {
     record.config_hash,
     record.last_preview ? JSON.stringify(record.last_preview) : null,
     JSON.stringify(record.samples),
-    record.published_at,
     record.created_at,
     record.updated_at,
   );
 }
+
+/** The fields that define a rule, as a synced copy carries them and as an undo saves a deleted rule back: no id, hash, trial or samples. */
+export const RULE_DEFINITION_FIELDS = ["name", "function_key", "primitive", "model", "instructions", "criteria", "scene_id", "scene_version",
+  "scene_provider_id", "subject_kinds", "scene_map", "action_map", "created_at"] as const;
+
+const date = (value: unknown): value is string => typeof value === "string" && value.length <= 32 && Number.isFinite(Date.parse(value));
+
+/**
+ * A rule definition read from outside the store (a synced copy, a deleted rule saved back), checked field by field with the same rules a
+ * save applies; anything else, or a value a save would have written differently, is refused.
+ */
+export function readRuleDefinition(input: unknown) {
+  const invalid = () => functionsErrors.invalid("判断规则的定义无效");
+  const row = readFields(input, RULE_DEFINITION_FIELDS, () => { throw invalid(); });
+  if (typeof row.name !== "string" || typeof row.function_key !== "string" || typeof row.primitive !== "string"
+    || typeof row.model !== "string" || typeof row.instructions !== "string"
+    || !(row.scene_id === null || typeof row.scene_id === "string") || !(row.scene_provider_id === null || typeof row.scene_provider_id === "string")
+    || !(row.scene_version === null || Number.isSafeInteger(row.scene_version) && Number(row.scene_version) > 0)
+    || !date(row.created_at) || !(row.model === FUNCTIONS_DEFAULT_MODEL || isPinnedJevModel(row.model))) throw invalid();
+  const primitive = assertPrimitive(row.primitive);
+  const sceneId = normalizeSceneId(row.scene_id, primitive);
+  const criteria = normalizeCriteria(primitive, row.criteria as JudgmentRuleCriteria, false);
+  const sceneVersion = row.scene_version as number | null;
+  assertSceneReference(sceneId, sceneVersion, row.scene_provider_id);
+  const result = {
+    name: normalizeName(row.name), function_key: assertFunctionKey(row.function_key), primitive, model: row.model,
+    instructions: normalizeDraftInstructions(row.instructions), criteria, scene_id: sceneId, scene_version: sceneVersion,
+    scene_provider_id: row.scene_provider_id, subject_kinds: normalizeSubjectKinds(row.subject_kinds),
+    scene_map: normalizeSceneMap(row.scene_map, primitive, criteria, sceneId),
+    action_map: normalizeActionMap(row.action_map as JudgmentRuleActionMap, sceneId, primitive, criteria), created_at: row.created_at,
+  } as const;
+  if (!isDeepStrictEqual(result, row)) throw invalid();
+  return result;
+}
+
+export type RuleDefinition = ReturnType<typeof readRuleDefinition>;
 
 export function fromRow(row: FunctionRow): JudgmentRuleRecord {
   const primitive = parsePrimitive(row.primitive);
@@ -78,8 +114,6 @@ export function fromRow(row: FunctionRow): JudgmentRuleRecord {
     name: row.name,
     function_key: row.function_key,
     primitive,
-    status: row.status === "published" ? "published" : "draft",
-    version: row.version,
     model: row.model,
     scene_id: parseSceneId(row.scene_id),
     scene_version: row.scene_version ?? null,
@@ -91,7 +125,6 @@ export function fromRow(row: FunctionRow): JudgmentRuleRecord {
     criteria,
     last_preview: parsePreview(row.last_preview_json, primitive),
     samples: parseSamples(row.samples_json),
-    published_at: row.published_at,
     created_at: row.created_at,
     updated_at: row.updated_at,
   });
@@ -102,8 +135,6 @@ export function buildRecord(input: {
   name: string;
   function_key: string;
   primitive: JudgmentRulePrimitive;
-  status: JudgmentRuleRecord["status"];
-  version: number | null;
   model: string;
   instructions: string;
   criteria: JudgmentRuleCriteria;
@@ -115,7 +146,6 @@ export function buildRecord(input: {
   action_map?: JudgmentRuleActionMap;
   last_preview: JudgmentRulePreviewRecord | null;
   samples: readonly JudgmentRuleSample[];
-  published_at: string | null;
   created_at: string;
   updated_at: string;
 }): JudgmentRuleRecord {
@@ -123,8 +153,6 @@ export function buildRecord(input: {
     id: input.id,
     name: input.name,
     function_key: input.function_key,
-    status: input.status,
-    version: input.version,
     model: input.model,
     instructions: input.instructions,
     scene_id: input.scene_id,
@@ -141,7 +169,6 @@ export function buildRecord(input: {
     }),
     last_preview: input.last_preview,
     samples: input.samples,
-    published_at: input.published_at,
     created_at: input.created_at,
     updated_at: input.updated_at,
   };

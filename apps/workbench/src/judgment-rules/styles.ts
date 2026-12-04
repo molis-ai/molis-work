@@ -20,16 +20,9 @@ export const FUNCTIONS_STYLES = `
   .functions-editor-footer { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; border-top: 1px solid var(--line); padding: 16px 24px; background: var(--paper); }
   .functions-feedback { min-width: 0; display: grid; gap: 4px; }
   .functions-save-status { font-size: 12px; color: var(--muted); }
-  /* The rule changed elsewhere (docs/design/rule-stale-reload): the alert sits in the feedback slot; one fact to a line. */
-  /* Empty, the live region stays in the tree (a region that appears with its words is often not read) and takes no room. */
-  .functions-band:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .functions-band .mw-alert p { white-space: pre-line; }
-  .functions-band .mw-alert p:empty { display: none; }
-  /* Beside the step buttons (a wide footer), the alert takes the room and the buttons sit at its foot; a phone stacks them. */
-  @media (min-width: 761px) {
-    .functions-editor-footer:has(.functions-band:not(:empty)) { align-items: flex-end; }
-    .functions-feedback:has(.functions-band:not(:empty)) { flex: 1; }
-  }
+  /* A deleted rule's undo sits above the list; empty, the live region stays in the tree and takes no room. */
+  .functions-undo:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .functions-undo { margin: 0 0 12px; }
   .functions-editor-footer .functions-actions { flex: none; }
   .functions-details { border-top: 1px solid var(--line); padding-top: 16px; min-width: 0; }
   .functions-details > summary { cursor: pointer; color: var(--ink-soft); font-size: 13px; padding: 4px 0; }
@@ -178,8 +171,6 @@ export const FUNCTIONS_STYLES = `
     .functions-section-heading h2 { font-size: 20px; }
     .functions-editor-footer { padding: 12px 16px; align-items: stretch; flex-direction: column; gap: 8px; }
     .functions-editor-footer .functions-actions { justify-content: flex-end; }
-    /* An alert takes the footer's room on a phone: the steps at the top move between steps meanwhile. */
-    .functions-editor-footer:has(.functions-band:not(:empty)) .functions-actions { display: none; }
     .functions-editor .mw-btn, .functions-editor summary, .functions-chip { min-height: 44px; }
     .functions-dest-list { grid-template-columns: 1fr; }
     .functions-map-row { grid-template-columns: 1fr; }

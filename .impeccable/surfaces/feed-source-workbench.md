@@ -20,12 +20,12 @@
 | 编辑来源 | 名称、地址或账号、范围与说明、拉取计划、运行记录原位显示。资料和计划各自保存；取消重置未保存设置，计划另有撤销修改。切换来源暂存未提交字段，后台刷新会恢复被改动的字段。此表单保留不等于跨浏览器重启的持久草稿。 |
 | 选账号 | Feed 从连接接口加载可用账号；Connectors 负责授权。切换连接的契约是新建独立来源、暂停旧来源、保留历史并继承计划和规则。相同连接重授权保留游标。隔离 Host 中 A→B 的 UI 切换、旧来源暂停、新来源选中和规则继承已实操通过；外部服务真实拉取仍待 Connector 任务组合验收。 |
 | 写关键词 | 默认模式；按完整关键词检查标题、摘要、标签和正文。预览调用生产匹配路径，不另写前端匹配逻辑。 |
-| 写自然语言 | 原位填写关注条件，经 Functions 公共 API 建立或更新草稿，用近期消息试跑，再发布并创建 Feed 引用。规则名称或描述改变会使旧预览失效。 |
-| 复用规则 | 选择已发布 Functions，调用公开 invoke 得到判断；已有规则可启停、删除。AI 定义与版本继续由 Functions 管理。 |
+| 写自然语言 | 原位填写关注条件，经 Functions 公共 API 建立或更新判断规则（保存即生效，D-16），可选用近期消息试跑，再创建 Feed 引用。规则名称或描述改变会使旧试跑结果不再挂在规则上。 |
+| 复用规则 | 选择已有判断规则，调用公开 invoke 得到判断；已有规则可启停、删除。AI 定义继续由 Functions 管理。 |
 | 预览与启用 | 预览只显示匹配、不匹配、待复核；没有样本、缺 AI 凭据、调用失败均保留输入并显示原因。启用后的正式处理针对新消息和更新。默认仅建议，自动入 Inbox 须选择相应处理方式。 |
 | 处理历史 | 已有规则下的独立折叠区域明确说明对最近 20 条消息运行当前规则，可能写入 Inbox；不会在预览或保存规则时自动执行。 |
 
-规则草稿以项目路径和来源 ID 为键保存在内存及 `sessionStorage`，支持当前浏览器会话内恢复；Functions 草稿和版本由后端持久化。自然语言保存前校验当前内容已有对应预览，发布检查仍由 Functions 负责。预览可能保存 Functions 草稿、试跑记录并发生 AI 调用；“无入箱副作用”不能扩写成“完全不写数据”或“不会产生调用成本”。
+规则草稿以项目路径和来源 ID 为键保存在内存及 `sessionStorage`，支持当前浏览器会话内恢复；判断规则由 Functions 持久化，保存即生效，试跑可选。预览可能保存判断规则、试跑记录并发生 AI 调用；“无入箱副作用”不能扩写成“完全不写数据”或“不会产生调用成本”。
 
 ## 空间与窄屏
 
@@ -40,7 +40,7 @@ Feed 容器宽不大于（700px）时，来源栏变成覆盖导航，右侧占�
 | Feed 插件 | [ui.ts](../../plugins/native/feed/src/ui.ts) 负责来源、消息、设置和规则的标记；[styles.ts](../../plugins/native/feed/src/styles.ts) 负责该表面的布局与局部样式。Feed 持有消息、捕捉规则及 Functions 引用。 |
 | Workbench 客户端 | [navigation-feed.ts](../../apps/workbench/src/scripts/client/navigation-feed.ts) 负责来源选择、工作面切换、连接列表和刷新恢复；[feed-rule-authoring.ts](../../apps/workbench/src/scripts/client/feed-rule-authoring.ts) 编排规则草稿、预览和保存；[events-primary.ts](../../apps/workbench/src/scripts/client/events-primary.ts) 承接保存、取消及已有动作。 |
 | Sources / Connectors | Sources 持有来源配置、计划、游标与运行记录；Connectors 持有账号授权与连接状态。Feed 选择连接 ID，不复制凭据。 |
-| Functions | 持有 AI 判断定义、草稿、发布版本、试跑与执行契约；Feed 不建立第二套判断引擎。 |
+| Functions | 持有 AI 判断定义、试跑与执行契约；Feed 不建立第二套判断引擎。 |
 | 共享设计系统 | [palette.ts](../../packages/design-system/src/palette.ts)、[typeface.ts](../../packages/design-system/src/typeface.ts) 及共享控件负责主题、字体和交互质感；此任务不替换根 DESIGN.md 或其 sidecar。 |
 
 ## 可达性与验证记录

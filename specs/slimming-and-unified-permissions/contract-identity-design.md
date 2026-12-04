@@ -462,7 +462,7 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
 
 - 「是否不可逆」改为 `isIrreversible(effect) = effect === "external_send" \|\| effect === "destructive"`。A、C 两类与今天按 `irreversible` 判的范围相同，C-08 没有放宽任何一个；只有 B 类 3 个变成普通写。
 - 现有动作里没有 `external_send`。外发在 MCP、连接器驱动、插件自己联网（`local:network`）那几层判。
-- `form.publish`、`characters.publish`、`functions.authoring.publish` 是发布到本机，归 `local_write`。
+- `form.publish`、`characters.publish` 是发布到本机，归 `local_write`（`functions.authoring.publish` 已随第 113 批 D-16 删除）。
 - **`exec` 候选，要 P 线逐个看处理器：**
   - 连接器：`connectors.cli.install`、`connectors.cli.connect`、`connectors.local.execute`、`connectors.setup.execute`；
   - 终端：`shelf.terminal.open`；

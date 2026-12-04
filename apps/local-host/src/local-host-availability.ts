@@ -169,7 +169,7 @@ export class HostAvailability {
       const subCollector = bindingCollectors?.[index];
       if (!binding.availability.available) return binding.availability;
       const fn = firstAction(binding.function);
-      if (!fn) return { available: false as const, code: "actions.binding_invalid", reason: "已绑定的判断能力不可访问" };
+      if (!fn) return { available: false as const, code: "actions.judgment_missing", reason: "绑定的判断规则已删除" };
       const fnState = await this.resolve(caller, fn, path, policy, dependencies, subCollector);
       if (!fnState.available) return fnState;
       if (scene.definition.recommendation_source === "subject-offers") {

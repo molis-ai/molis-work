@@ -44,7 +44,7 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     const functions = createFunctionsService({ home, credential: () => null });
     try {
       for (const [key, board] of [["global-record", undefined], ["selected-record", project.project_id], ["other-record", "other-project"]] as const) {
-        functions.recordSceneJudgment({ function_key: key, function_version: 1, subject: { kind: "mcp_invoke", id: key, ...(board ? { project_id: board } : {}) },
+        functions.recordSceneJudgment({ function_key: key, subject: { kind: "mcp_invoke", id: key, ...(board ? { project_id: board } : {}) },
           scene_id: null, outcome: "ok", suggested_behavior_ids: [], error_code: null });
       }
     } finally { functions.close(); }

@@ -8,19 +8,15 @@ import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/action
 export const functionsErrors = defineErrorCodes("functions", {
   /** The input, a key or the function's state does not allow this; the caller changes something and asks again. */
   invalid: "invalid",
-  stale_preview: "invalid",
-  published_immutable: "invalid",
   key_conflict: "invalid",
   /** A plugin declared a default rule under a key another plugin already declared; its registration is refused. */
   rule_key_taken: "conflict",
-  preview_required: "invalid",
   not_found: "not_found",
   /** The rule is there; the sample the caller named is not. A page treats this differently: the rule did not go away. */
   sample_not_found: "not_found",
-  /** The rule's definition moved on from the `updated_at` the caller read: read the latest and decide again. */
-  draft_stale: "conflict",
-  /** What the draft is for changed while it was being checked; loading the latest is not enough, it has to be checked again. */
+  /** What the rule is for changed while it was being checked; loading the latest is not enough, it has to be checked again. */
   conflict: "conflict",
+  /** The rule changed since the binding read its `config_hash`; the binding is confirmed again. */
   version_conflict: "conflict",
   provider_not_configured: "conflict",
   /** TypeSafe refused the key we hold, did not answer in time, or failed. */

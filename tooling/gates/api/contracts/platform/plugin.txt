@@ -14,6 +14,7 @@ export declare const ACTION_ERROR_KINDS: {
     readonly "actions.unauthenticated": "forbidden";
     readonly "actions.missing": "not_found";
     readonly "actions.binding_missing": "not_found";
+    readonly "actions.judgment_missing": "not_found";
     readonly "actions.scene_missing": "not_found";
     readonly "actions.recommendation_missing": "not_found";
     readonly "actions.subject_unavailable": "not_found";
@@ -52,7 +53,6 @@ export declare const ACTION_ERROR_KINDS: {
     readonly "actions.gateway_mismatch": "invalid";
     readonly "actions.home_required": "invalid";
     readonly "actions.dependency_cycle": "invalid";
-    readonly "actions.function_unpublished": "invalid";
     readonly "actions.provider_ambiguous": "invalid";
     readonly "actions.input_too_large": "too_large";
     readonly "actions.rate_limited": "rate_limited";

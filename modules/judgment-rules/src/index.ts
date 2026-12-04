@@ -2,7 +2,7 @@ export { functionsErrors, assertFunctionKey, assertOptionKey, isPinnedJevModel, 
 export { hashChoiceConfig, hashFunctionConfig } from "./hash.js";
 export { FUNCTIONS_STORE_BASELINE, FUNCTIONS_HOME_STORE } from "./store-schema.js";
 export { judgmentConfigReplica } from './replication.js';
-export { assertReadyToPublish, assertReadyToEvaluate } from "./record-rules.js";
+export { assertReadyToEvaluate, isReadyToEvaluate } from "./record-rules.js";
 export type { RecordJudgmentInput } from "./judgments.js";
 export type { DeclaredRuleSubject, DeclaredSceneRule, ForgottenDeclaredRules } from "./declared-rules.js";
 export { purgeFunctionsProject, functionsProjectData } from "./project-data.js";

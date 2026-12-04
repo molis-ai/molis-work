@@ -58,27 +58,13 @@ export function seedDeclaredRules(db: DatabaseSync, rules: readonly DeclaredScen
     const criteria = rule.options.map(option => ({ key: option.key, description: option.description }));
     const now = new Date().toISOString();
     const config_hash = hashFunctionConfig({ primitive: "choice", instructions: rule.instructions, criteria, model: FUNCTIONS_DEFAULT_MODEL });
-    const preview = {
-      input: "declared",
-      outcome: "ok",
-      primitive: "choice",
-      choice: criteria[0]?.key ?? null,
-      noul: null,
-      score: null,
-      legend: null,
-      probabilities: {},
-      confidence: null,
-      model: FUNCTIONS_DEFAULT_MODEL,
-      config_hash,
-      at: now,
-    };
     const subject: DeclaredRuleSubject = { function_key: rule.function_key, scene_id, subject_kinds: rule.subject_kinds, option_keys: criteria.map(criterion => criterion.key),
       ...(recommendation_source ? { recommendation_source } : {}) };
     db.prepare(`
       INSERT INTO functions (
-        id, name, function_key, primitive, status, version, model, instructions, criteria_json,
-        scene_id, subject_kinds_json, scene_map_json, config_hash, last_preview_json, samples_json, published_at, created_at, updated_at
-      ) VALUES (?, ?, ?, 'choice', 'published', 1, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?)
+        id, name, function_key, primitive, model, instructions, criteria_json,
+        scene_id, subject_kinds_json, scene_map_json, config_hash, last_preview_json, samples_json, created_at, updated_at
+      ) VALUES (?, ?, ?, 'choice', ?, ?, ?, ?, ?, ?, ?, NULL, '[]', ?, ?)
     `).run(
       declaredRuleId(declarer, rule.function_key),
       rule.name,
@@ -90,8 +76,6 @@ export function seedDeclaredRules(db: DatabaseSync, rules: readonly DeclaredScen
       JSON.stringify(rule.subject_kinds),
       JSON.stringify(sceneMap(subject)),
       config_hash,
-      JSON.stringify(preview),
-      now,
       now,
       now,
     );

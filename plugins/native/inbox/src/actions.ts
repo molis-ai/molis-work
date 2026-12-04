@@ -32,7 +32,7 @@ const documentProperties = { id: text, project_id: text, title: text,
   folder_id: text, starred: { type: "boolean" }, goal_id: text, artifact_id: text,
   artifact_version: { type: "integer", minimum: 0 }, created_at: text, updated_at: text, version: revision };
 const documentSchema = { type: "object", properties: documentProperties, required: Object.keys(documentProperties) };
-const judgmentProperties = { judgment_id: text, function_key: text, function_version: { type: "integer", minimum: 0 },
+const judgmentProperties = { judgment_id: text, function_key: text, function_config_hash: nullableText,
   subject: { type: "object", properties: { kind: { enum: ["feed_item", "inbox_entry", "home_event", "source", "session", "mcp_invoke"] }, id: text, project_id: text }, required: ["kind", "id"] },
   scene_id: nullableText, outcome: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: strings,
   error_code: nullableText, created_at: text };

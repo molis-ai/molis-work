@@ -43,7 +43,7 @@ test("Feed capture runs through the common scene, keeps judgment history and sur
     const source = createLocalFeedSourceService(store.db, f.project.project_id).register({ kind: "web_query", query: "capture" }).source;
     const judgment = { capability_id: "functions.published.system_admit_inbox", version: 1, provider_id: "system.functions" };
     const original = saved.outRules.create(f.project.project_id, { name: "原捕捉规则", match: { source_id: source.source_id }, admission: "inbox", judgment });
-    withFunctionsService(f.home, service => service.recordSceneJudgment({ function_key: "system_admit_inbox", function_version: 1,
+    withFunctionsService(f.home, service => service.recordSceneJudgment({ function_key: "system_admit_inbox",
       subject: { kind: "feed_item", id: "old-item", project_id: f.project.project_id }, scene_id: "feed.capture", outcome: "ok", suggested_behavior_ids: ["feed.open"], error_code: null }), f.functions);
     store.close();
     const runtime = await f.host.withProject(f.reference, runtime => runtime);

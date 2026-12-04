@@ -29,10 +29,23 @@ export async function personalIssues(b: Pick<IssueBrowser, "web">): Promise<void
   await addProjectPlugin(b.web, PERSONAL_SPACE_PROJECT_ID, "issues");
 }
 
+/**
+ * Counts, per side view, how often its frame was mounted, loaded and marked ready in each page this browser opens, so a focus that
+ * never arrives says whether the capture frame was mounted twice or never became ready. Read by `composerFocused` only.
+ */
+const SIDE_FRAME_COUNTS = `(() => { if (window !== window.top) return; const counts = globalThis.__sideFrameCounts = {};
+  const bump = (frame, what) => { const key = frame.closest('[data-side-body]')?.dataset.sideBody ?? frame.getAttribute('src'); (counts[key] ??= { mounted: 0, load: 0, ready: 0 })[what]++; };
+  new MutationObserver(records => { for (const record of records) {
+    if (record.type === 'attributes') { if (record.oldValue === null && record.target.matches?.('[data-side-frame]')) bump(record.target, 'ready'); continue; }
+    for (const node of record.addedNodes) if (node.nodeType === 1) for (const frame of [node, ...node.querySelectorAll('[data-side-frame]')]) if (frame.matches('[data-side-frame]')) bump(frame, 'mounted');
+  } }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-loaded'], attributeOldValue: true });
+  document.addEventListener('load', event => { if (event.target.matches?.('[data-side-frame]')) bump(event.target, 'load'); }, true); })()`;
+
 /** Real input in the opaque Issue view; a side panel retains its own trusted outer document. */
 export async function issueView(t: TestContext, b: IssueBrowser, evidence = "issue-capture", { enablePersonal = true } = {}) {
   if (enablePersonal) await personalIssues(b);
   const child = await pluginFrameBrowser(t, b, "issues", SHOWN_ISSUE_FRAME);
+  await b.command("Page.addScriptToEvaluateOnNewDocument", { source: SIDE_FRAME_COUNTS }, b.sessionId);
   const within = (body: string) => `(() => { const d = document, $ = q => d.querySelector(q); return (${body}); })()`;
   const ask = <T = unknown>(body: string) => child.evaluate<T>(within(body));
   const until = (body: string, timeout = 8000) => child.waitFor(within(body), timeout);
@@ -57,7 +70,7 @@ export async function issueView(t: TestContext, b: IssueBrowser, evidence = "iss
     composerFocused: async () => {
       try { await until("d.hasFocus() && d.activeElement === $('[data-issue-composer] [name=description]')"); }
       catch (error) { throw new Error(JSON.stringify({ child: await ask("({focus:d.hasFocus(),active:d.activeElement?.outerHTML.slice(0,180),hidden:d.body.hidden})").catch(String),
-        owner: await b.evaluate(`(()=>{const outer=document.querySelector(${JSON.stringify(ISSUE_FRAME)}),d=outer?.contentDocument;return{focus:d?.hasFocus(),active:d?.activeElement?.outerHTML.slice(0,180),top:document.activeElement?.outerHTML.slice(0,180),hidden:outer?.hidden,topFocus:document.hasFocus(),visibility:document.visibilityState,activation:{active:navigator.userActivation?.isActive,ever:navigator.userActivation?.hasBeenActive},frames:[...document.querySelectorAll('[data-side-frame]')].map(f=>({src:f.getAttribute('src'),loaded:'loaded' in f.dataset,hidden:!!f.closest('[hidden]'),focus:f.contentDocument?.hasFocus()}))};})()`) }), {cause:error}); }
+        owner: await b.evaluate(`(()=>{const outer=document.querySelector(${JSON.stringify(ISSUE_FRAME)}),d=outer?.contentDocument;return{focus:d?.hasFocus(),active:d?.activeElement?.outerHTML.slice(0,180),top:document.activeElement?.outerHTML.slice(0,180),hidden:outer?.hidden,topFocus:document.hasFocus(),visibility:document.visibilityState,activation:{active:navigator.userActivation?.isActive,ever:navigator.userActivation?.hasBeenActive},frames:[...document.querySelectorAll('[data-side-frame]')].map(f=>({src:f.getAttribute('src'),loaded:'loaded' in f.dataset,hidden:!!f.closest('[hidden]'),focus:f.contentDocument?.hasFocus()})),counts:globalThis.__sideFrameCounts};})()`) }), {cause:error}); }
     },
     press: child.click,
     point: child.point,

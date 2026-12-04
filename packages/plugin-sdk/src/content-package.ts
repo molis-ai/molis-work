@@ -14,7 +14,7 @@ import { pluginTextOwner } from "./ui/text-owner.js";
 import { inspectPluginLocales, pluginLocaleFilePaths } from "./ui/plugin-locales.js";
 
 // The package a plugin with only declarations is installed from (`CONTENT_PACKAGE_FILES`, specs/skill-packs/contract-design.md §3).
-// The Host picks this reading or the sandbox package's by the Manifest's `kind`, after the same signature check.
+// The Host picks this reading or the code package's by the Manifest's `kind`, after the same signature check.
 
 /** The checked Manifest and declared content. Skill resources stay in the package files. */
 export interface ContentPackage {

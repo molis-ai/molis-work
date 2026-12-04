@@ -9,7 +9,7 @@ import {
   type TrustedReviewReference,
 } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { assertActionInput, withTrustedDecision } from "@molis-ai/molis-work-kernel";
-import { assertSandboxJson, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { assertJson, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { projectApprovalRules, projectReviewDecisions, projectReviewPresentation, reviewRequirementCoverage } from "@molis-ai/molis-work-service-permissions";
 import { withProtectedHostAction } from "./plugin-consent-settings-entry.js";
 import { bindProjectReview } from "./project-review-effect.js";
@@ -275,7 +275,7 @@ function heldDraft(host: MolisWorkLocalHost, project: string, actor: string, ref
 }
 
 function assertReviewJson(value: unknown): void {
-  assertSandboxJson(value, () => { throw missing(); });
+  assertJson(value, () => { throw missing(); });
 }
 
 function reviewOffer(value: unknown, kinds: readonly string[], owner: Parameters<typeof projectReviewPresentation>[1],

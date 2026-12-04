@@ -2,7 +2,6 @@ import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import path from "node:path";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { applySqliteBaseline, openBaselineHomeSqlite, openHomeSqliteDatabase, type SqliteBaseline, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
-import { sandboxPromptId } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AgentDeclarations, notRunning } from "./agent-declarations.js";
 import { SKILL_TABLES_SQL, SkillSettingsStore } from "./skill-settings.js";
@@ -230,7 +229,10 @@ export class AgentDefinitions {
   /** Called only after an accepted handoff; a later withdrawal does not erase the accepted historical fact. */
   recordSignedUse(material: SignedAgentMaterial, caller: string): void {
     const ref = material.default_ref;
-    this.uses.record({ key: keyOf(ref.source.plugin_id, sandboxPromptId(ref.entry_id)), source_ref: ref,
+    // The role's own prompt, as `signedMaterial` found it: a role's prompt ids are what its Manifest declares, never derived from the role id.
+    const prompt = [...this.scopes.get(ref.source.plugin_id)?.values() ?? []].flatMap(owner => owner.prompts).find(item => sameRef(item.default_ref, ref));
+    if (!prompt) return;
+    this.uses.record({ key: keyOf(ref.source.plugin_id, prompt.prompt_id), source_ref: ref,
       version: 1, user_revision: material.user_revision, caller, at: this.now().toISOString() });
   }
 

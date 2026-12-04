@@ -67,7 +67,7 @@ function deletionRef(manifest: DirectoryWordManifest): TextRef | undefined {
 const oneLine = (value: string, limit: number) => value.trim() !== "" && value === value.trim()
   && !/[\u0000-\u001f\u007f]/u.test(value) && [...value].length <= limit;
 
-/** Shared static-line TextRef check for Manifest and sandbox contract localized declaration fields. */
+/** Static-line TextRef check for the Manifest's localized declaration fields. */
 export function staticDirectoryTextRefProblem(field: string, input: unknown, owner: TextOwner, limit: number, hasLocales: boolean): string | null {
   const ref = tryOwnedTextRef(input, owner);
   // Without ui.locales there is no text prefix, so no key can be the plugin's own yet: name the missing declaration.

@@ -1,24 +1,15 @@
-import { sandboxPluginManifest } from '@molis-ai/molis-work-plugin-sdk';
 import { oauthSettingValueFault } from "@molis-ai/molis-work-plugin-sdk/oauth";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
-import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
-import { pageText } from "./fixtures/page-text.js";
-import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SANDBOX_PACKAGE_FILES, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { platformPermissionMeaning } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
-import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, SandboxPackageStore, installHostUiText, installedPluginViews, pluginInstallActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
+import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, installHostUiText, installedPluginViews, pluginInstallActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host";
+import { PACKAGE_PLUGIN_ID, newPublisher, packageManifest, signedPackage } from "./fixtures/code-package.js";
 
 // ac-trust T7: what the install preview and the plugin's detail page tell the person. RAC-405 the platform says what a permission is
 // (BL-353); RAC-406 the detail page lists what each installed plugin asked for and why, the jobs it keeps (BL-362), who signed it and the
@@ -53,23 +44,23 @@ test("RAC-405 the platform names what a platform permission lets a plugin do, a 
 });
 
 test("RAC-405 an install preview lists each permission with the plugin's reason and the platform's meaning", async () => {
-  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new SandboxPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) });
+  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) });
   const shown = await service.preview({ bundle: signedPackage(newPublisher()) }, { project_id: "project-one", actor_id: LOCAL_PERSON_ACTOR_ID });
-  assert.deepEqual(shown.preview.permissions, [{ permission: "storage:private", reason: "保存这个插件自己的数据", meaning: platformPermissionMeaning("storage:private") }]);
-  assert.deepEqual(shown.preview.jobs, [], "a sandbox package keeps no background job");
+  assert.deepEqual(shown.preview.permissions, [{ permission: "storage:private", reason: "Keep the notes", meaning: platformPermissionMeaning("storage:private") }]);
+  assert.deepEqual(shown.preview.jobs, [], "a package that declares no background job keeps none");
 });
 
 test("RAC-406 an installed plugin's detail has where it runs, each permission with reason and meaning, its background jobs, and every agreement given including a revoked one", () => {
   const ledger = new MemoryPluginConsentLedger();
   const [given] = ledger.record({ plugin_id: PACKAGE_PLUGIN_ID, publisher_signature: "ed25519:sha256:aa", manifest_digest: "digest", granted_by: "user", grants: [{ kind: "default_group", subject: "group" }], at: AT });
   ledger.revoke(given!.consent_id, AT);
-  const manifest = { ...sandboxPluginManifest({ pluginId: PACKAGE_PLUGIN_ID, version: "1.0.0", name: "Example notes", publisher: { publisher_id: "example", signature: "ed25519:sha256:aa" }, presentation: false }) };
+  const manifest = packageManifest("ed25519:sha256:aa");
   manifest.permissions = [...manifest.permissions, { permission: "network:api.example.com", reason: "查询天气" }, { permission: "issues:write", reason: "记录问题" }];
   manifest.background = { jobs: [{ job_id: "refresh", reason: "每天更新一次天气", permissions: ["network:api.example.com"] }] } as typeof manifest.background;
   const [view, unreadable] = installedPluginViews([{ record: record({}), manifest }, { record: record({ install_id: "install-2", plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", publisher_trust: "host", publisher_signature: "host" }), manifest: undefined }], ledger);
   assert.deepEqual([view!.name, view!.publisher_label, view!.manifest_available], ["Example notes", null, true]);
   assert.deepEqual(view!.permissions.map(item => [item.permission, item.reason, item.meaning === null]), [
-    ["storage:private", "保存这个插件自己的数据", false], ["network:api.example.com", "查询天气", false], ["issues:write", "记录问题", true]]);
+    ["storage:private", "Keep the notes", false], ["network:api.example.com", "查询天气", false], ["issues:write", "记录问题", true]]);
   assert.deepEqual(view!.jobs, [{ job_id: "refresh", reason: "每天更新一次天气", permissions: ["network:api.example.com"] }]);
   assert.deepEqual(view!.consents.map(item => [item.kind, item.revoked_at]), [["default_group", AT]]);
   assert.deepEqual([unreadable!.name, unreadable!.manifest_available, unreadable!.permissions, unreadable!.publisher_label], ["0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", false, [], null],
@@ -79,8 +70,8 @@ test("RAC-406 an installed plugin's detail has where it runs, each permission wi
 test("RAC-406 plugins.installed.list is the person's read of one project: other audiences do not see it, and it needs a project", async () => {
   const entries = [{ record: record({}), manifest: undefined }];
   let asked: string | undefined;
-  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new SandboxPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined,
-    installed: async projectId => { asked = projectId; return entries; } });
+  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined,
+    installed: async projectId => { asked = projectId; return entries; }, control: async () => ({ state: "disabled" }) });
   const actions = new ActionService();
   actions.registerProvider(pluginInstallProvider(service));
   const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "project-one", permissions: PLUGIN_INSTALL_PERMISSIONS, ...extra });
@@ -95,7 +86,7 @@ test("RAC-406 plugins.installed.list is the person's read of one project: other 
 });
 
 test("RAC-2600 the installed list says why an installation is not running when its plugin host knows, and null when nothing is wrong", () => {
-  const manifest = sandboxPluginManifest({ pluginId: PACKAGE_PLUGIN_ID, version: "1.0.0", name: "Example notes", publisher: { publisher_id: "example", signature: "ed25519:sha256:aa" }, presentation: false });
+  const manifest = packageManifest("ed25519:sha256:aa");
   const [broken, fine] = installedPluginViews([{ record: record({}), manifest, recoveryCode: "plugin.package_missing" }, { record: record({ install_id: "install-2", plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }), manifest }], new MemoryPluginConsentLedger());
   assert.equal(broken!.recovery_error, "plugin.package_missing", "BL-915: a missing package is said apart from an invalid one");
   const [unread] = installedPluginViews([{ record: record({ last_error_code: "plugin.process_crashed" }), manifest, recoveryCode: "plugin.package_invalid" }], new MemoryPluginConsentLedger());
@@ -106,55 +97,18 @@ test("RAC-2600 the installed list says why an installation is not running when i
 });
 
 
-// View-only inputs exercise the existing client renderer with multiple services; signed source packages currently allow one service.
-// The separate RAC-2619 e2e file uses real signed files and real preview/confirm responses throughout.
-test("RAC-2619-VIEW service rows preserve multiple exact origins as text and omit an empty group", { skip: process.platform !== "darwin", timeout: 60_000 }, async t => {
-  const executable = requiredHeadlessTestBrowser();
-  const directory = await mkdtemp(join(tmpdir(), "t141-preview-view-"));
-  let browser: ChromeHarness | undefined;
-  t.after(async () => { try { await browser?.close(); } finally { await rm(directory, { recursive: true, force: true }); } });
-  const home = await serveHomeRuntime(t, { completeText: null }), project = await home.project("Preview view");
-  browser = await ChromeHarness.start(directory, { executable });
-  const page = await browser.page();
-  await page.command("Page.navigate", { url: home.origin + `/projects/${project.project_id}/settings/plugins` });
-  await page.wait("!!document.querySelector('[data-plugin-trust-pick]')");
-  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new SandboxPackageStore("/nonexistent"),
-    installInProject: async () => undefined, installed: async () => [] });
-  const preview = await service.preview({ bundle: signedPackage(newPublisher()) }, { project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID });
-  const origins = [
-    { title: "One <img src=x onerror=alert(1)>", service_id: "one", origins: ["https://one.example.com", "https://second.example.com:8443"] },
-    { title: "Two & three", service_id: "two", origins: ["https://two.example.com"] },
-  ];
-  await page.evaluate(`(() => { const original = globalThis.molisWorkRequest; globalThis.molisWorkRequest = Object.assign((url, ...args) => url.endsWith('/install/preview') ? Promise.resolve(globalThis.previewViewFixture) : original(url, ...args), original); })()`);
-  for (const rows of [origins, []]) {
-    await page.evaluate(`globalThis.previewViewFixture = ${JSON.stringify({ ...preview, origins: rows })}`);
-    const file = join(directory, "view-" + rows.length + ".json"); await writeFile(file, "{}");
-    const doc = await page.command<{ root: { nodeId: number } }>("DOM.getDocument");
-    const input = await page.command<{ nodeId: number }>("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "[data-plugin-trust-pick]" });
-    await page.command("DOM.setFileInputFiles", { nodeId: input.nodeId, files: [file] });
-    await page.wait("document.querySelector('[data-plugin-trust-preview]')?.hidden === false");
-    const text = await page.evaluate<string>("document.querySelector('[data-plugin-trust-preview]').innerText");
-    assert.equal(text.includes("可访问的服务地址"), rows.length > 0);
-    for (const row of rows) for (const value of [row.title, row.service_id, ...row.origins]) assert.ok(text.includes(value), value);
-    assert.equal(await page.evaluate("document.querySelectorAll('[data-plugin-trust-preview] img').length"), 0);
-    await page.click("[data-plugin-trust-preview] .mw-btn--secondary");
-    await page.wait("document.querySelector('[data-plugin-trust-preview]').hidden");
-  }
-  assert.equal(pageText("en")("workbench.settings-plugins.service-addresses-may-access"), "Service addresses it may access");
-});
+/** The notes Manifest named 示例笔记, its name and storage reason given as keys of its own words (`notes.*`). */
+function notesWithWords(): PluginManifest {
+  const manifest = packageManifest("ed25519:sha256:aa", { name: "示例笔记" });
+  manifest.name_text = { key: "notes.name" };
+  manifest.permissions = manifest.permissions.map(row => row.permission === "storage:private" ? { ...row, reason_text: { key: "notes.perm.storage" } } : row);
+  return manifest;
+}
 
 test("W1-c2 a plugin that is not running shows its English name and permission reason in the English UI, keyed by its own Manifest", () => {
   // Nothing of it runs or is registered: its words are found by the owner its Manifest names (`pluginTextOwner`), not by a table a running
   // plugin filled (batch 113 W1-c2; before, a stopped plugin's name fell back to the Manifest's original wording).
-  const manifest = sandboxPluginManifest({
-    pluginId: PACKAGE_PLUGIN_ID,
-    version: "1.0.0",
-    name: "示例笔记",
-    publisher: { publisher_id: "example", signature: "ed25519:sha256:aa" },
-    presentation: false,
-    textDeclarations: { plugin_uuid: PACKAGE_PLUGIN_ID, name_text: { key: "notes.name" } },
-    permissionReasons: { "storage:private": { key: "notes.perm.storage" } },
-  });
+  const manifest = notesWithWords();
   manifest.ui = { ...manifest.ui, locales: { default: "zh", available: ["zh", "en"], text_prefix: "notes" } };
   const files: Record<string, string> = {
     "locales/zh.json": JSON.stringify({ format_version: 1, owner: PACKAGE_PLUGIN_ID, locale: "zh", messages: { "notes.name": "示例笔记", "notes.perm.storage": "私密保存笔记" } }),
@@ -177,15 +131,7 @@ test("W1-c2 a plugin that is not running shows its English name and permission r
 
 test("install preview and installedPluginViews localize manifest name_text and permissions[].reason_text with fallback", async () => {
   installHostUiText();
-  const manifest = sandboxPluginManifest({
-    pluginId: PACKAGE_PLUGIN_ID,
-    version: "1.0.0",
-    name: "示例笔记",
-    publisher: { publisher_id: "example", signature: "ed25519:sha256:aa" },
-    presentation: false,
-    textDeclarations: { plugin_uuid: PACKAGE_PLUGIN_ID, name_text: { key: "notes.name" } },
-    permissionReasons: { "storage:private": { key: "notes.perm.storage" } },
-  });
+  const manifest = notesWithWords();
   manifest.ui = { ...manifest.ui, locales: { default: "zh", available: ["zh"], text_prefix: "notes" } };
   manifest.permissions = [
     ...manifest.permissions,
@@ -207,20 +153,8 @@ test("install preview and installedPluginViews localize manifest name_text and p
 
   const publisher = newPublisher();
   const locales = { default: "en", available: ["en", "zh"], text_prefix: "notes" } as const;
+  // S-93: the site it connects to is a permission the Manifest declares for the plugin, with a reason in its own words like any other.
   const bundle = signedPackage(publisher, (files, baseManifest) => {
-    const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
-    const nextContract: SandboxPluginContract = {
-      ...contract,
-      ui: { locales },
-      permission_reasons: {
-        "storage:private": { key: "notes.perm.storage" },
-        "network:request": { key: "notes.perm.network" },
-      },
-      operations: contract.operations.map(op => op.id === "notes.list"
-        ? { ...op, effects: { storage: ["read"], networkDomains: ["api.example.com"] } }
-        : op),
-    };
-    files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(nextContract);
     files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: PACKAGE_PLUGIN_ID, locale: "en", messages: {
       "notes.perm.storage": "Save notes privately",
       "notes.perm.network": "Connect to api.example.com",
@@ -231,15 +165,16 @@ test("install preview and installedPluginViews localize manifest name_text and p
     } });
     return {
       ...baseManifest,
-      permissions: baseManifest.permissions.map(row => row.permission === "storage:private"
-        ? { ...row, reason_text: { key: "notes.perm.storage" } }
-        : row),
+      permissions: [
+        ...baseManifest.permissions.map(row => row.permission === "storage:private" ? { ...row, reason_text: { key: "notes.perm.storage" } } : row),
+        { permission: "network:api.example.com", reason: "Connect to the site", reason_text: { key: "notes.perm.network" } },
+      ],
       ui: { ...baseManifest.ui, locales },
     };
   });
   const service = new PluginInstallService({
     ledger: new MemoryPluginConsentLedger(),
-    packages: new SandboxPackageStore("/nonexistent"),
+    packages: new PluginPackageStore("/nonexistent"),
     now: () => AT,
     installInProject: async () => undefined,
     installed: async () => [],
@@ -257,10 +192,10 @@ test("install preview and installedPluginViews localize manifest name_text and p
   const previewZh = await service.preview({ bundle }, { project_id: "project-one", actor_id: LOCAL_PERSON_ACTOR_ID }, authority("zh"));
   assert.deepEqual(previewEn.preview.permissions.map(item => [item.permission, item.reason]), [
     ["storage:private", "Save notes privately"],
-    ["network:request", "Connect to api.example.com"],
+    ["network:api.example.com", "Connect to api.example.com"],
   ]);
   assert.deepEqual(previewZh.preview.permissions.map(item => [item.permission, item.reason]), [
     ["storage:private", "私密保存笔记"],
-    ["network:request", "连接到 api.example.com"],
+    ["network:api.example.com", "连接到 api.example.com"],
   ]);
 });

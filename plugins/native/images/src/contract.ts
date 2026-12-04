@@ -17,14 +17,12 @@ export interface ImageConnection {
 }
 export interface ImageConnectionInput {
   id?: string;
-  /** Stable UUID for retrying creation after a lost response or an incomplete binding. */
+  /** Stable UUID for retrying creation after a lost response. */
   create_id?: string;
   name: string;
   api_format: ImageApiFormat;
   base_url: string;
   model: string;
-  /** The service connection holding the key; keys are managed in Connectors. */
-  auth_connection_id?: string;
 }
 export interface ImageGenerateInput {
   request_id: string;

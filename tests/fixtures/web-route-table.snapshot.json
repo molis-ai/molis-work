@@ -621,7 +621,6 @@
     "status": 200,
     "type": "application/json",
     "keys": [
-      "auth_connections",
       "connections"
     ]
   },

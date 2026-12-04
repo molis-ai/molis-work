@@ -13,7 +13,7 @@ import { ConnectorConnectionStore, withConnectorConnections } from "../apps/loca
 import { connectorProtocolSecrets } from "@molis-ai/molis-work-app-local-host";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { CONNECTOR_CONNECTIONS_SCHEMA } from "@molis-ai/molis-work-service-connector-host";
-import { imageRuntimeFixture } from "./fixtures/images-runtime.js";
+import { imageRuntimeFixture, pinImageAccountByCard } from "./fixtures/images-runtime.js";
 import { realpath } from "node:fs/promises";
 import { imagesActions, imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -103,7 +103,8 @@ test("Images uses the chosen Connector credential for each generation and surviv
     assert.equal(runtime.supervisor.installation(imagesManifest.plugin_uuid)?.state, "running");
     const settings = runtime.client(null), images = runtime.client("board-one");
     const config = { name: "生图服务", api_format: "openai-images" as const, base_url: "https://images.example/v1", model: "image-model" };
-    const { connection } = await settings.invoke(imagesActions.saveConnection, { ...config, auth_connection_id: a!.connection_id });
+    const { connection } = await settings.invoke(imagesActions.saveConnection, config);
+    pinImageAccountByCard(home, connection, a!.connection_id);
     async function generate(requestId: string) {
       const { job } = await images.invoke(imagesActions.start, { request_id: requestId, connection_id: connection.id, prompt: "一张图" });
       let current = job;
@@ -115,8 +116,9 @@ test("Images uses the chosen Connector credential for each generation and surviv
     }
     await generate("account-a");
     assert.equal(withConnectorConnections(home, store => store.targetOrigin(a!.connection_id)), "https://images.example");
-    await settings.invoke(imagesActions.saveConnection, { ...config, id: connection.id, auth_connection_id: b!.connection_id });
+    // An account that stopped working is replaced on the connection card.
     withConnectorConnections(home, store => store.disconnect(a!.connection_id));
+    pinImageAccountByCard(home, connection, b!.connection_id);
     await generate("account-b");
     assert.deepEqual(seen, ["Bearer image-token-a", "Bearer image-token-b"]);
     assert.equal((await settings.invoke(imagesActions.connections, {})).connections[0]?.auth_connection_id, b!.connection_id);

@@ -7,7 +7,7 @@ Contract: `@molis-ai/molis-work-contracts/platform/plugin`，记录结构见 `@m
 
 支持 OpenAI Images、Gemini generateContent 和兼容 OpenAI Images 的同步接口。可编辑 API 基址和模型名；基址应为 `/images/generations` 或 `/models/{model}:generateContent` 之前的部分。兼容接口的尺寸按该厂商文档填写，留空采用默认值；不承诺任意厂商协议兼容。API Key 由宿主 SecretStore 加密保存，列表、任务与图片下载不会返回 Key。
 
-生成由明确提交的动作启动，费用由所连接的厂商收取。失败、超时或重启不会自动再次调用；「停止等待」仅停止本机请求，不保证厂商不继续生成或计费。重新使用提示词不立即生图。所选账号失效或服务被删除时保留原选择并显示原因，不自动换成其他账号或匿名本机请求。生成期间授权改变时不保存过期结果。
+生成由明确提交的动作启动，费用由所连接的厂商收取。失败、超时或重启不会自动再次调用；「停止等待」仅停止本机请求，不保证厂商不继续生成或计费。重新使用提示词不立即生图。所选账号失效或服务被删除时保留原选择并显示原因，不自动换成其他账号。只用带账号（密钥）的 HTTPS 生图服务：没有经连接卡钉上账号的服务不可用，不再有不需要密钥的本机服务（用户第 98 条）。生成期间授权改变时不保存过期结果。
 
 连接列表 `images.connections.list@1` 的账号记录带 `enabled`，停用保留已选账号与凭据但拒绝生成；重新启用后沿用同一引用。调用方从共同目录取当前版本，旧版精确引用须重选。
 
@@ -33,7 +33,7 @@ Contract: `@molis-ai/molis-work-contracts/platform/plugin`，记录结构见 `@m
 `openImagesCopyOwner` 只读打开既有本地库，复用当前图片格式和原件校验；目标使用新的记录及图片身份，保留完整字节和终态记录，不复制连接、密钥或 runner，不恢复生成。相同结果重试不重复写入，目标删除/修改后拒绝重建或覆盖，最终授权失败回滚 SQL 记录及同步队列。失败事务可能留下不被记录引用的不可变暂存文件，由原有有界清理处理。该端口不代表整项目用户入口已经接通。验证另跑 `tests/security-invariants-images-copy.test.ts`。
 Manifest 的 `ui.locales` 声明[中文](locales/zh.json)、[英文](locales/en.json)和[日文](locales/ja.json)词包。`ui.ts` 与浏览器客户端共用 `images.*` 稳定键。[Workbench 界面文字](../../../apps/workbench/README.md#界面文字稳定键和翻译检查)
 
-服务配置的绑定或删除先记入本机本人设置的 `binding_changes`，连接器提交后才结束操作。中断期间暂停使用该服务，重试后继续。创建方可传 `create_id` 以便重放。凭据归连接器保管。
+保存服务只存协议、地址与模型；账号由本人在平台连接卡（`host.connectionNeed`）里连接或填入密钥，Images 不替人绑定。删除服务先记入本机本人设置的 `pending_deletes`，连接器解绑后才结束操作；中断期间暂停使用该服务，重试删除后继续。创建方可传 `create_id` 以便丢失响应后重放。凭据归连接器保管。
 
 ## 开发要求
 
@@ -56,7 +56,7 @@ Manifest 的 `ui.locales` 声明[中文](locales/zh.json)、[英文](locales/en.
   - 配置、任务与文件的每次写入均等待当前授权后同步复查；并发生成维持每个分区最多两项，相同请求 ID 不重复调用厂商。
 - 运行前构建：`pnpm --filter @molis-ai/molis-work-plugin-images run build`；若改过源码或共享依赖，先在仓库根目录运行 `pnpm build`。
 - 改动后必跑：`node scripts/run-tests.mjs tests/images-client-bundle.test.ts tests/images-actions.test.ts tests/images-service.test.ts tests/plugin-image-generation.test.ts tests/images-providers.test.ts tests/images-concurrency.test.ts tests/images-mcp.test.ts tests/project-deletion-owners.test.ts tests/model-unavailable-declarations.test.ts tests/shelf-jelly-cognia-images-error-model.test.ts`
-- 首次连接与可见对象定向回归（需要本机 Chrome）：`node scripts/run-tests.mjs tests/content-context-regressions.e2e.test.ts tests/images-actions.e2e.test.ts tests/images-plugin.e2e.test.ts tests/images-result-whole-characters.e2e.test.ts`（使用受控本机 provider，不调用真实厂商；最后一个用例检查提示词截断处是 emoji 等两单元字时，下载链接、Chrome 实际保存的文件名与 Shelf 留存回执都保留完整字符）。
+- 首次连接与可见对象定向回归（需要本机 Chrome）：`node scripts/run-tests.mjs tests/content-context-regressions.e2e.test.ts tests/images-actions.e2e.test.ts tests/images-plugin.e2e.test.ts tests/images-result-whole-characters.e2e.test.ts`（使用受控 HTTPS provider：只信测试进程里的隔离 CA、只解析固定测试域名，连接由本人经连接卡钉上；不调用真实厂商；最后一个用例检查提示词截断处是 emoji 等两单元字时，下载链接、Chrome 实际保存的文件名与 Shelf 留存回执都保留完整字符）。
 - 相关手册：[docs/platform/PROLOGUE-AI.md](../../../docs/platform/PROLOGUE-AI.md)、[skills/molis-prologue-ai/SKILL.md](../../../skills/molis-prologue-ai/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
 页面客户端是 `src/browser/` 的 TypeScript（`tsconfig.browser.json` 类型检查），构建时由 esbuild 打成 `dist/images-client.js`，`src/client.ts` 读取它；请求只经共同的 `molisWorkRequest`，不直接 `fetch`。

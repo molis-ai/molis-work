@@ -61,11 +61,9 @@ window.__handle = async (method, path, body) => {
     window.__posts.push({ path, body });
     if (window.__delay) await window.__delay;
     const current = records[id];
-    if (!String(body.name || "").trim()) return { status: 400, body: { error: "名称须为 1 到 80 个字", code: "functions.invalid" } };
-    current.name = body.name;
-    current.function_key = body.function_key;
-    current.instructions = body.instructions;
-    current.criteria = body.criteria;
+    if ("name" in body && !String(body.name || "").trim()) return { status: 400, body: { error: "名称须为 1 到 80 个字", code: "functions.invalid" } };
+    // A save sends only the fields that changed (D-16); the rest of the rule stays as it was, as the service keeps it.
+    for (const field of ["name", "function_key", "instructions", "criteria"]) if (field in body) current[field] = body[field];
     current.updated_at = "t-saved-" + window.__posts.length;
     return { status: 200, body: { function: current } };
   }
@@ -183,9 +181,14 @@ test("failed rule saves keep the typed fields, a trial runs once at a time, swit
   };
   await waitFor("window.__booted === true && document.querySelector('[data-function-id=\"fn-1\"]')");
   assert.equal(await evaluate("window.__bootError || ''"), "");
+  // Opening a row reads the rule before it fills the editor; typing waits for that, or the fill would overwrite what was typed.
+  const opened = (id: string, name: string) => `document.querySelector('[data-function-id="${id}"]')?.getAttribute('aria-selected') === 'true' && document.querySelector('[data-functions-name]').value === ${JSON.stringify(name)}`;
+  // A save is over once the fixture has answered it and the status line says how it went.
+  const saveSettled = (name: string, statusKey: string) => `window.__posts.at(-1)?.body.name === ${JSON.stringify(name)} && document.querySelector('[data-functions-save-status]').textContent === globalThis.t.text(${JSON.stringify(statusKey)})`;
   await evaluate("window.__clickRow('fn-1')");
+  await waitFor(opened("fn-1", "旧名称"));
   assert.equal(await evaluate("window.__type('name', '')"), "");
-  await new Promise((resolve) => setTimeout(resolve, 700));
+  await waitFor(saveSettled("", "workbench.client-records.not-saved-fix-issue-retry") + " && !document.querySelector('[data-functions-note]').hidden");
   const kept = await evaluate<any>("window.__read()");
   assert.equal(kept.name, "");
   assert.equal(kept.key, "old_key");
@@ -194,7 +197,7 @@ test("failed rule saves keep the typed fields, a trial runs once at a time, swit
   assert.equal(kept.posts.at(-1).name, "");
 
   assert.equal(await evaluate("window.__type('name', '修好了')"), "修好了");
-  await new Promise((resolve) => setTimeout(resolve, 700));
+  await waitFor(saveSettled("修好了", "workbench.client-records.saved"));
   const fixed = await evaluate<any>("window.__read()");
   assert.equal(fixed.name, "修好了");
   assert.equal(fixed.posts.at(-1).name, "修好了");
@@ -224,8 +227,9 @@ test("failed rule saves keep the typed fields, a trial runs once at a time, swit
   const beforeRace = (await read()).posts.length;
   await evaluate("window.__armDelay()");
   await evaluate("window.__clickRow('fn-1')");
+  await waitFor(opened("fn-1", "旧名称"));
   await evaluate("window.__type('name', 'A草稿')");
-  await sleep(700);
+  await waitFor(`window.__posts.length > ${beforeRace}`);
   const racing = await read();
   assert.ok(racing.posts.length > beforeRace);
   assert.equal(await evaluate("window.__clickRow('fn-2')"), "A草稿");

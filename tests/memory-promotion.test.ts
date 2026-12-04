@@ -102,54 +102,42 @@ test("MEM-09 whole-message meaning, unknown sources, non-person sources and dupl
   assert.equal((await env.memory().list(person, { scope: "project" })).items.length, 0);
 });
 
-test("MEM-09 committed formal with failed journal retries the original operation after restart without another write", { timeout: 20_000 }, async t => {
+test("MEM-09 a committed promotion whose record failed retries the original operation after restart without another write", { timeout: 20_000 }, async t => {
   const env = await fixture(t), text = "以后发布说明先列风险";
   const originals = [snapshot("retry-1", text), snapshot("retry-2", text)];
   const originalSave = env.ledger().saveChange.bind(env.ledger());
   let fail = true;
-  t.mock.method(env.ledger(), "saveChange", record => {
+  t.mock.method(env.ledger(), "saveChange", (record: Parameters<typeof originalSave>[0]) => {
     if (record.kind === "auto_kept" && fail) { fail = false; throw new Error("journal unavailable"); }
     originalSave(record);
   });
-  await assert.rejects(env.learn("retry-operation", originals), (error: { code?: string; operation_id?: string; committed?: { version: number } }) => {
-    assert.equal(error.code, "agent.memory_promotion_record_pending");
-    assert.equal((error as ActionError).details?.formation && ((error as ActionError).details!.formation as { outcome: string }).outcome, "completed", "SDK formation facts survive the App journal failure");
-    return true;
-  });
+  await assert.rejects(env.learn("retry-operation", originals));
   const [committed] = await env.raw(person).list("project", "project-a");
-  assert.ok(committed);
+  assert.ok(committed, "the SDK committed the promotion in one step");
   assert.equal((await env.memory().changes(person)).length, 0);
   await env.reopen();
   const retried = await env.learn("retry-operation", originals);
   assert.equal(retried[0]!.memory_id, committed.memory_id);
   const entries = await env.raw(person).list("project", "project-a");
-  assert.deepEqual(entries.map(item => [item.memory_id, item.version]), [[committed.memory_id, 1]]);
+  assert.deepEqual(entries.map(item => [item.memory_id, item.version]), [[committed.memory_id, committed.version]], "the retry wrote nothing more");
   assert.equal((await env.memory().changes(person)).filter(item => item.kind === "auto_kept").length, 1);
   assert.equal((await env.memory().history(person, committed.memory_id)).revisions.length, 1);
 });
 
-test("MEM-09 prepare failure writes no formal; forgetting retains suppression through failed deletion and restart", { timeout: 20_000 }, async t => {
+test("MEM-09 forgetting retains suppression through a failed deletion and restart", { timeout: 20_000 }, async t => {
   const env = await fixture(t), text = "以后上线前先核对审批";
   const originals = [snapshot("prepare-1", text), snapshot("prepare-2", text)];
-  const setMarker = env.ledger().setMarker.bind(env.ledger());
-  let fail = true;
-  t.mock.method(env.ledger(), "setMarker", (actor, key, body, at) => {
-    if (key.endsWith(":promotion-journal") && fail) { fail = false; throw new Error("prepare unavailable"); }
-    setMarker(actor, key, body, at);
-  });
-  await assert.rejects(env.learn("prepare-retry", originals), { code: "MEMORY_NOT_ACCEPTED" });
-  assert.equal((await env.raw(person).list("project", "project-a")).length, 0);
   const result = await env.learn("prepare-retry", originals);
   assert.equal(result[0]!.outcome, "written");
   const preview = await env.memory().previewScope(person, "project");
   const capability = env.capability(), bound = capability.withCaller.bind(capability);
-  let refusePurge = true;
+  let refuseClear = true;
   t.mock.method(capability, "withCaller", (...args: Parameters<AgentMemoryCapability["withCaller"]>) => {
     const memory = bound(...args);
-    return { ...memory, candidates: { ...memory.candidates, purge: async (...input: Parameters<AgentMemoryCapability["candidates"]["purge"]>) => {
-      if (refusePurge) { refusePurge = false; throw new Error("candidate delete unavailable"); }
-      return memory.candidates.purge(...input);
-    } } };
+    return { ...memory, clearScope: async (...input: Parameters<typeof memory.clearScope>) => {
+      if (refuseClear) { refuseClear = false; throw new Error("scope delete unavailable"); }
+      return memory.clearScope(...input);
+    } };
   });
   const deletion = { ...person, operation_id: "forget-prepared-originals" };
   await assert.rejects(env.memory().clearScope(deletion, "project", preview.fingerprint), error => {
@@ -158,7 +146,7 @@ test("MEM-09 prepare failure writes no formal; forgetting retains suppression th
     const fact = env.ledger().forgetting.read().decisions.find(one => one.operation_id === refusal.details?.operation_id);
     assert.equal(fact?.selection_mode, "related"); assert.equal(fact?.owner, "project-a"); assert.equal(fact?.memories.length, 1); return true;
   });
-  assert.equal(env.memory().sourceAllowed(actor, "project", "project-a", originals), false, "forgetting is durable before candidate deletion");
+  assert.equal(env.memory().sourceAllowed(actor, "project", "project-a", originals), false, "forgetting is durable before the deletion");
   assert.equal((await env.raw(person).list("project", "project-a")).length, 1, "failed cleanup did not claim formal removal");
   await env.memory().clearScope(deletion, "project", preview.fingerprint);
   await env.reopen();
@@ -167,30 +155,32 @@ test("MEM-09 prepare failure writes no formal; forgetting retains suppression th
   assert.equal(env.memory().sourceAllowed(actor, "project", "project-a", [{ ...originals[0]!, version: "2" }]), false);
 });
 
-test("MEM-09 a source withdrawn during undo preparation prevents the formal commit", { timeout: 20_000 }, async t => {
+test("MEM-09 a source withdrawn after the App decided prevents the formal commit", { timeout: 20_000 }, async t => {
   const env = await fixture(t), text = "以后提交前先检查类型";
   const originals = [snapshot("withdraw-1", text), snapshot("withdraw-2", text)];
-  const prepare = env.memory().promotion.undo.prepare;
-  t.mock.method(env.memory().promotion.undo, "prepare", async (caller, request) => {
-    await prepare(caller, request);
+  const decide = env.memory().promotion.decide;
+  t.mock.method(env.memory().promotion, "decide", (caller: Parameters<typeof decide>[0], request: Parameters<typeof decide>[1]) => {
+    const answer = decide(caller, request);
     env.sources.delete(originals[1]!.event_id);
+    return answer;
   });
-  await assert.rejects(env.learn("withdraw-during-prepare", originals));
+  await assert.rejects(env.learn("withdraw-after-decide", originals));
   assert.equal((await env.raw(person).list("project", "project-a")).length, 0);
   assert.equal((await env.memory().changes(person)).length, 0);
 });
 
-test("MEM-09 cancellation and current automatic/formation switches are rechecked after undo preparation", { timeout: 20_000 }, async t => {
-  const env = await fixture(t), prepare = env.memory().promotion.undo.prepare;
+test("MEM-09 cancellation and current automatic/formation switches are rechecked after the App decided", { timeout: 20_000 }, async t => {
+  const env = await fixture(t), decide = env.memory().promotion.decide;
   for (const mode of ["cancel", "auto", "form"] as const) {
     env.memory().savePrefs(person, "project", "assisted");
     const signal = new AbortController(), text = `以后发布说明先写${mode}结论`;
     const sources = [snapshot(`${mode}-1`, text), snapshot(`${mode}-2`, text)];
     for (const source of sources) env.sources.set(source.event_id, source);
-    const mocked = t.mock.method(env.memory().promotion.undo, "prepare", async (caller, request) => {
-      await prepare(caller, request);
+    const mocked = t.mock.method(env.memory().promotion, "decide", (caller: Parameters<typeof decide>[0], request: Parameters<typeof decide>[1]) => {
+      const answer = decide(caller, request);
       if (mode === "cancel") signal.abort();
       else env.memory().savePrefs(person, "project", { [mode]: false });
+      return answer;
     });
     env.extraction.set([proposal(text)]);
     const result = await env.memory().learnFromWork({ ...caller(`stop-${mode}`), signal: signal.signal }, { said: [text], sources });
@@ -232,7 +222,7 @@ test("MEM-09 replacement keeps prior source identities for permanent forgetting 
   assert.equal(changed[0]!.outcome, "replaced");
   const [entry] = await env.raw(person).list("project", "project-a");
   assert.equal(entry!.memory_id, memoryId);
-  assert.equal(entry!.version, 2);
+  assert.equal(entry!.version, 3, "one table: suggested at 1, promoted at 2, replaced at 3");
   const change = (await env.memory().changes(person)).find(item => item.kind === "auto_replaced")!;
   assert.equal(change.undoable, true);
   await env.reopen();
@@ -254,7 +244,7 @@ test("MEM-09 a UUID learning operation keeps a bounded journal receipt and repla
   assert.ok(change && change.change_id.length <= 200, "the actual SDK receipt must fit its public contract");
   await env.reopen();
   assert.equal((await env.learn(operation, originals))[0]!.memory_id, result!.memory_id);
-  assert.deepEqual((await env.raw(person).list("project", "project-a")).map(entry => [entry.memory_id, entry.version]), [[result!.memory_id, 1]]);
+  assert.deepEqual((await env.raw(person).list("project", "project-a")).map(entry => [entry.memory_id, entry.version]), [[result!.memory_id, 2]], "one table: suggested at 1, promoted once at 2");
   assert.deepEqual((await env.memory().changes(person)).map(item => item.change_id), [change.change_id]);
   assert.equal((await env.memory().history(person, result!.memory_id!)).revisions.length, 1);
 });

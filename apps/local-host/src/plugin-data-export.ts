@@ -94,7 +94,7 @@ export function loadVerifiedManifest(
   let manifest: PluginManifest | undefined = row.state === "uninstalled"
     ? new SqlitePluginRuntimeReleaseArtifactRepository(db).get(row.plugin_id, row.publisher_signature, row.version, row.manifest_digest)?.manifest
     : installedPluginManifest(db, row.install_id)?.manifest;
-  if (!manifest && row.publisher_trust === "pinned") {
+  if (!manifest && row.execution === "sandbox") {
     try {
       const candidate = packages.load(row.plugin_id, row.publisher_signature, row.version).packaged?.manifest;
       if (candidate && pluginManifestDigest(candidate) === row.manifest_digest) {

@@ -72,7 +72,8 @@ test("beforeEffect is dispatcher-owned, expires with its invocation, and recheck
     const rejected = assert.rejects(pending, errorCode("actions.provider_changed"));
     await entered.promise; dispose(); dispose = register(); release.resolve(); await rejected;
     assert.equal(writes, 1);
-    await assert.rejects(service.invoke({ ...caller, project_id: "b" }, definition, {}), errorCode("actions.scope_mismatch"));
+    // Registered only for project a: to a caller in b it is not there, the same refusal as an id registered nowhere (#2563).
+    await assert.rejects(service.invoke({ ...caller, project_id: "b" }, definition, {}), errorCode("actions.missing"));
   } finally { dispose(); }
 });
 

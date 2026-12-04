@@ -1,7 +1,8 @@
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PlacementDescription } from "@molis-ai/molis-work-contracts/services/placement";
 import { textCell } from "./dom.js";
-import type { LingguangPage, Spark } from "./types.js";
+import { sparkSummaryText } from "../contract.js";
+import type { LingguangPage, SparkSummary } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -25,8 +26,8 @@ export function toggleListPick(page: LingguangPage, row: HTMLElement): void {
 /** The list: rows, selection, and where each spark went. */
 export function installList(page: LingguangPage): void {
   const { el, s, request } = page;
-  const previewOf = (record: Spark) => {
-    const line = (record.body || "").trim().split(/\r?\n/)[0] || "";
+  const previewOf = (record: SparkSummary) => {
+    const line = record.summary;
     return line && line !== record.title ? line : uiText.text("lingguang.list.no-body");
   };
   const whenOf = (iso: string) => {
@@ -62,7 +63,7 @@ export function installList(page: LingguangPage): void {
     const keeper = target.kind === "object" ? target.plugin : null;
     return keeper ? uiText.text("lingguang.fate.into", { plugin: keeper.title }) : uiText.text("lingguang.fate.other");
   };
-  const annotateFates = async (items: readonly Spark[]) => {
+  const annotateFates = async (items: readonly SparkSummary[]) => {
     const pending = items.filter((record) => !s.fates.has(record.id)).slice(0, 30);
     await Promise.all(pending.map(async (record) => {
       try { s.fates.set(record.id, fateLabel(await request<PlacementDescription>("POST", "/api/placement/describe", { object: { kind: "lingguang_spark", id: record.id, project_id: record.project_id } }))); }
@@ -74,7 +75,7 @@ export function installList(page: LingguangPage): void {
       cell.hidden = !label;
     });
   };
-  const renderRow = (record: Spark) => {
+  const renderRow = (record: SparkSummary) => {
     const item = document.createElement("article");
     item.className = "mw-stage-item";
     item.setAttribute("role", "none");
@@ -115,7 +116,7 @@ export function installList(page: LingguangPage): void {
     const rows = [...el.rowsEl.querySelectorAll<HTMLElement>(OPTION)];
     return rows.find((row) => row.dataset.lingguangId === focusedId) ?? rows[0];
   };
-  const patchPreview = (record: Spark) => {
+  const patchPreview = (record: SparkSummary) => {
     const row = el.rowsEl.querySelector(`[data-lingguang-id="${record.id}"]`);
     if (!row) return;
     const title = row.querySelector("[data-lingguang-preview]");
@@ -140,14 +141,15 @@ export function installList(page: LingguangPage): void {
     el.selectedCountEl.textContent = count >= 2 ? uiText.text("lingguang.list.selected", { count }) : "";
   };
   page.remember = (record, base) => {
+    const { body, ...rest } = record, row = { ...rest, summary: sparkSummaryText(body) };
     const index = s.records.findIndex((item) => item.id === record.id);
-    if (index >= 0) s.records[index] = record;
-    else s.records.unshift(record);
+    if (index >= 0) s.records[index] = row;
+    else s.records.unshift(row);
     if (s.selected?.id === record.id && s.editorBase === base) {
       s.selected = record;
       el.titleEl.textContent = record.title;
     }
     page.renderList();
-    patchPreview(record);
+    patchPreview(row);
   };
 }

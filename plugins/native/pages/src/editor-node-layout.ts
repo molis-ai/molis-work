@@ -6,7 +6,7 @@ import { calloutIconFor, safePagesCalloutTone } from "./callout.js";
 import { setColumnWidth } from "./table-edit.js";
 import { pagesSchema, safePagesColumnShare, safePagesColumnWidth } from "./schema.js";
 import type { Translate, PagesEditorMountOptions } from "./editor-types.js";
-import { bindEditorWords, t, dsIcon, keepFocus } from "./editor-view-ui.js";
+import { t, dsIcon, keepFocus } from "./editor-view-ui.js";
 import { SIZE_KEYS, sizeHandle } from "./editor-size-keys.js";
 
 
@@ -67,10 +67,8 @@ export function columnNodeView(node: Node, view: EditorView, getPos: () => numbe
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   });
-  bindEditorWords(handle, () => {
-    handle.setAttribute("aria-label", t(translate, "pages.editor.resize-column"));
-    paint();
-  });
+  handle.setAttribute("aria-label", t(translate, "pages.editor.resize-column"));
+  paint();
   dom.append(content, handle);
   return {
     dom,
@@ -100,10 +98,8 @@ export function cellNodeView(node: Node, view: EditorView, getPos: () => number 
     value(n, safePagesColumnWidth(1), safePagesColumnWidth(1e9), t(translate, "pages.editor-size-keys.column-width-n-px", { n }));
   };
   handle.addEventListener("focus", read);
-  bindEditorWords(handle, () => {
-    handle.setAttribute("aria-label", t(translate, "pages.editor.resize-column-width"));
-    read();
-  });
+  handle.setAttribute("aria-label", t(translate, "pages.editor.resize-column-width"));
+  read();
   const paint = () => {
     const width = safePagesColumnWidth(current.attrs.colwidth);
     if (width) {
@@ -229,10 +225,8 @@ export function calloutNodeView(
   mark.type = "button";
   mark.className = "pages-callout-mark";
   mark.dataset.pagesCalloutPick = "1";
-  bindEditorWords(mark, () => {
-    const label = t(translate, "pages.editor.change-icon-or-colour");
-    mark.setAttribute("aria-label", label); mark.title = label;
-  });
+  const label = t(translate, "pages.editor.change-icon-or-colour");
+  mark.setAttribute("aria-label", label); mark.title = label;
   mark.addEventListener("mousedown", keepFocus);
   mark.addEventListener("click", (event) => {
     event.preventDefault();

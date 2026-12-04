@@ -12,16 +12,18 @@ import { assistantConnectionCheckers, AssistantStore, ASSISTANT_STORE_NAME, Loca
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
-import { scriptedModelServer, untilSetup } from "./fixtures/connector-assistant-model.js";
+import { scriptedModelServer, takingUpSteps, untilSetup } from "./fixtures/connector-assistant-model.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 type Checker = NonNullable<NonNullable<PrologueNodeAdapterOptions["checks"]>["owned"]>[number];
 async function fixture(t: TestContext, read: Checker["read"], allowed: () => boolean = () => true) {
   const root = await mkdtemp(join(tmpdir(), "molis-owned-checks-"));
   const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
   let sessionId = "";
-  const model = await scriptedModelServer(t, (_body, turn) => turn === 1 ? { name: "board-wait", input: {
+  // A wait belongs to a step the round holds: the round opens one right before it waits.
+  const model = await scriptedModelServer(t, takingUpSteps((_body, turn) => turn === 1 ? { name: "board-wait", input: {
     on: [{ kind: "external", checker: "molis.owned-fixture@1", params: { request: "mine" } }], reason: "等待本会话的请求", onFailure: "block",
-  } } : "已经登记，等待请求完成。");
+  } } : "已经登记，等待请求完成。", [[1, { name: "board-open", input: { id: "request", title: "等本会话的请求", onFailure: "block-for-human" } }]]));
   const checker: Checker = { id: "molis.owned-fixture", version: "1", params: { type: "object", properties: { request: { type: "string" } }, required: ["request"] },
     checkParams: () => undefined,
     authorize: async scope => {
@@ -29,7 +31,7 @@ async function fixture(t: TestContext, read: Checker["read"], allowed: () => boo
       if (!allowed()) throw new Error("fixture-private-authorization-detail");
     }, read };
   const queue = new AgentReviewQueue();
-  const open = () => createPrologueNodeAdapter({ app: { appId: "io.molis.owned-checks", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.owned-checks", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `${model.base}/v1/messages`, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-model", checks: { owned: [checker] } });
   let adapter = await open();
@@ -58,7 +60,7 @@ test("S-27 ASC-18 ASC-25: an owner-proven read survives restart, and cancelling 
   assert.equal((await f.view()).continuation, undefined, "a ready continuation is withdrawn before any round can claim it");
   await f.restart();
   assert.equal((await f.view()).continuation, undefined, "withdrawal is durable");
-  assert.equal(f.model.requests.length, 2, "checking and cancelling never call the model");
+  assert.equal(f.model.requests.length, 3, "checking and cancelling never call the model");
 });
 
 test("S-27 ASC-25: a request the owner cannot authorize is refused before it is registered or read", { timeout: 20_000 }, async t => {
@@ -67,7 +69,7 @@ test("S-27 ASC-25: a request the owner cannot authorize is refused before it is 
   await f.start();
   assert.equal((await f.view()).wait, undefined);
   assert.equal(reads, 0);
-  assert.match(JSON.stringify(f.model.requests[1]), /当前读取授权已经失效/);
+  assert.match(JSON.stringify(f.model.requests[2]), /当前读取授权已经失效/);
   assert.doesNotMatch(JSON.stringify(f.model.requests), /fixture-private-authorization-detail/);
 });
 
@@ -81,7 +83,7 @@ test("S-27 ASC-25: revocation while an owner read is in flight refuses its late 
   const refused = await untilSetup(async () => { const view = await f.view(); return view.wait?.conditions[0]?.last.checker_error ? view : undefined; }, "late read refused");
   assert.equal(refused.wait!.conditions[0]!.last.checker_error, "agent.collaboration_check_refused");
   assert.notEqual(refused.continuation?.state, "eligible");
-  assert.equal(reads, 1); assert.equal(f.model.requests.length, 2);
+  assert.equal(reads, 1); assert.equal(f.model.requests.length, 3);
 });
 
 test("ASC-18: a transient owner read failure is unknown and retried without disclosing its error", { timeout: 25_000 }, async t => {
@@ -94,7 +96,7 @@ test("ASC-18: a transient owner read failure is unknown and retried without disc
   assert.equal(unknown.wait!.state, "waiting");
   assert.doesNotMatch(JSON.stringify(unknown), /fixture-private-provider-detail/);
   await untilSetup(async () => (await f.view()).continuation?.state === "eligible" ? true : undefined, "retry succeeds");
-  assert.equal(reads, 2); assert.equal(f.model.requests.length, 2);
+  assert.equal(reads, 2); assert.equal(f.model.requests.length, 3);
 });
 
 

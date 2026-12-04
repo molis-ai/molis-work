@@ -3,7 +3,7 @@ import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { PERSONAL_SPACE_DIRECTORY, ProjectsModule, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { installIdentity, isHostTrust, registerPluginOffHere, resolveActionProviderId, sandboxProviderId } from "@molis-ai/molis-work-plugin-runtime";
+import { installIdentity, registerPluginOffHere, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { installedLocalePacks } from "./installed-action-registration.js";
 import { manifestWordResolver } from "./ui-text-provider.js";
 import type { PluginDueReminder, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -74,7 +74,22 @@ const PARTITION_BUILT_INS: readonly string[] = PLATFORM_PLUGIN_REGISTRATIONS.fil
 /** The host whose instances run on a project's store, so closing that store stops them. */
 const storeHosts = new WeakMap<LocalProjectDatabase, PartitionPluginHost>();
 
-const canonical = (home: string) => { try { return realpathSync(home); } catch { return home; } };
+/**
+ * A Home's hosts are keyed by its real path. Every lookup of a running host asks (each action's availability does), so a path's real path is
+ * read once; one that cannot be read yet (the Home is not made) is asked again next time. This rests on a Home's folder not being pointed
+ * elsewhere while its host runs: the app opens one Home for its life and never moves the link to it, and a closed host forgets its path, so
+ * a Home opened again (a test's, a restore's) is resolved afresh.
+ */
+const realHomes = new Map<string, string>();
+const canonical = (home: string) => {
+  const known = realHomes.get(home);
+  if (known !== undefined) return known;
+  try {
+    const real = realpathSync(home);
+    realHomes.set(home, real);
+    return real;
+  } catch { return home; }
+};
 
 /** This Home's partition plugin host, made on first use. */
 export function partitionPluginHostFor(home: string, startInstance: StartInstance): PartitionPluginHost {
@@ -190,8 +205,8 @@ export function homeRestored(home: string): void {
   }
 }
 
-/** The provider its instance in a partition registers: a plugin that ships with the Host under its plugin_id, any other under its installation. */
-const providerOf = (entry: PluginPlatformEntry) => entry.trust && isHostTrust(entry.trust) ? entry.definition.manifest.plugin_uuid : installIdentity(entry.definition.manifest);
+/** The provider its instance in a partition registers, by the one rule every installation's provider follows (`resolveActionProviderId`). */
+const providerOf = (entry: PluginPlatformEntry) => resolveActionProviderId({ plugin_id: entry.definition.manifest.plugin_uuid });
 
 export class PartitionPluginHost {
   readonly assembly: PartitionPluginAssembly<PartitionPluginInstance>;
@@ -482,18 +497,15 @@ export class PartitionPluginHost {
 
   /**
    * The pages of the running plugin whose actions this provider registers in this partition read again (`partitionCommandCompleted`). Matched
-   * by the provider its installation registers (`resolveActionProviderId`): the plugin_id of one that ships with the Host, else its installation.
+   * by the provider its installation registers (`resolveActionProviderId`): its bare plugin_id, wherever it runs (batch 113 W1-f).
    * `askedByPage` is the plugin whose own page sent the command (`commandFromPluginPage`): that page reads itself again, so its pages are left out.
    */
   invalidateProviderViews(partitionId: string, providerId: string, askedByPage?: string): void {
     for (const platform of this.allPlatforms(partitionId)) {
       for (const state of platform.supervisor.states()) {
-        const installId = state.install_id;
-        if (state.status !== "running" || !installId || state.plugin_id === askedByPage
-          || ![state.plugin_id, installId, sandboxProviderId(state.plugin_id)].includes(providerId)) continue;
-        let provider: string;
-        try { provider = resolveActionProviderId(platform.runtime.get(installId)); } catch { continue; }
-        if (provider === providerId) platform.invalidateView(state.plugin_id);
+        if (state.status !== "running" || !state.install_id || state.plugin_id === askedByPage
+          || resolveActionProviderId(state) !== providerId) continue;
+        platform.invalidateView(state.plugin_id);
       }
     }
   }
@@ -701,6 +713,7 @@ export class PartitionPluginHost {
     this.services = undefined;
     this.installs = undefined;
     if (hosts.get(this.home) === this) hosts.delete(this.home);
+    for (const [given, real] of realHomes) if (real === this.home) realHomes.delete(given);
     if (failures.length) throw new AggregateError(failures, "分区插件宿主关闭失败");
   }
 }

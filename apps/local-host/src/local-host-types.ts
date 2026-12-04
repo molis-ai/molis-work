@@ -45,7 +45,8 @@ export type HostCapabilityHandler<Runtime, Input, Output> = (runtime: Runtime, i
 /** What one discovery reads once and shares across its actions' dependency checks. */
 export interface DiscoveryPass {
   actions(): (reference: ActionReference) => ActionView | undefined;
-  all(): readonly ActionView[];
+  /** The visible rows whose input and output types some role names, in directory order. */
+  withRoles(roles: readonly NonNullable<ActionView["action"]["required_roles"]>[number][]): readonly ActionView[];
   scene(reference: Pick<ActionSceneDefinition, "scene_id" | "version">): ActionSceneView | undefined;
   bindings(reference: Pick<ActionSceneDefinition, "scene_id" | "version">): Promise<readonly ActionSceneUsage[]>;
   choices(): readonly SubjectOfferChoiceView[];
@@ -60,6 +61,8 @@ export interface LocalHostOptions<Runtime> {
   /** Synchronous lifecycle fence; does not grant project access. */
   assertProjectAvailable?(projectId: string): void;
   instanceId?: string;
+  /** Identities the platform's own providers register later (a project's platform, when it opens): plugins are refused them from the start (`CapabilityRegistry.reserve`). */
+  reservedSystemActions?: Iterable<{ readonly capability_id: string; readonly version: number }>;
   sceneAvailability?(context: ActionCallContext, scene: ActionSceneView): ActionAvailability | Promise<ActionAvailability>;
   actionAvailability?: ActionAvailabilityPolicy;
   /** Throws to refuse a provider before it is registered: nothing is registered or written for a refused one. */

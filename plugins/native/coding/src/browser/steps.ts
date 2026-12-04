@@ -65,7 +65,7 @@ export function stepReports(ports: StepPorts): StepReports {
     if (!step.reports.length) detail.append(el("p", uiText.text("coding.step.no-reports")));
     if (verdict) {
       detail.append(el("p", verdict.status === "accepted" ? uiText.text("coding.step.accepted") : uiText.text("coding.step.needs-work")), el("p", verdict.notes));
-      if (verdict.project_id !== board.project_id || verdict.board_version !== board.version) detail.append(el("p", uiText.text("coding.step.stale-verdict")));
+      if (verdict.taskboard_id !== board.taskboard_id || verdict.board_version !== board.version) detail.append(el("p", uiText.text("coding.step.stale-verdict")));
     } else detail.append(el("p", uiText.text("coding.step.no-verdict")));
     if (!notes.value && verdict?.notes) notes.value = verdict.notes;
   };
@@ -102,7 +102,7 @@ export function stepReports(ports: StepPorts): StepReports {
     message.textContent = uiText.text("coding.step.saving");
     try {
       await api("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(runId) + "/steps/" + encodeURIComponent(stepId), "POST", {
-        action, notes: notes.value, expected_revision: verdict?.revision || 0, project_id: board.project_id, board_version: board.version,
+        action, notes: notes.value, expected_revision: verdict?.revision || 0, taskboard_id: board.taskboard_id, board_version: board.version,
       });
       if (at !== ticket) return;
       try { sessionStorage.removeItem(key()); } catch { /* storage closed: nothing was kept */ }

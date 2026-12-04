@@ -4,7 +4,7 @@ import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { modelPromptText, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { TodoOrganizer, TODO_BATCH_SUBJECT_KIND, type TodoCandidateDecision, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, organizeParts, passageFound, todoActions, todoManifest, todoOrganizeActions as organize, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
@@ -77,7 +77,7 @@ test("W2-18-TODO-DATE-01: new and existing todos use the same literal date and t
       assert.deepEqual(candidate.existing?.changes, {});
       assert.deepEqual(candidate.existing?.protected, [{ field: "due_date", value: "2026-10-02" }, { field: "due_time", value: "10:00" }]);
     }
-    const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, expected_revision: batch.revision, decisions: [{ candidate_id: candidate.candidate_id,
+    const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [{ candidate_id: candidate.candidate_id,
       action: before ? "update" : "add", ...(mode === "accepted" ? { accept_protected: ["due_date", "due_time"] } : {}) }] });
     const id = before?.id ?? applied.results[0]!.item_id!;
     const readback = await f.me.invoke(todoActions.get, { id }), stored = readback.item;
@@ -158,7 +158,7 @@ test("applying choices: added with sources and waiting state, linked by dependen
   const f = fixture(t, () => exampleAnswer());
   const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] });
   const [send, wait, nudge] = batch.candidates;
-  const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, expected_revision: batch.revision, decisions: [
+  const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [
     { candidate_id: send!.candidate_id, action: "add", edits: { planned_date: "2026-10-01" } },
     { candidate_id: wait!.candidate_id, action: "add" },
     { candidate_id: nudge!.candidate_id, action: "ignore", ignore_reason: "不需要" },
@@ -303,6 +303,39 @@ test("organizing needs a model, replays a request, and keeps a project's batches
   assert.match(context.content, /\[要你处理\] 发送新版方案/u);
 });
 
+test("B2 T3 (Q4): when one part's replies stay unusable or its model call fails, the organized parts are kept and that part's materials are marked to organize again", async t => {
+  const materials = [{ title: "甲", text: "甲".repeat(40_000) }, { title: "乙", text: "乙".repeat(40_000) }];
+  let calls = 0;
+  const f = fixture(t, () => ++calls === 1 ? JSON.stringify({ candidates: [], reference_only: [{ summary: "甲只是参考", material: 1 }] }) : "没有 JSON");
+  const { batch } = await f.me.invoke(organize.extract, { materials });
+  assert.equal(f.prompts.length, 3, "the second part was asked once more, then marked");
+  assert.deepEqual(batch.materials.map(material => material.read), ["read", "failed"]);
+  assert.deepEqual(batch.materials.map(material => [material.note, material.failure]), [["", null], ["", "other"]],
+    "the unorganized material stores why as a code, no wording: the page says it, and that it can be organized again, in the person's language");
+  assert.deepEqual(batch.reference_only.map(entry => entry.summary), ["甲只是参考"], "the part that worked is kept");
+  const none = fixture(t, () => "没有 JSON");
+  await assert.rejects(none.me.invoke(organize.extract, { materials }), { code: "todo.model_invalid" }, "nothing usable at all is still a failure, with no batch");
+  assert.equal((await none.me.invoke(organize.list, {})).batches.length, 0);
+  // A model call that fails on a later part (the provider errors or times out) marks that part the same way, without asking again.
+  let tries = 0;
+  const flaky = fixture(t, () => { if (++tries > 1) throw Object.assign(new Error("provider down"), { code: "actions.connection_required" }); return JSON.stringify({ candidates: [], reference_only: [{ summary: "甲只是参考", material: 1 }] }); });
+  const kept = (await flaky.me.invoke(organize.extract, { materials })).batch;
+  assert.equal(flaky.prompts.length, 2);
+  assert.deepEqual(kept.materials.map(material => material.read), ["read", "failed"]);
+  assert.equal(kept.materials[1]!.failure, "other", "a failed connection is neither quota nor permission");
+  assert.deepEqual(kept.reference_only.map(entry => entry.summary), ["甲只是参考"]);
+  // The page can say why: a used-up model quota and a model the caller may not use are told apart from the rest.
+  for (const [kind, failure] of [["rate_limited", "quota"], ["forbidden", "permission"]] as const) {
+    let attempts = 0;
+    const refused = fixture(t, () => { if (++attempts > 1) throw new ActionError("agent_host.refused", "refused", { kind }); return JSON.stringify({ candidates: [], reference_only: [] }); });
+    assert.deepEqual((await refused.me.invoke(organize.extract, { materials })).batch.materials.map(material => material.failure), [null, failure]);
+  }
+  // Every part failing that way reports the model's own error, with no batch.
+  const down = fixture(t, () => { throw Object.assign(new Error("provider down"), { code: "actions.connection_required" }); });
+  await assert.rejects(down.me.invoke(organize.extract, { materials }), { code: "actions.connection_required" });
+  assert.equal((await down.me.invoke(organize.list, {})).batches.length, 0);
+});
+
 test("a reply with fences, notes or reasoning around the JSON still yields the organizing result", async () => {
   const { organizeJson } = await import("@molis-ai/molis-work-plugin-todo");
   const body = '{"candidates":[{"ref":"c1","title":"含 } 括号的标题"}],"reference_only":[]}';
@@ -407,7 +440,7 @@ test("RAC-1678: adopting a candidate keeps its whole why as the source's reason,
   ] }));
   const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] });
   const [added, skipped] = batch.candidates;
-  const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, expected_revision: batch.revision, decisions: [
+  const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [
     { candidate_id: added!.candidate_id, action: "add" }, { candidate_id: skipped!.candidate_id, action: "ignore", ignore_reason: reason }] });
   const { item } = await f.me.invoke(todoActions.get, { id: applied.results[0]!.item_id! });
   assert.deepEqual(item.sources.map(source => source.reason), [why], "the added todo's source keeps the 500-character why as its reason");
@@ -439,7 +472,7 @@ test("RAC-1698: organizing reads a material's first 60000 whole characters: the 
   assert.deepEqual(givenMaterials(f.prompts[1]!), [{ material: 2, characters: 40_000, units: 80_000, other: "" }],
     "the model gets all 40000 characters of the shorter material");
   assert.deepEqual(batch.materials.map(material => material.read), ["truncated", "read"], "only the material over 60000 characters is marked as partly read");
-  assert.deepEqual(batch.materials.map(material => material.note), ["只读了前 60000 字", ""], "only that material says it read the first 60000 characters");
+  assert.deepEqual(batch.materials.map(material => [material.note, material.failure]), [["", null], ["", null]], "the mark is the code alone: the page words it in the person's language");
 });
 
 const ofText = (text: string, extra: { title?: string; read?: "failed" } = {}) => ({ title: extra.title ?? "材料", text, ...(extra.read ? { read: extra.read } : {}) });
@@ -500,7 +533,7 @@ test("RAC-2158: a call carries at most 40000 characters of material, or one mate
   assert.deepEqual(carried, [37_000, 30_000, 45_000, 5_000, 60_000, 200], "the characters each call carries");
   calls.forEach((call, index) => assert.ok(carried[index]! <= (call.length > 1 ? 40_000 : 60_000), `call ${index + 1}: several materials carry at most 40000 characters, one at most 60000`));
   assert.deepEqual(batch.materials.map(material => material.read), ["read", "read", "read", "read", "read", "truncated", "read", "read"], "only the 70000-character material is marked as partly read");
-  assert.deepEqual(batch.materials.map(material => material.note), ["", "", "", "", "", "只读了前 60000 字", "", ""], "and says it read the first 60000 characters");
+  assert.ok(batch.materials.every(material => material.note === "" && material.failure === null), "the mark is the code alone, with no stored wording");
 });
 
 test("RAC-2159: the most one call carries: 40000 characters of 🟢 shared by several materials (80000 UTF-16 units), or 60000 in one (120000), and the prompt stays far within the Host's limit", async t => {
@@ -705,7 +738,7 @@ test("batch subject preserves storage and decode failures and hides inaccessible
   await assert.rejects(read(f.inA, batch.batch_id), /SQLite read failed/);
 });
 
-test("onboarding keeps six candidate relations through the registered action and refuses stale revisions", async t => {
+test("onboarding keeps six candidate relations through the registered action; keeping again returns the same result", async t => {
   const f = fixture(t, () => exampleAnswer());
   const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] });
   const db = f.store.database();
@@ -724,12 +757,12 @@ test("onboarding keeps six candidate relations through the registered action and
   }
   db.run("UPDATE todo_batches SET body_json = ? WHERE batch_id = ?", [JSON.stringify(body), batch.batch_id]);
   const keep = todoManifest.actions!.find(definition => definition.capability_id === "todo.onboarding.keep")!;
+  // The contract (packages/contracts) still carries expected_revision; Todo no longer refuses on it.
   const input = { id: batch.batch_id, expected_revision: batch.revision, keep: relations.map((_, i) => String(i)) };
   const first = await f.me.invoke(keep, input);
   const saved = (await f.me.invoke(organize.get, { id: batch.batch_id })).batch;
   assert.deepEqual(saved.candidates.map(c => c.decision?.action), ["added", "merged", "updated", "updated", "updated", "updated"]);
   const changed = await Promise.all(saved.candidates.map(c => f.me.invoke(todoActions.get, { id: c.decision!.item_id! })));
   assert.deepEqual(changed.slice(2).map(({ item }) => [item.due_date, item.status]), [[date, "open"], [null, "open"], [null, "done"], [null, "open"]]);
-  await assert.rejects(f.me.invoke(keep, input), { code: "todo.conflict" });
-  assert.deepEqual(await f.me.invoke(keep, { ...input, expected_revision: saved.revision }), first);
+  assert.deepEqual(await f.me.invoke(keep, input), first, "keeping again skips what is already kept");
 });

@@ -3,13 +3,18 @@ import { managementGoals } from "./goal-management-caller.js";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createMolisWorkLocalHost, runV1Cli } from "@molis-ai/molis-work-app-local-host";
+import { LocalMcpServer, MolisWorkLocalHost, createMolisWorkLocalHost, molisWorkHostProjectReference, runV1Cli, type MolisWorkLocalHostOptions } from "@molis-ai/molis-work-app-local-host";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import type { McpToolResult } from "@molis-ai/molis-work-app-mcp";
+import { createStandaloneProject } from "./fixtures/standalone-project.js";
+import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { residentManagement } from "./fixtures/resident-management.js";
 
 test("S-03/S-07 W3-07-7-02 management HTTP refuses missing Origin, foreign Origin, token and key before any business write", async t => {
@@ -111,7 +116,7 @@ for (const mode of ["cancel", "disconnect"] as const) {
     if (mode === "cancel") controller.abort(new ActionError("actions.cancelled", "用户取消管理调用"));
     else env.server.closeAllConnections();
     await rejected; await aborted; release();
-    for (let attempt = 0; attempt < 100 && !env.host.callLog!.list(env.project.project_id).some(row => row.code === "actions.cancelled"); attempt++) await delay(10);
+    for (let attempt = 0; attempt < 300 && !env.host.callLog!.list(env.project.project_id).some(row => row.code === "actions.cancelled"); attempt++) await delay(10);
     // The person's decision is settled as the platform's review action (S-07, batch 44): cancelled before the owner's command ran, it leaves
     // its diagnostic row; the owner's command, never dispatched, leaves none and changes nothing.
     const cancelled = env.host.callLog!.list(env.project.project_id).filter(row => row.code === "actions.cancelled");
@@ -119,5 +124,108 @@ for (const mode of ["cancel", "disconnect"] as const) {
       "the Host settled the actual cancelled operation");
     assert.equal(env.host.callLog!.list(env.project.project_id).some(row => row.capability_id === "goals.tree.decide"), false, "the owner's command never ran");
     assert.deepEqual(await env.facts(), original); assert.deepEqual(opened, []);
+  });
+}
+
+/** A Host check that holds the owner's decision until released, keeping the Host's own signal for the call. */
+function heldDecision() {
+  let armed = false, release!: () => void, reached!: () => void, signal: AbortSignal | undefined;
+  const held = new Promise<void>(done => { release = done; }), entered = new Promise<void>(done => { reached = done; });
+  const actionAvailability: NonNullable<MolisWorkLocalHostOptions["actionAvailability"]> = (caller, action) => {
+    if (armed && action.capability_id === "goals.tree.decide") {
+      armed = false; signal = caller.signal; reached(); return held.then(() => ({ available: true as const }));
+    }
+    return { available: true };
+  };
+  return { actionAvailability, release: () => release(), arm: () => { armed = true; }, entered,
+    aborted: () => new Promise<void>(done => { if (signal!.aborted) done(); else signal!.addEventListener("abort", () => done(), { once: true }); }),
+    get signal() { return signal; } };
+}
+
+// The management MCP passes its request's cancellation all the way to the resident Host, the installed door (which starts the resident
+// first) and the embedded one alike: a cancelled decision is settled as cancelled and never commits late.
+for (const door of ["installed", "embedded"] as const) {
+  test(`S-07 W3-07-7-03 a cancelled ${door} management MCP decision stops the waiting Host: no late commit and no fallback`, { timeout: 15_000 }, async t => {
+    const hold = heldDecision();
+    const env = await residentManagement(t, { actionAvailability: hold.actionAvailability });
+    const draft = await proposeChildGoal(managementGoals(env.host.actionClient(env.reference), env.project.project_id), door);
+    const opened: string[] = [];
+    const fallbackHost = createMolisWorkLocalHost({ onRuntimeOpen: ref => opened.push(ref.storage_key) });
+    const context = { runtime_id: `management-${door}`, stable_work_context_id: `management-${door}`, host_declares_stable: true };
+    const mcp = new LocalMcpServer(withMolisWorkProjectCatalog, "management", null, { homeDirectory: env.home, runtimeContext: context }, fallbackHost, env.origin,
+      door === "installed" ? async () => undefined : undefined);
+    t.after(async () => { hold.release(); await mcp.close(); await fallbackHost.close(); });
+    const call = (id: number, name: string, extra: Record<string, unknown>, signal?: AbortSignal) => mcp.handleMessage({ id, method: "tools/call", params: { name,
+      arguments: { database_path: env.project.database_path, project_id: env.project.project_id, ...extra } } }, signal) as Promise<{ result: McpToolResult }>;
+    const read = await call(1, "molis_work_v1_review_request", draft);
+    assert.notEqual(read.result.isError, true, JSON.stringify(read.result));
+    const reference = (JSON.parse(read.result.content.find(block => block.type === "text")!.text) as ReviewRequest).reference;
+    const original = await env.facts(), controller = new AbortController(); hold.arm();
+    const deciding = call(2, "molis_work_v1_review_decide", { reference, choice_id: "apply", request_key: draft.draft.idempotency_key }, controller.signal)
+      .then(reply => reply, (error: unknown) => error);
+    await hold.entered; assert.ok(hold.signal);
+    const aborted = hold.aborted();
+    controller.abort(new ActionError("actions.cancelled", "用户取消管理调用"));
+    await aborted;
+    const outcome = await deciding; hold.release();
+    const code = outcome instanceof Error ? (outcome as { code?: string }).code
+      : (JSON.parse((outcome as { result: McpToolResult }).result.content[0]!.text) as { code?: string }).code;
+    assert.equal(code, "actions.cancelled", JSON.stringify(outcome));
+    for (let attempt = 0; attempt < 300 && !env.host.callLog!.list(env.project.project_id).some(row => row.code === "actions.cancelled"); attempt++) await delay(10);
+    const cancelled = env.host.callLog!.list(env.project.project_id).filter(row => row.code === "actions.cancelled");
+    assert.deepEqual(cancelled.map(row => [row.capability_id, row.actor_id, row.ok]), [["project.approvals.request.decide", LOCAL_PERSON_ACTOR_ID, false]]);
+    assert.equal(env.host.callLog!.list(env.project.project_id).some(row => row.capability_id === "goals.tree.decide"), false, "the owner's command never ran");
+    assert.deepEqual(await env.facts(), original); assert.deepEqual(opened, []);
+  });
+}
+
+// The same cancellation on the local fallback: a project no resident serves is reviewed through the standalone entry
+// (`bindStandaloneReviewActions`), which still hands the request's cancellation to the Host it decides in.
+for (const door of ["command line", "embedded MCP"] as const) {
+  test(`S-07 W3-07-7-01 a cancelled ${door} on its local fallback stops the waiting decision: no late commit`, { timeout: 20_000 }, async t => {
+    const hold = heldDecision();
+    const root = await mkdtemp(join(tmpdir(), "management-fallback-"));
+    const home = join(root, "home"), databasePath = join(root, "standalone", "project.db"), projectId = "management-fallback";
+    await createStandaloneProject(databasePath, projectId);
+    const reference = molisWorkHostProjectReference({ databasePath, projectId });
+    const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null,
+      actionAvailability: hold.actionAvailability });
+    // Not the resident's address: nothing listens there, and a standalone project is never forwarded to it.
+    const mcp = door === "embedded MCP" ? new LocalMcpServer(withMolisWorkProjectCatalog, "management", null, { homeDirectory: home,
+      runtimeContext: { runtime_id: "management-fallback", stable_work_context_id: "management-fallback", host_declares_stable: true } }, host, "http://127.0.0.1:9") : undefined;
+    t.after(async () => { hold.release(); await mcp?.close(); await host.close(); await rm(root, { recursive: true, force: true }); });
+    const person = managementGoals(host.actionClient(reference), projectId);
+    await person.invoke(goalsActions.initialize, { idempotency_key: "init" });
+    const draft = await proposeChildGoal(person, "fallback");
+    // A Home this machine already serves (its token is there) whose resident is down: the MCP then reviews this unregistered library itself.
+    if (mcp) { await mkdir(join(home, "config"), { recursive: true }); await writeFile(join(home, "config", "web-control-token"), randomUUID().repeat(2)); }
+    const facts = () => host.withProject(reference, runtime => runtime.store.readEventsDescending(projectId));
+    const run = async (operation: "review-request" | "review-decide", input: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> => {
+      if (mcp) {
+        const reply = await mcp.handleMessage({ id: 1, method: "tools/call", params: { name: operation === "review-request" ? "molis_work_v1_review_request" : "molis_work_v1_review_decide",
+          arguments: { database_path: databasePath, project_id: projectId, ...input } } }, signal) as { result: McpToolResult };
+        const value = JSON.parse(reply.result.content.find(block => block.type === "text")!.text) as Record<string, unknown>;
+        if (reply.result.isError) throw Object.assign(new Error(JSON.stringify(value)), value);
+        return value;
+      }
+      const lines: string[] = []; const printing = t.mock.method(console, "log", (line: string) => { lines.push(line); });
+      try { await runV1Cli([operation, "--db", databasePath, "--json", JSON.stringify({ project_id: projectId, ...input })], { homeDirectory: home, localHost: host, signal }); }
+      finally { printing.mock.restore(); }
+      return JSON.parse(lines.at(-1)!);
+    };
+    const review = (await run("review-request", draft) as ReviewRequest).reference;
+    const original = await facts(), controller = new AbortController(); hold.arm();
+    const rejected = assert.rejects(run("review-decide", { reference: review, choice_id: "apply", request_key: draft.draft.idempotency_key }, controller.signal),
+      { code: "actions.cancelled" });
+    await hold.entered; assert.ok(hold.signal, "the decision waits in the Host with the request's signal");
+    const aborted = hold.aborted();
+    controller.abort(new ActionError("actions.cancelled", "用户取消管理调用"));
+    // In this process the decision waits on the hold itself: once the Host has seen the cancellation, let it go on and find it.
+    await aborted; hold.release(); await rejected;
+    for (let attempt = 0; attempt < 300 && !host.callLog!.list(projectId).some(row => row.code === "actions.cancelled"); attempt++) await delay(10);
+    const cancelled = host.callLog!.list(projectId).filter(row => row.code === "actions.cancelled");
+    assert.deepEqual(cancelled.map(row => [row.capability_id, row.actor_id, row.ok]), [["project.approvals.request.decide", LOCAL_PERSON_ACTOR_ID, false]]);
+    assert.equal(host.callLog!.list(projectId).some(row => row.capability_id === "goals.tree.decide" && row.ok), false, "the owner's command never committed");
+    assert.deepEqual(await facts(), original);
   });
 }

@@ -10,8 +10,6 @@ import { UiHost, createPluginUiClient, type PluginTextReader } from "@molis-ai/m
 import { pluginHostActions } from "./plugin-actions-client.js";
 import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
 import { outsidePluginAction, pluginActivationOpen } from "@molis-ai/molis-work-plugin-runtime";
-import { HomeConsentLedger } from "./home-plugin-store.js";
-import { publisherStanding } from "./installed-publisher-standing.js";
 import { openPluginDatabase } from "./plugin-home-database-client.js";
 import { refuseUngivenSandboxServices } from "./plugin-sandbox-start.js";
 import { removeInstallationFiles, sandboxOwnerFilesFor } from "./plugin-sandbox-owner-files.js";
@@ -42,7 +40,8 @@ import { forgetSandboxImageBindings, sandboxImageDeclaration, sandboxImageGenera
 import { withSandboxModelSettings } from "./sandbox-model-settings.js";
 import { pluginLocalToolsFor } from "./plugin-local-tools-service.js";
 import { pluginProjectsFor } from "./plugin-projects-service.js";
-import { DIRECTORY_READ_PERMISSION, directoryForHome, type DirectoryGrantService } from "./plugin-directory-service.js";
+import { directoryForHome, type DirectoryGrantService } from "./plugin-directory-service.js";
+import { DIRECTORY_READ_PERMISSION } from "./plugin-service-permissions.js";
 import { ownerFilesGiven, type PluginOwnerFilesBinding } from "./plugin-owner-files-entries.js";
 import { pluginTerminalFor } from "./plugin-terminal-service.js";
 import { disposeWorkTerminalsForOwner, registerWorkTerminalOwner } from "./work-terminal-service.js";
@@ -184,15 +183,12 @@ export class HomePluginExecutor implements PluginExecutor {
         assertCurrent: permission => permission ? authorize(permission) : assertActive() });
       const given = servicesUntilStopped(hosted, () => stopped, this.stoppedCalls);
       const contribution = await runWithPluginText(context, () => background ? background.starting(() => definition.start(given)) : definition.start(given));
-      const homeStanding = record?.publisher_trust === "pinned" ? publisherStanding(new HomeConsentLedger(this.options.home)) : undefined;
       registerWorkTerminalOwner({
         home: this.options.home, install_id: context.install_id, project_id: null,
         installation_generation: context.installation_generation, plugin_id: manifest.plugin_uuid,
-        publisher_key_id: record?.publisher_trust === "pinned" ? record.publisher_signature : null,
         assertActive: () => {
           assertActive();
           if (!pluginActivationOpen(context)) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开");
-          if (homeStanding && record && !homeStanding.trusted(record)) throw new ActionError("actions.forbidden", "此插件发布者已被撤销信任");
         },
         requireGrant: permission => authorize(permission),
       });

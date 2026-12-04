@@ -89,9 +89,6 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
         return fetchOriginal(input, init);
       };
     })()`);
-    await pages.evaluate(`window.pagesLocaleChanged = false; document.addEventListener('molis-work:language-changed', event => {
-      if (event.detail?.tag === 'en') window.pagesLocaleChanged = true;
-    })`);
     // The palette stops re-asking after roughly ten attempts while a loaded runner is still building the first index. Warm
     // the project's index here until the page created outside the directory is searchable, so the palette's own query below
     // only has to render a ready result; tests/system-search-lifecycle.test.ts holds the index build itself.
@@ -109,20 +106,17 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
     await waitFor(`document.querySelector(${JSON.stringify(hit)})`, 15_000);
     await browser.click(hit);
     await waitFor("typeof releasePendingPage === 'function'");
-    await evaluate(`(() => { const link = document.createElement('a'); link.dataset.uiLanguage = 'en';
-      link.href = '/locale?lang=en'; document.body.append(link); link.click(); link.remove(); })()`);
-    await pages.waitFor("document.documentElement.lang === 'en' && pagesLocaleChanged");
     assert.equal(await pages.evaluate("window.contextBudgetEditor.view.state.doc.textContent"), short, "the old page stays open until the requested document arrives");
     await evaluate("releasePendingPage()");
     await waitFor(`(${parent})?.object?.id===${JSON.stringify(waiting.id)}`);
     assert.equal(await pages.evaluate("window.contextBudgetEditor.view.state.doc.textContent"), "读取完成才显示的正文");
-    assert.deepEqual(await evaluate("pageSelectionRequests"), [["GET", `/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${waiting.id}`]], "the language switch did not repeat the open or save either document");
+    assert.deepEqual(await evaluate("pageSelectionRequests"), [["GET", `/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${waiting.id}`]], "opening the page reads it once and saves neither document");
     t.diagnostic(JSON.stringify({ originalDraftLength: long.length, oldSerializedLength: oldSize, retainedSerializedLength: raw.length, retainedExcerptLength: context.draft_text.length, originalVersion: a.version, savedVersion, parentId: a.id, homeDirectory }));
   } finally { await evaluate("window.releasePendingPage?.(); window.restoreBudgetFetch()"); }
 });
 
 for (const width of [1440, 390]) {
-  test(`Pages ${width}px: real create/edit, model candidate, restart and conflicting save`, { timeout: 90_000 }, async t => {
+  test(`Pages ${width}px: real create/edit, model candidate, restart and a save merged over another window's change`, { timeout: 90_000 }, async t => {
     const prompts: string[] = [];
     const browser = await openGoalBrowser(t, true, undefined, async prompt => { prompts.push(prompt); return "整理后的文稿：把讨论转成可执行的下一步。"; }, undefined, undefined, { chrome });
     if (!browser) return;
@@ -186,15 +180,23 @@ for (const width of [1440, 390]) {
     assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
     const output = reviewEvidenceUrl("action-service/"); await mkdir(output, { recursive: true });
     await writeFile(new URL(`pages-actions-${width}.png`, output), Buffer.from((await command<{data:string}>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+    // Roadmap item 75 (保存合并): this save on an older read was refused ("其他窗口修改") and the person's title left unsaved;
+    // it now lands on the other window's version, the title as the person typed it and the body as it was.
     const other = openPagesStore(homeDirectory, projectId!);
     try { const page = other.list()[0]!; other.update(page.id, { title: "另一窗口的新标题" }); } finally { other.close(); }
     await evaluate(`(() => { const title = document.querySelector('[data-pages-title]'); title.value = '当前未保存的草稿'; title.dispatchEvent(new InputEvent('input', {bubbles:true})); })()`);
-    await waitFor("document.querySelector('[data-pages-note]').textContent.includes('其他窗口修改')");
+    await waitFor("document.querySelector('[data-pages-editor-status]')?.dataset.mwState === 'saved'");
+    assert.equal(await evaluate("document.querySelector('[data-pages-note]')?.textContent ?? ''"), "");
     assert.equal(await evaluate("document.querySelector('[data-pages-title]').value"), "当前未保存的草稿");
+    // Nothing is left unsaved, so 返回 closes the document (a refused save used to keep it open).
     await click('[data-pages-back]');
-    assert.equal(await evaluate("document.querySelector('[data-pages-stage-workspace]').hidden"), false);
+    await waitFor("document.querySelector('[data-pages-stage-workspace]').hidden === true");
     const final = openPagesStore(homeDirectory, projectId!);
-    try { assert.equal(final.list()[0]!.title, "另一窗口的新标题"); } finally { final.close(); }
+    try {
+      const stored = final.list()[0]!;
+      assert.equal(stored.title, "当前未保存的草稿");
+      assert.match(JSON.stringify(final.get(stored.id).body), /整理后的文稿/);
+    } finally { final.close(); }
   });
 }
 
@@ -228,7 +230,7 @@ test("the open page never saves over what it cannot show or has not seen: change
   assert.equal(await evaluate(namesItself("别处会改的文档", shown.version)), true, "shown again, the document keeps Pages' own naming");
   // Another window saves a new version; coming back to this one shows it instead of keeping the old text under it.
   const other = openPagesStore(homeDirectory, projectId!);
-  const changed = (() => { try { return other.update(shown.id, { body: paragraph("另一个窗口的第二版"), expected_version: shown.version }); } finally { other.close(); } })();
+  const changed = (() => { try { return other.update(shown.id, { body: paragraph("另一个窗口的第二版") }); } finally { other.close(); } })();
   await evaluate("window.dispatchEvent(new Event('focus'))");
   await waitFor("document.querySelector('[data-pages-editor] .ProseMirror').textContent.includes('另一个窗口的第二版')");
   await waitFor(namesItself("别处会改的文档", changed.version));

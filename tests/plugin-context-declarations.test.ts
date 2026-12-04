@@ -66,7 +66,7 @@ test("W1-04: an append names its positions, needs a version for the ones that si
     assert.deepEqual(problems(writing({ attach: attach(over) })), [wrong], JSON.stringify(over));
   }
   const noVersion = { type: "object", properties: { text: { type: "string" } } };
-  assert.deepEqual(problems(writing({ attach: attach(), input_schema: noVersion })), [`能力 ${KEY} 的追加到光标或选区必须在输入里带 expected_version，文档变了就拒绝写入`]);
+  assert.deepEqual(problems(writing({ attach: attach(), input_schema: noVersion })), [`能力 ${KEY} 的追加到光标或选区必须在输入里带 expected_version（落点所属的版本），文档之后被改过就不按旧位置写`]);
   assert.deepEqual(problems(writing({ attach: attach({ positions: ["end"] }), input_schema: noVersion })), [], "the end of a document needs no cursor");
   assert.deepEqual(problems(writing({ attach: attach({ positions: undefined }), input_schema: noVersion })), []);
   assert.deepEqual(problems(writing({ attach: attach(), effect: "destructive" })), [`能力 ${KEY} 的追加必须声明在写入动作（command）上，且不能是不可撤回的`]);

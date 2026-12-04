@@ -4,8 +4,16 @@ import { getDefaultEnvironment, type StdioServerParameters } from "@modelcontext
 import { ReadBuffer, serializeMessage } from "@modelcontextprotocol/sdk/shared/stdio.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
+import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { inheritableEnvironment, isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
 
 const GRACE_MS = 2_000;
+
+/** A declared variable on C-06's block list, named so the person knows which one to take out and why. */
+export const startupCodeVariableRefused = (name: string) => connectorErrors["connector.mcp.configuration"](
+  `环境变量 ${name} 会让程序启动时执行别处的代码或读取别处的设置，本机程序不能带着它启动；请去掉这个变量后重新准备接入`, { variable: name },
+  { key: "workbench.settings-connector-local.error.startup-code-variable", args: { name } });
 const groups = process.platform !== "win32";
 const pause = () => new Promise<void>(resolve => setTimeout(resolve, GRACE_MS).unref());
 
@@ -24,9 +32,10 @@ function signal(child: ChildProcess, pid: number, name: NodeJS.Signals): void {
 }
 
 /**
- * A local MCP program over stdio, started as the SDK's `StdioClientTransport` starts it (the same inherited variables, no shell), except
- * that on POSIX it runs as a process group of its own and closing ends the whole group: a launcher (`npx`, `uvx`) and the server it started
- * end together, not only the direct child (C-09). Closing ends stdin first, then sends SIGTERM and, if any of the group is left, SIGKILL,
+ * A local MCP program over stdio, started as the SDK's `StdioClientTransport` starts it (its small default set of inherited variables, no
+ * shell), except that the inherited `PATH` keeps only absolute entries, a declared variable on C-06's block list is refused before
+ * anything starts (every stdio MCP server, the person's own and the declared ones, starts here), and on POSIX it runs as a process group
+ * of its own and closing ends the whole group: a launcher (`npx`, `uvx`) and the server it started end together, not only the direct child (C-09). Closing ends stdin first, then sends SIGTERM and, if any of the group is left, SIGKILL,
  * 2 seconds apart. The program's stderr is a stream from the start, so a caller can drain it before connecting.
  */
 export class McpProcessGroupTransport implements Transport {
@@ -50,8 +59,10 @@ export class McpProcessGroupTransport implements Transport {
 
   start(): Promise<void> {
     if (this.started) throw new Error("MCP stdio transport already started");
+    const declared = Object.keys(this.parameters.env ?? {}).find(isStartupCodeVariable);
+    if (declared) return Promise.reject(startupCodeVariableRefused(declared));
     return new Promise((resolve, reject) => {
-      const child = spawn(this.parameters.command, this.parameters.args ?? [], { env: { ...getDefaultEnvironment(), ...this.parameters.env },
+      const child = spawn(this.parameters.command, this.parameters.args ?? [], { env: { ...inheritableEnvironment(getDefaultEnvironment(), LOCAL_SEARCH_PATH_SYNTAX), ...this.parameters.env },
         cwd: this.parameters.cwd, stdio: ["pipe", "pipe", "pipe"], shell: false, detached: groups, windowsHide: true });
       this.child = child;
       this.started = child;

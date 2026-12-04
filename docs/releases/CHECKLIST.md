@@ -59,8 +59,6 @@
 | 随本人设置 | `person-settings/person-settings.db` | 1 | `user_version` | `horizontal/person-settings/src/index.ts#PERSON_SETTINGS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 记忆 | `memory/memory.db` | 1 | `user_version` | `packages/storage/src/adapters/memory-ledger.ts#MEMORY_LEDGER_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 项目资料 | `knowledge/knowledge.db` | 1 | `user_version` | `packages/storage/src/adapters/knowledge-cards.ts#KNOWLEDGE_CARDS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 工作记录 | `observation/observation.db` | 1 | `user_version` | `horizontal/observation/src/schema.ts#OBSERVATION_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 端到端评测 | `evaluation/evaluation.db` | 1 | `user_version` | `horizontal/evaluation/src/schema.ts#EVALUATION_BASELINE` | 开发前阶段固定 v1，不兼容拒绝（只停工作记录／评测设置面，旧开发库直接清空重建） |
 | 外部会话 | `external-sessions/external-sessions.db` | 1 | `user_version` | `horizontal/sessions/src/schema.ts#EXTERNAL_SESSIONS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | Form | `<partition>/libraries/form.db` | 1 | `user_version` | `plugins/native/form/src/database.ts#FORM_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 放置 | `placement/placement.db` | 1 | `user_version` | `apps/local-host/src/placement-actions.ts#PLACEMENT_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
@@ -81,6 +79,7 @@
 | server（讨论） | `server/server.sqlite` | 1 | `user_version` | `modules/local-collab/src/database.ts#SERVER_DATABASE_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 角色 | `characters/characters.sqlite` | 1 | `user_version` | `modules/characters/src/open.ts#CHARACTERS_STORE_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | Home 共用库（权限、主线、首页、新建项目引导的表） | `home/home.db` | 无 | 每张登记表的结构（`homeDatabaseMismatch`） | `apps/local-host/src/home-stores.ts#HOME_DATABASE_TABLES` | 开发前阶段不迁移；登记表与登记结构不同即拒绝打开、备份与恢复，旧开发库直接清空重建 |
+| Home 块 `observation`（工作记录与端到端评测的表） | `observation/observation.db` | 无 | 每张登记表的结构（`homeDatabaseMismatch`） | `apps/local-host/src/home-stores.ts#HOME_DATABASE_TABLES`（`OBSERVATION_HOME_TABLES`、`EVALUATION_HOME_TABLES`） | 与 `home/home.db` 同一口径：开发前阶段不迁移，不看 `user_version`；登记表与登记结构不同即拒绝打开、备份与恢复 |
 | 搜索索引（可重建的派生库） | `search/search.db` | 1 | `search_meta.schema` | `packages/storage/src/adapters/text-search-index.ts#SCHEMA_VERSION` | 清空重建 |
 | 总览索引（同一文件里可重建的派生表） | `search/search.db#overview` | 1 | `overview_meta.schema` | `packages/storage/src/adapters/overview-index.ts#OVERVIEW_INDEX_VERSION` | 清空重读 |
 | 密钥与凭据（JSON 文件，不是库） | `security/secrets.json` | 1 | 文件里的 `version` | `packages/storage/src/adapters/file-secret-store.ts#FORMAT_VERSION` | 开发前阶段固定 v1；版本或结构不符拒绝读取与写入（`assertSecretStoreWritable`），保留原文件 |
@@ -111,7 +110,7 @@
 <a id="45-动完之后"></a>
 ### 4.5 内置插件清单摘要核对
 
-内置插件的版本与摘要按 [POLICY.md](POLICY.md) 第 7.8 节核对（`HOST_BUILD_TRUST` 随构建跟随）。可在构建好的仓库根目录打印当前构建的清单摘要：
+内置插件的版本与摘要按 [POLICY.md](POLICY.md) 第 7.8 节核对（宿主构建拥有的代码随构建跟随）。可在构建好的仓库根目录打印当前构建的清单摘要：
 
 ```sh
 node --input-type=module -e '

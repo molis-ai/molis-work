@@ -79,4 +79,3 @@ function renderPlatformAreaSpecimens(): void {
 }
 
 renderPlatformAreaSpecimens();
-document.addEventListener("molis-work:language-changed", renderPlatformAreaSpecimens);

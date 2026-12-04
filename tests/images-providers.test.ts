@@ -50,12 +50,12 @@ test("images: empty output, unsupported signatures and MIME mismatches never bec
   ] as const) await assert.rejects(generateProviderImages(request, new AbortController().signal, async () => outputs), { code });
 });
 
-test("images: bounds and magic-byte checks remain enforced after the Host returns", async () => {
+test("images: bounds and magic-byte checks remain enforced after the Host returns, and every returned image is kept (B2 I1)", async () => {
   const large = Buffer.alloc(10 * 1024 * 1024); PNG.copy(large);
   assert.equal((await generateProviderImages(request, new AbortController().signal, async () => [{ bytes: large }]))[0]!.bytes.length, large.length);
   const huge = Buffer.alloc(20 * 1024 * 1024 + 1); PNG.copy(huge);
   await assert.rejects(generateProviderImages(request, new AbortController().signal, async () => [{ bytes: huge }]), { code: "images.response_too_large" });
-  assert.equal((await generateProviderImages(request, new AbortController().signal, async () => Array.from({length:8}, () => ({bytes:PNG})))).length, 4);
+  assert.equal((await generateProviderImages(request, new AbortController().signal, async () => Array.from({length:8}, () => ({bytes:PNG})))).length, 8);
 });
 
 test("images: cancellation stops local waiting even if an injected execution port ignores it", async () => {

@@ -171,7 +171,7 @@
     "schedule.actions.reminders-recover.title": "确认并恢复旧提醒",
     "schedule.actions.reminders-recover.description": "核对提醒内容和当前插件安装后，把旧提醒交回当前安装并恢复排期；如果已过期，会补发一次提醒。",
     "schedule.actions.operations-recover.title": "核对并恢复定时操作",
-    "schedule.actions.operations-recover.description": "先核对原操作、参数和执行记录，再决定恢复排期、重跑上次结果不明的运行，或跳过这一次；不改变原有历史。",
+    "schedule.actions.operations-recover.description": "先核对原操作、参数和执行记录，再决定恢复排期、重跑上次结果不明的运行，或跳过这一次（只作用于你看过的那一次，之后又出现的结果不明的运行要另外确认）；不改变原有历史。",
     "schedule.actions.search-entries.title": "列出可搜索的定时任务",
     "schedule.actions.search-entries.description": "分批列出项目里的定时任务供系统搜索建立和更新索引；只读，不修改数据。",
     "schedule.actions.subject-read.title": "读取定时任务正文与关联",

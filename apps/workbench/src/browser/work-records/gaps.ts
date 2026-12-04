@@ -59,7 +59,6 @@ function reasonCause(reason: string | null | undefined, count: number): string {
   if (reason === "runtime_reports_loop_turns_only") return readText("workbench.settings-work-records.cause-compaction");
   if (reason === "owner_keeps_history") return readText("workbench.settings-work-records.cause-owner-history");
   if (reason === "dwell_summed_per_minute") return readText("workbench.settings-work-records.cause-dwell-minute");
-  if (reason === "large_action_result_size_only") return readText("workbench.settings-work-records.cause-large-step");
   if (reason === "report_channel_itself") return readText("workbench.settings-work-records.cause-report-self");
   if (reason === "truncated") return readText("workbench.settings-work-records.cause-truncated", { count: fmtNum(count || 1) });
   if (reason === "redacted") return readText("workbench.settings-work-records.cause-redacted", { count: fmtNum(count || 1) });

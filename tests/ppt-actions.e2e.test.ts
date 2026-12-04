@@ -4,6 +4,7 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { openPptStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
+import { slideContent } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
@@ -82,9 +83,37 @@ for(const width of [1440,390])test(`PPT ${width}px: slides, colors, download, sa
   const deadline=Date.now()+4000;let exported='';
   while(!exported){try{exported=await readFile(join(downloads,'季度回顾.json'),'utf8');}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
     if(!exported){if(Date.now()>deadline)throw new Error('PPT JSON download missing');await new Promise(resolve=>setTimeout(resolve,50));}}
-  assert.deepEqual(JSON.parse(exported),read()[0]);
-  // A stale editor blocks publication/export/navigation and retains the local draft.
-  const other=openPptStore(homeDirectory, projectId!);try{other.update(id,{description:'远端修改'});}finally{other.close();}
+  // The export holds the slides without the store's stamps.
+  const stored=read()[0]!;assert.deepEqual(JSON.parse(exported),{...stored,slides:stored.slides.map(slideContent)});
+  // A stale editor's save lands on the latest deck (decision 70): another writer's description and added slide stay, the
+  // person's title stays, and a slide both changed is kept twice, the other writer's marked as changed elsewhere.
+  const [first,second]=stored.slides;
+  await click(`[data-slide-id="${first!.id}"] [data-slide-select]`);await idle();
+  const other=openPptStore(homeDirectory, projectId!);
+  try{other.update(id,{description:'远端修改',read_version:stored.version,edited:[first!.id,'remote-added'],
+    slides:[{...first!,title:'远端改的页'},second!,{id:'remote-added',title:'远端加的页',bullets:[],notes:''}]});}finally{other.close();}
+  // Both edits before the save goes out, so the save carries both against the version the page read.
+  await evaluate(`(()=>{for(const [selector,value] of [['[data-ppt-title]','本地标题'],['[data-ppt-slide-title]','本人改的页']]){
+    const node=document.querySelector(selector);node.value=value;node.dispatchEvent(new Event('input',{bubbles:true}));}})()`);
+  await saved();
+  const merged=read()[0]!;
+  assert.equal(merged.title,'本地标题');assert.equal(merged.description,'远端修改');
+  assert.deepEqual(merged.slides.map(s=>[s.title,s.copy_of??null]),[['本人改的页',null],['远端改的页',first!.id],[second!.title,null],['远端加的页',null]]);
+  await waitFor("document.querySelector('[data-ppt-description]').value === '远端修改'");
+  assert.equal(await evaluate("document.querySelector('[data-ppt-title]').value"),'本地标题');
+  assert.equal(await evaluate("document.querySelector('[data-ppt-slide-title]').value"),'本人改的页');
+  assert.equal(await evaluate("document.querySelectorAll('[data-ppt-slide-list] .ppt-slide-row').length"),4);
+  assert.equal(await evaluate(`document.querySelector('[data-ppt-slide-list] .ppt-slide-row:nth-child(2) .ppt-slide-copy').textContent`),'另一处的修改');
+  assert.equal(await evaluate("document.querySelector('[data-ppt-note].is-error:not([hidden])')"),null);
+  await screenshot('editor-merged');
+  // Editing the copy makes it the person's own slide: the mark goes, on the page and in the store.
+  const copyId=merged.slides[1]!.id;
+  await click(`[data-slide-id="${copyId}"] [data-slide-select]`);await idle();await input('[data-ppt-slide-title]','两处合在一起');await saved();
+  assert.equal(await evaluate("document.querySelector('.ppt-slide-copy')"),null);
+  assert.equal(read()[0]!.slides.filter(s=>s.copy_of).length,0);assert.equal(read()[0]!.slides[1]!.title,'两处合在一起');
+  // A save the store refuses blocks publication/export/navigation and retains the local draft.
+  const refusal=openPartitionLibraryDatabase(homeDirectory,projectId!,'ppt');
+  try{refusal.exec("CREATE TRIGGER fail_ppt_save BEFORE UPDATE OF title ON presentations WHEN NEW.title = '不能丢失的本地标题' BEGIN SELECT RAISE(ABORT, 'fixture save failed'); END");}finally{refusal.close();}
   const remoteVersion=read()[0]!.version;
   await input('[data-ppt-title]','不能丢失的本地标题');await waitFor("document.querySelector('[data-ppt-editor-status]').textContent.endsWith('保存失败')");
   for(const selector of ['[data-ppt-artifact-bar]','[data-ppt-export]','[data-ppt-back]']){if(selector==='[data-ppt-export]') await exportClick('pptx'); else await click(selector);await idle();}
@@ -93,8 +122,9 @@ for(const width of [1440,390])test(`PPT ${width}px: slides, colors, download, sa
   assert.equal(await evaluate("document.querySelector('[data-ppt-stage-workspace]').hidden"),false);await screenshot('conflict');
   await moreClick('[data-ppt-reload]');await waitFor("document.querySelector('[data-ppt-confirm]').open");
   await evaluate("document.querySelector('[data-ppt-confirm]').close('cancel')");await idle();assert.equal(await evaluate("document.querySelector('[data-ppt-title]').value"),'不能丢失的本地标题');
+  const lifted=openPartitionLibraryDatabase(homeDirectory,projectId!,'ppt');try{lifted.exec('DROP TRIGGER fail_ppt_save');}finally{lifted.close();}
   await moreClick('[data-ppt-reload]');await waitFor("document.querySelector('[data-ppt-confirm]').open");await click('[data-ppt-confirm] [data-confirm-ok]');await idle();
-  assert.equal(await evaluate("document.querySelector('[data-ppt-description]').value"),'远端修改');
+  assert.equal(await evaluate("document.querySelector('[data-ppt-title]').value"),'本地标题');
   // The root-program guard refuses this trigger before either write. This exercises the failure UI and explicit retry.
   const db=openPartitionLibraryDatabase(homeDirectory,projectId!,'ppt');
   try{db.exec("CREATE TRIGGER fail_ppt_ui BEFORE UPDATE OF artifact_version ON presentations WHEN NEW.artifact_version > OLD.artifact_version BEGIN SELECT RAISE(ABORT, 'fixture association failed'); END");

@@ -100,7 +100,7 @@ test("Audit #7 plugins.data.sections and plugins.data.export serve built-in and 
 
   const installCaller = { ...person(), project_id: projectA.project_id };
   const preview = await projectClient.invoke(installCaller, ref(pluginInstallActions.preview), { bundle: exportablePackage() }) as { preview_id: string };
-  await projectClient.invoke(installCaller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+  await projectClient.invoke(installCaller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
 
   const prefixA = `/projects/${encodeURIComponent(projectA.project_id)}`;
   const overview = await home.web.get<{ plugins: Array<{ plugin_id: string; install_id: string }> }>(`${prefixA}/api/plugin-trust/overview`);

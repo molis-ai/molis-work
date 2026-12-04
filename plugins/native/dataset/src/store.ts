@@ -1,13 +1,17 @@
+import { mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   DatasetColumn,
   DatasetColumnInput,
   DatasetColumnType,
+  DatasetEditedCell,
   DatasetRecord,
   DatasetRow,
   DatasetRowInput,
+  DatasetSummary,
   DatasetVersionRecord,
 } from "./contract.js";
+import { DATASET_TABLE_BODY_BYTES, datasetContent, datasetSaveBodyBytes } from "./contract.js";
 import { datasetErrors } from "./error.js";
 import { DATASET_DATABASE } from "./database.js";
 export { DATASET_DATABASE };
@@ -56,8 +60,15 @@ export class DatasetStore {
     this.release();
   }
 
-  list(): DatasetRecord[] {
-    return this.rows("SELECT * FROM datasets ORDER BY datetime(updated_at) DESC, title COLLATE NOCASE").map(row => fromRow(row, this.partition));
+  /** Every table, counted in the library: a listing never parses or carries the tables' cells, however many rows they hold. */
+  list(): DatasetSummary[] {
+    return this.rows<Omit<DatasetRowDb, "columns_json" | "rows_json"> & { column_count: number; row_count: number }>(`SELECT id, title, description, status,
+      created_at, updated_at, version, artifact_id, artifact_version, publication_pending_json,
+      json_array_length(columns_json) AS column_count, json_array_length(rows_json) AS row_count
+      FROM datasets ORDER BY datetime(updated_at) DESC, title COLLATE NOCASE`).map(({ column_count, row_count, ...row }) => {
+      const { columns: _columns, rows: _rows, ...summary } = fromRow({ ...row, columns_json: "[]", rows_json: "[]" }, this.partition);
+      return { ...summary, column_count: Number(column_count), row_count: Number(row_count) };
+    });
   }
 
   get(id: string): DatasetRecord {
@@ -91,21 +102,27 @@ export class DatasetStore {
     description?: string;
     columns?: readonly DatasetColumnInput[];
     rows?: readonly DatasetRowInput[];
-    expected_version?: number;
+    /** The table version the page or tool read; columns and rows saved with it keep what was added or changed after it. */
+    read_version?: number;
+    /** The columns and rows the person added or changed since that read; without it, every sent one that differs counts. */
+    edited?: readonly string[];
+    /** The cells the person changed since that read: of a row another writer also changed, only these are the person's. */
+    edited_cells?: readonly DatasetEditedCell[];
   }): DatasetRecord {
     const current = this.get(id);
-    assertDatasetVersion(current, patch.expected_version);
-    const columns = patch.columns !== undefined ? normalizeColumns(patch.columns) : current.columns;
-    const rows = normalizeRows(patch.rows !== undefined ? patch.rows : current.rows, columns);
+    const version = current.version + 1;
+    const edited = patch.edited || patch.edited_cells ? new Set([...patch.edited ?? [], ...(patch.edited_cells ?? []).map(cell => cell.row_id)]) : undefined;
+    const columns = patch.columns !== undefined ? mergeColumns(current.columns, patch.columns, patch.read_version, edited, version) : current.columns;
+    const rows = mergeRows(current.rows, patch.rows, columns, patch.read_version, edited, patch.edited_cells, version);
     const next: DatasetRecord = {
       ...current,
       title: patch.title !== undefined ? normalizeTitle(patch.title) : current.title,
-      description: patch.description !== undefined ? normalizeDescription(patch.description) : current.description,
+      description: patch.description !== undefined ? patch.description : current.description,
       status: columns.length > 0 ? "ready" : "draft",
       columns,
       rows,
       updated_at: new Date().toISOString(),
-      version: current.version + 1,
+      version,
     };
     this.write(next, false);
     return next;
@@ -135,7 +152,7 @@ export class DatasetStore {
     if (targetId === undefined) {
       return this.once("copy:" + requestId, () => {
         const created = this.create({ title: carried.title });
-        return this.update(created.id, { description: carried.description, columns: carried.columns, rows: carried.rows, expected_version: created.version });
+        return this.update(created.id, { description: carried.description, columns: carried.columns, rows: carried.rows });
       });
     }
     return this.atomically(() => {
@@ -180,19 +197,19 @@ export class DatasetStore {
       const parsed = parseCsv(csv);
       if (parsed.columns.length === 0) throw datasetErrors.invalid("收到的内容不是带表头的 CSV");
       if (!sourceKey) {
-        const created = this.create({ title: [...title].slice(0, 80).join("") });
-        return this.update(created.id, { ...parsed, expected_version: created.version });
+        const created = this.create({ title });
+        return this.update(created.id, { ...parsed });
       }
       const binding = this.db.get(`SELECT dataset_source_bindings.dataset_id FROM dataset_source_bindings
         JOIN datasets ON datasets.id = dataset_source_bindings.dataset_id
         WHERE source_key = ?`, [sourceKey]);
       const existing = binding
         ? this.get(String(binding.dataset_id))
-        : this.create({ title: [...title].slice(0, 80).join("") });
+        : this.create({ title });
       const { columns, rows } = mergeAppendedCsvIntoDataset(existing, parsed);
       const dataset = rows.length === existing.rows.length && columns.length === existing.columns.length
         ? existing
-        : this.update(existing.id, { columns, rows, expected_version: existing.version });
+        : this.update(existing.id, { columns, rows });
       const now = new Date().toISOString();
       this.db.run(`INSERT INTO dataset_source_bindings (source_key, dataset_id, created_at, updated_at)
         VALUES (?, ?, ?, ?) ON CONFLICT(source_key)
@@ -212,9 +229,9 @@ export class DatasetStore {
     });
   }
 
-  delete(id: string, expectedVersion?: number): void {
+  delete(id: string): void {
     this.atomically(() => {
-      const current = this.get(id); assertDatasetVersion(current, expectedVersion);
+      const current = this.get(id);
       if (current.publication_pending) throw datasetErrors.publication_pending("请先恢复上次发布，再删除数据表");
       this.db.run("DELETE FROM dataset_versions WHERE dataset_id = ?", [id]);
       this.db.run("DELETE FROM dataset_source_bindings WHERE dataset_id = ?", [id]);
@@ -222,33 +239,37 @@ export class DatasetStore {
     });
   }
 
-  generateColumn(id: string, prompt: string, expectedVersion?: number): DatasetRecord {
+  generateColumn(id: string, prompt: string): DatasetRecord {
     const current = this.get(id);
     const name = prompt.trim() || `列 ${current.columns.length + 1}`;
-    if ([...name].length > 80) throw datasetErrors.invalid("列名须为 1 到 80 个字");
     const column: DatasetColumn = {
       id: crypto.randomUUID(),
       name,
       type: "text",
       order: current.columns.length + 1,
     };
-    return this.update(id, { columns: [...current.columns, column], expected_version: expectedVersion ?? current.version });
+    return this.update(id, { columns: [...current.columns, column] });
   }
 
-  importCsv(id: string, csv: string, expectedVersion?: number): DatasetRecord {
+  importCsv(id: string, csv: string): DatasetRecord {
     const parsed = parseCsv(csv);
     if (parsed.columns.length === 0) throw datasetErrors.invalid("CSV 至少要有表头");
-    return this.update(id, { columns: parsed.columns, rows: parsed.rows, expected_version: expectedVersion });
+    const current = this.get(id);
+    const columns = normalizeColumns(parsed.columns);
+    const rows = normalizeRows(parsed.rows, columns);
+    // Measured as the page will save it, against the save route's own bound: a table that could not be saved is not imported.
+    if (datasetSaveBodyBytes({ ...current, columns, rows }) > DATASET_TABLE_BODY_BYTES) throw datasetErrors.too_large("导入后的数据表超过保存上限");
+    return this.update(id, { columns, rows });
   }
 
-  saveVersion(id: string, note?: string, expectedVersion?: number): DatasetVersionRecord {
+  saveVersion(id: string, note?: string): DatasetVersionRecord {
     return this.atomically(() => {
-    const snapshot = this.get(id);
-    assertDatasetVersion(snapshot, expectedVersion);
+    // A snapshot keeps the table's content: the merge stamps belong to the live table, and a rollback stamps what it puts back.
+    const snapshot = datasetContent(this.get(id));
     const record: DatasetVersionRecord = {
       id: crypto.randomUUID(),
       dataset_id: id,
-      note: [...(note ?? "").trim()].slice(0, 80).join(""),
+      note: (note ?? "").trim(),
       snapshot,
       created_at: new Date().toISOString(),
     };
@@ -270,7 +291,7 @@ export class DatasetStore {
     }));
   }
 
-  rollback(id: string, versionId: string, expectedVersion?: number): DatasetRecord {
+  rollback(id: string, versionId: string): DatasetRecord {
     const versions = this.listVersions(id);
     const target = versions.find((item) => item.id === versionId);
     if (!target) throw datasetErrors.not_found("找不到这个版本");
@@ -279,13 +300,12 @@ export class DatasetStore {
       description: target.snapshot.description,
       columns: target.snapshot.columns,
       rows: target.snapshot.rows,
-      expected_version: expectedVersion,
     });
   }
 
-  /** The one cast from the SQL rows to this store's row shape: the columns are the schema's. */
-  private rows(sql: string, parameters?: readonly DatasetSqlValue[]): DatasetRowDb[] {
-    return this.db.all(sql, parameters) as unknown as DatasetRowDb[];
+  /** The one cast from the SQL rows to this store's row shapes: the columns are the schema's (or a listing's counts of them). */
+  private rows<Row = DatasetRowDb>(sql: string, parameters?: readonly DatasetSqlValue[]): Row[] {
+    return this.db.all(sql, parameters) as unknown as Row[];
   }
 
   private write(record: DatasetRecord, insert: boolean): void {
@@ -340,7 +360,6 @@ function mergeAppendedCsvIntoDataset(existing: DatasetRecord, parsed: { columns:
     for (const [incomingId, targetId] of targetByIncomingId) cells[targetId] = row.cells[incomingId] ?? "";
     rows.push({ id: row.id, cells });
   }
-  if (rows.length > 2000) throw datasetErrors.invalid("追加后总行数超过 2000 行上限");
   return { columns, rows };
 }
 
@@ -416,10 +435,6 @@ function csvRecords(text: string): string[][] {
   return records;
 }
 
-export function assertDatasetVersion(current: DatasetRecord, expectedVersion?: number): void {
-  if (expectedVersion !== undefined && expectedVersion !== current.version) throw datasetErrors.conflict("数据表已被其他窗口修改，请重新读取；当前草稿未覆盖服务器内容");
-}
-
 export function fromRow(row: DatasetRowDb, partition: string): DatasetRecord {
   const pending = row.publication_pending_json ? JSON.parse(row.publication_pending_json) as NonNullable<DatasetRecord["publication_pending"]> : null;
   return {
@@ -440,39 +455,82 @@ export function fromRow(row: DatasetRowDb, partition: string): DatasetRecord {
 }
 
 function normalizeTitle(value: string): string {
-  const title = value.trim() || "未命名数据表";
-  if ([...title].length > 80) throw datasetErrors.invalid("标题须为 1 到 80 个字");
-  return title;
+  return value.trim() || "未命名数据表";
 }
 
-function normalizeDescription(value: string): string {
-  if ([...value].length > 2000) throw datasetErrors.invalid("说明须为 0 到 2000 个字");
-  return value;
-}
+const stamp = (key: "added_at_version" | "changed_at_version", value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? { [key]: value as number } : {};
+/** A carried or stored item keeps its stamps; a save restamps through `stampItems`. */
+const stamps = (item: DatasetColumnInput | DatasetRowInput) => ({ ...stamp("added_at_version", item.added_at_version), ...stamp("changed_at_version", item.changed_at_version) });
 
 function normalizeColumns(value: readonly DatasetColumnInput[]): DatasetColumn[] {
   if (!Array.isArray(value)) throw datasetErrors.invalid("列须是列表");
-  if (value.length > 40) throw datasetErrors.invalid("最多 40 列");
   return value.map((column, index) => ({
     id: column.id || crypto.randomUUID(),
     name: normalizeColumnName(column.name, index),
     type: column.type && COLUMN_TYPES.includes(column.type) ? column.type : "text",
     order: index + 1,
+    ...stamps(column),
   }));
 }
 
+/** Whether two columns define the same thing: position and stamps are not content. */
+function sameColumn(a: DatasetColumn, b: DatasetColumn): boolean {
+  return a.name === b.name && a.type === b.type;
+}
+
+/** Whether two rows hold the same cells; a cell one leaves out is empty. */
+function sameRow(a: DatasetRow, b: DatasetRow): boolean {
+  return [...new Set([...Object.keys(a.cells), ...Object.keys(b.cells)])].every(key => (a.cells[key] ?? "") === (b.cells[key] ?? ""));
+}
+
+/**
+ * A saved column list on the latest table (decision 70): columns added or changed elsewhere after the read stay, a column both
+ * changed takes the person's definition (columns are never copied), and every column is stamped.
+ */
+function mergeColumns(current: readonly DatasetColumn[], input: readonly DatasetColumnInput[], readVersion: number | undefined, edited: ReadonlySet<string> | undefined, version: number): DatasetColumn[] {
+  const body = normalizeColumns(input);
+  const fresh = body.filter((_, index) => !input[index]?.id).map(column => column.id);
+  const merged = mergeUnseenItems({ server: current, body, readVersion, edited: edited && new Set([...edited, ...fresh]), same: sameColumn, bothChanged: "mine" }).items;
+  return stampItems(current, merged.map((column, index) => ({ ...column, order: index + 1 })), version, sameColumn);
+}
+
+/**
+ * The rows a save leaves, cell by cell (decision 70). Saved with the version it read, a row another writer changed since keeps that
+ * writer's cells except the ones the person changed (`edited_cells`; without them, every cell the person sent); a cell both changed is
+ * the person's; rows added elsewhere stay; a cell the save does not carry (a column it had not seen) keeps what is stored. Without a
+ * read version the rows are taken as written. Every row fits the final columns and is stamped.
+ */
+function mergeRows(current: readonly DatasetRow[], input: readonly DatasetRowInput[] | undefined, columns: readonly DatasetColumn[], readVersion: number | undefined,
+  edited: ReadonlySet<string> | undefined, editedCells: readonly DatasetEditedCell[] | undefined, version: number): DatasetRow[] {
+  let rows: readonly DatasetRow[] = current;
+  if (input !== undefined) {
+    if (!Array.isArray(input)) throw datasetErrors.invalid("行须是列表");
+    const body = input.map(row => ({ id: row.id || crypto.randomUUID(), cells: Object.fromEntries(Object.entries(row.cells ?? {}).map(([key, value]) => [key, String(value ?? "")])), ...stamps(row) }));
+    const fresh = body.filter((_, index) => !input[index]?.id).map(row => row.id);
+    const cellsOf = new Map<string, string[]>();
+    for (const cell of editedCells ?? []) cellsOf.set(cell.row_id, [...cellsOf.get(cell.row_id) ?? [], cell.column_id]);
+    const combine = (theirs: DatasetRow, mine: DatasetRow): DatasetRow => {
+      const changed = cellsOf.get(mine.id);
+      const own = changed ? Object.fromEntries(changed.filter(key => key in mine.cells).map(key => [key, mine.cells[key]!])) : mine.cells;
+      return { ...mine, cells: { ...theirs.cells, ...own } };
+    };
+    rows = mergeUnseenItems({ server: current, body, readVersion, edited: edited && new Set([...edited, ...fresh]), same: sameRow, bothChanged: combine }).items;
+  }
+  const stored = readVersion !== undefined || input === undefined ? new Map(current.map(row => [row.id, row])) : null;
+  const fitted = rows.map(row => ({ ...row, cells: Object.fromEntries(columns.map(column => [column.id, String(row.cells[column.id] ?? stored?.get(row.id)?.cells[column.id] ?? "")])) }));
+  return stampItems(current, fitted, version, sameRow);
+}
+
 function normalizeColumnName(value: string, index: number): string {
-  const name = String(value ?? "").trim() || `列 ${index + 1}`;
-  if ([...name].length > 80) throw datasetErrors.invalid("列名最多 80 个字，请保留原 CSV 并缩短表头后再导入");
-  return name;
+  return String(value ?? "").trim() || `列 ${index + 1}`;
 }
 
 function normalizeRows(rows: readonly DatasetRowInput[], columns: readonly DatasetColumn[]): DatasetRow[] {
   if (!Array.isArray(rows)) throw datasetErrors.invalid("行须是列表");
-  if (rows.length > 2000) throw datasetErrors.invalid("最多 2000 行");
   return rows.map((row) => ({
     id: row.id || crypto.randomUUID(),
     cells: Object.fromEntries(columns.map((column) => [column.id, String(row.cells?.[column.id] ?? "")])),
+    ...stamps(row),
   }));
 }
 
@@ -493,6 +551,6 @@ function carriedDataset(record: PlacementRecord): { title: string; description: 
     normalizeRows(snapshot.rows, normalizeColumns(snapshot.columns));
     return { id: row.id, note: row.note, snapshot, created_at: row.created_at };
   });
-  return { title: normalizeTitle(title), description: normalizeDescription(description), columns: parse(columns_json) as DatasetColumnInput[],
+  return { title: normalizeTitle(title), description, columns: parse(columns_json) as DatasetColumnInput[],
     rows: parse(rows_json) as DatasetRowInput[], created_at, updated_at, version: version as number, versions: saved };
 }

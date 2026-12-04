@@ -24,9 +24,11 @@ export {
   openReadOnlyHomeSqlite,
   type HomeSqliteOpenOptions,
 } from "./home-sqlite.js";
-export { HOME_DATABASE_STORE, homeDatabaseBaseline, homeDatabaseMismatch, openHomeDatabase, registerHomeTables, homeTransaction, withHomeDatabase, withHomeTransaction, type HomeDatabaseResult, type HomeTables } from "./home-database.js";
+export { HOME_BLOCKS, forgetHomeProject, homeDatabaseMismatch, openHomeDatabase, registerHomeTables, homeTransaction, withHomeDatabase, withHomeTransaction,
+  type HomeBlock, type HomeDatabaseResult, type HomeProjectForgetting, type HomeTables } from "./home-database.js";
 export { checkedOwnerFilesBase, ensureOwnerFilesBase, ensurePlatformOwnerFilesBase, isOwnerFilesSegment, OWNER_FILES_DIRECTORY, ownerFilesBase, removeOwnerFiles, stageOwnerFiles } from "./owner-files.js";
 export { isPathInsideRoot } from "./path-containment.js";
+export { runLibraryTransaction, type AfterCommit, type LibraryCommitConnection, type LibraryTransactionHooks, type LibraryTransactionOptions, type LibraryTransactionResult } from "./library-commit.js";
 export {
   createLibraryPool,
   openPartitionLibrary,
@@ -109,6 +111,7 @@ export { createLocalPayloadProtection } from './adapters/local-payload-protectio
 export { replicaSerialization as createSyncBodySerialization } from './replica-serialization.js';
 export { installReplicaTrigger, replicaTriggerDefinitions, shareReplicaTriggerDefinitions } from './replica-triggers.js';
 export {borrowedReplicaDatabase,hasReplicaBodies} from './borrowed-replica.js';
+export { readReplicaConflictPage, type ReplicaConflictCursor, type ReplicaConflictPage } from './replica-conflict-page.js';
 export { openMemoryLedger, inspectMemoryLedger, type MemoryLedgerInspection, MEMORY_LEDGER_STORE, MEMORY_LEDGER_BASELINE, MEMORY_LEDGER_HOME_STORE } from "./adapters/memory-ledger.js";
 export { openKnowledgeCards, clearKnowledgeProject, KNOWLEDGE_CARDS_STORE, KNOWLEDGE_CARDS_BASELINE, KNOWLEDGE_CARDS_HOME_STORE } from "./adapters/knowledge-cards.js";
 export { openOverviewIndex, type PartitionRootOf } from "./adapters/overview-index.js";

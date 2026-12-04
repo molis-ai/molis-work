@@ -43,7 +43,7 @@ for (const mode of ["next-boundary", "interrupt"] as const) test(`QEA-43: ${mode
   const f = await codingProductHost(t, async (_request, turn) => {
     if (turn === 1) { await release.promise; return codingToolResponse("read", { path: "notes.md" }); }
     return cogniaModelResponse("已采用所选材料。");
-  }, { loopbackProvider: true });
+  });
   await writeFile(join(f.directory, "notes.md"), "这一轮读取的工作区文件");
   const picked = await material(f, `实际 ${mode} 材料正文`), s = await session(f), run = await s.start();
   await untilSetup(async () => f.requests.length ? true : undefined, "the original model call is in flight");
@@ -98,23 +98,23 @@ test("QEA-44: a real overlapping round refuses unreadable materials before queue
   const active = await first.start({ task: "核对 src/label.ts 的格式" });
   await untilSetup(async () => f.requests.length ? true : undefined, "first real SDK round is waiting for its provider");
   const task = { task: "再核对 src/label.ts 的说明", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", materials: [picked] };
-  const overlaps = await f.call<{ overlaps: Array<{ work_id: string }> }>(f.project.project_id, waiting.path + "/scope-check", task);
+  const overlaps = await f.call<{ overlaps: Array<{ runtime_session_id: string }> }>(f.project.project_id, waiting.path + "/scope-check", task);
   assert.equal(overlaps.status, 200, JSON.stringify(overlaps.body)); assert.equal(overlaps.body.overlaps.length, 1);
-  const send = { ...task, wait_for: overlaps.body.overlaps[0]!.work_id };
+  const send = { ...task, wait_for: overlaps.body.overlaps[0]!.runtime_session_id };
   const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");
-  const before = await waiting.view(), work = await adapter.projectWork!.read(f.project.project_id);
+  const before = await waiting.view(), work = await adapter.projectBoard!.read(f.project.project_id);
   assert.equal(before.body.session.runtime_session_id, null);
   assert.equal((await f.call(f.project.project_id, "/api/knowledge/exclude", { subject: picked.ref.subject, excluded: true })).status, 200);
   const refused = await f.call<{ code: string }>(f.project.project_id, waiting.path + "/runs", send);
   assert.equal(refused.status, 400, JSON.stringify(refused.body)); assert.equal(refused.body.code, "coding.material_unreadable");
   assert.deepEqual((await waiting.view()).body.session, before.body.session, "no runtime binding, title change, queue or state write on refused send");
-  assert.deepEqual((await adapter.projectWork!.read(f.project.project_id)).items, work.items, "no SDK queue item");
+  assert.deepEqual((await adapter.projectBoard!.read(f.project.project_id)).items, work.items, "no SDK queue item");
   assert.equal(f.requests.length, 1);
   assert.equal((await f.call(f.project.project_id, "/api/knowledge/exclude", { subject: picked.ref.subject, excluded: false })).status, 200);
   const queued = await f.call(f.project.project_id, waiting.path + "/runs", send);
   assert.equal(queued.status, 200, JSON.stringify(queued.body));
   assert.equal((await waiting.view()).body.session.state, "queued");
-  assert.equal((await adapter.projectWork!.read(f.project.project_id)).items.length, work.items.length + 1);
+  assert.equal((await adapter.projectBoard!.read(f.project.project_id)).items.length, work.items.length + 1);
   // No cached successful read authorizes the later start.
   assert.equal((await f.call(f.project.project_id, "/api/knowledge/exclude", { subject: picked.ref.subject, excluded: true })).status, 200);
   release.resolve(); await f.ended(active);

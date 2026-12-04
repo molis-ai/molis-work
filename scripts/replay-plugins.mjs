@@ -29,7 +29,7 @@ const corpusFile = path.resolve(root, args.includes("--corpus") ? args[args.inde
 const json = args.includes("--json");
 
 const { parsePluginManifest } = await import("@molis-ai/molis-work-plugin-sdk");
-const { MolisWorkLocalHost, molisWorkHostProjectReference, runningProjectPlatform } = await import("@molis-ai/molis-work-app-local-host");
+const { MolisWorkLocalHost, molisWorkHostProjectReference, registerHostCode, runningProjectPlatform } = await import("@molis-ai/molis-work-app-local-host");
 const { withMolisWorkProjectCatalog, openMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop");
 const { verifyPluginPackageSignature } = await import("@molis-ai/molis-work-plugin-runtime");
 const { expectAnswer, installedPluginSession, residentHost } = await import("./replay-plugins/signed-session.mjs");
@@ -52,14 +52,14 @@ async function replayPackage(sample) {
     const project = await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: `Replay ${sample.id}`, actor_id: "owner" }));
     const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
     env = await residentHost(root, home, FRESH_KEYS);
-    const { discovered, records, pins, installed, invoke } = installedPluginSession(() => env.host, { home, ref, projectId: project.project_id, pluginId, publisher });
-    steps.uninstalled = { actions: (await discovered()).map(view => view.capability_id), installations: await records(), publishers: pins() };
-    if (steps.uninstalled.actions.length || steps.uninstalled.installations.length || steps.uninstalled.publishers.length) throw new Error("the package is already present before installation");
+    const { discovered, records, installed, invoke } = installedPluginSession(() => env.host, { ref, projectId: project.project_id, pluginId, publisher });
+    steps.uninstalled = { actions: (await discovered()).map(view => view.capability_id), installations: await records() };
+    if (steps.uninstalled.actions.length || steps.uninstalled.installations.length) throw new Error("the package is already present before installation");
     const preview = await env.cli(file, project.project_id);
-    steps.preview = { result: preview, actions: (await discovered()).map(view => view.capability_id), installations: await records(), publishers: pins() };
+    steps.preview = { result: preview, actions: (await discovered()).map(view => view.capability_id), installations: await records() };
     if (preview.code !== 0) throw new Error(`package preview failed: ${JSON.stringify(preview.out)}`);
-    if (preview.out.installed !== false || steps.preview.actions.length || steps.preview.installations.length || steps.preview.publishers.length) throw new Error("the package preview changed installation or publisher trust");
-    const confirmation = await env.cli(file, project.project_id, "--confirm", "--pin-as", "Replay test publisher");
+    if (preview.out.installed !== false || steps.preview.actions.length || steps.preview.installations.length) throw new Error("the package preview changed installation");
+    const confirmation = await env.cli(file, project.project_id, "--confirm");
     steps.install = { result: confirmation, record: null };
     if (confirmation.code !== 0) throw new Error(`package install failed: ${JSON.stringify(confirmation.out)}`);
     steps.install.record = await installed(manifest.version);
@@ -179,7 +179,9 @@ async function replay(sample) {
       const shipped = platform.runtime.list().find(item => item.plugin_id === definition.manifest.plugin_uuid);
       if (shipped?.version !== definition.manifest.version) throw new Error(`the packed ${definition.manifest.plugin_uuid} is ${definition.manifest.version}, the Host ships ${shipped?.version}`);
     }
-    const upgraded = nextVersion(definition);
+    // A built-in's packed copy is the Host's own build, so it is registered as code the Host owns, as the Host registers what it ships;
+    // only owned code may take a shipped id (`assertInstallIdentity`). A fixture stays the test's own object, admitted in-process.
+    const upgraded = builtIn ? registerHostCode(nextVersion(definition)) : nextVersion(definition);
     if (!builtIn) installed.add(upgraded);
     await platform.upgrade(definition.manifest.plugin_uuid, upgraded);
     const record = platform.runtime.list().find(item => item.plugin_id === definition.manifest.plugin_uuid);

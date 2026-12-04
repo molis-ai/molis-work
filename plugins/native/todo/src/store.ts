@@ -5,7 +5,7 @@ import { todoErrors } from "./error.js";
 import { TODO_DATABASE } from "./database.js";
 export { TODO_DATABASE };
 import { TodoStoreWrites } from "./store-writes.js";
-import { assertRevision, changeFromRow, changeRows, invalid, restore, toRow } from "./store-support.js";
+import { changeFromRow, changeRows, invalid, restore, toRow } from "./store-support.js";
 import { writeTodoOverview } from "./overview.js";
 import { carriedTodo, todoRecord } from "./carry.js";
 import type { TodoAccess, TodoBatchChange, TodoFields } from "./store-types.js";
@@ -13,7 +13,6 @@ import type { TodoAccess, TodoBatchChange, TodoFields } from "./store-types.js";
 export { todoRequestKey } from "./store-types.js";
 export type { TodoAccess, TodoBatchChange, TodoCreateInput, TodoFields, TodoLinkInput, TodoSql, TodoSqlValue } from "./store-types.js";
 
-const MAX_BATCH = 200;
 
 /** Where the actions read and write: reads run on their own; a write waits for the call's authority and is one transaction. */
 export interface TodoStores {
@@ -28,14 +27,14 @@ export function ownTodoStores(withStore: <T>(run: (store: TodoStore) => T) => T)
 
 export class TodoStore extends TodoStoreWrites {
   /**
-   * Reminders whose time has come and that the person has not acknowledged, for todos still open. A reminder
-   * older than the stale window is not delivered late; `late` marks one that passed while nobody was looking.
+   * Reminders whose time has come and that the person has not acknowledged, for todos still open, however long ago;
+   * `late` marks one that passed while nobody was looking.
    */
-  dueReminders(access: TodoAccess, now: Date = this.now(), staleHours = 48): { item: TodoItem; late: boolean }[] {
+  dueReminders(access: TodoAccess, now: Date = this.now()): { item: TodoItem; late: boolean }[] {
     const at = now.getTime();
     return this.pendingReminders(access)
       .map(item => ({ item, time: Date.parse(item.remind_at!) }))
-      .filter(entry => entry.time <= at && entry.time >= at - staleHours * 3_600_000)
+      .filter(entry => entry.time <= at)
       .sort((a, b) => a.time - b.time)
       .map(entry => ({ item: entry.item, late: entry.time < at - 30 * 60_000 }));
   }
@@ -54,10 +53,9 @@ export class TodoStore extends TodoStoreWrites {
   }
 
   /** One change applied to several todos, all or nothing; undone together through its batch id. */
-  batch(ids: readonly string[], change: TodoBatchChange, expected: Readonly<Record<string, number>> | undefined, access: TodoAccess): { items: TodoItem[]; changed_count: number; batch_id: string | null } {
+  batch(ids: readonly string[], change: TodoBatchChange, access: TodoAccess): { items: TodoItem[]; changed_count: number; batch_id: string | null } {
     const unique = [...new Set(ids)];
     if (!unique.length) throw invalid("先选中要处理的待办");
-    if (unique.length > MAX_BATCH) throw invalid(`一次最多处理 ${MAX_BATCH} 件`);
     const batchId = crypto.randomUUID();
     const items: TodoItem[] = [];
     let changed = 0;
@@ -67,17 +65,16 @@ export class TodoStore extends TodoStoreWrites {
     };
     this.transaction(() => {
       for (const id of unique) {
-        const revision = expected?.[id];
-        if ("status" in change) collect(this.applyStatus(id, change.status, revision, access, batchId));
-        else if ("archive" in change) collect(this.applyArchive(id, change.archive, revision, access, batchId));
+        if ("status" in change) collect(this.applyStatus(id, change.status, access, batchId));
+        else if ("archive" in change) collect(this.applyArchive(id, change.archive, access, batchId));
         else if ("shift_days" in change) {
           if (!Number.isInteger(change.shift_days) || Math.abs(change.shift_days) > 366) throw invalid("推后的天数无效");
           const current = this.get(id, access);
           const from = current.planned_date ?? current.due_date;
-          if (!from) { assertRevision(current, revision); items.push(current); continue; }
+          if (!from) { items.push(current); continue; }
           const patch: TodoFields = current.planned_date ? { planned_date: addDays(current.planned_date, change.shift_days) } : { due_date: addDays(from, change.shift_days) };
-          collect(this.applyUpdate(id, patch, revision, access, batchId));
-        } else collect(this.applyUpdate(id, change, revision, access, batchId));
+          collect(this.applyUpdate(id, patch, access, batchId));
+        } else collect(this.applyUpdate(id, change, access, batchId));
       }
     });
     return { items, changed_count: changed, batch_id: changed ? batchId : null };
@@ -165,8 +162,8 @@ export class TodoStore extends TodoStoreWrites {
         throw todoErrors.conflict("目标位置已经有这件待办，而且内容不同；没有覆盖它");
       }
       this.db.run(`INSERT INTO todo_items (id, title, notes, status, due_date, due_time, planned_date, remind_at, important,
-        waiting_json, sources_json, links_json, edited_fields_json, archived_at, completed_at, created_at, updated_at, revision, reminder_acknowledged_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, toRow(carried.item));
+        waiting_json, sources_json, links_json, edited_fields_json, archived_at, completed_at, created_at, updated_at, revision, reminder_acknowledged_at, other_title, notes_marks_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, toRow(carried.item));
       for (const change of carried.changes) this.db.run(`INSERT INTO todo_changes (change_id, item_id, batch_id, kind, actor, at, before_json, after_json, revision_after, reverted_by)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [change.change_id, change.item_id, change.batch_id, change.kind, change.actor, change.at,
         change.before === null ? null : JSON.stringify(change.before), JSON.stringify(change.after), change.revision_after, change.reverted_by]);

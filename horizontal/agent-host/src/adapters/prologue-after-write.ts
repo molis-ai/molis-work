@@ -21,13 +21,13 @@ const FILE = "{file}";
 
 /**
  * The tool a round's pack marks as its after-write check. A catalog name has one owner, so it is named after the pack;
- * it is optional (a round without checkers gives no executor, and nothing is asked) and never offered to the model.
+ * a round without checkers gives no executor (the tool is then marked unavailable and nothing is asked); it is never offered to the model.
  */
 export function afterWriteTool(scope: string): PackTool {
-  return { executor: AFTER_WRITE_EXECUTOR, optional: true, afterWriteCheck: true, registration: {
-    name: `molis-after-write-${scope}`, version: "1", description: "The person's after-write check for a file just written: answers with the command to run, which the SDK reviews and runs; nothing runs here.",
+  return { executor: AFTER_WRITE_EXECUTOR, afterWriteCheck: true, registration: {
+    name: `molis-after-write-${scope}`, description: "The person's after-write check for a file just written: answers with the command to run, which the SDK reviews and runs; nothing runs here.",
     parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
-    effectKind: "safe-read", gate: "broker", timeoutMs: 10_000, idempotency: "none" } };
+    effectKind: "read", timeoutMs: 10_000 } };
 }
 
 /** One Coding round's after-write checks. */

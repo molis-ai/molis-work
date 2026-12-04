@@ -28,6 +28,52 @@ function validateHeadingLevels(nodes: readonly unknown[]): void {
   }
 }
 
+/**
+ * Only top-level blocks say which block they are (roadmap item 75): a nested block's `id` or copy mark, from Markdown, the
+ * assistant or a pasted body, is cleared, and the block is compared as part of the top-level block that holds it.
+ */
+function withoutNestedIdentity(blocks: readonly unknown[]): readonly unknown[] {
+  const clear = (node: unknown): unknown => {
+    if (!node || typeof node !== "object" || Array.isArray(node)) return node;
+    const { attrs, content } = node as { attrs?: unknown; content?: unknown };
+    const held = attrs && typeof attrs === "object" && !Array.isArray(attrs) ? attrs as Record<string, unknown> : undefined;
+    const marked = held !== undefined && ((held.id ?? null) !== null || (held.copy_of ?? null) !== null);
+    const children = Array.isArray(content) ? content : undefined;
+    const cleared = children && clearChildren(children);
+    if (!marked && cleared === children) return node;
+    const { id: _id, copy_of: _copy, ...unmarked } = held ?? {};
+    return { ...node, ...(marked ? { attrs: unmarked } : {}), ...(cleared === children ? {} : { content: cleared }) };
+  };
+  const clearChildren = (children: readonly unknown[]): readonly unknown[] => {
+    const cleared = children.map(clear);
+    return cleared.some((child, index) => child !== children[index]) ? cleared : children;
+  };
+  const kept = blocks.map(block => {
+    if (!block || typeof block !== "object" || Array.isArray(block)) return block;
+    const { content } = block as { content?: unknown };
+    if (!Array.isArray(content)) return block;
+    const cleared = clearChildren(content);
+    return cleared === content ? block : { ...block, content: cleared };
+  });
+  return kept.some((block, index) => block !== blocks[index]) ? kept : blocks;
+}
+
+/**
+ * How much a body holds, against `MAX_BODY_CHARS`: its JSON, less the top-level blocks' `id` and `copy_of` (roadmap item 75).
+ * The store gives every block an id, so a body that fit when it was written still fits when it is read back.
+ */
+export function pagesBodyChars(body: PagesBody): number {
+  let identity = 0;
+  for (const block of Array.isArray(body.content) ? body.content : []) {
+    const attrs = block && typeof block === "object" ? (block as { attrs?: Record<string, unknown> }).attrs : undefined;
+    if (!attrs || typeof attrs !== "object" || (!("id" in attrs) && !("copy_of" in attrs))) continue;
+    const { id: _id, copy_of: _copy, ...kept } = attrs;
+    const { attrs: _attrs, ...rest } = block as Record<string, unknown>;
+    identity += JSON.stringify(block).length - JSON.stringify(Object.keys(kept).length ? { ...rest, attrs: kept } : rest).length;
+  }
+  return JSON.stringify(body).length - identity;
+}
+
 export function parsePagesBody(value: unknown): PagesBody {
   if (value === undefined || value === null) return { ...EMPTY_PAGES_BODY, content: [...(EMPTY_PAGES_BODY.content ?? [])] };
   if (typeof value !== "object" || Array.isArray(value)) {
@@ -35,13 +81,12 @@ export function parsePagesBody(value: unknown): PagesBody {
   }
   const raw = value as { type?: unknown; content?: unknown };
   if (raw.type !== "doc") throw pagesErrors.invalid("正文须是文档对象");
-  const encoded = JSON.stringify(value);
-  if (encoded.length > MAX_BODY_CHARS) throw pagesErrors.invalid("正文过长");
+  if (pagesBodyChars(value as PagesBody) > MAX_BODY_CHARS) throw pagesErrors.invalid("正文过长");
   const content = raw.content === undefined
     ? undefined
     : Array.isArray(raw.content)
       ? raw.content
       : (() => { throw pagesErrors.invalid("正文内容须是列表"); })();
   if (content) validateHeadingLevels(content);
-  return content === undefined ? { type: "doc" } : { type: "doc", content };
+  return content === undefined ? { type: "doc" } : { type: "doc", content: withoutNestedIdentity(content) };
 }

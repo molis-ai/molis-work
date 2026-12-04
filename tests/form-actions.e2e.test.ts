@@ -9,39 +9,51 @@ import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
 const chrome = sharedGoalChrome();
 
-test("FSS-35 an open Form response retitles its seconds and preserves the original answer", { timeout: 90_000 }, async t => {
+test("FSS-35 an open Form response and a question kept from elsewhere are shown again in the chosen language with the original answer", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser?.projectId) return;
   const project = browser.projectId, title = "原始问卷", question = "原始问题 <raw>", answer = "原始回答 <raw>";
   const store = openFormStore(browser.homeDirectory, project);
-  const { form, submission } = (() => {
+  const { form, submission, kept } = (() => {
     try {
       const form = store.receive("form-response-language", title, [{ id: "original", title: question, type: "text" }]);
-      return { form, submission: store.submit(form.id, { original: answer }) };
+      // A question both writers changed at once: the other version stays beside the person's, marked as changed elsewhere.
+      const kept = store.receive("form-copy-language", "两处都改过", [{ id: "mine", title: "本人改的题", type: "text" },
+        { id: "theirs", title: "远端改的题", type: "text", copy_of: "mine" }]);
+      return { form, submission: store.submit(form.id, { original: answer }), kept };
     } finally { store.close(); }
   })();
   const child = await pluginFrameBrowser(t, browser, "form");
   const next = `/projects/${project}/?openPlugin=form`;
-  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/locale?lang=en&next=" + encodeURIComponent(next) }, browser.sessionId));
-  await child.click(`[data-form-id=${JSON.stringify(form.id)}]`);
-  await child.click("[data-form-tab=results]");
-  await child.waitFor("document.querySelector('[data-form-result-list] .form-result')");
-  await child.evaluate(`(() => {
-    window.responseRow = document.querySelector('[data-form-result-list] .form-result'); window.responseText = responseRow.querySelector('strong').firstChild;
-    window.responseReads = []; const request = window.molisWorkRequest;
-    window.molisWorkRequest = Object.assign((url, init) => { responseReads.push([url, init?.method || 'GET']); return request(url, init); }, request);
-  })()`);
   const seconds = new Date(submission.submitted_at).getUTCSeconds().toString().padStart(2, "0");
-  const english = await child.evaluate<string>("responseText.data");
+  // Opens the response and returns its heading and its question and answer as drawn.
+  const response = async () => {
+    await child.click(`[data-form-id=${JSON.stringify(form.id)}]`);
+    await child.click("[data-form-tab=results]");
+    await child.waitFor("document.querySelector('[data-form-result-list] .form-result strong')");
+    return child.evaluate<[string, string[]]>(`(() => { const row = document.querySelector('[data-form-result-list] .form-result');
+      return [row.querySelector('strong').firstChild.data, Array.from(row.querySelectorAll('p span'), node => node.textContent)]; })()`);
+  };
+  // Opens the form with the kept copy and returns its mark as drawn; the mark is drawn when the question is, in the page's language.
+  const copyMark = async () => {
+    await child.click(`[data-form-id=${JSON.stringify(kept.id)}]`);
+    await child.click("[data-form-tab=editor]");
+    await child.waitFor("document.querySelector('[data-form-question][data-copy-of=mine] [data-question-copy]')");
+    return child.evaluate<string>("document.querySelector('[data-form-question][data-copy-of=mine] [data-question-copy]').textContent");
+  };
+  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/locale?lang=en&next=" + encodeURIComponent(next) }, browser.sessionId));
+  const [english, original] = await response();
   assert.match(english, new RegExp(`^Response 1 · .*:\\d\\d:${seconds}\\s(?:AM|PM)`, "u"));
+  assert.deepEqual(original, [question, answer]);
+  // Choosing a language loads the workbench again in it; the response reads in that language and the answer stays as written.
   for (const [tag, locale] of [["zh", "zh-CN"], ["en", "en"]] as const) {
-    await browser.evaluate(`(() => { const link = document.createElement('a'); link.dataset.uiLanguage = '${tag}';
-      link.href = '/locale?lang=${tag}'; document.body.append(link); link.click(); link.remove(); })()`);
+    await browser.navigate(() => browser.evaluate(`(() => { const link = document.createElement('a'); link.dataset.uiLanguage = '${tag}';
+      link.href = '/locale?lang=${tag}'; document.body.append(link); link.click(); link.remove(); })()`));
     await child.waitFor(`document.documentElement.lang === '${locale}'`);
-    const heading = await child.evaluate<string>("responseText.data");
+    const [heading, shown] = await response();
     if (tag === "en") assert.equal(heading, english);
     else assert.match(heading, new RegExp(`^答卷 1 · .*:\\d\\d:${seconds}`, "u"));
-    assert.deepEqual(await child.evaluate(`[responseRow===document.querySelector('[data-form-result-list] .form-result'), responseText===responseRow.querySelector('strong').firstChild,
-      Array.from(responseRow.querySelectorAll('p span'), node=>node.textContent), responseReads]`), [true, true, [question, answer], []]);
+    assert.deepEqual(shown, [question, answer]);
+    assert.equal(await copyMark(), tag === "en" ? "Changed elsewhere" : "另一处的修改");
   }
 });
 
@@ -147,37 +159,63 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   await waitFor("document.querySelector('[data-form-draft-ask]').hidden");await idle();assert.equal(modelCalls,2);
   assert.equal(read().forms[0]!.questions.at(-1)!.title,'你最常用的工具是什么？');
   await click('[data-form-publish]');await idle();const share=read().forms[0]!.share_id;assert.ok(share);
-  // Saving a stale editor keeps local input and cannot publish or navigate away.
-  const editorOther=openFormStore(homeDirectory,projectId!);try{editorOther.update(id,{title:'编辑冲突远端版本'});}finally{editorOther.close();}
-  const remoteVersion=read().forms[0]!.version;
-  await input('[data-form-description]','必须保留的本地编辑');
-  await waitFor("document.querySelector('[data-form-editor-status]').textContent === '保存失败'");
-  // Already collecting: there is no second “开始收集” to press, so a stale editor cannot republish.
+  // A stale editor's save lands on the latest form (decision 70): another writer's title and added question stay, the
+  // person's description stays, and a question both changed is kept twice, the other writer's marked as changed elsewhere.
+  const before=read().forms[0]!;const [first,...rest]=before.questions;
+  const editorOther=openFormStore(homeDirectory,projectId!);
+  try{editorOther.update(id,{title:'编辑冲突远端版本',read_version:before.version,edited:[first!.id,'remote-added'],
+    questions:[{...first!,title:'远端改的题'},...rest,{id:'remote-added',type:'text',title:'远端加的题',required:false}]});}finally{editorOther.close();}
+  // Both edits before the first save goes out, so the save carries both against the version the page read.
+  await evaluate(`(()=>{for(const [selector,value] of [['[data-form-description]','必须保留的本地编辑'],['[data-form-question] [data-question-title]','本人改的题']]){
+    const node=document.querySelector(selector);node.value=value;node.dispatchEvent(new Event('input',{bubbles:true}));}})()`);
+  await saved();
+  const merged=read().forms[0]!;
+  assert.equal(merged.title,'编辑冲突远端版本');assert.equal(merged.description,'必须保留的本地编辑');
+  assert.deepEqual(merged.questions.map(q=>[q.title,q.copy_of??null]),[['本人改的题',null],['远端改的题',first!.id],...rest.map(q=>[q.title,null]),['远端加的题',null]]);
+  // Already collecting: there is no second “开始收集” to press.
   assert.equal(await evaluate("document.querySelector('[data-form-publish]').hidden"),true);
-  await click('[data-form-back]');await idle();
-  assert.equal(read().forms[0]!.version,remoteVersion);
+  await waitFor("document.querySelector('[data-form-title]').value === '编辑冲突远端版本'");
   assert.equal(await evaluate("document.querySelector('[data-form-description]').value"),'必须保留的本地编辑');
-  assert.equal(await evaluate("document.querySelector('[data-form-stage-workspace]').hidden"),false);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-form-question] [data-question-title]')].map(n=>n.value)"),merged.questions.map(q=>q.title));
+  assert.equal(await evaluate("document.querySelector('[data-form-question][data-copy-of] [data-question-copy]').textContent"),'另一处的修改');
+  // Nothing failed: no error note (the 「已开始收集」 note from starting collection stays).
+  assert.equal(await evaluate("document.querySelector('[data-form-note].is-error:not([hidden])')"),null);
   await screenshot('editor-conflict');
+  // Editing the copy makes it the person's own question: the mark goes, on the page and in the store.
+  await input('[data-form-question][data-copy-of] [data-question-title]','两处合在一起');await saved();
+  assert.equal(await evaluate("document.querySelector('[data-question-copy]')"),null);
+  assert.deepEqual(read().forms[0]!.questions.filter(q=>q.copy_of).length,0);
+  assert.equal(read().forms[0]!.questions[1]!.title,'两处合在一起');
   const moreClick = async (selector: string) => {
     if (!await evaluate("document.querySelector('[data-form-stage-workspace] .plugin-stage-more').open")) await click('[data-form-stage-workspace] .plugin-stage-more > summary');
     await click(selector);
   };
-  await moreClick('[data-form-reload]');await waitFor("document.querySelector('[data-form-confirm]').open");
-  await evaluate("document.querySelector('[data-form-confirm]').close('cancel')");await idle();
-  assert.equal(await evaluate("document.querySelector('[data-form-description]').value"),'必须保留的本地编辑');
-  await moreClick('[data-form-reload]');await waitFor("document.querySelector('[data-form-confirm]').open");
-  await click('[data-form-confirm] [data-confirm-ok]');await idle();
-  assert.equal(await evaluate("document.querySelector('[data-form-title]').value"),'编辑冲突远端版本');
-  assert.equal(await evaluate("document.querySelector('[data-form-note]').hidden"),true);
-  // A stale preview is not submitted against a different questionnaire.
-  await click('[data-form-tab=preview]');await idle();await input(answer('text'),'尚未提交的答案');
+  // Only the title changed elsewhere: the answers still fit the questions, so the submission lands on the form as it is now and records
+  // those questions (decision 70: no single-machine version check, specs/slimming-and-unified-permissions §5.9 item 52).
+  // The merged question the person retitled above is a second required text question: it is answered too.
+  const both=`[data-answer-id="${read().forms[0]!.questions[1]!.id}"]`;
+  await click('[data-form-tab=preview]');await idle();await input(answer('text'),'标题改过照常提交');await input(both,'两处合在一起的回答');
   const other=openFormStore(homeDirectory,projectId!);try{other.update(id,{title:'其他客户端修改'});}finally{other.close();}
-  await click('[data-form-submit]');await idle();assert.equal(read().submissions.length,1);
+  await click('[data-form-submit]');await idle();assert.equal(read().submissions.length,2);
+  const textId=originalQuestions.find(q=>q.type==='text')!.id;
+  const asked=(questions:readonly {id:string;type:string;title:string;required:boolean}[])=>questions.map(q=>[q.id,q.type,q.title,q.required]);
+  assert.deepEqual(asked(read().submissions.find(s=>s.answers[textId]==='标题改过照常提交')!.questions),asked(read().forms[0]!.questions));
+  // An answer is never recorded under different questions: once a question it answers is gone, the answers are checked against the
+  // questions as they are now (not a version), the submit is refused in plain words and what was filled in stays on the page.
+  await click('[data-form-tab=preview]');await idle();await input(answer('text'),'尚未提交的答案');await input(both,'两处合在一起的回答');
+  const kept=read().forms[0]!.questions.filter(q=>q.type!=='rating');
+  const removing=openFormStore(homeDirectory,projectId!);try{removing.update(id,{questions:kept});}finally{removing.close();}
+  await click('[data-form-submit]');await idle();assert.equal(read().submissions.length,2);
+  assert.match(await evaluate<string>("document.querySelector('[data-form-note]').textContent"),/题目刚在别处改过，这份答案没有提交/);
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(answer('text'))}).value`),'尚未提交的答案');
   await screenshot('conflict');
+  // Reloading with unsent answers asks first: cancelling keeps them, confirming shows the other client's form.
+  await moreClick('[data-form-reload]');await waitFor("document.querySelector('[data-form-confirm]').open");
+  await evaluate("document.querySelector('[data-form-confirm]').close('cancel')");await idle();
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(answer('text'))}).value`),'尚未提交的答案');
   await moreClick('[data-form-reload]');await waitFor("document.querySelector('[data-form-confirm]').open");await click('[data-form-confirm] [data-confirm-ok]');await idle();
   await click('[data-form-tab=editor]');await idle();
+  assert.equal(await evaluate("document.querySelector('[data-form-title]').value"),'其他客户端修改');
   // The root-program guard refuses this trigger before either write. This exercises the failure UI and explicit retry.
   const db=openPartitionLibraryDatabase(homeDirectory,projectId!,'form');
   try{
@@ -204,7 +242,7 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   await reloadPage();await open();await waitFor("document.querySelector('[data-form-title]')?.getClientRects().length > 0");await idle();
   await click('[data-form-tab=results]');await idle();
   // Assert the restored result set before inspecting its historical answer; capture the page if it never appears.
-  try { await waitFor("document.querySelector('[data-form-result-summary]').textContent === '2 份答卷'"); }
+  try { await waitFor("document.querySelector('[data-form-result-summary]').textContent === '3 份答卷'"); }
   catch(error) {
     t.diagnostic(JSON.stringify(await evaluate(`({summary:document.querySelector('[data-form-result-summary]').textContent,result:document.querySelector('[data-form-result-list]').textContent,
       tabs:[...document.querySelectorAll('[data-form-tab]')].map(n=>n.outerHTML),panes:[...document.querySelectorAll('[data-form-pane]')].map(n=>n.outerHTML.slice(0,200)),

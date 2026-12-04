@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { AssistantService, AssistantStore, composeAgentHost, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentDelegationActions, agentHostCapabilities as agent, type AgentSessionRef, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -20,6 +21,7 @@ import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { callerPlugin, startPlugin } from "./fixtures/plugin-callers.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { currentMemoryOptions } from "./fixtures/current-memory.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 type Request = import("./fixtures/coding-product-host.js").CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
 const recalledTexts = (request: Request) => request.messages.flatMap(message => typeof message.content === "string" ? [message.content]
@@ -61,7 +63,7 @@ test("MEM-V0-A4-L Assistant draft archive and restore never initialize a Runtime
 
 test("MEM-V0-A4-L public Node lifecycle persists the original Session and fences cancellation at its actual commit", async t => {
   const home = await mkdtemp(join(tmpdir(), "session-lifecycle-"));
-  let adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.lifecycle", appVersion: "1.0.0" }, storageRoot: home, modelConfiguration: async () => null });
+  let adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.lifecycle", appVersion: "1.0.0" }, storageRoot: home, modelConfiguration: async () => null });
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project", plugin_id: "fixture", install_id: "install" };
   const ref = await adapter.createSession({ ...owner, title: "Original", workspace: "none" });
@@ -75,7 +77,7 @@ test("MEM-V0-A4-L public Node lifecycle persists the original Session and fences
   assert.equal((await adapter.sessionLifecycle!.read(ref)).view.state, "active");
   assert.equal((await adapter.sessionLifecycle!.archive(ref)).state, "archived");
   await adapter.close();
-  adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.lifecycle", appVersion: "1.0.0" }, storageRoot: home, modelConfiguration: async () => null });
+  adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.lifecycle", appVersion: "1.0.0" }, storageRoot: home, modelConfiguration: async () => null });
   assert.equal((await adapter.sessionLifecycle!.read(ref)).view.state, "archived");
   assert.deepEqual((await adapter.sessionLifecycle!.unarchive(ref)).session, ref);
   await assert.rejects(adapter.sessionLifecycle!.read({ ...ref, runtime_id: "other" }), { code: "agent.session_unknown" });
@@ -86,11 +88,11 @@ test("MEM-V0-A4-L Runtime close during the public caller preparation cannot admi
   const home = await mkdtemp(join(tmpdir(), "lifecycle-late-start-")), app = { appId: "io.molis.lifecycle-close", appVersion: "1.0.0" };
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); t.after(() => release.resolve());
   let preparing = true, network = 0, dispatchDisposed = 0;
-  t.mock.method(globalThis, "fetch", async () => { network++; throw new Error("a closed preparation must never dispatch"); });
-  const options = { app, storageRoot: home,
+  const modelEndpoint = await loopbackModel(t, async () => { network++; throw new Error("a closed preparation must never dispatch"); }, "/v1/chat/completions");
+  const options = { boardPermission: sameProjectBoards, app, storageRoot: home,
     memory: currentMemoryOptions({ appId: app.appId, scopesFor: caller => [{ scope: "user", owner: caller.actor_id }],
       callerForSession: async () => { if (preparing) { entered.resolve(); await release.promise; } return undefined; } }),
-    modelConfiguration: async () => ({ protocol: "openai-compatible" as const, endpoint: "http://127.0.0.1:1/v1/chat/completions", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" };
+    modelConfiguration: async () => ({ protocol: "openai-compatible" as const, endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" };
   let adapter = await createPrologueNodeAdapter(options);
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { actor_id: "alice", project_id: "project", plugin_id: "fixture", install_id: "install" };
@@ -104,9 +106,9 @@ test("MEM-V0-A4-L Runtime close during the public caller preparation cannot admi
   assert.equal(reopened.latest_run, null); assert.deepEqual(reopened.runs, []); assert.equal(network, 0); assert.equal(dispatchDisposed, 1);
 });
 
-test("MEM-V0-A4-L archive and restore retain Session memory bytes, expiry and paused/disabled state across restart", async t => {
+test("MEM-V0-A4-L archive and restore retain Session memory bytes, expiry and disabled state across restart", async t => {
   const home = await mkdtemp(join(tmpdir(), "lifecycle-memory-retention-")), app = { appId: "io.molis.lifecycle-retention", appVersion: "1.0.0" };
-  const options = { app, storageRoot: home, modelConfiguration: async () => { throw new Error("lifecycle must not resolve a model"); },
+  const options = { boardPermission: sameProjectBoards, app, storageRoot: home, modelConfiguration: async () => { throw new Error("lifecycle must not resolve a model"); },
     memory: currentMemoryOptions({ appId: app.appId, scopesFor: caller => [{ scope: "user", owner: caller.actor_id }] }) };
   let adapter = await createPrologueNodeAdapter(options);
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
@@ -114,15 +116,15 @@ test("MEM-V0-A4-L archive and restore retain Session memory bytes, expiry and pa
   const caller = { actor_id: "alice", session_id: session.session_id, consumer: "ui" as const, current_scene: "coding", purpose: "management" as const, person: true };
   const bound = () => adapter.memory!.withCaller(caller), location = { scope: "user" as const, owner: "alice" };
   const expiry = Date.now() + 1000;
-  for (const state of ["active", "paused", "disabled", "expired"] as const) {
+  for (const state of ["active", "disabled", "expired"] as const) {
     const saved = await bound().write({ ...location, text: `保留原正文 ${state}`, origin: "person", operation_id: `retain-${state}`, meta: {
       kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" }, session_ref: { kind: "session", id: session.session_id, revision: 1 },
       expires_at_ms: state === "expired" ? expiry : Date.now() + 86_400_000 } });
-    if (state === "paused" || state === "disabled") await bound()[state === "paused" ? "pause" : "disable"]({ ...location,
+    if (state === "disabled") await bound().disable({ ...location,
       memory_id: saved.memory_id, expected_version: saved.version, operation_id: `state-${state}`, reason: `original ${state}` });
   }
   const before = await bound().list("user", "alice"), sorted = (items: typeof before) => items.toSorted((a, b) => a.memory_id.localeCompare(b.memory_id));
-  assert.equal(before.length, 4);
+  assert.equal(before.length, 3);
   await adapter.sessionLifecycle!.archive(session);
   await new Promise(resolve => setTimeout(resolve, Math.max(0, expiry - Date.now() + 10)));
   assert.deepEqual(sorted(await bound().list("user", "alice")), sorted(before));
@@ -132,7 +134,7 @@ test("MEM-V0-A4-L archive and restore retain Session memory bytes, expiry and pa
   assert.deepEqual(sorted(await bound().list("user", "alice")), sorted(before));
   assert.equal((await bound().list("user", "alice")).find(one => one.text.endsWith("expired"))!.meta.expires_at_ms, expiry);
   const recalled = await bound().recall({ ...location, keywords: ["保留原正文"] });
-  assert.equal(recalled.some(one => /paused|disabled|expired/.test(one.text)), false);
+  assert.equal(recalled.some(one => /disabled|expired/.test(one.text)), false);
 });
 
 test("MEM-V0-A4-L Coding owner archives/restores without another model and its strict owner-only directory paginates", { timeout: 60_000 }, async t => {
@@ -200,7 +202,7 @@ test("MEM-V0-A4-L lifecycle actions keep current issued plugin/actor/project/ins
   const home = await mkdtemp(join(tmpdir(), "lifecycle-authority-")), projectId = "lifecycle-project";
   const host = new MolisWorkLocalHost(), reference = molisWorkHostProjectReference({ databasePath: join(home, "project.db"), projectId });
   const composition = composeAgentHost({ localHost: host, workspaceFor: () => null });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.lifecycle", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), modelConfiguration: async () => null });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.lifecycle", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), modelConfiguration: async () => null });
   composition.agentHost.register(adapter);
   const store = new LocalProjectDatabase(join(home, "plugins.db"));
   t.after(async () => { await composition.dispose(); store.close(); await host.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); });
@@ -265,7 +267,7 @@ test("MEM-V0-A4-L real opposite Assistant requests do not let the earlier archiv
 
 test("MEM-V0-A4-L Session observations are precise, sticky across ABA/failure, and released with their owner", async t => {
   const home = await mkdtemp(join(tmpdir(), "session-observations-"));
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.lifecycle", appVersion: "1.0.0" }, storageRoot: home, modelConfiguration: async () => null });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.lifecycle", appVersion: "1.0.0" }, storageRoot: home, modelConfiguration: async () => null });
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const input = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project", plugin_id: "fixture", install_id: "install", workspace: "none" as const, title: "Observed" };
   const a = await adapter.createSession(input), b = await adapter.createSession(input), lifecycle = adapter.sessionLifecycle!;

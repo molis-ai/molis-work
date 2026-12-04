@@ -22,6 +22,7 @@ import { asideReply } from "./fixtures/ending-review.js";
 import { AGENT_PROMPT_MAX_CHARS } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PERMISSIONS, skillAuthoringActions, skillDraftActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { observed } from "./fixtures/observation-block.js";
 
 const listen = async (server: Server) => {
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -114,13 +115,12 @@ test("B42-F01 Skills and Feed use the same work records for their Prologue recei
 
   const observation = f.host.observation!.layer;
   observation.flush();
-  const db = observation.writer.database()!.db;
-  const usage = readRecords(db, { fact: "agent.usage", project_id }).filter(record => record.stage === "inference");
+  const usage = observed(observation, db => readRecords(db, { fact: "agent.usage", project_id }))!.value.filter(record => record.stage === "inference");
   assert.deepEqual(usage.map(record => [record.detail.prompt_id, record.source_class]), [
     ["skills.draft", "real"], ["skills.revise", "real"], ["skills.trial", "trial"], ["skills.trial-judge", "trial"], ["feed.information-plan", "real"],
   ]);
   assert.equal(new Set(usage.map(record => record.work.run_id)).size, 5);
-  const calls = readRecords(db, { fact: "action.call", project_id });
+  const calls = observed(observation, db => readRecords(db, { fact: "action.call", project_id }))!.value;
   for (const record of usage) {
     assert.equal(record.conditions.model?.model_id, "configured-model");
     assert.deepEqual([record.detail.reported_model, record.detail.input_tokens, record.detail.output_tokens, record.detail.input_tokens_source,
@@ -143,9 +143,10 @@ test("B42-F01 a Prologue preflight refusal has no usage, and a response held bac
     const caller: ActionCallContext = { actor_id: "test", project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...SKILLS_PERMISSIONS, "model:invoke"],
       user_action: { source: "management", conversation_ref: "fixture", message_ref: "usage-boundary" } };
     const actions = bindActionClient(f.host.actionClient(reference), () => caller);
-    await assert.rejects(actions.invoke(skillAuthoringActions.draft, { intent: "wire preflight" }));
+    // Prologue's own code (`assertSchemaSupported` checks nesting before anything is sent), so an earlier throw on the Work side cannot pass this.
+    await assert.rejects(actions.invoke(skillAuthoringActions.draft, { intent: "wire preflight" }), { name: "PrologueInferenceError", code: "MODEL_STRUCTURED_UNSUPPORTED" });
     assert.equal(f.requests.length, 0);
-    assert.deepEqual(receipts.map(receipt => [receipt.state, receipt.usage.length]), [["failed", 0]]);
+    assert.equal(receipts.length, 0, "a start Prologue refuses leaves no execution record, so there is no receipt and no usage");
 
     f.answer(async () => {
       f.catalog.models.upsert({ ...provider, enabled: false });
@@ -153,18 +154,19 @@ test("B42-F01 a Prologue preflight refusal has no usage, and a response held bac
     });
     await assert.rejects(actions.invoke(skillAuthoringActions.draft, { intent: "private input" }), { code: "actions.configuration_changed" });
     assert.equal(f.requests.length, 1);
-    assert.deepEqual(receipts.map(receipt => [receipt.state, receipt.usage.length]), [["failed", 0], ["completed", 1]]);
+    assert.deepEqual(receipts.map(receipt => [receipt.state, receipt.usage.length]), [["completed", 1]]);
     const observation = f.host.observation!.layer;
     observation.flush();
-    const usage = readRecords(observation.writer.database()!.db, { fact: "agent.usage", project_id });
+    const usage = observed(observation, db => readRecords(db, { fact: "agent.usage", project_id }))!.value;
     assert.deepEqual(usage.map(record => [record.work.run_id, record.detail.reported_model, record.detail.input_tokens, record.detail.output_tokens]),
-      [[receipts[1]!.run_ref.id, "provider-reported", 4, 4]]);
+      [[receipts[0]!.run_ref.id, "provider-reported", 4, 4]]);
     assert.doesNotMatch(JSON.stringify(usage), /private input|private answer/);
   }, home => (prompt, options) => {
     const complete = hostCompleteText({ homeDirectory: home })!;
-    // Prologue accepts the schema but refuses to send a wire body above 4 MiB after starting the Run.
-    const structured = prompt.includes("wire preflight")
-      ? { mode: "native", schema: { type: "object", description: "x".repeat(4 * 1024 * 1024) } } as const : undefined;
+    // Prologue refuses a schema nested deeper than its stack floor before the Run starts (the request-size cap that used to refuse after
+    // the start is the provider's call since Prologue #174, so a start refusal is the preflight left).
+    const nested = (depth: number): Record<string, unknown> => depth === 0 ? { type: "string" } : { type: "object", properties: { next: nested(depth - 1) } };
+    const structured = prompt.includes("wire preflight") ? { mode: "native", schema: nested(80) } as const : undefined;
     return complete(prompt, { ...options, structured,
       onReceipt(receipt) { receipts.push(receipt); options?.onReceipt?.(receipt); } });
   });

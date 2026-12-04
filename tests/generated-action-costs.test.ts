@@ -11,7 +11,7 @@ const caller = { actor_id: 'owner', project_id: 'p', audience: 'user' as const, 
 const release = (name: string, effects: Record<string, SandboxEffects>) => ({ buildId: name, pluginId: name, version: 1,
   design: { title: name, contract: { operations: Object.entries(effects).map(([id, effects]) => ({ id, kind: 'command', effect: 'local_write', effects,
     input: { type: 'null' }, output: { type: 'string' } })) } } } as AgentRelease);
-const reference = (value: AgentRelease, operation = 'run') => ({ capability_id: exposedActionId(value, operation), version: value.version, provider_id: 'plugin:' + value.pluginId });
+const reference = (value: AgentRelease, operation = 'run') => ({ capability_id: exposedActionId(value, operation), version: value.version, provider_id: value.pluginId });
 
 test('public generated costs follow released effects and current transitive providers, including cycles', async t => {
   const service = new ActionService(), actions = { registry: service, client: service, project_id: 'p' };
@@ -91,7 +91,7 @@ test('a command that already committed is reported as done-but-unconfirmed when 
   });
   const caller = { actor_id: 'runtime:client', project_id: 'p', audience: 'mcp' as const, principal: { kind: "mcp_client" as const, client_id: 'runtime:client' }, permissions: [],
     validate_authority: async () => { if (revoked) throw Object.assign(new Error('此客户端的能力授权已撤销'), { code: 'mcp.action_revoked' }); } };
-  const call = (operation: string, input: unknown) => service.invoke(caller, { capability_id: exposedActionId(release, operation), version: 1, provider_id: 'plugin:' + contract.pluginId }, input);
+  const call = (operation: string, input: unknown) => service.invoke(caller, { capability_id: exposedActionId(release, operation), version: 1, provider_id: contract.pluginId }, input);
   try {
     await assert.rejects(call('notes.add', { text: 'hello' }), (error: { code?: string; message: string }) => error.code === 'actions.outcome_unknown' && /不要重复/.test(error.message),
       'the caller is told the operation ran, so it does not repeat it');

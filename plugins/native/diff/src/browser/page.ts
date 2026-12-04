@@ -3,8 +3,6 @@ import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { Host, StateAnswer } from "./types.js";
 
 const uiText = globalThis.t;
-const { molisWorkRetitleRegion: retitle } = globalThis as typeof globalThis & { molisWorkRetitleRegion?: (root: ParentNode, before: string, after: string) => void };
-type DrawnComparison = { index: number; view: unknown; html: string };
 
 const required = requiredQuery(selector => `Diff page: ${selector} is missing`);
 
@@ -20,19 +18,18 @@ export function diffPage(host: Host): void {
   const reload = required<HTMLButtonElement>(root, "[data-companion-refresh]"), body = required(root, "[data-companion-content]"), note = required(root, "[data-companion-status]");
   const spin = required(reload, ".mw-spinner");
   let read = 0, view: AbortSignal | undefined, index = 0;
-  let drawn: DrawnComparison | undefined;
   const busy = (value: boolean) => { reload.disabled = value; spin.hidden = !value; body.setAttribute("aria-busy", String(value)); };
-  const load = async (previous?: DrawnComparison) => {
+  const load = async () => {
     if (!lifetime.visible) return;
     const signal = view, id = ++read;
     let selected = index;
-    if (!previous) { busy(true); note.textContent = uiText.text("diff.stage.reading"); }
+    busy(true); note.textContent = uiText.text("diff.stage.reading");
     try {
       let state = await molisWorkRequest<StateAnswer>(host.pluginRoute(`/state?change_index=${selected}`), { signal, fallback: uiText.text("diff.error.unreadable") });
       lifetime.assertCurrent(signal);
       if (id !== read) return;
       // When a new turn has fewer changed files than the index last selected (especially 1 file where the switcher is hidden), fall back to the first file.
-      if (!previous && selected > 0 && state.view?.phase === "unavailable" && state.view.group === "change-set"
+      if (selected > 0 && state.view?.phase === "unavailable" && state.view.group === "change-set"
         && Array.isArray(state.view.files) && state.view.files.length > 0 && selected >= state.view.files.length) {
         index = 0;
         selected = 0;
@@ -40,21 +37,12 @@ export function diffPage(host: Host): void {
         lifetime.assertCurrent(signal);
         if (id !== read) return;
       }
-      const html = state.html ?? "";
-      if (previous) {
-        if (!retitle || drawn !== previous || JSON.stringify(previous.view) !== JSON.stringify(state.view)) {
-          note.textContent = uiText.text("diff.stage.refresh-for-language");
-          return;
-        }
-        retitle(body, previous.html, html);
-      } else {
-        body.innerHTML = html;
-        body.querySelectorAll<HTMLElement>("[data-change-index]").forEach(button => button.setAttribute("aria-pressed", String(Number(button.dataset.changeIndex) === selected)));
-      }
-      drawn = { index: selected, view: state.view, html }; note.textContent = "";
+      body.innerHTML = state.html ?? "";
+      body.querySelectorAll<HTMLElement>("[data-change-index]").forEach(button => button.setAttribute("aria-pressed", String(Number(button.dataset.changeIndex) === selected)));
+      note.textContent = "";
     } catch (error) {
       if (!signal?.aborted && lifetime.visible && id === read) {
-        if (!previous) { body.replaceChildren(); drawn = undefined; }
+        body.replaceChildren();
         molisWorkRequest.show(note, error); note.append(document.createTextNode(uiText.text("diff.stage.retry")));
       }
     } finally {
@@ -66,9 +54,6 @@ export function diffPage(host: Host): void {
     if (open) host.openPlugin?.(open.dataset.companionOpen ?? "");
     else if (file) { index = Number(file.dataset.changeIndex); void load(); }
     else if (target.closest("[data-companion-refresh]")) void load();
-  });
-  lifetime.listen(document, "molis-work:language-changed", () => {
-    void load(drawn?.index === index && !reload.disabled ? drawn : undefined);
   });
   lifetime.whenVisible(signal => { view = signal; void load(); return () => { read++; busy(false); }; });
 }

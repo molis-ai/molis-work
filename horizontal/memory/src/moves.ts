@@ -93,8 +93,8 @@ export class MemoryMoves {
       throw memoryErrors.conflict("移动目标已有后来版本，不能补造创建历史");
     if (moved.state !== "active") {
       const input = { scope, owner, memory_id: entry.memory_id,
-        ...this.ports.operations.formal(caller, { scope, owner, entry }, `move-${moved.state}`), reason: moved.state_reason ?? "保留原停用状态" };
-      entry = moved.state === "disabled" ? await backend.disable(input) : await backend.pause(input);
+        ...this.ports.operations.formal(caller, { scope, owner, entry }, `move-${moved.state}`), reason: moved.state_reason ?? "person" };
+      entry = await backend.disable(input);
     }
     const meta = fromEntryMeta({ ...entry, scope, owner });
     if (!meta || meta.state !== moved.state) throw memoryErrors.conflict("移动目标状态与原决定不一致");

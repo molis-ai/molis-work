@@ -6,7 +6,6 @@ import { PLUGIN_SCENES_PERMISSION } from "@molis-ai/molis-work-contracts/platfor
 import { PLUGIN_JUDGMENTS_READ_PERMISSION, PLUGIN_JUDGMENTS_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-judgments";
 import { PLUGIN_VCS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-action-delegation.js";
-import { DIRECTORY_READ_PERMISSION } from "./plugin-directory-service.js";
 
 // The Manifest permissions that make the Host build a service for a plugin's activation, in one place: each service's builder takes its
 // names from here, and the sandbox's refusals (`NOT_GIVEN` in plugin-sandbox) are held to this table by tests/security-invariants-sandbox-services.test.ts
@@ -21,6 +20,7 @@ export const NOTIFICATIONS_WRITE_PERMISSION = "notifications:write";
 export const PLUGINS_READ_PERMISSION = "plugins:read";
 export const STORAGE_PRIVATE_PERMISSION = "storage:private";
 export const TERMINAL_RUN_PERMISSION = "terminal:run";
+export const DIRECTORY_READ_PERMISSION = "directory:read";
 
 /** A service of `PluginHostServices` and the Manifest permissions it is built for. Services built from a declaration or an entry, not a permission, are not here. */
 export const HOST_SERVICE_PERMISSIONS: { readonly [Service in keyof PluginHostServices]?: readonly string[] } = Object.freeze({

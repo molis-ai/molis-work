@@ -167,7 +167,7 @@ test("Feed discovers an installed plugin judgment, previews without admission, s
     async start() { return { kind: "app", actions: [{ ...definition, handle: (_caller, args) => { inputs.push((args as { content: string }).content); return { status: "ok", suggested_behavior_ids: ["inbox.admit"] }; } }] }; } });
   admitted.add(plugin);
   const runtime = await projectPluginRuntime(localHost, reference);
-  const install = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: [] }).install;
+  const install = runtime.install({ definition: plugin, deployment: "local", grants: [] }).install;
   await runtime.start(install.install_id);
   const section = `[data-feed-out-rules="${source.source_id}"]`;
   const fill = (selector: string, value: string) => evaluate(`(() => { const node = document.querySelector(${JSON.stringify(selector)}); node.value = ${JSON.stringify(value)}; node.dispatchEvent(new Event('input', { bubbles: true })); node.dispatchEvent(new Event('change', { bubbles: true })); })()`);
@@ -230,7 +230,7 @@ test("Feed discovers an installed plugin judgment, previews without admission, s
   } finally { await runtime.stop(install.install_id); }
 });
 
-test("FBR-07 FSS-35 the real Feed page reaches later messages and materials and keeps its place when language changes", { timeout: 120000 }, async t => {
+test("FBR-07 the real Feed page reaches later messages and materials and keeps its place", { timeout: 120000 }, async t => {
   const b = await openGoalBrowser(t, true, undefined, null); if (!b) return;
   await b.setViewport(1440, 960);
   const { projectId, store, command, sessionId, localHost, databasePath } = b; assert.ok(projectId); assert.ok(localHost);
@@ -249,20 +249,11 @@ test("FBR-07 FSS-35 the real Feed page reaches later messages and materials and 
       .run(`page-material-${String(n).padStart(3, "0")}`, target.item_id, `Material ${n}`, "Bounded source", "Material preview", "2026-11-11T00:00:00Z", "2026-11-11T00:00:00Z");
   })();
   await pluginFrameInitScript(t, b, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{
-    window.pagingHost=host; window.pagingPending=0; window.pagingReads=[]; window.pagingTrace=[];
-    host.root.addEventListener('molis-work:select-item', event=>pagingTrace.push({selection:event.detail}));
+    window.pagingHost=host; window.pagingPending=0; window.pagingReads=[];
     const read=host.view.readDocument;
     host.view.readDocument=async query=>{
       pagingReads.push([query?.input?.offset ?? null, query?.input?.material_offset ?? null]); pagingPending++;
-      pagingTrace.push({read:query?.input, lang:document.documentElement.dataset.uiLanguageTag});
-      try {
-        const html=await read(query);
-        if (window.pagingHold && query?.input?.material_offset !== undefined) {
-          window.pagingHold=false;
-          await new Promise(resolve=>{window.pagingRelease=resolve;});
-        }
-        return html;
-      } finally { pagingPending--; }
+      try { return await read(query); } finally { pagingPending--; }
     };
     return value(host);
   }:value;return true}});`);
@@ -320,60 +311,8 @@ test("FBR-07 FSS-35 the real Feed page reaches later messages and materials and 
   const beforeEmptyWake = await revision();
   assert.match(await wake() ?? "", /^到期 0，/);
   assert.equal(await revision(), beforeEmptyWake, "an empty wakeup does not invalidate the reader");
-  await child.evaluate(`(() => {
-    window.pagingSurface = pagingHost.root;
-    const search=document.querySelector('[data-feed-search]');
-  })()`);
   // The search is on the list, the page behind the open item (36A-3): it holds no focus there and keeps what was typed in it.
-  // Its focus and selection through a language change are checked below, once the list is in front.
-  const searchState = "document.querySelector('[data-feed-search]').value";
-  assert.equal(await child.evaluate(searchState), "Page message");
-  const writes: string[] = [];
-  const observe = ({ method, url }: import("node:http").IncomingMessage) => { if (method !== "GET" && url?.includes("/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/")) writes.push(`${method} ${url}`); };
-  b.server.on("request", observe); t.after(() => { b.server.off("request", observe); });
-  for (const [tag, previous, attachments] of [["en", "Previous page", "Attachments"], ["zh", "上一页", "附带资料"]]) {
-    // Focus is held on a key of the open item: the list's rows are behind it.
-    const row = ".feed-materials > summary";
-    if (tag === "zh") await child.evaluate(`(() => {
-      document.querySelector('.feed-materials').open=false;
-      document.querySelector(${JSON.stringify(row)}).focus();
-      window.pagingHold=true;
-    })()`, undefined, "person");
-    const readCount = await child.evaluate<number>("pagingReads.length");
-    await b.evaluate(`(() => {
-      const link=document.createElement('a'); link.dataset.uiLanguage=${JSON.stringify(tag)};
-      link.href='/locale?lang='+link.dataset.uiLanguage; document.body.append(link); link.click(); link.remove();
-    })()`);
-    let readerTop = 0;
-    if (tag === "zh") {
-      await child.waitFor("typeof window.pagingRelease === 'function'");
-      assert.equal(await child.evaluate(`document.activeElement===document.querySelector(${JSON.stringify(row)})`), true);
-      readerTop = await child.evaluate<number>(`(() => {
-        document.querySelector('.feed-materials').open=true;
-        const pager=document.querySelector('[data-feed-material-page="0"]:not(:disabled)');
-        pager.focus({preventScroll:true});
-        const slot=pager.closest('[data-feed-item-slot]'); slot.scrollTop=180;
-        return slot.scrollTop;
-      })()`, undefined, "person");
-      assert.ok(readerTop > 0);
-      await child.evaluate("window.pagingRelease()");
-    }
-    await child.waitFor(`document.documentElement.dataset.uiLanguageTag===${JSON.stringify(tag)} && pagingReads.length>${readCount} && pagingPending===0`);
-    const languageReads = await child.evaluate(`pagingReads.slice(${readCount})`);
-    if (JSON.stringify(languageReads) !== '[["200",null],[null,"200"]]') t.diagnostic(JSON.stringify(await child.evaluate("pagingTrace.slice(-12)")));
-    assert.deepEqual(languageReads, [["200", null], [null, "200"]]);
-    assert.deepEqual(await child.evaluate(`[
-      pagingSurface===pagingHost.root, document.querySelectorAll('[data-feed-entry-id]').length,
-      document.querySelector('[data-feed-entry-id][aria-selected=true]')?.dataset.feedEntryId,
-      document.querySelector('[data-feed-page="0"]')?.textContent,
-      document.querySelector('.feed-materials summary span')?.textContent,
-      document.querySelector('.feed-materials')?.open,
-      document.querySelector('[data-feed-detail]')?.textContent.includes('Material 204')
-    ]`), [true, 5, target.item_id, previous, attachments, true, true]);
-    if (tag === "en") assert.equal(await child.evaluate(searchState), "Page message");
-    else assert.deepEqual(await child.evaluate(`[document.activeElement?.dataset.feedMaterialPage, document.activeElement?.closest('[data-feed-item-slot]')?.scrollTop]`), ["0", readerTop]);
-  }
-  assert.deepEqual(writes, []);
+  assert.equal(await child.evaluate("document.querySelector('[data-feed-search]').value"), "Page message");
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
   await child.waitFor("document.documentElement.scrollWidth <= innerWidth + 1");
   await child.click('[data-feed-material-page="0"]:not(:disabled)');
@@ -381,15 +320,6 @@ test("FBR-07 FSS-35 the real Feed page reaches later messages and materials and 
   await b.setViewport(1440, 960);
   await child.click('[data-feed-page="0"]:not(:disabled)');
   await child.waitFor("document.querySelectorAll('[data-feed-entry-id]').length===200");
-  // FSS-35: with the list in front, the search keeps its focus and selection through a language change.
-  await child.evaluate("(() => { const search=document.querySelector('[data-feed-search]'); search.focus(); search.setSelectionRange(1, 5, 'backward'); })()", undefined, "person");
-  for (const tag of ["en", "zh"]) {
-    await b.evaluate(`(() => { const link=document.createElement('a'); link.dataset.uiLanguage=${JSON.stringify(tag)};
-      link.href='/locale?lang='+link.dataset.uiLanguage; document.body.append(link); link.click(); link.remove(); })()`);
-    await child.waitFor(`document.documentElement.dataset.uiLanguageTag===${JSON.stringify(tag)} && pagingPending===0`);
-    assert.deepEqual(await child.evaluate(`(() => { const search=document.querySelector('[data-feed-search]');
-      return [document.activeElement===search, search.value, search.selectionStart, search.selectionEnd, search.selectionDirection]; })()`), [true, "Page message", 1, 5, "backward"]);
-  }
   await child.evaluate(`(() => {const search=document.querySelector('[data-feed-search]'); search.value='Page message 000';search.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   await child.waitFor("document.querySelectorAll('[data-feed-entry-id]').length===1");
   await child.evaluate("pagingHost.invalidateView()");

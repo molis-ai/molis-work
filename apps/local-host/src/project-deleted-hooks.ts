@@ -12,6 +12,13 @@ type CommittedDeletion = Readonly<Pick<ProjectDeletionRecord, "deletion_id" | "p
  * project's own directory (their stores are partitioned by `project_id`); each of them registers what it clears, and the
  * deletion runs them after the catalog commits. The host never lists an owner's tables or directories.
  */
+/**
+ * The priority of the steps that forget the project's work records (the `observation` block: the records and their evaluation). They run after
+ * every other step, since any other step may still record work of the project; the file-level step and a running service that takes it over
+ * by id both carry it.
+ */
+export const WORK_RECORDS_PRIORITY = 10;
+
 export interface ProjectDeletedOwner {
   /** Stable name; the deletion receipt records one step under it. */
   readonly id: string;

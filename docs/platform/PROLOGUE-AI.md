@@ -217,7 +217,7 @@ node scripts/run-tests.mjs tests/action-before-effect.test.ts tests/agent-budget
 
 可信 Local Host 可以给 `hostTextGeneration` 传 `images: [{ root_path, relative_path, label? }]`。根目录及相对路径必须由 Host 从当前已授权材料中解析，不能从模型输出或插件 JSON 直接授权。只有模型设置里标了 `vision: false` 的模型拒绝带图；没标注的照发，并在说明里告诉模型看不到就直说、不要猜（决定 51③，`UNMARKED_IMAGES_NOTE`，Agent 起跑与单次补全同一口径）；环境变量配置的模型不推定具备视觉能力，也不自动换模型。配置、视觉声明和凭据在实际派出及返回时仍重新核对。
 
-Agent Host 的一轮只收图片引用（`image_materials` 的 `attachment: MaterialRef`），字节由调用方自己的对话附件读取器取回（平台对话附件服务，[S-conversation-attachments](../system/security-invariants/S-conversation-attachments.md)），重启后照样能发。按实际字节识别 PNG/JPEG/GIF/WebP，不把 OCR 文本冒充原图。单图最多 5 MiB，一轮最多 6 张（`RUN_IMAGES_MAX`），还受 Home 共享资源余量约束；超限拒绝整次派出。普通 `resources.stage().publishDurable()` 没有 Host 字节位置，不能用来伪造模型附件。附件不会向模型开放目录或文件工具。
+Agent Host 的一轮只收图片引用（`image_materials` 的 `attachment: MaterialRef`），字节由调用方自己的对话附件读取器取回（平台对话附件服务，[S-conversation-attachments](../system/security-invariants/S-conversation-attachments.md)），重启后照样能发。按实际字节识别 PNG/JPEG/GIF/WebP，不把 OCR 文本冒充原图。单图最多 5 MiB（页面先在本地等比压缩，压缩后仍超才如实说这一张太大）；Work 不设一轮张数或合计上限，也没有「一次发送」的上限，同一张不能重复带；运行时这边的单项上限 32 MiB 和 Home 共用资源池都是 Work 自己在 `horizontal/agent-host/src/adapters/prologue-node-port.ts` 配的（`resource.publish.maxBytes`／`maxTotalBytes`）；共用池按整个 Home 算，回执、工具输出、生成的图片等与这轮的图片共用，池子 512 MiB（`maxTotalBytes`）；一轮只为自己工作发布的大段工具输出在这一轮结束后再留 10 分钟（`prologue-round-resources.ts`），过后一次回收归还；项目被删（项目删除步骤 `agent-sessions`，运行时适配器的 `removeProject`）时，它的对话和它们开的子任务连同存下的命令回执、大段输出与审阅材料一并归还（`prologue-session-purge.ts`）；只从板上拿掉一段对话（`agent.conversation.remove@1`）不删它存下的内容；存下的内容不计入上限要等第二次换包。一轮因池子满而停时停止类别是 `room-full`，页面说一句白话（`common.error.runtime-room-full`）；同一个码下运行时别的大小上限（单份超限、暂存太多、一次导入太大等）照原来的说法，只有原话点名总容量（`total capacity limit`）的才算池满——上游还没给池满单独的码，这一处按原话认，等上游分出独立的码再改；再就是模型本身的限制。运行时不收时整次派出被拒，`details.reason` 原样留下运行时给的原话。上游只有一个码 `RESOURCE_LIMIT_EXCEEDED`、不分原因，agent-host 按自己的事实分两个码：这张图大过单项上限报 `agent.image_over_runtime_size`（「这张太大」），否则就是这个个人空间同时在处理的内容合计已满（不只是图片；每张单独一批，不会撞每批项数），报 `agent.images_over_runtime_total`（「合计已满」，页面劝人等正在进行的工作结束或少带几张）。两个码在 Host 的码到词表（`apps/local-host/src/ui-error-words.ts`）里各对一句、任何语言都换成白话，助理页面与转出它的插件（如 Coding）看到同一句（第 113 批 BLIND-20）。普通 `resources.stage().publishDurable()` 没有 Host 字节位置，不能用来伪造模型附件。附件不会向模型开放目录或文件工具。
 
 读取前、异步等待后及网络派出前保留原授权检查，成功、失败、取消都撤销附件并销毁 Host 暂存字节，输入原件不变。取消可先释放调用方，关闭执行 owner 仍等待资源清理。任务材料如何选择、PDF/目录如何组织、结果何时写入仍归消费者；SDK 支持附件并不代表某个插件已完成迁移。真实协议和字节回归见 `tests/prologue-inference-images.test.ts`，模型视觉声明与变更见 `tests/host-configured-text.test.ts`。
 
@@ -226,7 +226,7 @@ Agent Host 的一轮只收图片引用（`image_materials` 的 `attachment: Mate
 - **角色执行等级**（`packages/contracts/src/platform/plugin-agent.ts`）：`read-only`（缺省）、`text-edit`、`workspace-write`（要求 Runtime 支持 text-edit 与 command）。角色不能在启动时自行加宽；`workspace: "none"` 的纯推理角色不能带目录、工具或子任务。
 - **宿主工具**：角色声明 `host_tools`（如 `read-file`、`search`），实现和效果分类归 Host。
 - **用途与方法**：同一个插件里不同用途（如规划、执行、讨论）定义为不同的角色；原按角色声明的 `skills: { allowed, default }` 已于第 09 批移除（`AgentRoleDeclaration` 不再包含该字段），技能统一由共同技能目录（`agent.skills` / `methods`）与角色工具上限（`host_tools`）管理。
-- **说明怎样处理补充**（`acknowledge-inputs`，`specs/ai-input-receipts` 3e-0）：一轮中途进来的补充，模型用它说自己怎样处理（马上照做、放到后面一步、不采纳、要问清楚……）、指向哪一步。展开 `BUSINESS_HOST_TOOLS` 的业务角色（助理的两个角色、Todo 整理）经这个常量自动带上；有目录的角色要自己在 `host_tools` 里列（Coding 里人直接对话的角色都列了，子任务的角色没列）。SDK 只把它当 AI 的自称记在输入账上，不改账本：不把补充标成做完，做没做看工具回执。补充的编号只在列了这个工具的一轮里给模型看。
+- **补充没有单独的处理说明工具**（第 113 批换包随上游 PS-14 / D-53 删去 `acknowledge-inputs`）：一轮中途进来的补充直接进上下文由模型处理，回执只写运行账上的事实（送达、读到、没读到、撤回、为它问的问题）；做没做看工具回执与步骤板。
 - **动作工具**：`action_tools` 只接受精确引用（capability_id + version + provider_id），调用仍走统一动作服务与逐客户端授权；动作的 `effect`（`read` / `local_write` / `exec` / `external_send` / `destructive`）决定是否要审查、是否对生成插件开放：后两类（`isIrreversible`）默认要问。
 - **审查**：写文件、跑命令、调用写入动作都进 `AgentReviewQueue`，由人批准；批准不等于已发生，执行前再复查授权。
 - **预算**：`AgentRunBudget`（`max_turns`、`max_output_tokens`、`max_total_tokens`、`max_duration_ms`），在 SDK 里真实执行（`tests/agent-budget-prologue.test.ts`）。
@@ -326,7 +326,7 @@ Builder `images` 是宿主持有的 PNG 字节（最多 9 张、总共 12 MiB）
 
 UI 复查只使用隔离验收数据，不截整个工作台；只使用当前选定且声明 `vision: true` 的模型，缺失或失败时不宣称视觉通过。
 
-Work 助理的 Agent 图文材料路径当前最多 6 张图，与 Issue 图文草稿上限一致，入口和适配器均独立检查；直接 inference 的原图上限是 50 张。图片不静默截断，不支持视觉的模型拒绝这轮请求。
+Work 助理的 Agent 图文材料路径不设张数与合计上限（BLIND-20，用户 2026-12-03 定），只受 Work 给运行时配的单项上限与 Home 共用资源池（都在 `prologue-node-port.ts`）及模型本身的限制，运行时拒收时给 `agent.image_over_runtime_size` 或 `agent.images_over_runtime_total`；直接 inference 的原图上限是 50 张。图片不静默截断，不支持视觉的模型拒绝这轮请求。
 
 
 AI通过共同动作服务修改已有对象时，schema声明了读取版本就带上读到的值；平台不再强制（D-29），schema写成可选的不带也能改，带了而对不上由事实主人按自己的规则拒绝。Kernel与助理preflight共用同一次schema校验（`assertActionInput`），错类型等schema错误为`actions.input_invalid`。
@@ -436,7 +436,7 @@ prompt 和执行机制「好」，是看得见的：
 
 **改了提示词之后。** （注：按[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70)／[决定 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)，中央版本表与内容版本门禁已随 `113-2` GA（`#2392`）退役，`113-5` 波 2 退役 `studio:replay` 改由 Isolated Test Sandbox 冒烟接替，`127-1` 以自动计算的默认正文哈希取代提示词 `version` 与 `WORDING_HISTORY`；下文为现役代码过渡说明。）默认正文的含义变了就升 `version`：用户改过这段的，设置里会看到「默认已更新」（`InstructionPrompt.version` 的注释；判断依据是登记处的 `default_updated`）。Agent 提示词在 Manifest 的 `prompts` 声明和正文两处都写版本，两处一起升。判断题面（`system:contextual/*` 与创作台的 `choose.*`）、`io.molis.work.coding/coding-background` 以及所有声明 `override_policy: "protected"` 的受保护提示词，还要在 `tests/prompt-registration.test.ts` 的 `WORDING_HISTORY` 加一行（SHA-256 指纹锁）；其余普通可编辑提示词没有这张表。改完用第 16 节的真实模型小评测。
 
-**改了角色拿到的工具之后。** 角色实际拿到的工具集变了就升角色的 `version`，经共用常量（现在是 `BUSINESS_HOST_TOOLS`）变的也算（统筹 2026-10-19 裁定）：改常量的同一个改动里，展开它的每个角色都升一版，PR 里写出哪些角色多了或少了什么。冻结记录（第 16.4 节）里有角色版本也有 `host_tools`，版本不动而工具变了，按版本比前后两轮就以为角色没变，要逐项比工具列表才看得出来。`BUSINESS_HOST_TOOLS` 先后加过 `board-wait`（#661，业务角色从此能登记等外面的结果，只认 App 登记的只读检查器）和 `acknowledge-inputs`（#713），两次都没升角色版本，按这条补升。
+**改了角色拿到的工具之后。** 角色实际拿到的工具集变了就升角色的 `version`，经共用常量（现在是 `BUSINESS_HOST_TOOLS`）变的也算（统筹 2026-10-19 裁定）：改常量的同一个改动里，展开它的每个角色都升一版，PR 里写出哪些角色多了或少了什么。冻结记录（第 16.4 节）里有角色版本也有 `host_tools`，版本不动而工具变了，按版本比前后两轮就以为角色没变，要逐项比工具列表才看得出来。`BUSINESS_HOST_TOOLS` 先后加过 `board-wait`（#661，业务角色从此能登记等外面的结果，只认 App 登记的只读检查器）和 `acknowledge-inputs`（#713），两次都没升角色版本，按这条补升。例外：子代理角色的版本与同名提示词绑定（`run-start.ts:456` 要求两者相等），工具集变化由展开它的父角色升版本体现，子代理自身不单独升（统筹 2026-12-04 裁定；如助理的 `assistant-delegated`）。
 
 ### 13.2 Skill：可复用的方法与资料
 
@@ -743,7 +743,7 @@ Molis 里叫 Skill（方法）的东西有几种，先分清写的是哪一种�
 | 方法正文：非空、不超过 20,000 字符，同一插件不重复登记 | 宿主登记时（`apps/local-host/src/agent-definitions/agent-definitions.ts`），开跑读取时再核一次（`horizontal/agent-host/src/index.ts` 的 `readSkill`） | 拒绝 |
 | 方法同一版本正文变了；方法要的工具超过角色 | 开跑时（`prologue-methods.ts` 的 `inlineMethods`；SDK 的 `prepareSkillIntent`） | 拒绝 |
 | 打包：`files` 明确列出，没有符号链接和越界路径，不超过 64 MiB；不执行 glob 和 lifecycle script | `molis-work-plugin pack`（`tooling/plugin-cli/src/package-files.ts`） | 拒绝 |
-| 包内容与签名：路径越界或重复、缺入口文件或 `manifest.json`、Manifest 对不上；签名与发布者不符、内容被改过 | `packages/plugin-runtime` 的 `parsePluginPackage`、`verifyPluginPackage`；作者命令 `sign`、`verify` | 拒绝。签名的沙箱包由本人在插件设置里导入：`plugins.install.preview` 检查签名、发布者、包的格式、范围和权限，`plugins.install.confirm` 在本人同意并命名固定发布者后安装，清单写了 `runtime: { scope: "home" }` 的装进 Home，没写的装进项目（[插件开发手册「沙箱包格式与安装」](PLUGIN-DEVELOPMENT.md#沙箱包格式与安装)）；`pack` 打的源码包不是安装器（同一手册「打包与签名」） |
+| 包内容与签名：路径越界或重复、缺入口文件或 `manifest.json`、Manifest 对不上；签名与发布者不符、内容被改过 | `packages/plugin-runtime` 的 `parsePluginPackage`、`verifyPluginPackage`；作者命令 `sign`、`verify` | 拒绝。签名的沙箱包由本人在插件设置里导入：`plugins.install.preview` 检查签名、发布者、包的格式、范围和权限，`plugins.install.confirm` 在本人同意后安装，清单写了 `runtime: { scope: "home" }` 的装进 Home，没写的装进项目（[插件开发手册「沙箱包格式与安装」](PLUGIN-DEVELOPMENT.md#沙箱包格式与安装)）；`pack` 打的源码包不是安装器（同一手册「打包与签名」） |
 | 声明了视图、路由、动作或命令却没交付 | Plugin Runtime 启动插件时（`packages/plugin-runtime/src/contribution.ts`） | 拒绝启动 |
 | Manifest 引用的文件在不在 | 只查入口文件 | 其余不查 |
 | 摘要写得清不清楚、正文是否冗长、Skill 值不值得用 | 没有工具 | 报告：人看，或按 16.6 评测 |

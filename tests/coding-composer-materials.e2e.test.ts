@@ -12,7 +12,7 @@ import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/ending-review.js";
 import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
-import { CODING_BOX, CODING_COMPOSER, CODING_OPEN, CODING_SEND, codingControl, codingType, codingDeliver, codingAdd, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
+import { CODING_BOX, CODING_COMPOSER, CODING_OPEN, CODING_SEND, codingControl, codingType, codingDeliver, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
 
 async function fixture(t: TestContext, answer?: (turn: number) => Promise<Response>, title = "共享来源待办") {
   const prior = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file";
@@ -81,7 +81,7 @@ test("QEA-42 QEA-46: Coding sends a real Todo source once and preserves a reject
   await choose();
   // Coding current references intentionally read the latest owner version when a new round starts.
   const changed = openTodoStore(b.homeDirectory, undefined, b.projectId!);
-  try { changed.update(picked.id, { notes: "后来修改后的白鹭资料" }, undefined, access); } finally { changed.close(); }
+  try { changed.update(picked.id, { notes: "后来修改后的白鹭资料" }, access); } finally { changed.close(); }
   await send("@workspace-notes.txt 请阅读这份待办材料");
   await child.waitFor("window.materialCommands.length === 1 && document.querySelector('[data-coding-workbench]').textContent.includes('已阅读本次材料')", 30_000);
   await b.waitFor(`document.querySelector(${JSON.stringify(CODING_BOX)}).value === '' && !document.querySelector(${JSON.stringify(CODING_COMPOSER + " .mw-upload")})`);
@@ -114,7 +114,15 @@ test("QEA-42 QEA-46: Coding sends a real Todo source once and preserves a reject
 for (const both of [false, true]) test(`QEA-42 QEA-46 QEA-65: mixed choices recover ${both ? "both saved and one-shot failures" : "a saved failure"} without automatic resend`, { timeout: 180_000 }, async t => {
   const f = await fixture(t, undefined, '共享来源待办<img src=x onerror="globalThis.materialInjected=1">'); if (!f) return;
   const { b, child, requests, access, picked, choose, send } = f;
-  await b.evaluate(codingAdd("materials"));
+  // Opening the picker must use a fresh gesture after the fixture's earlier click expires.
+  await b.waitFor("!navigator.userActivation.isActive");
+  await b.click(`${CODING_COMPOSER} [data-composer-add]`);
+  const commands = `${CODING_COMPOSER} [data-compose-menu]:not([hidden]) [data-composer-command]`;
+  const materials = `[...document.querySelectorAll(${JSON.stringify(commands)})]
+    .find(row => row.checkVisibility() && row.querySelector('.mw-menu__shortcut')?.textContent.trim() === '/materials')`;
+  await b.waitFor(`Boolean(${materials})`);
+  const command = await b.evaluate<string>(`(${materials}).dataset.composerCommand`);
+  await b.click(`${commands}[data-composer-command=${JSON.stringify(command)}]`);
   await b.waitFor("document.querySelector('.knowledge-picker')?.open === true");
   await b.waitFor("[...document.querySelectorAll('[data-knowledge-picker-list] li')].some(row => row.textContent.includes('共享来源待办') && row.querySelector('input[type=checkbox]'))", 20_000);
   await b.evaluate("[...document.querySelectorAll('[data-knowledge-picker-list] li')].find(row => row.textContent.includes('共享来源待办')).querySelector('input[type=checkbox]').click()");

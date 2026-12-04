@@ -167,9 +167,9 @@ async function codingJobs() {
       // The Host starts the round under the continuation's key when one may go on: it is taken up, once.
       if (held?.continuation.state === "eligible") held.continuation.state = "started";
       held ??= { session_id: "sdk",
-        wait: { wait_id: "w1", session_id: "sdk", run_id: "r1", graph_id: "g", node_id: "session", by: "agent", reason: "等答复", mode: "all", until: "success", on_failure: "block",
+        wait: { wait_id: "w1", session_id: "sdk", run_id: "r1", taskboard_id: "g", node_id: "session", by: "agent", reason: "等答复", mode: "all", until: "success", on_failure: "block",
           deadline_at: now(), conditions: [{ kind: "envelope", ref: "m1", label: "会话「改接口」的答复", last: { status: "pending", at: now() } }], state: "waiting", created_at: now() },
-        continuation: { graph_id: "g", node_id: "session", session_id: "sdk", request_key: "g.w1", state: "armed", auto: true } };
+        continuation: { taskboard_id: "g", node_id: "session", session_id: "sdk", request_key: "g.w1", state: "armed", auto: true } };
       return { ref: { session_id: "sdk", run_id: `r${calls.startRun}` }, frozen: {} } as Output;
     }
     if (id === agent.waitRun.capability_id) return { version: "v1", view: { ref: input[1], phase: "completed", frozen: { role_id: "builder", text_materials: [] }, turns: [], activity: [], awaiting_input: [] } } as Output;

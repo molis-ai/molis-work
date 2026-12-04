@@ -67,21 +67,14 @@ for (const { boundary, action } of scenarios) {
         return bound;
       });
     }
-    if (hasSupplement) {
-      const fetchModel = globalThis.fetch;
-      let heldModel = false;
-      t.mock.method(globalThis, "fetch", async (...args: Parameters<typeof fetch>) => {
-        const response = await fetchModel(...args);
-        const body = args[1]?.body;
-        if (!heldModel && body && /"model"\s*:\s*"fixture"/.test(typeof body === "string" ? body : Buffer.from(body as Uint8Array).toString())) {
-          heldModel = true; modelReached.resolve(); await modelGate.promise;
-        }
-        return response;
-      });
-    }
-    await connectorAssistantModel(t, home.home, (_body, turn) => hasSupplement && turn === 1
+    // The first model request is held in flight (the scripted server answers only after the gate opens).
+    let heldModel = false;
+    await connectorAssistantModel(t, home.home, async (body, turn) => {
+      if (hasSupplement && !heldModel && body.model === "fixture") { heldModel = true; modelReached.resolve(); await modelGate.promise; }
+      return hasSupplement && turn === 1
       ? { name: "list-memories", input: {} } : turn === (hasSupplement ? 2 : 1)
-        ? { name: "remember", input: { text, said: text, scope: "personal" } } : "已处理。", undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+        ? { name: "remember", input: { text, said: text, scope: "personal" } } : "已处理。";
+    }, undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
     const sent = await home.web.post<AssistantSendResult>("/api/assistant/send", { text: hasSupplement ? "整理本周安排" : text, request_id: randomUUID() });
     let inputId: string | undefined, unrelatedId: string | undefined;
     if (hasSupplement) {

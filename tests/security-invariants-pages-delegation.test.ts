@@ -7,6 +7,7 @@ import { extractActionDelegation, inspectActionDeclarations, parsePluginManifest
 import { actionDelegationMatches } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionDelegationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createPagesActionHandlers, ownPagesStores, pagesActions, pagesManifest, PagesStore, PAGES_DATABASE, PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS, PAGES_SUBJECT_KIND, PAGES_FOLDER_KIND, type PagesSql } from "@molis-ai/molis-work-plugin-pages";
+import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
 import { goalsDeliverableActions, goalsArtifactInputActions } from "@molis-ai/molis-work-plugin-goals";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -42,8 +43,8 @@ test("APR-07/08: Pages declares real effects; a content grant cannot acquire mov
   assert.deepEqual(inspectActionDeclarations(PAGES_ACTIONS, undefined), []);
   parsePluginManifest(pagesManifest);
   const effects = (input: unknown) => extractActionDelegation(pagesActions.update.action, input);
-  assert.deepEqual(effects({ id: "doc", markdown: "First", starred: false, expected_version: 1 }), { state: "resolved", operations: [{ key: "edit", targets: { document: "doc" } }] });
-  assert.deepEqual(effects({ id: "doc", markdown: "Second", folder_id: "", goal_id: "", expected_version: 2 }), { state: "resolved", operations: [
+  assert.deepEqual(effects({ id: "doc", markdown: "First", starred: false }), { state: "resolved", operations: [{ key: "edit", targets: { document: "doc" } }] });
+  assert.deepEqual(effects({ id: "doc", markdown: "Second", folder_id: "", goal_id: "" }), { state: "resolved", operations: [
     { key: "edit", targets: { document: "doc" } }, { key: "move", targets: { document: "doc", folder: "" } }, { key: "associate", targets: { document: "doc", goal: "" } },
   ] });
   const reference = { provider_id: pagesManifest.plugin_uuid, capability_id: "pages.update", version: 1 };
@@ -55,7 +56,7 @@ test("APR-07/08: Pages declares real effects; a content grant cannot acquire mov
     if (extracted.state !== "resolved") throw new Error("unresolved fixture");
     return actionDelegationMatches(scope, { kind: "action-objects", action: reference, declaration_digest: "decl-1", provider_installation_generation: "install-1", operations: extracted.operations, target_owners: { document: owner, folder: null, goal: null } });
   };
-  assert.equal(matches({ id: "doc", markdown: "Another body", expected_version: 9 }), true);
+  assert.equal(matches({ id: "doc", markdown: "Another body" }), true);
   assert.equal(matches({ id: "doc", markdown: "Changed", folder_id: "" }), false);
   assert.equal(matches({ id: "doc", title: "Changed", goal_id: "" }), false);
   assert.deepEqual(extractActionDelegation(pagesActions.create.action, { title: "New" }), { state: "resolved", operations: [{ key: "create", targets: { folder: "", goal: "" } }] });
@@ -131,7 +132,8 @@ test("APR-08: Pages presentation reads names once, excludes bodies and other pro
   f.reads.length = 0;
   await assert.rejects(f.bound.invoke(pagesActions.presentation, { subjects: [...subjects, subjects[0]!], fields: ["title"] }), { code: "actions.input_invalid" });
   await assert.rejects(f.service.invoke({ ...caller, permissions: [] }, pagesActions.presentation, { subjects: [subjects[0]!], fields: ["title"] }), { code: "actions.forbidden" });
-  await assert.rejects(f.service.invoke({ ...caller, project_id: "b" }, pagesActions.presentation, { subjects: [subjects[0]!], fields: ["title"] }), { code: "actions.scope_mismatch" });
+  // Registered for project a only: a caller in b gets the same refusal as for an id registered nowhere (#2563).
+  await assert.rejects(f.service.invoke({ ...caller, project_id: "b" }, pagesActions.presentation, { subjects: [subjects[0]!], fields: ["title"] }), { code: "actions.missing" });
   assert.equal(f.reads.length, 0, "rejected calls do not read the library");
   f.store.update(documents[0]!.id, { title: "New title" }); f.store.delete(documents[1]!.id);
   const current = await f.bound.invoke(pagesActions.presentation, { subjects: [subjects[0]!, subjects[1]!, { kind: PAGES_SUBJECT_KIND, id: foreign.id }, { kind: "alien", id: foreign.id }], fields: ["title"] });
@@ -140,24 +142,23 @@ test("APR-08: Pages presentation reads names once, excludes bodies and other pro
   assert.equal(current.items[0]!.revision, "2"); assert.doesNotMatch(JSON.stringify(current), /Secret/);
 });
 
-test("APR-07/08: publication cannot apply a stale association, and a current explicit pin uses the same Goal on both sides", async t => {
+test("APR-07/08: publication pins the document's current association, and an explicit pin uses the same Goal on both sides", async t => {
   const f = await publicationFixture(t);
   const { document: original } = await f.bound.invoke(pagesActions.create, { title: "Approved", goal_id: "original-goal", body: body("Approved text") });
-  const { document: edited } = await f.bound.invoke(pagesActions.update, { id: original.id, goal_id: "other-goal", expected_version: original.version });
-  for (const goal_id of ["", undefined, "original-goal"]) {
-    await assert.rejects(f.bound.invoke(pagesActions.promote, { id: original.id, ...(goal_id === undefined ? {} : { goal_id }), expected_version: original.version }), { code: "pages.conflict" });
-    assert.deepEqual(await f.artifacts(original.id), []);
-    assert.deepEqual((await f.bound.invoke(pagesActions.get, { id: original.id })).document, edited);
-  }
-  const { document: saved, artifact } = await f.bound.invoke(pagesActions.promote, { id: original.id, goal_id: "", expected_version: edited.version });
-  assert.equal(artifact.version, 1);
+  const { document: edited } = await f.bound.invoke(pagesActions.update, { id: original.id, goal_id: "other-goal" });
+  // A pin without a Goal takes the association the document has now, not the one it was created with.
+  const first = await f.bound.invoke(pagesActions.promote, { id: original.id });
+  assert.equal(first.artifact.version, 1); assert.equal(first.document.goal_id, "other-goal");
+  assert.equal(((await f.artifacts(original.id))[0]?.payload as { goal_id?: string } | undefined)?.goal_id, "other-goal");
+  const { document: saved, artifact } = await f.bound.invoke(pagesActions.promote, { id: original.id, goal_id: "" });
+  assert.equal(artifact.version, 2);
   assert.equal(saved.goal_id, ""); assert.equal(saved.publication_pending, undefined);
   assert.deepEqual((await f.bound.invoke(pagesActions.get, { id: original.id })).document, saved);
-  const [version] = await f.artifacts(original.id);
+  const version = (await f.artifacts(original.id)).find((entry: { version: number }) => entry.version === 2);
   assert.deepEqual(version?.payload, { title: edited.title, page_id: edited.id, goal_id: "", body: edited.body });
 });
 
-test("APR-07/08: actual Pages writes still reject wrong targets and stale versions without side effects, and ignore undeclared fields", async t => {
+test("APR-07/08: actual Pages writes still reject wrong targets without side effects, never overwrite a later body from an older read, and ignore undeclared fields", async t => {
   const f = fixture(); t.after(() => f.close());
   const document = (await f.bound.invoke(pagesActions.create, { title: "Original", markdown: "Original" })).document;
   const other = fixture(); t.after(() => other.close());
@@ -167,11 +168,19 @@ test("APR-07/08: actual Pages writes still reject wrong targets and stale versio
   ]) await assert.rejects(f.bound.invoke(pagesActions.update, input), { code: "pages.not_found" });
   assert.deepEqual(f.store.get(document.id), document);
   // An undeclared field is dropped before the handler (batch 113 W1-b): the update is the declared one.
-  const edited = (await f.service.invoke(caller, pagesActions.update, { id: document.id, markdown: "Later body", expected_version: document.version, extra: "not declared" }) as { document: typeof document }).document;
+  const edited = (await f.service.invoke(caller, pagesActions.update, { id: document.id, markdown: "Later body", read_version: document.version, extra: "not declared" }) as { document: typeof document }).document;
   const persisted = f.store.get(document.id);
-  await assert.rejects(f.bound.invoke(pagesActions.update, { id: document.id, markdown: "Must not overwrite", expected_version: document.version }), { code: "pages.conflict" });
-  assert.deepEqual(f.store.get(document.id), persisted);
-  assert.deepEqual(persisted.body, { type: "doc", content: [{ type: "paragraph", attrs: { note: "" }, content: [{ type: "text", text: "Later body" }] }] });
+  const later = { type: "paragraph", attrs: { note: "" }, content: [{ type: "text", text: "Later body" }] };
+  assert.deepEqual(pagesBodyContent(persisted.body), { type: "doc", content: [later] });
   assert.equal(persisted.version, edited.version);
   assert.equal(JSON.stringify(persisted).includes("not declared"), false, "the dropped field is stored nowhere in the page");
+  // Roadmap item 75 (保存合并): was "a save on an older read is refused (pages.conflict)". Now it lands without overwriting:
+  // both saves changed the one block that read had, so both are kept: this save's where the block stood, the later body right
+  // after it as a marked copy of it.
+  const merged = (await f.bound.invoke(pagesActions.update, { id: document.id, markdown: "Must not overwrite", read_version: document.version })).document;
+  const stored = f.store.get(document.id).body;
+  assert.deepEqual(pagesBodyContent(stored), { type: "doc", content: [{ ...later, content: [{ type: "text", text: "Must not overwrite" }] }, later] });
+  const blocks = stored.content as { attrs: { id: string; copy_of?: string } }[];
+  assert.equal(blocks[1]?.attrs.copy_of, blocks[0]?.attrs.id, "the later body is kept and marked as the other version");
+  assert.equal(merged.version, edited.version + 1);
 });

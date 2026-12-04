@@ -3,6 +3,9 @@ import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/action
 // Current Host and review refusals kept their caller-error status at the shared exit.
 export const agentErrors = defineErrorCodes("agent", {
   history_invalid: 'invalid', history_waiting: 'unavailable', history_scope: 'forbidden',
+  /** The model's runtime would not take a picture of this round, for its own size or for all it already holds: its own words are in `details.reason`. */
+  image_over_runtime_size: "too_large",
+  images_over_runtime_total: "too_large",
   answer_invalid: "invalid",
   capability_unavailable: "invalid",
   collaboration_check_not_read: "forbidden",
@@ -21,12 +24,12 @@ export const agentErrors = defineErrorCodes("agent", {
   input_not_origin: "invalid",
   model_not_configured: "invalid",
   memory_conflict: "conflict",
-  memory_promotion_record_pending: "conflict",
   memory_read_changed: "conflict",
   offer_mismatch: "forbidden",
   offer_unknown: "not_found",
   pending_not_open: "invalid",
   pending_unknown: "invalid",
+  plan_not_admitted: "invalid",
   pinned_revision_mismatch: "conflict",
   review_already_decided: "invalid",
   review_expired: "invalid",

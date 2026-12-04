@@ -13,13 +13,13 @@
 | [src/service.ts](src/service.ts) | `EvaluationService`：全部 `evaluation.*@1` 公开动作、懒打开与项目删除清理入口 |
 | [src/run-executor.ts](src/run-executor.ts) | 单次评测运行编排：读取／回放采集、规则判定、未知原因归拢与留存衔接 |
 | [src/observation-bridge.ts](src/observation-bridge.ts) | 经 `ActionClient` 调用 `system.observation`（`use: "evaluation"`）读取记录、证据、覆盖与管理留存 |
-| [src/store.ts](src/store.ts) | `<Home>/evaluation/evaluation.db` 读写：样本版本冻结校验、运行入库、人工复查追加与项目删除清理 |
+| [src/store.ts](src/store.ts) | 评测的表在 Home 块 `observation`（`<Home>/observation/observation.db`）里的读写，每次调用借用一次：样本版本冻结校验、运行入库、人工复查追加 |
 | [src/rules.ts](src/rules.ts) | 三类判定规则引擎（确定性检查、带标识与版本的评估器、人工对照标准）及证据追溯指针 |
 | [src/unknown-and-funnel.ts](src/unknown-and-funnel.ts) | 覆盖缺口与窗口未完转化为 `unknown`、呈现→查看→采用→返工分阶段漏斗计数与运行条件提取 |
 | [src/comparison-and-metrics.ts](src/comparison-and-metrics.ts) | 跨版本六阶段对比（`understanding`～`delivery`）与按 `tuning`／`validation` 分桶的群体指标汇总 |
 | [src/replay.ts](src/replay.ts) | 隔离回放执行器：进入 `replay` 来源作用域并阻断外部发送与连接器副作用 |
 | [src/errors.ts](src/errors.ts) | `evaluation.*` 动作错误码工厂 |
-| [src/schema.ts](src/schema.ts) | 库 `<Home>/evaluation/evaluation.db` 的建表基线 |
+| [src/schema.ts](src/schema.ts) | 评测的表 `EVALUATION_HOME_TABLES`（块 `observation`，可重复执行的建表语句，无版本）与删项目时删的行（`forgetProject`） |
 
 设计与取舍见 [specs/observation-collection/evaluation-path-design.md](../../specs/observation-collection/evaluation-path-design.md)。
 
@@ -46,7 +46,7 @@ node scripts/run-tests.mjs tests/evaluation-service.test.ts tests/security-invar
 
 ## 开发要求
 
-- 负责：`<Home>/evaluation/evaluation.db`（`evaluation_samples`、`evaluation_runs`、`evaluation_reviews`），以及 `evaluation.samples.{put,list,remove}@1`、`evaluation.runs.{execute,get,list,compare}@1`、`evaluation.reviews.record@1`、`evaluation.metrics.summarize@1` 九个动作、隔离回放外部副作用门卫与删项目时的评测记录清理。
+- 负责：Home 块 `observation` 里的 `evaluation_samples`、`evaluation_runs`、`evaluation_reviews`（由宿主名单 `HOME_DATABASE_TABLES` 登记；不开自己的库，宿主启动时不为评测开库，存储按调用借用），以及 `evaluation.samples.{put,list,remove}@1`、`evaluation.runs.{execute,get,list,compare}@1`、`evaluation.reviews.record@1`、`evaluation.metrics.summarize@1` 九个动作、隔离回放外部副作用门卫与删项目时的评测记录清理。
 - 不负责：原始工作记录、证据密文、覆盖登记与样本留存本身（归 `horizontal/observation`）；任何插件业务事实与成果库（归各自事实主人）；模型执行核（归 `horizontal/agent-host`）。
 - 公开入口：`@molis-ai/molis-work-service-evaluation`（`src/index.ts`）；合同 `@molis-ai/molis-work-contracts/services/evaluation`。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`。依赖方向只向下：不 import `apps/`、任何插件包或另一个横向服务的实现（隔离回放作用域由宿主通过 `runInReplayScope` 端口注入）。

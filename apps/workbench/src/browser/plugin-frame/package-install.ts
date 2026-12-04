@@ -50,7 +50,6 @@ const failureCopy = new Map<string, string>([
   ["plugin.package_invalid", "package-invalid"],
   ["plugin.signature_invalid", "signature-invalid"],
   ["plugin.signer_mismatch", "signature-invalid"],
-  ["plugin.publisher_revoked", "publisher-revoked"],
   ["plugin.definition_conflict", "publisher-conflict"],
   ["plugin.id_namespace_conflict", "publisher-conflict"],
   ["plugin.upgrade_required", "version-refused"],
@@ -112,11 +111,6 @@ export function pagePackageInstall(
     }
     if (held) surface.querySelector<HTMLElement>("[data-install-focus],[role=status]")?.focus({ preventScroll: true });
   };
-  scope.listen(document, "molis-work:language-changed", () => {
-    if (!current) return;
-    current.area.surface.setAttribute("aria-label", t("common.package-install.install-confirmation-owner", { owner: owner() }));
-    draw(current, true);
-  });
   const answer = (entry: Entry, outcome: UiPackageInstallOutcome) => {
     if (!entry.answered) {
       entry.answered = true;
@@ -153,8 +147,7 @@ export function pagePackageInstall(
       const sheet = await ask<PackageInstallSheet>({ operation: "preview", bundle: entry.bundle });
       if (!live(entry)) return;
       entry.sheet = sheet;
-      entry.stage = sheet.publisher.trusted ? "review" : "untrusted";
-      if (!sheet.publisher.trusted) entry.code = "host.package_install.publisher_untrusted";
+      entry.stage = "review";
     } catch (error) {
       if (!live(entry) || (error as { name?: string }).name === "AbortError") return;
       failed(entry, error);
@@ -250,7 +243,6 @@ export function pagePackageInstall(
     retry: (entry) => {
       if (entry.stage === "failed") void read(entry);
     },
-    settings: () => settings(),
     manage: () => settings(),
     open: (entry) => {
       if (entry.stage === "done" && entry.surface) open(entry.surface);

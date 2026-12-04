@@ -135,7 +135,7 @@ function draw(index: number) {
 
 test("DEL-06 BL-coding-change-reader-narrow-toolbar: a fixed change shows deletions and keeps its toolbar and file row in view", { timeout: 120_000 }, async t => {
   const opened = await openCoding(t); if (!opened) return;
-  const { evaluate, waitFor, start, openItem, command, sessionId, setViewport, click, owner } = opened;
+  const { evaluate, waitFor, start, openItem, command, sessionId, setViewport, click, owner, intercept } = opened;
   const evidence = reviewEvidenceUrl("coding-changeset-deleted/");
   if (shouldSaveReviewScreenshots()) await mkdir(evidence, { recursive: true });
   const shot = async (name: string) => { if (shouldSaveReviewScreenshots()) await writeFile(new URL(name, evidence), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64")); };
@@ -143,8 +143,8 @@ test("DEL-06 BL-coding-change-reader-narrow-toolbar: a fixed change shows deleti
   const session = await start("删掉旧配置");
   const files = content.files.map(({ path, kind, added_lines, removed_lines, review }) => ({ path, kind, added_lines, removed_lines, review: { decision: review.decision, execution: review.execution } }));
   const body = (index: number) => ({ ...draw(index), change: { files }, reference: { artifact_id: "artifact-del", version: 1 }, saved_at: "2026-11-21T00:00:00.000Z", view_mode: "write", net_groups: [], output: null });
-  await evaluate(`fakes.push({method:'GET',path:'change_index=1',body:${JSON.stringify(body(1))}},
-    {method:'GET',path:'change_index=0',body:${JSON.stringify(body(0))}},{method:'POST',path:'/changeset/output',body:{}})`);
+  const fixedChanges = [{ method: "GET", path: "change_index=1", body: body(1) }, { method: "GET", path: "change_index=0", body: body(0) }, { method: "POST", path: "/changeset/output", body: {} }];
+  await evaluate(`fakes.push(...${JSON.stringify(fixedChanges)})`);
   const item = `coding-changeset:${encodeURIComponent(session)}:run-del`;
   await openItem(item);
   const reader = `document.querySelector('${coding} [data-coding-change-reader]')`;
@@ -180,12 +180,16 @@ test("DEL-06 BL-coding-change-reader-narrow-toolbar: a fixed change shows deleti
   })()`);
   for (const [locale, label] of [["zh", "设为变更输出"], ["en", "Use as change output"]] as const) {
     if (locale === "en") {
-      await owner.evaluate(`(() => {
-        const link = document.createElement('a'); link.dataset.uiLanguage = 'en';
-        link.href = '/locale?lang=en'; document.body.append(link); link.click(); link.remove();
-      })()`);
-      await waitFor("document.documentElement.lang === 'en'");
+      // Rule 93: the language change loads the page again, and Coding's page with it; its fixed change set has no real data,
+      // so the page loaded again gets the same request hooks and answers before the change is opened.
+      await owner.navigate(() => owner.evaluate(`setTimeout(() => { const link = document.createElement('a'); link.dataset.uiLanguage = 'en';
+        link.href = '/locale?lang=en'; document.body.append(link); link.click(); })`));
+      await owner.waitFor("document.readyState === 'complete' && document.documentElement.lang === 'en'", 30_000);
+      await intercept();
+      await waitFor(`document.documentElement.lang === 'en' && !!document.querySelector('${coding}')`, 30_000);
+      await evaluate(`fakes.push(...${JSON.stringify(fixedChanges)})`);
       await openItem(item);
+      await waitFor(`!${reader}.hidden && ${reader}.querySelectorAll('[data-coding-change-index]').length === 2`, 30_000);
       await waitFor(`${outputButton}.textContent === ${JSON.stringify(label)}`);
       await selectRemoved();
     }
@@ -207,7 +211,13 @@ test("DEL-06 BL-coding-change-reader-narrow-toolbar: a fixed change shows deleti
   }
   await setViewport(390, 844, true);
   assert.ok(await evaluate(`${outputButton}.getBoundingClientRect().height >= 44`), "the narrow output button keeps a touch target");
+  // Coding's frame got keyboard focus from the real click that opened the session; the language change loaded it again (rule 93),
+  // like any reload, and nothing has pressed inside the new frame since. The person presses into it (the removed file, already
+  // chosen) before moving on with the keyboard: on the Linux runners' Chrome a frame that was never pressed keeps no focus.
+  await click(`${coding} [data-coding-change-reader] [data-coding-change-index="1"]`);
+  await waitFor(`${reader}.querySelector('[data-coding-change-index="1"]').getAttribute('aria-pressed') === 'true' && !!${reader}.querySelector('.mw-diff-rows li[data-kind=delete]')`, 15_000);
   await evaluate(`${reader}.querySelector('[data-coding-change-patch]').focus()`);
+  assert.equal(await evaluate(`document.hasFocus() && document.activeElement === ${reader}.querySelector('[data-coding-change-patch]')`), true, "the patch holds the focus");
   const tab = { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 };
   await command("Input.dispatchKeyEvent", { ...tab, type: "rawKeyDown" }, sessionId);
   await command("Input.dispatchKeyEvent", { ...tab, type: "keyUp" }, sessionId);

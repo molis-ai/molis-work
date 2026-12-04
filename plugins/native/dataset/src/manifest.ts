@@ -5,6 +5,8 @@ import {
   DATASET_ARTIFACT_TYPE_ID,
   DATASET_PLUGIN_ID,
   DATASET_PROJECT_PLUGIN_ID,
+  DATASET_BODY_BYTES,
+  DATASET_TABLE_BODY_BYTES,
 } from "./contract.js";
 import { DATASET_UI_CONTRIBUTION_ID } from "./ui.js";
 import { datasetActions, datasetContentActions, DATASET_ACTION_PERMISSIONS } from "./actions.js";
@@ -13,10 +15,6 @@ import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
 import { DATASET_DATABASE } from "./database.js";
 
 export { DATASET_PLUGIN_ID, DATASET_PROJECT_PLUGIN_ID };
-
-/** The Host's current HTTP body bound for Dataset's project routes; `dataset.import` carries up to 2,000,000 CSV characters as JSON. */
-const DATASET_BODY_BYTES = 1_000_000;
-const DATASET_IMPORT_BODY_BYTES = 8_000_000;
 
 export const datasetManifest: PluginManifest = {
   plugin_uuid: DATASET_PLUGIN_ID,
@@ -38,14 +36,14 @@ export const datasetManifest: PluginManifest = {
   databases: { partition: DATASET_DATABASE },
   routes: [
     { route_id: "dataset.list", method: "GET", path: "/datasets" },
-    { route_id: "dataset.create", method: "POST", path: "/datasets", max_body_bytes: DATASET_BODY_BYTES },
+    { route_id: "dataset.create", method: "POST", path: "/datasets", max_body_bytes: DATASET_TABLE_BODY_BYTES },
     { route_id: "dataset.get", method: "GET", path: "/datasets/:id" },
-    { route_id: "dataset.update", method: "POST", path: "/datasets/:id", max_body_bytes: DATASET_BODY_BYTES },
+    { route_id: "dataset.update", method: "POST", path: "/datasets/:id", max_body_bytes: DATASET_TABLE_BODY_BYTES },
     { route_id: "dataset.delete", method: "POST", path: "/datasets/:id/delete", max_body_bytes: DATASET_BODY_BYTES },
     { route_id: "dataset.promote", method: "POST", path: "/datasets/:id/promote", max_body_bytes: DATASET_BODY_BYTES },
     { route_id: "dataset.generate", method: "POST", path: "/datasets/:id/generate-column", max_body_bytes: DATASET_BODY_BYTES },
     { route_id: "dataset.generate-ai", method: "POST", path: "/datasets/:id/generate-ai-column", max_body_bytes: DATASET_BODY_BYTES },
-    { route_id: "dataset.import", method: "POST", path: "/datasets/:id/import-csv", max_body_bytes: DATASET_IMPORT_BODY_BYTES },
+    { route_id: "dataset.import", method: "POST", path: "/datasets/:id/import-csv", max_body_bytes: DATASET_TABLE_BODY_BYTES },
     { route_id: "dataset.export", method: "GET", path: "/datasets/:id/export" },
     { route_id: "dataset.versions", method: "GET", path: "/datasets/:id/versions" },
     { route_id: "dataset.snapshot", method: "POST", path: "/datasets/:id/versions", max_body_bytes: DATASET_BODY_BYTES },

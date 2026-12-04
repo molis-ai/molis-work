@@ -113,7 +113,7 @@ export const ASSISTANT_STEP_ROW_FACTORY_SCRIPT = String.raw`(input) => {
     unfolded = true; paint();
     row.querySelector('[data-ix-step="3"]')?.focus();
   });
-  return { paint, retitle, offer(message, unconfirmed) { offerNode = offerNode?.remove(); offer = { message, unconfirmed }; paint(); } };
+  return { paint, offer(message, unconfirmed) { offerNode = offerNode?.remove(); offer = { message, unconfirmed }; paint(); } };
 }`;
 
 /**

@@ -104,7 +104,7 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
 function originalForStart(body: Record<string, unknown>, beforeWrite: CodingBeforeWrite) {
   const original = beforeWrite.original_input;
   if (!original || original.text !== body.task || body.plan_revision !== undefined || body.reask !== undefined
-    || body.continued_from !== undefined || body.continue_step_board_of !== undefined || body.origin_task !== undefined || body.wait_for !== undefined) return undefined;
+    || body.continued_from !== undefined || body.continue_plan_of !== undefined || body.origin_task !== undefined || body.wait_for !== undefined) return undefined;
   const { input_id, text, written_by, occurred_at } = original;
   return { input_id, text, written_by, occurred_at };
 }
@@ -218,7 +218,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const savedInput=execution.sessions.inputs.read(record.session_id);
   // Continuing an earlier round's unfinished graph uses that round's own confirmed revision, whatever the draft is now.
   const original_input = originalForStart(body, beforeWrite), continued_from = continuedOriginal(body, record.runtime_session_id);
-  const continueOf = body.continue_step_board_of === undefined ? undefined : text(body.continue_step_board_of, "coding.field.continued-run", 200);
+  const continueOf = body.continue_plan_of === undefined ? undefined : text(body.continue_plan_of, "coding.field.continued-run", 200);
   if (continueOf !== undefined && (typeof body.plan_revision !== "number" || !Number.isSafeInteger(body.plan_revision) || !["execute", "parallel"].includes(String(body.intent)))) throw codingFailure("coding.server.continue-plan");
   const draft = body.plan_revision === undefined || continueOf !== undefined ? null : execution.sessions.plan(projectId, record.session_id);
   if (continueOf === undefined && body.plan_revision !== undefined && (!draft?.confirmed || draft.revision !== body.plan_revision || !["execute", "parallel"].includes(String(body.intent)))) throw codingFailure("coding.server.plan-confirm-first");
@@ -311,9 +311,9 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const codeRevision = await roundCodeRevision(a, beforeWrite, workspace.workspace_id, tree);
   const start = async (mode: "session" | "digest") => codingActions(a.context, beforeWrite).invoke(agent.startRun, [record.runtime_id, { session, directory, task: mode === "digest" ? (await digestFor()).text : task, ...(original_input ? { original_input } : {}), ...(continued_from ? { continued_from } : {}), role_id: role, text_materials, ...(image_materials.length ? { image_materials } : {}), character, ...(character_skill_ids === undefined ? {} : {character_skill_ids}), ...(subagent_workspaces.length ? { subagent_workspaces } : {}),
     ...(plan ? { execution_plan: { source: plan.confirmed!, title: plan.content.title, steps: executionSteps(plan.content) } } : {}),
-    ...(continueOf !== undefined ? { continue_step_board_of: continueOf } : {}),
-    // A round that waited for other work takes over the item it waited as.
-    ...(typeof body.queued_work_id === "string" ? { queued_work_id: body.queued_work_id } : {}),
+    ...(continueOf !== undefined ? { continue_plan_of: continueOf } : {}),
+    // A round queued behind another conversation takes over the cell that waited (named by its wait).
+    ...(typeof body.queued_wait_id === "string" ? { queued_wait_id: body.queued_wait_id } : {}),
     // Listed in the project's work by the name the person sees (a new session is named from its first task).
     session_title: firstRound && record.title === DEFAULT_SESSION_TITLE ? codingSessionTitleFrom(task) : record.title,
     ...(mode === "digest" ? { history: "digest" as const } : {}),

@@ -7,6 +7,7 @@ import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-wor
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
+import { observed } from "./fixtures/observation-block.js";
 
 // OCL-03, OCL-11 (specs/observation-collection/spec.md; design §4「助理」): a turn the person sends, the round it starts and what they do to
 // the work afterwards are joined: the send and its round share one call number, and each panel write names its work. The person's own
@@ -21,7 +22,7 @@ test("OCL-03 OCL-11: an Assistant turn, its round and the person's later writes 
   await untilSetup(async () => (await home.web.get<AssistantWorkView>(`/api/assistant/works/${work}`)).work.state === "completed" || undefined, "Assistant completed");
   await home.web.post(`/api/assistant/works/${work}/draft`, { draft: "还没发出去的半句话" });
   const layer = home.host.observation!.layer; layer.flush();
-  const all = readRecords(layer.writer.database()!.db, { limit: 5000 });
+  const all = observed(layer, db => readRecords(db, { limit: 5000 }))!.value;
   const steps = all.filter(record => record.fact === "assistant.work");
   assert.deepEqual(steps.map(record => [record.stage, record.work.work_ref, record.actor.actor_id, record.project_id]),
     [["send", work, steps[0]!.actor.actor_id, null], ["works.draft", work, steps[0]!.actor.actor_id, null]]);

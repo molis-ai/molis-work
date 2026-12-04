@@ -107,7 +107,7 @@ test('Host sync: delayed fixed Artifact versions restore a waiting document with
   // Artifact history is a platform owner; selecting it does not install or enable a plugin.
   await a.save({...a.policy(),selections:[selection,artifactSyncSelection]});await a.run();assert.equal(a.status().error,null);
   await b.run();assert.equal(b.status().error,null);
-  const restored=f.withStore(1,s=>s.get(page.id),project.project_id);assert.equal(restored.artifact_id,'linked-artifact');assert.equal(restored.artifact_version,1);assert.deepEqual(restored.body,body('完整正文'));
+  const restored=f.withStore(1,s=>s.get(page.id),project.project_id);assert.equal(restored.artifact_id,'linked-artifact');assert.equal(restored.artifact_version,1);assert.deepEqual(restored.body,page.body,'the waiting document arrives exactly as the sending Home stores it (block ids included, roadmap item 75)');
   await runtimes[1]!.withCatalog({homeDirectory:f.homes[1]},c=>{
     const p=c.listProjects().find(p=>p.project_id===project.project_id)!;const db=new LocalProjectDatabase(p.database_path);
     try{const owner=new ArtifactsModule({db:db.db,appendEvent:e=>db.appendEvent(e)});assert.equal(owner.query.listArtifactVersions(p.project_id,'linked-artifact').length,2);assert.equal(owner.query.getArtifactVersion(p.project_id,{artifact_id:'linked-artifact',version:1})!.lifecycle_state,'archived');}finally{db.close();}
@@ -140,6 +140,65 @@ test('Artifact Host refuses an account or space that does not own its Home',t=>{
   const f=fixture(t);
   assert.throws(()=>createPersonalArtifactRegistration(f.homes[0],f.space.spaceId,'bob',()=>{},withMolisWorkProjectCatalog),{code:'host.version_sync_scope'});
   assert.throws(()=>createPersonalArtifactRegistration(f.homes[0],'foreign-space','alice',()=>{},withMolisWorkProjectCatalog),{code:'host.version_sync_scope'});
+});
+
+test('T5 Artifact Host exposes the selected project journal through bounded conflict pagination', async t => {
+  const f = fixture(t);
+  const [home] = f.homes;
+  let active = true;
+  const authorize = () => { if (!active) throw new Error('owner revoked'); };
+  const project = await withMolisWorkProjectCatalog({homeDirectory:home}, catalog => catalog.ensurePersonalSpace('alice'));
+  const store = new LocalProjectDatabase(project.database_path);
+  const journal = namespacedReplicaDatabase(store.replicationDatabase,'artifacts');
+  try {
+    const insert = journal.prepare('INSERT INTO replica_conflicts VALUES (?,?,?,?)');
+    const decisions = [...Array.from({length:99},(_,index)=>String(index).padStart(3,'0')), '\uE000', '\u{10000}'];
+    const ids = [...decisions, ...Array.from({length:129},(_,index)=>'waiting-'+index)];
+    for (const [index,id] of ids.entries()) {
+      const key = JSON.stringify([project.project_id,'artifact',id]);
+      const event = {key,operationId:'stored:'+index,base:0,revision:index+1,value:null};
+      insert.run(key,JSON.stringify(event),'held',Number(index>=decisions.length));
+    }
+  } finally { store.close(); }
+  const {registration} = createPersonalArtifactRegistration(home,f.space.spaceId,'alice',authorize,withMolisWorkProjectCatalog);
+  const options = {home,spaceId:f.space.spaceId,endpoint:'https://sync.example',fetch:f.transport,
+    authority:{signal:new AbortController().signal,assertCurrent:authorize,async accessToken(){return 'fixture';}}};
+  const sync = new PersonalSync({...options,registrations:[registration]});
+  const legacy = new PersonalSync({...options,registrations:[{
+    ...registration, withReplica: run => registration.withReplica(adapter=>run({...adapter})),
+  }]});
+  t.after(()=>{ legacy.close(); sync.close(); });
+  const namespace = syncNamespace(registration.selection);
+  assert.throws(()=>sync.listConflicts(namespace), {code:'sync_replication.sync_scope'}, 'the owner cannot be read before selection');
+  await registration.refresh();
+  await sync.save({spaceId:f.space.spaceId,revision:0,selections:[registration.selection]});
+  const first = sync.listConflicts(namespace);
+  assert.deepEqual([first.decisionCount,first.waitingCount,first.conflicts.length],[101,129,100]);
+  assert.ok(first.conflicts.every(row=>!row.waiting));
+  assert.ok(first.nextConflict);
+  assert.equal(first.conflicts.at(-1)?.key,JSON.stringify([project.project_id,'artifact','\uE000']));
+  const old = legacy.listConflicts(namespace);
+  assert.equal(old.conflicts.at(-1)?.key,JSON.stringify([project.project_id,'artifact','\u{10000}']));
+  assert.ok(old.nextConflict);
+  const fromOldCursor = sync.listConflicts(namespace,old.nextConflict);
+  assert.equal(fromOldCursor.restarted,true);
+  assert.deepEqual(fromOldCursor.conflicts,first.conflicts);
+  const second = sync.listConflicts(namespace,first.nextConflict);
+  assert.equal(second.restarted,false);
+  assert.deepEqual(second.conflicts.filter(row=>!row.waiting).map(row=>row.key),[JSON.stringify([project.project_id,'artifact','\u{10000}'])]);
+  assert.ok(second.nextConflict);
+  const last = sync.listConflicts(namespace,second.nextConflict);
+  assert.equal(last.nextConflict,null);
+  assert.equal(last.conflicts.length,30);
+  assert.equal(new Set([...first.conflicts,...second.conflicts,...last.conflicts].map(row=>row.key)).size,230);
+  await withMolisWorkProjectCatalog({homeDirectory:home}, catalog =>
+    catalog.createProject({display_name:'Second partition',actor_id:'alice'}));
+  await registration.refresh();
+  const withMultiplePartitions = sync.listConflicts(namespace,first.nextConflict);
+  assert.equal(withMultiplePartitions.restarted,true);
+  assert.deepEqual(withMultiplePartitions.conflicts,old.conflicts);
+  active = false;
+  assert.throws(()=>sync.listConflicts(namespace), /owner revoked/);
 });
 
 test('S-140 PCSYNC-14 Host refuses malformed fixed content before creating any target project',async t=>{
@@ -393,15 +452,44 @@ test('D1 schema: atomic CAS, owner isolation, idempotency constraint, disabled p
     for(const file of readdirSync('server/migrations').filter(name=>name.endsWith('.sql')).sort()){
       db.exec(readFileSync(join('server/migrations',file),'utf8'));
     }
+    const schemaCheck=db.prepare(readFileSync('server/src/sync/validate_schema.sql','utf8'));
+    const triggers=db.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger'").all();
+    const guards=Object.fromEntries(triggers.map(row=>[String(row.name),row.sql]));
+    assert.equal(schemaCheck.get(JSON.stringify(guards))?.valid,1);
+    assert.equal(schemaCheck.get(JSON.stringify({...guards,sync_events_commit:'different definition'}))?.valid,0);
+    assert.equal(schemaCheck.get(JSON.stringify({...guards,missing_guard:'missing'}))?.valid,0);
     const ns=syncNamespace(selection);
     db.prepare('INSERT INTO sync_policy VALUES (?,1,?,?)').run('alice','{}',JSON.stringify([ns]));
     const insert=db.prepare("INSERT INTO sync_events(space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint) VALUES (?,?,?,?,?,?,'[]',?,'schema-fixture')");
     insert.run('alice',ns,'one','doc',0,'{}',1);
     assert.throws(()=>insert.run('alice',ns,'two','doc',0,'{}',1),/SYNC_VERSION_CONFLICT/);
     assert.throws(()=>insert.run('bob',ns,'one','doc',0,'{}',1),/SYNC_POLICY_CONFLICT/);
-    // P1-4: /v1/round MAX(h.revision) over sync_heads must use covering index sync_heads_revision (O(log N)).
-    const plan=db.prepare("EXPLAIN QUERY PLAN SELECT n.value AS namespace,MAX(COALESCE((SELECT e.revision FROM sync_events e WHERE e.space=p.space AND e.namespace=n.value AND e.action<>'archive' ORDER BY e.revision DESC LIMIT 1),0),COALESCE((SELECT MAX(h.revision) FROM sync_heads h WHERE h.space=p.space AND h.namespace=n.value),0)) AS revision FROM sync_policy p,json_each(p.namespaces) n WHERE p.space=? AND p.revision=? ORDER BY CAST(n.key AS INTEGER)").all('alice',1) as Array<{detail:string}>;
+    // Exercise the deployed query, including its durable high-water mark after pruning.
+    const headsSql=readFileSync('server/src/sync/round_heads.sql','utf8');
+    const head=db.prepare(headsSql);
+    assert.equal(head.get('alice')?.revision,1);
+    const plan=db.prepare('EXPLAIN QUERY PLAN '+headsSql).all('alice') as Array<{detail:string}>;
     assert.ok(plan.some(row=>/USING COVERING INDEX sync_heads_revision/i.test(row.detail)),`expected covering index sync_heads_revision in EXPLAIN QUERY PLAN, got ${JSON.stringify(plan)}`);
+    const page=db.prepare(readFileSync('server/src/sync/change_page.sql','utf8'));
+    const read=(account:string,after:number)=>page.all(account,ns,after,21,20,2*1024*1024);
+    assert.deepEqual(read('bob',0),[]);
+    const guarded=db.prepare(readFileSync('server/src/sync/insert_event.sql','utf8'));
+    for(let i=0;i<20;i++){
+      const args=['alice',ns,'write'+i,'item'+i,0,'{}','[]',1,'fp','write',null];
+      assert.equal(guarded.get(...args)?.revision,i+2);
+      assert.equal(guarded.get(...args),undefined);
+    }
+    const first=read('alice',0);
+    assert.deepEqual(first.slice(0,20).map(row=>row.revision),Array.from({length:20},(_,i)=>i+1));
+    assert.equal(first[20]?.value,null);
+    assert.deepEqual(read('alice',20).map(row=>row.revision),[21]);
+    assert.equal(read('alice',21)[0]?.revision,null);
+    const small=page.all('alice',ns,0,21,20,1);
+    assert.equal(small[0]?.value,'{}');
+    assert.equal(small[1]?.value,null);
+    db.exec("DELETE FROM sync_events WHERE revision>1");
+    assert.equal(head.get('alice')?.revision,21);
+    assert.equal(guarded.get('alice',ns,'write19','item19',0,'{}','[]',1,'fp','write',null),undefined);
     db.exec("UPDATE sync_policy SET revision=2,namespaces='[]'");
     assert.throws(()=>insert.run('alice',ns,'three','doc',1,'{}',1),/SYNC_POLICY_CONFLICT/);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sync_events').get()!.n,1);

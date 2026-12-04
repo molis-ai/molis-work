@@ -304,7 +304,7 @@ test("FSS-53 FSS-60 a real signed installation binds words to its authorized pag
   const client = f.host.actionClient(project.reference);
   const caller = { ...person(PLUGIN_INSTALL_PERMISSIONS, project.project_id), user_action: { source: "management" as const, conversation_ref: "locale:install", message_ref: "locale:confirm" } };
   const preview = await client.invoke(caller, pluginInstallActions.preview, { bundle }) as { preview_id: string };
-  await client.invoke(caller, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true, pin_label: "Locale test" });
+  await client.invoke(caller, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true });
   const shell = await fetch(f.origin + prefix + "/");
   const cookie = shell.headers.getSetCookie().find(value => value.startsWith("molis-work-web-"))?.split(";")[0];
   const proof = /<meta name="molis-work-page-session" content="([^"]+)"/u.exec(await shell.text())?.[1];

@@ -29,6 +29,7 @@ export type {
   AgentRuntimeDiagnostics,
   AgentRuntimeAdapter,
   AgentSessionLifecycleCapability,
+  AgentConversationEnded,
   AgentSessionWriteObservation,
   AgentSessionLifecycleView,
 } from "./agent-host-runtime.js";
@@ -72,9 +73,9 @@ export type {
   AgentStartRequest,
 } from "./agent-host-start.js";
 export type {
-  AgentProjectWork,
-  AgentProjectWorkOverlap,
-  AgentProjectWorkCapability,
+  AgentProjectConversation,
+  AgentProjectConversationOverlap,
+  AgentProjectBoardCapability,
   AgentSessionMessage,
   AgentMessageAttachment,
   AgentPeopleMessageInput,
@@ -176,7 +177,7 @@ export { agentWriteCheckerActions, type AgentWriteChecker, type AgentWriteChecke
 
 // Memory and documents through the runtime: declared beside this file, part of the same contract.
 export type { AgentMemoryClassPolicy, AgentMemoryExecutionControl, AgentMemoryPageQuery, AgentMemoryPage, AgentMemoryEntry, AgentMemoryMeta, AgentMemoryCandidateEntry, AgentPinnedMemory, AgentRecalledMemory, AgentMemoryRecallFact, AgentMemoryUseReceipt, AgentMemoryCapability, AgentMemoryCandidateCapability,
-  AgentMemoryCaller, AgentMemoryMutation, AgentMemoryChange, AgentMemoryPreviewMutation, AgentMemorySourceRef, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentMemorySourceRequest, AgentMemoryPromotionIdentity, AgentMemoryPromotionRequest, AgentMemoryPromotionPreparation, AgentMemoryPromotionApplied, AgentMemoryPromotionReceipt, AgentMemoryPromotion, AgentMemoryPromotionPendingError, AgentMemoryDecisionReceipt, AgentMemoryScopePreview, AgentMemoryBatchPreview, AgentMemoryClearResult } from "./agent-host-memory.js";
+  AgentMemoryCaller, AgentMemoryMutation, AgentMemoryChange, AgentMemoryPreviewMutation, AgentMemorySourceRef, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentMemorySourceRequest, AgentMemoryPromotionIdentity, AgentMemoryPromotionRequest, AgentMemoryPromotion, AgentMemoryScopePreview, AgentMemoryBatchPreview, AgentMemoryClearResult } from "./agent-host-memory.js";
 
 export const servicesAgentHostContract = {
   contractId: "io.molis.work.service.agent-host.v1",
@@ -219,9 +220,7 @@ export type AgentHostErrorCode =
   | "agent.pending_not_open"
   // An answer to a question the Runtime would not take; the problems name each question and why (agent-interaction)
   | "agent.answer_invalid"
-  | "agent.pinned_revision_mismatch"
-  // A subagent's idempotency key outside the admitted pattern (prologue-collaboration admission)
-  | "agent.subagent_key_invalid";
+  | "agent.pinned_revision_mismatch";
 
 export interface AgentHostApi {
   register(adapter: AgentRuntimeAdapter): void;

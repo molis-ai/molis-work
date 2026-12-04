@@ -8,6 +8,7 @@ import { createPrologueNodeAdapter, AgentHost, AgentReviewQueue } from "@molis-a
 import { AssistantService, AssistantStore, assistantBackgroundTasks, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_NEXT_STEP_REVIEW, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 installHostUiText();
 
@@ -19,7 +20,7 @@ installHostUiText();
 async function rig(t: TestContext, name: string) {
   const directory = await mkdtemp(join(tmpdir(), `assistant-step-gate-${name}-`));
   const host = new AgentHost({ reviews: new AgentReviewQueue() });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: `io.molis.step-gate-${name}`, appVersion: "1.0.0" }, storageRoot: directory,
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: `io.molis.step-gate-${name}`, appVersion: "1.0.0" }, storageRoot: directory,
     modelConfiguration: async () => null, resolveCredential: () => null });
   host.register(adapter);
   let starter: AgentContinuationStarter | undefined, starts = 0;
@@ -34,14 +35,14 @@ async function rig(t: TestContext, name: string) {
   // The wait ends once the test asks: attaching first finds nothing to take up.
   let ended = false;
   t.mock.method(service.continuations, "view", async () => !ended ? undefined : ({ session_id: "owned-session", wait: { wait_id: "w1", state: "satisfied", reason: "定时到了", by: "runtime" },
-    continuation: { state: "eligible", auto: true, request_key: key, graph_id: "g", node_id: "n" } }) as never);
+    continuation: { state: "eligible", auto: true, request_key: key, taskboard_id: "g", node_id: "n" } }) as never);
   service.continuations.attach();
   for (let i = 0; i < 100 && !starter; i++) await new Promise(resolve => setTimeout(resolve, 10));
   assert.ok(starter, "the Assistant serves the Home's starter");
   // The runtime's own record of the wait is not this fixture's to change: a stop's withdrawal is taken as done.
   t.mock.method(service.continuations, "withdraw", async () => true);
   const ask = () => (ended = true, starter!)({ runtime_id: "prologue", project_id: ASSISTANT_PERSONAL_OWNER, session_id: "owned-session", owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: "assistant" },
-    request_key: key, wait_id: "w1", graph_id: "g", node_id: "n" });
+    request_key: key, wait_id: "w1", taskboard_id: "g", node_id: "n" });
   t.after(async () => { service.continuations.close(); await adapter.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
   return { service, store, work, ask, starts: () => starts, next: (value: string) => { key = value; } };
 }

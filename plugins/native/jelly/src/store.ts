@@ -9,17 +9,17 @@ import { removeJellyOverview, removeJellySeriesOverview, writeJellyOverview, wri
 export { JELLY_DATABASE };
 
 /** The one category every calendar has. It is a row only once someone changes its colour; until then it is this. */
-export const JELLY_UNCATEGORIZED: JellyCategory = { id: JELLY_UNCATEGORIZED_ID, name: "未分类", color: "#8E8E93", sort_index: 0, revision: 0 };
+export const JELLY_UNCATEGORIZED: JellyCategory = { id: JELLY_UNCATEGORIZED_ID, name: "未分类", color: "#8E8E93", sort_index: 0, revision: 0, other_name: null };
 export const JELLY_TABLES = { category: "jelly_categories", item: "jelly_items", series: "jelly_series", note: "jelly_notes" } as const;
 export type JellyRowKind = keyof typeof JELLY_TABLES;
 export interface JellyRows { category: JellyCategory; item: JellyItem; series: JellySeries; note: JellyNote }
 const COLUMNS = {
-  category: ["id", "name", "color", "sort_index", "revision"],
+  category: ["id", "name", "color", "sort_index", "revision", "other_name"],
   item: ["id", "title", "kind", "category_id", "start_date", "end_date", "start_time", "end_time", "time_zone", "reminder_minutes", "notes", "completed_at", "revision", "created_at", "updated_at"],
   series: ["id", "title", "kind", "category_id", "start_date", "end_date", "start_time", "end_time", "time_zone", "reminder_minutes", "notes", "weekdays", "until", "exceptions", "completions", "revision", "created_at", "updated_at"],
-  note: ["id", "title", "body", "day", "revision", "created_at", "updated_at"],
+  note: ["id", "title", "body", "day", "revision", "created_at", "updated_at", "other_title", "body_marks"],
 } as const satisfies Record<JellyRowKind, readonly string[]>;
-const JSON_COLUMNS = new Set(["weekdays", "exceptions", "completions"]);
+const JSON_COLUMNS = new Set(["weekdays", "exceptions", "completions", "body_marks"]);
 
 /** Every column of `kind` was read: the row is that kind's shape (its values are checked where they are used). */
 function hasColumns<K extends JellyRowKind>(kind: K, record: Record<string, unknown>): record is Record<string, unknown> & JellyRows[K] {
@@ -48,10 +48,13 @@ export function validateJellyRow<K extends JellyRowKind>(kind: K, row: JellyRows
     jellyAssert(typeof category.id === "string" && category.id.length > 0 && category.id.length <= 200, "分类 ID 无效");
     jellyAssert(typeof category.name === "string" && category.name.trim().length > 0 && category.name.length <= 100, "分类名不能为空，也不能超过 100 字");
     jellyAssert(/^#[\da-fA-F]{6}$/.test(category.color) && Number.isSafeInteger(category.sort_index) && Number.isSafeInteger(category.revision) && category.revision >= 0, "分类颜色或排序无效");
+    jellyAssert(category.other_name === null || (typeof category.other_name === "string" && category.other_name.length <= 100), "分类名不能超过 100 字");
   } else {
     const note = row as JellyNote;
     jellyAssert(typeof note.id === "string" && note.id.length > 0 && note.id.length <= 200, "随手记 ID 无效");
     jellyAssert(typeof note.title === "string" && note.title.length <= 500 && typeof note.body === "string" && note.body.length <= 200_000, "随手记标题或正文过长");
+    jellyAssert(note.other_title === null || (typeof note.other_title === "string" && note.other_title.length <= 500), "随手记标题或正文过长");
+    jellyAssert(Array.isArray(note.body_marks) && note.body_marks.every(mark => Number.isSafeInteger(mark?.start) && mark.start >= 0 && typeof mark.text === "string"), "随手记的标记无效");
     if (note.day !== null) jellyDate(note.day);
     jellyAssert(Number.isSafeInteger(note.revision) && note.revision >= 1 && Number.isFinite(Date.parse(note.created_at)) && Number.isFinite(Date.parse(note.updated_at)), "随手记版本或时间无效");
   }

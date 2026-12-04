@@ -39,7 +39,7 @@ test("RAC-141 the Jelly page's client is typed browser code bundled by esbuild, 
   assert.match(readFileSync("plugins/native/jelly/package.json", "utf8"), /tsc -p tsconfig\.browser\.json/, "the build type-checks the browser code");
   assert.doesNotThrow(() => new Function(`return ${JELLY_CLIENT_FACTORY_SCRIPT}`), "the bundle is a function expression");
   assert.match(JELLY_CLIENT_FACTORY_SCRIPT, /^\(host\) => \{/u);
-  for (const mark of ["data-assistant-context", "molis:assistant-effect", "molis-work:select-item", "molis-work:item-unreadable", "molis-work:language-changed", "jelly.note.saved"]) {
+  for (const mark of ["data-assistant-context", "molis:assistant-effect", "molis-work:select-item", "molis-work:item-unreadable", "jelly.note.saved"]) {
     assert.ok(JELLY_CLIENT_FACTORY_SCRIPT.includes(mark), `the bundle carries ${mark}`);
   }
   assert.doesNotMatch(JELLY_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders|life\.fetch|molisWorkRequest|\/api\/plugins\//u, "the page asks only through its actions");

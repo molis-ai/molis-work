@@ -1,3 +1,4 @@
+import type { OtherEditMark } from "@molis-ai/molis-work-plugin-sdk";
 import type { TodoActorKind, TodoChange, TodoEditableField, TodoItem, TodoLink, TodoSource, TodoStatus, TodoWaiting } from "./contract.js";
 import { todoErrors } from "./error.js";
 
@@ -6,6 +7,7 @@ export interface ItemRow {
   due_date: string | null; due_time: string | null; planned_date: string | null; remind_at: string | null;
   important: number; reminder_acknowledged_at: string | null; waiting_json: string | null; sources_json: string; links_json: string; edited_fields_json: string;
   archived_at: string | null; completed_at: string | null; created_at: string; updated_at: string; revision: number;
+  other_title: string | null; notes_marks_json: string;
 }
 export interface ChangeRow {
   change_id: string; item_id: string; batch_id: string | null; kind: string; actor: string; at: string;
@@ -29,9 +31,10 @@ export function restore(current: TodoItem, change: TodoChange, at: string): Todo
   return "remind_at" in before ? { ...restored, reminder_acknowledged_at: null } : restored;
 }
 
-export function assertRevision(item: TodoItem, expected: number | undefined): void {
-  if (expected !== undefined && item.revision !== expected) throw conflict(item.title);
-}
+/** Marks of lines another writer put in the notes (`TodoItem.notes_marks`), as sync and placement carry them. */
+export const isTodoMarks = (value: unknown): value is OtherEditMark[] => Array.isArray(value)
+  && value.every(mark => !!mark && typeof mark === "object" && Number.isSafeInteger((mark as OtherEditMark).start) && (mark as OtherEditMark).start >= 0
+    && typeof (mark as OtherEditMark).text === "string" && Object.keys(mark).length === 2);
 
 export const text = (value: unknown, max: number) => typeof value === "string" && value.trim().length > 0 && value.length <= max;
 export const invalid = (message: string) => todoErrors.invalid(message);
@@ -62,13 +65,16 @@ export function fromRow(row: ItemRow): TodoItem {
     created_at: row.created_at,
     updated_at: row.updated_at,
     revision: row.revision,
+    other_title: row.other_title ?? null,
+    notes_marks: JSON.parse(row.notes_marks_json) as OtherEditMark[],
   };
 }
 
 export function toRow(item: TodoItem): (string | number | null)[] {
   return [item.id, item.title, item.notes, item.status, item.due_date, item.due_time, item.planned_date, item.remind_at,
     item.important ? 1 : 0, item.waiting ? JSON.stringify(item.waiting) : null, JSON.stringify(item.sources), JSON.stringify(item.links),
-    JSON.stringify(item.edited_fields), item.archived_at, item.completed_at, item.created_at, item.updated_at, item.revision, item.reminder_acknowledged_at];
+    JSON.stringify(item.edited_fields), item.archived_at, item.completed_at, item.created_at, item.updated_at, item.revision, item.reminder_acknowledged_at,
+    item.other_title, JSON.stringify(item.notes_marks)];
 }
 
 export function changeFromRow(row: ChangeRow): TodoChange {

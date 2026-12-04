@@ -24,7 +24,11 @@ export interface Draft {
 
 /** A note open for writing, in the day rail or on the notes tab. Saved a moment after typing stops. */
 /** `open`: a new note is being written (its editor shows before anything is typed). */
-export interface NoteEditor { note: JellyNote | null; day: string | null; body: string; dirty: boolean; saving: boolean; conflict: boolean; timer: number; open?: boolean }
+/**
+ * `base`: what the text being edited stands on when that is not `note` — the person typed on while a save that merged in
+ * another writer's lines was under way, so the next save sends this read and the store merges again (roadmap item 75).
+ */
+export interface NoteEditor { note: JellyNote | null; day: string | null; body: string; dirty: boolean; saving: boolean; conflict: boolean; timer: number; open?: boolean; base?: { revision: number; body: string } }
 
 export interface JellyState {
   tab: "calendar" | "notes"; mode: "month" | "week" | "list";

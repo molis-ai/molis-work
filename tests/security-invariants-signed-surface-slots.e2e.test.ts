@@ -42,7 +42,7 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   assert.throws(() => verifyPluginPackageSignature(changed), { code: "plugin.signature_invalid" });
   const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string; runtime_scope: string };
   assert.equal(preview.runtime_scope, "project");
-  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const framed = await request(prefix + "/plugins/" + id + "?frame=workbench"), html = await framed.text();
   assert.equal(framed.status, 200, html.slice(0, 200));
   const page = /"page_id":"([^"]+)"/u.exec(html)?.[1];
@@ -192,7 +192,7 @@ test("IUI-02 IUI-13: a signed free reader displays its fallback only in the orig
   const { bundle } = await packSignedObjectSlot(t, id, kind, { title, content, invalidOpenId });
   const build = sandboxPackageBuildId(id, bundle.payload.manifest.publisher.signature);
   const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
-  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const request = (path: string, body?: unknown, page?: string, contextual = false) => fetch(b.origin + path, {
     method: body === undefined ? "GET" : "POST", headers: { origin: b.origin, "content-type": "application/json",
       "x-molis-work-control-token": b.controlToken, "x-molis-work-idempotency-key": randomUUID(),

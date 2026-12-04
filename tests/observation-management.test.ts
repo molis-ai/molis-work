@@ -19,6 +19,7 @@ import {
   type ObservationEnvironment,
 } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
+import { observationBlock } from "./fixtures/observation-block.js";
 
 function memorySecrets() {
   const values = new Map<string, string>();
@@ -89,7 +90,7 @@ function createFixture(
       layer?.close();
       return mount();
     },
-    db: () => layer!.writer.database()!.db,
+    db: observationBlock(t, home, () => layer!),
   };
 }
 

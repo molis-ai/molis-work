@@ -11,8 +11,8 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import {
   homeStores, installedArtifacts, artifactTypeDeclarations, existingPartitionPluginHost,
-  DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, molisWorkHostProjectReference, seedDemoBoard,
-} from "@molis-ai/molis-work-app-local-host";
+  DEMO_PROJECT_ID, HOST_CODE_OWNERS, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, molisWorkHostProjectReference, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { ownsDefinition } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 
 // W3-06 D0: the plumbing the Home-level services stand on. A plugin platform takes a position on its Home (the Home it can
@@ -163,7 +163,7 @@ test("a plugin id may appear once in a start list: a fixture cannot stand in for
     const item = platformParts(directory);
     try {
       const platform = createPluginPlatform({ ...item.options, home: null });
-      await assert.rejects(platform.start([{ definition: probe(), trust: { level: "host" } }, { definition: probe({ signature: "a-second-copy" }) }]),
+      await assert.rejects(platform.start([{ definition: registerHostCode(probe()) }, { definition: probe({ signature: "a-second-copy" }) }]),
         new RegExp(PROBE.replaceAll(".", "\\.")));
       assert.deepEqual(platform.supervisor.states(), []);
     } finally { item.store.close(); }
@@ -172,15 +172,16 @@ test("a plugin id may appear once in a start list: a fixture cannot stand in for
 test("a fixture given to a Host starts in the project's platform beside the shipped plugins, answers through the Host's action client, and is not a shipped plugin",
   withDirectory(async directory => {
     const { home, projects: [reference] } = await homeWithProjects(directory, "夹具");
-    const host = fixtured(home, probe());
+    const fixture = probe(), host = fixtured(home, fixture);
     try {
       const rows = await pluginsSeen(host, reference!, PROBE, SHIPPED);
       const own = rows.filter(row => row.provider.plugin_id === PROBE);
       assert.deepEqual(own.map(row => [row.capability_id, row.availability.available]), [[`${PROBE}.hello`, true]]);
       assert.ok(rows.some(row => row.provider.plugin_id === SHIPPED), "the shipped plugins still start");
-      // Not on the Host's own start list, so it is the installation that answers, not the plugin id a shipped plugin would carry.
-      assert.notEqual(own[0]!.provider.provider_id, PROBE);
-      assert.equal(own[0]!.provider.provider_id, own[0]!.provider.plugin_install_id);
+      // Not a shipped plugin: the Host's build does not own it (S-75 ⑥ admits it only as the test's own object). Like every in-process
+      // installation it answers as its plugin id (`resolveActionProviderId`), which no shipped plugin can share (`assertInstallIdentity`).
+      assert.equal(ownsDefinition(HOST_CODE_OWNERS, fixture), false);
+      assert.equal(own[0]!.provider.provider_id, PROBE);
       assert.equal(await host.actionClient(reference!).invoke(asUser(reference!.project_id), hello(PROBE), {}), `hello from ${PROBE}`);
     } finally { await host.close(); }
   }));

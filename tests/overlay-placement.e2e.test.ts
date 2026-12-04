@@ -14,7 +14,7 @@ const pause = (ms = 300) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test("VUX-29: layers opened on the board, the project page and every plugin stay on screen, grow from their side and give focus back on Escape", { timeout: 1_800_000 }, async (t) => {
   const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
-  const { evaluate, waitFor, command, sessionId, navigate, origin, projectId } = browser;
+  const { evaluate, waitFor, command, sessionId, navigate, origin, projectId, click } = browser;
   const clients = new Map<string, { top: Awaited<ReturnType<typeof pluginFrameBrowser>>; nested: Awaited<ReturnType<typeof pluginFrameBrowser>> }>();
   for (const { id } of pluginSurfaceClients(pluginWorkbenchPacks())) clients.set(id, {
     top: await pluginFrameBrowser(t, browser, id),
@@ -33,8 +33,9 @@ test("VUX-29: layers opened on the board, the project page and every plugin stay
     return owners;
   })()`);
   const escape = async () => {
+    // Native key codes are platform-specific; 27 opens Chrome's About page on macOS.
     for (const type of ["rawKeyDown", "keyUp"] as const) {
-      const input = { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 };
+      const input = { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 };
       await command("Input.dispatchKeyEvent", input, sessionId);
     }
     await pause();
@@ -56,6 +57,24 @@ test("VUX-29: layers opened on the board, the project page and every plugin stay
     await command("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false }, sessionId);
     for (const [name, path] of surfaces) {
       await open(path);
+      if (name === "项目页") {
+        const goalTitle = JSON.stringify("让每项工作都有可信的完成依据");
+        const findTitle = `[...document.querySelectorAll('[data-home-row-peek] .mw-presentation__row-title[aria-haspopup="dialog"]')]
+          .find(title => title.checkVisibility() && title.textContent.trim() === ${goalTitle})`;
+        await waitFor(`Boolean(${findTitle})`);
+        await evaluate(`(${findTitle}).setAttribute('data-vux29-opener', '')`);
+        await click("[data-vux29-opener]");
+        await waitFor("document.querySelector('[data-home-peek]')?.open && document.activeElement.matches('[data-home-close]')");
+        // A repaint can replace the title while its dialog holds focus.
+        assert.equal(await evaluate(`(() => {
+          const title = document.querySelector('[data-vux29-opener]');
+          title.replaceWith(title.cloneNode(true));
+          return title.isConnected;
+        })()`), false);
+        await escape();
+        await waitFor("!document.querySelector('[data-home-peek]')?.open && document.activeElement === document.querySelector('[data-vux29-opener]')");
+        await evaluate("document.querySelector('[data-vux29-opener]').removeAttribute('data-vux29-opener')");
+      }
       const owners = await visibleOwners();
       assert.equal(new Set(owners.map(owner => `${owner.id}:${owner.nested}`)).size, owners.length, "each visible plugin audit is bound to one actual owner");
       for (const owner of [undefined, ...owners]) {
@@ -111,7 +130,7 @@ test("VUX-29: a floating details closes on Escape (innermost only, focus to its 
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin, projectId } = browser;
   const press = async (key: string, code: number) => {
-    for (const type of ["rawKeyDown", "keyUp"] as const) await command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code }, sessionId);
+    for (const type of ["rawKeyDown", "keyUp"] as const) await command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code }, sessionId);
     await pause(100);
   };
   const state = () => evaluate<[boolean, boolean, boolean, string, boolean]>("['#outer', '#inner', '#flow'].map(id => document.querySelector(id).open).concat([document.activeElement?.id ?? '', document.querySelector('#outer').hasAttribute('data-layer-open')])");

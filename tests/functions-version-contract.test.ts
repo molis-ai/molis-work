@@ -46,7 +46,9 @@ test("AIC-01 D-29: without expected_updated_at every caller is told its input is
   const { rules, invoke, draft, trials } = await fixture(t, "missing");
   const record = draft(), before = rules.get(record.id);
   for (const [action, input] of sixActions(record)) {
-    for (const audience of [...AI, "user", "workflow"] as const) await assert.rejects(invoke(action, input, audience), { code: "actions.input_invalid" }, `${action.capability_id} ${audience}`);
+    for (const audience of [...AI, "user"] as const) await assert.rejects(invoke(action, input, audience), { code: "actions.input_invalid" }, `${action.capability_id} ${audience}`);
+    // A workflow does not reach a delete-class action at all, whatever its input (S-irreversible-callers).
+    await assert.rejects(invoke(action, input, "workflow"), { code: action.action.effect === "destructive" ? "actions.unavailable" : "actions.input_invalid" }, `${action.capability_id} workflow`);
     assert.deepEqual(rules.get(record.id), before, action.capability_id);
   }
   // A plugin page's audience, where the action is offered to plugins.

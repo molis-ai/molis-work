@@ -38,7 +38,6 @@ import {
   approveHomePage,
   homePageActionHandlers,
   inspectHomePageDesign,
-  purgeHomePagesProject,
   type HomePagesPorts,
 } from "@molis-ai/molis-work-service-home";
 import { openHomeDatabase, registerHomeTables, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
@@ -402,7 +401,7 @@ test("SPC-10 ONB-25 ONB-26 ONB-27 WBR-26: home page lifecycle — draft save, bl
   const hooks = projectDeletedHooksFor(f.home);
   const owner = hooks.owners().find(item => item.id === "home-pages");
   assert.ok(owner, "home-pages is registered in project-deleted-owners");
-  withHomeDatabase(f.home, HOME_PAGES_HOME_TABLES, ({ writer }) => purgeHomePagesProject(writer, project.project_id));
+  await owner.clear(project.project_id);
   const afterClear = (await (await post(project.project_id, "/api/home-pages/read", {})).json()) as HomePageOverview;
   assert.deepEqual(afterClear.versions, []);
   const otherStill = (await (await post(other.project_id, "/api/home-pages/read", {})).json()) as HomePageOverview;

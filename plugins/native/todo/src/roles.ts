@@ -13,8 +13,8 @@ export const TODO_ORGANIZER_ROLE = "organizer";
  */
 export const todoAgentManifest: AgentManifest = {
   roles: [
-    // 3: `BUSINESS_HOST_TOOLS` added board-wait (#661) and acknowledge-inputs (#713); a round's frozen record names the version.
-    { role_id: TODO_ORGANIZER_ROLE, version: 1, name: "待办整理师", execution: "operate", workspace: "business",
+    // 2: `BUSINESS_HOST_TOOLS` dropped acknowledge-inputs and added board-open, board-plan and board-revise (#2536).
+    { role_id: TODO_ORGANIZER_ROLE, version: 2, name: "待办整理师", execution: "operate", workspace: "business",
       prompts: ["todo-organizer"], host_tools: [...BUSINESS_HOST_TOOLS] },
   ],
   prompts: [{ prompt_id: "todo-organizer", version: 2 }],

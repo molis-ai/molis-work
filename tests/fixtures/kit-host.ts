@@ -22,7 +22,7 @@ export async function kitHost(t: TestContext) {
     runWithLocale(caller.locale ?? "zh", () => client.invoke(caller, { capability_id: definition.capability_id, version: definition.version }, input)) as Promise<Output>;
   const install = async (bundle: PluginPackageBundle | object = signedContentPackage(newPublisher())) => {
     const preview = await invoke<{ preview_id: string }>(pluginInstallActions.preview, { bundle });
-    return invoke<{ plugin_id: string; version: string; publisher_key_id: string }>(pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true, pin_label: "Example" });
+    return invoke<{ plugin_id: string; version: string; publisher_key_id: string }>(pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true });
   };
   const kit = (caller: ActionCallContext = person) => invoke<KitCatalog>(kitCatalogActions.list, {}, caller);
   return { f, client, person, invoke, install, kit };

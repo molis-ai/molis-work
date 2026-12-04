@@ -70,6 +70,11 @@ export function actionExecutionContext(context: ActionCallContext, reference: Ex
     retainAuthority: (references, options) => retain(references, false, [], options?.audience), retainBackgroundAuthority: additionalPermissions => retain([reference], true, additionalPermissions) };
 }
 
+/** The registrations this caller may see, for naming candidates (`resolveAction`): the same test as the directory's. */
+export function callerSees(c: ActionCallContext): (descriptor: HostCapabilityDescriptor) => boolean {
+  return descriptor => !!descriptor.action && !!descriptor.action_provider && visibleAction(descriptor as ActionDefinition, descriptor.action_provider, c);
+}
+
 export function visibleAction(d: ActionDefinition, provider: ActionProvider, c: ActionCallContext): boolean {
   const homePage = c.home_page;
   if (homePage) {
@@ -87,11 +92,13 @@ type AllowedIndexState = { first: string; provider: string; index: Map<string, {
 const frozenAllowedLists = new WeakMap<readonly ActionReference[], AllowedIndexState | null>();
 
 /**
+ * An entry without a provider names the platform's own action only (batch 113 W1-f): a system provider's identity is the only one of its
+ * name in its scope (`CapabilityRegistry`), so it cannot widen to a same-named plugin action; a plugin's action is allowed only by name.
  * A directory asks many different actions of the same list, so its second distinct target builds an index.
  * Immutable (frozen) allow-lists reuse their pure membership index across passes; mutable lists scope the index to the active pass.
  */
 function allowedAction(list: readonly ActionReference[], d: ActionDefinition, provider: ActionProvider): boolean {
-  const key = `${d.capability_id}@${d.version}`;
+  const key = `${d.capability_id}@${d.version}`, system = provider.kind === "system";
   let cached = frozenAllowedLists.get(list);
   if (cached === undefined && Object.isFrozen(list)) {
     cached = list.every(ref => Object.isFrozen(ref)) ? { first: key, provider: provider.provider_id, index: undefined } : null;
@@ -99,7 +106,7 @@ function allowedAction(list: readonly ActionReference[], d: ActionDefinition, pr
   }
   const asked: AllowedIndexState = cached ?? rememberInDirectoryPass(list, allowedAction, () => ({ first: key, provider: provider.provider_id, index: undefined }));
   if (!asked.index && asked.first === key && asked.provider === provider.provider_id) {
-    return list.some(ref => ref.capability_id === d.capability_id && ref.version === d.version && (!ref.provider_id || ref.provider_id === provider.provider_id));
+    return list.some(ref => ref.capability_id === d.capability_id && ref.version === d.version && (ref.provider_id ? ref.provider_id === provider.provider_id : system));
   }
   if (!asked.index) {
     asked.index = new Map();
@@ -110,7 +117,7 @@ function allowedAction(list: readonly ActionReference[], d: ActionDefinition, pr
     }
   }
   const entry = asked.index.get(key);
-  return !!entry && (entry.any || entry.providers.has(provider.provider_id));
+  return !!entry && ((entry.any && system) || entry.providers.has(provider.provider_id));
 }
 
 /** Scene preparation can inspect an authorized judgment without acquiring permission to execute it. */
@@ -166,7 +173,7 @@ function prepareSubjectStateCapture(context: ActionExecutionContext, definition:
 /** Complete this newly constructed execution context before entering its handler, then validate and hand out its result. */
 export function prepareSubjectStateResult(execution: ActionExecutionContext, definition: ActionDefinition, provider: ActionProvider, input: unknown,
   registry: CapabilityRegistry<ActionCallContext>, active: () => boolean, validate: (value: unknown) => unknown, assertCurrent: () => void): (value: unknown) => unknown {
-  const capture = prepareSubjectStateCapture(execution, definition, provider, input, ref => registry.descriptor(ref, execution.project_id), active);
+  const capture = prepareSubjectStateCapture(execution, definition, provider, input, ref => registry.descriptor(ref, execution.project_id, callerSees(execution)), active);
   Object.assign(execution, { subject_state_capture: undefined, provideSubjectState: capture.provideSubjectState });
   return value => {
     // Only the delivery is gated. A query that keeps its own receipt (memory.recall writes a use row inside its handler, under its own

@@ -8,7 +8,7 @@ import test, { type TestContext } from "node:test";
 import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SandboxEffects, SandboxOperationContract, SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
-import { pluginSyncDatabaseDeclaration, pluginSyncNamespace, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openPluginProjectLibrary, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { pluginSyncDatabaseDeclaration, pluginSyncNamespace, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openPluginProjectLibrary, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { LocalSqliteStorage, sqliteErrorName } from "@molis-ai/molis-work-storage";
 import { PLUGIN_STATEMENT_SQLITE_VERSION, pluginStatementGuard, runInPluginAction, type PluginProjectDatabaseRecord } from "@molis-ai/molis-work-plugin-runtime";
@@ -68,8 +68,8 @@ async function platform(t: TestContext, sandbox = false, trackNotes = false) {
   if (trackNotes) mine.definition.manifest.sync = { protocol_version: 1, collections: [{ id: "notes", title: "Notes", schema_version: 1, requires: [],
     tracking: [{ table:"libprobe_notes",key:[{column:"id"}] }] }] };
   const grants = ["storage:private", mine.declaration.read_permission, mine.declaration.write_permission];
-  const starting = sandbox ? { definition: { ...mine.definition, execution: "sandbox" as const }, grants } : { definition: mine.definition, trust: { level: "host" } as const };
-  assert.deepEqual((await running.start([starting, { definition: other.definition, trust: { level: "host" } }])).running.toSorted(), [mine.id, other.id].toSorted());
+  const starting = sandbox ? { definition: { ...mine.definition, execution: "sandbox" as const }, grants } : { definition: registerHostCode(mine.definition) };
+  assert.deepEqual((await running.start([starting, { definition: registerHostCode(other.definition) }])).running.toSorted(), [mine.id, other.id].toSorted());
   const database = (plugin: Probe): PluginDatabase => plugin.services().project_database ?? assert.fail(`${plugin.id} was given no services.project_database`);
   const statements = (plugin: Probe) => plugin.services().project_statements ?? assert.fail(`${plugin.id} was given no services.project_statements`);
   const count = (table: string) => Number((store.db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n);

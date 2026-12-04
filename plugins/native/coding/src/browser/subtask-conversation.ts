@@ -52,10 +52,6 @@ export function mountCodingSubtask(host: CodingWorkbenchHost): void {
   let target = targetOf(task.input);
   const open = () => { if (lifetime.visible) void handle.open(target); };
   lifetime.own(task.subscribe(input => { const next = targetOf(input); if (next !== target) { target = next; open(); } }));
-  lifetime.listen(root.ownerDocument, "molis-work:language-changed", () => {
-    Object.assign(composerLabels, codingComposerLabels(t.text, /Mac/i.test(navigator.platform)));
-    open();
-  });
   lifetime.whenVisible(() => { open(); return () => handle.close(); });
   lifetime.own(() => handle.destroy());
 }

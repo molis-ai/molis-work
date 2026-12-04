@@ -142,23 +142,6 @@ export const ASSISTANT_PROCESS_FACTORY_SCRIPT = String.raw`(input) => {
     [...body.children].forEach((child) => { if (!mine.has(child)) child.remove(); });
     keep(box, put); placed.add(box);
   };
-  // Recompute composed copy from the displayed facts, preserving the disclosures and the original diagnostic nodes.
-  const retitle = (root) => {
-    for (const node of root.querySelectorAll('[data-entry^="a:"]')) {
-      const item = steps.get(node); if (!item) continue;
-      const head = node.tagName === "DETAILS" ? node.firstElementChild : node, words = activityLine(item);
-      head.dataset.text = words; setText(head.lastElementChild, words);
-      if (node.tagName !== "DETAILS") continue;
-      const shown = facts(item), detail = node.lastElementChild;
-      [...detail.children].filter((row) => row.tagName === "P").forEach((row, index) => {
-        setText(row.firstElementChild, shown[index][0]); setText(row.lastElementChild, shown[index][1]);
-      });
-      const original = detail.querySelector(":scope > .assistant-activity-raw > summary");
-      if (original) setText(original, globalThis.t.text("workbench.assistant-process.original-message"));
-      node.dataset.facts = JSON.stringify([shown, raw(item)]);
-    }
-    for (const node of root.querySelectorAll('[data-entry^="g:"]')) { const run = groups.get(node); if (run) setText(node.firstElementChild, summary(run)); }
-  };
   const sweep = (round) => {
     const placed = round.stepPlaced || new Set(); round.stepPlaced = null;
     [...round.children].forEach((child) => { if (/^[ag]:/.test(child.getAttribute("data-entry") || "") && !placed.has(child)) child.remove(); });
@@ -188,7 +171,7 @@ export const ASSISTANT_PROCESS_FACTORY_SCRIPT = String.raw`(input) => {
     if (omitted.length) { note(omitted.every((item) => item.reason === "budget") ? "workbench.assistant-process.left-out-length" : "workbench.assistant-process.left-out-length-count"); lines(omitted); }
     put(box);
   };
-  return { activityLine, place, sweep, retitle, memory, memoryScope };
+  return { activityLine, place, sweep, memory, memoryScope };
 }`;
 
 /**

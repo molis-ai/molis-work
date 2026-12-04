@@ -385,7 +385,7 @@ test("Pages prepares complete writing-assistant inputs for a fragment and a gene
   const fragment = { object: { kind: "pages_document", id: "d1", version: 7 }, granularity: "range" as const, targets: [{ kind: "text_range" as const, role: "paragraph" as const, text: "一段话" }] };
   const prepared = preparePagesFragmentOffers({ fragment, request_id: "r1" }, "pages_document", "94020ba8-1177-4976-a21a-f2ee58b702e2");
   const concise = prepared.find(item => item.offer_id === "concise")!;
-  assert.deepEqual(concise.input, { id: "d1", command: "rewrite", style: "concise", text: "一段话", expected_version: 7 });
+  assert.deepEqual(concise.input, { id: "d1", command: "rewrite", style: "concise", text: "一段话" });
   assert.equal(concise.action.provider_id, "94020ba8-1177-4976-a21a-f2ee58b702e2");
   assert.ok(!prepared.some(item => item.offer_id === "compare"), "compare needs two or more parts");
   const objects = preparePagesFragmentOffers({ request_id: "r2", fragment: { object: { kind: "pages_document", id: "d1" }, granularity: "objects", targets: [
@@ -441,7 +441,7 @@ test("Pages prepares a whole-document choice from the document's own text, and o
   const prepared = preparePagesFragmentOffers({ request_id: "r-w", fragment: { object, granularity: "object", targets: [{ kind: "object", role: "object", text: "截断的摘录" }] } },
     "pages_document", "94020ba8-1177-4976-a21a-f2ee58b702e2", read);
   const proofread = prepared.find(item => item.offer_id === "proofread")!;
-  assert.deepEqual(proofread.input, { id: "d1", command: "proofread", text: "整篇正文：第一段。第二段。", expected_version: 4 });
+  assert.deepEqual(proofread.input, { id: "d1", command: "proofread", text: "整篇正文：第一段。第二段。" });
   assert.ok(prepared.some(item => item.offer_id === "translate_new"));
   assert.ok(prepared.some(item => item.offer_id === "summarize"), "passage choices that also declare the whole object are prepared for it");
   const fallback = preparePagesFragmentOffers({ request_id: "r-w2", fragment: { object: { ...object, id: "gone" }, granularity: "object", targets: [{ kind: "object", role: "object", text: "截断的摘录" }] } },
@@ -693,7 +693,7 @@ test("W3-02-G1-03 host routes: rules at once, prepare returns the provider's own
     const concise = (rules.body.plan.candidates as ContextualCandidate[]).find(item => item.offer_id === "concise")!;
     const prepared = await call("/api/contextual/prepare", { pane_id: "main", focus: f, key: concise.key, request_id: "r1" });
     assert.equal(prepared.status, 200);
-    assert.deepEqual(prepared.body.input, { id: "d1", command: "rewrite", style: "concise", text: "我们认为主因是上手困难。", expected_version: 3 });
+    assert.deepEqual(prepared.body.input, { id: "d1", command: "rewrite", style: "concise", text: "我们认为主因是上手困难。" });
     assert.equal(prepared.body.apply, "replace");
     assert.deepEqual(invoked.at(-1), concise.source, "prepared by the query that declared the choice");
     // The same key for a word is not a candidate there: nothing is prepared for a context it was not offered in.
@@ -820,17 +820,15 @@ test("RAC-1669 灵光 cuts the first line of a selection in whole Unicode charac
   assert.equal(cut.body, `${wide(41)}\n第二行`, "the body keeps the whole selection");
 });
 
-test("RAC-1684 灵光 keeps the body of a selection to the limit in whole Unicode characters: 200000 are kept whole, one more loses one whole character", () => {
-  // The limit is LINGGUANG_BODY_LIMIT (200000, plugins/native/lingguang/src/contract.ts), which lingguang.create's schema counts in characters. The fragment-offers
-  // schema lets a selection reach only 8 × 4000 characters, so no action call gets here and the function is called directly, as RAC-1669 does. One 🟢 is one character
-  // but two UTF-16 units; these bodies are 400000 units, so seen() says what a body is where a failing assert.equal would print all of it.
+test("RAC-1684 / B2 L1 灵光 keeps the whole body of a selection, however long (decision 70)", () => {
+  // The function is called directly, as RAC-1669 does. One 🟢 is one character but two UTF-16 units; these bodies are about 400000 units,
+  // so seen() says what a body is where a failing assert.equal would print all of it.
   const wide = (count: number) => "🟢".repeat(count);
   const offered = (text: string) => prepareLingguangFragmentOffers({ request_id: "wide", fragment: { object: { kind: "pages_document", id: "d1" }, granularity: "range",
     targets: [{ kind: "text_range", text }] } })[0]!.input as { title: string; body: string; request_id: string };
   const seen = (body: string, expected: string) => { const characters = [...body]; return { characters: characters.length, first: characters[0], last: characters.at(-1), same: body === expected }; };
-  assert.deepEqual(seen(offered(wide(200_000)).body, wide(200_000)), { characters: 200_000, first: "🟢", last: "🟢", same: true }, "a body of exactly the limit is kept whole");
-  assert.deepEqual(seen(offered("正" + wide(200_000)).body, "正" + wide(199_999)), { characters: 200_000, first: "正", last: "🟢", same: true },
-    "one character past the limit is cut to the limit in whole characters");
+  assert.deepEqual(seen(offered("正" + wide(200_000)).body, "正" + wide(200_000)), { characters: 200_001, first: "正", last: "🟢", same: true },
+    "a body past the old 200000 cap is kept whole");
 });
 
 test("RAC-2185: the writing menu cuts an over-limit document's text once, and every choice gets the same cut", () => {

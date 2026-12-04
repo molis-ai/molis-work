@@ -3,7 +3,6 @@ export {
   HomePagesStore,
   actionKey,
   canonicalActions,
-  purgeHomePagesProject,
   sha256Utf8,
   type StoredVersionDetail,
 } from "./store.js";

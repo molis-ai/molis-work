@@ -4,7 +4,7 @@ import type { IntegrationDriverDefinition } from "@molis-ai/molis-work-contracts
 import type { PluginContribution, PluginDefinition, PluginIntegrationContribution, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationBinding, IntegrationKind, OAuthGrant, PluginAuthMethodDeclaration, PluginConnectionServiceDeclaration, PluginMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { HOST_BUILD_TRUST, assertContributionMatchesManifest, assertTrustFitsDefinition, installIdentity, resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { assertContributionMatchesManifest, installIdentity, resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { checkedSourcePresentation, checkedSourcePresentationInput, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import type { SourcePresentation, SourcePresentationInput } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorConnectionDeclarer } from "@molis-ai/molis-work-service-connector-host";
@@ -169,7 +169,7 @@ export class IntegrationRegistry {
   assertFree(manifest: PluginManifest): void {
     const parsed = parsePluginManifest(manifest);
     if (this.drivers.get(parsed.plugin_uuid)?.builtin) throw pluginErrors.integration_declaration_conflict(`插件 ${parsed.plugin_uuid} 已由宿主自带的集成占用；请给这个包换一个插件 ID`);
-    // Until installs are trusted by signature (T1), an `oauth` method with its flow as data is the Host's build's alone (W5-11 §2.8):
+    // An `oauth` or `mcp` method with its flow as data is declared only by code the Host's build owns (W5-11 §2.8, S-101):
     // a package's would send the product client, the person's secret and refresh tokens to endpoints it chose.
     const carried = parsed.connection_services?.find(service => service.auth.methods.some(method => (method.kind === "oauth" || method.kind === "mcp") && Object.keys(method).length > 1));
     if (carried) throw pluginErrors.declaration_invalid(`签名安装包不能写带数据的 OAuth 或 MCP 方法：${carried.service_id} 的授权流程只由宿主构建的插件声明`);
@@ -305,13 +305,14 @@ export class IntegrationRegistry {
  * permissions its Manifest declares (install means grant), and they end with it.
  */
 async function startBuiltinDriver(definition: PluginDefinition, manifest: PluginManifest): Promise<BuiltinDriver> {
-  assertTrustFitsDefinition(definition, HOST_BUILD_TRUST);
+  // A driver the build ships runs in the Host's process; a sandbox definition is never one (as `assertInstallIdentity` refuses for owned code).
+  if (definition.execution === "sandbox") throw pluginErrors.grant_denied("宿主自带的集成在宿主进程里运行：沙箱定义不能作为它启动");
   const install_id = installIdentity(manifest), installation_generation = randomUUID();
   const grants = Object.freeze(manifest.permissions.map(permission => permission.permission));
   let live = true;
   const context: PluginStartContext = Object.freeze({
     install_id, installation_generation, plugin_id: manifest.plugin_uuid, version: manifest.version, deployment: "local", grants,
-    provider_id: resolveActionProviderId({ plugin_id: manifest.plugin_uuid, install_id, publisher_trust: HOST_BUILD_TRUST.level, execution: "host" }),
+    provider_id: resolveActionProviderId({ plugin_id: manifest.plugin_uuid }),
     requireGrant(permission: string) {
       if (!live || !grants.includes(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
     },

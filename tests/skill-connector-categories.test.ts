@@ -73,7 +73,7 @@ test("SCAF-05 ASC-39 ASC-40 the real Assistant round waits for and reuses the wo
   const prefix = "/projects/" + project.project_id + "/api";
   const bundle = signedContentPackage(newPublisher(), { skills: [{ id: "weekly-review", name: "周报", body: BODY, connector_categories: ["project-tracker"] }] });
   const preview = await f.web.post<{ preview_id: string }>(prefix + "/plugin-trust/install/preview", { bundle });
-  await f.web.post(prefix + "/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true, pin_label: "Fixture publisher" });
+  await f.web.post(prefix + "/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
   const accounts = withConnectorConnections(f.home, store => ["Team A", "Team B"].map((name, index) => ({
     name: "Linear · " + name,
     record: store.createToken({ serviceId: "linear", displayName: name, token: "fixture-linear-" + index }),
@@ -88,15 +88,17 @@ test("SCAF-05 ASC-39 ASC-40 the real Assistant round waits for and reuses the wo
   const read = (connection_id: string) => ({ name: "read-capability", input: { capability_id: "connectors.records.read", version: 1, provider_id: "system.connectors",
     input: { connection_id, connector_category: "project-tracker" } } });
   const discover = { name: "find-capabilities", input: { query: "connectors.records.read" } };
-  const ask = (given: Record<string, unknown>) => {
+  const ask = (given: Record<string, unknown>, order = sorted) => {
     const id = JSON.stringify(given).match(/connection_[a-f0-9]{20}/u)?.[0];
     return { name: "ask-user", input: { why: "选择工作账号", questions: [{ id, type: "choice", prompt: "本次用哪个项目账号？",
-      options: sorted.map(row => ({ label: row.name })) }] } };
+      options: order.map(row => ({ label: row.name })) }] } };
   };
   const model = await connectorAssistantModel(t, f.home, (body, turn) => {
     if (turn === 1 || turn === 7) return discover;
     if (turn === 2 || turn === 4) return read(other.record.connection_id);
-    if (turn === 3 || turn === 10) return ask(body);
+    if (turn === 3) return ask(body);
+    // The independent work's model lists the same accounts in another order than the Host's list.
+    if (turn === 10) return ask(body, sorted.toReversed());
     if (turn === 5 || turn === 8) return read(beta.record.connection_id);
     return "已整理 Team B 的事项。";
   }, undefined, f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
@@ -122,12 +124,23 @@ test("SCAF-05 ASC-39 ASC-40 the real Assistant round waits for and reuses the wo
     return round && { round, question: round.awaiting_input[0]! };
   }, "the original account question");
   const before = await send("account-choice-first");
-  const id = before.work.work_id, first = await waiting(id);
+  const id = before.work.work_id, first = { id, ...await waiting(id) };
   assert.deepEqual(actualReads, [], "the Agent Host did not dispatch against a default or guessed account");
   assert.match(JSON.stringify(model.requests[0]), /Team A.*Team B|Team B.*Team A/u);
   const detail = first.question.questions?.[0];
   assert.ok(detail);
-  const chosen = detail.options.find(row => row.label === beta.name)!;
+  const chosen = detail.options.find(row => row.label === beta.name)!, second = detail.options.find(row => row !== chosen)!;
+  // Prologue opens 「其他」 on this choice (the model did not say allowOther: false), so what binds is the Host's own check: exactly
+  // one listed account, none of the person's words. Each refusal binds nothing and leaves the same question waiting.
+  const answerWith = (answer: Record<string, unknown>, at = first) => f.web.post(prefix + "/assistant/works/" + at.id + "/answer", {
+    run_id: at.round.run_id, pending_id: at.question.pending_id, pending_revision: at.question.pending_revision, answers: [{ question: detail.index, ...answer }] });
+  for (const answer of [{ indexes: [chosen.index], other: "Team C" }, { other: "Team B" }, { indexes: [chosen.index], value: "Team B" },
+    { indexes: [chosen.index, second.index] }, { indexes: [] }])
+    await assert.rejects(answerWith(answer), { status: 400, code: "assistant.invalid" }, JSON.stringify(answer));
+  await assert.rejects(answerWith({ indexes: [detail.options.length] }), { status: 409, code: "assistant.stale" }, "an option that is not listed");
+  const still = await waiting(id);
+  assert.deepEqual([still.question.pending_id, still.question.pending_revision], [first.question.pending_id, first.question.pending_revision]);
+  assert.deepEqual(actualReads, [], "no refused answer bound an account");
   await f.web.post(prefix + "/assistant/works/" + id + "/answer", { run_id: first.round.run_id, pending_id: first.question.pending_id,
     pending_revision: first.question.pending_revision, values: { [`q${detail.index}`]: String(chosen.index) } });
   const complete = (total: number) => untilSetup(async () => {
@@ -143,6 +156,13 @@ test("SCAF-05 ASC-39 ASC-40 the real Assistant round waits for and reuses the wo
   assert.ok(actualReads.length > initialReads, "the next round in the same work read again without asking");
   assert.ok(actualReads.every(key => key === "fixture-linear-1"));
   const separate = await send("account-choice-independent");
-  await waiting(separate.work.work_id);
+  const reordered = await waiting(separate.work.work_id);
   assert.notEqual(separate.work.work_id, id);
+  // Labels that no longer match the Host's current list in order: one listed account picked is still refused as stale.
+  const reads = actualReads.length, listed = reordered.question.questions![0]!;
+  assert.deepEqual(listed.options.map(row => row.label), sorted.toReversed().map(row => row.name));
+  await assert.rejects(answerWith({ indexes: [listed.options.find(row => row.label === beta.name)!.index] }, { id: separate.work.work_id, ...reordered }),
+    { status: 409, code: "assistant.stale" });
+  assert.equal((await waiting(separate.work.work_id)).question.pending_id, reordered.question.pending_id);
+  assert.equal(actualReads.length, reads, "the reordered card bound nothing");
 });

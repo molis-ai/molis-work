@@ -1,6 +1,6 @@
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
-import { HOME_DATABASE_STORE, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -138,43 +138,34 @@ test("FSS-37 a new person's first run: the opening, two questions, materials, a 
   assert.equal(await evaluate("document.querySelector('#cx-exit').textContent.trim()"), "稍后再说");
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.arrival-global')).display"), "none", "only the theme switch stays in the titlebar");
   await assertLayoutClean(evaluate, "language");
-  // The same document and question stay on screen while the language changes.
-  // OPENFIX-01: a later paint of the same step uses the nodes that received the translation.
-  await evaluate(`window.firstWelcome = document.querySelector('.welcome');
-    window.firstArrival = document.body;
-    window.firstEnglishChoice = document.querySelector('.welcome-options [data-ui-language=en]');
-    window.firstChineseChoice = document.querySelector('.welcome-options [data-ui-language=zh]');
-    window.firstContinue = document.querySelector('[data-action=intro-next]');`);
-  await click(".welcome-options a[data-ui-language=en]");
-  await waitFor("document.documentElement.lang === 'en' && document.querySelector('.welcome')?.dataset.step === 'language'");
-  assert.deepEqual(await evaluate("[firstArrival === document.body, firstWelcome === document.querySelector('.welcome'), document.querySelector('#ob-title').textContent, document.querySelector('.ob-greeting strong').textContent]"), [true, true, "Language", "Hello."]);
+  // Rule 93: a language change loads the page again, and the welcome comes back on the same question in the chosen language.
+  // OPENFIX-01: a later paint of the step keeps the translated text and its language.
+  const choose = async (tag: string) => {
+    await navigate(() => evaluate(`setTimeout(() => document.querySelector('.welcome-options a[data-ui-language=${tag}]').click())`));
+    await waitFor(`document.readyState === 'complete' && document.documentElement.dataset.uiLanguageTag === '${tag}' && document.querySelector('.welcome')?.dataset.step === 'language'`, 30_000);
+  };
+  await choose("en");
+  assert.deepEqual(await evaluate("[document.querySelector('#ob-title').textContent, document.querySelector('.ob-greeting strong').textContent]"), ["Language", "Hello."]);
   assert.equal(await evaluate("document.querySelector('#cx-exit').textContent.trim()"), "Not now");
   assert.deepEqual(await evaluate("document.body.innerText.replace('简体中文', '').replace('日本語', '').match(/\\p{Script=Han}/gu)"), null, "nothing is left in Chinese but the languages' own names");
   assert.deepEqual(await evaluate(`[
-    document.activeElement === firstEnglishChoice,
-    firstEnglishChoice.getAttribute('aria-current'),
+    document.querySelector('.welcome-options [data-ui-language=en]').getAttribute('aria-current'),
     document.querySelector('.welcome-options').getAttribute('aria-label')
-  ]`), [true, "true", "Language"]);
+  ]`), ["true", "Language"]);
   await evaluate("molisWorkOnboardingModelHost.render()");
   assert.deepEqual(await evaluate(`[
-    firstWelcome === document.querySelector('.welcome'),
-    document.activeElement === firstEnglishChoice,
-    firstContinue === document.querySelector('[data-action=intro-next]'),
     document.querySelector('.ob-greeting strong').matches(':lang(en)'),
     getComputedStyle(document.querySelector('.ob-greeting strong')).fontSize,
     document.querySelector('[data-action=intro-next] [data-slot=button-label]').textContent
-  ]`), [true, true, true, true, "72px", "Continue"], "a later paint keeps the translated text, its language, and both controls in place");
+  ]`), [true, "72px", "Continue"], "a later paint keeps the translated text and its language");
   await assertLayoutClean(evaluate, "language, English");
-  await click(".welcome-options a[data-ui-language=zh]");
-  await waitFor("document.documentElement.lang.startsWith('zh') && document.querySelector('.welcome')?.dataset.step === 'language'");
-  assert.equal(await evaluate("document.activeElement?.dataset.uiLanguage"), "zh");
+  await choose("zh");
   assert.deepEqual(await evaluate(`[
-    firstWelcome === document.querySelector('.welcome'),
-    document.activeElement === firstChineseChoice,
+    document.querySelector('.welcome-options [data-ui-language=zh]').getAttribute('aria-current'),
     document.querySelector('.ob-greeting strong').matches(':lang(zh)'),
     getComputedStyle(document.querySelector('.ob-greeting strong')).fontSize,
     document.querySelector('.ob-greeting strong').textContent
-  ]`), [true, true, true, "66px", "你好。"]);
+  ]`), ["true", true, "66px", "你好。"]);
   await click("[data-action=intro-next]");
   await waitFor("document.querySelector('.welcome')?.dataset.step === 'appearance'");
   await click("[data-theme-option=dark]");
@@ -807,7 +798,7 @@ for (const refuse of [false, true]) test(`QEA-76 reselecting expired materials c
   const {seed,view,go,click,evaluate,waitFor,homeDirectory}=journey;
   const old=seed(item=>{item.phase="review";item.staging_removed=true;item.sources=[{kind:"browser",selected:true,text:"Previously chosen material"}];});
   await view(1440);await go(`/onboarding?mode=new-project&journey=${old}`);await waitFor(obView("reselect"));
-  const db=openHomeSqliteDatabase(homeDirectory,HOME_DATABASE_STORE);
+  const db=openHomeSqliteDatabase(homeDirectory,"home");
   try {
     if(refuse){
       db.exec("CREATE TRIGGER qea76_refuse_create BEFORE INSERT ON context_onboarding_journeys BEGIN SELECT RAISE(ABORT, 'qea76_create_refused'); END");

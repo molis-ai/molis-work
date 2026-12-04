@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import type { SpaceSyncPolicy, SpaceSyncProgress } from '@molis-ai/molis-work-contracts/modules/sync-replication';
 import { syncNamespace } from './namespace.js';
+import type { ReplicaConflictCursor, ReplicaConflictPage } from '@molis-ai/molis-work-storage';
 
 type Conflict = { key: string; reason: string; waiting?: boolean };
 
-export type ConflictCursor = { key: string; waiting: boolean; snapshot: string };
+export type ConflictCursor = ReplicaConflictCursor;
 
-export function conflictPage(conflicts: Conflict[], after?: ConflictCursor) {
+export function conflictPage(conflicts: Conflict[], after?: ConflictCursor): ReplicaConflictPage {
   const ordered = [...conflicts].sort((a, b) => Number(!!a.waiting) - Number(!!b.waiting) || (a.key < b.key ? -1 : Number(a.key > b.key)));
   const waitingCount = ordered.filter(item => item.waiting).length;
   // A waiting item may become actionable and move before the cursor, even if the counts stay the same.

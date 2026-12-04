@@ -11,8 +11,7 @@ import {
   DEMO_PROJECT_ID,
   LocalProjectDatabase,
   createPluginPlatform,
-  seedDemoBoard,
-} from "@molis-ai/molis-work-app-local-host";
+  seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { CODING_PLUGIN_ID, codingManifest, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 
@@ -51,7 +50,7 @@ test("Coding 由 Plugin Runtime 启动，并注册它声明的视图", async () 
   try {
     const { store, platform } = project(directory);
     const report = await platform.start([
-      { definition: createCodingPlugin(), trust: { level: "host" } },
+      { definition: registerHostCode(createCodingPlugin()) },
     ]);
     assert.deepEqual(report.failed, []);
     assert.deepEqual(report.blocked, []);
@@ -88,7 +87,7 @@ test("跑起来的贡献，恰好兑现 Manifest 声明的那两个视图", asyn
   const directory = mkdtempSync(join(tmpdir(), "coding-activation-"));
   try {
     const { store, platform } = project(directory);
-    const report = await platform.start([{ definition: createCodingPlugin(), trust: { level: "host" } }]);
+    const report = await platform.start([{ definition: registerHostCode(createCodingPlugin()) }]);
     assert.deepEqual(report.running, [CODING_PLUGIN_ID]);
 
     const contribution = platform.supervisor.contribution(CODING_PLUGIN_ID);

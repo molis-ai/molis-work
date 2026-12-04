@@ -41,6 +41,15 @@ export function formContent<T extends { readonly questions: readonly FormQuestio
   return { ...form, questions: form.questions.map(questionContent) };
 }
 
+/**
+ * A pinned version as a comparison reads it: the store's merge stamps are bookkeeping, not content, so they are left out of
+ * the version too (a version holds whatever its writer put there); anything else in it is compared as it is.
+ */
+export function pinnedFormContent(payload: unknown): unknown {
+  const questions = payload && typeof payload === "object" ? (payload as { questions?: unknown }).questions : undefined;
+  return Array.isArray(questions) && questions.every(question => question && typeof question === "object") ? formContent(payload as { questions: FormQuestion[] }) : payload;
+}
+
 export type FormQuestionInput = Partial<Omit<FormQuestion, "options">> & { readonly options?: readonly Partial<FormOption>[] };
 
 export interface FormRecord {

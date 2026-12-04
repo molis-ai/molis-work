@@ -1,5 +1,5 @@
 import { Fragment, Mark, Slice, type Node } from "prosemirror-model";
-import { Plugin, TextSelection, type Transaction } from "prosemirror-state";
+import { EditorState, Plugin, TextSelection, type Transaction } from "prosemirror-state";
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 import { pagesSchema } from "./schema.js";
 import type { Translate } from "./editor-types.js";
@@ -28,7 +28,13 @@ export function blockIdsPlugin(translate: Translate | undefined) {
           if (earlier && !sameBlock(earlier, node)) tr.setNodeMarkup(offset, undefined, { ...node.attrs, copy_of: null });
         });
       }
-      return tr.docChanged ? tr.setMeta("addToHistory", false) : null;
+      if (!tr.docChanged) return null;
+      // Giving a block its id is not an edit: a shortcut just turned into a block ("# " into a heading) still goes back on Backspace.
+      for (const plugin of after.plugins) {
+        const undoable = (plugin.spec as { isInputRules?: boolean }).isInputRules ? plugin.getState(after) : null;
+        if (undoable) tr.setMeta(plugin, undoable);
+      }
+      return tr.setMeta("addToHistory", false);
     },
     props: {
       transformPasted(slice, view) {
@@ -80,6 +86,14 @@ export function assignBlockIds(tr: Transaction, previous: Node | null = null, ma
   }));
   for (const position of nested) tr.setNodeMarkup(position, undefined, { ...tr.doc.nodeAt(position)!.attrs, id: null, copy_of: null });
   return tr;
+}
+
+/**
+ * A document as the editor opens it: every top-level block already has its id, so what the editor holds before the first
+ * edit is what it holds after that edit is undone (ids are not part of the person's history).
+ */
+export function withBlockIds(doc: Node): Node {
+  return assignBlockIds(EditorState.create({ doc }).tr).doc;
 }
 
 /** A pasted or copied-in slice is a new block, not the one it was copied from: it gets its own id and no copy mark. A block moved by dragging keeps both. */

@@ -46,8 +46,9 @@ export function installSlides(page: PptPage): void {
   const colorOf = (root: HTMLElement) => root.dataset.value || "";
   page.setColor = (root, value) => {
     if (!(root instanceof HTMLElement)) return;
-    root.dataset.value = value;
+    // Held as the store keeps it (lower case), so comparing it with what was read tells a real change from a swatch's spelling.
     const hex = value.toLowerCase();
+    root.dataset.value = hex;
     root.querySelectorAll<HTMLElement>("[data-ppt-swatch]").forEach((button) => {
       button.setAttribute("aria-checked", String(button.dataset.pptSwatch?.toLowerCase() === hex));
     });

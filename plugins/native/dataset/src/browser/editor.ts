@@ -1,4 +1,5 @@
-import { mergeUnseenItems, messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { mergeUnseenItems } from "@molis-ai/molis-work-plugin-sdk/merge";
 import type { DatasetEditedCell } from "../contract.js";
 import type { Column, Dataset, DatasetPage, Draft, Row, Version } from "./types.js";
 

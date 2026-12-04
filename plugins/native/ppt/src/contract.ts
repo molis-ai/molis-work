@@ -28,6 +28,15 @@ export function deckContent<T extends { readonly slides: readonly PptSlide[] }>(
   return { ...deck, slides: deck.slides.map(slideContent) };
 }
 
+/**
+ * A pinned version as a comparison reads it: the store's merge stamps are bookkeeping, not content, so they are left out of
+ * the version too (a version holds whatever its writer put there); anything else in it is compared as it is.
+ */
+export function pinnedDeckContent(payload: unknown): unknown {
+  const slides = payload && typeof payload === "object" ? (payload as { slides?: unknown }).slides : undefined;
+  return Array.isArray(slides) && slides.every(slide => slide && typeof slide === "object") ? deckContent(payload as { slides: PptSlide[] }) : payload;
+}
+
 export type PptSlideInput = Partial<PptSlide>;
 
 export interface PptRecord {

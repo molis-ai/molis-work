@@ -52,6 +52,16 @@ export function datasetContent<T extends { readonly columns: readonly DatasetCol
   return { ...table, columns: table.columns.map(strip), rows: table.rows.map(strip) };
 }
 
+/**
+ * A pinned version as a comparison reads it: the store's merge stamps are bookkeeping, not content, so they are left out of
+ * the version too (a version holds whatever its writer put there); anything else in it is compared as it is.
+ */
+export function pinnedDatasetContent(payload: unknown): unknown {
+  const table = payload && typeof payload === "object" ? payload as { columns?: unknown; rows?: unknown } : undefined;
+  const items = (value: unknown) => Array.isArray(value) && value.every(item => item && typeof item === "object");
+  return table && items(table.columns) && items(table.rows) ? datasetContent(table as { columns: DatasetColumn[]; rows: DatasetRow[] }) : payload;
+}
+
 export type DatasetColumnInput = Partial<DatasetColumn>;
 export type DatasetRowInput = Partial<DatasetRow>;
 

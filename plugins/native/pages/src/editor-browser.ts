@@ -25,7 +25,7 @@ import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindEditorWords, refreshEditorWords, t, overlayRoot, keepFocus } from "./editor-view-ui.js";
 import { codeHighlightPlugin } from "./editor-node-media.js";
 import { hoverHandlePlugin } from "./editor-block-plugin.js";
-import { absorbBlocks, blockIdsPlugin } from "./editor-block-ids.js";
+import { absorbBlocks, blockIdsPlugin, withBlockIds } from "./editor-block-ids.js";
 import { createEditorPopup } from "./editor-popup.js";
 import { createBlockForms, createTextForms } from "./editor-popup-forms.js";
 import { createEditorAi } from "./editor-ai.js";
@@ -210,7 +210,7 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
   view = new EditorView(host, {
     attributes,
     state: EditorState.create({
-      doc: nodeFromUnknown(options.doc),
+      doc: withBlockIds(nodeFromUnknown(options.doc)),
       plugins,
     }),
     nodeViews: pagesNodeViews(options, openCalloutStyle),
@@ -279,7 +279,7 @@ export function canShow(value: unknown): boolean {
 }
 
 export function setDoc(handle: PagesEditorHandle, value: unknown): void {
-  const doc = nodeFromUnknown(value);
+  const doc = withBlockIds(nodeFromUnknown(value));
   endPagesTransients(handle.view);
   handle.view.updateState(EditorState.create({
     doc,

@@ -7,7 +7,7 @@ import {
   renderNote,
   renderSwitch,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { liveMarks } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { liveMarks } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { renderMarkdown, noteName } from "./markdown.js";
 import {
   addDays,

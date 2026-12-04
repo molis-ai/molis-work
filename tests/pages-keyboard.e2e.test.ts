@@ -5,7 +5,8 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
 const paragraph = (text: string) => ({ type: "paragraph", ...(text ? { content: [{ type: "text", text }] } : {}) });
 const docOf = (...content: object[]) => ({ type: "doc", content });
-const original = docOf(...["Alpha", "Beta", "Gamma"].map(paragraph));
+// A document as the store hands it over: every top-level block has its id (roadmap item 75), the same on every load.
+const original = docOf(...["Alpha", "Beta", "Gamma"].map(text => ({ ...paragraph(text), attrs: { id: `block-${text}` } })));
 
 async function key(b: Browser, key: string, code: string, windowsVirtualKeyCode: number, modifiers = 0) {
   for (const type of ["keyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode, modifiers }, b.sessionId);

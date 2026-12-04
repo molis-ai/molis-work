@@ -49,4 +49,6 @@ export declare function deckContent<T extends {
     readonly slides: readonly PptSlide[];
 }>(deck: T): T;
 
+export declare function pinnedDeckContent(payload: unknown): unknown;
+
 export declare function slideContent({ added_at_version: _added, changed_at_version: _changed, ...slide }: PptSlide): PptSlide;

@@ -22,8 +22,8 @@ type PptRow = {
 };
 
 const DEFAULT_PRIMARY = "#5e6ad2";
-const DEFAULT_BACKGROUND = "#FCFCFB";
-const DEFAULT_TEXT = "#292A2E";
+const DEFAULT_BACKGROUND = "#fcfcfb";
+const DEFAULT_TEXT = "#292a2e";
 
 /** The SQL the store runs: its own connection, or the library the Runtime gives the plugin, read or inside one write transaction. */
 export type PptSqlValue = string | number | null;

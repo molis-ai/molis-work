@@ -6,7 +6,7 @@ import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { slidesFromMarkdown } from "./content-actions.js";
 import { PPT_DRAFT_OUTLINE } from "./prompts.js";
-import { PPT_ARTIFACT_TYPE_ID, PPT_ARTIFACT_SCHEMA_VERSION, PPT_PLUGIN_ID, PPT_PROJECT_PLUGIN_ID, deckContent, type PptRecord, type PptSlideInput, PPT_SUBJECT_KIND } from "./contract.js";
+import { PPT_ARTIFACT_TYPE_ID, PPT_ARTIFACT_SCHEMA_VERSION, PPT_PLUGIN_ID, PPT_PROJECT_PLUGIN_ID, deckContent, pinnedDeckContent, type PptRecord, type PptSlideInput, PPT_SUBJECT_KIND } from "./contract.js";
 import type { promotePpt } from "./promote.js";
 import type { PptStore, PptStores } from "./store.js";
 import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -149,9 +149,9 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       return { surface: PPT_PROJECT_PLUGIN_ID, id: created.id, title: created.title };
     })),
     // A deck moved to another partition is not in this library: the 成果库 asks placement whether it moved (`artifact-library-http.ts`).
-    // A pinned version holds slides without the store's stamps; the deck is compared the same way.
+    // Slides are compared without the store's stamps, on the deck and on the version alike.
     bindArtifactCompare(pptActions.artifactCompare, PPT_ARTIFACT_TYPE_ID, id => objectOrMissing(() => ports.read(store => deckContent(store.get(id)))),
-      (payload, object) => sameArtifactFields(payload, object, ["title", "description", "color_primary", "color_background", "color_text", "slides"])),
+      (payload, object) => sameArtifactFields(pinnedDeckContent(payload), object, ["title", "description", "color_primary", "color_background", "color_text", "slides"])),
     bind(pptActions.pptx, (input) => ports.read(store => {
       const presentation = store.get(input.id);
       return { filename: pptxFilename(presentation.title), mime_type: PPTX_MIME_TYPE, content_base64: Buffer.from(buildPptx(presentation)).toString("base64"), slide_count: presentation.slides.length };

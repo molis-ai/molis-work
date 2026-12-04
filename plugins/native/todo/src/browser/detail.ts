@@ -1,4 +1,4 @@
-import { liveMarks } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { liveMarks } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { renderNote } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TodoItem } from "../contract.js";
 import { paintDraft } from "./detail-head.js";

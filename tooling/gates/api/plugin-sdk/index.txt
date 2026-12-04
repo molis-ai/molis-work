@@ -1016,6 +1016,8 @@ export declare function pollingIntegrationBinding({ manifest, provider, presentA
     now?: () => Date;
 }): ReturnType<PluginIntegrationContribution["bind"]>;
 
+export declare function portableCell(cell: unknown): cell is SyncPortableRow[string];
+
 export declare function projectRouteFields(request: PluginRouteRequest, projectId: PluginStartContext["project_id"], mismatch: string): Record<string, unknown>;
 
 export declare function promptCommandName(path: string): string | null;
@@ -1104,6 +1106,11 @@ export declare function skillFromFolder(files: ReadonlyMap<string, Uint8Array>, 
 }): FolderSkill;
 
 export declare function skillTranslationPath(skillId: string, locale: string): string;
+
+export declare function splitFields<F extends string>(value: unknown, fields: readonly F[], invalid: (field?: string) => never): {
+    fields: Partial<Record<F, unknown>>;
+    rest: Record<string, unknown>;
+};
 
 export declare function splitLines(text: string): DiffLine[];
 

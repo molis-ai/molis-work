@@ -11,6 +11,7 @@ import {
   createLazyFileSecretStore,
   PROJECT_SECTIONS_INLINE_ENCODING,
   runWithMolisWorkHome,
+  receiveProjectReplicaRows,
   validateProjectReplicaRows,
 } from "@molis-ai/molis-work-storage";
 import { replicaError } from "./project-replication-errors.js";
@@ -25,8 +26,16 @@ function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+/** The evidence entries this codec writes itself: exactly these fields. */
 function exact(value: Record<string, unknown>, keys: readonly string[]): void {
   if (Object.keys(value).length !== keys.length || keys.some((key) => !Object.hasOwn(value, key))) {
+    throw replicaError("replica_invalid");
+  }
+}
+
+/** A copy another version wrote (decision 105): these fields must be there; what else it carries stays for the owner to keep. */
+function present(value: Record<string, unknown>, keys: readonly string[]): void {
+  if (keys.some((key) => !Object.hasOwn(value, key))) {
     throw replicaError("replica_invalid");
   }
 }
@@ -44,7 +53,7 @@ export function createProjectEvidenceContent(
   const store = runWithMolisWorkHome(home, () =>
     createEvidenceContentStore({ secretStore: createLazyFileSecretStore(home) }),
   );
-  const inspect = (key: string, input: unknown) => {
+  const inspect = (key: string, input: unknown, own = false) => {
     authorize();
     const parts: unknown = JSON.parse(key);
     const wire = object(input);
@@ -67,14 +76,18 @@ export function createProjectEvidenceContent(
     ) {
       throw replicaError("replica_scope_mismatch");
     }
-    exact(project, ["id", "title"]);
-    exact(facts, definitions.map((definition) => definition.id));
+    present(wire, ["format", "spaceId", "project", "facts"]);
+    // This device's own copy is whole and is checked whole before it leaves. Of another device's copy only the cells it carries are read
+    // here; the owner's checks run on apply, once its gaps are filled from this device.
     const refs = new Set<string>();
-    const validatedFacts: Record<string, ProjectReplicaRows> = {};
     for (const definition of definitions) {
-      const rows = validateProjectReplicaRows(facts[definition.id], definition, parts[0]);
-      definition.validate(rows, parts[0]);
-      validatedFacts[definition.id] = rows;
+      if (own) {
+        present(facts, [definition.id]);
+        definition.validate(validateProjectReplicaRows(facts[definition.id], definition, parts[0]), parts[0]);
+      }
+      if (!Object.hasOwn(facts, definition.id)) continue;
+      const received = receiveProjectReplicaRows(facts[definition.id], definition, parts[0]).rows;
+      const rows = Object.fromEntries(definition.tables.map((table) => [table.name, received[table.name] ?? []])) as ProjectReplicaRows;
       for (const ref of definition.contentRefs?.(rows, parts[0]) ?? []) {
         if (!pattern.test(ref)) {
           throw replicaError("replica_references_invalid");
@@ -82,14 +95,14 @@ export function createProjectEvidenceContent(
         refs.add(ref);
       }
     }
-    return { projectId: parts[0], wire, refs: [...refs].sort(), facts: validatedFacts };
+    return { projectId: parts[0], wire, refs: [...refs].sort() };
   };
   const codec = createSyncJsonContent({
     spaceId,
     authorize,
     project(key, input, put) {
-      const { wire, refs } = inspect(key, input);
-      exact(wire, ["format", "spaceId", "project", "facts"]);
+      const { wire, refs } = inspect(key, input, true);
+      if (Object.hasOwn(wire, "evidence")) throw replicaError("replica_invalid");
       if (!refs.length) return input;
       const evidence = refs.map((reference) => {
         authorize();
@@ -116,26 +129,29 @@ export function createProjectEvidenceContent(
       authorize();
       const { wire, refs } = inspect(key, decoded);
       if (!refs.length) {
-        exact(wire, ["format", "spaceId", "project", "facts"]);
+        if (Object.hasOwn(wire, "evidence")) throw replicaError("replica_invalid");
         return decoded;
       }
-      exact(wire, ["format", "spaceId", "project", "facts", "evidence"]);
-      if (!Array.isArray(wire.evidence) || wire.evidence.length !== refs.length) {
+      if (!Array.isArray(wire.evidence)) {
         throw replicaError("replica_references_invalid");
       }
-      let total = 0;
-      const entries = wire.evidence.map((value, index) => {
+      // A newer version may carry bodies for references this one cannot see (tables it does not know): they must be well formed,
+      // in order and unique, but only the ones this version reads are fetched and stored.
+      let total = 0, previous = "";
+      const wanted = new Set(refs);
+      const entries = wire.evidence.flatMap((value) => {
         const entry = object(value);
         exact(entry, ["reference", "blob"]);
-        if (entry.reference !== refs[index]) {
+        if (typeof entry.reference !== "string" || !pattern.test(entry.reference) || entry.reference <= previous) {
           throw replicaError("replica_references_invalid");
         }
+        const reference = previous = entry.reference;
         let blob: SyncBlobReference | null = null;
         if (entry.blob !== null) {
           const blobValue = object(entry.blob);
           exact(blobValue, ["digest", "size"]);
           if (
-            blobValue.digest !== pattern.exec(refs[index]!)![1]
+            blobValue.digest !== pattern.exec(reference)![1]
             || !Number.isSafeInteger(blobValue.size)
             || Number(blobValue.size) < 1
             || Number(blobValue.size) > 1024 * 1024
@@ -144,11 +160,14 @@ export function createProjectEvidenceContent(
           }
           blob = { digest: String(blobValue.digest), size: Number(blobValue.size) };
           total += blob.size;
-        } else if (pattern.exec(refs[index]!)![1] !== digest(new Uint8Array())) {
+        } else if (pattern.exec(reference)![1] !== digest(new Uint8Array())) {
           throw replicaError("replica_references_invalid");
         }
-        return { reference: refs[index]!, blob };
+        return wanted.delete(reference) ? [{ reference, blob }] : [];
       });
+      if (wanted.size) {
+        throw replicaError("replica_references_invalid");
+      }
       if (total > 100000000) {
         throw replicaError("replica_limit");
       }

@@ -291,7 +291,7 @@ export default host => {
   };
   const draw = notes => records.replaceChildren(...notes.map(note => { const select = make("button", { type: "button", "data-select": "" }, note.text);
     select.onclick = () => open(note); return make("li", { "data-record-id": note.id }, select); }));
-  form.onsubmit = async event => { event.preventDefault(); await host.invokeAction(ADD, { text: field.value, access: access.value }); draw(await host.invokeAction(LIST, {})); };
+  form.onsubmit = async event => { event.preventDefault(); await host.invokeAction(ADD, { text: field.value, access: access.value }); field.value = ""; draw(await host.invokeAction(LIST, {})); };
   host.root.replaceChildren(make("section", { class: "region", "aria-label": LITERAL }, make("h1", {}, t(P + ".title")), make("p", { "data-excerpt": "" }, LITERAL), form, records, detail));
   host.invokeAction(LIST, {}).then(draw);
 };

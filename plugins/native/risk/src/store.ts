@@ -46,7 +46,7 @@ function checked(fields: RiskFields): RiskFields {
 
 /**
  * Risk's reads and writes over its own tables in the project's library. Reads go through the read-only connection; each write is
- * one step inside the caller's transaction (`services.project_database.transaction`), so a write and its history row commit together.
+ * one step inside the caller's transaction (`services.database.transaction`), so a write and its history row commit together.
  */
 export class RiskStore {
   constructor(private readonly db: PluginDatabaseReader) {}

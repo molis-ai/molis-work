@@ -71,6 +71,7 @@
     "risk.overview.none-open-body": "Every risk here is closed.",
     "risk.overview.show-closed": "Show closed",
     "risk.overview.title": "Project risks",
+    "risk.project-deletion.data": "Risks here, their links and change history",
     "risk.presentation.empty": "No open risks",
     "risk.presentation.severity-high": "Severe",
     "risk.presentation.severity-low": "Minor",

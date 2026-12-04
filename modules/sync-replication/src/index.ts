@@ -2,6 +2,7 @@ import {withSyncMutation,type SyncMutationScope} from './mutation-scope.js';
 import { withSyncCycleDatabase,withSyncDatabase } from './database.js';
 import type { SpaceSyncPolicy, SyncQuotaStatus } from '@molis-ai/molis-work-contracts/modules/sync-replication';
 import type { SyncEvent, SyncReplicaAdapter, SyncContentCodec, SyncBlobReference, SyncLocalProtection } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import type {SqliteReplica} from '@molis-ai/molis-work-storage';
 export {partitionedReplica} from './partitioned-replica.js';
 import {readOwnerConflictPage} from './partitioned-replica.js';
 export {SYNC_HOME_STORE,SYNC_STORE_BASELINE} from './database.js';
@@ -37,7 +38,12 @@ export interface SyncRegistration {
   /** Hold owner lifecycle admission across asynchronous waits; invoke commit exactly once under that reservation. */
   withMutation?<T>(scope:SyncMutationScope,commit:()=>T):Promise<T>;
 }
-export interface SyncAuthority { signal:AbortSignal; assertCurrent():void; accessToken():Promise<string> }
+export interface SyncAuthority {
+  signal:AbortSignal;
+  assertCurrent():void;
+  /** On a 401, rotate only if the rejected credential is still current. */
+  accessToken(rejectedToken?:string):Promise<string>;
+}
 
 export { parseSpaceSyncPolicy } from "./policy.js";
 import { parseSpaceSyncPolicy } from "./policy.js";
@@ -65,6 +71,18 @@ type WriteReceipt = {
   revision:number;
   followup?:{after:number;page:ChangePage;quota:SyncQuotaStatus};
 };
+
+function inspectWire(replica:SyncReplicaAdapter & Partial<Pick<SqliteReplica,'inspectReceive'>>,
+  wire:SyncEvent,retry:boolean,codec?:SyncContentCodec){
+  try{return replica.inspectReceive?.(wire,{retry});}
+  catch(error){
+    // After a lost POST receipt the owner compares its frozen value with the event.
+    // A codec can change that representation. The decoded receive repeats the exact comparison.
+    if(codec && error && typeof error==='object' && 'code' in error
+      && error.code==='storage.sync_invalid' && itemFailureKey(error)===wire.key)return undefined;
+    throw error;
+  }
+}
 
 export class PersonalSync {
   private running:Promise<void>|null=null;
@@ -265,7 +283,31 @@ export class PersonalSync {
       await registration.refresh();check();
       const transientKeys=new Set<string>();
       await withSyncMutation(registration,{kind:'retry-waiting'},check,r=>r.retryWaiting?.());
+      // Some partition facades expose only receive(). A confirmed attachment write can still
+      // identify its exact echo in this cycle, including a later page, without retaining the bytes.
+      const attachmentReceipts=new Map<number,{key:string;operationId:string}>();
       const incoming=async(wire:SyncEvent&{attachments?:SyncBlobReference[]},retry=false)=>{
+        check();
+        const receipt=attachmentReceipts.get(wire.revision);
+        const consume=(replica:SyncReplicaAdapter,commit:boolean)=>{
+          const disposition=inspectWire(replica,wire,retry,registration.content);
+          if(disposition==='ignore'||disposition==='cursor'){
+            if(commit)replica.receive(wire,{retry});
+            return true;
+          }
+          return disposition===undefined && !!receipt && receipt.operationId===wire.operationId && receipt.key===wire.key;
+        };
+        let consumed=registration.withReplica(r=>consume(r,!registration.withMutation));
+        if(consumed&&registration.withMutation){
+          consumed=await withSyncMutation(registration,{kind:'receive',event:wire,retry},check,r=>consume(r,true));
+        }
+        if(consumed){
+          check();
+          failures.acknowledge(namespace,wire);
+          attachmentReceipts.delete(wire.revision);
+          if(retry)blobs.release(namespace,wire.attachments??[]);
+          return;
+        }
         const event=await decodeContent(registration,wire,reference=>blobs.download(namespace,reference,registration.protection));check();await registration.prepare(event,{retry});await registration.refresh();check();
         await withSyncMutation(registration,{kind:'receive',event,retry},check,r=>r.receive(event,{retry}));check();failures.acknowledge(namespace,event);blobs.forget(namespace,event.operationId);blobs.release(namespace,wire.attachments??[]);received=true;
       };
@@ -321,6 +363,7 @@ export class PersonalSync {
             const receipt=await this.request<WriteReceipt>('/v1/changes',{namespace,policyRevision:policy.revision,mutation:{...next,value:encoded.value},attachments:encoded.blobs.map(blobReference)},'POST',check,returnAfter);
             if(receipt.accepted!==true||!Number.isSafeInteger(receipt.revision)||receipt.revision<=next.base)throw syncError('invalid','同步回执版本无效');
             check();registration.withReplica(r=>r.acknowledge(next.key,next.operationId,receipt.revision));blobs.forget(namespace,next.operationId);
+            if(encoded.blobs.length)attachmentReceipts.set(receipt.revision,{key:next.key,operationId:next.operationId});
             if(receipt.followup && returnAfter!==undefined && receipt.followup.after===returnAfter){
               prefetched=receipt.followup;
               if(!overlaps && this.writes===beforeWrite+1){

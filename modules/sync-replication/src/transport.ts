@@ -30,6 +30,15 @@ export function syncTransport(ports:{
   backoff:ReturnType<typeof syncTransportBackoff>;
   onWrite():()=>void;
 }){
+  let recovery:{authority:SyncAuthority;token:string;promise:Promise<string>}|undefined;
+  const recover=(authority:SyncAuthority,token:string)=>{
+    if(recovery?.authority===authority&&recovery.token===token)return recovery.promise;
+    const promise=authority.accessToken(token).finally(()=>{
+      if(recovery?.promise===promise)recovery=undefined;
+    });
+    recovery={authority,token,promise};
+    return promise;
+  };
   const send=async(route:string,body?:string|Buffer,method=body===undefined?'GET':'POST',type='application/json',check=ports.assert,after?:number)=>{
     const canSend=()=>{
       check();
@@ -48,22 +57,31 @@ export function syncTransport(ports:{
     const signals=[authority.signal,ports.abort(),AbortSignal.timeout(timeout)];
     if(cycleSignal)signals.push(cycleSignal);
     const signal=AbortSignal.any(signals);
+    const attempt=async(token:string)=>{
+      signal.throwIfAborted();
+      canSend();
+      const finishWrite=method==='GET'?undefined:ports.onWrite();
+      try{
+        return await untilAborted(ports.fetch()(new URL(route,ports.endpoint()),{
+          method,signal,redirect:'error',headers:{Authorization:`Bearer ${token}`,'Content-Type':type,...(after===undefined?{}:{'x-molis-sync-after':String(after)})},
+          ...(body===undefined?{}:{body}),
+        }),signal);
+      }catch(error){
+        check();
+        if(cycleSignal?.aborted)throw ports.backoff.currentError();
+        const backoffError=ports.backoff.offline(error);
+        ports.onBackoff?.();
+        throw backoffError;
+      }finally{finishWrite?.();}
+    };
     const token=await untilAborted(authority.accessToken(),signal);
-    canSend();
-    const finishWrite=method==='GET'?undefined:ports.onWrite();
-    let response:Response;
-    try{
-      response=await untilAborted(ports.fetch()(new URL(route,ports.endpoint()),{
-        method,signal,redirect:'error',headers:{Authorization:`Bearer ${token}`,'Content-Type':type,...(after===undefined?{}:{'x-molis-sync-after':String(after)})},
-        ...(body===undefined?{}:{body}),
-      }),signal);
-    }catch(error){
+    let response=await attempt(token);
+    if(response.status===401){
+      void response.body?.cancel().catch(()=>undefined);
       check();
-      if(cycleSignal?.aborted)throw ports.backoff.currentError();
-      const backoffError=ports.backoff.offline(error);
-      ports.onBackoff?.();
-      throw backoffError;
-    }finally{finishWrite?.();}
+      signal.throwIfAborted();
+      response=await attempt(await untilAborted(recover(authority,token),signal));
+    }
     check();
     try{
       await untilAborted(ports.backoff.check(response,()=>{

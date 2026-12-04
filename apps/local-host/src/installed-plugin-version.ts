@@ -44,10 +44,16 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
   // The switch is the Home's one installation's, whichever partition asks for it (batch 109-3): with or without a library to move, the package's
   // instances in the other partitions stop first and follow it afterwards, so none of them keeps offering the earlier version.
   await c.beforeInstallationChange?.(pluginId);
+  // Gone through or refused, the package's libraries may hold what this switch wrote: the overview reads them again (113 item 20 S2). The
+  // mark goes down before the switch as well as after it, so a Host that stops between the Runtime's commit and the mark after it still
+  // reads them again when it next opens the partition.
+  const markInstallation = () => {
+    try { installationChanged(c.home, record.install_id); } catch (failure) { hostLog.warn('overview', 'mark_failed', failure, { install_id: record.install_id }); }
+  };
+  markInstallation();
   try { await switchVersion(); }
   finally {
-    // Gone through or refused, the package's libraries may hold what this switch wrote: the overview reads them again (113 item 20 S2).
-    try { installationChanged(c.home, record.install_id); } catch (failure) { hostLog.warn('overview', 'mark_failed', failure, { install_id: record.install_id }); }
+    markInstallation();
     await c.afterInstallationChange?.(pluginId);
   }
 

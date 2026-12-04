@@ -785,9 +785,12 @@ jobs:
             pnpm test:security --shard ${{ matrix.shard }}/${{ strategy.job-total }} --retries 1
           fi
 
-  # macOS-only tests (Seatbelt sandbox and native macOS input tests, P0-10 / F-TEST-01): runs the darwin-skipped security-invariant
-  # files (`test:security:macos`) and every file declaring `// @requires-platform darwin` on macos-latest, so darwin-only tests
-  # actually execute instead of reporting 0-execution green on Linux, where the full suite leaves them out (user 2026-12-02).
+  # macOS-only tests (Seatbelt sandbox and native macOS input tests, P0-10 / F-TEST-01): on macos-latest, runs the darwin-skipped
+  # security-invariant files (`test:security:macos`) and, through `--with-macos-cases`, every top-level `tests/*.test.{ts,mjs}` file
+  # with a test only macOS runs: a first line `// @requires-platform darwin`, a case skipped on `process.platform !== "darwin"` (or `platform()`), or
+  # `mac`/`macOnly`/`darwinOnly` options imported from `tests/fixtures/` (`hasMacOnlyCases`, scripts/ci-linux-probe/select.mjs).
+  # Those tests then execute instead of reporting 0-execution green on Linux (user 2026-12-02). Files in tests/ subfolders or in
+  # packages, and darwin checks written another way, are not found.
   security-invariants-macos:
     name: Security invariants (macOS ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: [test-selection, queue-check]

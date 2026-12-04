@@ -434,6 +434,24 @@ for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}
   assert.doesNotThrow(() => runtime.register({ ...r.probe.definition }));
 });
 
+// The folder is named for the UUID alone, so the publisher is what keeps one plugin's files from a lookalike: another publisher's package under
+// the same UUID gets no install record while the first is installed or kept its data at uninstall, so it never gets a client for the folder.
+for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}: another publisher's package with the same UUID never gets the files the first publisher's installation wrote or kept`, { timeout: 90_000 }, async t => {
+  const r = await rig(t, { name: "otherpublisher", scope }), runtime = r.project.runtime;
+  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "first publisher's data" }));
+  const lookalike = { ...r.probe.definition, manifest: { ...r.probe.definition.manifest, publisher: { publisher_id: "other-publisher", signature: "owner-files-other-publisher" } } };
+  const installLookalike = () => runtime.install({ definition: lookalike, deployment: "local", grants: r.probe.permissions, retain_private_data: true });
+  const installed = runtime.list();
+  assert.throws(installLookalike, { code: pluginErrors.definition_conflict("x").code, message: /另一个发布者装上了/u });
+  assert.deepEqual(runtime.list(), installed, "the refusal writes no install record");
+  await runtime.uninstall(r.install.install_id, { retain_private_data: true });
+  const kept = runtime.list();
+  assert.throws(installLookalike, { code: pluginErrors.definition_conflict("x").code, message: /卸载时保留的数据/u });
+  assert.deepEqual(runtime.list(), kept, "the refusal writes no install record");
+  assert.equal(r.probe.contexts.length, 1, "no code was started for the lookalike");
+  assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "first publisher's data", "the kept files are as the first publisher left them");
+});
+
 for (const scope of ["project", "home"] as const) for (const restart of [false, true]) for (const refuseFirst of [false, true])
 test(`S-64 RAC-357-U1 ${scope} ${restart ? "restarted" : "same Runtime"}: reinstall ${refuseFirst ? "refuses incomplete cleanup without installing" : "cleans before new code reads old files and KV"}`, { timeout: 90_000 }, async t => {
   const r = await rig(t, { name: "reinstallfiles", scope }), id = r.install.install_id, key = "uninstalled-private-value";

@@ -1,6 +1,7 @@
 import { chmodSync, lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { PluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { applySqliteBaseline, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, pluginLibraryFile } from "@molis-ai/molis-work-storage";
@@ -312,14 +313,14 @@ export function partitionPluginScope(home: string, partitionId: string, pluginId
 
 /**
  * An uninstalled plugin's library in every partition it ran in (`databases.partition`), when the person chose not to keep its data: the file and
- * its WAL/SHM. A partition root or `libraries` directory that is a link is skipped, so nothing outside the Home's partitions is removed.
+ * its SQLite sidecars. A partition root or `libraries` directory that is a link is skipped, so nothing outside the Home's partitions is removed.
  */
 export function discardPartitionLibraries(home: string, pluginUuid: string): void {
   for (const root of partitionRootsOnDisk(realpathSync(home))) {
-    const libraries = path.join(root, "libraries");
+    const libraries = path.join(root, PLUGIN_LIBRARIES_DIRECTORY);
     try { if (lstatSync(root).isSymbolicLink() || lstatSync(libraries).isSymbolicLink()) continue; } catch { continue; }
     const file = pluginLibraryFile(root, pluginUuid);
-    for (const suffix of ["", "-wal", "-shm"]) rmSync(file + suffix, { force: true });
+    for (const suffix of ["", "-wal", "-shm", "-journal"]) rmSync(file + suffix, { force: true });
   }
 }
 

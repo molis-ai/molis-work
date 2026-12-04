@@ -16,8 +16,11 @@ import { shelfTestAi } from "./shelf-test-ai.js";
  * SHF-IO-S03 to S07 (tests/security-invariants-plugin-owner-files*.test.ts), not this. It keeps two of their rules, so a store change
  * that breaks them fails here too: a path stays inside the entries Shelf declares, and a writer answers only while its callback runs.
  */
+/** Shelf's own folder in a Home, `<Home>/plugin-files/<Shelf's id>/` (S-64): where its catalog, copies and jobs are. */
+export const testShelfRoot = (home: string): string => join(resolve(home), "plugin-files", SHELF_PLUGIN_ID);
+
 export function openTestShelfFiles(home: string): PluginOwnerFilesClient {
-  const root = join(resolve(home), "plugin-files", SHELF_PLUGIN_ID), entries = new Map(SHELF_OWNER_FILES.entries.map(entry => [entry.name, entry.kind]));
+  const root = testShelfRoot(home), entries = new Map(SHELF_OWNER_FILES.entries.map(entry => [entry.name, entry.kind]));
   const files = (open: () => boolean) => {
     const at = (relative: string, kind?: "file" | "directory") => {
       if (!open()) throw new ActionError("actions.expired", "文件写入作用域已结束");

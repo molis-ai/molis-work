@@ -1106,7 +1106,7 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
     await assert.rejects(
       projA.platform.runtime.uninstall(recA.install_id, { retain_private_data: false }),
       { code: pluginErrors.declaration_invalid("x").code },
-      "removeInstallationFiles refuses to follow partition A's symlink into partition B",
+      "removing the uninstalled plugin's files (removePluginOwnerFiles) refuses to follow partition A's symlink into partition B",
     );
     assert.equal(readFileSync(fileB, "utf8"), "from-B", "partition B's owner files are completely untouched");
   } finally {

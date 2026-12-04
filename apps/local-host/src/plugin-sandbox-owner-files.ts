@@ -3,6 +3,7 @@ import { pluginErrors, type PluginDefinition, type PluginOwnerFilesClient, type 
 import { createPluginOwnerFilesClient } from "@molis-ai/molis-work-plugin-runtime";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { isOwnerFilesSegment, preparedOwnerFilesBase, removeOwnerFiles } from "@molis-ai/molis-work-storage";
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 
@@ -10,7 +11,9 @@ import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 // (`ownerFilesBase`), with the plugin's UUID as the owner and the declared entries directly inside. In a partition the root is the partition
 // (`partitionRoot`: personal-space/ or projects/<project>/; deleting it deletes the files with it); for a Home instance it is the Home. A root holds
 // one install record per UUID, so the folder is that installation's. An uninstall that keeps no data removes the folder (`removeOwnerFiles`, from
-// the executors' `uninstalled`); one that keeps it leaves the folder to the same UUID, which a reinstall reuses, as it does the private data.
+// the executors' `uninstalled`); one that keeps it leaves the folder to the same UUID and publisher, which a reinstall reuses, as it does the
+// private data. Another publisher's package with that UUID is refused at install while the kept data is there (the Plugin Runtime's `install`),
+// so it never opens the folder.
 
 /** Where an installation runs: a partition, or the Home (`project_id: null`). */
 export interface PluginOwnerFilesScope {
@@ -40,6 +43,8 @@ export function pluginOwnerFilesFor(scope: PluginOwnerFilesScope & { readonly pa
   definition: PluginDefinition, context: Pick<PluginStartContext, "install_id" | "installation_generation" | "requireGrant">, assertActive: () => void): { readonly client: PluginOwnerFilesClient; readonly base: string } | undefined {
   const declaration = definition.manifest.owner_files;
   if (declaration === undefined) return undefined;
+  // The folder's name is its owner: a plugin's is its UUID, never a platform part's name or anything a package could make look like one.
+  if (!isPluginUuid(definition.manifest.plugin_uuid)) throw pluginErrors.declaration_invalid("插件的主人文件只按插件 UUID 存放");
   if (scope.partitionScope && (scope.partitionScope.install_id !== context.install_id || scope.partitionScope.partition_id !== scope.project_id)) {
     throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_uuid} 的文件只给它在这个分区里的实例`);
   }

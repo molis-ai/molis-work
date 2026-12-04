@@ -475,6 +475,9 @@ test('UPP-34 113 item 20 S2 a version switch marks the installation\'s overview 
     installed.platform.upgrade = async () => { atCommit = indexed(index => index.state(library.partition_id, library.install_id)?.dirty); throw stopped; };
     await assert.rejects(installed.lifecycle('upgrade', next), stopped);
     assert.equal(atCommit, true, 'the installation is already marked on disk when the Runtime commits');
+    await rig.host.close();
+    assert.equal(indexed(index => index.state(library.partition_id, library.install_id)?.dirty), true,
+      'after the Host has stopped, the overview opened again still finds the installation marked, so the next start reads its libraries again');
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 

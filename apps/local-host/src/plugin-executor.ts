@@ -142,7 +142,7 @@ export class PluginHostExecutor implements PluginExecutor {
     forgetPluginAgentDefinitions(this.options.home, record.install_id);
     // The local directories the person granted it in this project go with it (PG-049); kept data does not keep them.
     if (this.options.home) directoryForHome(this.options.home.directory).forgetInstallation(record.install_id, this.options.project_id);
-    // An installation that keeps no data keeps no files either (S-64); one that keeps it leaves its folder to the same installation id.
+    // An installation that keeps no data keeps no files either (S-64); one that keeps it leaves its folder to the same UUID and publisher (another publisher's package is refused at install while it is kept).
     if (!record.retain_private_data) {
       if (this.options.home) removePluginOwnerFiles(this.options.home.directory, this.options.project_id, record.plugin_id);
       // Its image slots are the plugin's, in the Home: they go once no project has it installed (RAC-2631).

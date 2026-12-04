@@ -133,6 +133,14 @@ export class PluginRuntime implements PluginRuntimeApi {
     const current = this.repository.get(installId);
     if (current?.state === "uninstalled" && this.locks.busy(installId)) throw pluginErrors.state_invalid("Plugin 卸载尚未完成，请等待卸载完成后再安装");
     if (current?.state === "uninstalled" && current.last_error_code === UNINSTALL_PENDING) throw pluginErrors.uninstall_cleanup_pending("上次卸载还没有清理完：请先在设置里重试卸载，再安装");
+    // The stores a plugin declares are named for its UUID alone (its libraries `libraries/<uuid>.db`, its files `plugin-files/<uuid>/`), so a
+    // package that declares any is refused, before anything is written, while another publisher's package under this UUID is installed or kept
+    // its data at uninstall (S-46, S-64, S-75). Two signatures that declare no store still run side by side, as two installations.
+    const keepsByUuid = manifest.owner_files !== undefined || manifest.databases?.home !== undefined || manifest.databases?.partition !== undefined;
+    const other = keepsByUuid ? this.repository.list().find(record => record.plugin_id === manifest.plugin_uuid
+      && record.publisher_signature !== manifest.publisher.signature && (record.state !== "uninstalled" || record.retain_private_data)) : undefined;
+    if (other?.state === "uninstalled") throw pluginErrors.definition_conflict("这个插件 ID 下还留着另一个发布者的插件卸载时保留的数据，不能交给这个插件：先装回原来的插件、卸载时不保留数据，再安装这一个");
+    if (other) throw pluginErrors.definition_conflict("这个插件 ID 已经由另一个发布者装上了，两边不能互相替换：先卸载，再装");
     if (current && current.execution !== (input.definition.execution ?? "host")) throw pluginErrors.definition_conflict("不能改变已安装插件的执行信任边界");
     const digest = pluginManifestDigest(manifest);
     const follow = recordToFollow(current, manifest, digest, owner);

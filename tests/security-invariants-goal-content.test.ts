@@ -9,7 +9,7 @@ import { runtimeGoalSync, goalWire } from './fixtures/runtime-goal-sync.js';
 import { createProjectChunkedContent } from '@molis-ai/molis-work-app-local-host';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { DatabaseSync } from 'node:sqlite';
-import { createProjectReplicaSection, emptyProjectReplicaRows, ensureStorageSpace, personalStorageSpace, receiveProjectReplicaRows, validateProjectReplicaRows, withProjectReplicaExtras } from '@molis-ai/molis-work-storage';
+import { createProjectReplicaSection, emptyProjectReplicaRows, ensureStorageSpace, personalStorageSpace, receiveProjectReplicaRows, receiveProjectSections, validateProjectReplicaRows, withProjectReplicaExtras, withProjectSectionsExtras } from '@molis-ai/molis-work-storage';
 import type { SyncBlobReference, ProjectReplicaDefinition, ProjectReplicaRows, ProjectReplicaRow } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 
 function fixture(t: TestContext) {
@@ -169,4 +169,19 @@ test('SLIM-08 decision 105 project sections: present cells keep the owner refusa
   // Another device's deletion empties every declared table of this project.
   section.write(emptyProjectReplicaRows(definition));
   assert.deepEqual([rows('notes'), rows('marks')], [[], []]);
+});
+
+test('SLIM-08 decision 105 project sections envelope: a part the copy lacks is left for this device; unknown envelope, project and part fields go back as they came; scope stays refused', () => {
+  const definitions: ProjectReplicaDefinition[] = ['first', 'second'].map(id => ({ id, assetKind: 'notes', tables: [{ name: `${id}_rows`, columns: ['id', 'project_id'], keys: ['id'] }], journalTypes: [], receiptOperations: [], sequenceFields: [], validate() {} }));
+  const context = { spaceId: 'space', projectId: 'p' }, refuse = { invalid: (): never => { throw new Error('invalid'); }, mismatch: (): never => { throw new Error('mismatch'); } };
+  const copy = (fields: Record<string, unknown> = {}) => ({ format: 1, spaceId: 'space', project: { id: 'p', title: '项目', colour: 'blue' }, facts: { first: { first_rows: [{ id: 'r1', project_id: 'p' }] }, later_part: { x: 1 } }, added_later: true, ...fields });
+  const received = receiveProjectSections(copy(), definitions, context, refuse);
+  assert.deepEqual(Object.keys(received.facts), ['first'], 'a declared part the copy lacks is not read, so this device keeps it');
+  assert.deepEqual(received.extras, { envelope: { added_later: true }, project: { colour: 'blue' }, facts: { later_part: { x: 1 } } });
+  const back = withProjectSectionsExtras({ format: 1, spaceId: 'space', project: { id: 'p', title: '本机标题' }, facts: { first: { first_rows: [] }, second: { second_rows: [] } } }, definitions, received.extras);
+  assert.deepEqual(back, { added_later: true, format: 1, spaceId: 'space', project: { colour: 'blue', id: 'p', title: '本机标题' }, facts: { later_part: { x: 1 }, first: { first_rows: [] }, second: { second_rows: [] } } });
+  for (const [fields, refusal] of [[{ spaceId: 'other' }, /mismatch/], [{ project: { id: 'other', title: '项目' } }, /mismatch/], [{ format: 2 }, /mismatch/], [{ facts: undefined }, /invalid/]] as const)
+    assert.throws(() => receiveProjectSections(copy(fields), definitions, context, refuse), refusal);
+  const missing = copy(); delete (missing as Record<string, unknown>).facts;
+  assert.throws(() => receiveProjectSections(missing, definitions, context, refuse), /invalid/, 'the envelope itself must be there');
 });

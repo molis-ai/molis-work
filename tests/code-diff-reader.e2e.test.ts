@@ -211,10 +211,12 @@ test("DEL-06 BL-coding-change-reader-narrow-toolbar: a fixed change shows deleti
   }
   await setViewport(390, 844, true);
   assert.ok(await evaluate(`${outputButton}.getBoundingClientRect().height >= 44`), "the narrow output button keeps a touch target");
-  // Coding's frame got keyboard focus from the real click that opened the session; the language change loaded it again (rule 93)
-  // and nothing has pressed inside the new frame since. A person puts the focus there: on the Linux runners' Chrome a frame's
-  // focus() without that activation leaves focus in the workbench, and Tab then moves through the workbench instead.
-  await evaluate(`${reader}.querySelector('[data-coding-change-patch]').focus()`, undefined, "person");
+  // Coding's frame got keyboard focus from the real click that opened the session; the language change loaded it again (rule 93),
+  // like any reload, and nothing has pressed inside the new frame since. The person presses into it (the removed file, already
+  // chosen) before moving on with the keyboard: on the Linux runners' Chrome a frame that was never pressed keeps no focus.
+  await click(`${coding} [data-coding-change-reader] [data-coding-change-index="1"]`);
+  await waitFor(`${reader}.querySelector('[data-coding-change-index="1"]').getAttribute('aria-pressed') === 'true' && !!${reader}.querySelector('.mw-diff-rows li[data-kind=delete]')`, 15_000);
+  await evaluate(`${reader}.querySelector('[data-coding-change-patch]').focus()`);
   assert.equal(await evaluate(`document.hasFocus() && document.activeElement === ${reader}.querySelector('[data-coding-change-patch]')`), true, "the patch holds the focus");
   const tab = { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 };
   await command("Input.dispatchKeyEvent", { ...tab, type: "rawKeyDown" }, sessionId);

@@ -9,7 +9,7 @@ import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE } from "@molis-ai/moli
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, bindDeclaredDefaults, createPluginPlatform, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, bindDeclaredDefaults, createPluginPlatform, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { createDiffPlugin } from "@molis-ai/molis-work-plugin-diff";
 import { createGitPlugin } from "@molis-ai/molis-work-plugin-git";
@@ -66,8 +66,8 @@ const defaults = (platform: ReturnType<typeof createPluginPlatform>) => platform
 test("W4-03-01 Coding's family is wired from its own Manifests, and Diff's snapshots group is its declared default", project(async platform => {
   // As the Host's start list gives them (`project-plugins.ts`): every one ships with the Host. The snapshot reader is a test fixture
   // standing for a Host plugin whose required input defaults to the platform's materials.
-  await platform.start([{ definition: createCodingPlugin(), trust: { level: "host" } },
-    { definition: createGitPlugin(), trust: { level: "host" } }, { definition: snapshotReaderPlugin(), trust: { level: "host" } }, { definition: createDiffPlugin(), trust: { level: "host" } }]);
+  await platform.start([{ definition: registerHostCode(createCodingPlugin()) },
+    { definition: registerHostCode(createGitPlugin()) }, { definition: registerHostCode(snapshotReaderPlugin()) }, { definition: registerHostCode(createDiffPlugin()) }]);
   bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
   // The rows of the table this replaced (apps/local-host/src/workspace-plugin-bindings.ts before W4-03), less Coding's six inputs:
   // what the person brings into a round is now picked from project knowledge (specs/project-knowledge PMAT-18), not wired. Snapshots come
@@ -80,8 +80,8 @@ test("W4-03-01 Coding's family is wired from its own Manifests, and Diff's snaps
 }));
 
 test("W4-03-01 a plugin that ships with the Host but was never in the table gets the default its own Manifest declares, and its default group, with nothing added to the Host", project(async platform => {
-  await platform.start([{ definition: snapshotSourcePlugin(), trust: { level: "host" } }, { definition: probe([snapshotPort("text", { plugin_id: FILES, port: "before" }), snapshotPort("other")],
-    [{ group_id: "one", title: "一份", ports: ["text"], default: true }, { group_id: "two", title: "两份", ports: ["text", "other"] }]), trust: { level: "host" } }]);
+  await platform.start([{ definition: registerHostCode(snapshotSourcePlugin()) }, { definition: registerHostCode(probe([snapshotPort("text", { plugin_id: FILES, port: "before" }), snapshotPort("other")],
+    [{ group_id: "one", title: "一份", ports: ["text"], default: true }, { group_id: "two", title: "两份", ports: ["text", "other"] }])) }]);
   bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
   assert.deepEqual(port(platform, PROBE, "text")?.source, { source_plugin_id: FILES, source_port: "before" });
   assert.equal(port(platform, PROBE, "text")?.origin, "default");
@@ -90,12 +90,12 @@ test("W4-03-01 a plugin that ships with the Host but was never in the table gets
 }));
 
 test("W4-03-02 a default is not bound over the person's choice, nor when its source is not running, has no such port, or offers another type", project(async platform => {
-  await platform.start([{ definition: snapshotSourcePlugin(), trust: { level: "host" } }, { definition: probe([
+  await platform.start([{ definition: registerHostCode(snapshotSourcePlugin()) }, { definition: registerHostCode(probe([
     snapshotPort("chosen", { plugin_id: FILES, port: "before" }),
     snapshotPort("absent", { plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", port: "changeset" }),
     snapshotPort("unknown", { plugin_id: FILES, port: "nothing-here" }),
     snapshotPort("mistyped", { plugin_id: FILES, port: "selection" }),
-  ], [{ group_id: "one", title: "一份", ports: ["chosen"], default: true }, { group_id: "two", title: "两份", ports: ["chosen", "absent"] }]), trust: { level: "host" } }]);
+  ], [{ group_id: "one", title: "一份", ports: ["chosen"], default: true }, { group_id: "two", title: "两份", ports: ["chosen", "absent"] }])) }]);
   platform.wiring.bind({ project_id: DEMO_PROJECT_ID, actor_id: "tester", target_plugin_id: PROBE, target_port: "chosen", source_plugin_id: FILES, source_port: "after", origin: "user" });
   platform.wiring.selectInputGroup(PROBE, "two");
   bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
@@ -118,8 +118,8 @@ test("W4-03-04 a plugin nobody agreed for gets no default (not Coding's changese
   // The same Manifest under a built-in's own id, given by something other than the Host's start list (a developed or generated
   // plugin can name any plugin_id): still not the Host's.
   const impostor = probe([snapshotPort("text", { plugin_id: FILES, port: "before" })], [{ group_id: "one", title: "一份", ports: ["text"], default: true }], "920e5488-c8d1-41dc-a336-5bcfd3581a69");
-  await platform.start([{ definition: createCodingPlugin(), trust: { level: "host" } }, { definition: snapshotSourcePlugin(), trust: { level: "host" } },
-    { definition: createDiffPlugin(), trust: { level: "host" } }, { definition: collector }, { definition: impostor }, { definition: reader, trust: { level: "host" } }]);
+  await platform.start([{ definition: registerHostCode(createCodingPlugin()) }, { definition: registerHostCode(snapshotSourcePlugin()) },
+    { definition: registerHostCode(createDiffPlugin()) }, { definition: collector }, { definition: impostor }, { definition: registerHostCode(reader) }]);
   bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
   for (const [pluginId, name] of [[installed, "changes"], [installed, "text"], ["920e5488-c8d1-41dc-a336-5bcfd3581a69", "text"], [PROBE, "text"]] as const) {
     assert.equal(port(platform, pluginId, name)?.source, undefined, `${pluginId}.${name} reads nothing nobody chose to give it`);

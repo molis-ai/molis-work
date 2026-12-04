@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { LocalHost, LocalProjectDatabase, createPluginPlatform, homeStores, installHostUiText, registeredBuiltinText, runWithLocale, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, LocalProjectDatabase, createPluginPlatform, homeStores, installHostUiText, registeredBuiltinText, runWithLocale, seedDemoBoard, DEMO_PROJECT_ID, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { projectDirectories, withoutRoles } from "./plugin-actions.js";
 import { parseArtifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -16,6 +16,8 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, registerAgentHo
 import { createCodingPlugin, codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { codingSessions, noEffect } from "./coding-sessions.js";
 import { seedConfiguredModels } from "./configured-models.js";
+import { sameProjectBoards } from "./board-permission.js";
+import { loopbackModel, type LoopbackModelAnswer } from "@molis-ai/molis-work-test-kit";
 
 /** The existing Coding effect fixture's real Plugin Runtime, Host and SDK composition, shared by recovery tests. */
 export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?: string; extraPlugins?: ReadonlyArray<{ definition: PluginDefinition; grants: string[] }>; wrapCoding?: (definition: PluginDefinition) => PluginDefinition;
@@ -29,8 +31,11 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
   await seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "fixture" }]);
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), sessions = codingSessions(store), reviews = new AgentReviewQueue();
-  const makeAdapter = () => createPrologueNodeAdapter({ app: { appId: "b3f0ad52-9285-4941-8d46-aefac5365824", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: reviews,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: options.modelEndpoint ?? "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  // The model answers what the test sets with `answerModel`; until then a model request is a test failure.
+  let modelAnswer: LoopbackModelAnswer = () => { throw new Error("this test expects no model request"); };
+  const ownModel = options.modelEndpoint ? undefined : await loopbackModel(t, (url, init) => modelAnswer(url, init));
+  const makeAdapter = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "b3f0ad52-9285-4941-8d46-aefac5365824", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: reviews,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: options.modelEndpoint ?? ownModel!, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter = await makeAdapter(), agentHost = new AgentHost({ reviews }); agentHost.register(adapter);
   const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} } }), reference = { project_id: DEMO_PROJECT_ID, storage_key: file };
   const service = { ...local.actionRegistry(reference), ...local.actionClient(reference), ...local.syncActionClient(reference) };
@@ -55,7 +60,7 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
   const platform = createPluginPlatform({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", db: store.db, artifacts, processItems, ui: new UiHost(), home: { directory: home, completeText: () => undefined, stores: homeStores() },
     actions: { registry: service, client: service, project_id: DEMO_PROJECT_ID }, capabilities: (options.wrapCapabilities ?? (client => client))(local.client(reference)),
     localePacks: definition => registeredBuiltinText(definition.manifest), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest) });
-  await platform.start([{ definition: (options.wrapCoding ?? (definition => definition))(createCodingPlugin()), trust: { level: "host" }, grants: ["search:read", "goals:read", "goals:write", "artifact:read", "artifact:write", "knowledge:read", "model:read", "storage:private", "workspace:read", "review:git-worktree", "review:git-integration"] }, ...(options.extraPlugins ?? [])]);
+  await platform.start([{ definition: registerHostCode((options.wrapCoding ?? (definition => definition))(createCodingPlugin())), grants: ["search:read", "goals:read", "goals:write", "artifact:read", "artifact:write", "knowledge:read", "model:read", "storage:private", "workspace:read", "review:git-worktree", "review:git-integration"] }, ...(options.extraPlugins ?? [])]);
   t.after(async () => { await platform.closeCoordination(); for (const id of platform.supervisor.enabledPluginIds()) { const active = platform.supervisor.state(id); platform.supervisor.revoke(id); if (active?.install_id) await platform.runtime.stop(active.install_id); }
     await local.close(); await adapter.close(); store.close(); await rm(home, { recursive: true, force: true }); });
   const router = platform.router(), prefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -63,7 +68,7 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
     router.dispatch({ method, pathname: prefix + path, actor_id: "web-user", ...(body === undefined ? {} : { body }) }));
   const create = (id: string) => sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: id, runtime_id: "prologue", at: new Date().toISOString() });
   const reopenSdk = async () => { await adapter.close(); adapter = await makeAdapter(); agentHost = new AgentHost({ reviews }); agentHost.register(adapter); };
-  return { home, store, artifacts, sessions, service, reviews, platform, call, create, reopenSdk, get adapter() { return adapter; } };
+  return { home, store, artifacts, sessions, service, reviews, platform, call, create, reopenSdk, answerModel: (answer: LoopbackModelAnswer) => { modelAnswer = answer; }, get adapter() { return adapter; } };
 }
 
 export function codingToolResponse(name: string, input: unknown): Response {

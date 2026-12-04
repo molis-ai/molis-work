@@ -63,7 +63,6 @@ export type PrologueEvent =
       references: readonly { receiptId: string; id: string; version: number }[];
       parts: readonly { index: number; tokens: number; form: "entry" | "excerpt" | "summary" }[] }
   | { type: "todo-changed"; items?: ReadonlyArray<{ id?: unknown; text?: unknown; state?: unknown }> }
-  | { type: "circuit-tripped"; reason?: string; count?: number; why?: string }
   | { type: "run-recovered"; atMs: number; transcript: "durable-prefix"; questions?: ReadonlyArray<{ ref: { id: string; revision: number }; kind: string; prompt: string }>; operations: Array<{ summary: string; outcome: "completed" | "failed" | "not-dispatched" | "unknown" }> }
   | { type: "completed" }
   | { type: "failed"; why?: string; error?: { code: string; safeMessage: string } }
@@ -96,15 +95,25 @@ export type PrologueStopCategory =
   | "compaction-cancelled"
   | "guardrail"
   | "guardrail-error"
-  | "circuit-breaker"
   | "cancelled"
   | "stopped"
+  | "outcome-unknown"
+  | "path-protected"
+  | "storage-unavailable"
+  | "room-full"
   | "model-error";
 
 /** Classify a Prologue stop reason / error string into a stable stop category for localized UI presentation. */
 export function classifyPrologueStopReason(reason: string): PrologueStopCategory | null {
   const trimmed = reason.trim();
   if (!trimmed) return null;
+  // Checked first: a write whose outcome is unknown may carry a timeout's words, and must never read as "send continue".
+  if (/\bEFFECT_RECONCILE_REQUIRED\b|\breconcile-required\b/u.test(trimmed)) return "outcome-unknown";
+  if (/\bROOT_PATH_PROTECTED\b/u.test(trimmed)) return "path-protected";
+  if (/\bSTORAGE_UNAVAILABLE\b/u.test(trimmed)) return "storage-unavailable";
+  // What this Home is handling at once has filled the pool: not the model, and not this round's own limit. The runtime
+  // gives it its own code; one resource too large, too many staged or an import too big stay RESOURCE_LIMIT_EXCEEDED.
+  if (/\bRESOURCE_CAPACITY_FULL\b/u.test(trimmed)) return "room-full";
   if (/^MEMORY_SCOPE_DENIED(?:\b|:)/u.test(trimmed)) return "memory-permission";
   if (/too many tool turns|AGENT_BUDGET_EXCEEDED.*turn|maxTurns|of its \d+ turns/iu.test(trimmed)) return "turn-limit";
   if (/MODEL_CONTEXT_OVERFLOW|CONTEXT_BUDGET_EXCEEDED|context.?length.?exceeded|maximum context length|prompt is too long/iu.test(trimmed)) return "context-overflow";
@@ -121,7 +130,6 @@ export function classifyPrologueStopReason(reason: string): PrologueStopCategory
   if (/CONTEXT_COMPACTION|上下文整理失败/u.test(trimmed)) return "compaction-failed";
   if (/护栏.*自身出错|guardrail.*(?:error|failed)/iu.test(trimmed)) return "guardrail-error";
   if (/被护栏.*拦下|\bguardrail\b/iu.test(trimmed)) return "guardrail";
-  if (/circuit.?tripped|连续.*次调用都没有成功|同一个调用连续重复了|同样的话连续重复了/iu.test(trimmed)) return "circuit-breaker";
   if (/^(?:已取消|cancelled|canceled)$/iu.test(trimmed)) return "cancelled";
   if (/^(?:已停止|stopped)$/iu.test(trimmed)) return "stopped";
   if (/\b(?:MODEL|AGENT|CONTEXT|RUN|TOOL|EFFECT|RUNTIME)_[A-Z0-9_]+\b/u.test(trimmed) || /运行时报告失败/u.test(trimmed)) return "model-error";
@@ -453,18 +461,6 @@ function applyTodoChanged(state: PrologueStreamState, event: PrologueEvent, _at:
   return true;
 }
 
-// The runtime's circuit breaker stopped a round that kept failing the same way (it settles the run as stopped and
-// sends nothing more): the round has ended, and says why, instead of waiting for a close that never comes.
-function applyCircuitTripped(state: PrologueStreamState, event: PrologueEvent, _at: string | null, readCall?: ApprovalCallReader): boolean {
-  const tripped = event as Extract<PrologueEvent, { type: "circuit-tripped" }>;
-  const count = tripped.count ?? "几";
-  const what = tripped.reason === "repeated-calls" ? `同一个调用连续重复了 ${count} 次，没有进展`
-    : tripped.reason === "repeated-text" ? `同样的话连续重复了 ${count} 次`
-    : tripped.reason === "repeated-errors" ? `连续 ${count} 次调用都没有成功`
-    : `连续 ${count} 次调用都没有成功${tripped.why ? `（${tripped.why}）` : ""}`;
-  return endRound(state, "stopped", `${what}，这一轮先停在这里；已完成的保留，可以说明怎么调整后继续`, readCall);
-}
-
 // The person's (or the Run's own) control of the Run changed. Only sleeping says something the phase does not.
 function applyAgentControl(state: PrologueStreamState, event: PrologueEvent, at: string | null): boolean {
   const control = event as Extract<PrologueEvent, { type: "agent-control" }>;
@@ -537,7 +533,7 @@ function applyRetryWaiting(state: PrologueStreamState, event: PrologueEvent): bo
 
 /** What a model call that is answering, or a Run that ended or stopped to ask, says: the wait to retry is over. */
 const ENDS_RETRY_WAIT = new Set(["text-delta", "reasoning-delta", "tool-call", "usage-recorded", "awaiting-approval", "awaiting-input",
-  "compaction-started", "circuit-tripped", "tripped", "completed", "failed", "cancelled"]);
+  "compaction-started", "tripped", "completed", "failed", "cancelled"]);
 
 type Handler = (state: PrologueStreamState, event: PrologueEvent, at: string | null, readCall?: ApprovalCallReader) => boolean;
 
@@ -709,7 +705,6 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   "memory-recalled": applyMemoryRecalled,
   "memory-context": applyMemoryContext,
   "todo-changed": applyTodoChanged,
-  "circuit-tripped": applyCircuitTripped,
   "agent-control": applyAgentControl,
   "retry-waiting": applyRetryWaiting,
   "turn-changes": applyTurnChanges,
@@ -722,7 +717,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
     return true;
   },
   // Facts about supplements: applyRunEvent projects them into the receipts; the stream itself has nothing to show.
-  ...Object.fromEntries(["steer-applied", "steer-read", "steer-withdrawn", "inputs-acknowledged"].map(type => [type, () => false])),
+  ...Object.fromEntries(["steer-applied", "steer-read", "steer-withdrawn"].map(type => [type, () => false])),
 };
 
 const POST_TERMINAL_EVENTS: ReadonlySet<string> = new Set(["run-recovered", "usage", "usage-recorded", "compaction-usage-recorded", "memory-context"]);

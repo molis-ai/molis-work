@@ -159,7 +159,7 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
         return { id: "editor" };
       },
       setDoc: (_editor: unknown, doc: string) => { editorBody = doc; },
-      getDoc: () => editorBody,
+      getDoc: () => editorBody, editedBlocks: () => [],
     },
   };
   const previousDocument = globalThis.document;
@@ -325,7 +325,7 @@ test("Pages 保存失败时不发布、不关闭、不切走草稿", async () =>
           return { id: "editor" };
         },
         setDoc: (_editor: unknown, doc: string) => { editorBody = doc; },
-        getDoc: () => editorBody,
+        getDoc: () => editorBody, editedBlocks: () => [],
       },
     },
   });

@@ -31,11 +31,11 @@ test("Goals work actions keep atomic reports, original receipts, user authority,
   const project = await withCatalog({ homeDirectory: home }, c => c.createProject({ display_name: "Commands", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   let denied: string | undefined;
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: (_caller, view) => view.capability_id === denied
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: (_caller, view) => view.capability_id === denied
     ? { available: false, code: "actions.plugin_disabled", reason: "操作停用" } : { available: true } });
   const actor_id = "runtime:commands:session", actor_kind = "runtime" as const, project_id = project.project_id, goal_id = "COMMAND-GOAL";
   const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "runtime:commands", audit_actor_id: actor_id,
-    actor_kind, audience: "agent", project_id: project.project_id, permissions: ["goals:read", "goals:write"] }));
+    actor_kind, audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["goals:read", "goals:write"] }));
   const typed = host.client(ref), management = managementGoals(host.actionClient(ref), project_id);
   const state = () => actions.invoke(goalsActions.state, { goal_id });
   try {
@@ -79,7 +79,7 @@ test("Goals work actions keep atomic reports, original receipts, user authority,
     assert.deepEqual(await actions.invoke(goalsActions.progressReceipt, receiptQuery), receipt);
     assert.deepEqual(await actions.invoke(goalPluginActions.receipt, receiptQuery), receipt);
     assert.equal(await actions.invoke(goalsActions.progressReceipt, { ...receiptQuery, idempotency_key: "missing" }), null);
-    const otherCaller = bindActionClient(host.actionClient(ref), () => ({ actor_id: "other-runtime", audience: "agent",
+    const otherCaller = bindActionClient(host.actionClient(ref), () => ({ actor_id: "other-runtime", audience: "agent", principal: { kind: "assistant" },
       project_id: project.project_id, permissions: ["goals:read"] }));
     assert.equal(await otherCaller.invoke(goalsActions.progressReceipt, receiptQuery), null);
     // W1-b: naming the author in the input is dropped, so another caller still reads only its own (absent) receipt.
@@ -140,12 +140,12 @@ test("Goals work actions keep atomic reports, original receipts, user authority,
     await assert.rejects(actions.invoke(goalPluginActions.receipt, receiptQuery), { code: "actions.plugin_disabled" });
     assert.equal((await state()).goal_event_cursor, beforeDenied);
     await host.close();
-    const restarted = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+    const restarted = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
     try {
       const replay = await managementGoals(restarted.actionClient(ref), project_id).invoke(goalsActions.report, report);
       assert.equal(replay.replayed, true); assert.equal(replay.events[0]?.event_id, recorded.events[0]?.event_id);
       assert.equal(replay.goal_event_cursor, beforeDenied, "retry after restart must not append another report");
-      assert.deepEqual(await bindActionClient(restarted.actionClient(ref), () => ({ actor_id: "runtime:commands", audit_actor_id: actor_id, actor_kind, audience: "agent", project_id, permissions: ["goals:read"] })).invoke(goalPluginActions.receipt, receiptQuery), receipt);
+      assert.deepEqual(await bindActionClient(restarted.actionClient(ref), () => ({ actor_id: "runtime:commands", audit_actor_id: actor_id, actor_kind, audience: "agent", principal: { kind: "assistant" }, project_id, permissions: ["goals:read"] })).invoke(goalPluginActions.receipt, receiptQuery), receipt);
     } finally { await restarted.close(); }
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });

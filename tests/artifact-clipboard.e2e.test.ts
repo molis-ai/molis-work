@@ -5,8 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { MolisWorkLocalHost, DEMO_PROJECT_ID} from "@molis-ai/molis-work-app-local-host";
-import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { catalogFixtureBoard, openFixtureBoard } from "./fixtures/demo-seed.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
 
@@ -15,10 +14,9 @@ test("migrated result reference copies exact text and handles denied clipboard p
   const chrome = locateTestChrome();
   if (!chrome) return t.skip("Chrome is required for actual clipboard E2E");
   const directory = await mkdtemp(join(tmpdir(), "molis-work-artifact-clipboard-"));
-  const databasePath = join(directory, "fixture.db");
   await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
-  await seedDemoGoals(databasePath);
-  const store = new LocalProjectDatabase(databasePath);
+  const databasePath = await catalogFixtureBoard(directory);
+  const store = openFixtureBoard(directory, databasePath);
   let harness: ChromeHarness | undefined;
   let server: ReturnType<typeof createMolisWorkWebServer> | undefined;
   t.after(async () => {

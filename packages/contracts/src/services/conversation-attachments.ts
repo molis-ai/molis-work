@@ -1,6 +1,6 @@
 import type { MaterialRef } from "../platform/material-ref.js";
 
-// A conversation attachment as its caller holds it and reads it back; the service around it is `services/materials`. Kept in a file with no other imports than the ones named here: the declarations a sandboxed plugin is compiled against (`SANDBOX_SDK_CONTRACT_DECLARATIONS`) copy this file, not its owner's whole contract.
+// A conversation attachment as its caller holds it and reads it back; the service around it is `services/materials`.
 
 /** How much of a material the platform could read. */
 export type MaterialCoverageStatus = "sufficient" | "partial" | "insufficient";

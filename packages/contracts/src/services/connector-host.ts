@@ -112,7 +112,15 @@ export interface ConnectorMethodOption {
   readonly links: readonly ConnectorSetupLink[];
   readonly mcp?: { readonly endpoint: string; readonly client_registration?: "dynamic" | "manual"; readonly note?: string };
   readonly oauth?: { readonly client_secret_required: boolean; readonly fields: readonly { key: string; label: string; placeholder?: string; required?: boolean }[]; readonly note?: string; /** The local path the sign-in returns to by default; absent for the generic callback. */ readonly callback_path?: string; /** The loopback name that address is registered under, for a provider that takes no numeric IP (the page shows `http://<host>:<port><path>`). */ readonly callback_host?: string; /** Present when the service also declares the device grant: the person types a code on the service's page, and `login_ready` says whether the product has a client for it. */ readonly device?: { readonly login_ready: boolean } };
-  readonly cli?: { readonly binary: string; readonly installed: boolean; readonly install_url: string; readonly setup_available?: boolean; readonly environment_fields?: readonly { readonly name: string; readonly label: string; readonly secret: boolean }[]; readonly note?: string };
+  /**
+   * The service's official client, only ever the one already on this machine: the Host never downloads or installs it (D5-04). `state` is
+   * `ready`, or what the person still has to install (`missing_program`: the program from `install_url`; `missing_module`: the PowerShell
+   * module with `module_command`), `unchecked` for a client that needs a module the person has not asked to check, or `check_failed` when
+   * that check ran but could not tell (a crash, a timeout, a blocked script). Reading a method or `methods/cli/status` never runs the client;
+   * only the person's `methods/cli/check` runs this check (signing in runs the client's own login command, never the check). `version` is
+   * the first line its version command printed, after a check.
+   */
+  readonly cli?: { readonly binary: string; readonly state: "ready" | "missing_program" | "missing_module" | "unchecked" | "check_failed"; readonly install_url: string; readonly powershell_module?: string; readonly module_command?: string; readonly version?: string; readonly setup_available?: boolean; readonly environment_fields?: readonly { readonly name: string; readonly label: string; readonly secret: boolean }[]; readonly note?: string };
 }
 
 /**

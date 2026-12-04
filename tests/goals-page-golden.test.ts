@@ -69,6 +69,9 @@ import type { MolisWorkWebView } from "./workbench-renderer-fixture.js";
 // drawn in the shell. Drawn on main and on this branch and compared token by token, only that stage changed, -5114 characters in Chinese
 // and -5434 in English, in the 16 page records; the other records are byte for byte the same. Recorded again,
 // and again after main took W1-c2 (1a21344de6): the same 16 records, the same two differences from main.
+// Batch 113 U-S gave each page one announcer, so the side browser's own hidden live line (`data-browser-live`) went: the 16 page
+// records each lose that one line, -91 characters in both languages. Drawn on this branch with only that line put back, all 16
+// had main a6ec34bc0d's recorded SHA-256 exactly; the other records did not move. Recorded again.
 // The view is the demo project read once by the real owners (times and ids fixed), so the pages have a Goal tree with children, a decision
 // waiting, an archived and a trashed Goal and a proposal.
 const GOLDEN = new URL("./fixtures/goals-page-golden/", import.meta.url);
@@ -428,6 +431,15 @@ const pages: Record<string, Draw> = {
 // instead carries the prefix the Host projects from the owner (`"prefix": "shelf"`, UiProjectedLocalePack), and the hashed
 // `workbench.<lang>.*.js` bundle name. The 36 fragment and settings records did not change. Recorded with
 // MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
+// Batch 113 U (Enter sends in the assistant's input, user 2026-12-03): this branch was drawn with MOLIS_WORK_GOLDEN_DUMP=1 twice, once
+// as it is and once with main's three workbench locale files put back (that draw matched every main record), and compared token by
+// token. The 16 page-* draws differ in one place only: the composer's send button title loses its ⌘ (`发送（⌘↵）` → `发送（↵）`,
+// `Send (⌘↵)` → `Send (↵)`), -1 character in zh and en; the six settings draws differ only in the hashed `workbench.<lang>.*.js`
+// bundle name, which their records leave out. The 16 were recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
+// Batch 113 Prologue rc.4 swap (#2536): the swap retires the model's own receipt claim (acknowledge-inputs), so the assistant dock's
+// empty `data-assistant-block="agreements"` section and its label go. Putting back only that one line after the `path` section
+// (`aria-label="AI 记下的约定"`, +119 zh; `"What the AI noted as agreed"`, +138 en) reproduced all 16 old page-* hashes and lengths;
+// nothing else moved. The 16 were recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
 // Batch 113 X-T (decision 77, the object work terminal removed): the Goal's work tab no longer draws the platform terminal pane, its
 // `terminal_read_only` client data, the runtime menu or the Goal view switch, and the Goals words for them (goal view, goal info and
 // timeline, the not-yet-connected conversation, open workspace, the terminal's parent-Goal notes) left the locale packs. Those four keys

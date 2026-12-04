@@ -5,10 +5,9 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { defineSubjectContextAction, defineWorkEventsAction, subjectContext, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { AssistantService, AssistantStore, ComputerDesk, ComputerRecords, ComputerSettings, LocalHost, PluginInstallService, SandboxPackageStore, assistantAuthority, captureHostLog,
-  eachListener, homeAgentDefinitions, publisherStanding, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, ComputerDesk, ComputerRecords, ComputerSettings, LocalHost, assistantAuthority, captureHostLog,
+  eachListener, homeAgentDefinitions, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 
 type StoredCardOf = ReturnType<AssistantStore["addCard"]>;
 
@@ -27,7 +26,7 @@ async function captured<T>(run: () => T | Promise<T>): Promise<{ value: T; entri
 const of = (entries: HostLogEntry[], event: string) => entries.filter(entry => entry.event === event);
 const failure = (code: string) => Object.assign(new Error("C:\\Users\\某人\\secret.txt 读不了"), { code });
 const project = { project_id: "project", storage_key: "memory:project" };
-const person: ActionCallContext = { actor_id: "web-user", project_id: "project", audience: "user", permissions: [] };
+const person: ActionCallContext = { actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 const noRounds = async (): Promise<never> => { throw new Error("no rounds here"); };
 const newLocalHost = (options: Partial<ConstructorParameters<typeof LocalHost>[0]> = {}) =>
   new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, ...options });
@@ -129,7 +128,7 @@ test("RAC-1112 W5-13-14 settling a job's cards: a card changed meanwhile is expe
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const step = { node_id: "job-1", title: "导出", job: { ended: "done" } };
   const graphs = { read: async () => [step], onJobEnded: () => () => undefined, follow: async () => ({ node_id: "job-1" }) };
-  const host = { adapter: () => ({ collaboration: { works: graphs } }) };
+  const host = { adapter: () => ({ collaboration: { boards: graphs } }) };
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host as never, authority: noRounds }, "web-user");
   t.after(() => service.continuations.close());
   let cards = 0;
@@ -142,7 +141,7 @@ test("RAC-1112 W5-13-14 settling a job's cards: a card changed meanwhile is expe
   const settleWith = async (fail: (card: StoredCardOf, expected: number, patch: Partial<StoredCardOf>) => StoredCardOf) => {
     let calls = 0;
     store.updateCard = (one, expected, patch) => ++calls === 2 ? fail(one, expected, patch) : update(one, expected, patch);
-    try { return await captured(() => service.jobs.linkCard(card(), { graph_id: "graph-1", node_id: "job-1" })); }
+    try { return await captured(() => service.jobs.linkCard(card(), { taskboard_id: "graph-1", node_id: "job-1" })); }
     finally { store.updateCard = update; }
   };
   // Changed meanwhile: the store's own compare-and-set refuses the stale revision.
@@ -151,33 +150,6 @@ test("RAC-1112 W5-13-14 settling a job's cards: a card changed meanwhile is expe
   const broken = await settleWith(() => { throw failure("fixture.cards_unwritable"); });
   assert.deepEqual(store.cards(broken.value.work_id).map(one => one.status), ["running"], "the card that could not be written stays as it was");
   assert.deepEqual(of(broken.entries, "job_card_unsettled").map(entry => [entry.area, entry.event, entry.error?.code]), [["assistant", "job_card_unsettled", "fixture.cards_unwritable"]]);
-});
-
-test("RAC-1113 W5-13-15 a publishers' ledger that cannot be read still trusts nobody, and says so once; read again, it trusts as before, and failing again after that is said again", async () => {
-  const pinned = { publisher_trust: "pinned" as const, publisher_signature: "key-1" };
-  const host = { publisher_trust: "host" as const, publisher_signature: "" };
-  const pins = new MemoryPluginConsentLedger();
-  for (const key_id of ["key-1", "key-2"]) pins.pinPublisher({ key_id, public_key_spki_base64: "spki", label: key_id, pinned_at: "2026-10-28T00:00:00.000Z", pinned_by: "web-user" });
-  let readable = false;
-  const ledger = { publishers: () => { if (!readable) throw failure("storage.ledger_unreadable"); return pins.publishers(); } };
-  const standing = publisherStanding(ledger);
-  const unread = await captured(() => [standing.trusted(pinned), standing.trusted(pinned), standing.trusted(host)]);
-  assert.deepEqual(unread.value, [false, false, true], "the refusal does not change: a pinned installation stays denied, the Host's own runs");
-  assert.deepEqual(unread.entries.map(entry => [entry.level, entry.area, entry.event, entry.error?.code]),
-    [["warn", "plugins", "publisher_ledger_unreadable", "storage.ledger_unreadable"]], "written once, not on every question");
-  readable = true;
-  const read = await captured(() => standing.trusted(pinned));
-  assert.equal(read.value, true); assert.deepEqual(read.entries, []);
-  // The person takes another publisher back, so the same standing asks the ledger again, which now fails: written again, as it was read since.
-  new PluginInstallService({ ledger: pins, packages: new SandboxPackageStore("/nonexistent"), installInProject: async () => undefined, installInHome: async () => undefined,
-    installed: async () => [], control: async () => "disabled" }).revokePublisher("key-2");
-  readable = false;
-  const again = await captured(() => [standing.trusted(pinned), standing.trusted(pinned)]);
-  assert.deepEqual(again.value, [false, false]);
-  assert.deepEqual(again.entries.map(entry => [entry.event, entry.error?.code]), [["publisher_ledger_unreadable", "storage.ledger_unreadable"]]);
-  // Another standing (each Host that asks keeps its own) writes its own line.
-  const other = await captured(() => publisherStanding(ledger).trusted(pinned));
-  assert.equal(other.value, false); assert.equal(other.entries.length, 1);
 });
 
 test("RAC-1114 W5-13-16 a background look that keeps failing (a source of new material, a continuation watch) is written when it starts, by its key, and the look carries on", async t => {

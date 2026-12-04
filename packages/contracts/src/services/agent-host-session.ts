@@ -1,46 +1,48 @@
-/** The agent-host contract (`services/agent-host`): the project work a run sees, session messages, background tasks and the step board. */
+/** The agent-host contract (`services/agent-host`): the project board a run sees, session messages, background tasks and the step board. */
 import type { AgentSessionRef } from "./agent-host-runtime.js";
 
 /** Original SDK facts. A reported success is never a user acceptance. */
 /**
- * One piece of work in a project: a round under way or ended, or a round waiting for another to finish. Items live on
- * the project's SDK task graph; `paths` is what the work named or wrote, used to find overlaps.
+ * One conversation on its project's board: the board carries one cell per conversation with work in hand there, kept
+ * by the Host. `paths` is what its rounds named or wrote, used to find overlaps.
  */
-export interface AgentProjectWork {
-  work_id: string;
-  /** The runtime session doing it. */
+export interface AgentProjectConversation {
+  /** The runtime session (the conversation). */
   session_id: string;
-  run_id?: string;
   /** The session's title. */
   title: string;
-  /** The round's task, bounded. */
-  task: string;
-  state: "waiting" | "running" | "done" | "failed" | "stopped";
+  /** What its latest main round was asked to do, bounded. */
+  doing: string;
+  /**
+   * `running`: a main round runs now; `waiting-conversation`: its next round waits for another conversation (`waits_for`);
+   * `waiting-person`: it has unfinished cells and no round running; `idle`: nothing in hand.
+   */
+  state: "running" | "waiting-person" | "waiting-conversation" | "idle";
   directory: string;
   paths: string[];
-  /** Work items this one waits for. */
+  /** The conversations (session ids) its next round waits for. */
   waits_for?: string[];
   updated_at_ms: number;
-  /** For a waiting item: the session's wait that starts it (agent-collaboration). */
+  /** While it waits for a conversation: the wait that starts its next round (agent-collaboration). */
   wait_id?: string;
 }
 
-/** Other work under way in the same directory whose files overlap a scope. */
-export interface AgentProjectWorkOverlap {
-  work: AgentProjectWork;
+/** Another conversation under way in the same directory whose files overlap a scope. */
+export interface AgentProjectConversationOverlap {
+  conversation: AgentProjectConversation;
   paths: string[];
 }
 
-export interface AgentProjectWorkCapability {
+export interface AgentProjectBoardCapability {
   /** `probe`: a round about to start (its directory and task or plan text); overlaps are found against it. */
-  read(project: string, probe?: { session_id?: string; directory: string; text: string }): Promise<{ items: AgentProjectWork[]; overlaps: AgentProjectWorkOverlap[] }>;
+  read(project: string, probe?: { session_id?: string; directory: string; text: string }): Promise<{ items: AgentProjectConversation[]; overlaps: AgentProjectConversationOverlap[] }>;
   /**
-   * Hold a round until another piece of work finishes; the person decided. The session's step waits on that work (a
-   * wait by "app"); the round itself is kept by whoever starts it once the step may go on.
+   * Hold a conversation's next round until another conversation (`after`, its session id) has nothing in hand; the person
+   * decided. A cell on the waiting conversation's board waits on the other's cell on the project board.
    */
-  queue(project: string, input: { session: AgentSessionRef; directory: string; task: string; after: string; title?: string }, actorId: string): Promise<AgentProjectWork>;
-  /** Give up a waiting item; `note` says why. */
-  release(project: string, workId: string, actorId: string, note: string): Promise<void>;
+  queue(project: string, input: { session: AgentSessionRef; directory: string; task: string; after: string; title?: string }, actorId: string): Promise<AgentProjectConversation>;
+  /** Give up a wait (`wait_id` from `queue`); `note` says why. */
+  release(project: string, waitId: string, actorId: string, note: string): Promise<void>;
 }
 
 /** A message one session of a project sent another (the SDK's envelope). Data for its recipient, never an approval. */
@@ -50,7 +52,7 @@ export interface AgentSessionMessage {
   to_session: string;
   from_title: string;
   to_title: string;
-  kind: "request" | "notice" | "reply" | "handoff";
+  kind: "request" | "notice" | "reply";
   body: string;
   state: "queued" | "delivered" | "accepted" | "rejected" | "completed" | "expired" | "cancelled";
   sent_at_ms: number;
@@ -153,9 +155,17 @@ export interface AgentStepProgressSummary {
   removed_scope_points: number;
 }
 
+/**
+ * One round's plan as it stands on its conversation's board: the cells of plan `plan` on board `taskboard_id`. Rounds that
+ * continue that plan read the same cells, so (`taskboard_id`, `plan`) is the plan's identity across rounds.
+ */
 export interface AgentStepBoard {
-  project_id: string;
+  /** The conversation board the plan's cells are on. */
+  taskboard_id: string;
+  /** Which of the conversation's plans this is, counted from 1 on that board. */
+  plan: number;
   version: number;
+  /** Every cell of this plan has ended (the board itself never ends). */
   terminal: boolean;
   progress_summary?: AgentStepProgressSummary;
   /** In execution order: dependencies first, the original plan order breaking ties. */

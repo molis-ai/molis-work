@@ -13,12 +13,12 @@ const MIN_DESCRIPTION = 14;
 
 test("the Assistant's directory: every action has its own title and a description that says more than the title", async () => {
   const home = await mkdtemp(join(tmpdir(), "action-catalog-wording-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "a.sqlite"), projectId: "a" });
   const found = new Map<string, { title: string; description: string }>();
   try {
     for (const [project, reference] of [["a", ref], [null, undefined]] as const) {
-      for (const view of await host.inspectActions({ actor_id: "web-user", project_id: project, audience: "agent", permissions: [] }, reference)) {
+      for (const view of await host.inspectActions({ actor_id: "web-user", project_id: project, audience: "agent", principal: { kind: "assistant" }, permissions: [] }, reference)) {
         found.set(`${view.capability_id}@${view.version}`, { title: view.action.title, description: view.action.description ?? "" });
       }
     }

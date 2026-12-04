@@ -1,4 +1,3 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { chmod, mkdtemp, rm, stat } from "node:fs/promises";
@@ -8,21 +7,20 @@ import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ActionError, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  SANDBOX_PACKAGE_FILES, STATE_MACHINES_PROVIDER_ID, stateMachineActions,
+  STATE_MACHINES_PROVIDER_ID, stateMachineActions,
   type PluginContribution, type PluginDefinition, type PluginInstanceRecord, type PluginLifecycleState, type PluginManifest,
   type StateMachineDeclaration, type StateMachineGetResult, type StateMachineListResult,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { STATE_VOCABULARIES } from "@molis-ai/molis-work-contracts/platform/state-vocabulary";
 import {
-  HOST_BUILD_TRUST, MemoryPluginRuntimeRepository, PLUGIN_LIFECYCLE_MACHINE, PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL,
+  MemoryPluginRuntimeRepository, PLUGIN_LIFECYCLE_MACHINE, PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL,
   PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository, createPluginRuntimeReleaseArtifact,
-  lifecycleGuarded, pluginManifestDigest, projectStateMachines, stateMachineActionProvider, type StateMachineRegistryPorts,
+  lifecycleGuarded, pluginManifestDigest, projectStateMachines, stateMachineActionProvider, type PluginStartNotice, type StateMachineRegistryPorts,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, readSandboxPackage } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, readCodePackage, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { PACKAGE_PLUGIN_ID, packageFiles, payloadOf } from "./fixtures/sandbox-package.js";
+import { PACKAGE_PLUGIN_ID, packageFiles, payloadOf } from "./fixtures/code-package.js";
 
 /**
  * The three state machine boundaries of the Runtime (specs/state-machine-platform §4.3, §4.4, §5.2): a lifecycle step the platform
@@ -86,7 +84,7 @@ test("SMP-05 SMP-20 S-state-machine-lifecycle-steps a lifecycle step the platfor
 test("SMP-06 S-state-machine-redemption a built-in plugin whose code runs other machines than its Manifest declares does not start; the others do", async () => {
   const id = "a4ef7e48-dcae-4707-ac0b-4d9dc9300cf5", other = "68ac225e-e07a-4462-89b0-1e83ca92e640";
   const declared = { ...machineOf(id, { open: "idle", closed: "done", archived: "archived" }), terminal: ["closed", "archived"] };
-  const wrong: Array<[string, (() => unknown) | undefined]> = [
+  const wrong: Array<[string, () => unknown]> = [
     ["a different family", () => [{ ...declared, states: { open: "running", closed: "done" } }]],
     ["a different version", () => [{ ...declared, version: 2 }]],
     ["an extra state", () => [{ ...declared, states: { ...declared.states, lost: "failed" } }]],
@@ -96,33 +94,40 @@ test("SMP-06 S-state-machine-redemption a built-in plugin whose code runs other 
     ["an undeclared machine", () => [declared, { ...declared, machine_id: id + ".extra" }]],
     ["the same machine twice", () => [declared, declared]],
     ["not a list", () => ({ [declared.machine_id]: declared })],
-    ["nothing at all", undefined],
   ];
   for (const [label, delivered] of wrong) {
     const starts: string[] = [];
-    const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
-    const broken = runtime.install({ trust: HOST_BUILD_TRUST, definition: definitionOf(manifestOf(id, [declared]), delivered, starts), deployment: "local" }).install.install_id;
-    const sound = runtime.install({ trust: HOST_BUILD_TRUST, definition: definitionOf(manifestOf(other, [machineOf(other)]), () => [machineOf(other)], starts), deployment: "local" }).install.install_id;
-    await assert.rejects(runtime.start(broken), error => error instanceof Error && (delivered === undefined || !Array.isArray(delivered()) || error.message.includes(id + ".")), label);
+    const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
+    const broken = runtime.install({ definition: registerHostCode(definitionOf(manifestOf(id, [declared]), delivered, starts)), deployment: "local" }).install.install_id;
+    const sound = runtime.install({ definition: registerHostCode(definitionOf(manifestOf(other, [machineOf(other)]), () => [machineOf(other)], starts)), deployment: "local" }).install.install_id;
+    await assert.rejects(runtime.start(broken), error => error instanceof Error && (!Array.isArray(delivered()) || error.message.includes(id + ".")), label);
     assert.notEqual(runtime.get(broken).state, "running", label);
     assert.equal(runtime.contribution(broken), null, label);
     await runtime.start(sound);
     assert.equal(runtime.get(sound).state, "running", label + ": another plugin still starts");
   }
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
-  const matching = runtime.install({ trust: HOST_BUILD_TRUST, definition: definitionOf(manifestOf(id, [declared]), () => [declared]), deployment: "local" }).install.install_id;
+  const notices: PluginStartNotice[] = [];
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS, notice: notice => notices.push(notice) });
+  const matching = runtime.install({ definition: registerHostCode(definitionOf(manifestOf(id, [declared]), () => [declared])), deployment: "local" }).install.install_id;
   await runtime.start(matching);
   assert.equal(runtime.get(matching).state, "running");
+  assert.deepEqual(notices, [], "code that gives its machines leaves nothing to note");
+  // Decision 70 (D-07): machines are declared by choice, so code that gives none owes none, whoever wrote it; the start is only noted.
+  const silent = runtime.install({ definition: registerHostCode(definitionOf(manifestOf(other, [machineOf(other)]), undefined)), deployment: "local" }).install.install_id;
+  await runtime.start(silent);
+  assert.equal(runtime.get(silent).state, "running", "the Host's own code that gives no machines is not checked against code");
+  assert.deepEqual(notices, [{ code: "plugin.state_machines_undelivered", plugin_id: other, install_id: silent, machines: 1 }],
+    "a Manifest's machines its code never gave are noted once, with a count and never the machines");
 });
 
 test("SMP-06 SMP-15 a development plugin is checked when its code gives machines, and starts when it gives none", async () => {
   const id = "c7c068f4-2310-42e8-8acb-b620bd25bab6", declared = machineOf(id);
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
-  const silent = runtime.install({ trust: { level: "unsigned" }, definition: definitionOf(manifestOf(id, [declared]), undefined), deployment: "local" }).install.install_id;
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
+  const silent = runtime.install({ definition: definitionOf(manifestOf(id, [declared]), undefined), deployment: "local" }).install.install_id;
   await runtime.start(silent);
   assert.equal(runtime.get(silent).state, "running", "a form with no code declaration is not checked against code");
-  const second = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
-  const lying = second.install({ trust: { level: "unsigned" }, deployment: "local",
+  const second = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
+  const lying = second.install({ deployment: "local",
     definition: definitionOf(manifestOf(id, [declared]), () => [{ ...declared, states: { open: "blocked", closed: "done" } }]) }).install.install_id;
   await assert.rejects(second.start(lying), error => error instanceof Error && error.message.includes(declared.machine_id));
   assert.notEqual(second.get(lying).state, "running");
@@ -132,10 +137,10 @@ function registryFixture() {
   const db = openTestSqlite(":memory:");
   db.exec(PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL + PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL);
   const repository = new SqlitePluginRuntimeRepository(db), releases = new SqlitePluginRuntimeReleaseArtifactRepository(db);
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
   const starts: string[] = [];
   const install = (manifest: PluginManifest, archive = true) => {
-    const id = runtime.install({ trust: { level: "unsigned" }, definition: definitionOf(manifest, undefined, starts), deployment: "local" }).install.install_id;
+    const id = runtime.install({ definition: definitionOf(manifest, undefined, starts), deployment: "local" }).install.install_id;
     if (archive) releases.save(createPluginRuntimeReleaseArtifact(manifest, "throw new Error('entrypoint executed')"));
     return id;
   };
@@ -146,7 +151,7 @@ function registryFixture() {
     open: async projectId => { opened += 1; return { stores: projectId === "p1" ? [{ scope: "project", db }] : [], close() { closed += 1; } }; },
   };
   const provider = stateMachineActionProvider(ports);
-  const person: ActionCallContext = { actor_id: "local-person", project_id: "p1", audience: "user", permissions: [] };
+  const person: ActionCallContext = { actor_id: "local-person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   const invoke = <T>(capability: string, input: unknown, caller: ActionCallContext = person, from = provider) => {
     const handler = from.handlers.find(one => one.capability_id === capability)!;
     return handler.handle({ ...caller, beforeEffect: async () => {} } as Parameters<typeof handler.handle>[0], input) as Promise<T>;
@@ -214,7 +219,7 @@ test("SMP-07 SMP-08 S-state-machine-registry-metadata stored declarations are da
     plant(forged, [{ ...machineOf(forged), machine_id: "platform.plugin-runtime.lifecycle" }]);
     plant(stuffed, [{ ...machineOf(stuffed), secret: "sk-live-value", rows: [{ title: "business contents" }], transitions: { close: { from: ["open"], to: "closed" } } }]);
 
-    const agent: ActionCallContext = { actor_id: "agent-1", project_id: "p1", audience: "agent", permissions: [] };
+    const agent: ActionCallContext = { actor_id: "agent-1", project_id: "p1", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
     for (const caller of [undefined, agent]) {
       const listed = await f.invoke<StateMachineListResult>("state_machines.list", {}, caller);
       const by = new Map(listed.entries.map(entry => [entry.owner_id, entry]));
@@ -251,28 +256,19 @@ test("SMP-07 SMP-08 S-state-machine-registry-metadata stored declarations are da
   } finally { f.db.close(); }
 });
 
-test("SMP-06 SMP-11 a generated plugin's machines come from its contract: a Manifest that says otherwise is not installed, and the registry reads the ones the Host wrote", async () => {
-  // A generated plugin has no code that declares a machine. Its contract names the field its records carry a state in; the Host writes the Manifest's
-  // `state_machines` from that, and compares the package's Manifest with what it wrote.
-  const machines = [{ machine_id: PACKAGE_PLUGIN_ID + ".status", version: 1, states: { idle: "idle", done: "done" }, initial: "idle", terminal: ["done"] }];
-  const built = (change: { manifest?: unknown; values?: Record<string, string> } = {}) => packageFiles("example", (files, manifest) => {
-    const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
-    const row = (contract.operations[0]!.output as { items: { properties: Record<string, unknown>; required: string[] } }).items;
-    row.properties.status = { type: "string", enum: ["草稿", "定稿"] }; row.required.push("status");
-    contract.state_machines = [{ field: "status", version: 1, states: change.values ?? { 草稿: "idle", 定稿: "done" }, initial: "草稿", terminal: ["定稿"] }];
-    files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
-    (manifest as { state_machines?: unknown }).state_machines = "manifest" in change ? change.manifest : machines;
-  });
-  const read = (change?: Parameters<typeof built>[0]) => { const { files, manifest } = built(change); return readSandboxPackage(payloadOf(manifest, files)); };
+test("SMP-06 SMP-11 a code package's machines are its Manifest's: one that declares a machine twice is not installed, and the registry reads the ones its stored release has", async () => {
+  // A code package declares its machines in its Manifest like any other plugin; the package reader checks the declaration as data, without
+  // running the code, and the registry reads it from the stored release.
+  const machines = [{ machine_id: PACKAGE_PLUGIN_ID + ".status", version: 1, states: { draft: "idle", final: "done" }, initial: "draft", terminal: ["final"] }];
+  const read = (declared: unknown) => {
+    const { files, manifest } = packageFiles("example", (_files, manifest) => { (manifest as { state_machines?: unknown }).state_machines = declared; });
+    return readCodePackage(payloadOf(manifest, files));
+  };
   const refused = (words: string) => (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.message.includes(words);
 
-  const sound = read();
-  assert.deepEqual(sound.manifest.state_machines, machines, "a state is named after its family; the person's own words stay in the contract");
-  for (const [what, manifest] of [["none", undefined], ["an empty list", []], ["another family", [{ ...machines[0]!, states: { idle: "idle", done: "archived" } }]],
-    ["one more machine", [...machines, { ...machines[0]!, machine_id: PACKAGE_PLUGIN_ID + ".other" }]]] as const)
-    assert.throws(() => read({ manifest }), refused("清单不是沙箱插件的形状"), `the Manifest declares ${what}`);
-  assert.throws(() => read({ values: { 草稿: "idle" } }), refused("取值要和字段的枚举完全一致"), "a contract whose declaration is not the field's values");
-  assert.throws(() => read({ values: { 草稿: "idle", 定稿: "finished" } }), refused("没有写可用的状态家族"));
+  const sound = read(machines);
+  assert.deepEqual(sound.manifest.state_machines, machines, "the Manifest's machines, as written");
+  assert.throws(() => read([...machines, machines[0]]), refused("重复声明"), "the Manifest declares one machine twice");
 
   const f = registryFixture();
   try {
@@ -287,7 +283,7 @@ test("SMP-08 the provider stays registered without a Home and answers an empty l
   const provider = stateMachineActionProvider();
   assert.equal(provider.provider.provider_id, STATE_MACHINES_PROVIDER_ID);
   assert.deepEqual(provider.definitions.map(definition => `${definition.capability_id}@${definition.version}`), ["state_machines.list@1", "state_machines.get@1"]);
-  const caller: ActionExecutionContext = { actor_id: "local-person", project_id: "project", audience: "user", permissions: [], beforeEffect: async () => {} };
+  const caller: ActionExecutionContext = { actor_id: "local-person", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const call = <T>(capability: string, input: unknown) => {
     const handler = provider.handlers.find(one => one.capability_id === capability)!;
     return handler.handle(caller, input) as Promise<T>;
@@ -326,14 +322,14 @@ test("F-hc2-24: dormant project state_machines.list reads a 0o444 project databa
   dormant.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   try {
     const homeListed = await dormant.homeActionClient().invoke(
-      { actor_id: "local-person", project_id: null, audience: "user", permissions: [] },
+      { actor_id: "local-person", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] },
       stateMachineActions.list,
       {},
     ) as StateMachineListResult;
     assert.ok(homeListed.entries.some(entry => entry.owner === "platform" && entry.owner_id === "platform.plugin-runtime"));
     assert.equal(dormant.projects().length, 0, "Home state_machines.list never wakes a dormant project runtime");
     const listed = await dormant.actionClient(reference).invoke(
-      { actor_id: "local-person", project_id: created.project_id, audience: "user", permissions: [] },
+      { actor_id: "local-person", project_id: created.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] },
       stateMachineActions.list,
       {},
     ) as StateMachineListResult;

@@ -328,25 +328,19 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
     try {
       const options = {as:"text",accept:[404],headers:{"x-molis-work-fragment":"artifact-workbench"},signal:controller.signal};
       const template = document.createElement("template");
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const fallback = readText("workbench.plugin-workbench.could-not-load-artifacts");
-        template.innerHTML = await molisWorkRequest(path, { ...options, fallback });
-        if (controller !== artifactRequest) return;
-        const nextDirectory = template.content.querySelector("[data-artifact-directory]");
-        const nextDetail = template.content.querySelector("[data-artifact-detail]");
-        const language = nextDetail?.dataset.artifactFragmentLanguage;
-        if (!nextDirectory || !language) throw new Error(fallback);
-        const current = document.documentElement.dataset.uiLanguageTag;
-        if ((current || attempt) && language !== current) {
-          if (attempt) throw new Error(readText("workbench.language.window-failed"));
-          continue;
-        }
-        directory.replaceChildren(...nextDirectory.childNodes);
-        detail.replaceChildren(...nextDetail.childNodes);
-        selection.artifactFragmentPath = path;
-        selection.artifactFragmentLanguage = language;
-        break;
-      }
+      const fallback = readText("workbench.plugin-workbench.could-not-load-artifacts");
+      template.innerHTML = await molisWorkRequest(path, { ...options, fallback });
+      if (controller !== artifactRequest) return;
+      const nextDirectory = template.content.querySelector("[data-artifact-directory]");
+      const nextDetail = template.content.querySelector("[data-artifact-detail]");
+      const language = nextDetail?.dataset.artifactFragmentLanguage;
+      if (!nextDirectory || !language) throw new Error(fallback);
+      // The page keeps its language for its whole life; a fragment in another one means another window switched, and this page reloads.
+      const current = document.documentElement.dataset.uiLanguageTag;
+      if (current && language !== current) throw new Error(readText("workbench.language.window-failed"));
+      directory.replaceChildren(...nextDirectory.childNodes);
+      detail.replaceChildren(...nextDetail.childNodes);
+      selection.artifactFragmentPath = path;
       artifactPath = path;
       try { sessionStorage.setItem(artifactKey, path); } catch { /* Ignore sessionStorage write failure for last artifact path. */ }
       showArtifacts();

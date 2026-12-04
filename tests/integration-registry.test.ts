@@ -12,21 +12,54 @@ import type {
   PluginConnectionServiceDeclaration,
   PluginIntegrationDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { IntegrationRegistry, connectorDirectory, homeIntegrationRegistry, oauthEndpointFingerprint, PluginInstallService, readSandboxIntegrationPackage, resolveOAuthSettings, runWithLocale, SandboxPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { IntegrationRegistry, connectorDirectory, homeIntegrationRegistry, oauthEndpointFingerprint, PluginInstallService, readCodePackage, resolveOAuthSettings, runWithLocale, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { MemoryPluginConsentLedger, pluginLocaleReader, signPluginPackage, verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 import { integrationKeyOf } from "@molis-ai/molis-work-plugin-feed";
 import { pluginTextOwner, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { definePollingIntegrationPlugin, parsePluginManifest, pollingIntegrationBinding } from "@molis-ai/molis-work-plugin-sdk";
-import { rssIntegrationManifest, rssSourcePresentation } from "@molis-ai/molis-work-integration-rss";
-import { gmailIntegrationManifest, gmailSourcePresentation } from "@molis-ai/molis-work-integration-gmail";
+import { githubIntegrationManifest, gmailIntegrationManifest, gmailSourcePresentation, rssIntegrationManifest, rssSourcePresentation } from "@molis-ai/molis-work-integration-catalog";
+import { disjoint, drivers } from "@molis-ai/molis-work-integration-catalog/drivers";
+import ts from "typescript";
 
-test("RAC-2507 the packaged JSON keeps the same unreleased plugin identity as the presentation declarations", () => {
-  assert.equal(rssIntegrationManifest.version, "1.0.0");
-  for (const [id, manifest] of [["rss", rssIntegrationManifest], ["gmail", gmailIntegrationManifest]] as const) {
-    assert.deepEqual(parsePluginManifest(JSON.parse(source(`plugins/official-integrations/${id}/manifest.json`))), parsePluginManifest(manifest));
+// D5-07 (user decision 100: only the Manifest in code is kept): GitHub, Gmail and RSS came into the catalog's package with the plugin
+// identities they had, and the integrations stand in the order the separate packages were started in.
+test("D5-07 one package declares RSS, GitHub and Gmail before the catalog's own services, each with the plugin UUID it had", () => {
+  const started = drivers.integrations!({ provider: () => () => { throw new Error("no source is bound here"); } });
+  const uuids = started.map(definition => definition.manifest.plugin_uuid);
+  assert.deepEqual(uuids.slice(0, 3), ["92a2b080-d770-485a-b695-0bac9e9c0c46", "07f1ab23-3499-4e60-b804-8c6150d9c277", "141b6974-4801-4c93-a485-4b4349aa2342"]);
+  assert.deepEqual([rssIntegrationManifest, githubIntegrationManifest, gmailIntegrationManifest].map(manifest => manifest.plugin_uuid), uuids.slice(0, 3));
+  assert.ok(uuids.length > 3, "the catalog's own services follow");
+  assert.equal(new Set(uuids).size, uuids.length, "no two integrations share an identity");
+  for (const definition of started) assert.equal(definition.manifest.kind, "integration", `${definition.manifest.plugin_uuid} is an integration`);
+});
+
+test("D5-07 a service named twice inside the one package stops the Host as it starts, whichever kind declares it", () => {
+  assert.deepEqual(disjoint("account", { github: 1 }, { gmail: 2 }), { github: 1, gmail: 2 });
+  assert.throws(() => disjoint("account", { github: 1 }, { gmail: 2 }, { github: 3 }), /declare the account of github twice/);
+  assert.throws(() => disjoint("mark", { feishu: "a" }, { feishu: "b" }), /declare the mark of feishu twice/);
+  // Only disjoint() freezes what it returns, so an object spread put back in its place (which would let a later service silently win) fails here.
+  assert.ok(Object.isFrozen(drivers.accounts) && Object.isFrozen(drivers.marks), "the package's accounts and marks are disjoint()'s");
+});
+
+// GitHub, Gmail and RSS keep their own plugin identities inside the one package, so one service does not import another's code
+// (AGENTS.md: a plugin does not import another plugin's implementation); what they share sits at the package's top level.
+test("D5-07 each service of the one package imports no other service's files", () => {
+  const services = fileURLToPath(new URL("../plugins/official-integrations/catalog/src/services/", import.meta.url));
+  const names = readdirSync(services, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
+  assert.deepEqual([...names].sort(), ["github", "gmail", "rss"]);
+  const crossings: string[] = [];
+  for (const service of names) for (const file of readdirSync(join(services, service), { recursive: true, encoding: "utf8" })) {
+    if (!/\.[cm]?tsx?$/u.test(file)) continue;
+    for (const { fileName } of ts.preProcessFile(readFileSync(join(services, service, file), "utf8"), true, true).importedFiles) {
+      if (!fileName.startsWith(".")) continue;
+      const target = join(services, service, file, "..", fileName);
+      const other = names.find(name => name !== service && (target + "/").startsWith(join(services, name) + "/"));
+      if (other) crossings.push(`${service}/${file} imports ${fileName}`);
+    }
   }
+  assert.deepEqual(crossings, []);
 });
 
 test("RAC-2507 pure presentations use the actual declaring integration, without binding a source or reading an account", async () => {
@@ -93,9 +126,9 @@ test("RAC2880 signed data-MCP is refused by the real preview and attach, includi
     ? { ...file, content_base64: Buffer.from(JSON.stringify(manifest)).toString("base64") } : file) };
   const bundle = signPluginPackage({ payload, signature: null, publisher_key: null }, publisher.signer);
   const ledger = new MemoryPluginConsentLedger(), installs: string[] = [];
-  const install = new PluginInstallService({ ledger, packages: new SandboxPackageStore(home),
+  const install = new PluginInstallService({ ledger, packages: new PluginPackageStore(home),
     assertIntegrationsFree: async value => registry.assertFree(value),
-    installed: async () => [], control: async () => "disabled",
+    installed: async () => [], control: async () => ({ state: "disabled" }),
     installInProject: async () => { installs.push("project"); }, installInHome: async () => { installs.push("home"); } });
   let contributions = 0;
   try {
@@ -113,7 +146,6 @@ test("RAC2880 signed data-MCP is refused by the real preview and attach, includi
     assert.equal(contributions, 0);
     assert.deepEqual(registry.connectionServices(), before);
     assert.equal(registry.mcpOwner("example-feed"), undefined);
-    assert.deepEqual(ledger.publishers(), []);
     assert.deepEqual(installs, []);
     assert.deepEqual(readdirSync(home), [], "preview/attach created no package, installation, protocol or secret file");
     assert.deepEqual(withConnectorConnections(home, store => store.list()), []);
@@ -444,7 +476,7 @@ test("RAC-1081 a signed package's data-bearing oauth method is refused at attach
   assert.equal(registry.integration("oauth-carrier"), undefined);
   assert.equal(registry.oauthOwner("asana"), undefined);
   // The bare kind named the platform's table, which is gone (W5-11 slice 4): the Manifest itself is refused, so nothing attaches.
-  const bare = manifestOf("d18e1e0a-c270-474b-867d-7b3895deae40", [service("oauth-bare", { auth: { methods: [{ kind: "oauth" }] } })], [{ integration_id: "oauth-bare", kind: "source", service_id: "oauth-bare" }]);
+  const bare = manifestOf("d18e1e0a-c270-474b-867d-7b3895deae40", [service("oauth-bare", { auth: { methods: [{ kind: "oauth" } as never] } })], [{ integration_id: "oauth-bare", kind: "source", service_id: "oauth-bare" }]);
   assert.throws(() => parsePluginManifest(bare), { code: "plugin.declaration_invalid", message: /要把授权流程写成数据/u });
   assert.equal(registry.oauthOwner("oauth-bare"), undefined);
   // The Host's own build may carry the flow: it is enabled, and is the owner with its install, publisher and method.
@@ -610,15 +642,10 @@ test("FSS-36 a signed connection service projects only its exact Home and curren
     const changed: PluginManifest = { ...manifest, version, ui: { ...manifest.ui, locales: { default: "en", available: ["en", "zh"], text_prefix: prefix } },
       connection_services: [{ ...service, title }] };
     const file = (path: string, body: unknown) => ({ path, content_base64: Buffer.from(JSON.stringify(body)).toString("base64") });
-    const files = original.payload.files.map(entry => {
-      if (entry.path === "manifest.json") return file(entry.path, changed);
-      if (entry.path !== "contract.json") return entry;
-      const contract = JSON.parse(Buffer.from(entry.content_base64, "base64").toString());
-      return file(entry.path, { ...contract, ui: { locales: changed.ui.locales } });
-    });
+    const files = original.payload.files.map(entry => entry.path === "manifest.json" ? file(entry.path, changed) : entry);
     for (const locale of ["zh", "en"] as const) files.push(file(`locales/${locale}.json`, { format_version: 1, owner: changed.plugin_uuid, locale, messages: words[locale] }));
     const bundle = signPluginPackage({ payload: { ...original.payload, manifest: changed, files }, signature: null, publisher_key: null }, publisher.signer);
-    return readSandboxIntegrationPackage(verifyPluginPackageSignature(bundle).bundle.payload);
+    return readCodePackage(verifyPluginPackageSignature(bundle).bundle.payload);
   };
   const words = (zh: string, en: string) => ({ zh: { [key]: zh }, en: { [key]: en } });
   const homeA = new IntegrationRegistry(), homeB = new IntegrationRegistry();

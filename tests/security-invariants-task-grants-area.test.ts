@@ -32,7 +32,7 @@ async function world(t: TestContext) {
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [plugin.definition, neighbour.definition] } });
   const open = async (title: string) => {
     const project = await f.project(title);
-    await f.host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: [] }, project.reference);
+    await f.host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [] }, project.reference);
     const context = plugin.contexts.at(-1), next = neighbour.contexts.at(-1);
     assert.ok(context && next, "the reader and its neighbour run in the project");
     const prefix = `/projects/${project.project_id}`;

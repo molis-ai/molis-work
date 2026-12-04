@@ -1,4 +1,4 @@
-import { activeUiLocale, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isValidFibonacciStoryPoints } from "../plan-content.js";
 import { stepActorText } from "./step-actor.js";
 import { el, errorMessage } from "./dom.js";
@@ -11,7 +11,6 @@ export interface ProgressRun {
   readonly ref: { readonly run_id: string };
   readonly phase: string;
   readonly frozen?: { readonly role_id?: string; readonly character?: { readonly title?: string } };
-  readonly turns?: readonly { readonly text: string; readonly steer?: { readonly id: string; readonly model_claim?: { readonly treatment?: string } } }[];
 }
 
 export interface ProgressPorts extends Pick<PagePorts, "lifetime" | "translate" | "api" | "current" | "status" | "refresh"> {
@@ -46,7 +45,7 @@ interface Drawing {
   /** Who runs the plan's steps by default: the Character, the role, or "Agent". */
   readonly who: string;
   readonly change: (amendment: Amendment) => Promise<void>;
-  readonly insert: (row: HTMLElement, after: string, label: string, value?: string, origin?: string) => void;
+  readonly insert: (row: HTMLElement, after: string, label: string) => void;
 }
 
 const MARK: Readonly<Record<string, string>> = { succeeded: "done", running: "running", failed: "failed", blocked: "blocked", cancelled: "cancelled", ready: "ready", "not-started": "waiting" };
@@ -271,12 +270,6 @@ function stepRow(d: Drawing, node: StepNode, index: number) {
   return row;
 }
 
-/** What the AI says should be a new task, while no step points at it yet. */
-const offersOf = (run: ProgressRun, board: Board) => {
-  const taken = board.nodes.flatMap(node => (node.origins || []).map(one => one.input_id));
-  return (run.turns || []).filter(turn => turn.steer?.model_claim?.treatment === "new-task" && !taken.includes(turn.steer.id));
-};
-
 function drawHead(_L: Translate, card: HTMLElement, entry: PlanEntry, board: Board) {
   const activeLeaves = activeLeafSteps(board.nodes), total = activeLeaves.length, done = activeLeaves.filter(settled).length;
   const weighted = formatBoardProgressSummary(board.progress_summary, board.nodes);
@@ -286,16 +279,6 @@ function drawHead(_L: Translate, card: HTMLElement, entry: PlanEntry, board: Boa
   if (weighted) head.append(el("span", weighted, "coding-plan-weighted"));
   head.append(el("span", entry.revision ? uiText.text("coding.board.plan-revision", { revision: entry.revision }) : "", "coding-plan-revision"));
   card.append(head);
-}
-
-function drawOffers(d: Drawing, list: HTMLElement, offers: ReturnType<typeof offersOf>) {
-  const { lifetime } = d.ports, last = d.board.nodes.at(-1);
-  for (const turn of offers) {
-    const row = el("li", "", "coding-plan-offer"), add = el("button", uiText.text("coding.plan.add-to-plan"), "mw-btn mw-btn--ghost");
-    row.append(el("small", uiText.text("coding.plan.offer")), el("q", turn.text), add);
-    list.append(row);
-    lifetime.listen(add, "click", () => { if (last) d.insert(row, last.id, uiText.text("coding.plan.add-to-plan"), turn.text.slice(0, 120), turn.steer?.id); });
-  }
 }
 
 /** The card of the running plan, in the conversation. */
@@ -312,12 +295,11 @@ function drawCard(ports: ProgressPorts, card: HTMLElement, run: ProgressRun, ent
   const d: Drawing = {
     ports, card, run, entry, board, editable, who,
     change: amendment => amend(ports, card, run.ref.run_id, board.version, amendment),
-    // A new step, after a step or for a supplement the AI says is a new task (its words as the title to start from).
-    insert: (row, after, label, value, origin) => openForm(ports, card, row, [["title", uiText.text("coding.board.insert-title"), 120, value], ["acceptance", uiText.text("coding.board.insert-acceptance"), 300]],
-      ([title, acceptance]) => amend(ports, card, run.ref.run_id, board.version, { kind: "insert", after, title: title ?? "", acceptance: acceptance ?? "", origin }), label),
+    // A new step, after a step.
+    insert: (row, after, label) => openForm(ports, card, row, [["title", uiText.text("coding.board.insert-title"), 120], ["acceptance", uiText.text("coding.board.insert-acceptance"), 300]],
+      ([title, acceptance]) => amend(ports, card, run.ref.run_id, board.version, { kind: "insert", after, title: title ?? "", acceptance: acceptance ?? "" }), label),
   };
   board.nodes.forEach((node, index) => list.append(stepRow(d, node, index)));
-  if (editable) drawOffers(d, list, offersOf(run, board));
   card.append(list, el("p", editable ? (live ? uiText.text("coding.plan.foot.live") : uiText.text("coding.plan.foot.ended")) : uiText.text("coding.plan.foot.fixed"), "coding-plan-foot"));
 }
 
@@ -337,7 +319,7 @@ export function planProgress(ports: ProgressPorts): PlanProgress {
         card.dataset.codingPlanProgress = run.ref.run_id;
         card.setAttribute("aria-label", uiText.text("coding.plan.progress"));
       }
-      const signature = JSON.stringify([activeUiLocale(), board.version, board.terminal, board.progress_summary, board.nodes.map(node => [node.id, node.state, node.skipped, node.unknown_outcome, node.scope_removed, node.story_points, node.progress]), live, latest, run.phase, entry.verdicts, offersOf(run, board).map(turn => turn.steer?.id)]);
+      const signature = JSON.stringify([board.version, board.terminal, board.progress_summary, board.nodes.map(node => [node.id, node.state, node.skipped, node.unknown_outcome, node.scope_removed, node.story_points, node.progress]), live, latest, run.phase, entry.verdicts]);
       // Never rebuild under the person's hands: an open form keeps the card as it is until they finish.
       if (card.dataset.editing === "true" || card.dataset.busy === "true" || card.dataset.signature === signature) return card;
       card.setAttribute("aria-label", uiText.text("coding.plan.progress"));

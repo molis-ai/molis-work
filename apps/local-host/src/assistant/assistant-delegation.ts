@@ -2,6 +2,8 @@ import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/module
 import { roleKey } from "./assistant-characters.js";
 import { cutHead, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { MATERIAL_PART_UNITS } from "./assistant-material-parts.js";
+import { broughtText } from "./assistant-send-materials.js";
+import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { takeBackAssistantWork } from "./assistant-work-control.js";
 import { numberArg, t, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
@@ -11,7 +13,7 @@ import { eventBehind } from "./assistant-line-actions.js";
 import { deliveryOf, handedBackLines, hangRequirements, readStanding, requirementsBrief, type WorkAcceptancePort } from "./assistant-delegated-delivery.js";
 export type { WorkAcceptancePort } from "./assistant-delegated-delivery.js";
 import { randomUUID } from "node:crypto";
-import type { AgentWorkGraphPort, AgentWorkNode } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentConversationBoardPort, AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentDelegatedWork, type AgentDelegation, type AgentDelivery, type AgentRunView, type AgentRuntimeAdapter, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -50,15 +52,15 @@ export function roundsOnItsOwn(rounds: readonly Pick<StoredRound, "written_by" |
 }
 const RUNTIME = "prologue";
 const ENDED: readonly string[] = ["succeeded", "failed", "cancelled"];
-/** A part's steps on its delegating work's graph: the one it was handed out as, and those under it (follow-ups, the person's rounds). */
-const partSteps = (nodes: readonly AgentWorkNode[], child: StoredWork) => nodes.filter(node => node.node_id === child.delegated_by!.node_id || node.node_id.startsWith(`${child.delegated_by!.node_id}.`));
+/** A part's steps on its delegating work's graph: the one it was handed out as, and those named after it (follow-ups, the person's rounds). */
+const partSteps = (nodes: readonly AgentBoardCell[], child: StoredWork) => nodes.filter(node => node.node_id === child.delegated_by!.node_id || node.node_id.startsWith(`${child.delegated_by!.node_id}.`));
 /** A part with a step not yet ended still has something to do, or waits on the person: its delegating work waits for it. */
-const open = (steps: readonly AgentWorkNode[]) => steps.filter(step => !ENDED.includes(step.state));
-const followUps = (steps: readonly AgentWorkNode[]) => steps.filter(step => /\.f\d+$/.test(step.node_id)).length;
+const open = (steps: readonly AgentBoardCell[]) => steps.filter(step => !ENDED.includes(step.state));
+const followUps = (steps: readonly AgentBoardCell[]) => steps.filter(step => /\.f\d+$/.test(step.node_id)).length;
 const TAKEN_BACK_NOTE = "用户把这个子任务收回到这项工作：它已停下，已产出的保留。";
 const WAITS_FOR_PARTS = "等交出去的子任务有结果，再接着做这项工作";
 /** The latest-ended step of a part's steps. */
-const lastEnded = (steps: readonly AgentWorkNode[]) => steps.filter(step => step.ended_at).sort((a, b) => a.ended_at!.localeCompare(b.ended_at!)).at(-1);
+const lastEnded = (steps: readonly AgentBoardCell[]) => steps.filter(step => step.ended_at).sort((a, b) => a.ended_at!.localeCompare(b.ended_at!)).at(-1);
 
 /** What delegation needs from the Assistant service: its store and the round starts, state reads and checks it already has. */
 interface DelegationPorts {
@@ -103,7 +105,8 @@ function delegationRole(catalog: CharacterRoleCatalog | null, wanted: string): A
 /**
  * A work hands independent parts to works of its own and gets their results back (specs/prologue-adoption §4.6, item 14).
  * Each work has its own task graph (§6.0k): its rounds stand on the root, each part it hands out is a step under it held
- * by the part's session, and each follow-up a step under the part. A part's step ends with the round that stands on it;
+ * by the part's session, and each follow-up a step beside it named after the part (an ended step takes nothing under it).
+ * A part's step ends with the round that stands on it;
  * whether a part still has something to do, how often it was followed up, and which work asked, are read from the graph.
  *
  * Hand-back (§6.0n, specs/work-line/contract-design.md §9): each time the work hands a step out, its root waits on every
@@ -129,13 +132,13 @@ export class AssistantDelegations {
     if (parent.delegated_by) return undefined;
     const { store, actorId } = this.ports;
     // Its graph is opened just before its first round, after these tools were given to it.
-    const graphOf = () => store.get(actorId, parent.work_id).graph_id ?? "";
+    const graphOf = () => store.get(actorId, parent.work_id).taskboard_id ?? "";
     const own = (workId: string) => {
       const work = store.get(actorId, workId);
-      if (!work.delegated_by || work.delegated_by.graph_id !== graphOf()) throw assistantErrors.scope("这不是这项工作委托出去的子任务");
+      if (!work.delegated_by || work.delegated_by.taskboard_id !== graphOf()) throw assistantErrors.scope("这不是这项工作委托出去的子任务");
       return work;
     };
-    const view = async (work: StoredWork, nodes: readonly AgentWorkNode[], host?: AgentHost): Promise<AgentDelegatedWork> => {
+    const view = async (work: StoredWork, nodes: readonly AgentBoardCell[], host?: AgentHost): Promise<AgentDelegatedWork> => {
       const state = await this.ports.stateOf(host ?? await this.ports.host(), work);
       const reply = work.session_id ? await this.ports.lastReply(work).catch(() => undefined) : undefined;
       const results = store.relations.forWork(identity(work)).filter(row => row.relation === "result").map(row => ({ kind: row.object.kind, id: row.object.id, revision: row.object.revision }));
@@ -146,13 +149,19 @@ export class AssistantDelegations {
     };
     return {
       start: async input => {
+        // As many texts as one Send carries: more is said, never dropped.
+        const { round_materials: most, round_text_chars: inAll, material_text_chars: one } = CONVERSATION_ATTACHMENT_LIMITS;
+        if ((input.materials?.length ?? 0) > most) throw assistantErrors.limit(`一个子任务最多带 ${most} 段文字：这一件没有开始。只带它需要的，或合并成更少的几段再委托`);
+        // And as much text in all as one Send carries, counting each text as far as it is brought.
+        const carried = (input.materials ?? []).reduce((sum, material) => sum + Math.min(typeof material?.text === "string" ? material.text.length : 0, one), 0);
+        if (carried > inAll) throw assistantErrors.limit(`一个子任务带的文字合计最多 ${inAll} 个字符：这一件没有开始。只带它需要的部分再委托`);
         const host = await this.ports.host(), assertCurrent = await this.#holdParent(host, parent);
-        const graphs = await this.#graphs(host), graph_id = graphOf();
+        const graphs = await this.#graphs(host), taskboard_id = graphOf();
         // A professional role, when asked for: exactly one the person can choose here now — never a stand-in.
         const role = input.character ? delegationRole(this.ports.characters ? await this.ports.characters(parent.project_ref ?? null) : null, input.character) : undefined;
-        const nodes = await graphs.read(graph_id);
+        const nodes = await graphs.read(taskboard_id);
         assertCurrent();
-        const children = store.delegatedBy(actorId, { graph_id }, "any");
+        const children = store.delegatedBy(actorId, { taskboard_id }, "any");
         if (children.filter(child => open(partSteps(nodes, child)).length).length >= DELEGATION_LIMITS.active) throw assistantErrors.limit(`已有 ${DELEGATION_LIMITS.active} 个子任务在办：这一件没有开始。告诉用户它在排队，等其中一个交回后再委托`);
         // Which event it is done for is its owner's record (the `serves` relation): only an event the line shows to this work's project.
         if (input.for_event) {
@@ -169,12 +178,13 @@ export class AssistantDelegations {
         const node_id = `p-${randomUUID().slice(0, 12)}`;
         const child = store.create({ actor_id: actorId, title: cutHead(input.title, 80), scope: parent.scope, ...(parent.scope_title ? { scope_title: parent.scope_title } : {}),
           origin: { surface: "assistant", title: `「${parent.title}」委托` }, ...(parent.project_ref ? { project_ref: parent.project_ref } : {}),
-          delegated_by: { graph_id, node_id, title: parent.title, acceptance: cutHead(input.acceptance, 2000), ...(hung ? { requirements: listed.length } : {}) },
+          delegated_by: { taskboard_id, node_id, title: parent.title, acceptance: cutHead(input.acceptance, 2000), ...(hung ? { requirements: listed.length } : {}) },
           // Done for the event the round named; else, unless it is registered as an event of its own, for the event this work is (or is done for).
           ...(input.for_event ? { serves: [{ kind: input.for_event.kind, id: input.for_event.id }] } : input.track || !parent.project_ref ? {} : { serves: eventBehind(parent) }),
           ...(input.track && parent.project_ref ? { line_event: true as const } : {}) });
-        const materials: AssistantMaterial[] = (input.materials ?? []).slice(0, 4).map((material, index) => ({ material_id: `delegated-${index + 1}`, kind: "text", title: cutHead(material.title, 200),
-          text: cutHead(material.text, 20_000), explicit: true, source: { surface: "assistant", title: parent.title } }));
+        // The texts a part is handed keep the rule for brought text: a longer one brings its beginning and its title says so.
+        const materials: AssistantMaterial[] = (input.materials ?? []).map((material, index) => ({ material_id: `delegated-${index + 1}`, kind: "text",
+          ...broughtText(cutHead(material.title, 200), material.text), explicit: true, source: { surface: "assistant", title: parent.title } }));
         try {
           // A conversation with a Character hands its parts to that Character unless it names another role: the task is done, and
           // reported back, by the one the person is talking to (WLN-40).
@@ -186,29 +196,29 @@ export class AssistantDelegations {
           await this.ports.dispatch(assigned, [`「${parent.title}」委托的子任务`, input.brief, `验收标准：${input.acceptance}`, requirementsBrief(listed, hung)].filter(Boolean).join("\n\n"), materials, "assistant", undefined, () => { assertCurrent(); return true; });
         } catch (error) {
           // A part that never started leaves no step behind on the graph.
-          await graphs.end({ graph_id, node_id, note: "子任务没能开始" }).catch(() => undefined);
+          await graphs.end({ taskboard_id, node_id, note: "子任务没能开始" }).catch(() => undefined);
           store.discard(actorId, child.work_id); throw error;
         }
-        const started = await view(store.get(actorId, child.work_id), await graphs.read(graph_id), host);
+        const started = await view(store.get(actorId, child.work_id), await graphs.read(taskboard_id), host);
         return listed.length && !hung ? { ...started, note: "这是个人工作，逐项要求没有单独记录，已写进交办说明；结果回来后按它们自己核对" } : started;
       },
       // Waits on the graph's own changes (a part's step ends with its round), not on a timer.
       status: async (input, signal) => {
-        const host = await this.ports.host(), graphs = await this.#graphs(host), graph_id = graphOf();
-        const works = () => store.delegatedBy(actorId, { graph_id }).filter(work => !input.work_ids || input.work_ids.includes(work.work_id));
+        const host = await this.ports.host(), graphs = await this.#graphs(host), taskboard_id = graphOf();
+        const works = () => store.delegatedBy(actorId, { taskboard_id }).filter(work => !input.work_ids || input.work_ids.includes(work.work_id));
         await new Promise<void>(resolve => {
-          const stop = graphs.watch(graph_id, () => look());
+          const stop = graphs.watch(taskboard_id, () => look());
           const timer = setTimeout(() => finish(), Math.max(0, Math.min(50_000, input.wait_ms ?? 0)));
           const finish = () => { clearTimeout(timer); stop(); signal?.removeEventListener("abort", finish); resolve(); };
-          const look = () => void graphs.read(graph_id).then(nodes => { if (works().every(work => !open(partSteps(nodes, work)).length)) finish(); }, finish);
+          const look = () => void graphs.read(taskboard_id).then(nodes => { if (works().every(work => !open(partSteps(nodes, work)).length)) finish(); }, finish);
           signal?.addEventListener("abort", finish, { once: true });
           if (signal?.aborted) finish(); else look();
         });
-        const nodes = await graphs.read(graph_id);
+        const nodes = await graphs.read(taskboard_id);
         return Promise.all(works().map(work => view(work, nodes, host)));
       },
       follow_up: async (workId, text) => {
-        const child = own(workId), { graph_id, node_id } = child.delegated_by!;
+        const child = own(workId), { taskboard_id, node_id } = child.delegated_by!;
         const host = await this.ports.host(), assertParent = await this.#holdParent(host, parent), graphs = await this.#graphs(host);
         if (child.delegated_by?.taken_back_at) throw assistantErrors.invalid("用户已把这个子任务收回到这项工作，这部分由你在这里继续，不要再对它追加");
         if (child.archived) throw assistantErrors.invalid("用户已把这个子任务收起，不要再对它追加；还需要它时告诉用户，由用户先恢复它");
@@ -217,16 +227,16 @@ export class AssistantDelegations {
           assertParent(); assertLifetime?.(); store.permissionTransitions.assertWorkPermissionTransitionFree(child.work_id);
           if (own(workId).delegated_by?.taken_back_at) throw assistantErrors.state("这项子任务已被收回");
         };
-        const steps = partSteps(await graphs.read(graph_id), child);
+        const steps = partSteps(await graphs.read(taskboard_id), child);
         if (open(steps).length || !child.session_id) throw assistantErrors.state("这个子任务还在做：先用 check-delegated-work 等它交回，再按验收标准追加");
         if (followUps(steps) >= DELEGATION_LIMITS.followUps) throw assistantErrors.limit(`已经追加过 ${DELEGATION_LIMITS.followUps} 次；仍达不到验收时停止它，并把实际情况告诉用户`);
-        // A follow-up is a step of its own under the part: an ended step is never reopened. The work waits for it too.
-        const step = steps.length ? { graph_id, node_id: `${node_id}.f${followUps(steps) + 1}`, under: node_id, session_id: child.session_id, title: `追加：${cutHead(text.split("\n")[0]!, 60)}` }
-          : { graph_id, node_id, session_id: child.session_id, title: child.title };
+        // A follow-up is a step of its own beside the part, named after it: an ended step is never reopened. The work waits for it too.
+        const step = steps.length ? { taskboard_id, node_id: `${node_id}.f${followUps(steps) + 1}`, session_id: child.session_id, title: `追加：${cutHead(text.split("\n")[0]!, 60)}` }
+          : { taskboard_id, node_id, session_id: child.session_id, title: child.title };
         await inAssistantWorkEffect(host.adapter(RUNTIME), { assertCurrent, beforeEffect: async () => assertCurrent() }, () => graphs.add({ ...step, wait_reason: WAITS_FOR_PARTS }));
         try { await this.ports.dispatch(child, text, [], "assistant", undefined, () => { assertCurrent(); return true; }); }
-        catch (error) { await graphs.end({ graph_id, node_id: step.node_id, note: "追加没能开始" }).catch(() => undefined); throw error; }
-        return view(store.get(actorId, child.work_id), await graphs.read(graph_id));
+        catch (error) { await graphs.end({ taskboard_id, node_id: step.node_id, note: "追加没能开始" }).catch(() => undefined); throw error; }
+        return view(store.get(actorId, child.work_id), await graphs.read(taskboard_id));
       },
       stop: async workId => {
         const child = own(workId);
@@ -238,7 +248,7 @@ export class AssistantDelegations {
           await stopOriginalRun(host.adapter(RUNTIME), latest.ref, control);
           host.reviews.cancelPending(latest.ref.run_id, "委托它的工作停止了这个子任务");
         }
-        return view(store.get(actorId, child.work_id), await (await this.#graphs(host)).read(child.delegated_by!.graph_id), host);
+        return view(store.get(actorId, child.work_id), await (await this.#graphs(host)).read(child.delegated_by!.taskboard_id), host);
       },
     };
   }
@@ -266,8 +276,8 @@ export class AssistantDelegations {
 
   /** The work that delegated `work` (the one whose graph its step is on), if it still exists. */
   parentOf(work: StoredWork): StoredWork | undefined {
-    const graph = work.delegated_by?.graph_id;
-    return graph ? this.ports.store.list(this.ports.actorId, { archived: "any", root_graph_id: graph, limit: 1 })[0] : undefined;
+    const graph = work.delegated_by?.taskboard_id;
+    return graph ? this.ports.store.list(this.ports.actorId, { archived: "any", root_taskboard_id: graph, limit: 1 })[0] : undefined;
   }
 
   /** A delegated work's `delegated_by` as it is shown: which work asked, found from its graph. */
@@ -282,16 +292,16 @@ export class AssistantDelegations {
   async parts(work: StoredWork): Promise<NonNullable<AssistantWorkView["delegated"]>> {
     const children = this.ports.store.delegatedBy(this.ports.actorId, work);
     if (!children.length) return [];
-    const host = await this.ports.host(), nodes = await (await this.#graphs(host)).read(work.graph_id!);
+    const host = await this.ports.host(), nodes = await (await this.#graphs(host)).read(work.taskboard_id!);
     return Promise.all(children.map(async child => ({ work_id: child.work_id, title: child.title, state: await this.ports.stateOf(host, child), follow_ups: followUps(partSteps(nodes, child)), created_at: child.created_at,
       ...(child.delegated_by?.taken_back_at ? { taken_back: true } : {}), ...(child.serves?.length ? { serves: child.serves.map(one => ({ ...one })) } : {}), ...(child.line_event ? { line_event: true as const } : {}) })));
   }
 
   /** The person ends what of a part is not done: its round can no longer report on it (the generation moved on). */
   async #endOpen(work: StoredWork, note: string, control?: AgentActionReviewControl): Promise<void> {
-    const host = await this.ports.host(), graphs = await this.#graphs(host), { graph_id } = work.delegated_by!;
-    for (const step of open(partSteps(await graphs.read(graph_id), work))) {
-      const end = () => graphs.end({ graph_id, node_id: step.node_id, note, actor_id: this.ports.actorId });
+    const host = await this.ports.host(), graphs = await this.#graphs(host), { taskboard_id } = work.delegated_by!;
+    for (const step of open(partSteps(await graphs.read(taskboard_id), work))) {
+      const end = () => graphs.end({ taskboard_id, node_id: step.node_id, note, actor_id: this.ports.actorId });
       if (control) await inAssistantWorkEffect(host.adapter(RUNTIME), control, end);
       else await end();
     }
@@ -307,8 +317,8 @@ export class AssistantDelegations {
     };
   }
 
-  async #graphs(host?: AgentHost): Promise<AgentWorkGraphPort> {
-    const graphs = (host ?? await this.ports.host()).adapter(RUNTIME).collaboration?.works;
+  async #graphs(host?: AgentHost): Promise<AgentConversationBoardPort> {
+    const graphs = (host ?? await this.ports.host()).adapter(RUNTIME).collaboration?.boards;
     if (!graphs) throw assistantErrors.unsupported("当前运行时没有工作的任务图，不能委派或跟进子任务");
     return graphs;
   }
@@ -336,9 +346,9 @@ export class AssistantDelegations {
     control.assertCurrent();
     const preparing = this.#continuing.get(work.work_id);
     if (preparing) preparing.withdrawn = true;
-    if (work.graph_id && !work.delegated_by) {
-      const graph_id = work.graph_id, host = await this.ports.host(), graphs = await this.#graphs(host);
-      await inAssistantWorkEffect(host.adapter(RUNTIME), control, () => graphs.hold({ graph_id, note: "用户停止了这项工作，子任务交回的结果等用户下一轮再看" }));
+    if (work.taskboard_id && !work.delegated_by) {
+      const taskboard_id = work.taskboard_id, host = await this.ports.host(), graphs = await this.#graphs(host);
+      await inAssistantWorkEffect(host.adapter(RUNTIME), control, () => graphs.hold({ taskboard_id, note: "用户停止了这项工作，子任务交回的结果等用户下一轮再看" }));
     }
   }
 
@@ -348,9 +358,9 @@ export class AssistantDelegations {
    */
   async roundEnded(work: StoredWork): Promise<void> {
     if (work.delegated_by) { this.ports.subtaskReports?.kick(work.work_id); return; }
-    if (!work.graph_id) return;
+    if (!work.taskboard_id) return;
     const graphs = await this.#graphs();
-    graphs.onReady(ready => { if (ready.graph_id === work.graph_id) void this.#continued(ready); })();
+    graphs.onReady(ready => { if (ready.taskboard_id === work.taskboard_id) void this.#continued(ready); })();
   }
 
   /** A hand-back round of the work is being prepared: a stop may withdraw it. */
@@ -358,7 +368,7 @@ export class AssistantDelegations {
 
   /** What its sub-tasks handed back since its latest round began, as a material of the round that starts now. */
   async material(work: StoredWork): Promise<AgentTextMaterial | undefined> {
-    if (work.delegated_by || !work.graph_id) return undefined;
+    if (work.delegated_by || !work.taskboard_id) return undefined;
     const host = await this.ports.host(), back = await this.#back(host, work);
     if (!back.length) return undefined;
     const lines = await Promise.all(back.map(({ child, state }) => handedBackLines(this.ports, child, state)));
@@ -371,11 +381,11 @@ export class AssistantDelegations {
   async attach(): Promise<void> { this.#listen(await this.#graphs()); this.ports.subtaskReports?.attach(); }
 
   /** A hand-back round that could not start leaves the work waiting: said once per work graph until one of its rounds starts again. */
-  #continued(ready: { graph_id: string; request_key: string }): Promise<void> {
-    return this.#continue(ready).then(() => continueFailures.worked(ready.graph_id), (error: unknown) => continueFailures.failed(ready.graph_id, error));
+  #continued(ready: { taskboard_id: string; request_key: string }): Promise<void> {
+    return this.#continue(ready).then(() => continueFailures.worked(ready.taskboard_id), (error: unknown) => continueFailures.failed(ready.taskboard_id, error));
   }
 
-  #listen(graphs: AgentWorkGraphPort): void {
+  #listen(graphs: AgentConversationBoardPort): void {
     this.#listening ??= graphs.onReady(ready => void this.#continued(ready));
   }
 
@@ -384,7 +394,7 @@ export class AssistantDelegations {
     const since = this.ports.store.rounds(parent.work_id).at(-1)?.started_at;
     const children = since ? this.ports.store.delegatedBy(this.ports.actorId, parent).filter(child => !child.delegated_by?.taken_back_at) : [];
     if (!children.length) return [];
-    const nodes = await (await this.#graphs(host)).read(parent.graph_id!);
+    const nodes = await (await this.#graphs(host)).read(parent.taskboard_id!);
     const back = children.flatMap(child => {
       const steps = partSteps(nodes, child), step = lastEnded(steps);
       return !open(steps).length && step && step.ended_at! > since! ? [{ child, step }] : [];
@@ -393,9 +403,9 @@ export class AssistantDelegations {
   }
 
   /** Its parts are all back and its root may go on: the work goes on by itself in one round the Host writes, when it should. */
-  async #continue(ready: { graph_id: string; request_key: string }): Promise<void> {
+  async #continue(ready: { taskboard_id: string; request_key: string }): Promise<void> {
     const { store, actorId } = this.ports;
-    const parent = store.list(actorId, { archived: "any", root_graph_id: ready.graph_id, limit: 1 })[0];
+    const parent = store.list(actorId, { archived: "any", root_taskboard_id: ready.taskboard_id, limit: 1 })[0];
     if (!parent || parent.archived || parent.executor.kind === "plugin" || this.#continuing.has(parent.work_id) || this.#refused.has(ready.request_key)) return;
     const preparing = { withdrawn: false };
     this.#continuing.set(parent.work_id, preparing);
@@ -422,7 +432,7 @@ export class AssistantDelegations {
         return;
       }
       if (this.ports.stepGate && !this.ports.stepGate.pass(parent, "hand-back", ready.request_key, latest.ref.run_id)) return;
-      const nodes = await (await this.#graphs(host)).read(parent.graph_id!);
+      const nodes = await (await this.#graphs(host)).read(parent.taskboard_id!);
       const under = store.delegatedBy(actorId, parent).filter(child => !child.delegated_by?.taken_back_at && open(partSteps(nodes, child)).length).length;
       const names = back.map(item => `「${item.child.title}」`).join("");
       try {
@@ -438,21 +448,21 @@ export class AssistantDelegations {
 }
 
 /** Where a round of `work` stands: its graph (from its first round on), or for a part, the step it stands on, if added for it. */
-async function placeOn(graphsOf: () => Promise<AgentWorkGraphPort>, ports: DelegationPorts, work: StoredWork, assertCurrent: () => void): Promise<{ work: StoredWork; added?: { graph_id: string; node_id: string } }> {
-  if (!work.session_id || !work.delegated_by && work.graph_id) return { work };
+async function placeOn(graphsOf: () => Promise<AgentConversationBoardPort>, ports: DelegationPorts, work: StoredWork, assertCurrent: () => void): Promise<{ work: StoredWork; added?: { taskboard_id: string; node_id: string } }> {
+  if (!work.session_id || !work.delegated_by && work.taskboard_id) return { work };
   const graphs = await graphsOf();
   if (!work.delegated_by) {
-    const { graph_id } = await graphs.open({ key: `assistant-work:${work.work_id}`, session_id: work.session_id, title: work.title });
+    const { taskboard_id } = await graphs.open({ session_id: work.session_id, title: work.title });
     assertCurrent();
-    return { work: ports.store.update(ports.actorId, work.work_id, null, { graph_id }, false) };
+    return { work: ports.store.update(ports.actorId, work.work_id, null, { taskboard_id }, false) };
   }
-  const { graph_id, node_id } = work.delegated_by, steps = partSteps(await graphs.read(graph_id), work);
+  const { taskboard_id, node_id } = work.delegated_by, steps = partSteps(await graphs.read(taskboard_id), work);
   if (open(steps).some(step => step.session_id === work.session_id)) return { work };
   // Its first round stands on the step it was handed out as, which its delegating work waits for (armed before the part
-  // starts, so it cannot have ended first); one the person starts later, on a step under it (its result reaches the
+  // starts, so it cannot have ended first); one the person starts later, on a step beside it named after it (its result reaches the
   // delegating work as material of its next round, which does not wait for it).
-  const added = steps.length ? { graph_id, node_id: `${node_id}.r${steps.filter(step => /\.r\d+$/.test(step.node_id)).length + 1}`, under: node_id, session_id: work.session_id, title: "用户接着做" }
-    : { graph_id, node_id, session_id: work.session_id, title: work.title, wait_reason: WAITS_FOR_PARTS };
+  const added = steps.length ? { taskboard_id, node_id: `${node_id}.r${steps.filter(step => /\.r\d+$/.test(step.node_id)).length + 1}`, session_id: work.session_id, title: "用户接着做" }
+    : { taskboard_id, node_id, session_id: work.session_id, title: work.title, wait_reason: WAITS_FOR_PARTS };
   await graphs.add(added);
-  return { work, added: { graph_id, node_id: added.node_id } };
+  return { work, added: { taskboard_id, node_id: added.node_id } };
 }

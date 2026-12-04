@@ -32,6 +32,8 @@ import { definePlugin, definePollingIntegrationPlugin } from "@molis-ai/molis-wo
 
 动作处理器的 `ActionCallContext.actor_id` 是可信调用主体，MCP 授权按此客户端身份判断。`audit_actor_id` 由可信 Host 写入本次写入的作者：经 MCP 是 `<客户端>:<会话>`，助理是 `assistant:<work_id>`，生成插件是「插件「名称」」；声明 `authorship: "session"` 的动作从这里读作者。它不参与授权，不得从业务 JSON 覆盖。跨进程 Host 只根据固定客户端和可信会话元数据推导审计作者，不接受任意作者 ID。`actor_kind` 是可信审计分类，`null` 表示可信调用方不知道，不授予用户决策权限。公共输入只声明业务数据，项目、权限及身份从调用上下文取得。Goals 的目录/创建/便笺可通过其 `goalsActions` 引用；创建 Goal 的来源由调用主体决定：`audience` 不是 `user` 的调用一律记为 runtime，指定别的渠道会被拒绝；本人不指定时记为 web。
 
+`ActionCallContext.principal` 是宿主签发的调用主体（本人、助理、插件、外部客户端、工作流、定时任务或平台自己）。插件只能读，改了也不会被宿主读回：委托与场景里的嵌套调用由宿主照原调用者的主体签发，插件不构造调用上下文。判断「是不是本人直接操作」只用宿主给的 `isDirectHuman`，不要自己拿 `principal.kind` 比较。
+
 作者不碰 Store、SQL、数据库路径。缺权限、停用的旧上下文、未声明的类型/界面都会被 owner 拒绝。
 
 **按需适配 `S01..S22` 平台场景与自控刷新/限额**：平台只提供统一协议与原语（统一 `refresh` 动作与事件、游标分页 `{ cursor, page_size }`、二进制流式与 `BlobHandle` 旁路、单条复用 SSE、精准作用域 `invalidate(target)` 及 Bucket C 安全底线），绝不替插件硬编码刷新周期、条数/字节/长度上限或静默截断数据。作者按需在 Manifest 中声明所参与的平台场景（省略未参与块即零成本零唤醒），在清单与代码里自主掌控 `refresh` 策略（`manual` / `event` / `interval` / `push`）和业务分页/大小边界，禁止手写 `setInterval` 轮询平台路由或调用 `location.reload()`（全量 22 场景速查见 [elements.md](elements.md#manifest-scenarios)）。
@@ -91,7 +93,7 @@ pnpm --dir packages/plugin-sdk pack --pack-destination "$plugin_packages_dir"
 <a id="打包与签名"></a>
 ## 打包与分发（运行期零签名）
 
-`molis-work plugin pack <源目录> <bundle.json>` 打包 `package.json` 的 `files`、`package.json`、`manifest.json` 及 Manifest 声明的语言文件。拒绝 `..` 和符号链接，不执行 npm 安装脚本或收集依赖（`C-10`）。JSON 包上限 64 MiB，输出不覆盖已有文件。
+`molis-work plugin pack <源目录> <bundle.json>` 只按安装格式取文件：`manifest.json`、构建好的 `index.mjs`、有页面时的 `client.mjs`、Manifest 声明的语言文件和方法用到的文件，不读 `package.json`。拒绝 `..` 和符号链接，不执行 npm 安装脚本或收集依赖（`C-10`）。JSON 包上限 64 MiB，输出不覆盖已有文件。
 
 **彻底去除运行期与安装期签名（决定 70）**：插件打包、分发、安装与启动**零 Ed25519 签名、零发布者公钥固定/吊销、零信任分级**（签名属于未来独立插件市场服务，绝不侵入本地运行时与安装流程）。官方内置、创作台生成与外部安装包走完全同一条安装、存储、执行与渲染路径，最多仅在展示层带可选官方标签。
 
@@ -100,7 +102,7 @@ pnpm --dir packages/plugin-sdk pack --pack-destination "$plugin_packages_dir"
 "$molis_cli" plugin pack "$plugin_dev_dir/sample" "$plugin_dev_dir/sample.bundle.json"
 ```
 
-应用插件包用 `molis-work plugin pack`，只有技能的内容包用 `molis-work plugin pack-content`。在安装版 CLI 运行 `molis-work plugin --help` 查看参数。角色资料与方法见下文，完整格式留作源码树参考。[插件包的文字资料与扩展声明](#签名-app-包的文字资料) · [源码树的插件包格式与安装](../../docs/platform/PLUGIN-DEVELOPMENT.md#沙箱包格式与安装)
+应用插件包用 `molis-work plugin pack`，只有技能的内容包用 `molis-work plugin pack-content`。在安装版 CLI 运行 `molis-work plugin --help` 查看参数。角色资料与方法见下文，完整格式留作源码树参考。[插件包的文字资料与扩展声明](#签名-app-包的文字资料) · [源码树的插件包格式与安装](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件包格式与安装)
 
 ## 生命周期、长期授权与无版本升级
 
@@ -150,9 +152,9 @@ node --import tsx --test tests/plugin-sample.e2e.test.ts tests/plugin-package.te
 在插件包的声明合同中直接声明以下能力，所有插件（内置、创作台与外部安装）沿用完全相同的唯一 UUID 身份、单扩展进程与 `UnifiedPermissionService` 长期权限规则（零签名、零官方特殊分支）：
 
 - **来源与分区实例。** 插件装进分区，每个启用它的项目（个人空间是 `personal` 分区）各运行一个实例，可按需声明独立分区库 `databases.partition`。来源由集成包（`kind: "integration"`）声明 `integrations`、`connection_services` 与来源呈现，应用包不另带来源。停用某个项目会撤下该项目的页面和动作，卸载整份安装会撤下所有项目里的实例；卸载与重装不清理已授予的长期权限。[分区应用实测](../../tests/plugin-sample-equal-standing.test.ts)
-- **Functions 判断。** `scenes` 为每个场景提供本地 `id`、标题、用途、触发条件、判断指引、对象类型及有限选项。同分区已启用插件直接按声明调用 `sdk.scenes.run(id, { content })`（默认放行，无需额外 `scenes:use` 或 `effects.scenes` 二次白名单），按声明的选项读取结果。
+- **Functions 判断。** `scenes` 为每个场景提供本地 `id`、标题、用途、触发条件、判断指引、对象类型及有限选项。同分区已启用插件直接经 `context.services.scenes` 按声明运行（默认放行，无需额外 `scenes:use` 或 `effects.scenes` 二次白名单），按声明的选项读取结果。
 - **助理审查卡。** `agent_scenario` 提供场景名、使用指引和工具列表。每个工具的 `operation` 指向本包操作。命令可加 `review`，给出审查种类、标题及需要逐项展示的字符串输入字段。助理按统一能力目录发现工具（同名插件或能力一并返回全部候选由 AI 判断），用户批准默认长期有效（除非显式选「仅允许本次」或手动撤销 `C-09`）。
-- **可检索成果。** 在 `artifact_types` 声明类型、标题、预览操作及 `searchable_fields`。授权后调用 `sdk.artifacts.put` 固定版本，用户可以按已声明的正文文本字段搜索。预览操作按插件 UUID 路由。
+- **可检索成果。** 在 `artifact_types` 声明类型、标题、预览操作及 `searchable_fields`。授权后经 `context.services.artifacts.publish` 固定版本，用户可以按已声明的正文文本字段搜索。预览操作按插件 UUID 路由。
 - **为创作台配图。** 同一插件的四个操作分别声明 `action_protocol: { kind: "image_generation", role }`。角色依次是 `services.list`、`generate`、`generations.get` 和 `image.read`，输入输出遵循公开的 `IMAGE_GENERATION_SCHEMAS`。连接、任务和图片归该插件 UUID。[四角色样例](../../tests/fixtures/signed-image-service.ts)
 
 ### 日评 A-1 公开复用入口

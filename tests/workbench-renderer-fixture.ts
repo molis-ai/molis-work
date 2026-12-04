@@ -1,8 +1,8 @@
 import { createLocalHostWorkbenchRenderer, currentLocale, installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText, type buildMolisWorkWebView } from "@molis-ai/molis-work-app-local-host";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import { buildFeedReaderUiModel, feedManifest, feedUiContribution, feedSourcePresentationId, FEED_UI_CONTRIBUTION_ID, type FeedItemRecord, type FeedSnapshot, type FeedStageData } from "@molis-ai/molis-work-plugin-feed";
-import { gmailSourcePresentation } from "@molis-ai/molis-work-integration-gmail";
-import { rssSourcePresentation } from "@molis-ai/molis-work-integration-rss";
+import { gmailSourcePresentation } from "@molis-ai/molis-work-integration-catalog";
+import { rssSourcePresentation } from "@molis-ai/molis-work-integration-catalog";
 export { countGoalDecisions } from "@molis-ai/molis-work-plugin-goals";
 export type MolisWorkWebView = ReturnType<typeof buildMolisWorkWebView>;
 export type { WebSettingsProject, WebInstallationDiagnostics, MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";

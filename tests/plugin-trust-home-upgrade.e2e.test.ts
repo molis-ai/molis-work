@@ -7,14 +7,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
-import { HomeConsentLedger, homeIntegrationRegistry, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
-import { integrationPackage } from "./fixtures/home-upgrade-source.js";
-import { newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
+import { homeIntegrationRegistry, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { integrationCode, integrationPackage } from "./fixtures/home-upgrade-source.js";
+import { newPublisher, signedPackage } from "./fixtures/code-package.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-test("RAC-2619 real signed File previews show exact origins for initial installation and Home upgrade; cancel writes nothing", { skip: process.platform !== "darwin", timeout: 150_000 }, async t => {
+test("RAC-2619 real signed File previews of an integration package for initial installation and Home upgrade; cancel writes nothing; the confirmed upgrade's own origins take effect", { skip: process.platform !== "darwin", timeout: 150_000 }, async t => {
   const executable = requiredHeadlessTestBrowser();
   const directory = await mkdtemp(join(tmpdir(), "t141-browser-"));
   let browser: ChromeHarness | undefined;
@@ -27,8 +27,8 @@ test("RAC-2619 real signed File previews show exact origins for initial installa
   await Promise.all([browser.event("Page.domContentEventFired"), page.command("Page.navigate", { url: f.origin + `/projects/${project.project_id}/settings/plugins` })]);
   await page.wait("!!document.querySelector('[data-plugin-trust-pick]')");
   const publisher = newPublisher(), first = integrationPackage(publisher), pluginId = first.payload.manifest.plugin_uuid;
-  const next = integrationPackage(publisher, { version: "1.1.0", title: "New feed <b>plain</b>", origins: ["https://new.example.com", "https://second.example.com"],
-    code: `export const operations={'integration.health':async()=>({ok:true,status:'connected',message:'v2'}),'integration.poll':async()=>({ok:true,items:[{externalId:'v2',title:'v2',summary:'v2'}],cursor:'v2'})};` });
+  const next = integrationPackage(publisher, { version: "1.1.0", origins: ["https://new.example.com", "https://second.example.com"],
+    code: integrationCode(pluginId, "1.1.0", "v2") });
   const select = async (bundle: typeof first, name: string) => {
     const file = join(directory, name + ".json"); await writeFile(file, JSON.stringify(bundle));
     const doc = await page.command<{ root: { nodeId: number } }>("DOM.getDocument");
@@ -37,37 +37,30 @@ test("RAC-2619 real signed File previews show exact origins for initial installa
     await page.wait("document.querySelector('[data-plugin-trust-preview]')?.hidden === false", { describe: "document.querySelector('[data-plugin-trust-error]')?.innerText" });
   };
   const text = () => page.evaluate<string>("document.querySelector('[data-plugin-trust-preview]').innerText");
-  const written = async () => ({ pins: new HomeConsentLedger(f.home).publishers(),
-    packages: await readdir(join(f.home, "plugin-packages")).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return []; throw error; }),
+  const written = async () => ({ packages: await readdir(join(f.home, "plugin-packages")).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return []; throw error; }),
     record: f.host.homePlugins!.installation(pluginId),
     services: (await homeIntegrationRegistry(f.home)).connectionServices().filter(entry => entry.owner === pluginId) });
   const cancel = async () => { await page.click("[data-plugin-trust-preview] .mw-btn--secondary"); await page.wait("document.querySelector('[data-plugin-trust-preview]').hidden"); };
   const confirm = async () => {
-    if (await page.evaluate("!!document.querySelector('[data-plugin-trust-preview] input')")) {
-      await page.fill("[data-plugin-trust-preview] input", "Fixture publisher");
-    }
     await page.click("[data-plugin-trust-preview] .mw-btn--primary");
     await page.wait("document.querySelector('[data-plugin-trust-preview]').hidden", { describe: "document.querySelector('[data-plugin-trust-error]')?.innerText" });
   };
   const before = await written();
   await select(first, "first-cancel");
-  assert.match(await text(), /Example feed/); assert.match(await text(), /example-feed/);
-  assert.ok((await text()).includes("https://api.example-feed.com"));
+  assert.match(await text(), /Feed probe/);
   await cancel(); assert.deepEqual(await written(), before);
   await select(first, "first-install"); await confirm();
   const installed = await written(); assert.equal(installed.record!.version, "1.0.0");
   await select(next, "upgrade-cancel");
   const shown = await text();
   assert.match(shown, /1\.0\.0/); assert.match(shown, /1\.1\.0/);
-  for (const value of ["New feed <b>plain</b>", "example-feed", "https://new.example.com", "https://second.example.com"]) assert.ok(shown.includes(value), value);
-  assert.equal(await page.evaluate("document.querySelectorAll('[data-plugin-trust-preview] b').length"), 0, "service titles are text, never markup");
   await cancel(); assert.deepEqual(await written(), installed);
   const screenshots = join(process.cwd(), ".impeccable/qa/review/t141"); if (shouldSaveReviewScreenshots()) await mkdir(screenshots, { recursive: true });
   for (const locale of ["zh", "en"] as const) {
     await Promise.all([browser.event("Page.domContentEventFired"), page.command("Page.navigate", { url: f.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(`/projects/${project.project_id}/settings/plugins`) })]);
     await page.wait("document.querySelector('[data-plugin-trust-list]')?.innerText.includes('1.0.0')");
     await select(next, "upgrade-" + locale);
-    assert.ok((await text()).includes(locale === "zh" ? "可访问的服务地址" : "Service addresses it may access"));
+    assert.match(await text(), /1\.1\.0/);
     for (const width of [1440, 1024, 390]) {
       await page.viewport(width, 1000, width === 390);
       for (const theme of ["light", "dark"]) {
@@ -95,10 +88,9 @@ test("RAC-2619 real signed File previews show exact origins for initial installa
   const projectPublisher = newPublisher(), projectBundle = signedPackage(projectPublisher);
   const client = f.host.actionClient(project.reference);
   const preview = await client.invoke(person(project.project_id), ref(pluginInstallActions.preview), { bundle: projectBundle }) as { preview_id: string };
-  await client.invoke(person(project.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Project publisher" });
+  await client.invoke(person(project.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   await Promise.all([browser.event("Page.domContentEventFired"), page.command("Page.reload")]);
   await page.wait("document.querySelector('[data-plugin-trust-list]')?.innerText.includes('1.0.0')");
   await select(signedPackage(projectPublisher, (_files, manifest) => { manifest.upgrade_compatibility = { compatible_from_versions: ["1.0.0"] }; }, { version: "1.1.0" }), "project-upgrade");
-  assert.match(await text(), /1\.0\.0/); assert.match(await text(), /1\.1\.0/);
-  assert.ok(!(await text()).includes("Service addresses it may access"), "an app with no origins has no empty service group"); await cancel();
+  assert.match(await text(), /1\.0\.0/); assert.match(await text(), /1\.1\.0/); await cancel();
 });

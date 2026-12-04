@@ -4,7 +4,7 @@ import type { IntegrationDriverDefinition } from "@molis-ai/molis-work-contracts
 import type { PluginContribution, PluginDefinition, PluginIntegrationContribution, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationBinding, IntegrationKind, OAuthGrant, PluginAuthMethodDeclaration, PluginConnectionServiceDeclaration, PluginMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { HOST_BUILD_TRUST, assertContributionMatchesManifest, assertTrustFitsDefinition, installIdentity, resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { assertContributionMatchesManifest, installIdentity, resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { checkedSourcePresentation, checkedSourcePresentationInput, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import type { SourcePresentation, SourcePresentationInput } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorConnectionDeclarer } from "@molis-ai/molis-work-service-connector-host";
@@ -39,7 +39,7 @@ interface BuiltinDriver {
   end(): Promise<void>;
 }
 
-/** What answers for an integration now: the same contribution, whether the Host's build or a signed package in the sandbox handed it over. */
+/** What answers for an integration now: the same contribution, whether the Host's build or an installed code package handed it over. */
 interface IntegrationDriver {
   /** Set for a package: the installation its connections are pinned to. */
   readonly declarer?: ConnectorConnectionDeclarer;
@@ -57,8 +57,8 @@ interface IntegrationDriver {
 /**
  * The Home's integration registry (PG-046): built only from the declarations of the integrations enabled in it, plus the platform's own
  * list of services. It names no service and no integration, and runs no plugin: a built-in integration is a connector driver of the
- * platform (D3 A), handed over once in this process, and a signed sandbox integration package (BL-530) runs in the Home's one plugin
- * runtime, which hands the registry its declarations and the Host's proxy (`attach`) while that instance is enabled and takes them back
+ * platform (D3 A), handed over once in this process, and an installed integration code package (BL-530) runs in the ExtensionHost under
+ * each partition's plugin runtime, which hands the registry its declarations and the Host's proxy (`attach`) while that instance is enabled and takes them back
  * (`detach`) when it is switched off or removed. Both hand over the same contribution, held and bound the same way; what differs between
  * the sources of an integration arrives as a binding when one is asked for.
  *
@@ -103,12 +103,12 @@ export class IntegrationRegistry {
   }
 
   /**
-   * Holds the ids of a package running in the Home's sandbox instance and binds its sources to what that instance contributes. Goes in
+   * Holds the ids of an installed code package and binds its sources to what that instance contributes. Goes in
    * turn with enabling, so a package and a plugin cannot both pass the check for the same id; `live` is asked in that turn, and a package
    * switched off meanwhile is not attached. A crash does not let its ids go: its sources are unavailable until it runs again.
    * `installId` is the Home's install record for it, never anything the package says.
    *
-   * A signed integration package is installed into partitions (batch 109-3) and runs as one instance in each. Its sources belong to the
+   * An installed integration package is installed into partitions (batch 109-3) and runs as one instance in each. Its sources belong to the
    * installation, at the Home level like its secrets (user decision 2026-11-28): the first partition's instance declares them, another
    * partition's instance of the same installation joins without declaring again, and a pull from a partition goes through that partition's
    * instance (`bind`). `partitionId` names the partition the instance runs in.
@@ -169,7 +169,7 @@ export class IntegrationRegistry {
   assertFree(manifest: PluginManifest): void {
     const parsed = parsePluginManifest(manifest);
     if (this.drivers.get(parsed.plugin_uuid)?.builtin) throw pluginErrors.integration_declaration_conflict(`插件 ${parsed.plugin_uuid} 已由宿主自带的集成占用；请给这个包换一个插件 ID`);
-    // Until installs are trusted by signature (T1), an `oauth` method with its flow as data is the Host's build's alone (W5-11 §2.8):
+    // An `oauth` or `mcp` method with its flow as data is declared only by code the Host's build owns (W5-11 §2.8, S-101):
     // a package's would send the product client, the person's secret and refresh tokens to endpoints it chose.
     const carried = parsed.connection_services?.find(service => service.auth.methods.some(method => (method.kind === "oauth" || method.kind === "mcp") && Object.keys(method).length > 1));
     if (carried) throw pluginErrors.declaration_invalid(`签名安装包不能写带数据的 OAuth 或 MCP 方法：${carried.service_id} 的授权流程只由宿主构建的插件声明`);
@@ -283,7 +283,7 @@ export class IntegrationRegistry {
     this.declarations.assertFree(manifest);
     const source = builtinConnectorText(manifest, definition.connectionText);
     assertConnectorText(manifest, source);
-    // A service the Host builds reaches only the platform's table (S-69): origins are a signed sandbox package's own (S-95).
+    // A service the Host builds reaches only the platform's table (S-69): origins are an installed package's own (S-95).
     const declared = manifest.connection_services?.find(service => service.origins !== undefined);
     if (declared) throw pluginErrors.declaration_invalid(`宿主构建的插件不写服务的来源：${declared.service_id} 的地址只在平台的请求表里`);
     const builtin = await startBuiltinDriver(definition, manifest);
@@ -305,13 +305,14 @@ export class IntegrationRegistry {
  * permissions its Manifest declares (install means grant), and they end with it.
  */
 async function startBuiltinDriver(definition: PluginDefinition, manifest: PluginManifest): Promise<BuiltinDriver> {
-  assertTrustFitsDefinition(definition, HOST_BUILD_TRUST);
+  // A driver the build ships runs in the Host's process; an installed code package (`execution: "sandbox"`) is never one (as `assertInstallIdentity` refuses for owned code).
+  if (definition.execution === "sandbox") throw pluginErrors.grant_denied("宿主自带的集成在宿主进程里运行：装好的代码包不能作为它启动");
   const install_id = installIdentity(manifest), installation_generation = randomUUID();
   const grants = Object.freeze(manifest.permissions.map(permission => permission.permission));
   let live = true;
   const context: PluginStartContext = Object.freeze({
     install_id, installation_generation, plugin_id: manifest.plugin_uuid, version: manifest.version, deployment: "local", grants,
-    provider_id: resolveActionProviderId({ plugin_id: manifest.plugin_uuid, install_id, publisher_trust: HOST_BUILD_TRUST.level, execution: "host" }),
+    provider_id: resolveActionProviderId({ plugin_id: manifest.plugin_uuid }),
     requireGrant(permission: string) {
       if (!live || !grants.includes(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
     },

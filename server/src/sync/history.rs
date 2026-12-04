@@ -1,4 +1,7 @@
-use super::protocol::{ApiResult, Failure, body, event, fields, integer, require, string};
+use super::policy_store;
+use super::protocol::{body, event};
+use crate::error::{ApiResult, Failure, require};
+use crate::validation::{fields, integer, string};
 use serde_json::{Value, json};
 use wasm_bindgen::JsValue;
 use worker::{D1Database, Method, Request, Response};
@@ -31,33 +34,6 @@ fn number(value: &Value, key: &str, default: Option<i64>) -> ApiResult<i64> {
     Ok(result)
 }
 
-async fn selected(
-    db: &D1Database,
-    space: &str,
-    namespace: &str,
-    revision: Option<i64>,
-) -> ApiResult<()> {
-    let row = db
-        .prepare("SELECT revision,namespaces FROM sync_policy WHERE space=?")
-        .bind(&[space.into()])?
-        .first::<Value>(None)
-        .await?
-        .ok_or(Failure(403, "COLLECTION_DISABLED"))?;
-    let namespaces: Value = serde_json::from_str(string(&row, "namespaces", 3_000_000)?)?;
-    require(
-        namespaces
-            .as_array()
-            .is_some_and(|items| items.iter().any(|value| value == namespace)),
-        403,
-        "COLLECTION_DISABLED",
-    )?;
-    require(
-        revision.is_none_or(|expected| row["revision"] == expected),
-        409,
-        "SYNC_POLICY_CONFLICT",
-    )
-}
-
 async fn head(db: &D1Database, space: &str, namespace: &str, key: &str) -> ApiResult<Value> {
     let row=db.prepare("SELECT revision,deleted_at AS deletedAt,purged_at,CASE WHEN deleted_at IS NOT NULL AND deleted_at<=unixepoch()*1000-2592000000 THEN 1 ELSE 0 END AS expired FROM sync_heads WHERE space=? AND namespace=? AND key=?")
         .bind(&[space.into(),namespace.into(),key.into()])?.first::<Value>(None).await?.ok_or(Failure(404,"SYNC_RECOVERY_MISSING"))?;
@@ -84,7 +60,7 @@ async fn list(req: &Request, db: &D1Database, space: &str) -> ApiResult<Value> {
         string(&value, "key", 500)?,
     );
     let before = number(&value, "before", Some(9_007_199_254_740_991))?;
-    selected(db, space, namespace, None).await?;
+    policy_store::require_selection(db, space, namespace, None).await?;
     let current = head(db, space, namespace, key).await?;
     let rows=db.prepare("SELECT e.revision,e.created_at AS createdAt,e.action,(EXISTS(SELECT 1 FROM sync_history_pins p WHERE p.space=e.space AND p.namespace=e.namespace AND p.revision=e.revision) OR EXISTS(SELECT 1 FROM sync_version_retention r WHERE r.space=e.space AND r.namespace=e.namespace AND r.revision=e.revision AND r.retained_until>unixepoch()*1000)) AS retained FROM sync_events e WHERE e.space=? AND e.namespace=? AND e.key=? AND e.revision<? ORDER BY e.revision DESC LIMIT 21")
         .bind(&[space.into(),namespace.into(),key.into(),JsValue::from_f64(before as f64)])?.all().await?.results::<Value>()?;
@@ -102,7 +78,7 @@ async fn keys(req: &Request, db: &D1Database, space: &str) -> ApiResult<Value> {
     } else {
         string(&value, "after", 500)?
     };
-    selected(db, space, namespace, None).await?;
+    policy_store::require_selection(db, space, namespace, None).await?;
     let rows=db.prepare("SELECT p.key,h.revision AS currentRevision,COUNT(DISTINCT p.revision) AS versions,MAX(p.retained_at) AS retainedAt FROM (SELECT space,namespace,key,revision,retained_at FROM sync_history_pins UNION SELECT r.space,r.namespace,r.key,r.revision,MAX(e.created_at,r.retained_until-2592000000) AS retained_at FROM sync_version_retention r JOIN sync_events e ON e.space=r.space AND e.namespace=r.namespace AND e.key=r.key AND e.revision=r.revision WHERE r.retained_until>unixepoch()*1000) p JOIN sync_heads h ON h.space=p.space AND h.namespace=p.namespace AND h.key=p.key WHERE p.space=? AND p.namespace=? AND p.key>? AND h.purged_at IS NULL AND (h.deleted_at IS NULL OR h.deleted_at>unixepoch()*1000-2592000000) GROUP BY p.key ORDER BY p.key LIMIT 21")
         .bind(&[space.into(),namespace.into(),after.into()])?.all().await?.results::<Value>()?;
     Ok(
@@ -116,7 +92,7 @@ async fn inspect(req: &Request, db: &D1Database, space: &str) -> ApiResult<Value
         string(&value, "namespace", 2500)?,
         string(&value, "key", 500)?,
     );
-    selected(db, space, namespace, None).await?;
+    policy_store::require_selection(db, space, namespace, None).await?;
     let current = head(db, space, namespace, key).await?;
     let row = version(db, space, namespace, key, number(&value, "revision", None)?).await?;
     Ok(
@@ -126,25 +102,23 @@ async fn inspect(req: &Request, db: &D1Database, space: &str) -> ApiResult<Value
 
 async fn archive(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<Value> {
     let value = body(req).await?;
-    let namespace = string(&value, "namespace", 2500)?.to_owned();
-    let key = string(&value["mutation"], "key", 500)?.to_owned();
+    string(&value, "namespace", 2500)?;
+    string(&value["mutation"], "key", 500)?;
     let base = integer(&value["mutation"], "base")?;
     require(base > 0, 400, "INVALID_NUMBER")?;
-    let fingerprint = super::changes::fingerprint_for(&value, "archive", None).await?;
-    if let Some(revision) =
-        super::changes::replay(db, space, &namespace, &value["mutation"], &fingerprint).await?
-    {
+    let mutation = super::mutation::Mutation::parse(&value, "archive", None).await?;
+    if let Some(revision) = mutation.replay(db, space).await? {
         return Ok(json!({"accepted":true,"revision":revision}));
     }
-    selected(
+    policy_store::require_selection(
         db,
         space,
-        &namespace,
-        Some(integer(&value, "policyRevision")?),
+        mutation.namespace,
+        Some(mutation.policy_revision),
     )
     .await?;
-    head(db, space, &namespace, &key).await?;
-    super::changes::upload_value(value, db, space, "archive", None).await
+    head(db, space, mutation.namespace, mutation.key).await?;
+    mutation.commit(db, space).await
 }
 
 async fn pin(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<Value> {
@@ -158,7 +132,7 @@ async fn pin(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<Value
         integer(&value, "revision")?,
         integer(&value, "policyRevision")?,
     );
-    selected(db, space, namespace, Some(policy)).await?;
+    policy_store::require_selection(db, space, namespace, Some(policy)).await?;
     require(
         head(db, space, namespace, key).await?["revision"] == revision,
         409,
@@ -193,19 +167,20 @@ async fn restore(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<V
         integer(&value, "sourceRevision")?,
         integer(&value, "revision")?,
     );
-    let previous=db.prepare("SELECT key,base,action,source_revision,revision FROM sync_receipts WHERE space=? AND namespace=? AND operation=?").bind(&[space.into(),namespace.into(),operation.into()])?.first::<Value>(None).await?;
-    if let Some(previous) = previous {
-        require(
-            previous["key"] == key
-                && previous["base"] == base
-                && previous["action"] == "restore"
-                && previous["source_revision"] == source,
-            409,
-            "IDEMPOTENCY_CONFLICT",
-        )?;
-        return Ok(json!({"accepted":true,"revision":previous["revision"]}));
+    if let Some(receipt) = super::change_store::restore_receipt(
+        db,
+        space,
+        namespace,
+        key,
+        operation,
+        base,
+        Some(source),
+    )
+    .await?
+    {
+        return Ok(receipt);
     }
-    selected(
+    policy_store::require_selection(
         db,
         space,
         namespace,
@@ -219,7 +194,7 @@ async fn restore(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<V
     )?;
     require(source != base, 409, "SYNC_HISTORY_CURRENT")?;
     let row = version(db, space, namespace, key, source).await?;
-    super::changes::upload_value(json!({"namespace":namespace,"policyRevision":integer(&value,"policyRevision")?,"mutation":{"operationId":operation,"key":key,"base":base,"value":serde_json::from_str::<Value>(string(&row,"value",524288)?)?},"attachments":serde_json::from_str::<Value>(string(&row,"attachments",524288)?)?}),db,space,"restore",Some(source)).await
+    super::mutation::restore(db, space, &value, &row, base, Some(source)).await
 }
 
 async fn purge(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<Value> {
@@ -237,7 +212,7 @@ async fn purge(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<Val
         integer(&value, "sourceRevision")?,
         integer(&value, "revision")?,
     );
-    selected(db, space, namespace, None).await?;
+    policy_store::require_selection(db, space, namespace, None).await?;
     require(
         head(db, space, namespace, key).await?["revision"] == base,
         409,

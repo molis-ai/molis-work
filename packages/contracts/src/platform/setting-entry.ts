@@ -1,7 +1,7 @@
-import type { SandboxSchema } from "./plugin-sandbox.js";
+import type { JsonSchema } from "./json.js";
 import type { TextRef } from "./ui-text.js";
 
-/** One setting as its owner declares it; reading and writing it is `platform/settings`. Kept in a file with no other imports than the ones named here: the declarations a sandboxed plugin is compiled against (`SANDBOX_SDK_CONTRACT_DECLARATIONS`) copy this file, not its owner's whole contract. */
+/** One setting as its owner declares it; reading and writing it is `platform/settings`. */
 export const SETTINGS_LAYERS = ["project", "personal"] as const;
 export const SETTINGS_CONSEQUENCES = ["reach", "cost", "external", "schedule"] as const;
 export type SettingLayer = (typeof SETTINGS_LAYERS)[number];
@@ -13,7 +13,7 @@ export interface SettingEntryDeclaration {
   title: TextRef;
   summary?: TextRef;
   layers: SettingLayer[];
-  schema: SandboxSchema;
+  schema: JsonSchema;
   consequence?: SettingConsequence[];
   device_only?: true;
 }

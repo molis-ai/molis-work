@@ -3,7 +3,7 @@
 状态：已定方向，待实现（2026-10-05；2026-10-18 补充多代理 PR 评审、安全评审与真人批准门方案）。2026-10-28 对齐授权复用与显式人审，防腐收尾后作为独立任务做。
 
 > [!NOTE]
-> **2026-12-01 后续裁决覆写（[决定 76](../post-anticorruption-roadmap/reference/decisions.md#decision-76)／[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)）**：① 文中涉及 **「AI 低风险代批」** 的子句已按决定 76 彻底删除（全仓不再提供 AI 低风险自动审批）；② 本需求已并入 Coding 专项 [`115-7`](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-7)／[`115-8`](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-8)（默认「本地检查 + 1 路综合 AI 评审」，5 路多代理与对抗验证按需手动开启）；③ 子代理默认采用可配置默认值 **`SubagentLimits.maxDepth: 1`**（基于 Prologue 内置可配置项的中枢协调默认策略，可按角色／插件配置覆盖，非平台硬编码禁令）；默认配置下对抗验证由父 Coding 编排同级子代理。
+> **2026-12-01～03 后续裁决覆写（[决定 76](../post-anticorruption-roadmap/reference/decisions.md#decision-76)／[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)／[决定 79](../post-anticorruption-roadmap/reference/decisions.md#decision-79)）**：① 文中涉及 **「AI 低风险代批」** 的子句已按决定 76 彻底删除（全仓不再提供 AI 低风险自动审批）；② 本需求已并入 Coding 专项 [`115-7`](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-7)／[`115-8`](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-8)（`115-7` 先接真验证命令回执＋可插拔评审插槽，`115-8` 交付本地「本地检查 + 1 路综合 AI 评审」与按需显式开启的 5 路/专科/对抗验证并挂入 `115-7`，远端 GitHub PR 进度/行内评论发布挂接随 [`115-9`](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-9) `plugins/native/git` 落地）；③ 子代理默认采用可配置默认值 **`SubagentLimits.maxDepth: 1`**（基于 Prologue 内置可配置项的中枢协调默认策略，可按角色／插件配置覆盖，非平台硬编码禁令）；默认配置下对抗验证由父 Coding 编排同级子代理；④ **覆写 §3 与 `CQA-03`（按[决定 79](../post-anticorruption-roadmap/reference/decisions.md#decision-79)／[总纲](../agent-execution-governance/spec.md) `AEG-08`）**：彻底废除独立 agent 0–100 凑数打分表与 `≥80` 过滤，改为基于只读 `Cache-Safe Fork` 的「微观反例猎手（专攻并发/取消/恢复/空值/假测试，优先给出可复现路径或红测，无实质问题直说未发现）＋触碰宏观 5 信号时触发独立宏观防腐镜头」双镜头审视；⑤ **覆写 §8 与 `CQA-10`（按[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)）**：有界迭代统一基于 Prologue 原生 `SessionObjective`（`62-0`/`62-4A` Goal×TaskBoard 与 `coding.verify_goal`）实现，**严禁用 `Stop` 事件／`session-stop` Hook 硬撑多轮闭环**。
 
 ## 为什么
 
@@ -108,4 +108,4 @@ Goal 规则里原有「自检、交叉评审人数、对抗评审人数」三项
 - 真人批准门：[agent-approval](../agent-approval/spec.md)
 - 要求与认可：平台要求—认可能力（32-2）；可信决定：平台决定服务（39-2）。Goals 的历史做法见 [goal-closure-identity](../archive/goal-closure-identity/spec.md)
 - 审查队列与动作授权：[action-architecture](../action-architecture/spec.md)
-- 代码：`horizontal/agent-host/src/reviews.ts`、`plugins/native/coding/src/roles.ts`、`apps/local-host/src/assistant/assistant-authority.ts`
+- 代码：`horizontal/agent-host/src/reviews.ts`、`plugins/native/coding/src/roles.ts`（原 `apps/local-host/src/assistant/assistant-authority.ts` 已在 `113` P 线删除，统一收口至 `UnifiedPermissionService`）

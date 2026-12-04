@@ -174,9 +174,9 @@ export interface PluginUninstallTarget {
 
 /**
  * What an uninstall kept that it would otherwise have taken off (BL-915): the plugin's own Home library, its files, its bindings, declared rules,
- * or the models chosen for it (its image slots and its own model choice, kept when the Home could not be read; user 2026-12-02).
+ * or its bound image slots (kept when the Home could not be read; user 2026-12-02).
  */
-export const PLUGIN_RETAINED_KINDS = ["home_library", "owner_files", "network_credential", "installation_binding", "task_grant", "declared_rule", "model_choice"] as const;
+export const PLUGIN_RETAINED_KINDS = ["home_library", "owner_files", "network_credential", "installation_binding", "task_grant", "declared_rule", "image_slot"] as const;
 export type PluginRetainedKind = (typeof PLUGIN_RETAINED_KINDS)[number];
 /** Why it was kept: what owns it could not be proven, something else still holds it, or the Home could not be read all the way through to tell. */
 export const PLUGIN_RETAINED_REASONS = ["ownership_unverified", "other_holder", "inventory_unavailable"] as const;
@@ -227,11 +227,7 @@ const PLATFORM_PERMISSION_MEANINGS_BY_LOCALE: Readonly<Record<string, Permission
       "model:invoke": "调用你配置的模型来生成内容，可能产生模型费用",
       "model:read": "查看有哪些模型、能不能用，不调用模型",
       "surface:browser": "在侧栏浏览器里打开它声明的网站",
-      // A sandboxed package's projected rows (BL-701): the targets are the exact ones approved at installation, named in its install preview.
-      "network:request": "访问这个插件安装时获准的网站；可以访问哪些网站，以安装时的批准为准",
-      "secret:use": "在已获准的请求中使用为这个插件保存的密钥，插件本身读不到密钥的值",
-      "capabilities:call": "调用安装时获准的那几项平台能力，不能借此调用别的动作",
-      "background:start": "在后台运行安装时获准的工作，不打开插件也会继续",
+      "materials:fetch": "读取任何公开网页上的文字，不限网站",
       "connections:use": "通过你绑定的服务账号发请求",
     },
     prefixes: {
@@ -246,10 +242,7 @@ const PLATFORM_PERMISSION_MEANINGS_BY_LOCALE: Readonly<Record<string, Permission
       "model:invoke": "Call your configured models to generate content, which may incur model charges",
       "model:read": "Check which models are available without calling them",
       "surface:browser": "Open the websites it declares in the sidebar browser",
-      "network:request": "Access the websites approved when this plugin was installed; allowed sites follow your installation approval",
-      "secret:use": "Use secrets saved for this plugin in approved requests without revealing the secret values to the plugin",
-      "capabilities:call": "Call the specific platform capabilities approved at installation; cannot invoke other actions",
-      "background:start": "Run approved work in the background even when the plugin is not open",
+      "materials:fetch": "Read the text of any public web page, on any site",
       "connections:use": "Send requests through the service accounts you bound",
     },
     prefixes: {
@@ -264,10 +257,7 @@ const PLATFORM_PERMISSION_MEANINGS_BY_LOCALE: Readonly<Record<string, Permission
       "model:invoke": "設定済みのモデルを呼び出して内容を生成します（モデル利用料が発生する場合があります）",
       "model:read": "利用可能なモデルと状態を確認します（モデルの呼び出しは行いません）",
       "surface:browser": "宣言されたウェブサイトをサイドバーブラウザで開きます",
-      "network:request": "インストール時に承認されたウェブサイトへアクセスします（許可されるサイトはインストール時の承認に従います）",
-      "secret:use": "承認済みリクエストでこのプラグイン向けに保存されたシークレットを使用します（プラグイン本体に値は渡されません）",
-      "capabilities:call": "インストール時に承認されたプラットフォーム機能のみを呼び出します（他の操作は呼び出せません）",
-      "background:start": "インストール時に承認された処理をバックグラウンドで実行します（プラグインを閉じていても継続します）",
+      "materials:fetch": "公開されているウェブページの文字を、サイトを問わず読み取ります",
       "connections:use": "紐付けたサービスアカウント経由でリクエストを送信します",
     },
     prefixes: {

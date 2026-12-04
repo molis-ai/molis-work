@@ -1,4 +1,4 @@
-import { newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
+import { newPublisher, signedPackage } from "./fixtures/code-package.js";
 import { createHash, randomUUID } from "node:crypto";
 import {v2AccountPeer} from './fixtures/v2-account-peer.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
@@ -78,7 +78,7 @@ test('ASR-02/03/06 shipped stdio and CLI explicitly connect current A/B/A while 
   const a=(await json('/api/settings/projects',{display_name:'Alice process project',user_confirmed:true})).project;await request('/projects/'+a.project_id);
   const attached=await connectResidentAccount(home,origin);assert.equal(attached.controlToken,token);assert.ok(attached.homeDirectory.startsWith(join(home,'spaces')));
   await starter.ensure(attached.homeDirectory,origin,new AbortController().signal);
-  const caller={actor_id:'runtime:account-process-test',project_id:null,audience:'mcp' as const,permissions:[]};
+  const caller={actor_id:'runtime:account-process-test',project_id:null,audience:'mcp' as const, principal: { kind: "mcp_client" as const, client_id: 'runtime:account-process-test' },permissions:[]};
   const oldGateway=new LocalActionGatewayClient({url:origin,homeDirectory:attached.homeDirectory,credentialHomeDirectory:home,clientId:caller.actor_id,projectId:null});await oldGateway.discover(caller);
   const oldA=await stdio();assert.ok((await projects(oldA)).some(project=>project.project_id===a.project_id));await snapshot(a);
   // QRF-08/09 S-84: keep the personal Home and credential a CLI received from the resident installation.
@@ -94,7 +94,7 @@ test('ASR-02/03/06 shipped stdio and CLI explicitly connect current A/B/A while 
   await login('bob');const b=(await json('/api/settings/projects',{display_name:'Bob process project',user_confirmed:true})).project;await request('/projects/'+b.project_id);
   assert.equal((await oldA.callTool({name:'molis_work_v1_context_list_projects',arguments:{}})).isError,true);
   assert.equal((await previousInstall()).status, 403, 'after switching, the original installation attachment can no longer preview');
-  await assert.rejects(cli(['plugin', 'install', packageFile, a.project_id, '--pin-as', 'Example', '--confirm']),
+  await assert.rejects(cli(['plugin', 'install', packageFile, a.project_id, '--confirm']),
    (error: unknown) => error instanceof Error && 'stderr' in error
     && JSON.parse(String(error.stderr).trim().split('\n').at(-1)!).code === 'actions.scope_mismatch',
    'a fresh CLI attaches to B and cannot install in the real project owned by A');

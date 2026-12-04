@@ -337,6 +337,5 @@ export function mountWorkItemPage(host: WorkItemPageHost) {
       if (strip) strip.hidden = contentsPaneOpen;
     }
   });
-  document.addEventListener("molis-work:language-changed", () => repaintAll(true));
   return { repaintAll };
 }

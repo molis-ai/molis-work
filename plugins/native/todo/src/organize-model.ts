@@ -1,6 +1,6 @@
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { fencedMaterials, instructed, MODEL_DATA_MAX_CHARS, type InstructedPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { TODO_ORGANIZE_MATERIAL_CHARS, type TodoCandidate, type TodoCandidateKind, type TodoItem } from "./contract.js";
+import { TODO_ORGANIZE_MATERIAL_CHARS, type TodoCandidate, type TodoCandidateKind, type TodoItem, type TodoMaterialFailure } from "./contract.js";
 import { isTodoDate, isTodoTime, localDate } from "./dates.js";
 import { parseTodoQuickText } from "./quick-parse.js";
 
@@ -14,6 +14,8 @@ export interface TodoOrganizeMaterial {
   /** Set by a reader that could not read all of it. */
   readonly read?: "read" | "truncated" | "failed";
   readonly note?: string;
+  /** Set by the organizer on a material whose part it could not organize. */
+  readonly failure?: TodoMaterialFailure | null;
 }
 
 export type TodoCandidateDraft = Omit<TodoCandidate, "candidate_id" | "decision" | "selected"> & { readonly ref: string };

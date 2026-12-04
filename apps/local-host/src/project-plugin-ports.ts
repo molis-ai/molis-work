@@ -1,6 +1,6 @@
 import { isInstalledPackage, isPersonalSkillPack, type InstalledPackageRepair } from './installed-plugin-common.js';
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
-import { SandboxPackageStore } from "./sandbox-package-store.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -27,6 +27,7 @@ import type { SurfaceInstallCatalog } from "./surface-installation.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { projectReachStamp } from "./project-action-availability.js";
+import { readPartitionMembership, type PartitionMembershipRead } from "./project-plugin-enablement.js";
 import { controlOutcome, type PackageControlOutcome } from "./uninstall-retained.js";
 import { isPendingUninstall } from "./installed-plugin-lifecycle.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
@@ -60,7 +61,7 @@ const membersRead = new WeakMap<object, Map<string, { readonly stamp: string; re
 function readPartitionMembers(catalog: MolisWorkProjectCatalog, projectId: string): PartitionMembers | null {
   const before = projectReachStamp(catalog), kept = before === null ? undefined : membersRead.get(catalog)?.get(projectId);
   if (kept && kept.stamp === before) return kept.members;
-  // A library the catalog has no record of (a standalone one) has no partition list: every installation is here, and nothing is enabled.
+  // A partition the catalog does not list has no membership to read: unknown (`readPartitionMembership`), so nothing starts, stops or is written.
   const members = catalogProject(catalog, projectId)
     ? { plugins: catalog.projectPluginMembership(projectId).plugins, disabled: catalog.disabledPartitionPlugins(projectId) } : null;
   if (before !== null && projectReachStamp(catalog) === before) {
@@ -75,10 +76,11 @@ function readPartitionMembers(catalog: MolisWorkProjectCatalog, projectId: strin
   return members;
 }
 
-function partitionMembership(source: ProjectPluginHost, projectId: string): (() => Promise<PartitionMembers | null>) | undefined {
-  const runner = source.catalog?.(), home = source.options.homeDirectory;
-  if (!runner || !home) return undefined;
-  return () => runner({ homeDirectory: home }, catalog => readPartitionMembers(catalog, projectId));
+/** The partition's membership as installed packages take it: the same read, and the same rule, as the built-in plugins (C-09). */
+function partitionMembership(source: ProjectPluginHost, projectId: string): (() => Promise<PartitionMembershipRead<PartitionMembers>>) | undefined {
+  const home = source.options.homeDirectory;
+  if (!home) return undefined;
+  return () => readPartitionMembership(home, catalog => readPartitionMembers(catalog, projectId));
 }
 
 /**
@@ -222,9 +224,8 @@ export async function installPackageInProject(source: ProjectPluginHost, project
 }
 
 /**
- * Switches one signed-package installation of the project off or on, or takes it off (BL-623). Only an installation that came from a signed package
- * is reached here; the package is read back without asking whether its publisher is still trusted, so a publisher taken back does not stop the
- * person from taking its plugin off. Answers the state the installation is in afterwards.
+ * Switches one package installation of the project off or on, or takes it off (BL-623). Only an installation that came from a package is
+ * reached here. Answers the state the installation is in afterwards.
  */
 export async function controlPackageInProject(source: ProjectPluginHost, projectId: string, input: ProjectPackageControl): Promise<PackageControlOutcome> {
   const reference = source.host.projects().find(row => row.project_id === projectId);
@@ -244,7 +245,7 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
         if (!record && expected.scope === "project" && installed.platform.runtime.list().some(item => item.plugin_id === pluginId
           && item.install_id === expected.install_id && item.installation_generation === expected.installation_generation && item.state === "uninstalled"))
           throw pluginErrors.state_invalid("这个插件已经卸载，不能再启用；可以重新安装");
-        if (expected.scope !== "project" || !record || record.publisher_trust !== "pinned" || record.install_id !== expected.install_id
+        if (expected.scope !== "project" || !record || record.execution !== "sandbox" || record.install_id !== expected.install_id
           || record.installation_generation !== expected.installation_generation || record.version !== expected.version
           || record.manifest_digest !== expected.manifest_digest)
           throw new ActionError("actions.provider_replaced", "原项目插件安装已变化，请重新查看");
@@ -304,16 +305,6 @@ export async function repairInstalledPackage(source: ProjectPluginHost, input: I
   });
 }
 
-/** The names of the keys saved for a package where it is installed (a project, or the Home: null); never a value. */
-export async function savedPackageSecrets(source: ProjectPluginHost, projectId: string | null, pluginId: string): Promise<readonly string[]> {
-  if (projectId === null) return [];
-  const reference = source.host.projects().find(row => row.project_id === projectId);
-  if (!reference || !source.options.homeDirectory) return [];
-  return await source.host.withRuntime(reference, async runtime => {
-    const installed = await installedPluginsOf(source, reference, runtime), record = installed.records().find(item => item.plugin_id === pluginId);
-    return record ? installed.secrets.list(record.install_id).map(item => item.name) : [];
-  });
-}
 
 /** A catalog only sees an open scope; this never starts its Runtime or asks what a caller may invoke. */
 export async function installationPresentationCatalog(source: ProjectPluginHost, projectId: string | null): Promise<SurfaceInstallCatalog> {
@@ -344,8 +335,6 @@ export async function installedPluginsInProject(source: ProjectPluginHost, proje
   await ensureProjectPluginActions(source, reference);
   const entries = await source.host.withRuntime(reference, async runtime => {
     const installed = source.options.homeDirectory ? await installedPluginsOf(source, reference, runtime, true) : undefined;
-    // A publisher the person took back since this project last looked: its installations are stopped before they are listed.
-    await installed?.reconcilePublishers();
     // Why a package of this project is not running, when its plugin host knows; a plugin of the Host's build has none here.
     // An uninstall whose clean-up did not finish stays listed, stopped, so the person can retry it with the same choice (BL-915).
     const pending = (installed?.pendingUninstalls() ?? []).map(record => ({ record, manifest: undefined }));
@@ -359,7 +348,7 @@ export async function installedPluginsInProject(source: ProjectPluginHost, proje
 
 /**
  * The plugins that run as the Home's own instance, each with the Manifest the Home runs it by (BL-700) and why it is not running when the Home
- * knows (BL-715). A publisher the person took back is reconciled first, as a project's list does, so the state listed is the one after it.
+ * knows (BL-715).
  */
 export async function installedHomePlugins(homePlugins: HomePluginHost | undefined, keptFor?: string): Promise<InstalledPluginEntry[]> {
   if (!homePlugins) return [];
@@ -379,9 +368,10 @@ export async function personalSpacePlugins(source: ProjectPluginHost, keptFor?: 
   const rows = await installedHomePlugins(homePlugins, keptFor);
   if (!homePlugins || !rows.length) return rows;
   const own = new Set(homePlugins.registered().map(entry => entry.manifest.plugin_uuid));
-  const members = new Set((await partitionMembership(source, PERSONAL_SPACE_PROJECT_ID)?.())?.plugins ?? []);
-  const packages = home ? new SandboxPackageStore(home) : undefined;
-  return rows.filter(({ record }) => own.has(record.plugin_id) || members.has(record.plugin_id)
+  const read = await partitionMembership(source, PERSONAL_SPACE_PROJECT_ID)?.();
+  const members = new Set(read?.state === "known" ? read.value.plugins : []);
+  const packages = home ? new PluginPackageStore(home) : undefined;
+  return rows.filter(({ record }) => own.has(record.plugin_id) || read?.state === "every" || members.has(record.plugin_id)
     || (isInstalledPackage(record) && isPersonalSkillPack(packages?.installedManifest(record))));
 }
 

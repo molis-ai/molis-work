@@ -27,11 +27,11 @@ export function assertHomeOnlyDeclarations(projectEntries: readonly { definition
     // A per-partition instance is given its own files in its partition (batch 108, §4.2③); this
     // machine's tools stay the Host's own code's alone, whatever scope it runs in.
     if (definition.manifest.databases?.partition) {
-      if (definition.manifest.local_tools !== undefined && definition.execution === "sandbox") throw pluginErrors.declaration_invalid(`沙箱插件 ${id} 不能声明本机工具服务`);
+      if (definition.manifest.local_tools !== undefined && definition.execution === "sandbox") throw pluginErrors.declaration_invalid(`装好的代码包 ${id} 不能声明本机工具服务`);
       continue;
     }
     for (const [field, service] of HOME_ONLY) {
-      // Sandbox files use the existing installation-scoped port in either scope, never the native Home root.
+      // An installed code package's files use its installation-scoped port in either scope, never the native Home root.
       if (field === "owner_files" && definition.execution === "sandbox") continue;
       if (definition.manifest[field] !== undefined) throw pluginErrors.declaration_invalid(`项目插件 ${id} 不能声明${service}`);
     }

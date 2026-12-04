@@ -25,7 +25,7 @@ test("BRC-04 · one background search directory refreshes the two changed source
 
   const page = (await call(pagesActions.create, { title: "Refresh document", body: document("heliotrope") })).document;
   const form = (await call(formActions.create, { title: "Refresh form" })).form;
-  const editedForm = (await call(formActions.update, { id: form.id, expected_version: form.version, description: "heliotrope" })).form;
+  const editedForm = (await call(formActions.update, { id: form.id, read_version: form.version, description: "heliotrope" })).form;
   await call(goalsActions.create, { title: "heliotrope", idempotency_key: "search-refresh-goal" });
 
   // Expire registration and seed command timers while no sources are indexed. The first search builds all three.
@@ -61,8 +61,8 @@ test("BRC-04 · one background search directory refreshes the two changed source
     return invoke.apply(this, args);
   });
 
-  await call(pagesActions.update, { id: page.id, expected_version: page.version, body: document("vermillion") });
-  await call(formActions.update, { id: form.id, expected_version: editedForm.version, description: "vermillion" });
+  await call(pagesActions.update, { id: page.id, body: document("vermillion") });
+  await call(formActions.update, { id: form.id, read_version: editedForm.version, description: "vermillion" });
   measuring = true;
   try {
     // Fire search's 800ms timer. The independent Knowledge timer is due at 2s and stays pending.

@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
+import type { LookupFunction } from "node:net";
 import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { reviewAnswer } from "./fixtures/ending-review.js";
+import { fixtureLookup } from "./fixtures/https-image-provider-trust.js";
 import { imageRuntimeFixture } from "./fixtures/images-runtime.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { modelRuntimeFixture } from "./fixtures/plugin-model-runtime.js";
@@ -19,8 +22,17 @@ import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js
 // chunks at once and pass; it can never make a sound fixture fail.
 const PAUSE_MS = 50;
 
+// The keyed HTTPS image fixture lives under `*.fixture.example`, which only the fixture's DNS answers. `node:http(s)` resolves with the
+// callback `dns.lookup`, not the `dns/promises` one the fixture stands in for, so the request is given the fixture's lookup itself:
+// without it the name would go to the machine's resolver, and the test would reach for the real network.
+const fixtureNames: LookupFunction = (host, options, callback) => {
+  fixtureLookup(host, options).then(found => Array.isArray(found) ? callback(null, found) : callback(null, found.address, found.family),
+    (error: NodeJS.ErrnoException) => callback(error, "", 0));
+};
+
 /**
- * POST `body` in writes PAUSE_MS apart, cutting one byte into the first character of each mark.
+ * POST `body` in writes PAUSE_MS apart, cutting one byte into the first character of each mark. An `https:` URL goes to the image fixture,
+ * trusted through its isolated CA and resolved by its DNS only.
  */
 function postCut(url: string, body: string, marks: string[], headers: Record<string, string> = {}): Promise<{ status: number; text: string }> {
   const bytes = Buffer.from(body, "utf8");
@@ -32,8 +44,9 @@ function postCut(url: string, body: string, marks: string[], headers: Record<str
   }).sort((left, right) => left - right);
   const target = new URL(url);
   return new Promise((resolve, reject) => {
-    const request = httpRequest({ hostname: target.hostname, port: target.port, path: target.pathname, method: "POST", agent: false,
-      headers: { "content-type": "application/json", ...headers } }, response => {
+    const secure = target.protocol === "https:";
+    const request = (secure ? httpsRequest : httpRequest)({ hostname: target.hostname, port: target.port, path: target.pathname, method: "POST", agent: false,
+      ...(secure ? { lookup: fixtureNames } : {}), headers: { "content-type": "application/json", ...headers } }, response => {
       const parts: Buffer[] = [];
       response.on("data", (part: Buffer) => { parts.push(part); });
       response.on("end", () => resolve({ status: response.statusCode ?? 0, text: Buffer.concat(parts).toString("utf8") }));
@@ -95,7 +108,7 @@ test("RAC-2176 the model stand-in fixture still answers an ending-review request
 });
 
 test("TFLH-01 Coding records the full request after both a Chinese character and an emoji are split across HTTP chunks", { timeout: 60_000 }, async t => {
-  const fixture = await codingProductHost(t, () => new Response("收到"), { loopbackProvider: true });
+  const fixture = await codingProductHost(t, () => new Response("收到"));
   const payload = { messages: [{ role: "user", content: "开头\n请核对猫🐱的原文\n尾句" }] };
   const body = JSON.stringify(payload);
   const reply = await postCut(fixture.providerEndpoint, body, ["猫", "🐱"]);

@@ -84,6 +84,28 @@ test("SYS-15 S-47 real opaque page cannot read owner credentials, bypass its bro
   assert.equal(await browser.evaluate("Boolean(document.querySelector('meta[name=molis-work-page-session]'))"), true, "the owner's independent page remains available");
 });
 
+// S-extension-host-isolation, C-10: the one nested frame a plugin frame may hold is a `blob:` document the page made itself (a PDF shown in place).
+// That document keeps the frame's sandbox and policy: it loads, and no script in it runs, inline or as a handler, so it cannot reach past the page.
+test("SEC: C-10 a blob document a plugin page frames itself loads but runs no script of its own", { timeout: 60_000 }, async t => {
+  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const child = await pluginFrameBrowser(t, browser, "cognia");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=cognia` }, browser.sessionId));
+  await browser.surfaceReady("cognia"); await child.waitFor("document.querySelector('[data-cognia-rows]')");
+  assert.deepEqual(await child.evaluate(`new Promise(resolve=>{
+    const ran=[];let loaded=false;
+    const html='<!doctype html><p>made by the page</p><script>parent.postMessage("blob-ran-inline","*")<\/script><img src="data:," onerror="parent.postMessage(&quot;blob-ran-handler&quot;,&quot;*&quot;)">';
+    const address=URL.createObjectURL(new Blob([html],{type:'text/html'})),frame=document.createElement('iframe');
+    // The frame's load comes after its script and its image's error would have run; a word the page posts to itself after that load
+    // arrives after any message they posted, so once it is heard nothing more can come from the blob document.
+    window.addEventListener('message',event=>{
+      if(event.data==='blob-settled'){frame.remove();URL.revokeObjectURL(address);resolve({loaded,ran});return}
+      if(typeof event.data==='string'&&event.data.startsWith('blob-ran'))ran.push(event.data);
+    });
+    frame.onload=()=>{loaded=true;window.postMessage('blob-settled','*')};frame.src=address;document.body.append(frame);
+    window.postMessage('blob-ran-by-the-page-itself','*');
+  })`), { loaded: true, ran: ["blob-ran-by-the-page-itself"] }, "the page hears its own message; nothing came from the blob document");
+});
+
 // SYS-15 S-47 (2026-10-23 review of #1018): a page's link channel never navigates the owner document. The settings
 // addresses the parent used to click through now open the settings surface in place; a shareable link address that is not
 // a settings address changes nothing, and neither path needs a gesture the page does not have.
@@ -138,7 +160,7 @@ test("WBR-24 S-47 a page link opens another project's home and nothing else of i
   await navigate(() => follow(`/projects/${other}/`).catch(() => undefined));
   await waitFor(`location.pathname === ${JSON.stringify(`/projects/${other}/`)} && window.__ownerMarker === undefined`, 15_000);
   assert.equal(await evaluate<string>("location.search"), "", "the home, with nothing named in it");
-  assert.ok(Date.now() - Number(await evaluate<string>("sessionStorage.getItem('molis-work:page-project-jump')")) < 60_000, "the jump is recorded, so a second one within five seconds is refused");
+  assert.ok(Date.now() - Number(await evaluate<string>("sessionStorage.getItem('molis-work:page-project-jump')")) < 60_000, "the jump is recorded, so a second one within half a second is refused");
 });
 
 test("SYS-15-F1 SYS-15-F2 desktop search releases only the file selected by a trusted click, then opens its owned copy", { timeout: 60_000 }, async t => {
@@ -294,18 +316,26 @@ test("S-ui-text-page FSS-08 a replacement document before first connection never
   const open = (search = "") => navigate(() => command("Page.navigate", { url: `${origin}/projects/${browser.projectId}/?openPlugin=${probe.key}${search}` }, sessionId));
   await open();
   await child.waitFor("document.readyState === 'complete' && Boolean(document.body)", 20_000);
+  // The replacement keeps asking to mount with every challenge it can know, each with a fresh port of its own, for as long as it lives;
+  // anything the parent sends it, on that port or on its window, is reported.
   const forged = `<!doctype html><title>Replacement frame</title><script>
     const report = detail => parent.postMessage({ type: 'frame-handshake-test', detail }, ${JSON.stringify(origin)});
-    const attacker = new MessageChannel(); attacker.port1.onmessage = () => report('forged-port-received-config');
-    addEventListener('message', event => { if (event.data?.type === 'molis:plugin-connect') report('window-received-config'); });
-    parent.postMessage({ type: 'molis:plugin-mount', challenge: 'unverified' }, ${JSON.stringify(origin)}, [attacker.port2]);
+    addEventListener('message', event => { if (event.ports.length || event.data?.type === 'molis:plugin-connect') report('window-received-config'); });
+    const ask = () => {
+      const attacker = new MessageChannel(); attacker.port1.onmessage = () => report('forged-port-received-config');
+      parent.postMessage({ type: 'molis:plugin-mount', challenge: 'unverified' }, ${JSON.stringify(origin)}, [attacker.port2]);
+      parent.postMessage({ type: 'frame-handshake-attempt' }, ${JSON.stringify(origin)});
+    };
+    ask(); setInterval(ask, 250);
     addEventListener('load', () => report('replacement-loaded'));
   </script>`;
   await command("Page.addScriptToEvaluateOnNewDocument", { source: `if (window===top) {
-    window.frameHandshakeTrace=[];
+    window.frameHandshakeTrace=[]; window.frameHandshakeAttempts=0;
     addEventListener('message', event => {
       const frame = document.querySelector(${JSON.stringify(probe.frame)});
-      if (event.source===frame?.contentWindow && event.origin==='null' && event.data?.type==='frame-handshake-test') frameHandshakeTrace.push(event.data.detail);
+      if (event.source!==frame?.contentWindow || event.origin!=='null') return;
+      if (event.data?.type==='frame-handshake-test') frameHandshakeTrace.push(event.data.detail);
+      if (event.data?.type==='frame-handshake-attempt') frameHandshakeAttempts++;
     });
     const actual = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'srcdoc');
     Object.defineProperty(HTMLIFrameElement.prototype, 'srcdoc', { ...actual, set(source) {
@@ -314,9 +344,21 @@ test("S-ui-text-page FSS-08 a replacement document before first connection never
     } });
   }` }, sessionId);
   await open("&frame-handshake=replaced");
-  await waitFor("frameHandshakeTrace.includes('replacement-loaded')", 12_000);
-  await waitFor(`!document.querySelector(${JSON.stringify(probe.frame)})`, 15_000);
-  assert.deepEqual(await evaluate("frameHandshakeTrace"), ["replacement-loaded"], "loading at the current frame window is insufficient to receive any config or port");
+  const root = `document.querySelector(${JSON.stringify(probe.frame)})?.closest('[data-ui-client-state]')`;
+  // The parent keeps waiting for the real document (decision 70): past its 10 s it only says the view is still loading, and the replacement,
+  // still asking, still gets nothing. The property is the parent's channel staying shut, not the frame being taken away.
+  const unanswered = async (rounds: string) => {
+    await waitFor("frameHandshakeTrace.includes('replacement-loaded')", 12_000);
+    await waitFor(`!!${root}?.querySelector(':scope > [data-ui-client-slow-notice]')`, 30_000);
+    const asked = await evaluate<number>("frameHandshakeAttempts");
+    await waitFor(`frameHandshakeAttempts >= ${asked + 4}`, 10_000);
+    assert.deepEqual(await evaluate("frameHandshakeTrace"), ["replacement-loaded"], `${rounds}: loading at the current frame window is insufficient to receive any config or port`);
+    assert.equal(await evaluate(`${root}?.dataset.uiClientState`), "loading", `${rounds}: the view never connected`);
+  };
+  await unanswered("waiting past the still-loading note");
+  // The person's 重新加载 starts a new mount with a new challenge; the replacement that takes its place is refused the same way.
+  await evaluate(`${root}.querySelector('[data-ui-client-slow-reload]').click(); frameHandshakeTrace.length = 0; frameHandshakeAttempts = 0`);
+  await unanswered("after the person reloads");
 });
 
 test("D0124 D0335 S-47 hidden plugin UI cannot navigate or open an object; visible typed requests still work", { timeout: 60_000 }, async t => {
@@ -332,10 +374,18 @@ test("D0124 D0335 S-47 hidden plugin UI cannot navigate or open an object; visib
   const state = () => browser.evaluate("JSON.stringify({surface:document.body.dataset.workSurface,panes:[...document.querySelectorAll('[data-tab-pane]')].map(p=>[p.dataset.tabPane,[...p.querySelectorAll('[data-tab-id]')].map(t=>[t.dataset.tabId,t.getAttribute('aria-selected'),t.hasAttribute('data-current')])]),frames:[...document.querySelectorAll('iframe[data-plugin-frame]')].map(f=>f.dataset.pluginFrame)})");
   assert.ok(await browser.evaluate("document.querySelectorAll('[data-tab-pane]').length > 0"), "the actual workspace pane is observed");
   const before = await state();
+  // What the frame asks the host page to say out loud: everything either region reads from here on.
+  assert.equal(await child.evaluate("document.querySelectorAll('[data-mw-announce]').length"), 0, "the frame keeps no read-out region of its own");
+  await browser.evaluate("window.__heard=[];for(const r of document.querySelectorAll('[data-mw-announce]'))new MutationObserver(()=>{if(r.textContent)__heard.push(r.textContent)}).observe(r,{childList:true,characterData:true,subtree:true});true");
   await browser.evaluate("document.querySelector('iframe[data-plugin-frame=cognia]').hidden=true");
-  await child.evaluate("uiForTest.view.refreshShell();uiForTest.openPlugin('todo');uiForTest.openItem('todo','fake','Fake');uiForTest.openBeside('todo','fake','Fake');new Promise(resolve=>setTimeout(resolve,100))");
+  await child.evaluate("uiForTest.view.refreshShell();uiForTest.openPlugin('todo');uiForTest.openItem('todo','fake','Fake');uiForTest.openBeside('todo','fake','Fake');molisAnnounce('hidden line');molisAnnounce('hidden alert',{urgent:true});new Promise(resolve=>setTimeout(resolve,100))");
   assert.equal(await state(), before, "hidden messages do not change the active pane or create item tabs");
   await browser.evaluate("document.querySelector('iframe[data-plugin-frame=cognia]').hidden=false");
+  await child.evaluate("molisAnnounce('   ');molisAnnounce('visible line');true");
+  await browser.waitFor("__heard.some(line=>line.includes('visible line'))");
+  const heard = await browser.evaluate<string[]>("__heard");
+  assert.deepEqual(heard.filter(line => line.includes("hidden")), [], "a hidden frame's lines are dropped");
+  assert.equal(await child.evaluate("document.querySelectorAll('[data-mw-announce]').length"), 0, "the frame's words were said by the host, not by a region of its own");
   await child.evaluate("uiForTest.openPlugin('todo',{},[]);uiForTest.openItem('todo',{},[]);uiForTest.openItem('todo','fake',{});new Promise(resolve=>setTimeout(resolve,100))");
   assert.equal(await state(), before, "malformed arguments are ignored before the trusted UI is called");
   await child.evaluate("uiForTest.openPlugin('todo')");

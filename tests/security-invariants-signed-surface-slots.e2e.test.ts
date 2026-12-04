@@ -2,18 +2,17 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { molisWorkHostProjectReference, pluginControlActions, pluginInstallActions, readSandboxPackage } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { SANDBOX_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
-import { sandboxActionId, sandboxPackageBuildId } from "@molis-ai/molis-work-plugin-sdk";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { projectInstallation } from "./fixtures/signed-package-host.js";
-import { packSignedObjectSlot } from "./fixtures/signed-surface-slot.js";
+import { SLOT_ACTIONS, SLOT_ELEMENT, signedObjectSlot } from "./fixtures/signed-surface-slot.js";
 
 test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored Inbox reference in the trusted parent", { skip: process.platform !== "darwin", timeout: 150_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null);
@@ -33,16 +32,14 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   const id = "5f0c2b8e-6a43-4f61-9d2e-1b7a3c9e4d50", title = "Original Inbox item for the project slot";
   const { item } = feed.ingestItem({ source, externalId: "project", title, summary: "Original summary", occurredAt: new Date().toISOString(), attention: false });
   const { entry } = feed.ensureInboxEntryForFeedItem(projectId, item.item_id, "manual");
-  const { bundle, surface } = await packSignedObjectSlot(t, id, "inbox_entry");
-  const parsed = readSandboxPackage(verifyPluginPackageSignature(bundle).bundle.payload);
-  assert.deepEqual(parsed.ui, surface.ui);
-  assert.deepEqual(parsed.nodes.find(node => node.kind === "surface-slot")?.surfaceSlot, { slot_id: "references.originals" });
+  const bundle = signedObjectSlot(id, "inbox_entry");
+  // The page that reserves the slot is part of what the publisher signed: a changed page is not the signed package.
   const changed = structuredClone(bundle);
-  changed.payload.files.find(file => file.path === SANDBOX_PACKAGE_FILES.interface)!.content_base64 = Buffer.from(JSON.stringify({ ...surface, ui: { slots: [] } })).toString("base64");
+  changed.payload.files.find(file => file.path === PLUGIN_PACKAGE_FILES.client)!.content_base64 = Buffer.from("export default () => {};\n").toString("base64");
   assert.throws(() => verifyPluginPackageSignature(changed), { code: "plugin.signature_invalid" });
   const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string; runtime_scope: string };
   assert.equal(preview.runtime_scope, "project");
-  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const framed = await request(prefix + "/plugins/" + id + "?frame=workbench"), html = await framed.text();
   assert.equal(framed.status, 200, html.slice(0, 200));
   const page = /"page_id":"([^"]+)"/u.exec(html)?.[1];
@@ -55,10 +52,10 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   const originalSlot = await request(endpoint, { ...reserve, mount_id: 2 }, page, true);
   assert.equal(originalSlot.status, 200);
   const { slot } = await originalSlot.json() as { slot: string };
-  assert.equal((await request(prefix + "/api/host/plugin-page-actions", {
-    mode: "component_submit", component_id: "editor", payload: { form: { id: entry.entry_id } },
-  }, page)).status, 200, "the original signed component stores the reference");
-  const surfaceId = "app-" + sandboxPackageBuildId(id, bundle.payload.manifest.publisher.signature);
+  assert.equal(await client.invoke({ ...caller, permissions: ["storage:private"] }, ref({ capability_id: SLOT_ACTIONS.save, version: 1 }), { id: entry.entry_id }), true,
+    "the original signed package stores the reference");
+  // The workbench opens an installed package's stage under its plugin UUID.
+  const surfaceId = id;
 
   const requests = new Map<string, { path: string; status: number; mode?: string }>();
   const documents: string[] = [];
@@ -98,8 +95,8 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   assert.equal(await b.evaluate(`location.pathname + location.search`), prefix + "/", "the direct address opens that workbench stage");
   assert.ok([...requests.values()].some(item => item.mode === "reserve" && item.status === 200)
     && [...requests.values()].some(item => item.mode === "read" && item.status === 200), "the browser reserved and read a trusted area");
-  await child.waitFor("document.querySelector('[data-component-surface-slot]')?.getBoundingClientRect().height > 0");
-  assert.deepEqual(await child.evaluate(`({ children: document.querySelector('[data-component-surface-slot]').childElementCount,
+  await child.waitFor(`document.querySelector(${JSON.stringify(SLOT_ELEMENT)})?.getBoundingClientRect().height > 0`);
+  assert.deepEqual(await child.evaluate(`({ children: document.querySelector(${JSON.stringify(SLOT_ELEMENT)}).childElementCount,
     title: document.body.innerText.includes(${JSON.stringify(title)}), controls: !!document.querySelector('[data-presentation-action]') })`), { children: 0, title: false, controls: false });
   const pick = (label: string) => `[...(${doc}?.querySelectorAll(${JSON.stringify(area + ' [data-presentation-action]')}) ?? [])].find(button => button.textContent.trim() === ${JSON.stringify(label)})`;
   const press = async (expression: string) => {
@@ -115,7 +112,21 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
     await press(pick(label));
   };
   const status = "done";
-  await choose("更多操作");
+  // IUI-07: a pressed control stays busy until its answer, and pressing it again starts no second request. The answer is held
+  // at the network until both presses are in, so the second one lands while the first is still waiting.
+  await b.waitFor(`!!(${pick("更多操作")})`);
+  if (!await b.evaluate(`!!(${pick("更多操作")})?.checkVisibility()`)) await press(one(area + " .mw-presentation__more summary"));
+  const activations = () => [...requests.values()].filter(event => event.mode === "activate").length, sent = activations();
+  await b.command("Fetch.enable", { patterns: [{ urlPattern: "*/api/contextual/surface-slot", requestStage: "Request" }] }, b.sessionId);
+  try {
+    await press(pick("更多操作"));
+    await b.waitFor(`(${pick("更多操作")})?.getAttribute('aria-busy') === 'true' && (${pick("更多操作")}).hasAttribute('data-loading')`);
+    const point = await b.evaluate<{ x: number; y: number }>(`(() => { const box = (${pick("更多操作")}).getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) await b.command("Input.dispatchMouseEvent", { type, button: "left", clickCount: 1, ...point }, b.sessionId);
+    assert.equal(activations(), sent + 1, "two presses while the first waits send one request");
+    assert.equal(await b.evaluate(`(${pick("更多操作")})?.getAttribute('aria-busy')`), "true", "the control is still busy");
+  } finally { await b.command("Fetch.disable", {}, b.sessionId); }
   await choose("做完了");
   assert.equal(feed.getInboxEntry(projectId, entry.entry_id).revision, entry.revision);
   await press(one(area + ' [data-framed-control="confirm"]'));
@@ -174,10 +185,9 @@ test("IUI-02 IUI-13: a signed free reader displays its fallback only in the orig
   const client = localHost.actionClient(molisWorkHostProjectReference({ projectId, databasePath: b.databasePath }));
   const id = "76b28ad8-1041-4042-ba58-6832700e540a", kind = "signed_fallback_object";
   const title = "Current signed object title", content = "Private signed context body", invalidOpenId = "no-valid-stage";
-  const { bundle } = await packSignedObjectSlot(t, id, kind, { title, content, invalidOpenId });
-  const build = sandboxPackageBuildId(id, bundle.payload.manifest.publisher.signature);
+  const bundle = signedObjectSlot(id, kind, { title, content, invalidOpenId });
   const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
-  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const request = (path: string, body?: unknown, page?: string, contextual = false) => fetch(b.origin + path, {
     method: body === undefined ? "GET" : "POST", headers: { origin: b.origin, "content-type": "application/json",
       "x-molis-work-control-token": b.controlToken, "x-molis-work-idempotency-key": randomUUID(),
@@ -193,9 +203,7 @@ test("IUI-02 IUI-13: a signed free reader displays its fallback only in the orig
   assert.equal(framed.status, 200, html.slice(0, 200));
   const page = /"page_id":"([^"]+)"/u.exec(html)?.[1];
   assert.ok(page);
-  const save = async (subjectId: string) => json(await request(prefix + "/api/host/plugin-page-actions", {
-    mode: "component_submit", component_id: "editor", payload: { form: { id: subjectId } },
-  }, page));
+  const save = (subjectId: string) => client.invoke({ ...caller, permissions: ["storage:private"] }, ref({ capability_id: SLOT_ACTIONS.save, version: 1 }), { id: subjectId });
   const subject = { kind, id: "original-signed-object" };
   await save(subject.id);
   const endpoint = prefix + "/api/contextual/surface-slot";
@@ -207,7 +215,7 @@ test("IUI-02 IUI-13: a signed free reader displays its fallback only in the orig
   const log = localHost.callLog!, record = log.record;
   let reads = 0;
   log.record = function (caller, action, result) {
-    if (action.capability_id === sandboxActionId(build, "references.context") && result.ok) reads++;
+    if (action.capability_id === SLOT_ACTIONS.context && result.ok) reads++;
     return record.call(this, caller, action, result);
   };
   try {
@@ -252,14 +260,14 @@ test("IUI-02 IUI-13: a signed free reader displays its fallback only in the orig
     };
   `);
   await b.setViewport(1440, 900);
-  const stage = '[data-work-surface="app-' + build + '"][data-installed-plugin="' + id + '"]';
-  const child = await pluginFrameBrowser(t, b, "app-" + build);
+  const stage = '[data-work-surface="' + id + '"][data-installed-plugin="' + id + '"]';
+  const child = await pluginFrameBrowser(t, b, id);
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/plugins/" + id }, b.sessionId));
   const area = `document.querySelector(${JSON.stringify(stage)})?.querySelector('[data-framed-area] .surface-slot-body')`;
   await b.waitFor(`${area}?.innerText.includes(${JSON.stringify(title)})`, 15_000);
   assert.doesNotMatch(await b.evaluate<string>(`${area}.innerText`), new RegExp(content, "u"));
-  await child.waitFor("document.querySelector('[data-component-surface-slot]')?.getBoundingClientRect().height > 0 && window.slotMessages.length > 0");
-  assert.equal(await child.evaluate("document.querySelector('[data-component-surface-slot]').childElementCount"), 0);
+  await child.waitFor(`document.querySelector(${JSON.stringify(SLOT_ELEMENT)})?.getBoundingClientRect().height > 0 && window.slotMessages.length > 0`);
+  assert.equal(await child.evaluate(`document.querySelector(${JSON.stringify(SLOT_ELEMENT)}).childElementCount`), 0);
   assert.doesNotMatch(await child.evaluate<string>("document.body.innerText"), new RegExp(title + "|" + content, "u"));
   const messages = await child.evaluate<Array<Record<string, unknown>>>("window.slotMessages");
   assert.ok(messages.some(message => message.type === "surface-slot-ready"));

@@ -1,4 +1,5 @@
 import { rollbackPreservingError } from "./transaction-errors.js";
+import { sqliteErrorName } from "./sqlite-connection.js";
 import {authorizeReplicaValue,replicaKeyVisible} from './replica-authorization.js';
 import type {SQLInputValue,SQLOutputValue} from "node:sqlite";
 export type ReplicaInputValue=SQLInputValue;
@@ -9,6 +10,7 @@ import {platformErrorKind} from '@molis-ai/molis-work-contracts/platform/actions
 import {canonicalJsonValue} from '@molis-ai/molis-work-plugin-sdk';
 import {replicaRecovery} from './replica-recovery.js';
 import {replicaSerialization} from './replica-serialization.js';
+import { registerReplicaConflictPage } from './replica-conflict-page.js';
 import type { SyncMutation, SyncEvent, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 
 /** Common borrowed connection surface for every owner's SQLite connection. */
@@ -72,9 +74,16 @@ export function queueReplicaChange(db: ReplicaDatabase, key: string): void {
  */
 export function retainLocalReplicaSnapshot(db:{prepare(sql:string):{run(...parameters:string[]):unknown}},key:string,value:unknown,authorize:()=>void,protection?:import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncLocalProtection):void {
   authorize();if(typeof key!=='string'||!key||key.length>500||value===null)throw syncError('invalid','本机删除保留内容无效');
-  const json=canonical(value);if(Buffer.byteLength(json)>100000000)throw syncError('limit','本机删除保留内容超过上限，原件已保留');
+  // No byte cap of the platform's own: the preimage stays on this device and is never uploaded as it is. Only what the runtime cannot hold
+  // (a string past V8's length, a value past SQLite's) refuses it, as the same `limit` error, and the deletion's transaction rolls back.
   const serial=replicaSerialization(authorize,protection);
-  db.prepare("INSERT INTO replica_resolutions(key,choice,local_json,remote_json) VALUES (?,'local_delete',?,?)").run(key,serial.write(value,key,'recovery_local'),serial.write(null,key,'recovery_remote'));authorize();
+  try {
+    db.prepare("INSERT INTO replica_resolutions(key,choice,local_json,remote_json) VALUES (?,'local_delete',?,?)").run(key,serial.write(value,key,'recovery_local'),serial.write(null,key,'recovery_remote'));
+  } catch (error) {
+    if(error instanceof RangeError||sqliteErrorName(error)==='SQLITE_TOOBIG')throw syncError('limit','本机删除保留内容超过上限，原件已保留');
+    throw error;
+  }
+  authorize();
 }
 
 export function replicaTransaction<T>(db: ReplicaDatabase, run: () => T): T {
@@ -136,6 +145,8 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
   maintain?():void;
   conflictState?: import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncConflictState;
   protection?: import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncLocalProtection;
+  /** Only for personal-sync owners whose authorization covers the whole SQLite conflict journal. */
+  wholeJournalConflictPages?: boolean;
   canUpload?(key: string): boolean;
   locate?(key:string):string|null;
   /** Must resolve deleted/frozen keys too; owner chooses the business scope, Storage never guesses it. */
@@ -149,6 +160,11 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
    * owner takes a copy that arrives while a local change of the same key waits to be sent, instead of holding it as a conflict.
    */
   mergesConcurrent?: boolean;
+  /**
+   * Another device's copy as this version reads it: only the fields this version names, a fresh value. A held conflict and the recovery
+   * copy keep this instead of what arrived, so fields this version does not know are never stored. Throws where the copy cannot be read.
+   */
+  readReceived?(key: string, value: unknown): unknown;
 }): SqliteReplica {
   const serial=replicaSerialization(()=>owner.authorize(),owner.protection);
   const comparison=(key:string,event:SyncEvent,local:unknown)=>{
@@ -166,14 +182,22 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
     db.exec('UPDATE replica_state SET applying=0 WHERE id=1');
   };
   const missingDependency=(error:unknown)=>!!error&&typeof error==='object'&&'details' in error&&!!error.details&&typeof error.details==='object'&&'sync_waiting' in error.details&&error.details.sync_waiting===true;
-  const conflict=(event:SyncEvent,reason:string,waiting=false)=>db.prepare('INSERT INTO replica_conflicts(key,event,reason,waiting) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET event=excluded.event,reason=excluded.reason,waiting=excluded.waiting').run(event.key,serial.write(event,event.key,'conflict'),reason,waiting?1:0);
+  const readable=(event:SyncEvent):SyncEvent=>{
+    if(!owner.readReceived||event.value===null)return event;
+    // A copy this version cannot read is held as it came, so the person can still see it and choose; it was never applied.
+    try{return {...event,value:owner.readReceived(event.key,event.value)};}catch{
+      owner.authorize();
+      return event;
+    }
+  };
+  const conflict=(event:SyncEvent,reason:string,waiting=false)=>db.prepare('INSERT INTO replica_conflicts(key,event,reason,waiting) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET event=excluded.event,reason=excluded.reason,waiting=excluded.waiting').run(event.key,serial.write(readable(event),event.key,'conflict'),reason,waiting?1:0);
   const read=(key:string,load:()=>unknown=()=>owner.read(key))=>{
     try{authorizeReplicaValue(owner,key);const value=load();authorizeReplicaValue(owner,key,value);return value;}catch(error){owner.authorize();
       const kind=error&&typeof error==='object'?(('kind' in error?error.kind:undefined)??('code' in error&&typeof error.code==='string'?platformErrorKind(error.code):undefined)):undefined;
       const reason=kind==='too_large'?'limit':kind==='forbidden'?'scope':kind&&kind!=='invalid'?'busy':'invalid';
       throw syncError(reason,replicaFailureMessage(error),{sync_key:key});}
   };
-  return {
+  const adapter: SqliteReplica = {
     ...replicaRecovery(db,owner,head,(key,value)=>apply({key,value}),run=>replicaTransaction(db,run),key=>queueReplicaChange(db,key),comparison,serial),
     cursor,
     authorizeKey(key,value){owner.authorize();if(!owner.authorizeKey)throw syncError('unsupported','复制主人尚未提供独立标识授权');owner.authorizeKey(key,value);owner.authorize();},
@@ -280,6 +304,9 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
       owner.authorize();
     });},
   };
+  if (owner.wholeJournalConflictPages && !owner.authorizeKey && !owner.protection)
+    registerReplicaConflictPage(adapter, db, owner.authorize);
+  return adapter;
 }
 
 function canonical(value:unknown):string {

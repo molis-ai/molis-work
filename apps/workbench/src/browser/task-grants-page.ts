@@ -1,7 +1,7 @@
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { TaskGrantListResult, TaskGrantSubject } from "@molis-ai/molis-work-contracts/services/agent-task-grants";
 import { escapeHtml as escape } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { taskGrantChange, taskGrantRowHtml, taskGrantRows, taskGrantWords } from "./plugin-frame/task-grants-area.js";
+import { taskGrantChange, taskGrantRowHtml, taskGrantRows } from "./plugin-frame/task-grants-area.js";
 
 const uiText = globalThis.t;
 
@@ -22,7 +22,6 @@ interface TitlesPage { entries: Title[]; next_cursor: string | null }
 type Post = <T>(body: Record<string, unknown>) => Promise<T>;
 
 const { molisWorkRequest } = globalThis as typeof globalThis & { molisWorkRequest: UiRequest };
-const refreshSettingsLanguage = new WeakMap<HTMLElement, () => void>();
 const subjectId = (subject: Pick<TaskGrantSubject, "plugin_install_id" | "key">) => subject.plugin_install_id + "\n" + subject.key;
 const button = (label: string, variant: string, act: string, about?: string) => {
   const text = escape(uiText.text(label));
@@ -86,39 +85,19 @@ const doneText = (act: "off" | "allow" | "remove", row: Row) => uiText.text(act 
   : act === "remove" ? "workbench.task-grants-page.category-removed"
   : row.status === "granted" ? "workbench.task-grants-page.withdrawn" : "workbench.task-grants-page.withdrawn-new-data", { name: row.title });
 
-function redrawGrantWords(list: HTMLElement, draw: () => void): void {
-  const focused = document.activeElement instanceof HTMLElement && list.contains(document.activeElement) ? document.activeElement : null;
-  const task = focused?.closest<HTMLElement>("[data-task-grants-task]")?.dataset.taskGrantsTask;
-  const category = focused?.closest<HTMLElement>("[data-task-grants-row]")?.dataset.taskGrantsRow;
-  const action = focused?.dataset.taskGrantsAct;
-  draw();
-  if (task === undefined) return;
-  const scope = list.querySelector(`[data-task-grants-task="${CSS.escape(task)}"]`);
-  const area = category === undefined ? scope : scope?.querySelector(`[data-task-grants-row="${CSS.escape(category)}"]`);
-  const replacement = action === undefined ? area?.querySelector("a") : area?.querySelector(`[data-task-grants-act="${CSS.escape(action)}"]`);
-  if (replacement instanceof HTMLElement) replacement.focus({ preventScroll: true });
-}
-
 export function bindTaskGrantsSettings(root: HTMLElement): void {
-  if (root.dataset.taskGrantsBound === "1") { refreshSettingsLanguage.get(root)?.(); return; }
+  if (root.dataset.taskGrantsBound === "1") return;
   root.dataset.taskGrantsBound = "1";
   const project = root.dataset.project ?? "", endpoint = "/projects/" + encodeURIComponent(project) + "/api/settings/task-grants";
   const list = root.querySelector<HTMLElement>("[data-task-grants-list]")!;
-  const languageWarning = document.createElement("div");
-  languageWarning.className = "task-grants-page__state is-error";
-  languageWarning.setAttribute("role", "alert");
-  languageWarning.addEventListener("click", event => {
-    if ((event.target as Element).closest("button")) void retitle();
-  });
   const post: Post = body => molisWorkRequest(endpoint, { body, fallback: uiText.text("workbench.task-grants-page.request-failed") });
   let listed: Listed | null = null;
-  const currentLanguage = () => document.documentElement.dataset.uiLanguageTag ?? document.documentElement.lang;
-  let drawnLanguage = "", pendingLanguage = "", languageTurn = 0, loadTurn = 0;
+  let loadTurn = 0;
   /** Titles found this time the page is open, by installation; `asked` is which keys each installation was asked for. */
   const titles = new Map<string, Map<string, Title>>(), asked = new Map<string, Set<string>>(), busy = new Set<string>();
 
   async function load(): Promise<boolean> {
-    const turn = ++loadTurn, language = currentLanguage();
+    const turn = ++loadTurn;
     list.setAttribute("aria-busy", "true");
     try {
       const next = await post<Listed>({ mode: "list" });
@@ -132,8 +111,7 @@ export function bindTaskGrantsSettings(root: HTMLElement): void {
         return readTitles(post, install.plugin_install_id, keys, found);
       }));
       if (!root.isConnected || turn !== loadTurn) return false;
-      listed = next; drawnLanguage = language; draw();
-      if (language !== currentLanguage()) void retitle();
+      listed = next; draw();
       return true;
     } catch {
       if (!root.isConnected || turn !== loadTurn) return false;
@@ -142,31 +120,6 @@ export function bindTaskGrantsSettings(root: HTMLElement): void {
     } finally { if (turn === loadTurn) list.removeAttribute("aria-busy"); }
   }
 
-  async function retitle(): Promise<void> {
-    const language = currentLanguage();
-    if (language === drawnLanguage) languageWarning.remove();
-    if (!listed || language === drawnLanguage || language === pendingLanguage) return;
-    const turn = ++languageTurn;
-    pendingLanguage = language;
-    try {
-      const current = await post<Listed>({ mode: "list" });
-      if (!root.isConnected || !listed || turn !== languageTurn || language !== currentLanguage()) return;
-      const words = taskGrantWords([...current.categories, ...current.subjects.flatMap(subject => subject.categories)]);
-      const names = new Map(current.installations.map(install => [install.plugin_install_id, install.name]));
-      listed = { ...listed, categories: listed.categories.map(words),
-        subjects: listed.subjects.map(subject => ({ ...subject, categories: subject.categories.map(words) })),
-        installations: listed.installations.map(install => ({ ...install, name: names.get(install.plugin_install_id) ?? install.name })) };
-      drawnLanguage = language;
-      languageWarning.remove();
-      redrawGrantWords(list, draw);
-    } catch {
-      if (!root.isConnected || turn !== languageTurn || language !== currentLanguage()) return;
-      languageWarning.innerHTML = `<span>${escape(uiText.text("workbench.language.window-failed"))}</span>${button("workbench.language.retry", "mw-btn--secondary", "retry-language")}`;
-      list.before(languageWarning);
-    }
-    finally { if (turn === languageTurn) pendingLanguage = ""; }
-  }
-  refreshSettingsLanguage.set(root, () => { void retitle(); });
 
   const installName = (install: Installation | undefined) => {
     const name = install?.name ?? install?.plugin_install_id ?? "";
@@ -262,9 +215,6 @@ const bindAll = (container: ParentNode) => {
 document.addEventListener("molis-work:settings-embed", event => {
   const root = (event as CustomEvent<{ root?: ParentNode }>).detail?.root;
   if (root) bindAll(root);
-});
-document.addEventListener("molis-work:language-changed", () => {
-  document.querySelectorAll<HTMLElement>("[data-task-grants-settings]").forEach(root => refreshSettingsLanguage.get(root)?.());
 });
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => bindAll(document));
 else bindAll(document);

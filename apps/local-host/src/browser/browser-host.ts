@@ -1,7 +1,9 @@
 import { browserErrors, isBrowserError } from "./errors.js";
-import { spawn, execFileSync, type ChildProcess } from "node:child_process";
+import { spawn, execFile, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { promisify } from "node:util";
+import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import type { BrowserProblemCode } from "@molis-ai/molis-work-contracts/services/browser";
 import { BrowserPage } from "./browser-page.js";
 export { BrowserPage, browserAddress, safeFilename, shortcutCommands } from "./browser-page.js";
@@ -126,8 +128,9 @@ export class BrowserHost {
       // 1x frames stretched to 2x. Each page still reports the viewer's own ratio (setDeviceMetricsOverride).
       "--force-device-scale-factor=2",
       "about:blank",
-    ], { stdio: ["ignore", "ignore", "pipe"] });
-    fs.writeFileSync(this.pidFile, String(child.pid ?? ""), { mode: 0o600 });
+    // A program the platform names and starts itself: the person's environment without the Host's own variables (S-103).
+    ], { stdio: ["ignore", "ignore", "pipe"], env: hostChildEnvironment(process.env) });
+    if (child.pid !== undefined) fs.writeFileSync(this.pidFile, String(child.pid), { mode: 0o600 });
     const endpoint = await new Promise<string>((resolve, reject) => {
       let log = "";
       const timer = setTimeout(() => fail(browserErrors.start_failed("浏览器启动超时，请重试")), this.options.launchTimeoutMs ?? 20_000);
@@ -144,8 +147,20 @@ export class BrowserHost {
         : browserErrors.start_failed(`${located.name} 启动后立刻退出了`)));
     });
     trackHostChildEndpoint(endpoint, child);
-    const cdp = await CdpConnection.open(endpoint);
-    const running: Running = { child, cdp, engine: located.name, downloads: this.downloadDir };
+    // Until the browser is handed back as running, nothing else owns it: a failure here must not leave it holding the profile.
+    let cdp: CdpConnection | undefined;
+    try {
+      cdp = await CdpConnection.open(endpoint);
+      return await this.adopt(child, cdp, located.name);
+    } catch (error) {
+      cdp?.close();
+      await terminate(child);
+      throw error;
+    }
+  }
+
+  private async adopt(child: ChildProcess, cdp: CdpConnection, engine: string): Promise<Running> {
+    const running: Running = { child, cdp, engine, downloads: this.downloadDir };
     child.stderr!.removeAllListeners("data");
     child.stderr!.resume();
     child.once("exit", () => {
@@ -210,7 +225,7 @@ export class BrowserHost {
     try { pid = Number(fs.readFileSync(this.pidFile, "utf8")); } catch { return; }
     if (!Number.isInteger(pid) || pid <= 1) return;
     try {
-      const command = execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" });
+      const { stdout: command } = await run("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" });
       if (!command.includes(`--user-data-dir=${this.profile}`)) return;
     } catch { return; /* not running */ }
     // It still holds the person's recent sign-ins in memory: ask it to quit through its own DevTools endpoint, so it
@@ -246,6 +261,8 @@ async function terminate(child: ChildProcess, graceMs = 0): Promise<void> {
   await gone;
   clearTimeout(timer);
 }
+
+const run = promisify(execFile);
 
 const delay = (ms: number) => new Promise<void>(resolve => { const timer = setTimeout(resolve, ms); timer.unref?.(); });
 

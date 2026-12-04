@@ -1,16 +1,15 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
-import { homeSqlitePath, openBaselineHomeSqlite } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, homeTransaction, withHomeDatabase, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { OBSERVATION_LIMITS, type ObservationCoverageState } from "@molis-ai/molis-work-contracts/services/observation";
 import { observationErrors } from "./errors.js";
 import { collectUnreferenced, resolveEvidence } from "./evidence.js";
 import type { ObservationKeys } from "./keys.js";
-import { clearProjectRows, purgePluginRows, type PluginPurge } from "./lifecycle.js";
+import { OBSERVATION_HOME_TABLES, purgePluginRows, type PluginPurge } from "./lifecycle.js";
 import { sweepExpiredRecords } from "./cleanup.js";
 import { readStoredSettings } from "./management-state.js";
 import type { CoverageKey, ObservationEnvironment, PendingRecord } from "./records.js";
-import { OBSERVATION_BASELINE, OBSERVATION_STORE } from "./schema.js";
 
 export interface ObservationWriterOptions {
   readonly home: string;
@@ -40,17 +39,22 @@ const WRITER_KEY: Omit<CoverageKey, "project_id"> = { owner: "observation", fact
 /**
  * The queue and its write batches (contract-design §6, §8, §9). `enqueue` only appends: it never reads, waits or throws, so no call is slowed
  * or failed by its record. A batch resolves the evidence, folds repeated reads, and updates the coverage register in one transaction; a batch
- * that cannot be written is counted as a `lost` stretch per coverage key, kept in memory until a later write succeeds.
+ * that cannot be written is counted as a `lost` stretch per coverage key, kept in memory until a later write succeeds. The library is the
+ * Home's `observation` block, borrowed for each batch and each read (113-4 ②): nothing that waits happens while it is borrowed.
  */
 export class ObservationWriter {
-  private db: DatabaseSync | undefined;
+  /** Set once this run first reached the block: what it found then (an unclean last run, the pause, the keys) is loaded once per run. */
+  private started = false;
   private keys: ObservationKeys | undefined;
+  /** The connection of the borrow in progress: the keys ask it whether sealed bodies exist. The pool closes an idle block, so no borrow's connection outlives it. */
+  private borrowed: DatabaseSync | undefined;
   private queue: PendingRecord[] = [];
   private gaps: Gap[] = [];
   private readonly folds = new Map<string, { record_id: string; at: number }>();
   private readonly quotas = new Map<string, Quota>();
   private readonly cleared = new Set<string>();
-  private readonly statements = new Map<string, StatementSync>();
+  /** Statements prepared on a connection of the block, kept with that connection: a closed one takes its statements with it. */
+  private readonly statements = new WeakMap<DatabaseSync, Map<string, StatementSync>>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private paused: boolean | undefined;
   private openBackoffUntil = 0;
@@ -60,7 +64,7 @@ export class ObservationWriter {
 
   /** Whether the person has paused recording (loaded from `writer_state` on first library open). */
   isPaused(): boolean {
-    if (this.paused === undefined) this.tryOpen();
+    if (this.paused === undefined) this.borrow(() => undefined);
     return this.paused === true;
   }
 
@@ -93,10 +97,12 @@ export class ObservationWriter {
     this.timer.unref?.();
   }
 
-  /** Statements are prepared once per library connection. */
+  /** Statements are prepared once per connection of the block. */
   private run(db: DatabaseSync, sql: string, ...values: (string | number | bigint | null | Uint8Array)[]) {
-    let statement = this.statements.get(sql);
-    if (!statement) this.statements.set(sql, statement = db.prepare(sql));
+    let prepared = this.statements.get(db);
+    if (!prepared) this.statements.set(db, prepared = new Map());
+    let statement = prepared.get(sql);
+    if (!statement) prepared.set(sql, statement = db.prepare(sql));
     return statement.run(...values);
   }
 
@@ -117,7 +123,7 @@ export class ObservationWriter {
     const day = this.options.env.now().toISOString().slice(0, 10);
     let quota = this.quotas.get(reporter);
     if (!quota || quota.day !== day) {
-      const row = this.tryOpen()?.prepare("SELECT facts, bytes FROM report_quota WHERE reporter = ? AND day = ?").get(reporter, day) as { facts: number; bytes: number } | undefined;
+      const row = this.borrow(db => db.prepare("SELECT facts, bytes FROM report_quota WHERE reporter = ? AND day = ?").get(reporter, day) as { facts: number; bytes: number } | undefined)?.value;
       quota = { day, facts: row?.facts ?? 0, bytes: row?.bytes ?? 0, dirty: false };
       this.quotas.set(reporter, quota);
     }
@@ -135,35 +141,35 @@ export class ObservationWriter {
     const batch = this.queue; this.queue = [];
     const quotas = [...this.quotas].filter(([, quota]) => quota.dirty);
     const hasWork = batch.length > 0 || this.gaps.length > 0 || quotas.length > 0;
-    if (!hasWork && this.db) return;
+    if (!hasWork && this.started) return;
     if (!hasWork && !this.hasDatabase()) return;
-    const db = this.tryOpen();
-    if (!db) { this.lose(batch, "store_unavailable"); return; }
-    const effectiveBatch = this.paused === true ? [] : batch;
-    const now = this.options.env.now().toISOString(), gaps = this.gaps.splice(0);
-    if (effectiveBatch.length === 0 && gaps.length === 0 && quotas.length === 0) return;
-    // Gaps raised while the batch is written (a key that cannot be had) are written with it; if the transaction fails, every
-    // one of them goes back, not only those already waiting before it.
-    let pendingGaps: Gap[] = gaps;
-    try {
-      db.exec("BEGIN IMMEDIATE");
-      const tallies = new Map<string, Tally>();
-      for (const record of effectiveBatch) this.write(db, record, now, tallies);
-      for (const tally of tallies.values()) this.cover(db, tally, now);
-      pendingGaps = [...gaps, ...this.gaps.splice(0)];
-      for (const gap of pendingGaps) this.writeGap(db, gap);
-      for (const [reporter, quota] of quotas) this.run(db, "INSERT INTO report_quota (reporter, day, facts, bytes) VALUES (?, ?, ?, ?) ON CONFLICT (reporter, day) DO UPDATE SET facts = excluded.facts, bytes = excluded.bytes",
-        reporter, quota.day, quota.facts, quota.bytes);
-      this.run(db, "INSERT INTO writer_state (key, value) VALUES ('last_write_at', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", now);
-      db.exec("COMMIT");
-      for (const [, quota] of quotas) quota.dirty = false;
-    } catch {
-      try { db.exec("ROLLBACK"); } catch { /* the transaction was not open: nothing to roll back */ }
-      // What was folded into a record of this batch would point at nothing; the stretches the failed transaction carried wait for the next write.
-      this.folds.clear();
-      this.gaps.unshift(...pendingGaps);
-      this.lose(effectiveBatch, "write_failed");
-    }
+    const wrote = this.borrow(db => {
+      const effectiveBatch = this.paused === true ? [] : batch;
+      const now = this.options.env.now().toISOString(), gaps = this.gaps.splice(0);
+      if (effectiveBatch.length === 0 && gaps.length === 0 && quotas.length === 0) return;
+      // Gaps raised while the batch is written (a key that cannot be had) are written with it; if the transaction fails, every
+      // one of them goes back, not only those already waiting before it.
+      let pendingGaps: Gap[] = gaps;
+      try {
+        homeTransaction(db, () => {
+          const tallies = new Map<string, Tally>();
+          for (const record of effectiveBatch) this.write(db, record, now, tallies);
+          for (const tally of tallies.values()) this.cover(db, tally, now);
+          pendingGaps = [...gaps, ...this.gaps.splice(0)];
+          for (const gap of pendingGaps) this.writeGap(db, gap);
+          for (const [reporter, quota] of quotas) this.run(db, "INSERT INTO report_quota (reporter, day, facts, bytes) VALUES (?, ?, ?, ?) ON CONFLICT (reporter, day) DO UPDATE SET facts = excluded.facts, bytes = excluded.bytes",
+            reporter, quota.day, quota.facts, quota.bytes);
+          this.run(db, "INSERT INTO writer_state (key, value) VALUES ('last_write_at', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", now);
+        }, OBSERVATION_HOME_TABLES.owner);
+        for (const [, quota] of quotas) quota.dirty = false;
+      } catch {
+        // What was folded into a record of this batch would point at nothing; the stretches the failed transaction carried wait for the next write.
+        this.folds.clear();
+        this.gaps.unshift(...pendingGaps);
+        this.lose(effectiveBatch, "write_failed");
+      }
+    });
+    if (wrote === undefined) this.lose(batch, "store_unavailable");
   }
 
   private write(db: DatabaseSync, record: PendingRecord, now: string, tallies: Map<string, Tally>): void {
@@ -215,52 +221,71 @@ export class ObservationWriter {
   }
 
   /**
-   * The library, opened on first use. A run that ended without writing its queue is found here: `open` still says so, and the stretch from
-   * the last write to now is kept as lost for an unknown reason (contract-design §8).
+   * Borrows the block for synchronous work. The first time this run reaches it, a run that ended without writing its queue is found: `open`
+   * still says so, and the stretch from the last write to now is kept as lost for an unknown reason (contract-design §8). Undefined when the
+   * block cannot be opened (and for a while after, so hot-path callers never hammer a broken filesystem); an error of `work` is thrown.
    */
-  private tryOpen(force = false): DatabaseSync | undefined {
-    if (this.db) return this.db;
+  private borrow<T>(work: (db: DatabaseSync) => HomeDatabaseResult<T>, force = false): { readonly value: T } | undefined {
     const nowMs = Date.now();
     if (!force && nowMs < this.openBackoffUntil) return undefined;
+    let reached = false;
     try {
-      const db = openBaselineHomeSqlite(this.options.home, OBSERVATION_STORE, OBSERVATION_BASELINE);
-      this.openBackoffUntil = 0;
-      const state = (key: string) => (db.prepare("SELECT value FROM writer_state WHERE key = ?").get(key) as { value: string } | undefined)?.value;
-      const now = this.options.env.now().toISOString();
-      if (state("open") === "1") this.gaps.push({ key: { ...WRITER_KEY, project_id: "" }, state: "lost", reason: "unknown_exit", started: state("last_write_at") ?? now, ended: now, count: 0 });
-      db.prepare("INSERT INTO writer_state (key, value) VALUES ('open', '1') ON CONFLICT (key) DO UPDATE SET value = '1'").run();
-      this.keys = this.options.keys(() => db.prepare("SELECT 1 FROM evidence_blobs LIMIT 1").get() !== undefined);
-      const stored = readStoredSettings(db);
-      this.paused = stored.paused;
-      try { sweepExpiredRecords(db, this.options.env.now()); } catch { /* retention sweep retries on next open */ }
-      return this.db = db;
-    } catch {
+      const value = withHomeDatabase<T>(this.options.home, OBSERVATION_HOME_TABLES, ({ writer: db }) => {
+        const outer = this.borrowed;
+        this.borrowed = db;
+        try {
+          if (!this.started) this.start(db);
+          reached = true;
+          return work(db);
+        } finally {
+          this.borrowed = outer;
+        }
+      });
+      return { value };
+    } catch (error) {
+      if (reached) throw error;
       this.openBackoffUntil = nowMs + OPEN_RETRY_BACKOFF_MS;
       return undefined;
+    } finally {
+      if (reached) this.openBackoffUntil = 0;
     }
   }
 
+  private start(db: DatabaseSync): void {
+    const state = (key: string) => (db.prepare("SELECT value FROM writer_state WHERE key = ?").get(key) as { value: string } | undefined)?.value;
+    const now = this.options.env.now().toISOString();
+    if (state("open") === "1") this.gaps.push({ key: { ...WRITER_KEY, project_id: "" }, state: "lost", reason: "unknown_exit", started: state("last_write_at") ?? now, ended: now, count: 0 });
+    db.prepare("INSERT INTO writer_state (key, value) VALUES ('open', '1') ON CONFLICT (key) DO UPDATE SET value = '1'").run();
+    // Asked inside a later batch's transaction, so it reads through that borrow's connection and never borrows again.
+    this.keys = this.options.keys(() => {
+      if (this.borrowed === undefined) throw new Error("observation keys asked outside a borrow of the block");
+      return this.borrowed.prepare("SELECT 1 FROM evidence_blobs LIMIT 1").get() !== undefined;
+    });
+    this.paused = readStoredSettings(db).paused;
+    try { sweepExpiredRecords(db, this.options.env.now()); } catch { /* retention sweep retries on next open */ }
+    this.started = true;
+  }
+
   hasDatabase(): boolean {
-    return this.db !== undefined || existsSync(homeSqlitePath(this.options.home, OBSERVATION_STORE));
+    return this.started || existsSync(homeSqlitePath(this.options.home, OBSERVATION_HOME_TABLES.block));
   }
 
-  /** The library for reads and the lifecycle hooks; undefined when it cannot be opened. */
-  database(): { db: DatabaseSync; keys: ObservationKeys } | undefined {
-    const db = this.tryOpen();
-    return db ? { db, keys: this.keys! } : undefined;
+  /** Borrows the block for reads and the lifecycle hooks; undefined when it cannot be opened. */
+  withDatabase<T>(work: (db: DatabaseSync, keys: ObservationKeys) => HomeDatabaseResult<T>): { readonly value: T } | undefined {
+    return this.borrow(db => work(db, this.keys!));
   }
 
-  /** Actions read their queued records too, except for a preference snapshot which only needs stored settings. */
-  databaseForAction({ flushPending = true }: { flushPending?: boolean } = {}) {
+  /** An action's borrow: what waits is written first (unless only stored settings are needed), and a block that cannot be opened is its error. */
+  withDatabaseForAction<T>(work: (db: DatabaseSync, keys: ObservationKeys) => HomeDatabaseResult<T>, { flushPending = true }: { flushPending?: boolean } = {}): T {
     if (flushPending) this.flush();
-    const opened = this.database();
-    if (!opened) throw observationErrors.store_unavailable("工作记录库当前不可用");
-    return opened;
+    const done = this.withDatabase(work);
+    if (!done) throw observationErrors.store_unavailable("工作记录库当前不可用");
+    return done.value;
   }
 
   /**
    * A project was deleted (contract-design §6, `ProjectDeletedOwner`): drop what waits for it, delete what is kept, and turn its writes away
-   * until the catalog has a project of this id again. Idempotent; throws when the library cannot be written, so deletion retries it.
+   * until the catalog has a project of this id again. Idempotent; throws when the block cannot be written, so deletion retries it.
    */
   clearProject(projectId: string): void {
     this.cleared.add(projectId);
@@ -268,10 +293,8 @@ export class ObservationWriter {
     this.gaps = this.gaps.filter(gap => gap.key.project_id !== projectId);
     for (const [fold] of this.folds) this.folds.delete(fold);
     this.flush();
-    const db = this.tryOpen(true);
-    if (!db) throw new Error("observation store unavailable");
-    clearProjectRows(db, projectId);
-    collectUnreferenced(db);
+    const forgetting = OBSERVATION_HOME_TABLES.forgetProject!;
+    if (!this.borrow(db => homeTransaction(db, () => forgetting.forget(db, projectId), OBSERVATION_HOME_TABLES.owner), true)) throw new Error("observation store unavailable");
   }
 
   /** The person cleared a plugin's data (contract-design §6): its own records go, and the content of the calls it answered or made. */
@@ -279,10 +302,12 @@ export class ObservationWriter {
     // What waits is written first, so the clean-up below sees it: its calls keep their rows, their content goes like the rest.
     this.folds.clear();
     this.flush();
-    const db = this.tryOpen(true);
-    if (!db) throw new Error("observation store unavailable");
-    purgePluginRows(db, purge, this.options.env.now().toISOString());
-    collectUnreferenced(db);
+    const now = this.options.env.now().toISOString();
+    const done = this.borrow(db => homeTransaction(db, () => {
+      purgePluginRows(db, purge, now);
+      collectUnreferenced(db);
+    }, OBSERVATION_HOME_TABLES.owner), true);
+    if (!done) throw new Error("observation store unavailable");
   }
 
   /** Write what waits and mark the run as ended cleanly. */
@@ -290,9 +315,7 @@ export class ObservationWriter {
     if (this.closed) return;
     this.flush();
     this.closed = true;
-    try { this.db?.prepare("UPDATE writer_state SET value = '0' WHERE key = 'open'").run(); } catch { /* a closing Home: the next start reports the stretch */ }
-    this.statements.clear();
-    this.db?.close();
-    this.db = undefined;
+    if (!this.started) return;
+    try { this.borrow(db => { db.prepare("UPDATE writer_state SET value = '0' WHERE key = 'open'").run(); }, true); } catch { /* a closing Home: the next start reports the stretch */ }
   }
 }

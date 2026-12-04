@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { randomUUID } from "node:crypto";
 import { type ScheduleJobRecord, type ScheduleRegisterInput, type ScheduleWakeupControl, type ScheduleWakeupInput, type ScheduleWakeupReply } from "@molis-ai/molis-work-contracts/services/scheduler";
-import type { SandboxJson } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { ScheduleTaskDatabase } from "./tasks.js";
 import { scheduleErrors } from "./error.js";
 import { SCHEDULE_PLUGIN_ID } from "./manifest.js";
@@ -13,7 +13,7 @@ export const OPERATIONS_PER_INSTALLATION = 20;
 const DAY = 86_400_000;
 export interface ScheduledOperationIdentity { projectId: string; pluginId: string; installationId: string }
 export interface ScheduledOperationInput {
-  operation: string; at: string; repeat?: "none" | "daily" | "weekly"; input?: SandboxJson; inbox?: boolean;
+  operation: string; at: string; repeat?: "none" | "daily" | "weekly"; input?: JsonValue; inbox?: boolean;
 }
 export interface ScheduledOperationInstallation {
   installationId: string; generation: string; title: string; version: string;
@@ -21,7 +21,7 @@ export interface ScheduledOperationInstallation {
 }
 export interface ScheduledOperation {
   id: string; projectId: string; pluginId: string; installationId: string | null; installationGeneration: string | null;
-  pluginTitle: string; operationId: string; operationTitle: string; input: SandboxJson; inbox: boolean; link: string;
+  pluginTitle: string; operationId: string; operationTitle: string; input: JsonValue; inbox: boolean; link: string;
   jobId: string; jobOwner: string; repeat: "none" | "daily" | "weekly"; at: string;
   state: "enabled" | "paused" | "needs_confirmation" | "needs_review" | "completed"; detail: string | null;
 }

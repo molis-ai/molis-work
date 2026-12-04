@@ -59,6 +59,9 @@ function touched(before: ProjectDirectories, after: ProjectDirectories): string[
   return [...ids];
 }
 
+/** What this project platform provider registers, reserved from the Host's start (`platformActions()`). */
+export const PROJECT_WORKSPACE_DEFINITIONS: readonly ActionDefinition[] = [...Object.values(a), ...Object.values(materialRecentActions), ...Object.values(materialOriginActions)];
+
 /**
  * A project's inputs and output (specs/shared-sources-and-surfaces §3): `projects.directories.get@1` and its six changes. These are project
  * settings, not a Plugin's: they stay whichever Plugins the project enables, and change only the catalog's rows, never a folder. Each change
@@ -105,7 +108,7 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
     ...materialHandlers(projectId, materials, withCatalog).map(handler => ({ ...handler, availability: needsCatalog })),
   ];
   return { provider: { ...workspaceProvider, project_id: projectId },
-    definitions: [...Object.values(a), ...Object.values(materialRecentActions), ...Object.values(materialOriginActions)], handlers,
+    definitions: PROJECT_WORKSPACE_DEFINITIONS, handlers,
     availability: () => catalogOwner() || readOnly ? { available: true } : catalogUnavailable };
 }
 

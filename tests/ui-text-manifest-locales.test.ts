@@ -4,10 +4,8 @@ import test from "node:test";
 import { PLUGIN_LOCALE_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { actionPermissionDeclarations, defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TEXT_REF_LIMITS } from "@molis-ai/molis-work-contracts/platform/ui";
-import { assertContract } from "@molis-ai/molis-work-plugin-sandbox";
-import { inspectActionDeclarations, localizeManifestActions, localizeManifestPermissions, parsePluginManifest, sandboxLocaleProblems, sandboxPluginManifest, sandboxProjectedPermissions } from "@molis-ai/molis-work-plugin-sdk";
+import { inspectActionDeclarations, localizeManifestActions, localizeManifestPermissions, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
-import { packageContract } from "./fixtures/sandbox-package.js";
 
 // What a Manifest may say about its languages (FSS-52, specs/font-and-skin-system/spec.md §11). Reading the language files is slice T7's.
 
@@ -221,57 +219,4 @@ test("localized declaration TextRefs on permissions, read_groups and actions par
   // Standalone inspectActionDeclarations also refuses malformed action title_text / description_text.
   assert.ok(inspectActionDeclarations([{ ...query, action: { ...query.action, title_text: { literal: "a\nb" } } }], undefined).some(line => line.includes("title_text")));
   assert.ok(inspectActionDeclarations([{ ...query, action: { ...query.action, description_text: { key: "x.y", fallback: "nope" } } }], undefined).some(line => line.includes("description_text")));
-});
-
-test("sandbox contracts project localized permission_reasons, operation title_text/description_text and read_groups with validation", () => {
-  const base = packageContract("a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9");
-  const localized = {
-    ...base,
-    ui: { locales: { default: "en", available: ["en", "zh", "ja"], text_prefix: "notes" } },
-    permission_reasons: {
-      "storage:private": { key: "notes.perm.storage" },
-      "network:request": { key: "notes.perm.network" },
-    },
-    operations: base.operations.map(op => op.id === "notes.list"
-      ? { ...op, effects: { storage: ["read"], networkDomains: ["api.example.com"] }, title_text: { key: "notes.op.list.title" }, description_text: { key: "notes.op.list.desc" } }
-      : op),
-    read_groups: [{
-      group_id: "notes",
-      title: "笔记",
-      title_text: { key: "notes.rg.title" },
-      description: "笔记列表",
-      description_text: { key: "notes.rg.desc" },
-      operations: ["notes.list"],
-    }],
-  };
-  assertContract(localized);
-  const manifest = sandboxPluginManifest({
-    pluginId: localized.pluginId,
-    version: "1.0.0",
-    name: "Example notes",
-    publisher: { publisher_id: "example", signature: "ed25519:sha256:aa" },
-    presentation: false,
-    contract: localized,
-  });
-  assert.deepEqual(manifest.permissions[0]?.reason_text, { key: "notes.perm.storage" });
-  const projected = sandboxProjectedPermissions(manifest, { networkDomains: ["api.example.com"] }, localized.permission_reasons);
-  assert.deepEqual(projected.map(row => [row.permission, row.reason_text]), [["network:request", { key: "notes.perm.network" }]]);
-  const listAction = manifest.actions?.find(item => item.action.local_id === "notes.list");
-  assert.ok(listAction);
-  assert.deepEqual(listAction.action.title_text, { key: "notes.op.list.title" });
-  assert.deepEqual(listAction.action.description_text, { key: "notes.op.list.desc" });
-  assert.deepEqual(manifest.read_groups, [{
-    group_id: "notes",
-    title: "笔记",
-    title_text: { key: "notes.rg.title" },
-    description: "笔记列表",
-    description_text: { key: "notes.rg.desc" },
-    actions: [listAction.capability_id],
-  }]);
-  assert.equal(manifestProblems(manifest), "");
-
-  // Invalid sandbox localized fields are rejected by sandboxLocaleProblems and assertContract.
-  assert.ok(sandboxLocaleProblems({ ...localized, ui: undefined }).some(msg => msg.includes("ui.locales")));
-  assert.ok(sandboxLocaleProblems({ ...localized, read_groups: [{ ...localized.read_groups[0]!, operations: ["notes.missing"] }] }).some(msg => msg.includes("operations")));
-  assert.throws(() => assertContract({ ...localized, permission_reasons: { "storage:private": { key: "foreign.perm" } } }), { code: "sandbox.invalid_contract" });
 });

@@ -13,9 +13,7 @@ import { platformDefinition } from "./platform-definitions.js";
 import { buildEventContract, type PluginEventContract } from "./event-contract.js";
 import { pluginManifestDigest } from "./identity.js";
 import { persistReleaseArtifact, resolveInstalledEntry, startInstallInput } from "./supervisor-releases.js";
-import { UNSIGNED_TRUST, isHostTrust } from "./trust-rules.js";
 import { holdsFailedDatabaseUpgrade } from "./plugin-database-version.js";
-import type { PluginTrust } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { PluginActiveInstance, PluginContributionSource, PluginHostLifecycle } from "./lifecycle.js";
 import {
   type PluginRuntimeReleaseArtifactRepository,
@@ -40,19 +38,10 @@ export interface PluginSupervisorEntry {
   /** Latest Host-provided definition; kept as the manual upgrade candidate. */
   definition: PluginDefinition;
   deployment?: PluginDeployment;
-  /** Defaults to every permission the Manifest declares (install means grant). An entry of `host` trust does not use it: it holds every declared permission (`hostBuildGrants`). */
+  /** Defaults to every permission the Manifest declares (install means grant). Code the Host's build owns does not use it: it holds every declared permission (`hostBuildGrants`). */
   grants?: string[];
   /** Host-persisted initial enablement. False registers the entry without activating it. */
   enabled?: boolean;
-  /**
-   * The evidence the Host's start list has for this entry (ac-trust), given by the Host and never read from the definition; none
-   * means `unsigned`. With `host` (a definition of the Host's own build) the install record is moved onto this build on start
-   * whatever it holds (a higher or a lower version, or the same version with another Manifest digest, or this build holding other
-   * permissions than it declares), and no stored release is restored for it. Its grants follow `hostBuildGrants` whatever `grants`
-   * says: every declared permission; the Host agrees to the declarations of its Manifest that ask for consent. Every other entry keeps
-   * the rules that need a person's confirmation or a declared upgrade source (docs/releases/POLICY.md section 7).
-   */
-  trust?: PluginTrust;
   /** Trusted Host adapter for retaining and restoring this Native factory. */
   releaseArtifact?: {
     capture(): string | Promise<string>;
@@ -117,10 +106,17 @@ function safeMessage(error: unknown): string {
 
 type SupervisorRuntime = PluginRuntimeApi & {
   contribution(installId: string, source?: (source: PluginContributionSource) => void): PluginContribution | null;
+  /**
+   * Whether the Host's build owns a definition (`PluginOwners.owns`). Owned code's install record is moved onto this build on start
+   * whatever it holds, no stored release is restored for it and the Host agrees to its consents; every other entry keeps the rules that
+   * need a person's confirmation or a declared upgrade source (the version engine, retired in X-5a).
+   */
+  owns(definition: PluginDefinition): boolean;
 };
 
 export class PluginSupervisor implements PluginHostLifecycle {
   readonly #runtime: SupervisorRuntime;
+  readonly #owns = (definition: PluginDefinition): boolean => this.#runtime.owns(definition);
   readonly #hostCapabilities: readonly PluginCapabilityProvider[];
   readonly #releaseArtifacts?: PluginRuntimeReleaseArtifactRepository;
   /** Candidate definitions remain available for manual upgrade. */
@@ -162,7 +158,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
       if (entry.enabled === false) this.revoke(pluginId);
       let active: PluginSupervisorEntry;
       try {
-        active = await resolveInstalledEntry(entry, this.#runtime.list(), this.#releaseArtifacts, control?.assertCurrent);
+        active = await resolveInstalledEntry(entry, this.#runtime.list(), this.#owns, this.#releaseArtifacts, control?.assertCurrent);
         control?.assertCurrent?.();
       } catch (error) {
         control?.assertCurrent?.();
@@ -374,7 +370,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
     const records = this.#runtime.list();
     const candidates: PluginUpgradeCandidate[] = [];
     for (const [pluginId, entry] of this.#entries) {
-      if (isHostTrust(entry.trust ?? UNSIGNED_TRUST)) continue; // it follows the Host's build at start: the market has nothing to confirm for it
+      if (this.#runtime.owns(entry.definition)) continue; // it follows the Host's build at start: the market has nothing to confirm for it
       const target = entry.definition.manifest;
       const current = records.find(record => record.plugin_id === pluginId
         && record.publisher_signature === target.publisher.signature
@@ -404,7 +400,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
   }
 
   async #changeVersion(pluginId: string, definition: PluginDefinition | undefined, rollbackCode: boolean, options?: Parameters<PluginSupervisor["upgrade"]>[2]): Promise<PluginSupervisorState> {
-    const { grants, assertCurrent, assertCommitted, previousManifest, persistApproval } = options ?? {};
+    const { grants, assertCurrent, assertCommitted, previousManifest } = options ?? {};
     assertCurrent?.();
     const prior = this.#entries.get(pluginId), entry = definition ? { ...prior, definition: platformDefinition(definition) } : prior;
     // A switched-off install is not registered after a Host restart: the target stands in for its entry, and an
@@ -436,13 +432,13 @@ export class PluginSupervisor implements PluginHostLifecycle {
     this.#entries.set(pluginId, entry);
     this.#contracts.set(pluginId, candidateContract);
     try {
-      await persistReleaseArtifact(entry, this.#releaseArtifacts, assertCurrent);
+      await persistReleaseArtifact(entry, this.#owns, this.#releaseArtifacts, assertCurrent);
       assertCurrent?.();
       const receipt = rollbackCode ? await this.#runtime.rollback({ install_id: current.install_id, definition: entry.definition }) : await this.#runtime.upgrade({
         install_id: current.install_id,
         definition: entry.definition,
         deployment: entry.deployment ?? "local",
-        ...(grants ? { grants } : {}), assertCurrent, assertCommitted, previousManifest, persistApproval,
+        ...(grants ? { grants } : {}), assertCurrent, assertCommitted, previousManifest,
       });
       (assertCommitted ?? assertCurrent)?.();
       this.#activeEntries.set(pluginId, { ...entry, grants: receipt.install.grants });
@@ -542,9 +538,9 @@ export class PluginSupervisor implements PluginHostLifecycle {
     try {
       if (installId === null) {
         if (entry.definition.execution === "sandbox" && entry.grants === undefined) throw new Error("生成插件必须先确认安装权限，不能自动授予全部必需权限");
-        await persistReleaseArtifact(entry, this.#releaseArtifacts, assertCurrent);
+        await persistReleaseArtifact(entry, this.#owns, this.#releaseArtifacts, assertCurrent);
         assertCurrent?.();
-        const installed = this.#runtime.install(startInstallInput(entry, this.#runtime.list(), this.#entries));
+        const installed = this.#runtime.install(startInstallInput(entry, this.#runtime.list(), this.#entries, this.#owns));
         installId = installed.install.install_id;
         if (this.#revoked.has(pluginId) || (this.#epochs.get(pluginId) ?? 0) !== epoch) {
           return this.#revokedState(pluginId, installId);

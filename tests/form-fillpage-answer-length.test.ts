@@ -1,22 +1,18 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import vm from "node:vm";
-import { formFillPageHtml, FORM_ANSWER_FORMAT, FORM_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-form";
+import { formFillPageHtml, FORM_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-form";
 import type { FormQuestion, FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 
-// RAC-2725: the exported fill page caps an answer by characters (code points), exactly the rule the workbench's answer fields
-// (src/browser/fields.ts, T-234) apply: one emoji is one character, and a `maxlength` attribute (UTF-16 units) would stop an emoji
-// answer at half the limit. The cap runs after an input method finishes composing, never in the middle of a composition.
-//
-// The checks below run the handlers of the page that is actually shipped: the page's own script builds the questions and binds
-// its listeners against a minimal DOM, and the unmodified `buildFields` source of the workbench fields is executed the same way.
-// Both are then driven with the same emoji / ASCII / mixed boundary answers, so a page whose `input` handler is gone fails here
-// instead of being covered by a text match on the template (the text match is kept as structural evidence only).
+// B2 F2 (decision 70): neither the exported fill page nor the workbench's answer fields (src/browser/fields.ts) bound an answer's
+// length. The checks below run the handlers of the page that is actually shipped against a minimal DOM, and the workbench client
+// bundle the same way, and drive them with long emoji / ASCII / mixed answers: the box keeps what was typed, and the saved answer
+// file carries it whole.
 
 type Listener = (event: { preventDefault(): void; stopPropagation(): void; target?: FakeElement }) => void;
 
@@ -102,7 +98,7 @@ class FakeSelect extends FakeElement { constructor() { super("select"); } }
 class FakeLabel extends FakeElement { constructor() { super("label"); } }
 class FakeOption { constructor(readonly text: string, readonly value: string) {} }
 const createFakeElement = (tag: string): FakeElement => tag === "input" ? new FakeInput() : tag === "select" ? new FakeSelect() : tag === "label" ? new FakeLabel() : new FakeElement(tag);
-class FakeBlob { constructor(readonly parts: unknown[]) {} }
+class FakeBlob { static made: FakeBlob[] = []; constructor(readonly parts: unknown[]) { FakeBlob.made.push(this); } }
 
 const descendants = (root: FakeElement): FakeElement[] => root.children.flatMap(child => [child, ...descendants(child)]);
 
@@ -165,7 +161,7 @@ const runFillPage = (form: FormRecord) => {
   vm.runInContext(script, context, { filename: "fillpage.js" });
   const input = page.byId("qs").querySelectorAll("input").find(node => node.type === "text");
   assert.ok(input instanceof FakeInput, "the page built the answer box");
-  return { html, input, error: page.byId("e") };
+  return { html, input, error: page.byId("e"), form: page.byId("f") };
 };
 
 /**
@@ -245,96 +241,27 @@ const settle = async () => { for (let index = 0; index < 20; index += 1) await n
 
 const textQuestion = (): FormQuestion => ({ id: "words", title: "备注", type: "text" });
 
-test("RAC-2725 the shipped fill page handlers and the workbench fields cap the same answers by characters", async t => {
-  const home = await mkdtemp(join(tmpdir(), "form-fillpage-cap-"));
+test("B-F2 the shipped fill page and the workbench fields keep a long answer as typed, and the saved answer file carries it whole", async t => {
+  const home = await mkdtemp(join(tmpdir(), "form-fillpage-long-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const store = openFormStore(home, "a");
   let form: FormRecord;
-  try { form = store.receive("fillpage-cap", "长度", [textQuestion()]); }
+  try { form = store.receive("fillpage-long", "长度", [textQuestion()]); }
   finally { store.close(); }
 
   const page = runFillPage(form);
-  const limit = Number(/每题回答最多 (\d+) 个字/u.exec(page.html)?.[1]);
-  assert.equal(limit, 4000, "the page names FORM_ANSWER_LIMIT");
   const workbench = await runWorkbenchFillPage(form);
-  const inputs = ["", "a", "🟢", "a".repeat(limit - 1), "a".repeat(limit), "a".repeat(limit + 1),
-    "🟢".repeat(limit / 2), "🟢".repeat(limit / 2 + 1), "🟢".repeat(limit), "🟢".repeat(limit + 1),
-    "a".repeat(limit - 1) + "🟢", "🟢" + "a".repeat(limit), "a".repeat(limit * 2) + "🟢", "混🟢".repeat(limit / 2)];
-  for (const text of inputs) {
+  for (const text of ["a".repeat(4001), "🟢".repeat(4001), "混🟢".repeat(5000)]) {
     page.input.value = text; page.input.fire("input");
     workbench.input.value = text; workbench.input.fire("input");
-    const fromPage = page.input.value, fromFields = workbench.input.value;
-    assert.equal(fromPage, fromFields, `the page and the fields agree on ${[...text].length} characters (${JSON.stringify(text.slice(0, 8))}…)`);
-    assert.equal(fromPage, [...text].slice(0, limit).join(""), `the same characters the form keeps: ${[...text].length} in`);
-    assert.ok([...fromPage].length <= limit, "at most the form's characters");
-    assert.doesNotMatch(fromPage, /[\uD800-\uDBFF]$/u, "never leaves half a character at its end");
+    assert.equal(page.input.value, text, `the fill page keeps ${[...text].length} characters as typed`);
+    assert.equal(workbench.input.value, text, `the workbench fields keep ${[...text].length} characters as typed`);
+    assert.equal(page.error.textContent, "", "and no length line shows");
   }
-
-  // Structural evidence only (kept from the first round): a text match proves the template says it, not that the handlers run.
-  const fieldsSource = await readFile(new URL("../plugins/native/form/src/browser/fields.ts", import.meta.url), "utf8");
-  assert.match(fieldsSource, /input\.value\.length > FORM_ANSWER_LIMIT && \[\.\.\.input\.value\]\.length > FORM_ANSWER_LIMIT/u, "fields.ts counts characters, not units");
-  assert.match(fieldsSource, /\[\.\.\.input\.value\]\.slice\(0, FORM_ANSWER_LIMIT\)\.join\(""\)/u, "and cuts at whole characters");
-  const { html } = page;
-  assert.match(html, /addEventListener\("compositionstart"/u, "the page binds a composition start handler");
-  assert.match(html, /addEventListener\("compositionend"/u, "the page binds a composition end handler");
-  assert.match(html, /addEventListener\("input", capNow\)/u, "the page binds its cap to input events");
-  assert.doesNotMatch(html, /maxLength/u, "no maxlength attribute: it counts UTF-16 units and would stop an emoji answer at half the limit");
-});
-
-test("RAC-2725 the fill page does not cap during an input method composition and caps once it ends", async t => {
-  const home = await mkdtemp(join(tmpdir(), "form-fillpage-compose-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
-  const store = openFormStore(home, "a");
-  let form: FormRecord;
-  try { form = store.receive("fillpage-compose", "组词", [textQuestion()]); }
-  finally { store.close(); }
-  const page = runFillPage(form), input = page.input, error = page.error;
-  const limit = Number(/每题回答最多 (\d+) 个字/u.exec(page.html)?.[1]);
-  assert.ok(input.hasListeners("compositionstart") && input.hasListeners("compositionend") && input.hasListeners("input"),
-    "the page's answer box actually carries the three handlers (not just their names in the template)");
-
-  // An over-limit answer arrives while the input method is still composing: the box keeps it whole, and no too-long line shows yet.
-  const duringComposition = "🟢".repeat(limit + 1);
-  assert.ok([...duringComposition].length > limit, `${[...duringComposition].length} characters is over the limit`);
-  input.fire("compositionstart");
-  input.value = duringComposition;
-  input.fire("input");
-  assert.equal(input.value, duringComposition, "the box is not cut in the middle of a composition");
-  assert.equal(error.textContent, "", "and the too-long line waits for the composition to end");
-
-  // The composition ends: the cap now runs, to whole characters, and says the page's own too-long sentence.
-  input.fire("compositionend");
-  assert.equal(input.value, "🟢".repeat(limit), "the cap runs when the composition ends, at whole characters");
-  assert.match(error.textContent, new RegExp(`每题回答最多 ${limit} 个字`, "u"), "the page's own too-long sentence is shown");
-
-  // Once no composition is running, ordinary typing is capped as it goes, and coming back under the limit clears the line.
-  input.value = "a".repeat(limit + 1);
-  input.fire("input");
-  assert.equal(input.value, "a".repeat(limit), "typing is capped as it goes");
-  input.value = "短回答";
-  input.fire("input");
-  assert.equal(input.value, "短回答", "an answer under the limit is untouched");
-  assert.equal(error.textContent, "", "and the too-long line is cleared");
-});
-
-// RAC-2725 (second half): an answer file's size is checked in UTF-8 bytes, the size people see on disk, not in UTF-16 units, so a
-// file over 400,000 bytes is refused however few units its text takes.
-test("RAC-2725 an answer file over 400,000 UTF-8 bytes is refused, even when its UTF-16 units are under the limit", async t => {
-  const home = await mkdtemp(join(tmpdir(), "form-import-bytes-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
-  const store = openFormStore(home, "a");
-  try {
-    const form = store.receive("bytes-answer", "大小", [{ id: "q", title: "备注", type: "text" }]);
-    const answer = (answerId: string, pad: string) => ({ name: `${answerId}.molis-answer.json`, content: JSON.stringify({ format: FORM_ANSWER_FORMAT,
-      form_id: form.id, form_version: form.version, answer_id: answerId, submitted_at: "2026-10-31T00:00:00.000Z", questions: form.questions,
-      answers: { q: "好" }, pad }) });
-    const small = answer("bytes-answer-01", "");
-    assert.equal(store.importAnswers(form.id, [small]).imported, 1, "a small answer imports");
-    const multibyte = answer("bytes-answer-02", "汉".repeat(140_000));
-    assert.ok(multibyte.content.length < 400_000 && Buffer.byteLength(multibyte.content) > 400_000,
-      `${multibyte.content.length} UTF-16 units but ${Buffer.byteLength(multibyte.content)} UTF-8 bytes`);
-    const refused = store.importAnswers(form.id, [multibyte]);
-    assert.deepEqual([refused.imported, refused.rejected.length], [0, 1], "the file is refused, not imported");
-    assert.match(refused.rejected[0]!.reason, /文件过大/u, "and named as too large");
-  } finally { store.close(); }
+  FakeBlob.made.length = 0;
+  page.form.fire("submit");
+  assert.equal(page.error.textContent, "", "the long answer is not refused on submit");
+  const saved = JSON.parse(String(FakeBlob.made.at(-1)?.parts[0])) as { answers: Record<string, string> };
+  assert.equal(saved.answers.words, "混🟢".repeat(5000), "the saved answer file carries the answer whole");
+  assert.doesNotMatch(page.html, /maxLength/u, "no maxlength attribute bounds the box");
 });

@@ -10,6 +10,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { TODO_DATABASE, TODO_ACTIONS as TODO_ALL_ACTIONS, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, parseTodoQuickText, todoActions as actions, todoDue, todoManifest, todoSearchActions, type TodoListResult, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 const TODAY = "2026-09-28";
 
 /**
@@ -23,7 +24,7 @@ function partition(t: { after(fn: () => void): void }, home: string, project_id:
     definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY, now }) });
   t.after(() => store.close());
   const as = (audience: ActionCallContext["audience"]) =>
-    bindActionClient(service, () => ({ actor_id: audience === "user" ? "web-user" : "assistant", project_id, audience, permissions: TODO_ACTION_PERMISSIONS }));
+    bindActionClient(service, () => ({ actor_id: audience === "user" ? "web-user" : "assistant", project_id, audience, principal: simulatedPrincipal(audience), permissions: TODO_ACTION_PERMISSIONS }));
   return { store, service, me: as("user"), agent: as("agent") };
 }
 
@@ -59,23 +60,25 @@ test("each partition keeps its own todos: a list holds only its own, another par
   assert.deepEqual(titles(await f.agent.invoke(actions.list, {})), ["个人的事"]);
   assert.deepEqual(titles(await f.inA.invoke(actions.list, {})), ["A 项目的事"]);
   await assert.rejects(f.me.invoke(actions.get, { id: inA.id }), { code: "todo.not_found" });
-  await assert.rejects(f.agent.invoke(actions.update, { id: inA.id, expected_revision: inA.revision, title: "越界修改" }), { code: "todo.not_found" });
-  const outside = bindActionClient(f.service, () => ({ actor_id: "web-user", project_id: null, audience: "user" as const, permissions: TODO_ACTION_PERMISSIONS }));
+  await assert.rejects(f.agent.invoke(actions.update, { id: inA.id, read_revision: inA.revision, title: "越界修改" }), { code: "todo.not_found" });
+  const outside = bindActionClient(f.service, () => ({ actor_id: "web-user", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: TODO_ACTION_PERMISSIONS }));
   await assert.rejects(outside.invoke(actions.list, {}), { code: "actions.project_required" });
 });
 
-test("revisions refuse stale writes; the person's edits are recorded and the Assistant cannot set importance", async t => {
+test("fields land on the todo as it is now; the person's edits are recorded and the Assistant cannot set importance", async t => {
   const f = fixture(t);
   const created = await f.agent.invoke(actions.create, { title: "发送新版方案", due_date: "2026-10-02" });
   assert.equal(created.item.sources[0]!.kind, "assistant");
   assert.deepEqual(created.item.edited_fields, []);
-  const byAgent = await f.agent.invoke(actions.update, { id: created.item.id, expected_revision: 1, notes: "预算等小李确认" });
+  // An Agent's save names no version it must match (D-29): Todo merges what changed since instead of refusing (roadmap item 75).
+  const byAgent = await f.agent.invoke(actions.update, { id: created.item.id, notes: "预算等小李确认" });
   assert.deepEqual(byAgent.item.edited_fields, []);
-  await assert.rejects(f.me.invoke(actions.update, { id: created.item.id, expected_revision: 1, title: "旧版本上的修改" }), { code: "todo.conflict" });
-  const byMe = await f.me.invoke(actions.update, { id: created.item.id, expected_revision: 2, due_date: "2026-10-05", important: true });
+  // Other fields land on the todo as it is now, whatever revision was read.
+  const byMe = await f.me.invoke(actions.update, { id: created.item.id, read_revision: 1, due_date: "2026-10-05", important: true });
   assert.deepEqual([...byMe.item.edited_fields].sort(), ["due_date", "important"]);
-  await assert.rejects(f.agent.invoke(actions.update, { id: created.item.id, expected_revision: byMe.item.revision, important: false }), { code: "todo.forbidden" });
-  const unchanged = await f.me.invoke(actions.update, { id: created.item.id, expected_revision: 3, due_date: "2026-10-05" });
+  assert.equal(byMe.item.notes, "预算等小李确认");
+  await assert.rejects(f.agent.invoke(actions.update, { id: created.item.id, read_revision: byMe.item.revision, important: false }), { code: "todo.forbidden" });
+  const unchanged = await f.me.invoke(actions.update, { id: created.item.id, due_date: "2026-10-05" });
   assert.equal(unchanged.change_id, null);
   assert.equal(unchanged.item.revision, 3);
   // A day that does not exist and a reminder without its time zone fail the declared formats before Todo sees them.
@@ -86,24 +89,54 @@ test("revisions refuse stale writes; the person's edits are recorded and the Ass
   assert.deepEqual(history.history.map(change => [change.kind, change.actor]), [["update", "user"], ["update", "assistant"], ["create", "assistant"]]);
 });
 
-test("an Agent changes a todo only from the revision it read; the person's own page may leave it out", async t => {
+// Roadmap item 75 (保存合并): was "a title or notes rewrite from an older read is refused" (todo.conflict).
+test("保存合并: a title or notes written from an older read merges by line with what changed since, and both versions of the same part are kept and marked", async t => {
+  const f = fixture(t);
+  const { item } = await f.me.invoke(actions.create, { title: "发送新版方案", notes: "第一行\n第二行" });
+  const read = { read_revision: item.revision, read_title: item.title, read_notes: item.notes };
+  await f.agent.invoke(actions.update, { id: item.id, notes: "第一行\n第二行\n预算等小李确认" });
+  // A different line changed on each side: both land, nothing is marked.
+  const apart = await f.me.invoke(actions.update, { id: item.id, ...read, title: "发送新版方案给小李", notes: "第一行（改）\n第二行" });
+  assert.equal(apart.item.title, "发送新版方案给小李");
+  assert.equal(apart.item.notes, "第一行（改）\n第二行\n预算等小李确认");
+  assert.deepEqual(apart.item.notes_marks, []);
+  assert.equal(apart.item.other_title, null);
+  // The same line changed differently: mine stays, theirs follows it and is marked; the other title is kept beside mine.
+  const again = { read_revision: apart.item.revision, read_title: apart.item.title, read_notes: apart.item.notes };
+  await f.agent.invoke(actions.update, { id: item.id, title: "发送方案终版", notes: "第一行（改）\n第二行（助理）\n预算等小李确认" });
+  const both = await f.me.invoke(actions.update, { id: item.id, ...again, title: "发送方案给小李", notes: "第一行（改）\n第二行（我）\n预算等小李确认" });
+  assert.equal(both.item.title, "发送方案给小李");
+  assert.equal(both.item.other_title, "发送方案终版");
+  assert.equal(both.item.notes, "第一行（改）\n第二行（我）\n第二行（助理）\n预算等小李确认");
+  assert.deepEqual(both.item.notes_marks, [{ start: 2, text: "第二行（助理）\n" }]);
+  assert.deepEqual([...both.item.edited_fields].sort(), ["notes", "title"]);
+  // Editing the marked line away drops its mark; saving the title again from what is now there clears the other title.
+  const settled = await f.me.invoke(actions.update, { id: item.id, read_revision: both.item.revision, read_notes: both.item.notes,
+    notes: "第一行（改）\n第二行（我）\n预算等小李确认" });
+  assert.deepEqual(settled.item.notes_marks, []);
+  assert.equal(settled.item.other_title, "发送方案终版");
+  const retitled = await f.me.invoke(actions.update, { id: item.id, read_revision: settled.item.revision, read_title: settled.item.title, title: "发送方案给小李（定）" });
+  assert.equal(retitled.item.other_title, null);
+  // Without read_revision the text is a whole replacement, as given.
+  const whole = await f.agent.invoke(actions.update, { id: item.id, notes: "只剩这一行" });
+  assert.equal(whole.item.notes, "只剩这一行");
+});
+
+test("D-29 an Agent may change a todo without the revision it read; a revision it does give is merged over, not refused", async t => {
   const f = fixture(t);
   const { item } = await f.agent.invoke(actions.create, { title: "约设计评审" });
-  // Every write that changes an existing todo declares the revision it was read at, so the platform refuses an Agent's write without
-  // one (actions.version_required) before Todo runs: without it, a model would overwrite a newer edit unseen. Nothing of Todo's own repeats it.
-  const refused = { code: "actions.version_required", message: /expected_revision/u };
-  await assert.rejects(f.agent.invoke(actions.update, { id: item.id, notes: "没读过就改" }), refused);
-  await assert.rejects(f.agent.invoke(actions.status, { id: item.id, status: "doing" }), refused);
-  await assert.rejects(f.agent.invoke(actions.archive, { id: item.id, archived: true }), refused);
-  await assert.rejects(f.agent.invoke(actions.link, { id: item.id, add: { kind: "goal", subject: { kind: "goal", id: "g-1" }, title: "设计评审", relation: null, outcome: null, open: null } }), refused);
-  await assert.rejects(f.agent.invoke(actions.remove, { id: item.id }), refused);
-  await assert.rejects(f.agent.invoke(actions.batch, { ids: [item.id], change: { status: "doing" } }), refused);
-  await assert.rejects(f.agent.invoke(actions.batch, { ids: [item.id], change: { status: "doing" }, expected_revisions: {} }), refused, "every todo of a batch names its revision");
-  assert.equal((await f.me.invoke(actions.get, { id: item.id })).item.revision, 1, "nothing was written");
-  // With the revision it read, the same writes go through; the person's page still writes without one.
-  const moved = await f.agent.invoke(actions.status, { id: item.id, status: "doing", expected_revision: 1 });
-  const batched = await f.agent.invoke(actions.batch, { ids: [item.id], change: { status: "open" }, expected_revisions: { [item.id]: moved.item.revision } });
+  // The platform no longer requires a read version of anyone (D-29), and Todo no longer refuses an older one (roadmap item 75).
+  const unread = await f.agent.invoke(actions.update, { id: item.id, notes: "没带版本也能改" });
+  assert.equal(unread.item.notes, "没带版本也能改");
+  // Status and batch land on the todo as it is (decision 70).
+  const moved = await f.agent.invoke(actions.status, { id: item.id, status: "doing" });
+  const batched = await f.agent.invoke(actions.batch, { ids: [item.id], change: { status: "open" } });
   assert.equal(batched.changed_count, 1);
+  // A save from the revision read before those writes lands, merged over the notes written since.
+  const stale = await f.agent.invoke(actions.update, { id: item.id, read_revision: item.revision, read_notes: item.notes, notes: "按旧版本改" });
+  assert.equal(stale.item.revision, moved.item.revision + 2);
+  assert.equal(stale.item.notes, "按旧版本改\n没带版本也能改");
+  assert.deepEqual(stale.item.notes_marks, [{ start: 1, text: "没带版本也能改" }]);
   const mine = await f.me.invoke(actions.update, { id: item.id, notes: "我自己改的" });
   assert.equal(mine.item.notes, "我自己改的");
 });
@@ -114,7 +147,7 @@ test("status, completion and archiving; archiving needs a closed todo and reopen
   await assert.rejects(f.me.invoke(actions.archive, { id: item.id, archived: true }), { code: "todo.invalid" });
   const done = await f.me.invoke(actions.status, { id: item.id, status: "done" });
   assert.ok(done.item.completed_at);
-  const archived = await f.me.invoke(actions.archive, { id: item.id, archived: true, expected_revision: done.item.revision });
+  const archived = await f.me.invoke(actions.archive, { id: item.id, archived: true });
   assert.ok(archived.item.archived_at);
   assert.equal((await f.me.invoke(actions.list, { view: "closed" })).items.length, 0);
   assert.equal((await f.me.invoke(actions.list, { archived: true })).items.length, 1);
@@ -147,6 +180,12 @@ test("batches apply all or nothing and undo together; an undo never discards a l
   const undone = await f.me.invoke(actions.revert, { change_id: status.change_id! });
   assert.equal(undone.items[0]!.status, "open");
   assert.equal(undone.items[0]!.completed_at, null);
+
+  // B2 T2: a batch holds as many todos as the person selected; nothing caps it at 200.
+  const many: string[] = [];
+  for (let i = 0; i < 201; i++) many.push((await f.me.invoke(actions.create, { title: "批量 " + i })).item.id);
+  const all = await f.me.invoke(actions.batch, { ids: many, change: { status: "doing" } });
+  assert.equal(all.changed_count, 201);
 });
 
 test("undoing a create removes it; request_id replays instead of creating twice; delete removes history", async t => {
@@ -160,8 +199,7 @@ test("undoing a create removes it; request_id replays instead of creating twice;
   await assert.rejects(f.me.invoke(actions.get, { id: first.item.id }), { code: "todo.not_found" });
 
   const other = await f.me.invoke(actions.create, { title: "要删掉的" });
-  await assert.rejects(f.me.invoke(actions.remove, { id: other.item.id, expected_revision: 9 }), { code: "todo.conflict" });
-  assert.deepEqual(await f.me.invoke(actions.remove, { id: other.item.id, expected_revision: 1 }), { deleted: true, id: other.item.id });
+  assert.deepEqual(await f.me.invoke(actions.remove, { id: other.item.id }), { deleted: true, id: other.item.id });
   await assert.rejects(f.me.invoke(actions.revert, { change_id: other.change_id }), { code: "todo.not_found" });
 });
 
@@ -199,7 +237,7 @@ test("a request row written before ids were kept per caller holds the raw id: it
   assert.deepEqual([retry.replayed, retry.item.id], [true, again.item.id], "and from then on it is kept under the caller's key");
   // The old row is still a plain row of its todo: deleting or undoing that todo takes it away, and the id is free again.
   assert.equal((rows.get("SELECT COUNT(*) AS n FROM todo_requests WHERE item_id = ?", [before.id]) as { n: number }).n, 1);
-  await f.me.invoke(actions.remove, { id: before.id, expected_revision: before.revision });
+  await f.me.invoke(actions.remove, { id: before.id });
   assert.equal((rows.get("SELECT COUNT(*) AS n FROM todo_requests WHERE item_id = ?", [before.id]) as { n: number }).n, 0);
   assert.deepEqual((await f.me.invoke(actions.list, { view: "all" })).items.map(item => item.id), [again.item.id]);
 });
@@ -216,8 +254,7 @@ test("links: todo relations read from both ends; unreachable todos cannot be lin
   await assert.rejects(f.me.invoke(actions.link, { id: send.id, add: { kind: "todo", subject: { kind: "todo_item", id: wait.id }, title: "重复" } }), { code: "todo.invalid" });
   // A todo of another partition is not here to link to.
   const other = (await f.inA.invoke(actions.create, { title: "A 的事" })).item;
-  const sendNow = (await f.me.invoke(actions.get, { id: send.id })).item;
-  await assert.rejects(f.agent.invoke(actions.link, { id: send.id, expected_revision: sendNow.revision, add: { kind: "todo", subject: { kind: "todo_item", id: other.id }, title: "A 的事", relation: "related", open: null, outcome: null } }), { code: "todo.not_found" });
+  await assert.rejects(f.agent.invoke(actions.link, { id: send.id, add: { kind: "todo", subject: { kind: "todo_item", id: other.id }, title: "A 的事", relation: "related", open: null, outcome: null } }), { code: "todo.not_found" });
   const outcome = await f.me.invoke(actions.link, { id: send.id, add: { kind: "outcome", subject: { kind: "page", id: "doc-1" }, title: "回复张总的草稿", outcome: "draft", open: { surface: "pages", id: "doc-1" } } });
   assert.equal(outcome.item.links.length, 2);
   const undone = await f.me.invoke(actions.revert, { change_id: outcome.change_id });
@@ -273,13 +310,13 @@ test("search entries and the object reader read this partition's todos", async t
   await assert.rejects(f.agent.invoke(todoSearchActions.subject, { subject_id: inA.id }), { code: "todo.not_found" });
   assert.equal((await f.agentA.invoke(todoSearchActions.subject, { subject_id: inA.id })).title, "A 项目的事");
   // What the person changed is said in the page's words, not as stored field names (search shows this text).
-  const changed = await f.me.invoke(actions.update, { id: mine.id, expected_revision: mine.revision, due_date: "2026-10-05", planned_date: "2026-10-02" });
+  await f.me.invoke(actions.update, { id: mine.id, due_date: "2026-10-05", planned_date: "2026-10-02" });
   const edited = (await f.agent.invoke(todoSearchActions.subject, { subject_id: mine.id })).content;
   assert.match(edited, /你手动改过：(截止日期、计划处理日期|计划处理日期、截止日期)/u);
   assert.doesNotMatch(edited, /due_date|planned_date/u);
   // Archived reads as gone from use (the readers' shared convention), though Todo still lists it under 已归档.
-  const done = await f.me.invoke(actions.status, { id: mine.id, status: "done", expected_revision: changed.item.revision });
-  await f.me.invoke(actions.archive, { id: mine.id, archived: true, expected_revision: done.item.revision });
+  await f.me.invoke(actions.status, { id: mine.id, status: "done" });
+  await f.me.invoke(actions.archive, { id: mine.id, archived: true });
   await assert.rejects(f.agent.invoke(todoSearchActions.subject, { subject_id: mine.id }), { code: "todo.not_found" });
 });
 
@@ -309,15 +346,16 @@ test("quick entry reads due dates, planned days and reminders without a model, a
   assert.equal(monthEnd.parts[0]!.date, "2026-09-30");
 });
 
-test("reminders: due once, late when missed, not delivered after 48 hours, gone once acknowledged or done", async t => {
+test("reminders: due once, late when missed, still delivered days later (B2 T1), gone once acknowledged or done", async t => {
   let clock = new Date("2026-09-28T10:30:00+08:00");
   const f = fixture(t, () => clock);
   const soon = (await f.me.invoke(actions.create, { title: "交报销单", remind_at: "2026-09-28T10:00:00+08:00" })).item;
   const missed = (await f.me.invoke(actions.create, { title: "给妈妈打电话", remind_at: "2026-09-27T20:00:00+08:00" })).item;
-  await f.me.invoke(actions.create, { title: "太久以前", remind_at: "2026-09-25T09:00:00+08:00" });
+  const old = (await f.me.invoke(actions.create, { title: "三天前", remind_at: "2026-09-25T09:00:00+08:00" })).item;
   await f.me.invoke(actions.create, { title: "还没到", remind_at: "2026-09-28T18:00:00+08:00" });
   const due = await f.me.invoke(actions.dueReminders, {});
-  assert.deepEqual(due.reminders.map(entry => [entry.item.title, entry.late]), [["给妈妈打电话", true], ["交报销单", false]]);
+  assert.deepEqual(due.reminders.map(entry => [entry.item.title, entry.late]), [["三天前", true], ["给妈妈打电话", true], ["交报销单", false]]);
+  await f.me.invoke(actions.acknowledgeReminder, { id: old.id, remind_at: old.remind_at! });
   const acked = await f.me.invoke(actions.acknowledgeReminder, { id: soon.id, remind_at: soon.remind_at! });
   assert.ok(acked.item.reminder_acknowledged_at);
   assert.equal(acked.item.revision, soon.revision, "知道了不改待办本身");
@@ -499,10 +537,6 @@ test("ARF-5 mixed and empty batches count only recorded changes and stale observ
   assert.equal(empty.changed_count, 0);
   const unchanged = await f.me.invoke(actions.batch, { ids: [dated.id, undated.id], change: { status: "open" } });
   assert.equal(unchanged.batch_id, null);
-  await f.me.invoke(actions.update, { id: undated.id, title: "Later edit" });
-  await assert.rejects(f.me.invoke(actions.batch, { ids: [dated.id, undated.id], change: shift,
-    expected_revisions: { [undated.id]: undated.revision } }), { code: "todo.conflict" });
-  assert.equal((await f.me.invoke(actions.get, { id: dated.id })).item.planned_date, TODAY);
   const mixed = await f.me.invoke(actions.batch, { ids: [dated.id, undated.id], change: shift });
   assert.equal(mixed.changed_count, 1);
   assert.ok(mixed.batch_id);

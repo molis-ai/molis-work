@@ -11,8 +11,8 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import {
   homeStores, installedArtifacts, artifactTypeDeclarations, existingPartitionPluginHost,
-  DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, molisWorkHostProjectReference, seedDemoBoard,
-} from "@molis-ai/molis-work-app-local-host";
+  DEMO_PROJECT_ID, HOST_CODE_OWNERS, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, molisWorkHostProjectReference, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { ownsDefinition } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 
 // W3-06 D0: the plumbing the Home-level services stand on. A plugin platform takes a position on its Home (the Home it can
@@ -62,10 +62,10 @@ async function homeWithProjects(directory: string, ...names: string[]) {
   } finally { catalog.close(); }
 }
 
-const asUser = (projectId: string): ActionCallContext => ({ actor_id: "web-user", project_id: projectId, audience: "user", permissions: [] });
+const asUser = (projectId: string): ActionCallContext => ({ actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
 const pluginsSeen = async (host: MolisWorkLocalHost, reference: { project_id: string; storage_key: string }, ...ids: string[]) =>
   (await host.actionClient(reference).discover(asUser(reference.project_id))).filter(row => ids.includes(row.provider.plugin_id ?? ""));
-const fixtured = (home: string, ...project: PluginDefinition[]) => new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project } });
+const fixtured = (home: string, ...project: PluginDefinition[]) => new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, pluginFixtures: { project } });
 
 /** Everything `createPluginPlatform` needs except what the test is about: its Home. */
 function platformParts(directory: string, reference?: { project_id: string; storage_key: string }) {
@@ -163,7 +163,7 @@ test("a plugin id may appear once in a start list: a fixture cannot stand in for
     const item = platformParts(directory);
     try {
       const platform = createPluginPlatform({ ...item.options, home: null });
-      await assert.rejects(platform.start([{ definition: probe(), trust: { level: "host" } }, { definition: probe({ signature: "a-second-copy" }) }]),
+      await assert.rejects(platform.start([{ definition: registerHostCode(probe()) }, { definition: probe({ signature: "a-second-copy" }) }]),
         new RegExp(PROBE.replaceAll(".", "\\.")));
       assert.deepEqual(platform.supervisor.states(), []);
     } finally { item.store.close(); }
@@ -172,15 +172,16 @@ test("a plugin id may appear once in a start list: a fixture cannot stand in for
 test("a fixture given to a Host starts in the project's platform beside the shipped plugins, answers through the Host's action client, and is not a shipped plugin",
   withDirectory(async directory => {
     const { home, projects: [reference] } = await homeWithProjects(directory, "夹具");
-    const host = fixtured(home, probe());
+    const fixture = probe(), host = fixtured(home, fixture);
     try {
       const rows = await pluginsSeen(host, reference!, PROBE, SHIPPED);
       const own = rows.filter(row => row.provider.plugin_id === PROBE);
       assert.deepEqual(own.map(row => [row.capability_id, row.availability.available]), [[`${PROBE}.hello`, true]]);
       assert.ok(rows.some(row => row.provider.plugin_id === SHIPPED), "the shipped plugins still start");
-      // Not on the Host's own start list, so it is the installation that answers, not the plugin id a shipped plugin would carry.
-      assert.notEqual(own[0]!.provider.provider_id, PROBE);
-      assert.equal(own[0]!.provider.provider_id, own[0]!.provider.plugin_install_id);
+      // Not a shipped plugin: the Host's build does not own it (S-75 ⑥ admits it only as the test's own object). Like every in-process
+      // installation it answers as its plugin id (`resolveActionProviderId`), which no shipped plugin can share (`assertInstallIdentity`).
+      assert.equal(ownsDefinition(HOST_CODE_OWNERS, fixture), false);
+      assert.equal(own[0]!.provider.provider_id, PROBE);
       assert.equal(await host.actionClient(reference!).invoke(asUser(reference!.project_id), hello(PROBE), {}), `hello from ${PROBE}`);
     } finally { await host.close(); }
   }));
@@ -227,13 +228,14 @@ test("a fixture that cannot run the way the Host runs a plugin stops the project
       const declared = existingPartitionPluginHost(home)!.plugins();
       assert.ok(declared.includes("e09bb1cc-e709-492a-a1f8-b27ed89514c8"));
       assert.ok(!declared.includes(SECOND));
-      // A sandboxed definition is not a plugin the Host runs itself: assembling the project's plugins refuses it with its reason (W3-06-F-01).
-      await assert.rejects(pluginsSeen(sandbox, sandboxed!, PROBE, SECOND, SHIPPED), /沙箱执行/u);
+      // A definition marked `execution: "sandbox"` is an installed code package, not a plugin the Host runs itself: assembling the
+      // project's plugins refuses it with its reason (W3-06-F-01).
+      await assert.rejects(pluginsSeen(sandbox, sandboxed!, PROBE, SECOND, SHIPPED), /是装进来的代码包；夹具是宿主自己运行的测试插件/u);
     } finally {
       // The Host cannot assemble that project's plugins to release them either; it says so, with the same reason.
       await assert.rejects(sandbox.close(), (error: unknown) => {
         const said = [error, ...(error instanceof AggregateError ? error.errors : [])].map(item => item instanceof Error ? item.message : String(item)).join(" ");
-        assert.match(said, /沙箱执行/u);
+        assert.match(said, /是装进来的代码包；夹具是宿主自己运行的测试插件/u);
         return true;
       });
     }

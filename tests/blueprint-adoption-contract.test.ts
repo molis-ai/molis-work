@@ -8,7 +8,7 @@ import {
   contentAdoptionInputSchema, contentAdoptionReadInputSchema, contentAdoptionReadOutputSchema,
   type AdoptsDeclaration, type Blueprint, type BlueprintPartOrigin, type BlueprintSource, type ContentAdoptionReadOutput,
 } from "@molis-ai/molis-work-contracts/platform/blueprints";
-import type { SandboxSchema } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import {
   blueprintActions, type BlueprintAdoptionPreviewResult, type BlueprintAdoptionReadResult, type UndoResult,
 } from "@molis-ai/molis-work-contracts/services/blueprints";
@@ -149,7 +149,7 @@ test("SPC-C07: apply, read and undo keep original writes separate from later res
 });
 
 const contentSchema = { type: "object", properties: { markdown: { type: "string" } },
-  required: ["markdown"] } satisfies SandboxSchema;
+  required: ["markdown"] } satisfies JsonSchema;
 const owner = "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c";
 const declaration: AdoptsDeclaration = {
   type: note.type, title: { key: "notes.outline.title" }, schema: contentSchema,

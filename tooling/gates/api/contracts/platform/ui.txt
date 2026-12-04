@@ -21,7 +21,7 @@ export interface InteractionNextStep {
 
 export declare const LOCALE_TAG: RegExp;
 
-export declare const OWNED_TEXT_REF_SCHEMA: SandboxSchema;
+export declare const OWNED_TEXT_REF_SCHEMA: JsonSchema;
 
 export type OwnedTextRef = {
     readonly owner: string;
@@ -39,11 +39,6 @@ export interface OwnedUiContribution<TModel = unknown> {
 
 export declare const PLATFORM_RECEIVE_STATION = "system.shelf";
 
-export declare const PLUGIN_PRESENTATION_CAPABILITY: {
-    readonly capability_id: "ui.plugin-presentation";
-    readonly version: 1;
-};
-
 export interface PluginLocalesDeclaration {
     readonly default: string;
     readonly available: readonly string[];
@@ -57,39 +52,6 @@ export declare const RECEIPT_WORDS: {
         read: string;
         unread: string;
         withdrawn: string;
-    };
-    TREATMENT: {
-        "apply-now": string;
-        "later-step": string;
-        "new-task": string;
-        "needs-clarification": string;
-        "not-adopted": string;
-        answered: string;
-        noted: string;
-        merged: string;
-    };
-    KIND: {
-        supplement: string;
-        correction: string;
-        constraint: string;
-        request: string;
-        question: string;
-    };
-    IMPACT: {
-        objective: string;
-        scope: string;
-        priority: string;
-        approach: string;
-        acceptance: string;
-        outputs: string;
-        constraint: string;
-    };
-    TARGET: {
-        input: string;
-        "app-ref": string;
-        todo: string;
-        pending: string;
-        "board-node": string;
     };
     QUESTION: {
         open: string;
@@ -117,10 +79,6 @@ export declare const RECEIPT_WORDS: {
 
 export type ReceiptWords = {
     FACT: Record<AgentTurnSteer["state"], string>;
-    TREATMENT: Record<AgentInputTreatment, string>;
-    KIND: Record<AgentInputKind, string>;
-    IMPACT: Record<AgentInputImpact, string>;
-    TARGET: Record<AgentInputTarget["kind"], string>;
     QUESTION: Record<AgentInputQuestion["state"], string>;
     STEP: Record<AgentStepState, string>;
     MARK: Partial<Record<AgentStepState, string>>;
@@ -453,7 +411,7 @@ export declare const TEXT_REF_LIMITS: {
     readonly owner: 200;
 };
 
-export declare const TEXT_REF_SCHEMA: SandboxSchema;
+export declare const TEXT_REF_SCHEMA: JsonSchema;
 
 export type TextArg = {
     readonly name: string;
@@ -770,6 +728,10 @@ export interface UiDevicePreferences {
     readonly terminal_theme: "auto" | "light" | "dark";
     readonly resolved_terminal_theme: "light" | "dark";
     readonly reduced_motion: boolean;
+}
+
+export interface UiDraftFlushDetail {
+    waitUntil(promise: Promise<unknown>): void;
 }
 
 export interface UiEnvironmentProblem {
@@ -1437,7 +1399,6 @@ export interface UiTextProvider {
         readonly key?: string;
         readonly locale?: string;
     }): void;
-    produced?(output: string, ref: OwnedTextRef): void;
 }
 
 export interface UiTextTool {

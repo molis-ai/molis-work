@@ -137,7 +137,7 @@ for (const operation of ["link", "convert"] as const) for (const stop of ["cance
       handlers: [{ ...reader, handle: async () => { if (holding) { entered.resolve(); await release.promise; }
         return subjectContext({ subject: { kind: "fixture-clip", id: "original" }, revision: "1", title: "Fixed source", content: "original body" }); } }] });
     const controller = new AbortController(), definition = placementActions[operation];
-    const caller: ActionCallContext = { actor_id: "web-user", audience: "user", project_id: null, permissions: [...definition.action.permissions], signal: controller.signal,
+    const caller: ActionCallContext = { actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [...definition.action.permissions], signal: controller.signal,
       validate_authority: reference => { if (!valid && reference.capability_id === definition.capability_id) throw new ActionError("actions.forbidden", "fixture grant revoked"); } };
     const object = { kind: "fixture-clip", id: "original", project_id: null };
     const input = operation === "link" ? { object, project_id: project.project_id } : { source: object, to: { station: "pages" }, to_project_id: project.project_id, request_id: randomUUID() };

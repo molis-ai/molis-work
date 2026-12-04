@@ -1,5 +1,4 @@
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -18,7 +17,7 @@ import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/wor
 import { materialsFileSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { HOST_WORKSPACE_CHANGED_EVENT, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { DEMO_PROJECT_ID, HOST_PROVIDER_ID, LocalProjectDatabase, MolisWorkLocalHost, PluginHostExecutor, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, HOST_PROVIDER_ID, LocalProjectDatabase, MolisWorkLocalHost, PluginHostExecutor, molisWorkHostProjectReference, seedDemoBoard, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { directoriesWebOf, setProjectOutputFolder } from "./fixtures/project-directories-http.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startProjectPlugins } from "./fixtures/plugin-callers.js";
@@ -28,6 +27,7 @@ import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 /** The parts of the routes' JSON answers this test reads; a key a route does not send fails the assertion that reads it. */
 interface Reply {
   project: { project_id: string }; workspaces: Array<{ workspace_id: string }>; sources: Array<{ id: string; plugin_id: string; kinds: Array<{ kind: string }> }>;
@@ -57,7 +57,7 @@ test("a Runtime plugin reaches an action only when its Manifest consumes it: as 
   const artifacts = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event) }), processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event) });
   const privateStorage = new SqlitePluginPrivateStorage(store.db);
   const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions, project_id: DEMO_PROJECT_ID, actor_id: "owner", artifacts, processItems,
-    ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest) }), { hostIds: ISOLATED_HOST_IDS, actions });
+    ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest) }), { owners: HOST_CODE_OWNERS, actions });
   const contexts = new Map<string, PluginStartContext>();
   const pluginFor = (name: string, consumes: string[], ownAction = true): PluginDefinition => {
     const own: ActionDefinition = { capability_id: `${name}.list`, version: 1, operation: "query", action: { title: name, description: "Lists through the workspace read", kind: "query", effect: "read", scope: "project",
@@ -71,7 +71,7 @@ test("a Runtime plugin reaches an action only when its Manifest consumes it: as 
   };
   try {
     const start = async (name: string, consumes: string[], grants: string[], ownAction = true) => {
-      const installed = runtime.install({ trust: { level: "unsigned" }, definition: pluginFor(name, consumes, ownAction), deployment: "local", grants }).install;
+      const installed = runtime.install({ definition: pluginFor(name, consumes, ownAction), deployment: "local", grants }).install;
       await runtime.start(installed.install_id);
       return installed;
     };
@@ -156,13 +156,13 @@ test("one read action serves everyone: the whole file is for plugins, and a call
   catalog.close();
   const workspace = (await withMolisWorkProjectCatalog({ homeDirectory: home }, item => item.listWorkspaceDirectory(projectId))).find(item => item.canonical_path === folder)!;
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId });
-  const person = (permissions: readonly string[], audience: ActionCallContext["audience"] = "user"): ActionCallContext => ({ actor_id: "web-user", project_id: projectId, audience, permissions });
+  const person = (permissions: readonly string[], audience: ActionCallContext["audience"] = "user"): ActionCallContext => ({ actor_id: "web-user", project_id: projectId, audience, principal: simulatedPrincipal(audience, "web-user"), permissions });
   const everything = ["artifact:read", "artifact:write", "storage:private", "workspace:read"];
   const reader = callerPlugin("workspacereader", "project", { "workspace:read": true });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, workspacesFor: async id => run({ homeDirectory: home }, item => item.listWorkspaceDirectory(id)), pluginFixtures: { project: [reader.definition] } });
   // The Host holds the Home, so its folders are read through the catalog runner it hands back, as the web server does.
   const run = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
-  const bare = new MolisWorkLocalHost({ homeDirectory: join(root, "bare"), completeText: null });
+  const bare = new MolisWorkLocalHost({ homeDirectory: join(root, "bare"), completeText: null, membersWithoutCatalog: "every shipped plugin" });
   const bareReference = molisWorkHostProjectReference({ databasePath: join(root, "bare-project.sqlite"), projectId: "project-bare" });
   try {
     await initializeBoard(host, reference, { actor_id: "web-user", idempotency_key: "init" });
@@ -325,9 +325,9 @@ test("a Home that installed Git and Coding before the read permission existed fo
     const records = new MemoryPluginRuntimeRepository();
     // Coding declares presentations (batch 15); a real Host checks them against its action directory, which is not what this test is about.
     const assertPresentation = () => undefined;
-    const installed = new PluginRuntime(records, undefined, { hostIds: ISOLATED_HOST_IDS, assertPresentation }).install({ trust: { level: "host" }, definition: { manifest: before, start: async () => ({ kind: "app" }) } as PluginDefinition, deployment: "local" }).install;
+    const installed = new PluginRuntime(records, undefined, { owners: HOST_CODE_OWNERS, assertPresentation }).install({ definition: registerHostCode({ manifest: before, start: async () => ({ kind: "app" }) } as PluginDefinition), deployment: "local" }).install;
     assert.ok(!installed.grants.includes("workspace:read"), manifest.plugin_uuid);
-    const followed = new PluginRuntime(records, undefined, { hostIds: ISOLATED_HOST_IDS, assertPresentation }).install({ definition: { manifest, start: async () => ({ kind: "app" }) } as PluginDefinition, deployment: "local", trust: { level: "host" } }).install;
+    const followed = new PluginRuntime(records, undefined, { owners: HOST_CODE_OWNERS, assertPresentation }).install({ definition: registerHostCode({ manifest, start: async () => ({ kind: "app" }) } as PluginDefinition), deployment: "local" }).install;
     assert.equal(followed.install_id, installed.install_id, "the same installation, so its private data stays attached");
     assert.ok(followed.grants.includes("workspace:read"), manifest.plugin_uuid);
     for (const permission of installed.grants) assert.ok(followed.grants.includes(permission), `${manifest.plugin_uuid} keeps ${permission}`);

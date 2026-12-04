@@ -6,88 +6,74 @@ import { join } from "node:path";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  PLUGIN_DATA_EXPORT_FORMAT, PLUGIN_DATA_EXPORT_PERMISSION, SANDBOX_PACKAGE_FILES, pluginDataActions,
+  PLUGIN_DATA_EXPORT_FORMAT, PLUGIN_DATA_EXPORT_PERMISSION, PLUGIN_PACKAGE_FILES, pluginDataActions,
   type PluginDataExportResult, type PluginDataSectionDeclaration, type PluginManifest, type PluginPackageBundle,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
-import { effectsFromContract, sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { pluginComponentChoices, type PluginComponentPlan } from "@molis-ai/molis-work-design-system";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { newPublisher, signedPackage, type PackageFiles } from "./fixtures/sandbox-package.js";
-import { mac, operate, operationsOf, person, ref, refused } from "./fixtures/home-sandbox.js";
+import { newPublisher, signedPackage, type PackageFiles } from "./fixtures/code-package.js";
+import { mac, operationsOf, person, ref, refused } from "./fixtures/home-sandbox.js";
 import { openTestHome } from "./fixtures/test-home.js";
+
+/** An offered action by the last part of its id (`notes.list` for `<plugin>.notes.list`): a code package's actions carry no `local_id`. */
+const operate = (client: ActionClient, caller: ActionCallContext, views: readonly ActionView[], name: string, input: unknown) => {
+  const view = views.find(item => item.capability_id.endsWith('.' + name));
+  assert.ok(view, `${name} is offered`);
+  return client.invoke(caller, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input);
+};
 
 // Audit #7 (PEQ-09): built-in and installed third-party plugins both expose their declared business data
 // sections through `plugins.data.sections@1` and read-only `plugins.data.export@1` in the same format.
 
 const THIRD_PARTY_ID = "5e66b395-880b-4d92-bfcc-971e584be24b";
 const SCHEMA = "CREATE TABLE tp_items (id INTEGER PRIMARY KEY, label TEXT NOT NULL);";
-const CODE = `export const operations = {
-  'items.add': async (input, sdk) => {
-    await sdk.projectDatabase.transaction([{ sql: 'INSERT INTO tp_items(label) VALUES (?)', parameters: [input.label] }]);
-    if (input.fileBase64) {
-      await sdk.ownerFiles.write([
-        { op: 'mkdir', path: 'notes' },
-        { op: 'write', path: 'notes/hello.txt', data_base64: input.fileBase64, mode: 'create' },
-      ]);
-    }
-    return true;
-  },
-  'items.list': async (_input, sdk) => {
-    const rows = await sdk.projectDatabase.all('SELECT CAST(id AS TEXT) AS id, label FROM tp_items ORDER BY id');
-    return rows.map(row => ({ id: String(row.id), label: String(row.label) }));
+const ACTIONS = { add: "exportable.items.add", list: "exportable.items.list" } as const;
+const DATABASE = { store_name: "tp", version: 1, schema: SCHEMA, read_permission: "tp:read", write_permission: "tp:write" };
+const FILES = { store_name: "files", entries: [{ name: "notes", kind: "directory" as const }], read_permission: "owner-files:read", write_permission: "owner-files:write" };
+const CODE = `const ADD = ${JSON.stringify(ACTIONS.add)}, LIST = ${JSON.stringify(ACTIONS.list)};
+const bytesOf = base64 => Uint8Array.from(atob(base64), char => char.charCodeAt(0));
+export default {
+  start(context) {
+    const services = context.services;
+    return { kind: "app", views: [], actions: [
+      { capability_id: ADD, version: 1, handle: async (caller, input) => {
+        await services.project_database.transaction(caller.beforeEffect, tx => { tx.run("INSERT INTO tp_items(label) VALUES (?)", [input.label]); });
+        if (input.fileBase64) await services.ownerFiles.write(writer => { writer.mkdir("notes"); writer.writeFile("notes/hello.txt", bytesOf(input.fileBase64), "create"); });
+        return true;
+      } },
+      { capability_id: LIST, version: 1, handle: () =>
+        services.project_database.all("SELECT CAST(id AS TEXT) AS id, label FROM tp_items ORDER BY id").map(row => ({ id: String(row.id), label: String(row.label) })) },
+    ] };
   },
 };
 `;
 
+/** A code package that keeps its items in the project's library (`databases.project`) and a note in its declared files (`owner_files`). */
 function exportablePackage(): PluginPackageBundle {
   return signedPackage(newPublisher(), (files: PackageFiles, manifest: PluginManifest) => {
-    const contract: SandboxPluginContract = {
-      version: 1,
-      pluginId: manifest.plugin_uuid,
-      revision: "export-v1",
-      entities: [],
-      acceptance: [],
-      operations: [
-        {
-          id: "items.add", kind: "command", effect: "local_write",
-          input: { type: "object", properties: { label: { type: "string", maxLength: 100 }, fileBase64: { type: "string", maxLength: 400 } }, required: ["label"] },
-          output: { type: "boolean" }, errors: [], effects: { projectDatabase: ["read", "write"], ownerFiles: ["read", "write"] },
-          examples: [{ input: { label: "alpha" }, output: true }],
-        },
-        {
-          id: "items.list", kind: "query",
-          input: { type: "object", properties: {}, required: [] },
-          output: { type: "array", items: { type: "object", properties: { id: { type: "string" }, label: { type: "string" } }, required: ["id", "label"] } },
-          errors: [], effects: { projectDatabase: ["read"] },
-          examples: [{ input: {}, output: [] }],
-        },
-      ],
-      pages: [{ id: "home", title: "导出样例", regions: [{ id: "main", title: "条目", operationIds: ["items.list", "items.add"] }] }],
-    };
-    Object.assign(manifest, sandboxPluginManifest({
-      pluginId: manifest.plugin_uuid,
+    const common = { scope: "project", audiences: ["user", "agent", "workflow", "mcp"], subject_kinds: [] } as const;
+    Object.assign(manifest, {
       name: "Exportable Notes",
-      version: manifest.version,
-      publisher: manifest.publisher,
-      presentation: false,
-      effects: effectsFromContract(contract),
-      projectDatabase: { version: 1, schema: SCHEMA },
-      ownerFiles: [{ name: "notes", kind: "directory" }],
-    }));
-    const parts: PluginComponentPlan[] = [
-      { id: "title", pageId: "home", regionId: "main", intent: "heading", purpose: "说明导出样例插件", props: { title: "导出样例" } },
-    ];
-    const nodes = parts.map(part => ({ ...part, kind: pluginComponentChoices(part, contract)[0]!.kind }));
-    files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
-    files[SANDBOX_PACKAGE_FILES.entrypoint] = CODE;
-    files[SANDBOX_PACKAGE_FILES.interface] = JSON.stringify({ parts, nodes });
+      permissions: ["storage:private", DATABASE.read_permission, DATABASE.write_permission, FILES.read_permission, FILES.write_permission]
+        .map(permission => ({ permission, reason: "导出样例" })),
+      databases: { project: DATABASE },
+      owner_files: FILES,
+      actions: [
+        { capability_id: ACTIONS.add, version: 1, operation: "command", action: { ...common, title: "Add an item", description: "Keep one more item.", kind: "operation", effect: "local_write",
+          permissions: ["storage:private", DATABASE.write_permission, FILES.write_permission],
+          input_schema: { type: "object", properties: { label: { type: "string", maxLength: 100 }, fileBase64: { type: "string", maxLength: 400 } }, required: ["label"] },
+          output_schema: { type: "boolean" } } },
+        { capability_id: ACTIONS.list, version: 1, operation: "query", action: { ...common, title: "List items", description: "Read the items.", kind: "query", effect: "read",
+          permissions: ["storage:private", DATABASE.read_permission], input_schema: { type: "object", properties: {} },
+          output_schema: { type: "array", items: { type: "object", properties: { id: { type: "string" }, label: { type: "string" } }, required: ["id", "label"] } } } },
+      ],
+    });
+    files[PLUGIN_PACKAGE_FILES.entry] = CODE;
   }, { pluginId: THIRD_PARTY_ID });
 }
 
@@ -100,18 +86,18 @@ test("Audit #7 plugins.data.sections and plugins.data.export serve built-in and 
 
   const installCaller = { ...person(), project_id: projectA.project_id };
   const preview = await projectClient.invoke(installCaller, ref(pluginInstallActions.preview), { bundle: exportablePackage() }) as { preview_id: string };
-  await projectClient.invoke(installCaller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+  await projectClient.invoke(installCaller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
 
   const prefixA = `/projects/${encodeURIComponent(projectA.project_id)}`;
   const overview = await home.web.get<{ plugins: Array<{ plugin_id: string; install_id: string }> }>(`${prefixA}/api/plugin-trust/overview`);
   assert.ok(overview.plugins.find(row => row.plugin_id === THIRD_PARTY_ID)?.install_id, "installing granted every declared permission");
 
   const projectCaller: ActionCallContext = {
-    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: projectA.project_id,
-    permissions: ["storage:private", "owner-files:read", "owner-files:write", PLUGIN_DATA_EXPORT_PERMISSION],
+    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectA.project_id,
+    permissions: ["storage:private", DATABASE.read_permission, DATABASE.write_permission, FILES.read_permission, FILES.write_permission, PLUGIN_DATA_EXPORT_PERMISSION],
   };
   const homeCaller: ActionCallContext = {
-    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: null,
+    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null,
     permissions: [PLUGIN_DATA_EXPORT_PERMISSION],
   };
 
@@ -120,6 +106,7 @@ test("Audit #7 plugins.data.sections and plugins.data.export serve built-in and 
   assert.equal(await operate(projectClient, projectCaller, views, "items.add", {
     label: "from-third-party", fileBase64: Buffer.from("hello-owner-file", "utf8").toString("base64"),
   }), true);
+  assert.deepEqual(await operate(projectClient, projectCaller, views, "items.list", {}), [{ id: "1", label: "from-third-party" }]);
 
   // List sections: both built-in Pages (its partition library) and the installed third-party plugin are discovered.
   const listed = await projectClient.invoke(projectCaller, ref(pluginDataActions.sections), {}) as {
@@ -205,7 +192,7 @@ test("UPP-06 B2R-06 Images data export reads owner files only from the requested
   const home = await openTestHome(t), project = await home.createProject("Pictures", ["images"]);
   await addProjectPlugin(home.web, "personal", "images");
   const client = home.host.homeActionClient();
-  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: null, permissions: [PLUGIN_DATA_EXPORT_PERMISSION] };
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [PLUGIN_DATA_EXPORT_PERMISSION] };
   for (const partition of ["personal", project.project_id]) {
     const dir = join(partitionRoot(home.home, partition), "plugin-files", installIdentity(imagesManifest), "images", "assets");
     await mkdir(dir, { recursive: true });

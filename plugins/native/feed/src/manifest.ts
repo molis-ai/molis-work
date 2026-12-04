@@ -2,7 +2,7 @@ import { FEED_PAGE_INPUTS } from "./page-input.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOST_CONNECTION_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import { CONNECTOR_REQUEST_SERVICES } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { FEED_PLUGIN_ID, FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CAPTURE_SCHEMA_VERSION } from "./identity.js";
+import { FEED_PLUGIN_ID, INBOX_PLUGIN_ID, FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CAPTURE_SCHEMA_VERSION } from "./identity.js";
 import { feedSync } from './replication.js';
 import { FEED_PROJECT_DATABASE } from "./database.js";
 import { feedPresentation } from "./presentation.js";
@@ -35,7 +35,7 @@ export const feedManifest: PluginManifest = {
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: FEED_PERMISSIONS,
   // A Goal's material is read after the Goal itself has been read, as the caller (`feed.goals.context`).
-  capabilities: { provides: [], consumes: ["functions.authoring.create", "functions.authoring.list", "functions.authoring.get", "functions.authoring.update", "functions.authoring.preview", "functions.authoring.publish", GOAL_CONTRACT.capability_id, FEED_STAGE_INBOX_READ.capability_id] },
+  capabilities: { provides: [], consumes: ["functions.authoring.create", "functions.authoring.list", "functions.authoring.get", "functions.authoring.update", "functions.authoring.preview", "functions.authoring.publish", GOAL_CONTRACT.capability_id, FEED_STAGE_INBOX_READ.capability_id, "inbox.pages.generate"] },
   presentation: feedPresentation,
   actions: localizeManifestActions(FEED_ACTIONS, ACTION_TEXT),
   demo_seed: { capability_id: feedDemoSeedAction.capability_id, version: feedDemoSeedAction.version },
@@ -43,7 +43,7 @@ export const feedManifest: PluginManifest = {
     preview: { capability_id: "feed.artifacts.preview", version: 1 } }], consumes: [] },
   requires: [],
   // Enabling Feed enables Inbox with it, so the attention entries it adds have somewhere to show (V9).
-  dependencies: [{ plugin_uuid: "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", enable_with: true, reason: "Feed 把值得处理的消息放进收件箱", reason_text: { key: "feed.dependency.inbox.reason" } }],
+  dependencies: [{ plugin_uuid: INBOX_PLUGIN_ID, enable_with: true, reason: "Feed 把值得处理的消息放进收件箱", reason_text: { key: "feed.dependency.inbox.reason" } }],
   sync: feedSync,
   databases: { project: FEED_PROJECT_DATABASE },
   // Its scheduled and missed pulls, as rows of the platform's summary table in the partition's main database (V17).

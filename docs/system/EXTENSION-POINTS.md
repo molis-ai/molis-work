@@ -92,7 +92,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 
 **怎么加**：作者用 `tooling/plugin-cli`：`create`、`validate`、`pack`、`identity`、`sign`、`verify`（`tooling/plugin-cli/src/cli.ts`）。本机试跑用 `molis-work plugin dev <源码目录> <隔离状态目录> <授权列表> --allow-unsigned-development`，在隔离目录里 `import()` 源码，不进用户的 Home，授权也「不是 OS sandbox」。手册：`docs/platform/PLUGIN-DEVELOPMENT.md`「创建和运行」「打包与签名」。
 
-**现在**。作者改本仓库 0 处。设置里的「安装插件包」先用 `plugins.install.preview@1` 验证包并展示发布者、声明和所需权限。本人确认后由 `plugins.install.confirm@1` 安装，首次接受的发布者公钥在 Home 固定，插件经 Runtime 在独立沙箱进程运行。开发目录的试跑仍走上面的隔离加载路径。发布者撤销和安装拒绝见 S-84／S-87。[设置入口](../../apps/workbench/src/settings-plugins.ts) · [安装服务](../../apps/local-host/src/plugin-install-service.ts) · [原信任设计](THIRD-PARTY-PLUGINS.md)
+**现在**。作者改本仓库 0 处。设置里的「安装插件包」先用 `plugins.install.preview@1` 验证包并展示发布者、声明和所需权限。本人确认后由 `plugins.install.confirm@1` 安装（发布者不固定、不撤销），插件经 Runtime 在独立沙箱进程运行。开发目录的试跑仍走上面的隔离加载路径。安装拒绝见 S-84。[设置入口](../../apps/workbench/src/settings-plugins.ts) · [安装服务](../../apps/local-host/src/plugin-install-service.ts) · [原信任设计](THIRD-PARTY-PLUGINS.md)
 
 **目标**。作者改本仓库 0 处，本地签名包已达该口径。面向第三方的上架与审核仍按 BL-058 跟踪。
 
@@ -105,7 +105,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 | 形状 | 例子 | 现在 | 文件 |
 | --- | --- | --- | --- |
 | token 型目录连接器 | Linear、Slack、Jira 等 | 1（另可选 1 个图标） | `plugins/official-integrations/catalog/src/catalog.ts` 加一条 `spec(...)`；每个连接器的 Manifest 带自己的 `connection_services` 与 `integrations`，服务连接目录由已装插件的声明汇成（`apps/local-host/src/connector-directory.ts`、`integration-registry.ts`）；图标写在同一个包的 `src/marks.ts`（驱动的 `marks`，44C），卡片上的用途、账号提供方、首选方式与分栏凭据写在声明的 `card` 里；没有图标时显示服务 id 的前两个字母 |
-| 公开来源型 | RSS（第 44B 批已将 YouTube 频道收编进 `plugins/official-integrations/rss`） | 5–7（历史基线；第 44B 批后由集成包 `./drivers` 导出 `public_feed` 驱动经生成清单装配） | 3 处包登记（`scripts/workspace-packages.mjs`、`package.json`、`apps/local-host/package.json`，RSS 另有 `apps/workbench/package.json`）+ 通用拉取入口 `apps/local-host/src/source-pull-runtime.ts`、`apps/local-host/src/builtin-drivers.ts` 与 `feed-source-service.ts`（驱动清单由 `apps/local-host/src/plugin-registry.generated.ts` 生成，不再在宿主里按 RSS/YouTube 写分支；RSS 的 Feed 页面随 #1725 迁回 Feed 插件，工作台不再有 `feed-projection-ui.ts`） |
+| 公开来源型 | RSS（第 44B 批已将 YouTube 频道收编进 RSS；D5-07 起 RSS 在 `plugins/official-integrations/catalog/src/services/rss`） | 5–7（历史基线；第 44B 批后由集成包 `./drivers` 导出 `public_feed` 驱动经生成清单装配） | 3 处包登记（`scripts/workspace-packages.mjs`、`package.json`、`apps/local-host/package.json`，RSS 另有 `apps/workbench/package.json`）+ 通用拉取入口 `apps/local-host/src/source-pull-runtime.ts`、`apps/local-host/src/builtin-drivers.ts` 与 `feed-source-service.ts`（驱动清单由 `apps/local-host/src/plugin-registry.generated.ts` 生成，不再在宿主里按 RSS/YouTube 写分支；RSS 的 Feed 页面随 #1725 迁回 Feed 插件，工作台不再有 `feed-projection-ui.ts`） |
 | 自带 OAuth 或专属协议型 | GitHub、Gmail | 11（历史基线；第 44C 批后宿主没有按服务的文件与分支） | 包登记 3（`scripts/workspace-packages.mjs`、`package.json`、`apps/local-host/package.json`）；鉴权方法、账号读取、研究库与邮箱读取、卡片用途与图标都写在集成包自己的 Manifest 与 `./drivers` 里，宿主经生成的驱动清单（`apps/local-host/src/plugin-registry.generated.ts` → `builtin-drivers.ts`）取；除生成的清单外，宿主与工作台不导入集成包（`scripts/check-package-boundaries.mjs` 的集成节核对）。新增 service_id 时 `packages/contracts/src/services/connector-host.ts` 的 S-69 两表仍按一处计 |
 
 **目标：1。** 集成包声明鉴权方法，平台通用流程执行；回调与连接库仍归平台，不要求每个 provider 新写授权执行代码。按两类样本结算：
@@ -206,9 +206,9 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 | 种类 | 现在 | 位置 | 目标 |
 | --- | --- | --- | --- |
 | Agent Host 里自写适配器 | 3 | `horizontal/agent-host/src/adapters/<名>.ts`（实现 `AgentRuntimeAdapter`，`packages/contracts/src/services/agent-host.ts`）、`horizontal/agent-host/src/index.ts` 导出、`agent-host-composition.ts` 注册 | 3 |
-| 外部 Runtime（Codex、Claude Code、OpenCode 这类，经 MCP 和 Skill 接入 Molis Work） | 接入 2；接入加角色导入 3–6 | 以 `pi-agent` 为例（2）：`packages/contracts/src/platform/external-tools.ts`（登记表一行：id、显示名、命令名、恢复参数、配置根目录，三份名单由它派生）、`apps/local-host/src/installer/runtime-config-adapters.ts`；`grok-build` 还有 Characters 的扫描（`apps/local-host/src/character-import-runtimes.ts`，3 个文件），`opencode` 再加 Characters 的原生执行（`apps/local-host/src/character-native-execution.ts`）和 Shelf（`modules/shelf/src/runtimes.ts`、`modules/shelf/src/surface/local-tools.ts`）（6 个文件，分布在 4 个包） | 2 |
+| 外部 Runtime（Codex、Claude Code、OpenCode 这类，经 MCP 和 Skill 接入 Molis Work） | 接入 2；接入加角色导入 3–4 | 以 `pi-agent` 为例（2）：`packages/contracts/src/platform/external-tools.ts`（登记表一行：id、显示名、命令名、恢复参数、配置根目录，三份名单由它派生）、`apps/local-host/src/installer/runtime-config-adapters.ts`；`grok-build` 还有 Characters 的扫描（`apps/local-host/src/character-import-runtimes.ts`，3 个文件），`opencode` 再加 Characters 的原生执行（`apps/local-host/src/character-native-execution.ts`，4 个文件，分布在 2 个包） | 2 |
 
-外部 Runtime 的描述表就是外部工具登记表（BL-955）：id、可执行名、恢复参数、导入根、显示名都在一行里，各处读它；`runtime-config-adapters.ts` 的配置与 Skill 路径是行为，留在宿主，Shelf 的引擎名单是另一套键，留作 BL-955 的余项。`horizontal/agent-host/README.md` 没有写怎么加适配器，这一节补上。
+外部 Runtime 的描述表就是外部工具登记表（BL-955）：id、可执行名、恢复参数、导入根、显示名都在一行里，各处读它；`runtime-config-adapters.ts` 的配置与 Skill 路径是行为，留在宿主。Shelf 原先的引擎名单随它的终端一并删除，BL-955 不再有余项。`horizontal/agent-host/README.md` 没有写怎么加适配器，这一节补上。
 
 ### 3.13 界面插槽
 
@@ -241,7 +241,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 | 能力 | 文件 | 平台情况 |
 | --- | --- | --- |
 | 常驻服务 | `apps/local-host/src/installer/web-service-platform.ts`、`web-service-detection.ts`、`web-service-process.ts`、`scripts/start.mjs`（4） | 全靠 `launchctl`；非 darwin 时 `detectWebService` 返回 `unsupported`（「当前系统尚未提供 Molis Work 常驻服务集成」） |
-| 生成插件的沙箱 | `packages/plugin-sandbox/src/runner.ts`、`seatbelt.ts`（2） | `runner.ts` 非 darwin 直接抛 `sandbox.unsupported_platform`（失败即关闭） |
+| 装好的插件代码的 ExtensionHost | `apps/local-host/src/extension-host/launch.ts`（1） | `extensionHostLaunch` 非 darwin 直接抛 `extension_host.unsupported_platform`（失败即关闭） |
 | 素材原生组件 | `apps/local-host/src/material-native.ts`、`apps/local-host/native/materials/build.mjs`（2；Swift 源码 `MolisMaterial.swift` 另算） | 非 darwin 报 `native_unavailable` |
 | 桌面外壳 | `apps/desktop/adapters/tauri/src/` 的 5 个 `*_macos.rs`；`apps/desktop/tooling/` 的 4 个 `*-macos-*.sh`；`apps/desktop/src-tauri/Cargo.toml`、`tauri.conf.json`（11） | 只有 macOS |
 
@@ -268,7 +268,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 
 **F1 风险记录插件**（`specs/risk-plugin/spec.md`：记风险、关联 Goal 与会话、动作进共同目录、只走 Plugin Runtime、插件只提供内容）。
 
-- 现行（已于第 17 批落地，`plugins/native/risk`）：完全经 Plugin Runtime 装配（`databases.project` 声明项目表、`src/registration.ts` 声明登记与生成脚本接管包依赖），包外源码手改 **0 处**（`pluginOutsideMentions = 0`，另需 SSOT 文档一行）。关联 Goal、会话、消息、成果走公开对象引用，不 import 其他插件；到期复查提醒用 Schedule 任务，搜索用 `defineSearchEntriesAction`，均在包内完成。Goals 亦已随第 44B 批迁入 Plugin Runtime（不再是构建期例外），在 Goal 事件里以「顾虑」引用风险属产品集成而非平台扩展点成本。`services.model` 已作为 Runtime 插件服务就位，不再需要额外宿主端口文件。
+- 现行（已于第 17 批落地，`plugins/native/risk`）：完全经 Plugin Runtime 装配（`databases.partition` 声明分区库 `risk.db`、`src/registration.ts` 声明登记与生成脚本接管包依赖），包外源码手改 **0 处**（`pluginOutsideMentions = 0`，另需 SSOT 文档一行）。关联 Goal、会话、消息、成果走公开对象引用，不 import 其他插件；到期复查提醒用 Schedule 任务，搜索用 `defineSearchEntriesAction`，均在包内完成。Goals 亦已随第 44B 批迁入 Plugin Runtime（不再是构建期例外），在 Goal 事件里以「顾虑」引用风险属产品集成而非平台扩展点成本。`services.model` 已作为 Runtime 插件服务就位，不再需要额外宿主端口文件。
 - 历史推演记录（2026-10-08 基线）：当时需改包外 12 处（带 AI 建议为 13 处，登记 8 + 名单 4），经 W3-06、W4-03、W5-02、W5-06 加 X-1 后降为现行 0 处包外源码手改（原推演目标 1 处 + SSOT 文档一行）。
 
 **F2 Coding 质量保证**（`specs/coding-quality-assurance/spec.md`：自检、交叉评审、对抗评审，设置放在 Coding，结论写回关联 Goal 的事件）。
@@ -311,7 +311,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 | X-1 | 应用的 `package.json` 依赖和根包依赖由 `scripts/workspace-packages.mjs` 生成并带一致性检查；新建包只登记一处。路线图普查（`roadmap-2026-10-07.md` 第 607 行）已列入声明式注册要生成的东西，W5-02 的切片描述没有写，需要补进去 | 内置插件的包登记从 4 处降到 1 处，Module、服务从 3 处降到 1 处 | F1、F4、F5、3.1、3.10、3.11 |
 | X-2 | 宿主自有设置分区登记表：已做（第 44C 批，`platform-settings-registry.ts`） | 3.6 的 9 处降到 3 处 | F4 |
 | X-3 | 记忆作用域登记（并入 W4-08 的边界规则） | 3.9 的 10 处降到 3 处 | — |
-| X-4 | 外部 Runtime 描述表 | 3.12 的 6–15 处已降到 2–6 处（BL-955，余项是 Shelf） | — |
+| X-4 | 外部 Runtime 描述表 | 3.12 的 6–15 处已降到 2–4 处（BL-955 已完成） | — |
 | X-5 | 项目库基线由各 owner 包声明的 SQL 汇总，版本由声明推出 | `project-database-schema.ts` 不再逐个 import；Module 和插件加表不碰宿主 | F2、F4 |
 | X-6 | 插件按 Manifest 声明订阅、发布者不是运行中插件的事件（10-22 ① 定）。两种来源：宿主事件（宿主自己发，定向投给一个安装，或广播给持有类型表登记权限的安装；`host.review.settled@1`（定向）与 `host.workspace.changed@1`（广播，`workspace:read`）已做，S-54）；领域事件（构建期插件与 Module 写进项目库事件流的事件，按声明订阅，未做，沿用宿主事件的声明与接收写法） | 构建期插件发的事件也能触发规则；宿主不再为某个插件手写结算回调（PG-044） | F5 |
 | X-7 | 入口调用者解析集中：Web、MCP 入口和宿主各处不再直接写 `LOCAL_PERSON_ACTOR_ID`，入口只调一个解析函数（与 W2-07「5 个 MCP 连接工具的身份取自可信会话」同方向，但只覆盖 MCP 的一部分） | F4 的身份常量 33 处降到 1 处 | F4 |
@@ -332,7 +332,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 2. `host.md`「数据落哪」写本机数据放 `{home}/<id>/<id>.db`，当前库由可信 Host 条目的 `database` 声明、插件经 `services.database` 访问；Home/项目都复用同一服务，作者不能从 Manifest/参数选库（见 3.1）。
 3. `skills/molis-plugin-dev/SKILL.md`「选 kind 和家族」：Shelf 的 Manifest 是 `native` 但 `start()` 返回 `app` 贡献，Coding 一族是 `app`（Characters 原来也是，CHR-1 后不再是插件）；新内置插件写哪个 kind 没有明说，而授权有两层，要分开写清：
    - **调用者的权限**：Plugin Runtime 登记的提供方（带 `plugin_install_id`），不论内置与否、`kind` 是什么，都只按运行中安装的 `grants`（`local-web-actions.ts` 的 `localWebActionContext` 要求它覆盖动作的全部权限；插件路由声明的权限只对照路由背后那份安装的授权，派发时现读，`plugin-route-operations.ts`）。`apps/local-host/src/local-owner-permissions.ts` 的本机所有者内置权限只对宿主自己登记、背后没有安装的提供方起作用，按提供方给（`localOwnerPermissionsOver`，PG-007 阶段 4，#1241）：目录里 `manifest.kind === "native"`、不带 `runtime` 的条目持有 Manifest 里动作声明的权限；首页、连接器、插件同意与安装、信息助手、判断规则、项目工作区、Characters、助理规则、搜索、项目资料、放置、记忆、成果库各持有自己的权限常量或动作声明的；宿主提供方 `platform` 持有每个动作自己要的；外部 MCP 的提供方只持有 `mcp:external`；没写进 `ownerProviders` 的宿主提供方一项都不持有。2026-10-18 改：宿主自有的 native 插件迁到 Plugin Runtime 后，按目录拼的这一部分也删掉，所有者的权限逐个插件按安装授权给（`specs/archive/repository-anti-corruption/privileges.md` PG-007）。
-   - **动作可不可用**与 kind 无关：每个经 Plugin Runtime 安装的提供方，都要求安装的 `grants` 覆盖该动作的全部 `permissions`，否则报 `actions.plugin_permission`（`packages/plugin-runtime/src/action-provider.ts`；发现时由 `packages/kernel/src/action-metadata.ts` 调注册表的 `availability`，实际调用时由 `packages/kernel/src/capability-registry.ts` 的 `requireCapability` 再查）。授予什么不按插件分：安装即授权（用户 2026-11-28，取代 2026-10-18 的必需与可选之分），一次安装同意给出 Manifest 声明的全部权限，Manifest 不写 `required`。不是 `host` 信任的条目不带 `grants` 时，监督器按 `install-rules.ts` 的 `defaultGrants` 给声明的全部（同一构建的下次启动重放已持有的）；`host` 信任的条目（监督器条目给 `trust: HOST_BUILD_TRUST` 的内置插件）按 `hostBuildGrants` 拿声明的全部，条目自己的 `grants` 不起作用，跟随新构建时是新清单声明的全部（`recordToFollow`、`followHostBuild`；[POLICY.md](../releases/POLICY.md) 第 7.8 节）。所以动作用到的权限只要在 Manifest 里声明，安装后就可用；没有逐项开关，不想让插件做某件事就停用或卸载它。Shelf 能用，是因为它是 `host` 信任、安装时拿到清单声明的全部权限，不是因为它是 `native`。
+   - **动作可不可用**与 kind 无关：每个经 Plugin Runtime 安装的提供方，都要求安装的 `grants` 覆盖该动作的全部 `permissions`，否则报 `actions.plugin_permission`（`packages/plugin-runtime/src/action-provider.ts`；发现时由 `packages/kernel/src/action-metadata.ts` 调注册表的 `availability`，实际调用时由 `packages/kernel/src/capability-registry.ts` 的 `requireCapability` 再查）。授予什么不按插件分：安装即授权（用户 2026-11-28，取代 2026-10-18 的必需与可选之分），一次安装同意给出 Manifest 声明的全部权限，Manifest 不写 `required`。宿主构建不拥有的条目不带 `grants` 时，监督器按 `install-rules.ts` 的 `defaultGrants` 给声明的全部（同一构建的下次启动重放已持有的）；宿主构建拥有的条目（`HOST_CODE_OWNERS` 认出的内置插件定义）按 `hostBuildGrants` 拿声明的全部，条目自己的 `grants` 不起作用，跟随新构建时是新清单声明的全部（`recordToFollow`、`followHostBuild`；[POLICY.md](../releases/POLICY.md) 第 7.8 节）。所以动作用到的权限只要在 Manifest 里声明，安装后就可用；没有逐项开关，不想让插件做某件事就停用或卸载它。Shelf 能用，是因为安装时拿到了清单声明的全部权限，不是因为它是 `native`。
    需要在选 kind 一节和 host.md 的监督器条目里写清。
 4. `tests/builtin-plugin-assembly-gate.test.ts` 开头注释把 `builtin-plugins.ts` 目录条目算作构建期路径的一部分，但 Runtime 装配的 7 个插件同样有目录条目（同一个测试第二项断言要求它们有）。这是测试里的注释，随 W1-05 改。（W5-02 PR-1a 评审已改：注释写明目录条目由各包的 `registration` 生成，不再算手接的一环。）
 5. Characters 并进宿主（2026-10-08 已定）合入后，`skills/` 里把 Characters 当 Runtime 插件的说法要同步改：`SKILL.md` 第 51、84、119 行，`host.md` 第 97、101 行，`elements.md` 第 137 行，`examples.md` 第 5 行，`search.md` 第 62 行；`elements.md` 第 52 行把它当作「页面只放在设置里的插件」的例子，也要换。（CHR-1 已改完，2026-10-22：这些行里 Characters 的说法已按现行代码改掉，上面的行号是改之前的。）

@@ -3,6 +3,7 @@ import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { actionReachesAudience, type ActionCallContext, type ActionDefinition, type EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
 
+import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 const input = { type: "object", properties: {} };
 const action = (capability_id: string, effect: EffectClass, extra: Partial<ActionDefinition["action"]> = {}, audiences: ActionDefinition["action"]["audiences"] = ["user", "agent", "mcp"]): ActionDefinition => ({
   capability_id, version: 1, operation: effect === "read" ? "query" : "command",
@@ -18,8 +19,8 @@ const definitions = [
   action("goals.user-only", "read", {}, ["user"]),
   action("lingguang.capture", "local_write", {}, ["plugin"]),
 ];
-const user: ActionCallContext = { actor_id: "alice", project_id: "p", audience: "user", permissions: [] };
-const plugin: ActionCallContext = { actor_id: "plugin:studio.x", project_id: "p", audience: "plugin", permissions: [] };
+const user: ActionCallContext = { actor_id: "alice", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
+const plugin: ActionCallContext = { actor_id: "plugin:studio.x", project_id: "p", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, permissions: [] };
 
 test("generated plugins reach what agents reach, except what cannot be undone or opts out; others see no change", async () => {
   const service = new ActionService();
@@ -32,7 +33,8 @@ test("generated plugins reach what agents reach, except what cannot be undone or
   assert.deepEqual(await service.invoke(plugin, { capability_id: "goals.note", version: 1 }, {}), { ok: "goals.note" });
   await assert.rejects(service.invoke(plugin, { capability_id: "goals.trash", version: 1 }, {}), { code: "actions.forbidden" }, "a plugin can never delete");
   // The install grant still decides: with exact grants, only what the person approved can be called.
-  const granted = { ...plugin, allowed_actions: [{ capability_id: "goals.list", version: 1 }] };
+  // W1-f: a grant without a provider admits only platform providers, so it names the plugin that provides it.
+  const granted = { ...plugin, allowed_actions: [{ capability_id: "goals.list", version: 1, provider_id: "goals" }] };
   assert.deepEqual(service.discover(granted).map(view => view.capability_id), ["goals.list"]);
   await assert.rejects(service.invoke(granted, { capability_id: "goals.note", version: 1 }, {}));
 });

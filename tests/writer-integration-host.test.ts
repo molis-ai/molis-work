@@ -13,6 +13,8 @@ import { codingAgentManifest, codingManifest, codingPrompts } from "@molis-ai/mo
 import { reviewPlugins } from "./fixtures/review-plugins.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 function response(name?:string,input?:unknown){const frames=[{type:"message_start",message:{id:"f",type:"message",role:"assistant",model:"fixture",content:[],usage:{input_tokens:10,output_tokens:0}}},
  ...(name?[{type:"content_block_start",index:0,content_block:{type:"tool_use",id:"f-"+name,name,input}}]:[{type:"content_block_start",index:0,content_block:{type:"text",text:""}},{type:"content_block_delta",index:0,delta:{type:"text_delta",text:"finished"}}]),
  {type:"content_block_stop",index:0},{type:"message_delta",delta:{stop_reason:name?"tool_use":"end_turn"},usage:{output_tokens:10}},{type:"message_stop"}];return new Response(frames.map(f=>`event: ${f.type}\ndata: ${JSON.stringify(f)}\n\n`).join(""),{headers:{"content-type":"text/event-stream"}});}
@@ -59,17 +61,19 @@ async function gitWorktree(composition:AgentHostComposition,caller:ReturnType<Re
 }
 
 for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrates an owned completed child after parent ${parentOutcome}, preserving rejection, stale proposal and restart evidence`,{timeout:60000},async t=>{
- const f=await gitHomeHost(t),root=f.repo;
+ // Coding is on in the project, as the person adds it: dispatching a child writes its step on the conversation's board, which the Host
+ // allows only a plugin enabled there (C-09). The stand-in below calls as that plugin.
+ const f=await gitHomeHost(t,{plugins:["git","coding"]}),root=f.repo;
  await writeFile(path.join(root,"note.txt"),"base\n");await writeFile(path.join(root,"z-legacy.cfg"),"legacy=1\n");f.git("add",".");f.git("commit","-qm","base");
- await seedConfiguredModels(f.home,[{provider_id:"fixture",model_id:"fixture"}],"https://1.1.1.1/v1/messages",f.withCatalog);
  let parentCalls=0,childCalls=0;
- t.mock.method(globalThis,"fetch",async(_url:unknown,init:RequestInit)=>{
-  const body=JSON.parse(typeof init.body==="string"?init.body:new TextDecoder().decode(init.body as Uint8Array));
+ const modelEndpoint=await loopbackModel(t,async(_url,init)=>{
+  const body=JSON.parse(init.body);
   const isChild=body.messages.some((m:any)=>m.role==='user'&&JSON.stringify(m.content).includes('CHILD_TASK'));
   if(isChild){childCalls++;return childCalls===1?response("read",{path:"note.txt"}):childCalls===2?response("write",{path:"note.txt",text:"child result\n"}):response();}
   parentCalls++;const character=JSON.stringify(body.system).match(/molis-child-[a-z0-9-]+@[0-9]+/)?.[0];assert.ok(character);
   return parentCalls===1?response("dispatch-subagent",{instruction:"CHILD_TASK read and update note.txt",tools:["read","search","context-remaining","write","edit","run-command"],workspace:"child",character,idempotencyKey:"child",background:false}):parentOutcome === "failed" ? new Response(JSON.stringify({type:"error",error:{type:"invalid_request_error",message:"fixture parent cannot finish its report"}}),{status:400,headers:{"content-type":"application/json"}}):response();
  });
+ await seedConfiguredModels(f.home,[{provider_id:"fixture",model_id:"fixture"}],modelEndpoint,f.withCatalog);
  let composition=f.agent;await composition.ready;
  // The caller holds only what Git's writer actions declare (the folder read); Git holds review:git-worktree and review:git-integration.
  const plugins=reviewPlugins(f.host,f.reference,path.join(f.root,"plugins.sqlite"),{reviewPorts:()=>composition.pluginReviews});
@@ -108,7 +112,7 @@ for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrat
   await assert.rejects(other_plugin.invoke(gitActions.integrationRead,source),refuse);
   await assert.rejects(other_plugin.invoke(gitActions.integrationPrepare,{...source,files,operation_id:randomUUID()}),refuse);
   // A plugin-audience call into the project that no plugin made carries no caller the Host issued.
-  const unissued={actor_id:LOCAL_PERSON_ACTOR_ID,project_id:f.projectId,audience:"plugin" as const,permissions:[READ]},gateway=f.host.actionClient(f.reference);
+  const unissued={actor_id:LOCAL_PERSON_ACTOR_ID,project_id:f.projectId,audience:"plugin" as const, principal: { kind: "plugin" as const, plugin_uuid: UNNAMED_TEST_PLUGIN },permissions:[READ]},gateway=f.host.actionClient(f.reference);
   await assert.rejects(gateway.invoke(unissued,gitActions.integrationRead,source),{code:"host.plugin_caller_invalid"});
   await assert.rejects(gateway.invoke(unissued,gitActions.integrationPrepare,{...source,files,operation_id:randomUUID()}),{code:"host.plugin_caller_invalid"});
   assert.equal(composition.agentHost.reviews.list(f.projectId).length,asked,"none of those refusals left a review");
@@ -160,13 +164,13 @@ for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrat
 test("CODING-WORKTREE-05 CODING-WORKTREE-06 CODING-WORKTREE-08 a round that ran in a worktree Git made, never one of a writers round, brings what it wrote back to the output; a round in the output, or one whose worktree is not Git's, is refused",{timeout:60000},async t=>{
  const f=await gitHomeHost(t),root=f.repo;
  await writeFile(path.join(root,"note.txt"),"base\n");f.git("add",".");f.git("commit","-qm","base");
- await seedConfiguredModels(f.home,[{provider_id:"fixture",model_id:"fixture"}],"https://1.1.1.1/v1/messages",f.withCatalog);
  let calls=0;
- t.mock.method(globalThis,"fetch",async(_url:unknown,init:RequestInit)=>{
-  const body=JSON.parse(typeof init.body==="string"?init.body:new TextDecoder().decode(init.body as Uint8Array));
+ const modelEndpoint=await loopbackModel(t,async(_url,init)=>{
+  const body=JSON.parse(init.body);
   // A file that exists is read before it is written.
   calls++;return !JSON.stringify(body.messages).includes("WRITE_NOTE")?response():calls===1?response("read",{path:"note.txt"}):calls===2?response("write",{path:"note.txt",text:"from the worktree\n"}):response();
  });
+ await seedConfiguredModels(f.home,[{provider_id:"fixture",model_id:"fixture"}],modelEndpoint,f.withCatalog);
  const composition=f.agent;await composition.ready;
  const plugins=reviewPlugins(f.host,f.reference,path.join(f.root,"plugins.sqlite"),{reviewPorts:()=>composition.pluginReviews});
  const install_id=await plugins.start(CODING,reader,[READ],consumes);

@@ -14,7 +14,7 @@ import { ConnectorConnectionStore } from "@molis-ai/molis-work-service-connector
 import { functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
 import { functionsConnectionSnapshot, withFunctionsService, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";
 
-const owner: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", permissions: ["functions:manage", "functions:invoke"] };
+const owner: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:manage", "functions:invoke"] };
 /** What a caller holds after reading the rule: the version its next edit names. */
 const readVersion = async (actions: Pick<BoundActionClient, "invoke">, id: string) => (await actions.invoke(authoring.get, { id })).function.updated_at;
 

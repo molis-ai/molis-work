@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -14,7 +14,7 @@ import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { workflowsTestPorts, type WorkflowsPortOptions } from "./fixtures/workflows-actions.js";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 
-const caller: ActionCallContext = { actor_id: "owner", project_id: "project-a", audience: "workflow", permissions: ["drafts:read", "drafts:write"] };
+const caller: ActionCallContext = { actor_id: "owner", project_id: "project-a", audience: "workflow", principal: { kind: "workflow", workflow_id: "owner" }, permissions: ["drafts:read", "drafts:write"] };
 const declarations = defineWorkflowContentActions({ id: "unknown-drafts", title: "未知草稿", icon: "note", create: true, subject_kind: "unknown_draft",
   read_permissions: ["drafts:read"], write_permissions: ["drafts:write"] });
 
@@ -28,7 +28,7 @@ async function fixture(run: (f: {
   const db = new DatabaseSync(join(home, "unknown-plugin.sqlite"));
   db.exec("CREATE TABLE drafts (id INTEGER PRIMARY KEY, project TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)");
   const service = new ActionService();
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry: service, project_id: caller.project_id! } });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: ISOLATED_OWNERS, actions: { registry: service, project_id: caller.project_id! } });
   const register = async (version?: number) => {
     const actions = Object.fromEntries(Object.entries(declarations).map(([role, definition]) => [role, version === undefined ? definition : { ...definition, version }])) as unknown as WorkflowContentActions;
     const plugin = definePlugin({ manifest: {
@@ -55,7 +55,7 @@ async function fixture(run: (f: {
     } });
     const existing = runtime.list().find(item => item.plugin_id === plugin.manifest.plugin_uuid);
     const installed = existing ? (await runtime.upgrade({ install_id: existing.install_id, definition: plugin })).install
-      : runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: [...caller.permissions] }).install;
+      : runtime.install({ definition: plugin, deployment: "local", grants: [...caller.permissions] }).install;
     await runtime.start(installed.install_id);
     return installed.install_id;
   };

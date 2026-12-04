@@ -25,9 +25,9 @@ async function fixture(run: (f: { home: string; host: MolisWorkLocalHost; caller
   client: ReturnType<MolisWorkLocalHost["actionClient"]>; bound: ReturnType<typeof bindActionClient>;
   ref: ReturnType<typeof molisWorkHostProjectReference> }) => Promise<void>, completeText: HostCompleteText | null = null) {
   const home = await mkdtemp(join(tmpdir(), "lingguang-actions-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", permissions: LINGGUANG_ACTION_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: LINGGUANG_ACTION_PERMISSIONS };
   const client = host.actionClient(ref);
   try { await run({ home, host, caller, client, ref, bound: bindActionClient(client, () => caller) }); }
   finally { await host.close(); await rm(home, { recursive: true, force: true }); }
@@ -159,7 +159,7 @@ test("RAC-31 real Runtime HTTP shares Host actions, rejects project tampering an
   catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "lingguang", actor_id: "test" });
   const project = catalog.getProject(created.project_id);
   catalog.close();
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const token = "lingguang-test-01234567890123456789";
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
   try {
@@ -174,7 +174,7 @@ test("RAC-31 real Runtime HTTP shares Host actions, rejects project tampering an
     const path = `/projects/${project.project_id}/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks`;
     const { spark } = await http(path, { title: "Canonical", body: "Same data" });
     const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-    const bound = bindActionClient(host.actionClient(ref), () => ({ actor_id: "owner", project_id: project.project_id, audience: "user", permissions: LINGGUANG_ACTION_PERMISSIONS }));
+    const bound = bindActionClient(host.actionClient(ref), () => ({ actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: LINGGUANG_ACTION_PERMISSIONS }));
     assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.body, "Same data");
     await http(`${path}?project_id=other`, { title: "Denied" }, 403);
     await http(path, { project_id: "other", title: "Denied" }, 403);
@@ -244,7 +244,7 @@ test("a streamed reply shows the model's text as it comes; closing the request s
   const halfway = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
   let calls = 0, stopped = false;
   catalog.close();
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: async (_prompt, options) => {
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: async (_prompt, options) => {
     calls++;
     await options?.beforeDispatch?.();
     options?.onProgress?.({ type: "text-delta", text: "第一句，" } as never);
@@ -271,7 +271,7 @@ test("a streamed reply shows the model's text as it comes; closing the request s
     const { spark } = await (await post(path, { title: "Stream", body: "A thought" })).json() as { spark: { id: string } };
     const { conversation } = await (await post(`${path}/conversations`, { spark_ids: [spark.id] })).json() as { conversation: { id: string } };
     const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-    const bound = bindActionClient(host.actionClient(ref), () => ({ actor_id: "owner", project_id: project.project_id, audience: "user", permissions: LINGGUANG_ACTION_PERMISSIONS }));
+    const bound = bindActionClient(host.actionClient(ref), () => ({ actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: LINGGUANG_ACTION_PERMISSIONS }));
     // Stopped: the page reads the first words, then closes the request.
     const controller = new AbortController();
     const first = await post(`${path}/conversations/${conversation.id}/messages`, { body: "继续" }, controller.signal);
@@ -328,14 +328,14 @@ test("LG-REVERT-01 lingguang.revert refuses a spark changed since it was noted a
   });
 });
 test("RAC-1620: 灵光 counts a spark's title and body in Unicode characters, as its action schemas do", async () => {
-  // create/update in src/actions.ts allow an 80-character title and a 200000-character body (LINGGUANG_BODY_LIMIT in src/contract.ts);
+  // create/update in src/actions.ts allow an 80-character title and a body of any length (B2 L1, decision 70);
   // one 🟢 is one character but two UTF-16 units.
   await fixture(async ({ bound }) => {
     const wide = (count: number) => "🟢".repeat(count);
     const { spark } = await bound.invoke(actions.create, { title: wide(80), body: "想法" });
     assert.equal(spark.title, wide(80), "create keeps an 80-character title");
-    const written = (await bound.invoke(actions.update, { id: spark.id, body: wide(200_000) })).spark;
-    assert.equal(written.body, wide(200_000), "update keeps a 200000-character body");
+    const written = (await bound.invoke(actions.update, { id: spark.id, body: wide(250_000) })).spark;
+    assert.equal(written.body, wide(250_000), "update keeps a body past the old 200000 cap");
     await assert.rejects(bound.invoke(actions.update, { id: spark.id, title: wide(81) }), { code: "actions.input_invalid" }, "81 characters is still past the schema");
   });
 });

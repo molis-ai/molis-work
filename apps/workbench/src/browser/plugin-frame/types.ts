@@ -8,7 +8,7 @@ import type { PresentationMessage } from "./presentation.js";
 import type { UiClientMount, UiViewSelection, UiConnectionSlotChoice, UiFrameAssetReference } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { frameAssets } from "./frame-assets.js";
 import type { AppearanceProjection } from "../appearance-view.js";
-import type { FrameLanguage, FrameLanguageUpdate, prepareFrameLanguages } from "./language.js";
+import type { FrameLanguage } from "./language.js";
 import type { BarReceiver, ComposerDown, ComposerUp } from "./composer-bridge.js";
 
 export type Translate = UiClientTranslate;
@@ -64,6 +64,8 @@ export interface FrameConfig {
   bar: boolean;
   /** True when the enclosing shell offers the right-side help tab ("在右栏继续看"). */
   sideHelp?: boolean;
+  /** A code package's `client.mjs`: imported as an ES module, its default export mounts the page (instead of the bundle's factory). */
+  module?: string;
   origin: string; bundle: string; assets: string[]; projectId: string; projectTitle: string; routePrefix: string; side: boolean; page: unknown;
   storage: Record<"localStorage" | "sessionStorage", Record<string, string>>;
 }
@@ -73,8 +75,11 @@ export interface FrameFetch {
 export type FrameRequest = FrameFetch | { type: "abort" | "pull"; id: number };
 export type FrameAnswer = { type: "response"; id: number; status: number; statusText: string; headers: [string, string][] }
   | { type: "chunk"; id: number; bytes: ArrayBuffer } | { type: "end"; id: number } | { type: "fetch-error"; id: number; message: string };
-/** A box the page reports for an empty element of its own, in its frame's CSS pixels; `null` while it cannot be shown. */
-export type FrameBox = { x: number; y: number; width: number; height: number };
+/**
+ * A box the page reports for an empty element of its own, in its frame's CSS pixels; `null` while it cannot be shown. `room`: the
+ * tallest the element could be and still be scrolled wholly into view in the page (its window and every clipping box above it).
+ */
+export type FrameBox = { x: number; y: number; width: number; height: number; room?: number };
 export type SurfaceSlotUp = { type: "surface-slot-open"; id: number; slot_id: string; subjects: unknown }
   | { type: "surface-slot-layout"; id: number; box: FrameBox | null } | { type: "surface-slot-close"; id: number };
 export type SurfaceSlotDown = { type: "surface-slot-ready"; id: number; error?: "unavailable" }
@@ -145,8 +150,9 @@ export type FrameUp =
   | { type: "document-cancel"; id: number } | { type: "refresh-shell" }
   | { type: "context-intake"; intake_id: string; id: string; title: string; text: string }
   | { type: "copy"; id: number; text: string }
+  | { type: "announce"; text: string; urgent?: boolean }
   | { type: "draft"; id: number; key: string; value?: string | null; expected?: string | null }
-  | { type: "draft-flushed"; id: number; error?: string }
+  | { type: "draft-flushed"; id: number; error?: string; edited?: boolean }
   | { type: "shortcut"; keys: string } | { type: "close-side" }
   | { type: "native-files"; id: number; operation: "copy" | "drag" | "open"; paths: readonly string[]; itemIds?: readonly string[] }
   | { type: "native-file-pick"; id: number; query: string }
@@ -175,7 +181,6 @@ export type FrameDown =
   | TaskGrantsDown | ConnectionNeedDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
   | { type: "focus" } | FrameAnswer | ContextDown | { type: "state"; visible: boolean; theme: Record<string, string> }
   | { type: "environment"; snapshot: AppearanceProjection["snapshot"]; skin_href: string | null }
-  | FrameLanguageUpdate
   | { type: "document"; id: number; html?: string; error?: string }
   | { type: "copied"; id: number; error?: string }
   | { type: "draft-result"; id: number; value?: string | null; swapped?: boolean; error?: string }
@@ -186,7 +191,7 @@ export type FrameDown =
   | { type: "skill-redo"; reply: string; named: Array<{ ref: import("@molis-ai/molis-work-contracts/services/agent-definitions").SkillRef; name: string }> }
   | { type: "knowledge-picked"; request_id: string; outcome: "confirmed" | "cancelled" | "unavailable"; items: Array<{ ref: MaterialRef; title: string; hint?: string }> }
   | { type: "model-ready" }
-  | { type: "shelf-event"; name: "molis:shelf-refresh" | "molis:shelf-send-tui" | "molis:shelf-notice"; detail: unknown }
+  | { type: "shelf-event"; name: "molis:shelf-refresh" | "molis:shelf-notice"; detail: unknown }
   | { type: "terminal-event"; event: UiTerminalEvent } | { type: "terminal-sent"; id: number; error?: string }
   | { type: "page-message"; message: UiPageMessage }
   | { type: "select"; detail: unknown; itemTab: FrameConfig["itemTab"] } | { type: "collapse" } | { type: "dispose" };
@@ -202,7 +207,7 @@ declare global {
   var molisPageTerminal: UiPageTerminal;
   var molisWorkControlHeaders: UiRequest["headers"];
   var molisWorkbenchPluginFactories: Record<string, (host: UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLImageElement | HTMLIFrameElement>) => void>;
-  var molisPluginFrames: { assets: typeof frameAssets; prepareLanguage: typeof prepareFrameLanguages; mount(root: HTMLElement, host: FrameHost, pack: FramePack): Promise<{ frame: HTMLIFrameElement; scope: FrameScope }> };
+  var molisPluginFrames: { assets: typeof frameAssets; mount(root: HTMLElement, host: FrameHost, pack: FramePack): Promise<{ frame: HTMLIFrameElement; scope: FrameScope }> };
   var molisFrameUi: () => {
     mountPluginClient(root: HTMLElement): FrameScope | null;
     interaction: typeof import("@molis-ai/molis-work-design-system").createInteractionClient;

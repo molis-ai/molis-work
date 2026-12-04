@@ -48,11 +48,11 @@ function ensureEditor(page: PagesPage, body: unknown) {
     runAi: async (input) => {
       if (!page.sel) throw new Error(uiText.text("pages.error.request"));
       const id = page.sel.id;
-      const revision = page.editRev;
       if (page.saveTimer || page.dirty) await persist(page);
-      if (!page.sel || page.sel.id !== id || page.editRev !== revision) throw new Error(uiText.text("pages.ai.doc-changed"));
-      const result = await page.api<{ text: string }>("POST", pageTail(id, "/ai"), { ...input, expected_version: page.sel.version });
-      if (!page.sel || page.sel.id !== id || page.editRev !== revision) throw new Error(uiText.text("pages.ai.doc-changed"));
+      if (!page.sel || page.sel.id !== id) throw new Error(uiText.text("pages.ai.doc-changed"));
+      const result = await page.api<{ text: string }>("POST", pageTail(id, "/ai"), input);
+      // Typing meanwhile keeps the result: the candidate lands at the frozen range, which follows the edits. Another document open now has nowhere for it.
+      if (!page.sel || page.sel.id !== id) throw new Error(uiText.text("pages.ai.doc-changed"));
       return result;
     },
     onCreateFromAi: async (input, current) => {
@@ -76,6 +76,7 @@ export function draftOf(page: PagesPage): Draft | null {
     body: page.editor ? page.Editor.getDoc(page.editor) : sel.body,
     version: page.editRev,
     server_version: sel.version,
+    base: sel.body,
   };
 }
 
@@ -86,42 +87,43 @@ export function storeDocument(page: PagesPage, document: PagesRecord) {
   renderList(page);
 }
 
-/** What the Host saved comes back to the page: kept in the list, and shown unless the person has typed since the draft was taken. */
+/**
+ * What the Host saved comes back to the page: kept in the list and taken as what the page has read. A save merged what
+ * another place changed meanwhile into the draft (roadmap item 75), and a publication fixes the document as it is now: either
+ * way the saved blocks come into the editor block by block, beside whatever the person typed since the draft, and the caret
+ * stays where it is. The title box takes the saved title only while the person has not changed it since.
+ */
 export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): PagesRecord {
   storeDocument(page, saved);
   if (!page.sel || page.sel.id !== draft.id) return saved;
-  if (page.editRev !== draft.version || page.saveTimer) {
-    page.sel = {
-      ...page.sel,
-      goal_id: saved.goal_id,
-      artifact_id: saved.artifact_id,
-      artifact_version: saved.artifact_version,
-      publication_pending: saved.publication_pending,
-      version: saved.version,
-      updated_at: saved.updated_at,
-    };
-    return saved;
+  if (page.editor && !page.unshowable && JSON.stringify(saved.body) !== JSON.stringify(draft.body)) {
+    page.filling = true;
+    try { page.Editor.absorb(page.editor, draft.body, saved.body); } finally { page.filling = false; }
   }
+  if (page.titleInput.value === draft.title) page.titleInput.value = saved.title;
   page.sel = saved;
   page.titleEl.textContent = saved.title;
-  page.statusEl.textContent = uiText.text("pages.status.saved"); page.statusEl.dataset.mwState = "saved";
   markSelected(page, saved.id);
   syncEditorChrome(page);
-  // Nothing was typed since the draft was taken (checked above), so the saved title is what the box holds.
-  page.titleInput.value = saved.title;
+  if (page.editRev === draft.version && !page.saveTimer) { page.statusEl.textContent = uiText.text("pages.status.saved"); page.statusEl.dataset.mwState = "saved"; }
   return saved;
 }
 
-/** Saves one at a time, in order; a patch saves those fields instead of the draft's title and body. */
+/**
+ * Saves one at a time, in order; a patch saves those fields instead of the draft's title and body. The open document's draft
+ * is taken again when its turn comes, so it is measured against the save before it: what that save brought in is not sent
+ * back as the person's edit, and what it sent is not met again as another place's.
+ */
 export function enqueueSave(page: PagesPage, draft: Draft, patch?: Record<string, unknown>): Promise<PagesRecord> {
   const run = page.saveQueue.then(async () => {
+    const sending = !patch && page.sel?.id === draft.id ? draftOf(page) ?? draft : draft;
     const payload = await page.api<DocumentAnswer>("POST", pageTail(draft.id), {
-      ...(patch || { title: draft.title, body: draft.body }),
-      expected_version: page.sel && page.sel.id === draft.id ? page.sel.version : draft.server_version,
+      ...(patch || { title: sending.title, body: sending.body, edited_blocks: page.Editor.editedBlocks(sending.body, sending.base) }),
+      read_version: sending.server_version,
     });
     if (!payload.document || payload.document.id !== draft.id) throw new Error(uiText.text("pages.error.request"));
     if (!patch) savedByPerson(page, payload.document);
-    return adoptSaved(page, draft, payload.document);
+    return adoptSaved(page, sending, payload.document);
   });
   page.saveQueue = run.then(() => undefined, () => undefined);
   return run;

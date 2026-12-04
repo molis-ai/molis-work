@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -25,7 +25,7 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const databasePath = join(home, "project.db"); seedBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", permissions: [...HOME_ACTION_PERMISSIONS, "feed:read", "inbox:read", "inbox:write", "attention:write", "evidence:read", ...GOALS_ACTION_PERMISSIONS] };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...HOME_ACTION_PERMISSIONS, "feed:read", "inbox:read", "inbox:write", "attention:write", "evidence:read", ...GOALS_ACTION_PERMISSIONS] };
   let effect: (() => void) | undefined;
   let fail = false;
   let calls = 0;
@@ -42,7 +42,7 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
   const policy = (_caller: ActionCallContext, action: ActionView): ActionAvailability => action.capability_id === denied
     ? { available: false, code: "actions.forbidden", reason: "revoked fixture" } : { available: true };
   const actionAvailability = Object.assign(policy, { snapshotForDiscovery: () => { policyReads++; return policy; } });
-  const makeHost = () => new MolisWorkLocalHost({ homeDirectory: home, functions: options, actionAvailability });
+  const makeHost = () => new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions: options, actionAvailability });
   let host = makeHost();
   const history = () => withFunctionsService(home, service => service.listJudgments(), options);
   try {
@@ -194,10 +194,10 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
       probabilities: {}, confidence: null, model: record.model }; },
   } };
   const blockedOffers = new Set<string>();
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: options,
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions: options,
     actionAvailability: (_caller, view) => blockedOffers.has(view.capability_id)
       ? { available: false, code: "actions.forbidden", reason: view.capability_id } : { available: true } });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", permissions: ["home:read", "home:write", "model:invoke", "notes:read", "notes:write", "functions:invoke", "functions:manage"] };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["home:read", "home:write", "model:invoke", "notes:read", "notes:write", "functions:invoke", "functions:manage"] };
   const subject = { kind: "unknown-note", id: "own-note" };
   let runtime: PluginRuntime | undefined, installId = "";
   try {
@@ -236,10 +236,11 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
       } }, { ...events, handle: () => ({ source: { surface: "notes", title: "笔记", icon: "note" }, events: [{ event_id: "own-note", subject, occurred_at: now,
         placement: "occurred", category: "personal", title: "插件自有笔记", summary: "", content: "插件私有记录的原始正文", facts: [], needs_attention: true, open: null }] }) }] }; } });
     const repository = installRecordsOf(project.store.db);
-    runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry: host.actionRegistry(reference), project_id: reference.project_id } });
-    installId = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["notes:read", "notes:write"] }).install.install_id;
+    runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(reference), project_id: reference.project_id } });
+    installId = runtime.install({ definition: plugin, deployment: "local", grants: ["notes:read", "notes:write"] }).install.install_id;
     await runtime.start(installId);
-    const choice = () => subjectOfferChoiceKey({ ...offerQuery, provider_id: installId }, offerQuery.action.subject_offer_choices![0]!);
+    let providerId = plugin.manifest.plugin_uuid;
+    const choice = () => subjectOfferChoiceKey({ ...offerQuery, provider_id: providerId }, offerQuery.action.subject_offer_choices![0]!);
     let selectedKey = choice();
     const authoring = liveHostJudgmentRuleAuthoringCatalog(await host.actionClient(reference).discover(caller), await host.sceneClient(reference).discoverScenes(caller));
     assert.ok(authoring.destinations.find(destination => destination.destination_id === HOME_DOCK_SCENE_ID)!.option_ids.includes(selectedKey));
@@ -326,7 +327,8 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     repository.save({ ...runtime.get(installId), grants: ["notes:read", "notes:write"] });
     await runtime.stop(installId); await runtime.uninstall(installId);
     assert.deepEqual((await recommendations()).judgments, []);
-    installId = runtime.install({ trust: { level: "unsigned" }, definition: { ...plugin, manifest: { ...plugin.manifest, plugin_uuid: "4e899e13-1cdb-490b-bdb6-4ee48ec5ecc5" } }, deployment: "local", grants: ["notes:read", "notes:write"] }).install.install_id;
+    providerId = "4e899e13-1cdb-490b-bdb6-4ee48ec5ecc5";
+    installId = runtime.install({ definition: { ...plugin, manifest: { ...plugin.manifest, plugin_uuid: providerId } }, deployment: "local", grants: ["notes:read", "notes:write"] }).install.install_id;
     await runtime.start(installId);
     assert.deepEqual((await recommendations()).judgments, [], "identical content from a replacement provider cannot inherit original recommendations");
     const replacement = await displayed();

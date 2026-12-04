@@ -111,19 +111,19 @@ const directoryOf = async (api: Capabilities, workspaceId: unknown) => {
   if (!workspace?.realpath_verified) throw codingError(codingSessionErrors.choose_workspace, "coding.server.choose-workspace");
   return workspace.canonical_path;
 };
-/** Other sessions' work that overlaps what a send names: its text, and its plan's steps when it runs one. */
+/** Other conversations under way that overlap what a send names: its text, and its plan's steps when it runs one. */
 const overlapsFor = async (a: CodingActivation, api: Capabilities, execution: CodingExecution, record: CodingSessionRecord, body: Record<string, unknown>, beforeWrite: CodingBeforeWrite, directoryOverride?: string) => {
   const { context, projectId } = a;
   const directory = directoryOverride ?? await directoryOf(api, body.workspace_id);
   const draft = body.plan_revision !== undefined ? execution.sessions.plan(projectId, record.session_id) : null;
   const plan = draft?.confirmed ? confirmedPlan(context, record.session_id, draft.revision) : null;
   const text = [typeof body.task === "string" ? body.task : "", plan ? plan.source.task : "", ...(plan?.content.steps ?? []).map(step => `${step.title}\n${step.acceptance}`)].join("\n");
-  const found = await codingActions(context, beforeWrite).invoke(agent.readProjectWork, [record.runtime_id, { ...(record.runtime_session_id ? { session_id: record.runtime_session_id } : {}), directory, text }]);
+  const found = await codingActions(context, beforeWrite).invoke(agent.readProjectBoard, [record.runtime_id, { ...(record.runtime_session_id ? { session_id: record.runtime_session_id } : {}), directory, text }]);
   const sessions = execution.sessions.list(projectId);
   return { directory, text, overlaps: found.overlaps.map(overlap => {
-    const other = sessions.find(entry => entry.runtime_session_id === overlap.work.session_id);
-    return { work_id: overlap.work.work_id, state: overlap.work.state, title: other?.title ?? overlap.work.title, task: overlap.work.task, paths: overlap.paths,
-      session_id: other?.session_id ?? null, ...(overlap.work.run_id ? { run_id: overlap.work.run_id } : {}), runtime_session_id: overlap.work.session_id };
+    const other = sessions.find(entry => entry.runtime_session_id === overlap.conversation.session_id);
+    return { runtime_session_id: overlap.conversation.session_id, state: overlap.conversation.state, title: other?.title ?? overlap.conversation.title,
+      task: overlap.conversation.doing, paths: overlap.paths, session_id: other?.session_id ?? null };
   }) };
 };
 
@@ -282,7 +282,7 @@ const ROUTES: RouteMaker[] = [
           const role = roleForIntent(body.intent);
           const savedInput = execution.sessions.inputs.read(record.session_id);
           roundImages(body.images);
-          const continueOf = body.continue_step_board_of === undefined ? undefined : text(body.continue_step_board_of, "coding.field.continued-run", 200);
+          const continueOf = body.continue_plan_of === undefined ? undefined : text(body.continue_plan_of, "coding.field.continued-run", 200);
           if (continueOf !== undefined && (typeof body.plan_revision !== "number" || !Number.isSafeInteger(body.plan_revision) || !["execute", "parallel"].includes(String(body.intent)))) throw codingFailure("coding.server.continue-plan");
           const draft = body.plan_revision === undefined || continueOf !== undefined ? null : execution.sessions.plan(projectId, record.session_id);
           if (continueOf === undefined && body.plan_revision !== undefined && (!draft?.confirmed || draft.revision !== body.plan_revision || !["execute", "parallel"].includes(String(body.intent)))) throw codingFailure("coding.server.plan-confirm-first");
@@ -309,7 +309,7 @@ const ROUTES: RouteMaker[] = [
           mcpSelection(body.mcp_tools ?? []);
           mcpSources(body.mcp_sources ?? []);
           const { overlaps } = await overlapsFor(a, api!, execution, record, body, beforeWrite, directory);
-          const target = overlaps.find(overlap => overlap.work_id === body.wait_for);
+          const target = overlaps.find(overlap => overlap.runtime_session_id === body.wait_for);
           if (!target) throw codingError(codingSessionErrors.wait_target_gone, "coding.server.wait-target-gone");
           // A wait is already a business write. Refuse unreadable selections before creating its Session or queue item;
           // the queued round reads these same references again with its authority when it can actually start.
@@ -324,13 +324,14 @@ const ROUTES: RouteMaker[] = [
           // What the person chose goes with the queued round now (materials-ui-contract §2): an explicit choice as sent, else the draft as
           // it is; each piece is read by its reference when the round starts.
           const rest = { ...sent, materials, ...(tree ? { worktree_id: tree.worktree_id } : {}) };
-          // The session's step waits on that work; the send is kept here, by the wait, to start when the work is done.
-          const item = await codingActions(context, beforeWrite).invoke(agent.queueProjectRound, [record.runtime_id, { session, directory, task, after: target.work_id, title }]);
-          if (item.wait_id) a.waits.keepQueued(item.wait_id, rest, item.work_id);
+          // A cell on this conversation's board waits on that conversation; the send is kept here, by the wait, to start when it is done.
+          const item = await codingActions(context, beforeWrite).invoke(agent.queueProjectRound, [record.runtime_id, { session, directory, task, after: target.runtime_session_id, title }]);
+          if (!item.wait_id) throw codingError(codingSessionErrors.wait_target_gone, "coding.server.wait-target-gone");
+          a.waits.keepQueued(item.wait_id, rest);
           const cleared_input_revision = !plan && savedInput.draft === body.task && await execution.sessions.inputs.clearIfUnchanged(beforeWrite, record.session_id, savedInput.revision) ? savedInput.revision + 1 : undefined;
           await execution.sessions.setState(beforeWrite, projectId, record.session_id, "queued", new Date().toISOString());
           a.waits.wakeLoop(api!, execution, record.runtime_id);
-          return { queued: { work_id: item.work_id, ...(item.wait_id ? { wait_id: item.wait_id } : {}), after: target }, ...(cleared_input_revision === undefined ? {} : { cleared_input_revision }) };
+          return { queued: { wait_id: item.wait_id, after: target }, ...(cleared_input_revision === undefined ? {} : { cleared_input_revision }) };
         }
         return await startRound(a, record, body, api!, execution, beforeWrite);
       }
@@ -353,7 +354,7 @@ const ROUTES: RouteMaker[] = [
       const record = selected(a, request, execution), wait = await a.waits.openWaitOf(record), action = bodyOf(request).action;
       if (!wait) throw codingError(codingSessionErrors.not_waiting, "coding.server.not-waiting");
       if (action === "cancel") {
-        // Giving up a wait for an answer withdraws the request; for the person's own wait, its project work item goes.
+        // Giving up a wait for an answer withdraws the request; for the person's own queue, its cell goes.
         await a.waits.cancel(record, wait, beforeWrite);
         let nextState: CodingSessionState = "idle";
         if (record.runtime_session_id) {

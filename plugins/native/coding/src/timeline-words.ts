@@ -2,6 +2,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 /**
  * The words the Coding timeline reads tool calls and failures with, from Coding's language files.
  */
+
 export function codingTimelineWords(readText: (text: string, values?: Record<string, string | number>) => string) {
   /**
    * One kind of call: the verb its row starts with, what the live line says while it runs, and how a run of them is
@@ -64,6 +65,9 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     [/MODEL_HTTP_ERROR|MODEL_NOT_FOUND|MODEL_PROTOCOL_UNSUPPORTED|MODEL_PARAM_UNSUPPORTED/i, "provider"],
     [/MODEL_CONTEXT_OVERFLOW|MODEL_REQUEST_TOO_LARGE|CONTEXT_BUDGET_EXCEEDED/i, "context"],
     [/CONTEXT_COMPACTION_INVALID/i, "compaction"],
+    // What the Home is handling at once has filled the pool: not this round's own limit. The runtime gives it its own
+    // code; its other size limits stay RESOURCE_LIMIT_EXCEEDED and read as "budget".
+    [/RESOURCE_CAPACITY_FULL/i, "room"],
     [/AGENT_BUDGET_EXCEEDED|MODEL_BUDGET_EXCEEDED|RESOURCE_LIMIT_EXCEEDED/i, "budget"],
     [/too many tool turns/i, "turns"],
     [/MODEL_RESPONSE_INVALID|MODEL_STRUCTURED_INVALID|MODEL_TOOL_NOT_DECLARED/i, "response"],
@@ -79,6 +83,7 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     return code === "WORKSPACE_SECRET_DETECTED" ? uiText.text("coding.tool-hint.secret")
       : code === "PATCH_BASE_CHANGED" || code === "WORKSPACE_NOT_OBSERVED" ? uiText.text("coding.tool-hint.stale")
       : code === "COMMAND_DENIED" ? uiText.text("coding.tool-hint.denied")
+      : code === "RESOURCE_CAPACITY_FULL" ? uiText.text("coding.tool-hint.room")
       : "";
   };
   return { KIND, FAILURES, toolHint, other, named, tally, t: readText };

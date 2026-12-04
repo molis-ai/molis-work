@@ -11,7 +11,8 @@ import { existsSync, mkdtempSync, rmSync, readFileSync, statSync } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMolisWorkWebServer } from '../apps/desktop/launchers/web/server.js';
-import { createServer } from 'node:http';
+import { createServer, IncomingMessage } from 'node:http';
+import { Socket } from 'node:net';
 import { PersonalAuth, personalReturnPath } from '@molis-ai/molis-work-app-local-host';
 import { PERSONAL_ACCOUNT_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench';
 import { PersonalWebSessions } from '@molis-ai/molis-work-app-local-host';
@@ -235,12 +236,82 @@ test('web sessions expire, reject duplicate cookies and do not survive restart',
   const auth=new PersonalAuth(config,{get:()=>null,put:()=>{},delete:()=>{},assertWritable:()=>{}});
   const a=sessions.adopt(auth),b=sessions.adopt(auth);
   const before=sessions.cookie(a,true).split(';')[0];
-  assert.equal(sessions.get(before),a);assert.match(sessions.cookie(a,true),/HttpOnly; SameSite=Lax; Max-Age=28800; Secure/);
+  assert.equal(sessions.get(before),a);assert.match(sessions.cookie(a,true),/HttpOnly; SameSite=Lax; Secure$/,'the cookie lasts the browser session: the Host\'s idle end is the only one');
+  assert.match(sessions.cookie(null,true),/=; Path=\/; HttpOnly; SameSite=Lax; Max-Age=0; Secure$/,'signing out still clears it');
   assert.equal(sessions.get(before+'; '+before),null);
   assert.equal(sessions.get(sessions.cookie(b,false).split(';')[0]),b);
   assert.equal(new PersonalWebSessions().get(sessions.cookie(a,false).split(';')[0]),null);
   const current=sessions.cookie(a,false).split(';')[0];now+=8*60*60*1000;
   assert.equal(sessions.get(current),null);assert.equal(a.auth.identity(),null);
+});
+
+test("S-account-refresh an account session's timer does not end a session used since it was made, and removes one left idle",t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  let now=0;const hours=60*60*1000,sessions=new PersonalWebSessions(()=>now);
+  const auth=new PersonalAuth(trialAccountConfig('http://127.0.0.1:8787','http://127.0.0.1:4173'),{get:()=>null,put:()=>{},delete:()=>{},assertWritable:()=>{}});
+  t.after(()=>sessions.close());
+  const session=sessions.adopt(auth),cookie=sessions.cookie(session,false).split(';')[0];
+  // Removing a session clears its pending navigation: that is how this test sees the timer act, without a read that would renew it.
+  session.navigation={id:'synthetic-navigation',returnTo:'/',complete:false,expires:Number.MAX_SAFE_INTEGER};
+  now=5*hours;sessions.renew(cookie,new IncomingMessage(new Socket()));assert.equal(sessions.get(cookie),session);
+  // Its first 8 hours run out: the timer finds the end moved to 13 hours and waits again.
+  now=8*hours+1;t.mock.timers.tick(8*hours);
+  assert.notEqual(session.navigation,null,'a session used since it was made outlives its first timer');
+  // Left idle past its end, the timer removes it.
+  now=13*hours+1;t.mock.timers.tick(8*hours);
+  assert.equal(session.navigation,null,'a session idle for 8 hours is removed by its timer');
+  assert.equal(sessions.get(cookie),null);
+});
+
+// S-account-refresh: the Host keeps the request that opened a space and checks it again on its own (sweeps after any account request,
+// sync, attachments). Those re-checks read the session and never renew it: only the page's own requests do, so a page closed while the
+// Host keeps working still ends 8 idle hours after its last request.
+test("S-account-refresh the Host's own re-checks of an old page request do not keep an account session alive",async t=>{
+ const f=await accountRefreshFixture(t,accountProbeCore);let now=Date.now();t.mock.method(Date,'now',()=>now);const hours=60*60*1000;
+ try{
+  const {identity}=await f.login('alice');assert.equal(identity.userId,'alice');
+  assert.equal((await f.request('/')).status,200,'the page opens its space, which keeps this request to check later');
+  // The page's own requests renew it.
+  now+=5*hours;assert.equal((await f.status()).identity?.userId,'alice');
+  now+=5*hours;assert.equal((await f.status()).identity?.userId,'alice','in use 10 hours after login');
+  // Then the page is closed. Another browser's account requests make the Host sweep, which checks the kept request again each time.
+  for(let step=0;step<7;step++){now+=hours;assert.equal((await fetch(f.origin+'/api/personal/status',{headers:{Origin:f.origin}})).status,200);}
+  now+=hours+60_000;
+  assert.equal((await f.status()).identity??null,null,"8 idle hours after the page's last request, however often the Host checked it");
+ }finally{await f.close();}
+});
+
+// S-account-refresh (the user's choice, 2026-12-02): a page still connected is in use. Its account event stream, let through by the
+// guard, keeps the session valid past 8 hours with no other request (only the stream's own heartbeats, which never renew).
+test("S-account-refresh a page connected only by its account event stream stays signed in past 8 hours",async t=>{
+ const f=await accountRefreshFixture(t,accountProbeCore);let now=Date.now();t.mock.method(Date,'now',()=>now);const hours=60*60*1000;
+ const stop=new AbortController();
+ try{
+  await f.login('alice');
+  const {pageBinding}=await (await f.request('/api/personal/status?page=connected-page')).json();
+  // The page holds its page session as a browser does: the cookie its document was given.
+  const document=await fetch(f.origin+'/',{headers:{Cookie:f.cookie}});assert.equal(document.status,200);
+  const pageCookie=document.headers.getSetCookie().find(value=>value.startsWith('molis-work-web-'))?.split(';')[0];assert.ok(pageCookie);
+  const events=await fetch(f.origin+'/api/personal/events?page=connected-page&binding='+pageBinding,{headers:{Cookie:f.cookie+'; '+pageCookie,Origin:f.origin,Accept:'text/event-stream'},signal:stop.signal});
+  assert.equal(events.status,200);assert.match(events.headers.get('content-type')??'',/event-stream/u);
+  now+=9*hours;
+  assert.equal((await f.status()).identity?.userId,'alice','9 hours with only its event stream open');
+ }finally{stop.abort();await f.close();}
+});
+
+// Only a page's stream holds the account session: one sent with the account cookie alone, no page session, renews it once and holds
+// nothing open.
+test("S-account-refresh an account event stream without a page session does not keep the account session alive",async t=>{
+ const f=await accountRefreshFixture(t,accountProbeCore);let now=Date.now();t.mock.method(Date,'now',()=>now);const hours=60*60*1000;
+ const stop=new AbortController();
+ try{
+  await f.login('alice');
+  const {pageBinding}=await (await f.request('/api/personal/status?page=bare-page')).json();
+  const events=await fetch(f.origin+'/api/personal/events?page=bare-page&binding='+pageBinding,{headers:{Cookie:f.cookie,Origin:f.origin,Accept:'text/event-stream'},signal:stop.signal});
+  assert.equal(events.status,200);
+  now+=8*hours+60_000;
+  assert.equal((await f.status()).identity??null,null,'8 idle hours: the stream had no page session to hold it');
+ }finally{stop.abort();await f.close();}
 });
 
 test('account scripts parse and return destinations reject external and auth routes',()=>{
@@ -555,6 +626,17 @@ test('PCSYNC-OPT-06 internal forwarded writes and /api/sync/copy/execute immedia
     assert.equal((JSON.parse(created) as { status: string }).status, 'bound');
     const afterMcp = await (await req('/api/sync?view=indicator')).json();
     assert.ok(afterMcp.progress.pending >= 1, `internal forwarded MCP write must notify sync indicator, got ${JSON.stringify(afterMcp.progress)}`);
+
+    // S-account-refresh: each forwarded write checks the sync's kept page request again (notifySyncChange → active()). With the page
+    // closed, those checks never renew its account session: 8 idle hours after the page's last request it has ended.
+    let now = Date.now(); t.mock.method(Date, 'now', () => now); const hours = 60 * 60 * 1000;
+    now += 5 * hours; assert.equal((await (await req('/api/personal/status')).json()).identity?.userId, 'alice', "the page's own request renews it");
+    for (let step = 0; step < 7; step++) {
+      now += hours;
+      assert.equal((JSON.parse(await mcpServer.callTool('molis_work_v1_context_create_and_bind', { display_name: 'MCP转发触发同步项目', user_confirmed: true, idempotency_key: 'mcp-notify-create' })) as { status: string }).status, 'bound');
+    }
+    now += hours + 60_000;
+    assert.equal((await (await req('/api/personal/status')).json()).identity ?? null, null, "8 idle hours after the page's last request, however many sync checks ran");
   } finally {
     await mcpServer?.close();
     if (server) await close(server);
@@ -702,5 +784,159 @@ test('P1-3 /api/sync/copy/* gates on account.preparing() and cold-starts surface
     if (previousLocal === undefined) delete process.env.MOLIS_WORK_SYNC_LOCAL;
     else process.env.MOLIS_WORK_SYNC_LOCAL = previousLocal;
     rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('BLIND-10 C-11 S-web-sessions a login that ran out keeps its person\'s space open and says so, pauses its sync, a page without their session never sees it, and only the same person takes it back',async t=>{
+  const home=mkdtempSync(join(tmpdir(),'molis-expired-login-'));
+  const request=(input:string,init:RequestInit={})=>globalThis.fetch(input,{...init,headers:{...Object.fromEntries(new Headers(init.headers)),Connection:'close'}});
+  let who='native-alice';
+  const peer=v2AccountPeer(()=>who),upstream=peer.server;
+  const listen=async(server:ReturnType<typeof createServer>)=>{
+    await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const addr=server.address();assert.ok(addr&&typeof addr==='object');return 'http://127.0.0.1:'+addr.port;
+  };
+  const close=async(server:ReturnType<typeof createServer>)=>new Promise<void>(resolve=>server.close(()=>resolve()));
+  await listen(upstream);
+  const names=['MOLIS_WORK_ACCOUNT_CONFIG','MOLIS_WORK_SYNC_LOCAL'],before=names.map(name=>process.env[name]);
+  process.env.MOLIS_WORK_ACCOUNT_CONFIG='';process.env.MOLIS_WORK_SYNC_LOCAL='1';
+  let syncRequests=0;const original=fetch;
+  t.mock.method(globalThis,'fetch',(async(input,init)=>{if(new URL(String(input)).origin!=='http://127.0.0.1:8788')return original(input,init);syncRequests++;return Response.json({});}) as typeof fetch);
+  const controlToken='synthetic-native-control-token-0123456789';
+  const server=createMolisWorkWebServer({homeDirectory:home,controlToken}),origin=await listen(server);let seq=0;
+  process.env.MOLIS_WORK_ACCOUNT_CONFIG=peer.configure(origin);
+  const proof=readFileSync(join(home,NATIVE_SESSION_FILE),'utf8');
+  const native=(path:string,post=false,body:unknown={},extra:Record<string,string>={})=>request(origin+path,{method:post?'POST':'GET',headers:{Origin:origin,[NATIVE_SESSION_HEADER]:proof,
+    'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'expired-test-'+(++seq),...extra},...(post?{body:JSON.stringify(body)}:{})});
+  try {
+    const started=await(await native('/api/personal/login?returnTo=%2F',true)).json();
+    assert.equal((await completeInstallationLogin((path,init)=>native(path,true,JSON.parse(String(init?.body)),Object.fromEntries(new Headers(init?.headers))),started.loginUrl,'native-alice@example.test')).status,200);
+    const signedIn=await(await native('/api/personal/status?attempt='+started.loginAttempt)).json();
+    const attached=await request(origin+'/api/personal/native-attach?ticket='+signedIn.browserSessionTicket,{method:'POST',headers:{Origin:origin,
+      'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'expired-attach'},body:'{}'});
+    let webCookie=attached.headers.get('set-cookie')!.split(';')[0];
+    assert.equal((await native('/api/personal/space?kind=personal',true)).status,200);
+    const spaceId=(await(await request(origin+'/api/spaces',{headers:{Cookie:webCookie}})).json()).current.spaceId;
+    const spaceToken=readFileSync(join(home,'spaces',spaceId,'config/web-control-token'),'utf8').trim();
+    const sync=async()=>(await request(origin+'/api/sync',{headers:{Cookie:webCookie,Origin:origin,'x-molis-work-control-token':spaceToken,'x-molis-sync-space':spaceId}})).json();
+    assert.equal((await sync()).available,true,'sync is there while the login is current');
+    const run=()=>request(origin+'/api/sync/run',{method:'POST',headers:{Cookie:webCookie,Origin:origin,'content-type':'application/json','x-molis-work-control-token':spaceToken,
+      'x-molis-sync-space':spaceId,'x-molis-work-idempotency-key':'expired-run-'+(++seq)},body:'{}'});
+    await run();const reached=syncRequests;assert.ok(reached>0,'a run reaches the sync service while the login is current');
+    // The login runs out: this process's clock (the Host's and the in-process Auth peer's) passes its 90-day end.
+    t.mock.timers.enable({apis:['Date'],now:Date.now()+91*86400000});
+    const expired=await(await native('/api/personal/status')).json();
+    assert.equal(expired.identity.userId,'native-alice','the person stays');assert.equal(expired.expired,true,'and the page is told the login expired');
+    assert.equal(expired.offline,undefined);assert.equal(expired.accountChanged,undefined);
+    // A page's browser session lasts hours, a login weeks: the desktop page attaches a fresh one, as it does on any later start.
+    assert.ok(expired.browserSessionTicket,'the expired person\'s own window still gets a page session');
+    const reattached=await request(origin+'/api/personal/native-attach?ticket='+expired.browserSessionTicket,{method:'POST',headers:{Origin:origin,
+      'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'expired-reattach'},body:'{}'});
+    assert.equal(reattached.status,200,await reattached.clone().text());
+    webCookie=reattached.headers.get('set-cookie')!.split(';')[0];
+    const page=await(await request(origin+'/api/personal/status',{headers:{Cookie:webCookie}})).json();
+    assert.equal(page.identity.userId,'native-alice');assert.equal(page.expired,true);
+    const scopes=await(await request(origin+'/api/spaces',{headers:{Cookie:webCookie}})).json();
+    assert.equal(scopes.current.kind,'personal');assert.equal(scopes.current.ownerUserId,'native-alice','their own page keeps their space');
+    const stranger=await request(origin+'/api/personal/status');
+    assert.equal((await stranger.json()).identity,null,'a page without their session is not given the person');
+    const strangerScopes=await request(origin+'/api/spaces');
+    const seen=strangerScopes.status===200?(await strangerScopes.json()).current:null;
+    assert.notEqual(seen?.ownerUserId,'native-alice','nor their space');
+    const paused=await sync();
+    assert.equal(paused.available,false,'sync waits for the same person to sign in again');assert.equal(typeof paused.reason,'string');
+    await run();
+    assert.equal(syncRequests,reached,'and a run after expiry sends nothing to the sync service');
+    assert.equal(paused.expired,true,'the page is told sync waits for signing in again');
+    // 重新登录: no page prepares (nothing changes hands).
+    const generation=expired.accountGeneration;
+    const signIn=async(person:string)=>{
+      who=person;const again=await native('/api/personal/login?returnTo=%2F',true);assert.equal(again.status,200,await again.clone().text());
+      const {loginUrl,loginAttempt}=await again.json();
+      const completed=await completeInstallationLogin((path,init)=>native(path,true,JSON.parse(String(init?.body)),Object.fromEntries(new Headers(init?.headers))),loginUrl,person+'@example.test');
+      return {completed,loginAttempt};
+    };
+    const bob=await signIn('native-bob');
+    assert.equal(bob.completed.status,403,'another account cannot take the expired login (switching stays with 切换账号)');
+    const refusal=await bob.completed.json() as {code?:string;error?:string};
+    assert.equal(refusal.code,'account.forbidden');
+    assert.match(String(refusal.error),/另一个账号/,'the login window says why, in words');
+    const afterBob=await(await native('/api/personal/status')).json();
+    assert.equal(afterBob.identity.userId,'native-alice');assert.equal(afterBob.expired,true);assert.equal(afterBob.accountGeneration,generation);
+    assert.equal((await(await request(origin+'/api/spaces',{headers:{Cookie:webCookie}})).json()).current.ownerUserId,'native-alice','the space stays Alice\'s');
+    assert.equal((await sync()).available,false,'and sync stays paused');
+    // Alice takes it back from her own signed-in page: that page keeps its session (no new cookie), so it does not reload.
+    who='native-alice';
+    const web=(path:string,post=false,body:unknown={},extra:Record<string,string>={})=>request(origin+path,{method:post?'POST':'GET',headers:{Origin:origin,Cookie:webCookie,
+      'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'expired-web-'+(++seq),...extra},...(post?{body:JSON.stringify(body)}:{})});
+    const again=await web('/api/personal/login?returnTo=%2F',true);assert.equal(again.status,200,await again.clone().text());
+    const {loginUrl,loginAttempt}=await again.json();
+    const issued:string[]=[];
+    const completed=await completeInstallationLogin(async(path,init)=>{const response=await web(path,true,JSON.parse(String(init?.body)),Object.fromEntries(new Headers(init?.headers)));
+      const cookie=response.headers.get('set-cookie');if(cookie)issued.push(cookie);return response;},loginUrl,'native-alice@example.test');
+    assert.equal(completed.status,200,await completed.clone().text());
+    assert.deepEqual(issued.filter(cookie=>cookie.startsWith(webCookie.split('=')[0]+'=')),[],'the page session is kept: no new cookie, no reload');
+    const alice={loginAttempt};
+    const renewed=await(await web('/api/personal/status?attempt='+alice.loginAttempt)).json();
+    assert.equal(renewed.loginCompleted,true);assert.equal(renewed.identity.userId,'native-alice');assert.equal(renewed.expired,undefined);
+    assert.equal(renewed.accountGeneration,generation,'the same person taking the login back changes no generation: open pages stay');
+    assert.equal((await sync()).available,true,'sync is back');
+    await run();assert.ok(syncRequests>reached,'and runs reach the sync service again');
+  } finally {
+    await close(server);await close(upstream);
+    names.forEach((name,i)=>{if(before[i]===undefined)delete process.env[name];else process.env[name]=before[i];});
+    rmSync(home,{recursive:true,force:true});
+  }
+});
+
+test('BLIND-10 C-11 S-web-sessions a login Auth ended before its time (revoked on another device, account gone) leaves its space: nothing of the person stays open, the data is kept, and signing in again opens it',async t=>{
+  const home=mkdtempSync(join(tmpdir(),'molis-revoked-login-'));
+  const request=(input:string,init:RequestInit={})=>globalThis.fetch(input,{...init,headers:{...Object.fromEntries(new Headers(init.headers)),Connection:'close'}});
+  let refused=false;
+  const peer=v2AccountPeer(()=>'native-alice',undefined,()=>refused),upstream=peer.server;
+  const listen=async(server:ReturnType<typeof createServer>)=>{
+    await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const addr=server.address();assert.ok(addr&&typeof addr==='object');return 'http://127.0.0.1:'+addr.port;
+  };
+  const close=async(server:ReturnType<typeof createServer>)=>new Promise<void>(resolve=>server.close(()=>resolve()));
+  await listen(upstream);
+  const names=['MOLIS_WORK_ACCOUNT_CONFIG','MOLIS_WORK_SYNC_LOCAL'],before=names.map(name=>process.env[name]);
+  process.env.MOLIS_WORK_ACCOUNT_CONFIG='';process.env.MOLIS_WORK_SYNC_LOCAL='1';
+  const original=fetch;
+  t.mock.method(globalThis,'fetch',(async(input,init)=>new URL(String(input)).origin==='http://127.0.0.1:8788'?Response.json({}):original(input,init)) as typeof fetch);
+  const controlToken='synthetic-native-control-token-0123456789';
+  const server=createMolisWorkWebServer({homeDirectory:home,controlToken}),origin=await listen(server);let seq=0;
+  process.env.MOLIS_WORK_ACCOUNT_CONFIG=peer.configure(origin);
+  const proof=readFileSync(join(home,NATIVE_SESSION_FILE),'utf8');
+  const native=(path:string,post=false,body:unknown={},extra:Record<string,string>={})=>request(origin+path,{method:post?'POST':'GET',headers:{Origin:origin,[NATIVE_SESSION_HEADER]:proof,
+    'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'revoked-test-'+(++seq),...extra},...(post?{body:JSON.stringify(body)}:{})});
+  const signIn=async()=>{
+    const started=await(await native('/api/personal/login?returnTo=%2F',true)).json();
+    assert.equal((await completeInstallationLogin((path,init)=>native(path,true,JSON.parse(String(init?.body)),Object.fromEntries(new Headers(init?.headers))),started.loginUrl,'native-alice@example.test')).status,200);
+    const signedIn=await(await native('/api/personal/status?attempt='+started.loginAttempt)).json();
+    const attached=await request(origin+'/api/personal/native-attach?ticket='+signedIn.browserSessionTicket,{method:'POST',headers:{Origin:origin,
+      'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'revoked-attach-'+(++seq)},body:'{}'});
+    assert.equal((await native('/api/personal/space?kind=personal',true)).status,200);
+    return attached.headers.get('set-cookie')!.split(';')[0];
+  };
+  try {
+    const webCookie=await signIn();
+    const before=await(await native('/api/personal/status')).json();
+    const spaceId=(await(await request(origin+'/api/spaces',{headers:{Cookie:webCookie}})).json()).current.spaceId;
+    // Auth now refuses this login although its own end time is months away: someone ended it.
+    refused=true;
+    const status=await(await native('/api/personal/status')).json();
+    assert.equal(status.identity,null,'nobody is signed in on this computer any more');assert.equal(status.expired,undefined);
+    assert.notEqual(status.accountGeneration,before.accountGeneration,'the old login\'s pages leave');
+    const page=await(await request(origin+'/api/personal/status',{headers:{Cookie:webCookie}})).json();
+    assert.equal(page.identity,null,'the person\'s own page is not given the person either');
+    const scopes=await request(origin+'/api/spaces',{headers:{Cookie:webCookie}});
+    assert.notEqual(scopes.status===200?(await scopes.json()).current.ownerUserId:null,'native-alice','nor their space');
+    assert.ok(existsSync(join(home,'spaces',spaceId)),'the space\'s data stays on this computer');
+    refused=false;
+    const again=await signIn();
+    assert.equal((await(await request(origin+'/api/spaces',{headers:{Cookie:again}})).json()).current.spaceId,spaceId,'signing in again opens the same space');
+  } finally {
+    await close(server);await close(upstream);
+    names.forEach((name,i)=>{if(before[i]===undefined)delete process.env[name];else process.env[name]=before[i];});
+    rmSync(home,{recursive:true,force:true});
   }
 });

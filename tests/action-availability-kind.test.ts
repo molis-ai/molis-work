@@ -9,7 +9,7 @@ const action: ActionDefinition<Record<string, never>, null> = { capability_id: "
   title: "Save", description: "A write guarded by its owner", kind: "operation", effect: "local_write", scope: "home", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "null" },
 } };
-const caller: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", permissions: [] };
+const caller: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 const unavailable: ActionAvailability = { available: false, code: "example.unavailable", reason: "当前环境不能发出成果", kind: "conflict" };
 const rejected = (error: unknown) => {
   assert.ok(error instanceof ActionError);
@@ -40,7 +40,8 @@ test("W3-02-G1-02 registry and action dispatch preserve availability kind and re
 test("W3-02-G1-02 SDK owner binding preserves dependency and before-write availability kind", async () => {
   const service = new ActionService();
   let writes = 0;
-  service.registerProvider({ provider: { provider_id: "example", title: "Example", kind: "plugin", plugin_install_id: "install" }, definitions: [action],
+  // The plugin's own registration is its provider's (W1-f: looked up by that provider, so the provider id is the plugin context's).
+  service.registerProvider({ provider: { provider_id: "install", title: "Example", kind: "plugin", plugin_install_id: "install" }, definitions: [action],
     handlers: [{ ...action, availability: () => unavailable, handle: () => { writes++; return null; } }] });
   const bound = bindActionClient(service, () => caller);
   const context: PluginStartContext = { actor_id: "owner", plugin_id: "c21ab03d-e2f2-41be-81b2-e954e7313cfc", install_id: "install", installation_generation: "1", provider_id: "install", version: "1.0.0",

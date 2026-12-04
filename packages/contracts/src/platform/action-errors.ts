@@ -60,9 +60,9 @@ export const ACTION_ERROR_KINDS = {
   "actions.provider_replaced": K_CONFLICT, "actions.definition_changed": K_CONFLICT, "actions.configuration_changed": K_CONFLICT, "actions.expired": K_CONFLICT,
   "actions.offer_changed": K_CONFLICT, "actions.offer_invalid": K_CONFLICT, "actions.offer_source_changed": K_CONFLICT,
   "actions.event_changed": K_CONFLICT, "actions.event_invalid": K_CONFLICT, "actions.event_source_changed": K_CONFLICT,
-  "actions.mcp_name_conflict": K_CONFLICT, "actions.scene_duplicate": K_CONFLICT,
+  "actions.scene_duplicate": K_CONFLICT,
   // The input or the declaration is wrong.
-  "actions.input_invalid": K_INVALID, "actions.version_required": K_INVALID, "actions.project_required": K_INVALID, "actions.reference_invalid": K_INVALID,
+  "actions.input_invalid": K_INVALID, "actions.project_required": K_INVALID, "actions.reference_invalid": K_INVALID,
   "actions.binding_invalid": K_INVALID, "actions.transport_invalid": K_INVALID, "actions.usage_invalid": K_INVALID, "actions.schema_invalid": K_INVALID,
   "actions.definition_invalid": K_INVALID, "actions.provider_invalid": K_INVALID, "actions.target_invalid": K_INVALID, "actions.scene_incompatible": K_INVALID,
   "actions.scene_ambiguous": K_INVALID, "actions.subject_incompatible": K_INVALID, "actions.subject_mismatch": K_INVALID, "actions.subject_ambiguous": K_INVALID,
@@ -123,7 +123,7 @@ function declaredCode(prefix: string, reason: string, kind: unknown): string {
 /**
  * An owner declares its codes once, `defineErrorCodes("notes", { not_found: "not_found" })`; each entry raises an `ActionError` with the code
  * `<prefix>.<reason>` and that kind. The prefix is the owner's name (a second word after it groups a family: `notes.event`); `actions`
- * is the platform's, and a platform code cannot be declared again. Which package may use which owner name is for tooling/gates/error-owners.json to say (scripts/gates/error-owners.mjs).
+ * is the platform's, and a platform code cannot be declared again.
  */
 export function defineErrorCodes<const Reasons extends Readonly<Record<string, ActionErrorKind>>>(prefix: string, reasons: Reasons): ErrorCodeRaisers<Reasons> {
   if (!OWNER_PREFIX.test(prefix)) throw new TypeError(`错误码前缀 ${JSON.stringify(prefix)} 不合规：写主人的名字，小写字母开头，可含数字和下划线，用点接子段（prefix）`);

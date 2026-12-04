@@ -21,7 +21,7 @@ import { goalApplicationOf } from "./fixtures/goal-application.js";
 test("Artifacts share real records through Host and production MCP, preserving fixed versions, authority and restart", { timeout: 120_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "artifacts-actions-"));
   const policy = projectActionAvailability((options, run) => withCatalog(options, run), home);
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: policy,
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: policy,
     workspaceFor: async () => ({ workspace_id: "fixture", canonical_path: await realpath(home), realpath_verified: true }) });
   const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   try {
@@ -34,7 +34,7 @@ test("Artifacts share real records through Host and production MCP, preserving f
       // The Home is served so that the MCP client's grants are saved the way a person saves them; this file keeps its own host (it needs `src` imports of the provider).
       const served = await serveTestHost(t, { home, host });
       const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-      const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", permissions: ARTIFACT_ACTION_PERMISSIONS };
+      const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ARTIFACT_ACTION_PERMISSIONS };
       const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
       const clients: Client[] = [];
       const connect = async (identity: string) => {
@@ -133,11 +133,11 @@ test("external Artifact import checks live authority and plugin state after fetc
   process.env.MOLIS_WORK_ENCRYPTION_KEY = Buffer.alloc(32, 19).toString("base64");
   resetSecretStoreCache();
   let enabled = true;
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null,
     actionAvailability: () => enabled ? { available: true } : { available: false, code: "actions.plugin_disabled", reason: "已停用" } });
   withConnectorConnections(home, store => store.createToken({ serviceId: "google-drive", displayName: "Google Drive", token: "fixture-only-token" }));
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "project" });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: "project", audience: "user", permissions: ARTIFACT_ACTION_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ARTIFACT_ACTION_PERMISSIONS };
   const client = host.actionClient(ref), originalFetch = globalThis.fetch;
   try {
     await initializeBoard(host, ref, { actor_id: "owner", idempotency_key: "init" });
@@ -176,7 +176,7 @@ test("external Artifact import checks live authority and plugin state after fetc
 
 for (const stop of ["withdraw", "cancel"] as const) test(`Artifact imports stay concurrent and ${stop} before commit cannot save a late document`, { timeout: 30_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "artifact-import-execution-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "project" });
   try {
     await host.withProject(ref, async runtime => {
@@ -186,7 +186,7 @@ for (const stop of ["withdraw", "cancel"] as const) test(`Artifact imports stay 
         if (caller.actor_id === "slow") { entered.resolve(); await release.promise; }
       } });
       const dispose = service.registerProvider(artifactActionProvider(runtime, { homeDirectory: home }));
-      const caller: ActionCallContext = { actor_id: "slow", project_id: "project", audience: "user", permissions: ARTIFACT_ACTION_PERMISSIONS };
+      const caller: ActionCallContext = { actor_id: "slow", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ARTIFACT_ACTION_PERMISSIONS };
       const html = { source: "file", filename: "slow.html", content: "<p>Slow document</p>" };
       const pending = service.invoke({ ...caller, signal: controller.signal }, a.importFile, html);
       const rejected = assert.rejects(pending, stop === "cancel" ? { name: "AbortError" } : { code: "actions.provider_changed" });

@@ -3,6 +3,7 @@ import { personalContinuationOpenings } from "./prologue-session-opening.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
 import { childRoleRestorer } from "./prologue-child-setup.js";
 import { stopSdkRun } from "./prologue-stop-run.js";
+import { parentsFirst, purgeConversation } from "./prologue-session-purge.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { bindExistingWorkDelegation } from "./prologue-work-delegation.js";
 import { subagentAuthorityProblem } from "./prologue-subagent-conversation.js";
@@ -10,15 +11,16 @@ import { answerPending, readPendingQuestion, childQuestionScope } from "./prolog
 import { readOriginalInput, resolveOriginalInput, originalInputIdByKey, sessionNotifier } from "./prologue-original-inputs.js";
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
-import { WORKSPACE_COMMAND_RECEIPT_KIND, isTerminalEventType, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type ModelRequestObserved, type QueuedTask, type Runtime, type SessionOpeningReader, type StorageGuard, type SubagentHandle } from "@prologue/sdk";
-import type { AgentCommandOutput, AgentReviewReceipt, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { WORKSPACE_COMMAND_RECEIPT_KIND, isTerminalEventType, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type ModelRequestObserved, type QueuedTask, type Runtime, type SessionOpeningReader, type SubagentHandle } from "@prologue/sdk";
+import { AGENT_TEXT_MATERIAL_CHARS, type AgentCommandOutput, type AgentReviewReceipt, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { MAX_SKILL_BODY_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { GATEWAY_TOOLS, HOST_GOVERNED_TOOLS } from "./prologue-action-gateway.js";
 import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
-import { createCollaborationHost, readyStep, sessionBlock, type ContinuationStarts, type DispatchChecks } from "./prologue-collaboration.js";
+import { createCollaborationHost, type ContinuationStarts, type DispatchChecks } from "./prologue-collaboration.js";
 import { createPrologueImageIntake } from "./prologue-images.js";
 import { createProloguePluginOperations, PLUGIN_OPERATION_REVIEW_RULE } from "./prologue-plugin-operations.js";
 import { MAX_BROADCAST } from "./prologue-messages.js";
-import { workPaths } from "./prologue-project-work.js";
+import { workPaths } from "./prologue-conversation-board.js";
 import { queuedInput, type createPrologueRecovery } from "./prologue-recovery.js";
 import { startPrologueRun, type RunDeps } from "./prologue-run.js";
 import { watchRoundFacts } from "./prologue-stop-guard.js";
@@ -33,7 +35,7 @@ import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 import { agentErrors } from "../errors.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAX_COMPOSED_INSTRUCTION_CHARS, readResource, sameRef, stageTextResource, unexecutedApprovalCallOf, type DispatchControl, type DispatchGuard, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
-import { SESSION_INDEX_SCHEMA, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
+import { SESSION_INDEX_SCHEMA, sameSessionOwner, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
 import type { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
 
@@ -42,21 +44,36 @@ import type { ReviewDecisionStore } from "../review-decisions.js";
  * `initializePrologueNodeAdapter`, which now only puts the parts together).
  */
 
+/** The most one resource the runtime takes in may hold, as one file and once published: the image intake tells a picture refused for its own size by it. */
+const RESOURCE_ITEM_MAX_BYTES = 32 * 1024 * 1024;
+
 /** Turns a subagent may take when its dispatch does not say; the user set it to 20. */
 export const SUBAGENT_DEFAULT_TURNS = 20;
 
 /** The Prologue runtime on the Node host, with the Host's limits, posture and the rules every round runs under. */
-export function createNodeRuntime(options: PrologueNodeAdapterOptions, host: NodeHost, storageGuard: StorageGuard, runScheduled: (task: QueuedTask) => Promise<void>, surfaceHost: () => PrologueSurfaces | undefined, dispatchChecks: DispatchChecks, conditionCheckers: ConditionCheckers, memoryAccess: ReturnType<typeof createPrologueMemoryAuthority>, modelRequests: RoundState["modelRequests"], starts: ContinuationStarts) {
+/**
+ * The Runtime is given the effects layer's own host and guard, never the Node host underneath: a refused start's board
+ * write is judged in `runtimeHost`'s storage (S-18), so a Runtime on the bare host would let it through. That storage carries a
+ * mark only `prologueEffects` sets, so wiring the bare host, or a host whose storage was swapped for the bare one, does not
+ * compile. The mark catches a wrong wiring, not a deliberate one: a copy that keeps the mark (`Object.assign`, a storage rebuilt
+ * from pieces) still type-checks.
+ */
+export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: Pick<PrologueEffects, "runtimeHost" | "storageGuard">, runScheduled: (task: QueuedTask) => Promise<void>, surfaceHost: () => PrologueSurfaces | undefined, dispatchChecks: DispatchChecks, conditionCheckers: ConditionCheckers, memoryAccess: ReturnType<typeof createPrologueMemoryAuthority>, modelRequests: RoundState["modelRequests"], starts: ContinuationStarts,
+  boardAccess: NonNullable<Parameters<typeof createRuntime>[0]["boardAccess"]>, sessionsReach: (from: ExactRef<"session">, to: ExactRef<"session">) => boolean) {
   return createRuntime({
     app: options.app,
-    host,
-    storageGuard,
+    host: effects.runtimeHost,
+    storageGuard: effects.storageGuard,
     memoryAuthority: memoryAccess.authority,
     ...(memoryAccess.promotion ? { memoryPromotion: memoryAccess.promotion } : {}),
     ...(memoryAccess.sources ? { memorySources: memoryAccess.sources } : {}),
     // Before each child a round dispatches, the Host asks that round's own check again (specs/prologue-adoption §4.6.10); a
     // continuation that may go on by itself goes to the starter the composition root serves (specs/work-line, result return).
     collaborationHost: createCollaborationHost(dispatchChecks, starts),
+    // Which boards a conversation's round may read or write: the conversation boards' rule, answered by the Host (prologue-conversation-board.ts).
+    boardAccess,
+    // Who a conversation's AI may write to outside its session tree: the Host's one criterion (prologue-messages.ts).
+    sessionsReach,
     // What a step may wait on outside the runtime: the Host's checkers, each look checked again against the round (prologue-checkers.ts).
     conditionCheckers,
     // Screenshots leave only after the driver covered password, card and one-time-code fields (spec D10).
@@ -74,14 +91,12 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, host: Nod
     // Background commands belong to the session and keep running after its round (the person's decision), at most four
     // at a time; a step waits up to a week, like a request.
     // One intake batch holds the 50 originals one call may send (Prologue's default is 30; images from one folder are one batch).
-    config: { ...(options.memory ? { memory: options.memory.policy } : {}), delivery: { defaultTtlMs: 7 * 24 * 60 * 60 * 1000, maxPeopleBodyChars: 24_000 }, background: { outliveRun: true, maxPerSession: 4 }, waits: { maxDeadlineMs: 7 * 24 * 60 * 60 * 1000 }, agent: { maxTurns: SUBAGENT_DEFAULT_TURNS }, tool: { deferToolSchemasBeyond: 32, maxTimeoutMs: 300_000, observation: { maxLines: 1000, maxBytes: 64 * 1024 }, inputWaitTtlMs: 24 * 60 * 60 * 1000, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
-      ...(options.referenceKinds?.length && options.questionTypes?.includes("reference") ? { askUserReferenceKinds: options.referenceKinds } : {}) }, context: { maxInstructionChars: MAX_COMPOSED_INSTRUCTION_CHARS }, resource: { publish: { maxBytes: 32 * 1024 * 1024, maxTotalBytes: 128 * 1024 * 1024 }, intake: { maxItemsPerBatch: 50, maxItemBytes: 32 * 1024 * 1024, maxBatchBytes: 128 * 1024 * 1024 } }, model: { images: { maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: 4 } } },
+    config: { ...(options.memory ? { memory: options.memory.policy } : {}), delivery: { defaultTtlMs: 7 * 24 * 60 * 60 * 1000, maxPeopleBodyChars: 24_000 }, background: { outliveRun: true, maxPerSession: 4 }, waits: { maxDeadlineMs: 7 * 24 * 60 * 60 * 1000 }, agent: { maxTurns: SUBAGENT_DEFAULT_TURNS }, skill: { maxBodyChars: MAX_SKILL_BODY_CHARS }, tool: { deferToolSchemasBeyond: 32, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: 1000, maxBytes: 64 * 1024 }, inputWaitTtlMs: 24 * 60 * 60 * 1000, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
+      ...(options.referenceKinds?.length && options.questionTypes?.includes("reference") ? { askUserReferenceKinds: options.referenceKinds } : {}) }, context: { maxInstructionChars: MAX_COMPOSED_INSTRUCTION_CHARS, maxUntrustedChars: AGENT_TEXT_MATERIAL_CHARS }, resource: { publish: { maxBytes: RESOURCE_ITEM_MAX_BYTES, maxTotalBytes: 512 * 1024 * 1024 }, intake: { maxItemsPerBatch: 50, maxItemBytes: RESOURCE_ITEM_MAX_BYTES, maxBatchBytes: 128 * 1024 * 1024 } }, model: { images: { maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: 4 } } },
     network: { model: true, mcp: true, loopback: true },
-    posture: options.reviewQueue
-      ? { sandbox: "workspace-write", approval: "untrusted" }
-      : { sandbox: "read-only", approval: "on-request" },
+    posture: { sandbox: options.reviewQueue ? "workspace-write" : "read-only" },
     // A step's wait only says what the step waits for and ends the run; what it rests on is checked when it is registered (prologue-checkers.ts).
-    ...(options.reviewQueue ? { permissionMode: { mode: "auto-allow" as const, allow: [{ what: "tool" as const, name: "board-report" }, { what: "tool" as const, name: "board-wait" }, { what: "tool" as const, name: "session-send" }] }, rules: [...agentExecutionRules,
+    ...(options.reviewQueue ? { approvalPolicy: { tier: "ask-all" as const, allow: [{ what: "tool" as const, name: "board-report" }, { what: "tool" as const, name: "board-wait" }, { what: "tool" as const, name: "session-send" }] }, rules: [...agentExecutionRules,
       // A change through the business gateway always stops for the person's review of its exact input; its reads do not.
       { source: "runtime" as const, effect: "ask" as const, match: { what: "tool" as const, name: GATEWAY_TOOLS.change } },
       // A reversible change the person lets run without asking: the gateway itself refuses any other change on this tool.
@@ -148,20 +163,20 @@ interface PortDeps extends RunDeps {
 /** Marking a session as priority: only the caller's own other sessions working on the same files are asked to give them up for now (R8 rules 3, 4). */
 function prioritize(deps: PortDeps): NonNullable<PrologueRuntimePort["messages"]>["prioritize"] {
   return async (project, sessionId, actorId) => {
-    const { projectWork, state } = deps;
+    const { conversationBoards: boards, state } = deps;
     const index = await deps.index.read(sessionId).catch(() => undefined);
     if (!index || index.owner.project_id !== project) throw agentErrors.session_unknown("会话不属于这个项目");
     // Its work under way (or waiting): the files it names, against the other work under way in its directory.
-    const mine = (await projectWork.read(project)).items.find(item => item.session_id === sessionId && ["running", "waiting"].includes(item.state));
+    const mine = (await boards.project.read(project)).items.find(item => item.session_id === sessionId && item.state !== "idle");
     if (!mine) return { notified: [], paths: [] };
-    const seen = await projectWork.read(project, { session_id: sessionId, directory: mine.directory, paths: mine.paths });
+    const seen = await boards.project.read(project, { session_id: sessionId, directory: mine.directory, paths: mine.paths });
     // Never expose overlapping paths or inject steers into sessions of another plugin, installation or person.
     const ownOverlaps = [];
     for (const overlap of seen.overlaps) {
-      const other = await deps.index.read(overlap.work.session_id).catch(() => undefined);
-      if (other && sameOwner(other.owner, index.owner)) ownOverlaps.push(overlap);
+      const other = await deps.index.read(overlap.conversation.session_id).catch(() => undefined);
+      if (other && sameSessionOwner(other.owner, index.owner)) ownOverlaps.push(overlap);
     }
-    const targets = [...new Set(ownOverlaps.map(overlap => overlap.work.session_id))].slice(0, MAX_BROADCAST);
+    const targets = [...new Set(ownOverlaps.map(overlap => overlap.conversation.session_id))].slice(0, MAX_BROADCAST);
     const paths = [...new Set(ownOverlaps.flatMap(overlap => overlap.paths))];
     if (!targets.length) return { notified: [], paths: [] };
     // The person's word, said by the Host to each round running now: it is not a letter between the sessions' agents.
@@ -176,38 +191,35 @@ function prioritize(deps: PortDeps): NonNullable<PrologueRuntimePort["messages"]
   };
 }
 
-/** The project's work under way: read, queued behind another work (the session's step waits on it), released. */
-function projectWorkPort(deps: PortDeps): NonNullable<PrologueRuntimePort["projectWork"]> {
-  const { projectWork } = deps;
+/** The project's board: read, a conversation's next round queued behind another conversation (its cell waits on that one's cell), released. */
+function projectBoardPort(deps: PortDeps): NonNullable<PrologueRuntimePort["projectBoard"]> {
+  const { conversationBoards: boards } = deps;
   return {
-    read: (project, probe) => projectWork.read(project, probe && { ...(probe.session_id ? { session_id: probe.session_id } : {}), directory: probe.directory, paths: workPaths(probe.text) }),
+    read: (project, probe) => boards.project.read(project, probe && { ...(probe.session_id ? { session_id: probe.session_id } : {}), directory: probe.directory, paths: workPaths(probe.text) }),
     async queue(project, input, actorId) {
       const index = await deps.index.read(input.session.session_id);
       if (!index || index.owner.project_id !== project) throw new Error("会话不属于这个项目");
-      const item = await projectWork.queue(project, { session: index.ref, title: input.title?.slice(0, 120) ?? index.title, task: input.task, directory: input.directory, paths: workPaths(input.task), after: input.after, person: actorId });
-      // The session's own step waits on the work's step; whoever queued the round starts it once the step may go on.
-      const target = (await projectWork.read(project)).items.find(work => work.work_id === input.after);
+      const queued = await boards.project.queueCell(index.ref.id, { after: input.after, task: input.task, directory: input.directory, paths: workPaths(input.task), person: actorId });
+      const giveUp = (note: string) => boards.project.release(project, { session: index.ref.id, cell: queued.cell }, actorId, note).catch(() => undefined);
       let armed: { waitId: string; already: boolean };
       try {
-        // The project's work board holds both: the session's block, and the work it waits for.
-        const board = { kind: "task-board", id: await projectWork.projectId(project), revision: 1 } as ExactRef<"task-board">;
-        const block = await sessionBlock(deps.runtime, board, index.ref, index.title);
-        await readyStep(deps.runtime, board.id, block, actorId);
-        armed = await deps.waitsPort.queueBehind(index.ref, { board: board.id, node: block }, { board: board.id, node: input.after },
-          `等「${(target?.title ?? input.after).slice(0, 40)}」那一轮完成后再开始`);
+        armed = await deps.waitsPort.queueBehind(index.ref, { board: queued.board.id, node: queued.cell }, { board: queued.target.board, node: queued.target.node },
+          `等「${queued.target.title.slice(0, 40)}」办完后再开始`);
       } catch (error) {
-        // That work's session is already waiting on this one: they would wait on each other for ever.
-        await projectWork.release(project, item.work_id, actorId, "没有排上：会互相等待").catch(() => undefined);
-        if ((error as { code?: unknown }).code === "WAIT_CYCLE") throw new Error(`不能这样等：「${(target?.title ?? input.after).slice(0, 40)}」那边已经在等这个会话，两边会一直互相等。先让其中一边继续，或者不等直接开始。`);
+        // That conversation is already waiting on this one: they would wait on each other for ever.
+        await giveUp("没有排上：会互相等待");
+        if ((error as { code?: unknown }).code === "WAIT_CYCLE") throw new Error(`不能这样等：「${queued.target.title.slice(0, 40)}」那边已经在等这段对话，两边会一直互相等。先让其中一边继续，或者不等直接开始。`);
         throw error;
       }
       if (armed.already) {
-        await projectWork.release(project, item.work_id, actorId, "要等待的那项工作已经结束").catch(() => undefined);
-        throw new Error("要等待的那项工作已经结束，可以直接开始");
+        await giveUp("要等待的那段对话手上的事已经办完");
+        throw new Error("要等待的那段对话手上的事已经办完，可以直接开始");
       }
-      return { ...item, wait_id: armed.waitId };
+      const view = await boards.project.armed(index.ref.id, armed.waitId);
+      if (!view) throw new Error("排队没有记下");
+      return view;
     },
-    release: (project, workId, actorId, note) => projectWork.release(project, workId, actorId, note),
+    release: (project, waitId, actorId, note) => boards.project.release(project, { wait_id: waitId }, actorId, note),
   };
 }
 
@@ -267,6 +279,20 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
     if (session.state !== "active" && session.state !== "archived") throw agentErrors.session_unknown("原执行会话已永久结束");
     return { owner: { ...index.owner }, view: { session: { ...ref }, state: session.state } };
   };
+  /** The round running in the conversation stops first; only then are its cells cancelled (the board never stops a run). */
+  const end = async (ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionRef) => {
+    await open(ref);
+    return deps.conversationBoards.end(ref.session_id, async () => {
+      const run = deps.state.liveSessions.get(ref.session_id), active = run ? deps.state.activeRuns.get(run) : undefined;
+      if (active?.live()) await active.stop?.();
+    });
+  };
+  const purge = async (sessionId: string) => {
+    const index = await deps.index.read(sessionId);
+    if (!index) return;
+    await purgeConversation(deps, index);
+    deps.state.sessions.delete(sessionId);
+  };
   return {
     lifecycle: {
       async readOwner(ref) {
@@ -283,8 +309,32 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
         return deps.effects.observeSessionWrites([...new Set(refs.map(ref => ref.session_id))]);
       },
       read,
-      async archive(ref) { const { session } = await open(ref); if (session.state !== "archived") await session.archive(); return (await read(ref)).view; },
+      async archive(ref) {
+        const { session } = await open(ref);
+        await end(ref);
+        if (session.state !== "archived") await session.archive();
+        return (await read(ref)).view;
+      },
       async unarchive(ref) { const { session } = await open(ref); if (session.state !== "active") await session.restore(); return (await read(ref)).view; },
+      end,
+      async remove(ref) {
+        const ended = await end(ref);
+        await deps.conversationBoards.remove(ref.session_id);
+        return ended;
+      },
+      async removeProject(projectId) {
+        const owned = parentsFirst(await deps.index.ownedBy(projectId));
+        // Every conversation still open ends and loses its board first; then each is purged by its own index, parents first.
+        for (const index of owned) {
+          const ref = { runtime_id: PROLOGUE_RUNTIME_ID, session_id: index.ref.id };
+          const session = await deps.runtime.sessions.open(index.ref);
+          if (!session || session.state === "purged") continue;
+          await end(ref);
+          await deps.conversationBoards.remove(index.ref.id);
+        }
+        for (const index of owned) await purge(index.ref.id);
+        await deps.conversationBoards.removeProject(projectId);
+      },
     },
     create: (input, execution) => deps.effects.start(execution, async () => {
       const session = await deps.runtime.sessions.create();
@@ -333,10 +383,6 @@ async function openSessionOf(deps: PortDeps, sessionId: string, unreadable: stri
   return session;
 }
 
-function sameOwner(a: SessionIndex["owner"], b: SessionIndex["owner"]): boolean {
-  return a.project_id === b.project_id && a.plugin_id === b.plugin_id && a.install_id === b.install_id && a.actor_id === b.actor_id;
-}
-
 /** The SDK's retained worktree binding selects one frozen Host grant. Shared children inherit their original parent's directory. */
 function continuationDirectory(child: SubagentHandle, parent: SessionIndex["attempts"][number]): string | undefined {
   if (!child.root) return undefined;
@@ -374,7 +420,7 @@ async function renewContinuationDirectory(deps: PortDeps, directory: string, pos
 function continuationGrantGuard(deps: PortDeps, parentRun: AgentRunRef, owner: SessionIndex["owner"], parentAttempt: SessionIndex["attempts"][number], directory: string | undefined, directoryProof?: ReviewDecisionControl): DispatchGuard {
   return async () => {
     const latestParent = await deps.index.read(parentRun.session_id);
-    if (!latestParent || !sameOwner(latestParent.owner, owner)) throw agentErrors.session_unknown("原父会话已不可用，不能继续子任务");
+    if (!latestParent || !sameSessionOwner(latestParent.owner, owner)) throw agentErrors.session_unknown("原父会话已不可用，不能继续子任务");
     if (directoryProof) await directoryProof.beforeEffect();
     else if (directory) await assertContinuationDirectory(deps, owner, directory);
     await deps.mcpLibrary.validate(owner, parentAttempt.frozen.mcp_tools ?? []);
@@ -447,7 +493,7 @@ async function prepareContinuationWorkspace(deps: PortDeps, { child, parentRun, 
   const childIndex = await deps.index.read(child.session.id);
   const baseFrozen = childIndex?.attempts[0]?.frozen;
   const directory = continuationDirectory(child, attempt);
-  if (childIndex && (!sameRef(childIndex.ref, child.session) || !sameOwner(childIndex.owner, parent.owner)
+  if (childIndex && (!sameRef(childIndex.ref, child.session) || !sameSessionOwner(childIndex.owner, parent.owner)
       || childIndex.parent_run?.session_id !== parentRun.session_id || childIndex.parent_run.run_id !== parentRun.run_id
       || directory !== baseFrozen?.directory?.canonical_path)) {
     throw agentErrors.directory_unauthorized("原子任务归属或工作区不可核验");
@@ -636,7 +682,7 @@ function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePort["sub
         path: attempt.frozen.directory?.canonical_path ?? null,
         roles: attempt.subagent_roles ?? [],
         roots: attempt.subagent_roots,
-        step_prefix: attempt.step_prefix,
+        plan_revision: attempt.plan_revision,
         budgets: attempt.subagent_budgets,
         attempt_sources: attempt.subagent_attempt_sources,
         attempt_reasons: attempt.subagent_attempt_reasons,
@@ -712,32 +758,8 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     if (!envelope) throw agentErrors.session_unknown("这封信不属于这个项目");
     const from = await ownerOfSession(envelope.from.id);
     const to = await ownerOfSession(envelope.to.id);
-    if (!from || !to || from.project_id !== project || !sameOwner(from, to)) throw agentErrors.session_unknown("这封信不属于这个项目");
+    if (!from || !to || from.project_id !== project || !sameSessionOwner(from, to)) throw agentErrors.session_unknown("这封信不属于这个项目");
   };
-  // Enforce full (project, plugin, install, actor) owner isolation for model-initiated `session-send` calls (R8 rules 3, 4).
-  const ownerHook = "molis-session-messages-owner";
-  runtime.hooks.register({ id: ownerHook, event: "tool-before", blocking: true, handler: async context => {
-    if (context.toolName !== "session-send" || !context.origin?.session) return { kind: "allow" };
-    const deny = (why: string) => ({ kind: "deny" as const, why });
-    const sender = await deps.index.read(context.origin.session).catch(() => undefined);
-    if (!sender) return deny("这个会话缺少归属信息，不能发信");
-    const input = context.input as { to?: unknown; recipients?: unknown } | undefined;
-    if (Array.isArray(input?.recipients)) {
-      const kept: string[] = [];
-      for (const id of input.recipients.map(String)) {
-        const target = await deps.index.read(id).catch(() => undefined);
-        if (target && !target.parent_run && sameOwner(target.owner, sender.owner)) kept.push(id);
-      }
-      if (kept.length === input.recipients.length) return { kind: "allow" };
-      if (!kept.length) return deny("只能发给同一个插件归属的其他会话");
-      return { kind: "rewrite", input: { ...input, recipients: kept }, why: "只发给同归属会话" };
-    }
-    if (typeof input?.to === "string") {
-      const target = await deps.index.read(input.to).catch(() => undefined);
-      if (!target || target.parent_run || !sameOwner(target.owner, sender.owner)) return deny("只能发给同一个插件归属的另一个会话");
-    }
-    return { kind: "allow" };
-  } });
   return {
     defaultContextWindowTokens: DEFAULT_CONTEXT_WINDOW_TOKENS,
     listenModelRequests(listen) {
@@ -755,14 +777,14 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
           if (!target || target.project_id !== project) return [];
           return messages.read(project, sessionId, async id => {
             const other = await ownerOfSession(id);
-            return Boolean(other && sameOwner(other, target));
+            return Boolean(other && sameSessionOwner(other, target));
           });
         }
         const listed = await messages.read(project);
         const same = await Promise.all(listed.map(async letter => {
           const from = await ownerOfSession(letter.from_session);
           const to = await ownerOfSession(letter.to_session);
-          return Boolean(from && to && from.project_id === project && sameOwner(from, to));
+          return Boolean(from && to && from.project_id === project && sameSessionOwner(from, to));
         }));
         return listed.filter((_letter, index) => same[index]);
       },
@@ -773,14 +795,14 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
       sendForPeople: async (project, input, actorId) => {
         const from = await deps.index.read(input.from_session).catch(() => undefined);
         const to = await deps.index.read(input.to_session).catch(() => undefined);
-        if (!from || !to || from.owner.project_id !== project || from.parent_run || to.parent_run || !sameOwner(from.owner, to.owner)) {
+        if (!from || !to || from.owner.project_id !== project || from.parent_run || to.parent_run || !sameSessionOwner(from.owner, to.owner)) {
           throw new Error("只能在这个项目的两个会话之间发信");
         }
         if (input.in_reply_to) {
           const parent = readEnvelope(input.in_reply_to);
           const parentFrom = parent && await ownerOfSession(parent.from.id);
           const parentTo = parent && await ownerOfSession(parent.to.id);
-          if (!parent || !parentFrom || !parentTo || !sameOwner(from.owner, parentFrom) || !sameOwner(from.owner, parentTo)) {
+          if (!parent || !parentFrom || !parentTo || !sameSessionOwner(from.owner, parentFrom) || !sameSessionOwner(from.owner, parentTo)) {
             throw agentErrors.session_unknown("这封信不属于当前会话归属");
           }
         }
@@ -792,7 +814,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
       },
       prioritize: prioritize(deps),
     },
-    collaboration: { ...deps.waitsPort.collaboration, serveStarts: starter => deps.starts.serve(starter), revise: (run, amendment, expectedVersion, actor, ledger) => stepBoards.amend(run, amendment, expectedVersion, actor, ledger), works: deps.workGraphs.port },
+    collaboration: { ...deps.waitsPort.collaboration, serveStarts: starter => deps.starts.serve(starter), revise: (run, amendment, expectedVersion, actor, ledger) => stepBoards.amend(run, amendment, expectedVersion, actor, ledger), boards: deps.workGraphs.port },
     // A supplement that is to wait for the next round, or whose round has ended: the session keeps it, under its key, and gives it back while it still waits.
     queue: {
       add: async (sessionId, input) => (await openSession(sessionId, "这条会话读不到，补充留不到下一轮")).queueInput(input),
@@ -805,15 +827,15 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
           if (!target || target.project_id !== project) return [];
           return deps.waitsPort.background.read(project, sessionId, async id => {
             const other = await ownerOfSession(id);
-            return Boolean(other && sameOwner(other, target));
+            return Boolean(other && sameSessionOwner(other, target));
           });
         }
         return deps.waitsPort.background.read(project);
       },
       stop: (project, taskId) => deps.waitsPort.background.stop(project, taskId),
     },
-    projectWork: projectWorkPort(deps),
-    images: createPrologueImageIntake(runtime, deps.options.storageRoot),
+    projectBoard: projectBoardPort(deps),
+    images: createPrologueImageIntake(runtime, deps.options.storageRoot, RESOURCE_ITEM_MAX_BYTES),
     memory: deps.platformMemory.capability,
     schedule: deps.schedule.port(runtime, deps.index, deps.effects),
     recovery: deps.recovery.port,
@@ -836,10 +858,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     ...commandReceipts(deps),
     sessions: sessionsPort(deps),
     startAgentRun: input => startPrologueRun(deps, input),
-    shutdown: async () => {
-      runtime.hooks.unregister(ownerHook);
-      return deps.shutdown();
-    },
+    shutdown: () => deps.shutdown(),
   };
 }
 

@@ -18,7 +18,7 @@ test("AQD-05 actual MCP parent-only and partial grants refuse, full exact grants
   const project = await s.createProject("Query MCP", ["pages"]);
   await startProjectPlugins(s.host, project.reference);
   await (await partitionInstallation(s.host, project, probe.id)).regrant(["storage:private", "pages:read"]);
-  const page = await s.host.actionClient(project.reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: ["pages:write"] }, pagesActions.create,
+  const page = await s.host.actionClient(project.reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["pages:write"] }, pagesActions.create,
     { title: "MCP material", markdown: "Exact delegated content" }) as { document: { id: string } };
   const context = { runtime_id: "query-client", stable_work_context_id: "query-session", host_declares_stable: true }, clientId = "runtime:query-client";
   const withCatalog = s.host.configurePersonalPlanning(s.home, withMolisWorkProjectCatalog);

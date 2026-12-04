@@ -8,8 +8,7 @@ import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { resolveManifestText } from "@molis-ai/molis-work-plugin-runtime";
-import { localeMessageArguments, providerTextOwner, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { localeMessageArguments, providerTextOwner, resolveManifestText, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { manifestWordResolver, registeredBuiltinText, workbenchPlatformText } from "./ui-text-provider.js";
 import { localizeWebErrorMessage, readWorkbenchText } from "./ui-error-words.js";
@@ -27,7 +26,7 @@ export async function projectActionLocaleReaders(
     const installedHost = currentInstalledPluginHost(runtime.store, runtime.project_id);
     if (!installedHost) return;
     for (const record of installedHost.records()) {
-      readers.set(record.plugin_id, installedHost.releaseFor(record.plugin_id)?.packaged?.localePacks ?? null);
+      readers.set(record.plugin_id, installedHost.releaseFor(record.plugin_id)?.packaged.localePacks ?? null);
     }
   }).catch(() => undefined);
   return readers;

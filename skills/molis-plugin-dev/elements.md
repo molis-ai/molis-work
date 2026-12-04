@@ -14,7 +14,6 @@ Manifest 定义在 `packages/contracts/src/platform/plugin-manifest.ts`，仍从
   - **确实要原样带过一层不逐个列名的字段**（例如交给路由或下一跳自己校验）：在那层对象上写 `additionalProperties: true`，平台把这一层整个交给处理器，不丢字段。身份、项目、会话仍只从调用上下文取，不从这层读。
   - `oneOf` / `anyOf` 的几个分支只差「有没有某个字段」也没问题：一个分支不能出现只有别的分支声明的字段，平台会替你补上这条。
   - 输出只查已声明字段，多出的字段原样交给调用方。
-  - 沙箱插件也一样：运行器交给你代码的输入只留声明过的字段（`examples` 的输入也这样核对）；沙箱操作的结果仍按 schema 逐项核对。
   - 不必再写 `additionalProperties: false`。
 - `entrypoints[]`：`deployment: "local" | "server"` + `entrypoint` 路径。常用 `./index.js`。
 - `kind`：所有插件逻辑完全一致，不再区分 `native` 与 `app` 的运行期特权或信任分级，按实际声明的能力块（views / actions / integrations / methods）统一装配到同一单扩展进程。
@@ -48,7 +47,7 @@ Manifest 定义在 `packages/contracts/src/platform/plugin-manifest.ts`，仍从
 
 `requires[]`（可选依赖提示）：用于说明推荐配套的能力或插件，不再强制同步写入 `capabilities.consumes` 或在加载期拒启。消费判断用 `action_scenes`，不再声明旧的判断能力（Feed、Inbox 都已不声明）。
 
-`capabilities.provides` 是契约 id，不是别的插件包名。内部注册与路由按 `(provider_id, capability_id, project_id)` 精确索引（其中 `provider_id` 为插件唯一 UUID），允许多个同名插件同时暴露同名能力零冲突。
+`capabilities.provides` 是契约 id，不是别的插件包名。内部注册与路由按 `(provider_id, capability_id, version, project_id)` 精确索引（其中 `provider_id` 为插件唯一 UUID），允许多个同名插件同时暴露同名能力零冲突；只有同一提供方重复登记同一版本才算重复。引用一律经同一解析（kernel `resolveAction`）：写了 `provider_id` 就找那一个；没写而当前范围只有一个提供方就是它；有多个时报 `actions.provider_ambiguous` 并带全部候选（只按 `provider_id` 排序），平台不替调用方挑。授权清单不同：`required_actions` 里（以及平台给调用的 `allowed_actions` 里）没写 `provider_id` 的条目只认平台自带的提供方，指向任何插件的能力都要写明那个插件的 `provider_id`（插件 UUID）。没写时依赖检查仍按上面的解析找得到它，但插件真去调用时按没授权拒绝（`actions.forbidden`）。
 
 **跨插件与跨能力同域默认放行（`scope_default`，决定 70）**：同一分区内已启用的插件经 `context.services.actions.invoke` 或统一能力目录调用其他已启用插件、工具、平台服务、技能或已连 MCP 时，**默认以插件权限为准放行**，除 `C-01..C-12` 硬安全底线（密钥隔离 `C-02`、路径红线 `C-03`、SSRF `C-04`、真正不可逆外部写 `C-08`、手动撤权 `C-09`、跨分区隔离 `C-11`）外**不做额外授权**——彻底取消 `capabilities.consumes` 二次白名单、目标权限重复申报、`plugin: false` 封禁、`actions:delegate` 门槛与自闭墙（self-only walls）。助理/AI 发现或调用未指定提供方且命中多个同名候选时，平台一并返回全部候选（含唯一 UUID、名称、官方标签、摘要与能力）交由 AI 判断。
 
@@ -261,7 +260,7 @@ export interface UnifiedPluginManifestSkeleton {
 新插件通过 `actions` 提供查询、判断或操作，通过 `action_scenes` 贡献真实消费入口。不能仅写一个场景标签或让 Host 增加判断去向枚举。定义和公开类型在 contracts/platform/actions，SDK 的 `defineAction` 用同一份定义生成 manifest 与 handler 引用。
 
 - 动作：身份与版本、名称、输入输出、语义类型、权限、作用域、允许入口。`required_scene` 可声明触发入口依赖的已启用判断绑定。
-- 场景：事件触发、对象种类、提供的输入和接受的结果、作用域与权限。`event_schema` 和 `prepare` 将业务事件转换为函数上下文；私有 `state` 留给消费方。
+- 场景：事件触发、对象种类、提供的输入和接受的结果、作用域与权限。`event_schema` 和 `prepare` 将业务事件转换为函数上下文；私有 `state` 留给消费方。不同插件可以用同一个 `scene_id@version`，各自的场景并存、互不影响（用户决定 94）；平台场景的号（如首页 Dock）插件不能用，登记时报 `actions.scene_duplicate`。
 - 兑现：运行实例提供 `bindings`、`bind`、`consume`；需要时提供 `prepare` 和 `failed`。绑定数据保留在原业务 owner。消费前核对业务对象；共同内核负责绑定修订、提供方实例和权限重查。
 - 发现：Host 场景客户端根据注册合同判断兼容性，并从真实绑定反查使用位置。新场景无需更新 Host ID 名单。完整系统管理 UI 与部分旧编辑器尚在迁移，不能把注册成功等同于所有产品入口完成。
 

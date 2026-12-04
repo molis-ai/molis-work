@@ -74,7 +74,7 @@ function rig(port: PluginConnectionsPort, instance: { project_id?: string; plugi
     permissions: ["connections:use"], scheduling: "concurrent", input_schema: { type: "object" } } });
   const inAction = <T>(project_id: string | null, run: () => T, kind: "query" | "command" = "command"): T => runInPluginAction({ install_id, installation_generation: "g1", definition: action(kind),
     // The person's own call: an installation slot is the person's account (S-71, batch 108), so a caller with no person is refused it.
-    caller: { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", permissions: ["connections:use"], project_id, signal: state.abort.signal, beforeEffect: () => state.beforeEffect(), query_only: kind === "query" ? true : undefined } as ActionExecutionContext }, run);
+    caller: { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["connections:use"], project_id, signal: state.abort.signal, beforeEffect: () => state.beforeEffect(), query_only: kind === "query" ? true : undefined } as ActionExecutionContext }, run);
   return { client, inAction, state };
 }
 
@@ -308,7 +308,7 @@ test("S-71 RAC-470 deleting a project removes its per_record bindings, of every 
   ]);
   // An installation that stays in the kept project: a binding no installation holds goes with a deleted project too (S-71 RAC-864), so these are held.
   const probe = ownerFilesProbe("recordsdeletion", "project"), rig = ownerFilesProject(home, probe, { file: kept.database_path, projectId: kept.project_id }); t.after(() => rig.close());
-  const record = rig.platform.runtime.install({ trust: { level: "unsigned" }, definition: probe.withoutFiles(), deployment: "local", grants: probe.permissions }).install;
+  const record = rig.platform.runtime.install({ definition: probe.withoutFiles(), deployment: "local", grants: probe.permissions }).install;
   await rig.platform.runtime.start(record.install_id);
   const INSTALL = record.install_id;
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Work GitHub", token: BEARER_VALUE }));

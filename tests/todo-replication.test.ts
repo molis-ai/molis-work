@@ -43,13 +43,13 @@ function actionsFor(store: ReturnType<typeof openTodoStore>, permissions = TODO_
   service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
     definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)),
       today: () => "2026-10-22", now: () => new Date("2026-10-22T10:00:00Z") }) });
-  return bindActionClient(service, () => ({ actor_id: "alice", project_id: "personal", audience: "user", permissions }));
+  return bindActionClient(service, () => ({ actor_id: "alice", project_id: "personal", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions }));
 }
 
 test("PCSYNC-TODO-UNDO-01: remote history is undoable through actions after reopening and syncs back", async t => {
   const f = fixture(t), [a, b] = f.stores;
   const created = a!.create({ title: "跨设备待办", request_id: "create-once" }, access).item;
-  const edited = a!.update(created.id, { notes: "交付前核对" }, created.revision, access);
+  const edited = a!.update(created.id, { notes: "交付前核对" }, access);
   const event = f.take();
   const original = JSON.stringify(event);
   f.replicas[1]!.receive(event);
@@ -86,23 +86,26 @@ test("PCSYNC-TODO-UNDO-01: undoing creation on another device replicates deletio
   for (const store of [a!, b!]) assert.throws(() => store.get(created.item.id, access), { code: "todo.not_found" });
 });
 
-test("PCSYNC-TODO-UNDO-02: local later edits and stale editors remain protected across round trips", t => {
+test("PCSYNC-TODO-UNDO-02: undo keeps later edits protected across round trips, and an editor opened earlier writes onto the latest item", t => {
   const f = fixture(t), [a, b] = f.stores;
   const created = a!.create({ title: "原始标题" }, access).item;
-  const remote = a!.update(created.id, { notes: "来自 A" }, created.revision, access);
+  const remote = a!.update(created.id, { notes: "来自 A" }, access);
   f.replicas[1]!.receive(f.take());
-  const received = b!.get(created.id, access);
-  const local = b!.update(created.id, { title: "来自 B" }, received.revision, access);
+  assert.equal(b!.get(created.id, access).notes, "来自 A", "B received A's edit");
+  const local = b!.update(created.id, { title: "来自 B" }, access);
   assert.throws(() => b!.revert({ change_id: remote.change_id! }, access), { code: "todo.conflict" });
   assert.equal(b!.get(created.id, access).title, "来自 B");
   assert.equal(b!.revert({ change_id: local.change_id! }, access).items[0]?.title, "原始标题");
   f.replicas[0]!.receive(f.take(1));
-  const next = a!.update(created.id, { notes: "A 后续修改" }, a!.get(created.id, access).revision, access);
-  const stale = b!.get(created.id, access).revision;
+  const next = a!.update(created.id, { notes: "A 后续修改" }, access);
   f.replicas[1]!.receive(f.take());
-  assert.throws(() => b!.update(created.id, { title: "旧页面" }, stale, access), { code: "todo.conflict" });
+  // An editor opened before A's later edit writes onto the latest item: its title lands and A's note stays.
+  const late = b!.update(created.id, { title: "旧页面" }, access);
+  assert.equal(late.item.notes, "A 后续修改");
+  // Undo still never reaches past a later change.
+  assert.throws(() => b!.revert({ change_id: next.change_id! }, access), { code: "todo.conflict" });
   assert.throws(() => b!.revert({ change_id: remote.change_id! }, access), { code: "todo.conflict" });
-  assert.equal(b!.revert({ change_id: next.change_id! }, access).items[0]?.notes, "来自 A");
+  assert.equal(b!.revert({ change_id: late.change_id! }, access).items[0]?.title, "原始标题");
 });
 
 test("PCSYNC-TODO-UNDO-02: a history gap stays non-undoable and exhausted revisions reject atomically", t => {
@@ -137,7 +140,7 @@ test("PCSYNC-TODO-UNDO-03: clock rollback keeps causal history order and batch u
   const first = a!.create({ title: "第一项" }, access).item;
   const second = a!.create({ title: "第二项" }, access).item;
   f.clock.now = new Date("2026-10-21T10:00:00Z");
-  const batch = a!.batch([first.id, second.id], { status: "done" }, undefined, access);
+  const batch = a!.batch([first.id, second.id], { status: "done" }, access);
   f.replicas[1]!.receive(f.take());
   f.replicas[1]!.receive(f.take());
   for (const id of [first.id, second.id]) {
@@ -150,11 +153,11 @@ test("PCSYNC-TODO-UNDO-03: clock rollback keeps causal history order and batch u
   f.replicas[0]!.receive(f.take(1));
   f.replicas[0]!.receive(f.take(1));
   for (const id of [first.id, second.id]) assert.equal(a!.get(id, access).status, "open");
-  const { batch_id: nextBatchId } = a!.batch([first.id, second.id], { status: "done" }, undefined, access);
+  const { batch_id: nextBatchId } = a!.batch([first.id, second.id], { status: "done" }, access);
   assert.ok(nextBatchId);
   f.replicas[1]!.receive(f.take());
   f.replicas[1]!.receive(f.take());
-  b!.update(second.id, { notes: "后续编辑" }, b!.get(second.id, access).revision, access);
+  b!.update(second.id, { notes: "后续编辑" }, access);
   const before = [b!.get(first.id, access), b!.get(second.id, access)];
   assert.throws(() => b!.revert({ batch_id: nextBatchId }, access), { code: "todo.conflict" });
   assert.deepEqual([b!.get(first.id, access), b!.get(second.id, access)], before);
@@ -168,7 +171,7 @@ test("UPP-31 a Todo deletion replicates without touching another item, and the o
   f.replicas[1]!.receive(f.take());
   f.replicas[1]!.receive(f.take());
   assert.deepEqual(overview(b), [first.id, second.id].sort());
-  a!.delete(first.id, first.revision, access);
+  a!.delete(first.id, access);
   f.replicas[1]!.receive(f.take());
   assert.deepEqual(f.replicas[1]!.conflicts(), []);
   assert.throws(() => b!.get(first.id, access), /找不到/);
@@ -181,8 +184,8 @@ test("Todo concurrent edits conflict and malformed payload cannot replace valid 
   const item = a!.create({ title: "初稿" }, access).item;
   const first = f.take();
   f.replicas[1]!.receive(first);
-  a!.update(item.id, { title: "设备 A" }, a!.get(item.id, access).revision, access);
-  b!.update(item.id, { title: "设备 B" }, b!.get(item.id, access).revision, access);
+  a!.update(item.id, { title: "设备 A" }, access);
+  b!.update(item.id, { title: "设备 B" }, access);
   f.replicas[1]!.receive(f.take());
   assert.equal(b!.get(item.id, access).title, "设备 B");
   assert.equal(f.replicas[1]!.counts().conflicts, 1);

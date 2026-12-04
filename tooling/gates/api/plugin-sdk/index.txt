@@ -26,6 +26,7 @@ export interface ActionCard {
     outcome?: OwnedTextRef;
     presentation?: ActionResultPresentation;
     request_id?: string;
+    started_work?: true;
     target?: {
         kind: string;
         id: string;
@@ -62,6 +63,8 @@ export interface ActionErrorBody {
     readonly error: string;
     readonly code: string;
     readonly details?: Readonly<Record<string, unknown>>;
+    readonly text_key?: string;
+    readonly text_args?: Readonly<Record<string, string | number>>;
     readonly call_id?: string;
 }
 
@@ -114,6 +117,8 @@ export type { BackgroundTaskCollection } from "@molis-ai/molis-work-contracts/pl
 export type { BackgroundTaskCommand } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { BackgroundTaskExecutor } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { BackgroundTaskPhrase } from "@molis-ai/molis-work-contracts/platform/actions";
+
+export type BothChanged<T> = "keep_both" | "mine" | ((theirs: T, mine: T) => T);
 
 export interface CardAuthority {
     discover(): Promise<readonly ActionView[]>;
@@ -215,6 +220,25 @@ export type { InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/
 export type { IntakeStart } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { ItemAttachPosition } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { ItemMaterial } from "@molis-ai/molis-work-contracts/platform/actions";
+
+export interface ItemMergeInput<T extends StampedItem> {
+    readonly server: readonly T[];
+    readonly body: readonly T[];
+    readonly readVersion: number | undefined;
+    readonly edited: ReadonlySet<string> | undefined;
+    readonly same: (a: T, b: T) => boolean;
+    readonly bothChanged: BothChanged<T>;
+    readonly newId?: () => string;
+}
+
+export interface ItemMergeResult<T> {
+    readonly items: T[];
+    readonly kept: string[];
+    readonly copied: string[];
+}
+
+export type JsonSchemaFailure = (kind: "invalid_json" | "invalid_schema" | "schema_mismatch", reason: string) => never;
+
 export { KIT_KINDS } from "@molis-ai/molis-work-contracts/platform/kit-report";
 export { KIT_TOOL_ORIGINS } from "@molis-ai/molis-work-contracts/platform/kit-report";
 export type { KitAvailability } from "@molis-ai/molis-work-contracts/platform/kit-report";
@@ -231,6 +255,18 @@ export type { KitToolOrigin } from "@molis-ai/molis-work-contracts/platform/kit-
 export type { KitUsage } from "@molis-ai/molis-work-contracts/platform/kit-report";
 export type { KitVersion } from "@molis-ai/molis-work-contracts/platform/kit-report";
 
+export interface LineMergeInput {
+    readonly base: string | undefined;
+    readonly mine: string;
+    readonly theirs: string;
+}
+
+export interface LineMergeResult {
+    readonly text: string;
+    readonly marks: OtherEditMark[];
+    readonly coarse: boolean;
+}
+
 export declare const MATERIAL_EXTENSIONS: {
     readonly text: readonly [".txt", ".md", ".markdown", ".html", ".htm", ".csv", ".json", ".log"];
     readonly image: readonly [".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif", ".tif", ".tiff", ".bmp", ".gif"];
@@ -246,6 +282,11 @@ export type { MaterialUpload } from "@molis-ai/molis-work-contracts/services/mat
 export type { MissedRun } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { ObjectLinkPlace } from "@molis-ai/molis-work-contracts/platform/object-link";
 export type { OpenTarget } from "@molis-ai/molis-work-contracts/platform/actions";
+
+export interface OtherEditMark {
+    readonly start: number;
+    readonly text: string;
+}
 
 export type OverviewRowCheck = {
     readonly columns: Readonly<Record<string, PluginSqlValue>>;
@@ -435,64 +476,9 @@ export type { RunsExpiryBounds } from "@molis-ai/molis-work-contracts/platform/a
 export type { RunsOverview } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { RunsOwnerScope } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { RunsWindow } from "@molis-ai/molis-work-contracts/platform/actions";
-
-export declare const SANDBOX_IMAGE_PERMISSIONS: Readonly<{
-    read: "image-api:read";
-    write: "image-api:write";
-    generate: "image-api:generate";
-}>;
-
-export declare const SANDBOX_VALIDATE_UPGRADE = "validateUpgrade";
-
 export { SEARCH_SOURCE_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export declare const SYNC_DOCUMENT_MAX_BYTES = 500000000;
-
-export interface SandboxIntegrationManifestInput {
-    pluginId: string;
-    version: string;
-    name: string;
-    publisher: PluginManifest['publisher'];
-    upgradesFrom?: readonly string[];
-    stateMachines?: PluginManifest['state_machines'];
-    connection_services: NonNullable<PluginManifest['connection_services']>;
-    integrations: NonNullable<PluginManifest['integrations']>;
-    source_presentations?: NonNullable<PluginManifest['source_presentations']>;
-    contract?: SandboxPluginContract;
-    textDeclarations?: Pick<PluginManifest, 'name_text' | 'summary' | 'summary_text'>;
-    permissionReasons?: Readonly<Record<string, TextRef>>;
-}
-
-export interface SandboxManifestInput {
-    pluginId: string;
-    version: string;
-    name: string;
-    publisher: PluginManifest['publisher'];
-    presentation: boolean;
-    upgradesFrom?: readonly string[];
-    upgradeCompatibility?: PluginManifest['upgrade_compatibility'];
-    stateMachines?: PluginManifest['state_machines'];
-    memoryScene?: PluginManifest['memory_scene'];
-    icon?: PluginIconName;
-    effects?: DerivedEffects;
-    contract?: SandboxPluginContract;
-    actionIdentity?: {
-        buildId: string;
-        version: number;
-    };
-    textDeclarations?: Pick<SandboxPackageManifest, 'plugin_uuid' | 'agent' | 'methods' | 'name_text' | 'summary' | 'summary_text'>;
-    stageTitleText?: TextRef;
-    permissionReasons?: Readonly<Record<string, TextRef>>;
-    partitionDatabase?: Pick<PartitionPluginDatabaseDeclaration, 'version' | 'schema' | 'upgrades'>;
-    projectDatabase?: Pick<PluginDatabaseDeclaration, 'version' | 'schema' | 'upgrades'>;
-    connections?: PluginManifest['connections'];
-    ownerFiles?: readonly PluginOwnerFileEntry[];
-    dependencies?: PluginManifest['dependencies'];
-}
-
-export type SandboxSchemaFailure = (kind: "invalid_json" | "invalid_schema" | "schema_mismatch", reason: string) => never;
-
-export type SandboxUiContribution = Pick<UiContributionDeclaration, "slots">;
 
 export type { ScheduledRun } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { SearchEntriesInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -509,7 +495,7 @@ export type SettingSnapshot = {
     readonly value_unavailable?: string;
     readonly layers: SettingLayers;
     readonly layer_revisions?: SettingLayerRevisions;
-    readonly effective_value?: SandboxJson;
+    readonly effective_value?: JsonValue;
 } | {
     readonly state: "unavailable";
     readonly reason: string;
@@ -570,6 +556,13 @@ export interface SkillFrontmatterOptions {
     applies_to?: SkillAppliesTo;
 }
 
+export interface StampedItem {
+    readonly id: string;
+    readonly added_at_version?: number;
+    readonly changed_at_version?: number;
+    readonly copy_of?: string;
+}
+
 export type { SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { SubjectOfferChoice } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { SubjectOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -592,6 +585,7 @@ export interface SyncDocumentOwner<T> {
     observe(data: T): ReadonlyMap<string, string>;
     read(data: T, key: string): unknown | null;
     apply(data: T, key: string, value: unknown | null): void;
+    readReceived?(key: string, value: unknown): unknown;
     canUpload?(data: T, key: string): boolean;
     locate?(data: T, key: string): string | null;
     belongsToProject?(data: T, key: string, projectId: string, retained: readonly import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncMutation[]): boolean;
@@ -667,6 +661,10 @@ export type { WorkItemNextStep } from "@molis-ai/molis-work-contracts/platform/a
 export type { WorkItemRelatedInput } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
 
+export declare function actionCardRunInFlight(key: string): boolean;
+
+export declare function actionCardStatus(card: Pick<ActionCard, "status" | "request_id" | "started_work">): ActionCardStatus;
+
 export declare function actionCardView(card: ActionCard & {
     readonly run_id?: string | null;
     readonly from?: AssistantCard["from"];
@@ -695,23 +693,15 @@ export declare function arraySchema<const I>(items: I): {
 
 export { assertDueReminderWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 
+export declare function assertJson(value: unknown, fail: JsonSchemaFailure): asserts value is JsonValue;
+
+export declare function assertJsonMatches(schema: JsonSchema, value: unknown, fail: JsonSchemaFailure, path?: string): asserts value is JsonValue;
+
+export declare function assertJsonSchema(schema: unknown, fail: JsonSchemaFailure): asserts schema is JsonSchema;
+
 export declare function assertManifest(manifest: PluginManifest): void;
 
 export { assertRunsWindow } from "@molis-ai/molis-work-contracts/platform/actions";
-
-export declare function assertSandboxAgentDefinition(definition: Pick<PluginDefinition, "manifest" | "agent_prompts" | "agent_prompt_names" | "agent_skills" | "methods">): void;
-
-export declare function assertJson(value: unknown, fail: SandboxSchemaFailure): asserts value is SandboxJson;
-// exported from this entry as "assertSandboxJson"
-
-export declare function assertMatches(schema: SandboxSchema, value: unknown, fail: SandboxSchemaFailure, path?: string): asserts value is SandboxJson;
-// exported from this entry as "assertSandboxMatches"
-
-export declare function assertSchema(schema: unknown, fail: SandboxSchemaFailure): asserts schema is SandboxSchema;
-// exported from this entry as "assertSandboxSchema"
-
-export declare function assertSandboxUpgradeValidator(manifest: Pick<PluginManifest, "upgrade_compatibility">, contract?: SandboxPluginContract): void;
-
 export { assertWorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 export { bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
 export { bindArtifactCompare } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -849,8 +839,6 @@ export declare function draftActionCard(cardId: string, offer: AgentActionOffer 
     readonly choices?: Record<string, AssistantCardChoice[]>;
 }, views: readonly ActionView[], ports: Pick<ActionCardPorts, "readSubject" | "now" | "refuse"> & Pick<CardAuthority, "check">): Promise<ActionCard>;
 
-export declare function effectsFromContract(contract: SandboxPluginContract): SandboxEffects;
-
 export declare function expandPluginSyncSelection(declaration: PluginSyncDeclaration, selected: readonly string[]): readonly string[];
 
 export declare function extractActionDelegation(action: Pick<ActionMetadata, "input_schema" | "delegation">, input: unknown): ActionDelegationExtraction;
@@ -918,6 +906,8 @@ export declare function joinLines(lines: readonly DiffLine[]): string;
 export { linkedArtifactVersion } from "@molis-ai/molis-work-contracts/platform/actions";
 export { linksToArtifactVersion } from "@molis-ai/molis-work-contracts/platform/actions";
 
+export declare function liveMarks(text: string, marks: readonly OtherEditMark[]): OtherEditMark[];
+
 export declare function localizeManifestActions(definitions: readonly ActionDefinition[], keys: Readonly<Record<string, readonly [title: string, description: string]>>): ActionDefinition[];
 
 export declare function localizeManifestPermissions(permissions: readonly PluginPermissionDeclaration[], reasons: Readonly<Record<string, {
@@ -933,7 +923,16 @@ export declare function matchPageRoute(routes: readonly UiPageRouteDeclaration[]
     get(name: string): string | null;
 }): PageRouteMatch | null;
 
+export declare function mergeLine(input: LineMergeInput): {
+    readonly text: string;
+    readonly other: string | null;
+};
+
+export declare function mergeLines(input: LineMergeInput): LineMergeResult;
+
 export declare function mergePromptCommands<Command extends PromptCommandFile>(...lists: readonly (readonly Command[])[]): Command[];
+
+export declare function mergeUnseenItems<T extends StampedItem>(input: ItemMergeInput<T>): ItemMergeResult<T>;
 
 export declare function mintAssetUuid(): AssetUuid;
 
@@ -978,11 +977,9 @@ export declare function parseJson<T>(value: unknown, fallback: T): T;
 
 export declare function parsePluginManifest(input: unknown): PluginManifest;
 
-export declare function parsePluginPackageManifest(input: unknown): PluginPackageManifest;
+export declare function parsePluginPackageManifest(input: unknown): PluginManifest;
 
 export declare function parsePluginSyncDeclaration(value: unknown): PluginSyncDeclaration;
-
-export declare function parseSandboxUi(value: unknown): SandboxUiContribution | undefined;
 
 export declare function parseSyncAggregates(value: unknown): readonly SyncAggregateDeclaration[];
 
@@ -1029,6 +1026,10 @@ export declare function questionProblems(questions: readonly AgentQuestion[], an
 
 export declare function questionSetFlaw(questions: readonly AgentQuestion[]): string | null;
 
+export declare function readFields<F extends string>(value: unknown, fields: readonly F[], invalid: (field?: string) => never): {
+    [K in F]: unknown;
+};
+
 export declare function readLocalizedMarkdown(directory: URL, id: string, locales: readonly string[], read: (file: URL) => string): LocalizedAgentBody;
 
 export declare function readPackagedSkills(methods: readonly AgentSkillDeclaration[], files: ReadonlyMap<string, Uint8Array>): PackagedSkills;
@@ -1039,6 +1040,8 @@ export declare function readPromptCommand(file: {
     readonly text: string | null;
     readonly bytes: number;
 }): PromptCommandFile | null;
+
+export declare function readRow<C extends string>(value: unknown, columns: readonly C[], invalid: (field?: string) => never, badCell?: (field?: string) => never): Record<C, SyncPortableRow[string]>;
 
 export declare function reconstructSides(ops: readonly DiffOp[]): {
     before: string;
@@ -1068,72 +1071,6 @@ export { runIsMissed } from "@molis-ai/molis-work-contracts/platform/actions";
 export { runsExpiryBounds } from "@molis-ai/molis-work-contracts/platform/actions";
 export { sameArtifactFields } from "@molis-ai/molis-work-contracts/platform/actions";
 export { sameCarriedRecord } from "@molis-ai/molis-work-contracts/platform/actions";
-
-export declare const sandboxActionId: (buildId: string, operationId: string) => string;
-
-export declare function sandboxAgentDeclarations(manifest: Pick<SandboxPackageManifest, "plugin_uuid" | "agent" | "methods">): Pick<PluginManifest, "agent" | "methods">;
-
-export declare function sandboxBackgroundProblems(contract: SandboxPluginContract): string[];
-
-export declare function sandboxDerivedPermissions(effects: DerivedEffects | undefined): NonNullable<PluginManifest['permissions']>;
-
-export declare function sandboxIntegrationManifest(input: SandboxIntegrationManifestInput): PluginManifest;
-
-export declare function sandboxLocaleProblems(contract: {
-    readonly pluginId: string;
-    readonly ui?: unknown;
-    readonly operations?: readonly unknown[];
-    readonly permission_reasons?: unknown;
-    readonly read_groups?: unknown;
-}): string[];
-
-export declare function sandboxOperationActions(input: {
-    contract: SandboxPluginContract;
-    buildId: string;
-    version: number;
-    title: string;
-    scope: 'home' | 'project';
-    upgradeOperation?: string;
-    hasProjectDatabase?: boolean;
-}): ActionDefinition[];
-
-export declare function sandboxOperationEffects(contract: SandboxPluginContract, operation: SandboxOperationContract): SandboxEffects;
-
-export declare function sandboxOperationPermissions(effects: DerivedEffects | undefined, hasProjectDatabase?: boolean): string[];
-
-export declare const sandboxPackageBuildId: (pluginId: string, signature: string) => string;
-
-export declare function sandboxPluginManifest(input: SandboxManifestInput): PluginManifest;
-
-export declare function sandboxProjectedPermissions(manifest: Pick<PluginManifest, 'permissions'>, effects: Partial<Record<keyof SandboxEffects, readonly string[]>> | undefined, permissionReasons?: Readonly<Record<string, TextRef>>): PermissionRow[];
-
-export declare function sandboxPromptId(entryId: string): string;
-
-export declare function sandboxRoleIdentity(pluginId: string, name: string): {
-    entry_id: string;
-    prompt_id: string;
-};
-
-export declare const sandboxSceneId: (buildId: string, localId: string) => string;
-
-export declare function sandboxScenes(contract: SandboxPluginContract, buildId: string): ActionSceneDefinition[];
-
-export declare function sandboxStartProblems(contract: SandboxPluginContract): string[];
-
-export declare function sandboxStateMachineDeclarations(contract: Contract): StateMachineDeclaration[] | undefined;
-
-export declare function sandboxStateMachineProblems(contract: Contract): string[];
-
-export declare const sandboxUiContribution: (pluginId: string) => string;
-
-export declare function sandboxUiDeclaration(input: {
-    pluginId: string;
-    name: string;
-    ui?: SandboxUiContribution;
-}): UiContributionDeclaration;
-
-export declare function sandboxUpgradeOperation(manifest: Pick<PluginManifest, "upgrade_compatibility"> | undefined): string | undefined;
-
 export { sceneConfigurationActions } from "@molis-ai/molis-work-contracts/platform/actions";
 export { searchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
 export { searchRevisionOf } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -1151,6 +1088,8 @@ export declare function skillTranslationPath(skillId: string, locale: string): s
 export declare function splitLines(text: string): DiffLine[];
 
 export declare function stageRequestParams(input: readonly string[] | undefined, params: Readonly<Record<string, string>>): Readonly<Record<string, string>>;
+
+export declare function stampItems<T extends StampedItem>(previous: readonly T[], next: readonly T[], version: number, same: (a: T, b: T) => boolean): T[];
 
 export { subjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 
@@ -1177,6 +1116,8 @@ export declare function syncSectionsTracking(definition: SyncSectionsDeclaration
 export declare function syncTupleLocation(surface: string, project: boolean, index?: number | undefined, itemTab?: boolean): (key: string) => string | null;
 
 export declare function textDiffRow(op: DiffOp): TextDiffRow;
+
+export declare function trackActionCardRun<T>(key: string, run: () => Promise<T>): Promise<T>;
 
 export declare function validateAdoptsDeclaration(manifest: {
     readonly adopts?: unknown;
@@ -1209,10 +1150,6 @@ export declare function zonedParts(timeZone: string | undefined, { seconds, shor
 }): (at: number | Date) => Record<string, string>;
 
 // Declarations the exports above refer to, which no entry exports itself:
-
-type Contract = Pick<SandboxPluginContract, "pluginId" | "operations" | "state_machines">;
-
-type DerivedEffects = Pick<SandboxEffects, 'scenes' | 'artifacts' | 'storage' | 'background' | 'projects' | 'model' | 'modelSettings' | 'imageGeneration' | 'database' | 'projectDatabase' | 'connections' | 'materials' | 'ownerFiles' | 'networkDomains' | 'secretRefs' | 'capabilities'>;
 
 interface DocumentConflict {
     event: SyncEvent;
@@ -1256,8 +1193,6 @@ type LiteralSchemaDefinition<S extends ActionSchema, Output> = Omit<ActionDefini
         readonly input_schema: S & (string extends keyof S ? never : unknown);
     };
 };
-
-type PermissionRow = NonNullable<PluginManifest['permissions']>[number];
 
 interface SettingsActionOptions {
     readonly capability_id: string;

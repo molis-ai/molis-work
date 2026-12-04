@@ -30,6 +30,9 @@ test("search exposes keyboard selection and offers a touch dismissal that return
   assert.equal(second.active, second.selected);
   await evaluate(`{ const input = document.querySelector('[data-global-search]'); input.value = '没有这样的检索结果xyz'; input.dispatchEvent(new Event('input', {bubbles:true})); }`);
   assert.equal(await evaluate("document.querySelector('[data-global-search]').hasAttribute('aria-activedescendant')"), false);
+  // The sheet sits above the dock and grows when the search answers (the close button moved 33px up once "searching" gave way to
+  // the empty result): a person taps close on the sheet they see settled, not in the middle of that move.
+  await waitFor("document.querySelector('[data-global-search-status]').dataset.mwState !== 'running'");
   await click('[data-global-search-close]');
   await waitFor("!document.querySelector('[data-global-search-dialog]').open && document.querySelector('[data-global-search]').getAttribute('aria-expanded') === 'false'");
   assert.equal(await evaluate("document.activeElement.matches('[data-global-search-open]')"), true);

@@ -198,7 +198,7 @@ const withRequestFixture = async (run: (fixture: { base: string; host: MolisWork
     const address = server.address(); assert.ok(address && typeof address === "object");
     const base = `http://127.0.0.1:${address.port}/projects/${project.project_id}`;
     const origin = `http://127.0.0.1:${address.port}`;
-    const goals = bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: project.project_id, audience: "user" as const, permissions: ["goals:read", "goals:write"] }));
+    const goals = bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["goals:read", "goals:write"] }));
     const post = (path: string, body: unknown, headers: Record<string, string> = {}) => fetch(base + path, { method: "POST",
       headers: { "content-type": "application/json", origin, "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": `call-id-${randomUUID()}`, ...headers },
       body: JSON.stringify(body) });

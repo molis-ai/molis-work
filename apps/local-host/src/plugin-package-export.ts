@@ -3,7 +3,7 @@ import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginPackageExport, PluginPackageExportRequest } from "@molis-ai/molis-work-contracts/services/kit";
 import { PLUGIN_INSTALL_READ } from "./plugin-install-actions.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
-import { SandboxPackageStore } from "./sandbox-package-store.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
 import { scopeInstallations } from "./scope-installations.js";
 
 // 「导出这个包」's package part (specs/capability-pack/contract-design.md §4.9): the plugin install service hands out a content package
@@ -26,10 +26,10 @@ export async function exportPluginPackage(home: string, source: ProjectPluginHos
   const install = installations.find(row => row.record.install_id === installId);
   if (!install) throw pluginErrors.export_unavailable("没有这个安装", { reason: "package_missing" });
   const { record, manifest } = install;
-  if (record.publisher_trust === "host") throw pluginErrors.export_unavailable("随宿主构建的插件没有可分发的包", { reason: "host_build" });
-  if (record.execution !== "sandbox" || manifest?.kind !== "content") throw pluginErrors.export_unavailable("带运行代码的应用包不能导出", { reason: "not_content_package" });
+  if (record.execution !== "sandbox") throw pluginErrors.export_unavailable("在宿主进程里运行的插件没有可分发的包", { reason: "host_build" });
+  if (manifest?.kind !== "content") throw pluginErrors.export_unavailable("带运行代码的应用包不能导出", { reason: "not_content_package" });
   let content: string;
-  try { content = new SandboxPackageStore(home).keptText(record.plugin_id, record.publisher_signature, record.version); }
+  try { content = new PluginPackageStore(home).keptText(record.plugin_id, record.publisher_signature, record.version); }
   catch { throw pluginErrors.export_unavailable("留存的包读不到或验签不过", { reason: "package_missing" }); }
   return { plugin_id: record.plugin_id, version: record.version, publisher_key_id: record.publisher_signature,
     filename: `${record.plugin_id}-${record.version}.json`, media_type: "application/json", content };

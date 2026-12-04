@@ -29,10 +29,10 @@ import { lastUsedLocale, rememberUiLocale, runBackgroundWorkIn } from "../ui-loc
 import { existingPartitionPluginHost } from "../partition-plugin-host.js";
 import { bindLocalWebActions, localWebActionContext } from "../local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
-import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { MATERIALS_PROVIDER_ID, materialsActions as materialsContract } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { MolisWorkLocalHost } from "../project-host.js";
-import { ActionError, bindActionClient, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema, type EffectClass, type InferActionInput, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MEMORY_WRITE_PERMISSION, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
+import { ActionError, bindActionClient, pinProvider, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema, type EffectClass, type InferActionInput, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MEMORY_PROVIDER_ID, MEMORY_WRITE_PERMISSION, memoryActions as memoryContract } from "@molis-ai/molis-work-contracts/services/memory";
 import { responseAbortSignal, webEntryDoor, webEntryProvider, type WebEntryCall } from "../web-entry-actions.js";
 import { assistantCandidate } from "./assistant-memory-tools.js";
 import { assistantAuthority, assistantProjectPrompts } from "./assistant-authority.js";
@@ -42,7 +42,7 @@ import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/set
 import { AssistantService, type AssistantServicePorts } from "./assistant-service.js";
 import { RUNTIME } from "./assistant-service-shared.js";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract } from "@molis-ai/molis-work-contracts/services/skills";
 import { assistantSurroundings } from "./assistant-surroundings.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { assistantPermissionCaller } from "./assistant-work-permissions.js";
@@ -78,6 +78,11 @@ import { workPermissionHttp } from "./assistant-work-permission-http.js";
 import { handleAssistantSurfaceHttp } from "./assistant-surface-http.js";
 import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
+
+// The panel's calls to platform services name their owners (batch 113 W1-f): a same-named plugin action neither takes them nor makes them ambiguous.
+const materialsActions = pinProvider(materialsContract, MATERIALS_PROVIDER_ID);
+const memoryActions = pinProvider(memoryContract, MEMORY_PROVIDER_ID);
+const skillCatalogActions = pinProvider(skillsContract, SKILLS_PROVIDER_ID);
 
 /** The works related to an object, and each one's objects, as `assistant.works.related@1` and its HTTP read them. */
 const relatedSource = (service: AssistantService): RelatedWorksSource => ({ related: (projectId, subject) => service.reads.related(projectId, subject), read: workId => service.read(workId) });
@@ -201,7 +206,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     resolveRole: project => asPersonWithRoles(ports, project, where => assistantResolveRole(personClient(where))),
     projectTitle: ports.projectTitle,
     overviewReadable: (actor_id, workId, candidates) => ports.localHost.overviewReadable({
-      actor_id, audit_actor_id: "assistant:" + workId, actor_kind: "runtime", audience: "agent", project_id: null, permissions: [],
+      actor_id, audit_actor_id: "assistant:" + workId, actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [],
     }, candidates),
     // Role material from the Home's registry of Agent definitions; Skills from the shared catalog, read as the person.
     methods: { roles: () => definitions().signedRoles(),
@@ -212,7 +217,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
         // One read of each record source for every installation a list names (09 §3.4), never one per role.
         const projectRows = project ? await ports.localHost.withProject(project, runtime => pluginInstallRecords(runtime.store.db)) : undefined;
         const homeRows = () => ports.localHost.homePlugins?.installations() ?? [];
-        return bindSignedRoleInstallations(ports.homeDirectory, project?.project_id ?? null, projectRows, homeRows, installs,
+        return bindSignedRoleInstallations(project?.project_id ?? null, projectRows, homeRows, installs,
           () => assistantErrors.invalid("角色资料的安装来源已失效，请重新选择"));
       },
       skills: async project => (await skillReader(project, [])).invoke(skillCatalogActions.list, { applies_to: "assistant", states: ["auto", "manual"] }).then(found => found.skills),
@@ -373,7 +378,8 @@ export const assistantPanelActions = {
     async (entry, { body }, caller) => {
       // Read first, kept only if the page and the person's grant are still current (the platform's attachment write runs `beforeEffect` last).
       const control = assistantPermissionCaller(caller, entry.page);
-      return { material: await of(entry).service.materialAccess.readAttachment({ name: String(body.name ?? ""), data: String(body.data ?? "") },
+      return { material: await of(entry).service.materialAccess.readAttachment({ name: String(body.name ?? ""), data: String(body.data ?? ""),
+        ...(typeof body.room === "number" && Number.isFinite(body.room) ? { room: body.room } : {}) },
         { ...(caller.signal ? { signal: caller.signal } : {}), beforeEffect: control.beforeEffect }) };
     }),
   notices: panel("notices", 1, "local_write", "记下通知已看或略过", ofPanel, (entry, { body }) => ({ settled: of(entry).service.notices.settleNotices(
@@ -534,7 +540,7 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
       // What each plugin here contributes for the Assistant, and exactly what is missing (developer diagnostics).
       if (method === "GET" && parts.length === 1 && parts[0] === "contributions") {
         const reference = ports.projectRef;
-        const caller = { actor_id: WEB_ACTOR, actor_kind: "runtime" as const, project_id: reference?.project_id ?? null, audience: "agent" as const, permissions: [] };
+        const caller = { actor_id: WEB_ACTOR, actor_kind: "runtime" as const, project_id: reference?.project_id ?? null, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: [] };
         const catalog = (await ports.localHost.inspectActions(caller, reference)).filter(view => !view.provider.project_id || view.provider.project_id === caller.project_id);
         return { status: 200, body: { contributions: assistantContributions(catalog) } };
       }

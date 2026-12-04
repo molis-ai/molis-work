@@ -63,7 +63,7 @@ export function inboxClient(host: InboxHost): void {
     const check = guard(); void results().catch(failure => { try { check(); error(failure, q('[data-inbox-entry-results="' + CSS.escape(id) + '"]')); } catch { /* A newer entry owns the reader. */ } });
   };
   let evaluatedNotice = "";
-  const refresh = async (language = false) => {
+  const refresh = async () => {
     const check = guard(), sequence = ++refreshSequence, scroll = q("[data-inbox-list]")?.scrollTop || 0;
     const group = q("[data-inbox-row].is-selected")?.closest<HTMLElement>("[data-inbox-stage-group]")?.dataset.inboxStageGroup;
     const html = await host.view.readDocument({ signal: reads.signal }).catch(error => {
@@ -79,7 +79,7 @@ export function inboxClient(host: InboxHost): void {
     // Retain the draft form and the latest evaluation message while authoritative rows refresh.
     for (const selector of ["[data-inbox-compose]", "[data-inbox-evaluate-status]"]) {
       const current = q(selector), replacement = q(selector, next);
-      if (current && replacement && (!language || selector === "[data-inbox-compose]" && (composeBusy || current instanceof HTMLDialogElement && current.open))) replacement.replaceWith(current);
+      if (current && replacement) replacement.replaceWith(current);
     }
     const config = q<HTMLDetailsElement>(".inbox-next-config"), nextConfig = q<HTMLDetailsElement>(".inbox-next-config", next); if (config && nextConfig) nextConfig.open = config.open;
     root.replaceChildren(...next.childNodes);
@@ -97,9 +97,6 @@ export function inboxClient(host: InboxHost): void {
     if (!dialog.open) dialog.showModal(); const check = guard(); void results().catch(failure => { try { check(); error(failure, q("[data-inbox-compose-status]", form)); } catch { /* The composer is no longer current. */ } });
   };
   listen("molis-work:select-item", event => { const detail = (event as CustomEvent<{ itemId?: string | null; invalidate?: boolean }>).detail; if (detail?.invalidate) { if (scope.visible) void refresh().catch(failure => error(failure)); } else if (typeof detail?.itemId === "string") { event.preventDefault(); select(detail.itemId); } else if (detail?.itemId === null) collapse(); });
-  root.ownerDocument.addEventListener("molis-work:language-changed", () => {
-    if (scope.visible) void refresh(true).catch(failure => error(failure));
-  }, { signal: scope.signal });
   listen("input", event => { if (event.target instanceof Element && event.target.closest("[data-inbox-compose]")) remember(); });
   listen("cancel", () => remember());
   listen("click", event => {
@@ -113,7 +110,7 @@ export function inboxClient(host: InboxHost): void {
       if (target.closest("[data-inbox-compose-close]")) { remember(); q<HTMLDialogElement>("[data-inbox-compose]")?.close(); return; }
       const action = target.closest<HTMLButtonElement>("[data-inbox-action],[data-inbox-evaluate]");
       if (action) { if (action.disabled) return; const check = guard(); action.disabled = true; const status = q("[data-inbox-action-status]", action.closest("[data-inbox-detail]") || root) || q("[data-inbox-evaluate-status]");
-        try { const evaluate = action.hasAttribute("data-inbox-evaluate"); if (evaluate) await api("/judgment/evaluate", "POST", { entry_ids: action.dataset.inboxEvaluate ? [action.dataset.inboxEvaluate] : all('[data-inbox-row][data-inbox-status="open"],[data-inbox-row][data-inbox-status="in_progress"]').slice(0, 20).map(row => row.dataset.inboxEntryId) }); else await api("/entries/" + encodeURIComponent(action.dataset.inboxEntryId!) + "/status", "POST", { status: action.dataset.inboxAction, expected_revision: Number(action.dataset.inboxEntryRevision) }); check(); if (evaluate) evaluatedNotice = uiText.text("inbox.client.suggestions-updated-review-each-item-choose-its-next"); host.invalidateView(); await refresh(); }
+        try { const evaluate = action.hasAttribute("data-inbox-evaluate"); if (evaluate) await api("/judgment/evaluate", "POST", { entry_ids: action.dataset.inboxEvaluate ? [action.dataset.inboxEvaluate] : all('[data-inbox-row][data-inbox-status="open"],[data-inbox-row][data-inbox-status="in_progress"]').slice(0, 20).map(row => row.dataset.inboxEntryId) }); else await api("/entries/" + encodeURIComponent(action.dataset.inboxEntryId!) + "/status", "POST", { status: action.dataset.inboxAction }); check(); if (evaluate) evaluatedNotice = uiText.text("inbox.client.suggestions-updated-review-each-item-choose-its-next"); host.invalidateView(); await refresh(); }
         catch (failure) { try { check(); error(failure, status); } catch { /* A new entry or hidden mount owns the UI. */ } }
         finally { try { check(); action.disabled = false; } catch { /* No old-finally writes. */ } } return;
       }

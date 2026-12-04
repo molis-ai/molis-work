@@ -1,13 +1,13 @@
 import { generated, onClick } from "./commands.js";
 import { formDraft } from "./draft.js";
-import { collectAnswers, missingRequired, renderPreview } from "./fields.js";
-import { closeEditor, listFailed, loadList, renderList } from "./list.js";
+import { collectAnswers, missingRequired } from "./fields.js";
+import { closeEditor, listFailed, loadList } from "./list.js";
 import { type FormPage, formPage, hasUnsaved } from "./page.js";
-import { fillOptions, retitleQuestions } from "./questions.js";
+import { clearCopyMark, fillOptions } from "./questions.js";
 import { formRequest } from "./request.js";
 import { importAnswers, submitPreview } from "./results.js";
 import { queueSave, save } from "./save.js";
-import { draftNote, paintStatus, showNote } from "./status.js";
+import { draftNote, showNote } from "./status.js";
 import type { FormClientHost } from "./types.js";
 
 /** Answers typed in the preview: remembered as unsent, and a required-field note goes once nothing required is empty. */
@@ -24,12 +24,14 @@ const listen = (page: FormPage) => {
     const target = event.target as Element;
     if (target.closest("[data-form-pane=preview]")) { markAnswersChanged(page); return; }
     if (target.closest("[data-form-ai-prompt]")) return;
+    clearCopyMark(target.closest<HTMLElement>("[data-form-question]"));
     if (target.closest("[data-form-title], [data-form-description], [data-form-question]")) queueSave(page);
   });
   bench.addEventListener("change", (event) => {
     if (page.busy) return;
     const target = event.target as HTMLSelectElement;
     if (target.closest("[data-form-pane=preview]")) { markAnswersChanged(page); return; }
+    clearCopyMark(target.closest<HTMLElement>("[data-form-question]"));
     if (target.closest("[data-form-question]")) queueSave(page);
     if (target.matches("[data-question-type]")) {
       const row = target.closest("[data-form-question]")!;
@@ -56,16 +58,6 @@ const listen = (page: FormPage) => {
     reloadList();
   });
   document.addEventListener("molis-work:model-ready", reloadList);
-  const onLanguageChanged = () => {
-    renderList(page);
-    if (!page.sel) return;
-    paintStatus(page, page.sel);
-    retitleQuestions(page);
-    // The results already on screen are retitled in place by the page's words (FSS-35): no read, and the rows stay.
-    if (page.tab === "preview" && !page.dirty) renderPreview(page, page.sel);
-  };
-  document.addEventListener("molis-work:language-changed", onLanguageChanged);
-  window.addEventListener("pagehide", () => document.removeEventListener("molis-work:language-changed", onLanguageChanged), { once: true });
   window.addEventListener("beforeunload", (event) => {
     if (page.sel && hasUnsaved(page)) {
       event.preventDefault(); event.returnValue = "";

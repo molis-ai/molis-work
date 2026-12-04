@@ -209,9 +209,9 @@ export const projectProbeRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
     sendJson(response, 200, { status: "ok", process_id: process.pid, service_process_id: serviceProcessId(), project_id: options.projectId, desktop_tui: true });
     return true;
   } },
-  { id: "runtime-availability", handle: ({ request, response, url, composition }) => {
+  { id: "runtime-availability", handle: async ({ request, response, url, composition }) => {
     if (request.method !== "GET" || url.pathname !== "/api/runtime-availability") return false;
-    sendJson(response, 200, composition.desktopRuntimeAvailability());
+    sendJson(response, 200, await composition.desktopRuntimeAvailability());
     return true;
   } },
   { id: "pty-client", handle: ({ request, response, url, composition }) => {

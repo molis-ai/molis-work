@@ -37,7 +37,7 @@ export function classifyRecordKind(row: ClassificationShape, flowOwners?: Readon
     entry === "workflow" || entry === "schedule" || entry === "background"
     || (owner_id !== null && (FLOW_SERVICES.has(owner_id) || Boolean(flowOwners?.has(owner_id))))
     || fact.startsWith("scheduler.") || fact.startsWith("connections.")
-    || (owner_kind === "plugin" && (fact.endsWith(".step") || fact.endsWith(".step.action_result")))
+    || (owner_kind === "plugin" && fact.endsWith(".step"))
   ) {
     return "flow";
   }

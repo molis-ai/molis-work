@@ -20,9 +20,8 @@ import { NATIVE_DESKTOP_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-app-deskto
 import {
   MolisWorkPtyHost,
   buildPtyEnvironment,
-  isPtyCommandAvailable,
+  resolveLocalExecutable,
   resolveNvmBinDirectory,
-  resolvePtyCommand,
 } from "@molis-ai/molis-work-service-runtime-host";
 import { CLIENT_SCRIPT } from "@molis-ai/molis-work-app-workbench";
 import {
@@ -288,12 +287,12 @@ function addProjectFeedItem(
     store.db.prepare(`
       INSERT INTO feed_materials (
         material_id, item_id, canonical_url, title, source_name,
-        published_at, preview, content_hash, provenance_json, selected_for_context,
+        published_at, preview, content_hash, provenance_json,
         imported_at, updated_at
       ) VALUES (
         'material-test', ?2, 'https://example.com/material',
         ?3, ?4, ?5, '资料预览会进入上下文\nclient_secret=material-secret-value', 'sha256:test',
-        '{"provider":"rss"}', 1, ?5, ?5
+        '{"provider":"rss"}', ?5, ?5
       )
     `).run(project.project_id, itemId, inbox ? "Inbox 来源资料" : "测试来源资料", inbox ? "GitHub" : "测试 RSS", now);
   } finally {
@@ -426,8 +425,7 @@ test("PTY environment keeps Molis Work identity and drops host Node/editor flags
     assert.doesNotMatch(env.PATH ?? "", /(^|:)(\.\/node_modules\/\.bin|\/tmp\/cursor-host-bin)(:|$)/);
     const hostNodeDir = dirname(process.execPath).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     assert.match(env.PATH ?? "", new RegExp(`(^|:)${hostNodeDir}(:|$)`));
-    assert.notEqual(resolvePtyCommand("node", env.PATH), "node");
-    assert.equal(isPtyCommandAvailable("node", env.PATH), true);
+    assert.match(resolveLocalExecutable("node", env.PATH) ?? "", /^\/.*\/node$/);
   } finally {
     if (previousNodeOptions === undefined) delete process.env.NODE_OPTIONS;
     else process.env.NODE_OPTIONS = previousNodeOptions;
@@ -464,8 +462,7 @@ test("PTY PATH still finds node when NVM_BIN is absent", () => {
   delete process.env.NVM_BIN;
   try {
     const env = buildPtyEnvironment();
-    assert.notEqual(resolvePtyCommand("node", env.PATH), "node");
-    assert.equal(isPtyCommandAvailable("node", env.PATH), true);
+    assert.match(resolveLocalExecutable("node", env.PATH) ?? "", /^\/.*\/node$/);
   } finally {
     if (previousNvmBin === undefined) delete process.env.NVM_BIN;
     else process.env.NVM_BIN = previousNvmBin;
@@ -764,7 +761,9 @@ test("the project page works without a desktop shell marker, and the object work
 
     const desktopIndex = await webFetch(`${origin}/?desktop=1`);
     // WAS-01/WAS-06: desktop=1 changes presentation; the only new cookie is the ordinary HttpOnly transport session.
-    assert.match(desktopIndex.headers.get("set-cookie") ?? "", /^molis-work-web-[a-f0-9]+-[a-f0-9]+-[A-Za-z0-9_-]{43}=[A-Za-z0-9_-]+; Path=\/; HttpOnly; SameSite=Strict;/);
+    assert.match(desktopIndex.headers.get("set-cookie") ?? "", /^molis-work-web-[a-f0-9]+-[a-f0-9]+-[A-Za-z0-9_-]{43}=[A-Za-z0-9_-]+; Path=\/; HttpOnly; SameSite=Strict(?:;|$)/);
+    // The page session lasts the browser's session; the Host's idle limit is its only end (#2499).
+    assert.doesNotMatch(desktopIndex.headers.get("set-cookie") ?? "", /Max-Age|Expires/iu);
     assert.doesNotMatch(desktopIndex.headers.get("set-cookie") ?? "", /native|desktop/);
     const desktopIndexHtml = await desktopIndex.text();
     assert.match(desktopIndexHtml, /class="arrival-page immersive-workbench"/);
@@ -777,7 +776,8 @@ test("the project page works without a desktop shell marker, and the object work
     assert.doesNotMatch(cookiePage, noTerminalPane);
     assert.match(cookiePage, /data-desktop-shell="true"/);
     assert.doesNotMatch(cookiePage, /data-native-desktop="true"|class="navigator-project-meta"/);
-    assert.match(cookieResponse.headers.get("set-cookie") ?? "", /^molis-work-web-[a-f0-9]+-[a-f0-9]+-[A-Za-z0-9_-]{43}=[A-Za-z0-9_-]+; Path=\/; HttpOnly; SameSite=Strict;/);
+    assert.match(cookieResponse.headers.get("set-cookie") ?? "", /^molis-work-web-[a-f0-9]+-[a-f0-9]+-[A-Za-z0-9_-]{43}=[A-Za-z0-9_-]+; Path=\/; HttpOnly; SameSite=Strict(?:;|$)/);
+    assert.doesNotMatch(cookieResponse.headers.get("set-cookie") ?? "", /Max-Age|Expires/iu);
     assert.doesNotMatch(cookieResponse.headers.get("set-cookie") ?? "", /native|desktop/);
 
     const queryPage = await (await webFetch(`${origin}${prefix}/goals/TUI-GOAL?desktop=1`)).text();
@@ -915,7 +915,7 @@ test("Feed Item actions create one bound Goal and expose its source context to t
     const addInbox = async () => webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-test/inbox`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ expected_revision: 1 }),
+      body: "{}",
     });
     const added = await addInbox();
     assert.equal(added.status, 200);
@@ -927,18 +927,10 @@ test("Feed Item actions create one bound Goal and expose its source context to t
     assert.doesNotMatch(pageAfterInbox, /data-feed-entry-id="inbox:/);
     assert.match(ownerDocument(htmlAfterInbox, "data-inbox-workbench"), /data-inbox-detail="/);
 
-    const missingRevision = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-test/promote`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: "{}",
-    });
-    assert.equal(missingRevision.status, 400);
-    assert.match(await missingRevision.text(), /刷新 Item/);
-
     const promoted = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-test/promote`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ expected_revision: 1 }),
+      body: "{}",
     });
     assert.equal(promoted.status, 200);
     const promotedBody = await promoted.json() as {
@@ -951,18 +943,10 @@ test("Feed Item actions create one bound Goal and expose its source context to t
     // The page builds the Goal's address from its id: Feed's route answers with the Goal, not with a path of the shell (FI-7).
     assert.match(promotedBody.goal_id, /\S/);
 
-    const stalePromote = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-test/promote`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ expected_revision: 1 }),
-    });
-    assert.equal(stalePromote.status, 409);
-    assert.match(await stalePromote.text(), /已经变化/);
-
     const promotedAgain = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-test/promote`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ expected_revision: promotedBody.item.revision }),
+      body: "{}",
     });
     assert.equal(promotedAgain.status, 200);
     const promotedAgainBody = await promotedAgain.json() as { goal_id: string; created: boolean };
@@ -1027,10 +1011,26 @@ test("Feed Item actions create one bound Goal and expose its source context to t
   }
 });
 
-test("PTY command availability only accepts executable commands", () => {
-  assert.equal(isPtyCommandAvailable("/bin/sh"), true);
-  assert.equal(isPtyCommandAvailable("molis-work-no-such-command-xyz"), false);
-  assert.equal(isPtyCommandAvailable(""), false);
+test("local executables resolve only to absolute executable files, never through a relative path or PATH entry (C-06)", () => {
+  assert.equal(resolveLocalExecutable("/bin/sh", ""), "/bin/sh");
+  assert.equal(resolveLocalExecutable("molis-work-no-such-command-xyz", "/bin:/usr/bin"), null);
+  assert.equal(resolveLocalExecutable("", "/bin"), null);
+  assert.equal(resolveLocalExecutable("/etc/hosts", ""), null);
+  assert.equal(resolveLocalExecutable("./sh", "/bin"), null);
+  assert.equal(resolveLocalExecutable("bin/sh", "/"), null);
+  assert.equal(resolveLocalExecutable("sh\0", "/bin"), null);
+  const cwdBin = mkdtempSync(join(tmpdir(), "molis-work-relative-path-"));
+  writeFileSync(join(cwdBin, "molis-work-planted"), "#!/bin/sh\nexit 0\n");
+  chmodSync(join(cwdBin, "molis-work-planted"), 0o755);
+  const previousCwd = process.cwd();
+  process.chdir(cwdBin);
+  try {
+    // `.`, an empty entry and a relative entry all mean the working directory to a shell; none of them is searched.
+    assert.equal(resolveLocalExecutable("molis-work-planted", ".::./"), null);
+    assert.equal(resolveLocalExecutable("molis-work-planted", `.:${cwdBin}`), join(cwdBin, "molis-work-planted"));
+  } finally {
+    process.chdir(previousCwd);
+  }
 });
 
 test("PTY host attaches live sessions and refuses to spawn without a working directory", async () => {
@@ -1142,15 +1142,50 @@ test("a spawn without a panel or without attachOnly is refused, and a command no
   }
 });
 
+// The login environment is read in the background; a lookup made right after a cold start waits for it, so a program only the login
+// shell's PATH reaches (`~/.bun/bin/claude`) is found by external sessions and terminals alike (#2535 review). A fresh process stands for
+// the cold start: its login environment has not been read yet. Without a login shell there is no login PATH to find.
+test("external sessions and terminals look programs up on the login shell's PATH right after a cold start", { skip: !existsSync("/bin/zsh") && "no login shell" }, () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "molis-login-path-")));
+  try {
+    const loginBin = join(root, "login-bin");
+    mkdirSync(loginBin);
+    writeFileSync(join(root, ".zprofile"), `export PATH=${JSON.stringify(loginBin)}:"$PATH"\n`);
+    writeFileSync(join(loginBin, "qwen"), [
+      `#!${process.execPath}`,
+      `if (process.argv.includes("--version")) { console.log("qwen-code 0.14.0"); process.exit(0); }`,
+      `console.log(JSON.stringify({ path: process.env.PATH }));`,
+    ].join("\n"));
+    chmodSync(join(loginBin, "qwen"), 0o755);
+    const child = [
+      `const { localSearchPath, buildPtyEnvironment } = await import(${JSON.stringify(import.meta.resolve("@molis-ai/molis-work-service-runtime-host"))});`,
+      `const { createHostSessionsPorts } = await import(${JSON.stringify(import.meta.resolve("@molis-ai/molis-work-app-local-host"))});`,
+      `const ports = createHostSessionsPorts(${JSON.stringify(join(root, "molis-home"))}, () => undefined, () => {}, { homeRoot: ${JSON.stringify(root)} });`,
+      `const session = await ports.commands.run("qwen-code", ["sessions", "list", "--json"], AbortSignal.any([]));`,
+      `const searchPath = await localSearchPath();`,
+      `console.log(JSON.stringify({ session, searchPath, terminalPath: buildPtyEnvironment().PATH }));`,
+    ].join("\n");
+    const output = execFileSync(process.execPath, ["--input-type=module", "-e", child], {
+      cwd: root, encoding: "utf8", env: { HOME: root, PATH: "/usr/bin:/bin", LANG: "C.UTF-8" }, timeout: 60_000,
+    });
+    const result = JSON.parse(output.trim().split("\n").at(-1) ?? "") as { session: { exit_code: number; stdout: string }; searchPath: string; terminalPath: string };
+    assert.equal(result.session.exit_code, 0, "the session lookup found the program only the login PATH reaches");
+    assert.ok((JSON.parse(result.session.stdout) as { path: string }).path.split(":").includes(loginBin));
+    assert.ok(result.searchPath.split(":").includes(loginBin));
+    assert.ok(result.terminalPath.split(":").includes(loginBin));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("isolated PTY PATH can start Grok Build help", async (t) => {
   const env = buildPtyEnvironment();
-  const grok = resolvePtyCommand("grok", env.PATH ?? "");
-  if (grok === "grok") {
+  const grok = resolveLocalExecutable("grok", env.PATH ?? "");
+  if (!grok) {
     t.skip("grok CLI 未安装，跳过 Grok Build 启动验证");
     return;
   }
-  assert.match(grok, /grok$/);
-  assert.notEqual(grok, "grok");
+  assert.match(grok, /^\/.*grok$/);
 
   const served = await servePty();
   try {
@@ -1306,7 +1341,7 @@ test("RAC-2707/RAC-2709 the Feed start route is gone and no advance-prompt route
     const start = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-chain/start`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ expected_revision: 1 }),
+      body: "{}",
     });
     assert.equal(start.status, 400, "the start route is not an item action any more");
     assert.match(await start.text(), /Feed 动作不存在/);
@@ -1314,7 +1349,7 @@ test("RAC-2707/RAC-2709 the Feed start route is gone and no advance-prompt route
     const promoted = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-chain/promote`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ expected_revision: 1 }),
+      body: "{}",
     });
     assert.equal(promoted.status, 200);
     const { goal_id: goalId } = await promoted.json() as { goal_id: string };
@@ -1369,7 +1404,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     const completed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${inboxEntryId}/status`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ status: "done", expected_revision: 1 }),
+      body: JSON.stringify({ status: "done" }),
     });
     assert.equal(completed.status, 200);
     const completedBody = await completed.json() as { entry: { status: string; revision: number } };
@@ -1379,7 +1414,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     const completedAgain = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${inboxEntryId}/status`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ status: "done", expected_revision: 2 }),
+      body: JSON.stringify({ status: "done" }),
     });
     assert.equal(completedAgain.status, 200);
     const completedAgainBody = await completedAgain.json() as { entry: { status: string; revision: number } };
@@ -1388,7 +1423,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     const reopened = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${inboxEntryId}/status`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ status: "open", expected_revision: 2 }),
+      body: JSON.stringify({ status: "open" }),
     });
     assert.equal(reopened.status, 200);
     const reopenedBody = await reopened.json() as { entry: { status: string; revision: number } };
@@ -1398,7 +1433,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     const saved = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/${itemId}/save`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ expected_revision: revision }),
+      body: "{}",
     });
     assert.equal(saved.status, 200);
     const savedBody = await saved.json() as { item: { disposition: string; revision: number } };
@@ -1408,7 +1443,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     const promoted = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/${itemId}/promote`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ expected_revision: revision }),
+      body: "{}",
     });
     assert.equal(promoted.status, 200);
     const promotedBody = await promoted.json() as {
@@ -1435,7 +1470,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     const repeated = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/${itemId}/promote`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ expected_revision: revision }),
+      body: "{}",
     });
     assert.equal(repeated.status, 200);
     const repeatedBody = await repeated.json() as {

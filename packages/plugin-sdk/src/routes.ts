@@ -17,8 +17,12 @@ function routeInput<Input>(map: (request: PluginRouteRequest) => Input, request:
 /** Bounds on a streamed route's progress lines (`PluginRouteStreamLine`); the `result` line has only the action's own output limit. */
 export const PLUGIN_ROUTE_STREAM_LIMITS = Object.freeze({ line_bytes: 65_536, lines: 10_000, progress_bytes: 1_048_576 });
 
-/** Check caller-supplied project fields against the bound project and pass only business fields to the action. */
+/**
+ * Check caller-supplied project fields against the bound project and pass only business fields to the action. The body is an object of
+ * fields or nothing; a list is not fields (spread, it would become `{ "0": … }`), so it is the caller's mistake.
+ */
 export function projectRouteFields(request: PluginRouteRequest, projectId: PluginStartContext["project_id"], mismatch: string): Record<string, unknown> {
+  if (Array.isArray(request.body)) throw new ActionError("actions.input_invalid", "请求内容应是字段对象，不是列表");
   const fields = request.body && typeof request.body === "object" ? { ...request.body as Record<string, unknown> } : {};
   for (const requested of [request.query.project_id, fields.project_id]) {
     if (requested !== undefined && requested !== projectId) throw new ActionError("actions.scope_mismatch", mismatch);

@@ -32,7 +32,7 @@ function fixture() {
   return { service, writes };
 }
 
-const runtime = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "runtime:codex", project_id: "project-one", audience: "mcp", permissions: [], ...extra });
+const runtime = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "runtime:codex", project_id: "project-one", audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:codex" }, permissions: [], ...extra });
 const refused = (error: unknown) => error instanceof ActionError && error.code === "kernel.runtime_identity_missing" && error.kind === "invalid" && /稳定 Session/.test(error.message);
 
 test("a context that says its Runtime has no stable Session is refused by an action that declares authorship, directly and nested", async () => {
@@ -51,7 +51,7 @@ test("only the declaration is refused: other actions, and a Session-bound or non
   const bound = runtime({ audit_actor_id: "runtime:codex:s1", actor_kind: "runtime", runtime_session_id: "s1" });
   await service.invoke(bound, recorded, { text: "bound" });
   await service.invoke(bound, wrapper, { text: "bound-wrapped", target: "recorded" });
-  await service.invoke({ actor_id: "person", project_id: "project-one", audience: "user", permissions: [] }, recorded, { text: "person" });
+  await service.invoke({ actor_id: "person", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, recorded, { text: "person" });
   assert.deepEqual(writes, ["plain:runtime:codex:plain", "plain:runtime:codex:wrapped-plain", "recorded:runtime:codex:s1:bound",
     "recorded:runtime:codex:s1:bound-wrapped", "recorded:person:person"]);
 });

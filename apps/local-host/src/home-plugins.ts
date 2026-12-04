@@ -4,30 +4,27 @@ import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 import { ActionError, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { type PluginDefinition, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PLUGIN_PRESENTATION_CAPABILITY, type UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PluginViewRevisions } from "./plugin-view-revisions.js";
 import { installedArtifacts, supervisedArtifacts } from "./artifact-type-registry.js";
 import { declarationOwnersFor } from "./declaration-owners.js";
-import { HOST_BUILD_TRUST, PluginRouteRouter, PluginRuntime, PluginSupervisor, SqlitePluginConsentLedger, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginRouteRouter, PluginRuntime, PluginSupervisor, SqlitePluginConsentLedger, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { HomePluginExecutor } from "./home-plugin-executor.js";
 import { registeredNativePlugin } from "./native-plugin-release-artifact.js";
 import { pluginEntryIdentity } from "./plugin-entry-identity.js";
-import { registerInstalledActions } from './installed-action-registration.js';
 import { assertDatabaseEntries } from "./plugin-database-entries.js";
-import { assertImageGenerationEntries } from "./plugin-image-generation-entries.js";
 import { assertProjectCleanupEntries, registerPluginProjectCleanup, type PluginProjectCleanup } from "./plugin-project-cleanup.js";
 import { bundledDirectoryFor, fixtureAdmission, pluginHomeFor, projectFixtureEntries } from "./home-side.js";
 import { assertOwnerFilesEntries } from "./plugin-owner-files-entries.js";
 import { openHomePluginStore } from "./home-plugin-store.js";
 import { openPluginInstallationDirectory } from "./plugin-installation-directory.js";
-import { HOST_PLUGIN_IDS, releasePackagesFor } from "./host-plugin-ids.js";
+import { HOST_CODE_OWNERS } from "./host-code-owners.js";
+import { releasePackagesFor } from "./host-plugin-ids.js";
 import { localPublisherKeyId } from "./installed-plugin-publisher.js";
 import type { PluginPlatform } from "./plugin-platform.js";
 import { closeHomePlugins } from "./plugin-platform-close.js";
-import { hostReservedRuleKeys } from "./scene-rule-admission.js";
-import { PLATFORM_TEXT_PREFIXES } from "./ui-text-provider.js";
 import { assertSurfacePresentation, createHomeInstallationScope, type SurfaceInstallCatalog, type SurfaceInstallRegistry } from "./surface-installation.js";
-import { projectedPermissionDeclarations } from "./installed-permission-projection.js";
+import { pluginStartNotices } from "./partition-observation.js";
 
 export interface HomePluginEntry {
   readonly scope: "home";
@@ -200,7 +197,7 @@ async function startHomePlatformRuntime(input: {
   const { options, views, installationScope } = input;
   const identity = pluginEntryIdentity();
   const shipped = options.entries.map(entry => {
-    const binding = { trust: HOST_BUILD_TRUST, project_data: entry.project_data };
+    const binding = { project_data: entry.project_data };
     const loaded: ReturnType<typeof registeredNativePlugin> = registeredNativePlugin(entry, definition => identity.remember([{ ...binding, definition, localePacks: loaded.localePacks }]));
     return { ...loaded, ...binding };
   });
@@ -214,7 +211,6 @@ async function startHomePlatformRuntime(input: {
   const home = pluginHomeFor(options.home);
   assertOwnerFilesEntries(entries, projectFixtureEntries(options.home), home);
   assertDatabaseEntries(entries, home);
-  assertImageGenerationEntries(entries, home);
   assertProjectCleanupEntries(entries);
   identity.remember(entries);
   const { db, storage } = openHomePluginStore(options.home);
@@ -223,18 +219,16 @@ async function startHomePlatformRuntime(input: {
   let installationDirectory: ReturnType<typeof openPluginInstallationDirectory> | undefined;
   const executor = new HomePluginExecutor({ ...options, storage, active: input.active, record: id => repository.get(id),
     invalidateView: pluginId => livePlatform?.invalidateView(pluginId), wakeView: id => views.wake(id), installations: () => installationDirectory?.client, database: identity.databaseFor,
-    imageGeneration: identity.imageGenerationFor, ownerFiles: identity.ownerFilesFor,
+    ownerFiles: identity.ownerFilesFor,
     localePacks: identity.localePacks });
   const ledger = new SqlitePluginConsentLedger(db);
-  const runtime: PluginRuntime = new PluginRuntime(repository, executor, { consents: ledger, scope: "home", permissionDeclarations: projectedPermissionDeclarations, hostIds: HOST_PLUGIN_IDS, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home), () => localPublisherKeyId(options.home)), inProcess: fixtureAdmission([], undefined), declarationOwners: declarationOwnersFor(options.home, { db, scope: { kind: "home" } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)), reservedRuleKeys: hostReservedRuleKeys, reservedTextPrefixes: () => PLATFORM_TEXT_PREFIXES,
+  const runtime: PluginRuntime = new PluginRuntime(repository, executor, { consents: ledger, scope: "home", owners: HOST_CODE_OWNERS, notice: pluginStartNotices(options.home, null), releaseIds: releasePackagesFor(bundledDirectoryFor(options.home), () => localPublisherKeyId(options.home)), inProcess: fixtureAdmission([], undefined), declarationOwners: declarationOwnersFor(options.home, { db, scope: { kind: "home" } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)),
     assertPresentation: (manifest, rollback) => assertSurfacePresentation(manifest, installationScope.catalog(), runtime, rollback),
-    actions: { registry: options.registry,
-      register: (definition, contribution, record, registration) => registerInstalledActions(definition, contribution, record, registration,
-        { registry: options.registry, client: options.client, project_id: null }) } });
+    actions: { registry: options.registry } });
   const releaseProjectOwners = registerPluginProjectCleanup(options.home, runtime, entries.map(entry => ({
     definition: entry.definition, project_data: identity.projectDataFor(entry.definition), localePacks: identity.localePacks(entry.definition),
   })), executor);
-  const supervisor = new PluginSupervisor(runtime, { releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(db), hostCapabilities: [PLUGIN_PRESENTATION_CAPABILITY] });
+  const supervisor = new PluginSupervisor(runtime, { releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(db) });
   installationDirectory = openPluginInstallationDirectory(db, repository, pluginId => supervisor.manifest(pluginId));
   const unwatchArtifacts = installedArtifacts.watch(supervisedArtifacts(supervisor, runtime, input.active, null));
   const platform: HomePluginPlatform = livePlatform = { runtime, supervisor, upgrade: (pluginId, definition, opt) => supervisor.upgrade(pluginId, definition, opt),

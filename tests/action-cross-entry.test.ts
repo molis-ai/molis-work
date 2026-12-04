@@ -1,5 +1,5 @@
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -13,6 +13,7 @@ import { agentHostCapabilities as service } from "@molis-ai/molis-work-contracts
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { shelfActions } from "@molis-ai/molis-work-module-shelf/surface";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
+import { hostOwnCall } from "./fixtures/principals.js";
 import { crossEntrySchedule as subject, crossEntryTodo as todo, isCrossEntryObject } from "./fixtures/cross-entry-subjects.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -22,13 +23,13 @@ async function scheduleSdk(t: Parameters<typeof openTestHome>[0], home: TestHome
   const actions = { registry: home.host.actionRegistry(project.reference), client: home.host.actionClient(project.reference, false), project_id: project.project_id };
   const runtime = await home.host.withProject(project.reference, owner => new PluginRuntime(undefined, new PluginHostExecutor({ actions,
     project_id: project.project_id, actor_id: "schedule-sdk-owner", artifacts: owner.artifacts, processItems: owner.processItems,
-    ui: new UiHost(), privateStorageFor: () => { throw new Error("This consumer declares no private storage"); } }), { hostIds: ISOLATED_HOST_IDS, actions }));
+    ui: new UiHost(), privateStorageFor: () => { throw new Error("This consumer declares no private storage"); } }), { owners: ISOLATED_OWNERS, actions }));
   const definition: PluginDefinition = { manifest: { plugin_uuid: "133dbe5c-6e23-4645-85f1-2a500d1ac090", version: "1.0.0", name: "Schedule consumer", kind: "app",
     publisher: { publisher_id: "fixture", signature: "schedule-sdk" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "schedule:read", reason: "Read the original task" }, { permission: "schedule:write", reason: "Save the authorized task" }],
     capabilities: { provides: [], consumes: [subject.create.capability_id, subject.archive.capability_id, subject.list.capability_id] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
     async start(context) { sdk = context.services?.actions; return { kind: "app" }; } };
-  const install = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: ["schedule:read", "schedule:write"] }).install;
+  const install = runtime.install({ definition, deployment: "local", grants: ["schedule:read", "schedule:write"] }).install;
   t.after(() => runtime.stop(install.install_id));
   await runtime.start(install.install_id); assert.ok(sdk, "the real executor bound the declared action client"); return sdk;
 }
@@ -87,7 +88,7 @@ test("W3-09-1-01 T1: page, actual MCP tool and the bound plugin SDK action clien
   results.push({ task: object(fromMcp.body.task), callId: fromMcp.callId, actor: clientId, audience: "mcp" });
   assertChanged(2);
   const beforeLowPort = await home.web.get(subject.path(project.project_id)), lowPortId = newCallId();
-  await withCallId(lowPortId, () => assert.rejects(home.host.client(project.reference).invoke(subject.create, input), { code: "actions.forbidden" }));
+  await withCallId(lowPortId, () => assert.rejects(home.host.actionClient(project.reference).invoke(hostOwnCall(project.reference), subject.create, input), { code: "actions.forbidden" }));
   assert.equal(row(home, lowPortId, subject.create.capability_id).code, "actions.forbidden");
   assert.deepEqual(await home.web.get(subject.path(project.project_id)), beforeLowPort, "the low port borrows no ambient write permission");
   assertChanged(2);
@@ -122,13 +123,13 @@ test("W3-09-1-01 T4: the Agent service records refusals, requires its original p
   };
   const home = await openTestHome(t, { host: { pluginFixtures: { project: [definition] } } });
   const project = await home.createProject("Cross entry typed service", ["schedule"]);
-  await home.host.inspectActions({ actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: [] }, project.reference);
+  await home.host.inspectActions({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, project.reference);
   assert.ok(actions, "the production executor opened the fixture's declared service port");
   const changed = t.mock.method(home.host.search!, "changed");
   const fields = (record: ReturnType<typeof row>) => [record.operation, record.actor_id, record.audience, record.ok, record.code, record.refused];
   // A caller that is not a plugin has no plugin identity to open a session for: refused before any Runtime is asked.
   const directId = newCallId();
-  await withCallId(directId, () => assert.rejects(home.host.client(project.reference).invoke(service.createSession, ["prologue", { title: "refused" }] as never),
+  await withCallId(directId, () => assert.rejects(home.host.actionClient(project.reference).invoke(hostOwnCall(project.reference), service.createSession, ["prologue", { title: "refused" }] as never),
     { code: "actions.forbidden" }));
   assert.deepEqual(fields(row(home, directId, service.createSession.capability_id)), ["command", "local-host", "user", false, "actions.forbidden", true]);
   // The plugin's own call cannot name another owner (W1-b): the forged identity is dropped before the service, which answers exactly as it
@@ -178,7 +179,7 @@ test("W3-09-1-01 T2: an owner refusal preserves its literal error and each page/
   assert.deepEqual(await home.web.get(path), before, "all refused paths leave the owner's persisted tasks unchanged");
 });
 
-test("W3-09-1-01 T7: stale Todo revisions in a project refuse page and actual MCP equally, with no new item or history", { timeout: 60_000 }, async t => {
+test("W3-09-1-01 T7: Todo writes in a project made from an earlier read land on the latest item through the page and actual MCP alike, each recorded once", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Home scope caller", ["todo"]);
   // Todo answers in the partition it is in (batch 108): the page and the MCP client both reach this project's.
   const items = `/projects/${project.project_id}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`;
@@ -188,19 +189,20 @@ test("W3-09-1-01 T7: stale Todo revisions in a project refuse page and actual MC
   assert.equal(created.status, 200, JSON.stringify(created.body));
   const item = object(created.body.item); assert.ok(typeof item.id === "string"); assert.ok(typeof item.revision === "number");
   const path = `${items}/${encodeURIComponent(item.id)}`;
-  const updated = await page(home, path + "/status", { status: "doing", expected_revision: item.revision });
+  const updated = await page(home, path + "/status", { status: "doing" });
   assert.equal(updated.status, 200, JSON.stringify(updated.body));
-  const before = await home.web.get(path), stale = { id: item.id, status: "done", expected_revision: item.revision };
-  const refusedPage = await page(home, path + "/status", { status: stale.status, expected_revision: stale.expected_revision });
-  assert.equal(refusedPage.status, 409); assert.equal(refusedPage.body.code, todo.conflict); assert.equal(refusedPage.callId, refusedPage.body.call_id);
-  const refusedMcp = await mcpCall(mcp, todo.status.capability_id, stale);
-  assert.equal(refusedMcp.result.isError, true); assert.equal(refusedMcp.body.code, todo.conflict);
-  for (const [id, expectedProject] of [[refusedPage.callId, project.project_id], [refusedMcp.body.call_id, project.project_id]]) {
+  // Both callers read the item before the change above: neither is refused, and each lands on the item as it is now.
+  const fromPage = await page(home, path + "/status", { status: "done" });
+  assert.equal(fromPage.status, 200, JSON.stringify(fromPage.body));
+  const fromMcp = await mcpCall(mcp, todo.status.capability_id, { id: item.id, status: "doing" });
+  assert.notEqual(fromMcp.result.isError, true, JSON.stringify(fromMcp.result));
+  for (const id of [fromPage.callId, fromMcp.callId]) {
     const record = row(home, id, todo.status.capability_id);
-    assert.deepEqual([record.ok, record.code, record.project_id, record.refused], [false, todo.conflict, expectedProject, undefined]);
+    assert.deepEqual([record.ok, record.project_id, record.refused], [true, project.project_id, undefined]);
   }
-  assert.notEqual(refusedPage.callId, refusedMcp.body.call_id);
-  assert.deepEqual(await home.web.get(path), before, "refusals preserve the current revision, status and complete owner history");
+  assert.notEqual(fromPage.callId, fromMcp.callId);
+  const state = await home.web.get<{ item: { status: string; revision: number } }>(path);
+  assert.equal(state.item.status, "doing"); assert.equal(state.item.revision, item.revision + 3);
 });
 
 test("W3-09-1-01 T5: a real Shelf page caller retains the operation id on schema refusal before any owner write", { timeout: 60_000 }, async t => {
@@ -232,7 +234,7 @@ test("W3-09-1-01 T6: a stopped Runtime withdraws its actions and rejects page an
     { code: "actions.missing" }));
   // The Host's own project client refuses the withdrawn action as the gateway does: there is no other path to fall back to.
   const hostId = newCallId();
-  await withCallId(hostId, () => assert.rejects(home.host.client(project.reference).invoke(subject.create, input),
+  await withCallId(hostId, () => assert.rejects(home.host.actionClient(project.reference).invoke(hostOwnCall(project.reference), subject.create, input),
     { code: "actions.missing" }));
   assert.equal(row(home, hostId, subject.create.capability_id).code, "actions.missing");
   const diagnostics = await fetch(home.origin + "/settings/diagnostics?call=" + hostId.slice(0, 8));
@@ -269,7 +271,7 @@ test("W3-09-2-01: a stopped Runtime removes the MCP tool even with a saved grant
   assert.equal(home.host.callLog!.recent(100).filter(row => row.capability_id === subject.create.capability_id).length, 0, "revoked authority never enters the Host");
 });
 
-test("W3-09-3-01/02: actual Todo MCP writes in a project require complete read revisions while the person's page keeps its contract", { timeout: 60_000 }, async t => {
+test("W3-09-3-01/02: actual Todo MCP batch writes in a project land on the items as they are, the same as the person's page", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Versioned external caller", ["todo"]);
   // Todo answers in the partition it is in (batch 108): the page and the MCP client both reach this project's.
   const items = `/projects/${project.project_id}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`;
@@ -279,25 +281,18 @@ test("W3-09-3-01/02: actual Todo MCP writes in a project require complete read r
   assert.equal(first.status, 200); assert.equal(second.status, 200);
   const a = object(first.body.item), b = object(second.body.item);
   assert.ok(typeof a.id === "string" && typeof b.id === "string" && typeof a.revision === "number" && typeof b.revision === "number");
-  const ids = [a.id, b.id], paths = ids.map(id => `${items}/${encodeURIComponent(id)}`), before = await Promise.all(paths.map(path => home.web.get(path)));
-  for (const expected of [undefined, {}, { [a.id]: a.revision }]) {
-    const input = { ids, change: { status: "doing" }, ...(expected === undefined ? {} : { expected_revisions: expected }) };
-    const refused = await mcpCall(mcp, todo.batch.capability_id, input);
-    assert.equal(refused.result.isError, true); assert.equal(refused.body.code, "actions.version_required");
-    const record = row(home, refused.body.call_id, todo.batch.capability_id);
-    assert.deepEqual([record.code, record.refused, record.ok], ["actions.version_required", true, false]);
-    assert.deepEqual(await Promise.all(paths.map(path => home.web.get(path))), before, "missing or incomplete prerequisites change neither item nor history");
-  }
-  const invalid = await mcpCall(mcp, todo.batch.capability_id, { ids, change: { status: "doing" }, expected_revisions: null });
-  assert.equal(invalid.body.code, "actions.input_invalid");
-  assert.deepEqual(await Promise.all(paths.map(path => home.web.get(path))), before);
-  const changed = await mcpCall(mcp, todo.batch.capability_id, { ids, change: { status: "doing" }, expected_revisions: { [a.id]: a.revision, [b.id]: b.revision } });
+  const ids = [a.id, b.id], paths = ids.map(id => `${items}/${encodeURIComponent(id)}`);
+  const changed = await mcpCall(mcp, todo.batch.capability_id, { ids, change: { status: "doing" } });
   assert.notEqual(changed.result.isError, true, JSON.stringify(changed.result));
   for (const [index, path] of paths.entries()) {
     const state = await home.web.get<{ item: { status: string; revision: number } }>(path);
     assert.equal(state.item.status, "doing"); assert.equal(state.item.revision, Number([a.revision, b.revision][index]) + 1);
   }
+  // Without any revision the MCP write goes through, as the page's does.
+  const unversioned = await mcpCall(mcp, todo.batch.capability_id, { ids, change: { status: "open" } });
+  assert.notEqual(unversioned.result.isError, true, JSON.stringify(unversioned.result));
+  assert.equal((await home.web.get<{ item: { status: string } }>(paths[1]!)).item.status, "open");
   const fromPerson = await page(home, paths[0]! + "/status", { status: "done" });
-  assert.equal(fromPerson.status, 200, "the person's existing optional-version HTTP contract is preserved");
+  assert.equal(fromPerson.status, 200);
   assert.equal((await home.web.get<{ item: { status: string } }>(paths[0]!)).item.status, "done");
 });

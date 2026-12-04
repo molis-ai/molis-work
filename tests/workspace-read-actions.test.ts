@@ -10,6 +10,7 @@ import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { readMcpActionAccess } from "@molis-ai/molis-work-test-kit/local-host-http";
 import type { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome } from "./fixtures/test-home.js";
+import { hostOwnCall } from "./fixtures/principals.js";
 
 test("project folders are readable through one action id by the person and by exactly granted clients", { timeout: 60_000 }, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "workspace-read-actions-")));
@@ -30,7 +31,7 @@ test("project folders are readable through one action id by the person and by ex
   const workspace = await home.withCatalog({ homeDirectory: home.home }, (catalog: Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>) =>
     catalog.addWorkspaceProject({ canonical_path: folder, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true }));
   const reference = project.reference;
-  const user: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: ["workspace:read"] };
+  const user: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["workspace:read"] };
   const client = host.actionClient(reference);
   const directory = await client.discover(user);
   const file = directory.find(row => row.capability_id === workspaceReadActions.file.capability_id)!;
@@ -72,7 +73,7 @@ test("project folders are readable through one action id by the person and by ex
   assert.match(read.text, /发布计划/);
   await assert.rejects(reader.client.invoke(reader.caller, gitRef, { workspace_id: workspace.workspace_id, kind: "summary" }), { code: "mcp.action_revoked" }, "a grant for file reads does not open Git");
 
-  // The Host's own project client has no second door to the same read: an id with no registered action is missing.
-  await assert.rejects(host.client(reference).invoke({ capability_id: "projects.workspace.file.read.v1", version: 1, operation: "query" } as ActionDefinition,
+  // The Host's own call has no second door to the same read: an id with no registered action is missing.
+  await assert.rejects(host.actionClient(reference).invoke(hostOwnCall(reference), { capability_id: "projects.workspace.file.read.v1", version: 1, operation: "query" } as ActionDefinition,
     { workspace_id: workspace.workspace_id, path: ["docs", "plan.md"], kind: "text" }), { code: "actions.missing" });
 });

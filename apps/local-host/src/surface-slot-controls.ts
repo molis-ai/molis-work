@@ -6,7 +6,6 @@ import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { presentationFormFields, presentationValuesProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
-import { startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { displayedFallback, displayedRoute, homeChanged, homeOwnsView, homeReference as reference, surfaceRow, type HomeReadSample } from "./surface-home-display.js";
 import { openHomeObject, openProvedHomeObject, rereadSurfaceFallback } from "./surface-home-open.js";
 import type { SurfaceProjectContext } from "./surface-project-read.js";
@@ -156,11 +155,9 @@ export function slotOperation(context: SurfaceProjectContext, binding: RetainedS
     current,
     async activate(target: Target) {
       if (target.kind === "fallback-open") {
-        const { route, item } = target, deadline = startSurfaceRead(control.signal);
-        try {
-          const proof = await rereadSurfaceFallback(route.reader, item.subject, client, caller, control, deadline, current);
-          return { result: openProvedHomeObject(binding.catalog, route.entry, proof, prefix) };
-        } finally { deadline.dispose(); }
+        const { route, item } = target;
+        const proof = await rereadSurfaceFallback(route.reader, item.subject, client, caller, control, current);
+        return { result: openProvedHomeObject(binding.catalog, route.entry, proof, prefix) };
       }
       if (target.kind === "open") {
         const { route, item } = target;

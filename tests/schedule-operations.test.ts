@@ -210,10 +210,10 @@ test('review rechecks installation and operation history, rolls back failed reco
   assert.equal(h.get(id).state, 'needs_confirmation'); assert.equal(h.schedule.get(job.job_id)?.enabled, false);
   let target = { ...descriptor('second'), publisher: 'test' }, calls = 0;
   const manage = createScheduledOperationManagement({ db: h.store.db, schedule: h.schedule, currentInstallation: () => target, now: () => h.clock.now });
-  const confirmation = () => { const v = manage.list()[0]!; return { operation_id: v.id, decision: 'resume' as const, expected_revision: v.revision,
-    expected_installation_id: target.installationId, expected_generation: target.generation, expected_version: target.version }; };
-  const before = confirmation(); target = { ...target, version: '2.0.0' };
-  assert.throws(() => manage.recover(before), /版本已变更/);
+  const confirmation = () => { const v = manage.list()[0]!; return { operation_id: v.id, decision: 'resume' as const,
+    expected_installation_id: target.installationId, expected_generation: target.generation }; };
+  // A confirmation made against the installation before the reinstall is refused: the person confirms what is installed now.
+  assert.throws(() => manage.recover({ ...confirmation(), expected_generation: 'first' }), /安装已变更/);
   const input = confirmation();
   const broken = createScheduledOperationManagement({ db: h.store.db, currentInstallation: () => target,
     schedule: { ...h.schedule, register(value) { h.schedule.register(value); throw new Error('recovery-write-failed'); } } });
@@ -222,12 +222,13 @@ test('review rechecks installation and operation history, rolls back failed reco
   manage.recover(input);
   assert.equal(h.get(id).installationGeneration, target.generation); assert.equal(h.get(id).link, '/original-plugin');
   assert.equal(h.schedule.get(job.job_id)?.next_due_at, at);
-  assert.throws(() => manage.recover(input), /已变更/, 'duplicate submissions do not rearm a job');
+  assert.equal(manage.recover(input).state, 'enabled', 'a duplicate submission changes nothing');
+  assert.equal(h.schedule.get(job.job_id)?.next_due_at, at);
   t.after(h.bind({ describe: () => target, async call() { calls++; return { state: 'succeeded', value: 'restored' }; } }));
   await h.schedule.tick(); assert.equal(calls, 1);
-  const read = manage.list()[0]!, receipt = h.schedule.get(job.job_id)?.last_wakeup;
+  const receipt = h.schedule.get(job.job_id)?.last_wakeup;
   setScheduledOperationEnabled(h.store.db, h.schedule, job.job_id, false);
-  assert.throws(() => manage.recover({ ...input, expected_revision: read.revision }), /已变更/);
+  assert.equal(manage.recover(input).state, 'paused', 'a late confirmation leaves the later pause');
   assert.deepEqual(h.schedule.get(job.job_id)?.last_wakeup, receipt); assert.equal(h.schedule.get(job.job_id)?.enabled, false);
 });
 
@@ -239,13 +240,15 @@ for (const decision of ['retry', 'skip'] as const) test(`review ${decision} of a
   } }));
   await h.schedule.tick();
   const manage = h.manage();
-  const v = manage.list()[0]!, input = { operation_id: id, decision, expected_revision: v.revision,
-    expected_installation_id: v.installation!.installationId, expected_generation: v.installation!.generation, expected_version: v.installation!.version };
+  const v = manage.list()[0]!, input = { operation_id: id, decision,
+    expected_installation_id: v.installation!.installationId, expected_generation: v.installation!.generation };
   assert.throws(() => manage.recover({ ...input, decision: 'resume' }), /明确选择/);
   // Another project's operations are in its own partition's file (batch 109-1); in this one an id it does not hold is refused.
   assert.throws(() => manage.recover({ ...input, operation_id: 'another-board-operation' }), /不存在/);
   manage.recover(input); assert.equal(calls, 1);
-  assert.throws(() => manage.recover(input), /已变更/);
+  // A repeated submission changes nothing: a retried run is already waiting to run again, a skipped one-off is finished.
+  if (decision === 'retry') assert.equal(manage.recover(input).state, 'enabled');
+  else assert.throws(() => manage.recover(input), /已经完成/);
   await h.schedule.tick(); await h.schedule.tick();
   assert.equal(calls, decision === 'retry' ? 2 : 1);
   assert.equal(h.get(id).state, 'completed');
@@ -260,8 +263,7 @@ test('skipping an unknown interval keeps its original anchor and advances beyond
   t.after(h.bind({ describe: () => descriptor(), async call() { calls++; return { state: 'unknown', value: 'external result lost' }; } }));
   await h.schedule.tick(); h.clock.now = new Date(Date.parse(at) + 3 * DAY + 1000);
   const manage = h.manage();
-  const v = manage.list()[0]!;
-  manage.recover({ operation_id: id, decision: 'skip', expected_revision: v.revision, expected_installation_id: identity.installationId, expected_generation: 'first', expected_version: '1.0.0' });
+  manage.recover({ operation_id: id, decision: 'skip', expected_installation_id: identity.installationId, expected_generation: 'first' });
   assert.equal(h.schedule.get(h.get(id).jobId)?.next_due_at, '2026-10-02T00:00:00.000Z');
   await h.schedule.tick(); assert.equal(calls, 1);
 });

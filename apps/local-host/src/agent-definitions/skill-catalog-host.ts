@@ -8,20 +8,17 @@ import { skillDisplayWords } from "./skill-display-words.js";
 import { nativeSkill } from "../skill-portability.js";
 import { localPublisherKeyId } from "../installed-plugin-publisher.js";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginPublisherPin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SKILLS_PROVIDER_ID, skillErrors, type SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
 import { hostTextForCommit, type HostCompleteText } from "../host-complete-text.js";
 import { resolveModelPrompt } from "./instructions.js";
 import { SkillWorkshop } from "./skill-workshop.js";
-import { HomeConsentLedger } from "../home-plugin-store.js";
-import { SandboxPackageStore } from "../sandbox-package-store.js";
+import { PluginPackageStore } from "../plugin-package-store.js";
 import { homeAgentDefinitions } from "./builtin-registrations.js";
 import { skillCatalogProvider } from "./skill-catalog-actions.js";
 import { scopeInstallations, scopeInstallationsFor } from "../scope-installations.js";
 import { activeSkillScenePlugins, type ActiveSkillScene } from "../memory/memory-plugin-scene.js";
 import { SkillCatalog, type SkillCatalogPorts } from "./skill-catalog.js";
 import type { ProjectPluginHost } from "../project-plugin-ports.js";
-import { isDeepStrictEqual } from "node:util";
 import { categoryAvailability, homeCategoryAccounts, type CategoryAccounts } from "./skill-connector-categories.js";
 import type { CatalogSkill } from "./skill-catalog.js";
 import type { AgentDefinitions } from "./agent-definitions.js";
@@ -40,8 +37,8 @@ export function systemSkillPackWords(pack: SystemSkillPack, callerLocale?: strin
  * person's configured model.
  */
 export function skillCatalogProviderFor(home: string, source: ProjectPluginHost, systemSkillsDirectory?: string, completion?: HostCompleteText | null) {
-  const definitions = homeAgentDefinitions(home), packages = new SandboxPackageStore(home);
-  const ports = skillCatalogPorts(home, source, definitions, scopeInstallations, true, undefined, systemSkillsDirectory);
+  const definitions = homeAgentDefinitions(home), packages = new PluginPackageStore(home);
+  const ports = skillCatalogPorts(home, source, definitions, scopeInstallations, true, systemSkillsDirectory);
   const model = () => hostTextForCommit(home, completion);
   const workshop = new SkillWorkshop({ drafts: definitions.skillDrafts, withSkills: ports.withSkills,
     release: (pluginId, keyId, version) => { try { return packages.load(pluginId, keyId, version).packaged; } catch { return undefined; } },
@@ -51,31 +48,26 @@ export function skillCatalogProviderFor(home: string, source: ProjectPluginHost,
 }
 
 /** Active plugin scenes registered in the caller's scope (`projectId` non-null for project + Home, `null` for Home only). */
-export async function activeScopeSkillScenes(home: string, source: ProjectPluginHost, projectId: string | null | undefined, locale?: string): Promise<ReadonlyMap<string, ActiveSkillScene>> {
+export async function activeScopeSkillScenes(source: ProjectPluginHost, projectId: string | null | undefined, locale?: string): Promise<ReadonlyMap<string, ActiveSkillScene>> {
   const open = projectId ? source.host.projects().some(project => project.project_id === projectId) : false;
   const { installations } = await scopeInstallationsFor(source, open ? projectId : null);
-  const pins = new Map(new HomeConsentLedger(home).publishers().map(pin => [pin.key_id, pin]));
-  return activeSkillScenePlugins(installations, pins, locale);
+  return activeSkillScenePlugins(installations, locale);
 }
 
-export function observedSkillCatalog(home: string, source: ProjectPluginHost, definitions: AgentDefinitions, installations: Awaited<ReturnType<typeof scopeInstallations>>,
-  pins: ReadonlyMap<string, PluginPublisherPin>) {
-  return new SkillCatalog(skillCatalogPorts(home, source, definitions, async () => installations, false, pins));
+export function observedSkillCatalog(home: string, source: ProjectPluginHost, definitions: AgentDefinitions, installations: Awaited<ReturnType<typeof scopeInstallations>>) {
+  return new SkillCatalog(skillCatalogPorts(home, source, definitions, async () => installations, false));
 }
 
 function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions: AgentDefinitions, list: typeof scopeInstallations, prepare: boolean,
-  observedPins?: ReadonlyMap<string, PluginPublisherPin>, systemSkillsDirectory?: string): SkillCatalogPorts {
-  const packages = new SandboxPackageStore(home), ledger = new HomeConsentLedger(home);
-  const publishers = () => new Map((prepare ? ledger.publishers() : ledger.observedPublishers()).map(pin => [pin.key_id, pin]));
-  // The observation catalog is reserved for candidates with a current installation to pin.
+  systemSkillsDirectory?: string): SkillCatalogPorts {
+  const packages = new PluginPackageStore(home);
+  // The observation catalog is reserved for candidates with a current installation.
   const systemPacks = () => prepare ? systemSkillPacks(systemSkillsDirectory) : [];
   const withSkills = async <Result>(caller: ActionCallContext, use: (skills: readonly CatalogSkill[], scenes?: ReadonlyMap<string, ActiveSkillScene>) => Result): Promise<Result> => {
     const { reference, installations } = await list(source, caller);
     const directory = await source.host.inspectActions(caller, reference, prepare);
     const localKey = localPublisherKeyId(home);
-    // A publisher can be revoked during inspection while its installation still runs. Take one snapshot and use it synchronously.
-    const pins = observedPins ?? publishers();
-    const activeScenes = activeSkillScenePlugins(installations, pins, caller.locale);
+    const activeScenes = activeSkillScenePlugins(installations, caller.locale);
     // The person's accounts by connector category, read once and only when a Skill here declares one (ASC-38～40).
     const declaresCategories = installations.some(({ manifest }) => manifest?.methods?.some(method => method.connector_categories?.length))
       || systemPacks().some(pack => pack.manifest.methods?.some(method => method.connector_categories?.length));
@@ -85,22 +77,21 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
     const result: CatalogSkill[] = [];
     for (const { record, manifest, scope, recoveryCode, readLocalePacks, assertCurrent: assertInstallation } of installations) {
       if (!manifest?.methods?.length) continue;
-      const pin = pins.get(record.publisher_signature);
       let availability: SkillAvailability = { available: true };
-      if (record.publisher_trust === "pinned" && (!pin || pin.revoked_at)) availability = { available: false, reason: "publisher_revoked" };
-      else if (recoveryCode) availability = { available: false, reason: "resource_invalid" };
+      if (recoveryCode) availability = { available: false, reason: "resource_invalid" };
       else if (record.state !== "running") availability = { available: false, reason: "plugin_disabled" };
       const missing = manifest.requires?.find(required => !required.optional && !directory.some(action => action.capability_id === required.capability_id
         && action.version === required.version && action.availability.available));
       if (availability.available && missing) availability = { available: false, reason: "requires_unmet", detail: missing.reason };
       const registered = definitions.installation(record.plugin_id, record.install_id);
       let bodies = registered?.methods ?? [];
-      let reader = record.publisher_trust === "host" ? readLocalePacks() : null;
-      if (record.publisher_trust === "pinned") {
+      const sandboxed = record.execution === "sandbox";
+      let reader = sandboxed ? null : readLocalePacks();
+      if (sandboxed) {
         try {
           const kept = packages.load(record.plugin_id, record.publisher_signature, record.version).packaged;
           if (kept?.manifest.kind === "content" && pluginManifestDigest(kept.manifest) === record.manifest_digest) reader = kept.localePacks ?? null;
-          bodies = (kept?.agentBodies ?? []).filter(body => body.kind === "method").map(body => ({ skill_id: body.entry_id, version: manifest.methods!.find(method => method.skill_id === body.entry_id)!.version,
+          bodies = (kept?.agentBodies ?? []).map(body => ({ skill_id: body.entry_id, version: manifest.methods!.find(method => method.skill_id === body.entry_id)!.version,
             name: body.name, summary: body.purpose, tools: [], body: body.body, ...(body.body_by_locale ? { body_by_locale: body.body_by_locale } : {}) }));
         } catch { availability = { available: false, reason: "resource_invalid" }; bodies = []; }
       }
@@ -119,14 +110,9 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
         result.push({ declaration, display, body: method ? agentBodyIn(method, caller.locale) : "", availability: available, ...categoryFacts(declaration.connector_categories),
           ref: { source: { kind: "plugin", plugin_id: record.plugin_id, plugin_version: record.version, publisher_signature: record.publisher_signature },
             skill_id: declaration.skill_id, version: declaration.version, install_id: record.install_id, installation_generation: record.installation_generation },
-          pack: { plugin_id: record.plugin_id, title, version: record.version, publisher_label: pin?.label ?? manifest.publisher.publisher_id,
-            trust: record.publisher_trust === "host" ? "host" : record.publisher_signature === localKey ? "home_local" : "pinned", scope },
-          assertCurrent: assertInstallation,
-          // After an await, the caller reads the ledger once and passes the live pins here instead of reopening it per Skill (N42–N44).
-          assertPublisher: (live: ReadonlyMap<string, PluginPublisherPin>) => {
-            if (record.publisher_trust !== "pinned") return;
-            if (!isDeepStrictEqual(live.get(record.publisher_signature), pin)) throw skillErrors.read_refused("发布者授权已变化", { reason: "publisher_revoked" });
-          } });
+          pack: { plugin_id: record.plugin_id, title, version: record.version, publisher_label: manifest.publisher.publisher_id,
+            trust: !sandboxed ? "host" : record.publisher_signature === localKey ? "home_local" : "pinned", scope },
+          assertCurrent: assertInstallation });
       }
     }
     // The packs that come with the system: the Host's own content, in every scope, with no installation to check or publisher to pin.
@@ -135,7 +121,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
       const locale = matchLocale(caller.locale ?? activeLocale(), manifest.ui.locales?.available ?? [], reader?.default ?? DEFAULT_WEB_LOCALE);
       const title = systemSkillPackWords(pack, caller.locale).name;
       for (const declaration of manifest.methods ?? []) {
-        const body = pack.bodies.find(item => item.kind === "method" && item.entry_id === declaration.skill_id);
+        const body = pack.bodies.find(item => item.entry_id === declaration.skill_id);
         const ready: SkillAvailability = body ? { available: true } : { available: false, reason: "resource_invalid" };
         result.push({ declaration, display: skillDisplayWords(declaration, reader, locale), body: body ? agentBodyIn(body, caller.locale) : "",
           availability: ready.available && declaration.connector_categories?.length ? categoryAvailability(declaration.connector_categories, accounts) ?? ready : ready,
@@ -143,7 +129,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
           ref: { source: { kind: "plugin", plugin_id: manifest.plugin_uuid, plugin_version: manifest.version, publisher_signature: SYSTEM_PACK_SIGNATURE },
             skill_id: declaration.skill_id, version: declaration.version, install_id: systemPackInstallId(manifest.plugin_uuid), installation_generation: manifest.version },
           pack: { plugin_id: manifest.plugin_uuid, title, version: manifest.version, publisher_label: "Molis Work", trust: "host", scope: "home" },
-          assertCurrent: () => {}, assertPublisher: () => {} });
+          assertCurrent: () => {} });
       }
     }
     return use(result, activeScenes);
@@ -154,5 +140,5 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
     const bytes = system.file(path);
     if (!bytes) throw skillErrors.read_refused("技能的附带文件缺失", { reason: "resource_invalid" });
     return bytes;
-  }, publishers };
+  } };
 }

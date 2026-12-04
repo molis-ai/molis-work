@@ -6,7 +6,7 @@ import { bindActionClient, type ActionCallContext, type ActionReference } from "
 import { blueprintActions as actions } from "@molis-ai/molis-work-contracts/services/blueprints";
 import type { Blueprint, BlueprintPart } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
-import type { SandboxJson } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import { projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
 import { shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
@@ -16,7 +16,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 
 const primary = ".arrival-bar .bar-end .mw-btn--primary";
 const choosePersonal = 'input[name=scene-target][value=personal]';
-const part = (part_id: string, key: string, value: SandboxJson, layer: "personal" | "project" = "personal"): BlueprintPart =>
+const part = (part_id: string, key: string, value: JsonValue, layer: "personal" | "project" = "personal"): BlueprintPart =>
   ({ part_id, layer, required: true, proposal: { kind: "setting", key, value } });
 
 function blueprint(name: string, ...parts: BlueprintPart[]): Blueprint {
@@ -191,7 +191,7 @@ test("ONB-28/SPC-07/16: undo restores confirmed siblings after an uncertain writ
 test("ONB-33: catalog availability agrees with owner-only Assistant and Shelf reads", async t => {
   const { host } = await openTestHome(t);
   const person = await host.localPersonContext();
-  const agent: ActionCallContext = { actor_id: person.actor_id, actor_kind: "runtime", project_id: null, audience: "agent",
+  const agent: ActionCallContext = { actor_id: person.actor_id, actor_kind: "runtime", project_id: null, audience: "agent", principal: { kind: "assistant" },
     permissions: ["shelf:read", "memory:configure"] };
   const raw = host.homeActionClient();
   const views = await raw.discover(agent);

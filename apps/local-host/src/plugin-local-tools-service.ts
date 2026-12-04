@@ -14,7 +14,7 @@ const ANSWER_MS = 30_000;
 
 /**
  * What a plugin that declares `local_tools` is given (PG-112): the Host looks for the declared file names in `PATH` and the declared
- * directories, with file-system queries only. It starts no process and reads no file. A sandboxed package is not given it (S-79).
+ * directories, with file-system queries only. It starts no process and reads no file. An installed code package is not given it (S-79).
  */
 export function pluginLocalToolsFor(definition: PluginDefinition, context: PluginStartContext, assertActive: () => void): PluginLocalToolsClient | undefined {
   const declaration = definition.manifest.local_tools;

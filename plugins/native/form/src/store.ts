@@ -1,16 +1,18 @@
 import { ActionError, sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
-import type {
-  FormOption,
-  FormQuestion,
-  FormQuestionInput,
-  FormQuestionType,
-  FormRecord,
-  FormStatus,
-  FormSubmissionRecord,
-  FormSubmissionSource,
+import {
+  questionContent,
+  type FormOption,
+  type FormQuestion,
+  type FormQuestionInput,
+  type FormQuestionType,
+  type FormRecord,
+  type FormStatus,
+  type FormSubmissionRecord,
+  type FormSubmissionSource,
 } from "./contract.js";
+import { mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { formErrors } from "./error.js";
-import { FORM_ANSWER_FORMAT, FORM_ANSWER_LIMIT } from "./fillpage.js";
+import { FORM_ANSWER_FORMAT } from "./fillpage.js";
 
 import { FORM_DATABASE } from "./database.js";
 export { FORM_DATABASE };
@@ -42,8 +44,6 @@ interface SubmissionRow {
 }
 
 /** What a form holds; a hand-over from another plugin is shaped to fit before it is received. */
-export const FORM_TITLE_LIMIT = 80;
-export const FORM_QUESTION_LIMIT = 40;
 
 const QUESTION_TYPES: readonly FormQuestionType[] = [
   "text", "singleChoice", "multiChoice", "dropdown", "rating", "date",
@@ -116,26 +116,28 @@ export class FormStore {
     title?: string;
     description?: string;
     questions?: readonly FormQuestionInput[];
-    expected_version?: number;
+    /** The form version the page or tool read; a question list saved with it keeps what was added or changed after it. */
+    read_version?: number;
+    /** The questions the person added or changed since that read; without it, every sent question that differs counts. */
+    edited?: readonly string[];
   }): FormRecord {
     const current = this.get(id);
-    assertFormVersion(current, patch.expected_version);
+    const version = current.version + 1;
     const next: FormRecord = {
       ...current,
       title: patch.title !== undefined ? normalizeTitle(patch.title) : current.title,
-      description: patch.description !== undefined ? normalizeDescription(patch.description) : current.description,
-      questions: patch.questions !== undefined ? normalizeQuestions(patch.questions) : current.questions,
+      description: patch.description ?? current.description,
+      questions: patch.questions !== undefined ? mergeQuestions(current.questions, patch.questions, patch.read_version, patch.edited, version) : current.questions,
       updated_at: new Date().toISOString(),
-      version: current.version + 1,
+      version,
     };
     const result = this.db.run("UPDATE forms SET title = ?, description = ?, questions_json = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?", [next.title, next.description, JSON.stringify(next.questions), next.updated_at, next.version, id, current.version]);
     if (result.changes !== 1) throw formErrors.conflict("问卷已改变，请重新读取后保存");
     return next;
   }
 
-  publish(id: string, expectedVersion?: number): FormRecord {
+  publish(id: string): FormRecord {
     const current = this.get(id);
-    assertFormVersion(current, expectedVersion);
     const share_id = current.share_id ?? crypto.randomUUID().slice(0, 12);
     const next: FormRecord = {
       ...current,
@@ -155,16 +157,15 @@ export class FormStore {
       const prior = this.db.get("SELECT target_id FROM form_copies WHERE request_id = ?", ["receive:" + requestId]) as { target_id: string } | undefined;
       if (prior) return this.get(prior.target_id);
       const created = this.create({ title });
-      const filled = this.update(created.id, { questions, expected_version: created.version });
+      const filled = this.update(created.id, { questions });
       this.db.run("INSERT INTO form_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", ["receive:" + requestId, "", filled.id, filled.updated_at]);
       return filled;
     });
   }
 
   /** Stop collecting: the fill page says so and takes no more answers; answers already in stay. */
-  closeCollection(id: string, expectedVersion?: number): FormRecord {
+  closeCollection(id: string): FormRecord {
     const current = this.get(id);
-    assertFormVersion(current, expectedVersion);
     const next: FormRecord = { ...current, status: "closed", updated_at: new Date().toISOString(), version: current.version + 1 };
     const result = this.db.run("UPDATE forms SET status = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?", [next.status, next.updated_at, next.version, id, current.version]);
     if (result.changes !== 1) throw formErrors.conflict("问卷已改变，请重新读取后再停止收集");
@@ -187,12 +188,8 @@ export class FormStore {
       let imported = 0, skipped = 0;
       const rejected: { name: string; reason: string }[] = [];
       for (const file of files) {
-        const name = [...String(file.name ?? "")].slice(0, 200).join("") || "答卷";
+        const name = String(file.name ?? "") || "答卷";
         try {
-          // The store's own size guard counts UTF-8 bytes, the size the file has on disk; the import action's schema counts code points
-          // instead (content.maxLength 400,000, Ajv), so that layer is a little looser. A file of 40 questions whose answers are 4000
-          // 汉字 each has about 480,000 bytes, so this guard refuses it as too large rather than reading it.
-          if (Buffer.byteLength(file.content) > 400_000) throw formErrors.invalid("文件过大，不像一份答卷");
           const parsed = JSON.parse(file.content) as Record<string, unknown>;
           if (parsed.format !== FORM_ANSWER_FORMAT) throw formErrors.invalid("不是 Molis 问卷答卷文件");
           if (parsed.form_id !== form.id) throw formErrors.invalid("这份答卷属于另一份问卷");
@@ -205,7 +202,7 @@ export class FormStore {
           const at = typeof parsed.submitted_at === "string" && Number.isFinite(Date.parse(parsed.submitted_at)) ? new Date(parsed.submitted_at).toISOString() : new Date().toISOString();
           if (!Number.isSafeInteger(parsed.form_version) || Number(parsed.form_version) < 1) throw formErrors.invalid("答卷缺少问卷版本");
           const version = Number(parsed.form_version);
-          this.db.run("INSERT INTO submissions (id, form_id, answers_json, submitted_at, form_version, questions_json, request_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, 'file')", [crypto.randomUUID(), id, JSON.stringify(answers), at, version, JSON.stringify(questions), requestId]);
+          this.db.run("INSERT INTO submissions (id, form_id, answers_json, submitted_at, form_version, questions_json, request_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, 'file')", [crypto.randomUUID(), id, JSON.stringify(answers), at, version, JSON.stringify(questions.map(questionContent)), requestId]);
           imported += 1;
         } catch (error) {
           rejected.push({ name, reason: error instanceof ActionError ? error.message : "文件内容无法读取" });
@@ -241,7 +238,7 @@ export class FormStore {
         if (prior) return this.get(prior.target_id);
         const now = new Date().toISOString(), copyId = crypto.randomUUID();
         this.db.run("INSERT INTO forms (id, title, description, status, share_id, questions_json, created_at, updated_at, version) VALUES (?, ?, ?, 'draft', NULL, ?, ?, ?, 1)",
-          [copyId, carried.title, carried.description, JSON.stringify(carried.questions), now, now]);
+          [copyId, carried.title, carried.description, JSON.stringify(stampItems([], carried.questions, 1, sameQuestion)), now, now]);
         this.db.run("INSERT INTO form_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", ["copy:" + requestId, "", copyId, now]);
         return this.get(copyId);
       }
@@ -274,19 +271,18 @@ export class FormStore {
     });
   }
 
-  delete(id: string, expectedVersion?: number): void {
+  delete(id: string): void {
     this.atomically(() => {
-      const current = this.get(id); assertFormVersion(current, expectedVersion);
+      const current = this.get(id);
       if (current.publication_pending) throw formErrors.publication_pending("请先恢复上次成果发布，再删除问卷");
       this.db.run("DELETE FROM submissions WHERE form_id = ?", [id]);
       this.db.run("DELETE FROM forms WHERE id = ?", [id]);
     });
   }
 
-  generateQuestions(id: string, prompt: string, expectedVersion?: number): FormRecord {
+  generateQuestions(id: string, prompt: string): FormRecord {
     const current = this.get(id);
     const title = prompt.trim() || "请填写你的回答";
-    if ([...title].length > 200) throw formErrors.invalid("出题提示须为 1 到 200 个字");
     const question: FormQuestion = {
       id: crypto.randomUUID(),
       type: "text",
@@ -294,11 +290,11 @@ export class FormStore {
       required: false,
       order: current.questions.length + 1,
     };
-    return this.update(id, { questions: [...current.questions, question], expected_version: expectedVersion ?? current.version });
+    return this.update(id, { questions: [...current.questions, question] });
   }
 
   submit(id: string, answers: Readonly<Record<string, string>>,
-    options: { expectedVersion?: number; requestId?: string; source?: Exclude<FormSubmissionSource, "file"> } = {}): FormSubmissionRecord {
+    options: { requestId?: string; source?: Exclude<FormSubmissionSource, "file"> } = {}): FormSubmissionRecord {
     return this.atomically(() => {
       const form = this.get(id);
       const source = options.source ?? "preview";
@@ -308,17 +304,15 @@ export class FormStore {
         if (existing) {
           const prior = submissionFromRow(existing);
           const normalized = normalizeAnswers(prior.questions, answers);
-          if (options.expectedVersion !== undefined && prior.form_version !== options.expectedVersion
-            || Object.keys(normalized).some(key => prior.answers[key] !== normalized[key]))
+          if (Object.keys(normalized).some(key => prior.answers[key] !== normalized[key]))
             throw formErrors.request_conflict("这次提交已保存为其他内容，请重新填写后提交");
           return prior;
         }
       }
-      assertFormVersion(form, options.expectedVersion);
       const normalized = normalizeAnswers(form.questions, answers);
       const submission: FormSubmissionRecord = { id: crypto.randomUUID(), form_id: id, answers: normalized,
-        submitted_at: new Date().toISOString(), form_version: form.version, questions: form.questions, request_id: options.requestId ?? null, source };
-      this.db.run("INSERT INTO submissions (id, form_id, answers_json, submitted_at, form_version, questions_json, request_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [submission.id, id, JSON.stringify(normalized), submission.submitted_at, form.version, JSON.stringify(form.questions), options.requestId ?? null, source]);
+        submitted_at: new Date().toISOString(), form_version: form.version, questions: form.questions.map(questionContent), request_id: options.requestId ?? null, source };
+      this.db.run("INSERT INTO submissions (id, form_id, answers_json, submitted_at, form_version, questions_json, request_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [submission.id, id, JSON.stringify(normalized), submission.submitted_at, form.version, JSON.stringify(submission.questions), options.requestId ?? null, source]);
       return submission;
     });
   }
@@ -337,8 +331,22 @@ export class FormStore {
 }
 
 
-export function assertFormVersion(current: FormRecord, expectedVersion?: number): void {
-  if (expectedVersion !== undefined && expectedVersion !== current.version) throw formErrors.conflict("问卷已被其他窗口修改，请重新读取；当前草稿未覆盖服务器内容");
+/** Whether two questions ask the same thing: position, stamps and the copy marker are not content. */
+function sameQuestion(a: FormQuestion, b: FormQuestion): boolean {
+  return a.type === b.type && a.title === b.title && a.required === b.required
+    && JSON.stringify((a.options ?? []).map(option => [option.id, option.label])) === JSON.stringify((b.options ?? []).map(option => [option.id, option.label]));
+}
+
+/**
+ * A saved question list on the latest record (decision 70): what another writer added or changed after the read stays, a
+ * question both changed is kept twice (the person's, then the other as a marked copy), and every question is stamped.
+ */
+function mergeQuestions(current: readonly FormQuestion[], input: readonly FormQuestionInput[], readVersion: number | undefined, edited: readonly string[] | undefined, version: number): FormQuestion[] {
+  const body = normalizeQuestions(input);
+  // A question sent without an id is new: the id the store gives it counts as edited.
+  const fresh = body.filter((_, index) => !input[index]?.id).map(question => question.id);
+  const merged = mergeUnseenItems({ server: current, body, readVersion, edited: edited && new Set([...edited, ...fresh]), same: sameQuestion, bothChanged: "keep_both", newId: () => crypto.randomUUID() }).items;
+  return stampItems(current, merged.map((question, index) => ({ ...question, order: index + 1 })), version, sameQuestion);
 }
 
 export function fromRow(row: FormRow, partition: string): FormRecord {
@@ -383,27 +391,20 @@ function assertTakesAnswers(form: FormRecord, source: Exclude<FormSubmissionSour
 }
 
 function normalizeTitle(value: string): string {
-  const title = value.trim() || "未命名问卷";
-  if ([...title].length > FORM_TITLE_LIMIT) throw formErrors.invalid(`标题须为 1 到 ${FORM_TITLE_LIMIT} 个字`);
-  return title;
-}
-
-function normalizeDescription(value: string): string {
-  if ([...value].length > 2000) throw formErrors.invalid("说明须为 0 到 2000 个字");
-  return value;
+  return value.trim() || "未命名问卷";
 }
 
 function usesOptions(type: FormQuestionType): boolean {
   return type === "singleChoice" || type === "multiChoice" || type === "dropdown";
 }
 
+const stamp = (key: "added_at_version" | "changed_at_version", value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? { [key]: value as number } : {};
+
 function normalizeQuestions(value: readonly FormQuestionInput[]): FormQuestion[] {
   if (!Array.isArray(value)) throw formErrors.invalid("题目须是列表");
-  if (value.length > FORM_QUESTION_LIMIT) throw formErrors.invalid(`最多 ${FORM_QUESTION_LIMIT} 题`);
   const normalized = value.map((question: FormQuestionInput, index) => {
     const type = question.type && QUESTION_TYPES.includes(question.type) ? question.type : "text";
     const title = String(question.title ?? "").trim() || `问题 ${index + 1}`;
-    if ([...title].length > 200) throw formErrors.invalid("题目标题须为 1 到 200 个字");
     const options = usesOptions(type)
       ? (question.options ?? []).map((option: Partial<FormOption>, optionIndex: number) => ({
         id: option.id || crypto.randomUUID(),
@@ -421,6 +422,9 @@ function normalizeQuestions(value: readonly FormQuestionInput[]): FormQuestion[]
       required: Boolean(question.required),
       order: index + 1,
       options,
+      // A carried or stored list keeps its stamps; a save restamps through `stampItems`.
+      ...stamp("added_at_version", question.added_at_version), ...stamp("changed_at_version", question.changed_at_version),
+      ...(typeof question.copy_of === "string" && question.copy_of ? { copy_of: question.copy_of } : {}),
     };
   });
   if (new Set(normalized.map(question => question.id)).size !== normalized.length) throw formErrors.invalid("题目标识不能重复");
@@ -433,13 +437,12 @@ function normalizeAnswers(
 ): Record<string, string> {
   const next: Array<[string, string]> = [];
   const ids = new Set(questions.map(question => question.id));
-  if (Object.keys(answers).some(key => !ids.has(key))) throw formErrors.invalid("答卷含有不存在的题目，请重新读取问卷");
+  if (Object.keys(answers).some(key => !ids.has(key))) throw formErrors.invalid("有的答案对不上问卷现在的题目，问卷可能刚被改过，请重新读取问卷后再提交");
   for (const question of questions) {
     const value = Object.hasOwn(answers, question.id) ? String(answers[question.id] ?? "").trim() : "";
     if (question.required && !value) {
       throw formErrors.invalid(`请回答：${question.title}`);
     }
-    if ([...value].length > FORM_ANSWER_LIMIT) throw formErrors.invalid("回答过长");
     if (value && usesOptions(question.type)) {
       const allowed = new Set((question.options ?? []).map(option => option.label));
       const values = question.type === "multiChoice" ? value.split("\n") : [value];
@@ -471,6 +474,6 @@ function carriedForm(record: PlacementRecord): Omit<FormRecord, "id" | "project_
     normalizeAnswers(normalizeQuestions(parse(row.questions_json) as FormQuestionInput[]), parse(row.answers_json) as Record<string, string>);
     return row as SubmissionRow;
   });
-  return { title: normalizeTitle(title), description: normalizeDescription(description), status: status as FormStatus, share_id: share_id as string | null,
+  return { title: normalizeTitle(title), description, status: status as FormStatus, share_id: share_id as string | null,
     questions: normalizeQuestions(parse(questions_json) as FormQuestionInput[]), created_at, updated_at, version: version as number, submissions: rows };
 }

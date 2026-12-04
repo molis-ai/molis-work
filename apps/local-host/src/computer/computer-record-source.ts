@@ -27,7 +27,7 @@ export function recordsOwnedBy(records: readonly ComputerRecord[], projectId: st
 
 const kinds = [{ kind: COMPUTER_RECORD_KIND, title: "电脑操作记录", surface: "computer" }];
 
-const computerRecordActions = {
+export const computerRecordActions = {
   entries: defineFileEntriesAction("computer.records.entries", 1, kinds, "电脑操作记录", [], "home"),
   content: defineFileContentAction("computer.records.content", 1, kinds, "电脑操作记录", [], "home"),
 } as const;
@@ -56,7 +56,6 @@ function renderMarkdown(record: ComputerRecord): string {
     "# " + uiText.text("workbench.computer-record.title"),
     record.goal ? uiText.text("workbench.computer-record.goal", { goal: record.goal }) : "",
     uiText.text("workbench.computer-record.timing", { start: date(record.started_at), end: record.ended_at ? date(record.ended_at) : uiText.text("workbench.computer-record.not-ended"), outcome }),
-    record.conclusion ? `\n${record.conclusion}` : "",
     record.unfinished.length ? "\n" + uiText.text("workbench.computer-record.unfinished") + "\n" + record.unfinished.map(one => "- " + one).join("\n") : "",
     "\n## " + uiText.text("workbench.computer-record.steps"),
   ];
@@ -108,7 +107,7 @@ export async function handleUnscopedComputerFiles(request: IncomingMessage, resp
   const json = (status: number, body: unknown) => writeNativePluginJsonResponse(response, { status, body });
   if (request.method !== "GET") { json(405, { error: uiText.text("workbench.computer-record.method") }); return true; }
   const source = computerRecordFileSource(homeDirectory);
-  const caller: ActionExecutionContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", permissions: [], beforeEffect: async () => {} };
+  const caller: ActionExecutionContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const described = { id: COMPUTER_RECORD_SOURCE_ID, plugin_id: "system.assistant.rules", title: uiText.text("workbench.computer-record.title"), kinds: [{ ...kinds[0], title: uiText.text("workbench.computer-record.title") }] };
   try {
     if (route === "sources") { json(200, { sources: [described] }); return true; }

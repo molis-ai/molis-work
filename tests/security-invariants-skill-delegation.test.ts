@@ -11,7 +11,7 @@ import { PLUGIN_INSTALL_PERMISSIONS, homeAgentDefinitions, molisWorkHostProjectR
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 
 // S-skill-delegation (docs/system/security-invariants/S-skill-delegation.md; specs/capability-pack/contract-design.md §2.6). A round may
 // read a `manual` Skill only when the Host's frozen named list holds it, and that list comes only from the Host: the route's naming envelope
@@ -32,10 +32,10 @@ async function delegationHost(t: TestContext) {
   const projectId = f.project.project_id;
   const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId }));
   const user_action = { source: "management" as const, conversation_ref: "skill-delegation", message_ref: "confirm" };
-  const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", user_action,
+  const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, user_action,
     permissions: ["artifact:read", "artifact:write", "storage:private", ...PLUGIN_INSTALL_PERMISSIONS, ...SKILLS_PERMISSIONS] };
   const preview = await client.invoke(person, action(pluginInstallActions.preview), { bundle: signedContentPackage(newPublisher()) }) as { preview_id: string };
-  await client.invoke(person, action(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Example" });
+  await client.invoke(person, action(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const listed = await client.invoke(person, action(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] };
   const skill = listed.skills.find(row => row.pack.plugin_id === CONTENT_PLUGIN_ID)!;
   await client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: "manual", expected_revision: 0 });

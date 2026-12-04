@@ -22,7 +22,7 @@ const REPOSITORY = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CONSUMED = new Set(
   [...codingManifest.artifacts.produces, ...(codingManifest.process_items?.produces ?? [])].filter(type => type.copy_out === true).map(({ artifact_type_id }) => artifact_type_id),
 );
-const owner = callerFor({ audience: "user" });
+const owner = callerFor({ audience: "user", principal: { kind: "human", entry: "workbench" } });
 const source = (reference: typeof REPORT_REFERENCE, content_hash: string) => ({ project_id: PROJECT_ID, project_path: PROJECT_PATH, reference, producer_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_hash });
 
 async function preview(platform: ReturnType<typeof fakePlatform>, reference: typeof REPORT_REFERENCE) {
@@ -73,7 +73,7 @@ test("P-07 Shelf names no plugin's types: Coding marks the report and the change
   assert.deepEqual([...CONSUMED].sort(), ["coding.changeset.v1", "coding.report.v1"]);
 });
 
-test("SCC-03 W5-01-CODING-10 Shelf uses the platform's consumable list for the caller's project, and skips candidates with no usable text", async () => {
+test("SCC-03 W5-01-CODING-10 Shelf uses the platform's consumable list for the caller's project, and skips candidates whose producer declares no way to read them", async () => {
   const second = reportOf("session-b", "run-2");
   const foreign = reportOf("session-d", "run-4", { producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" });
   const archived = reportOf("session-c", "run-3", { lifecycle_state: "archived" });
@@ -88,8 +88,9 @@ test("SCC-03 W5-01-CODING-10 Shelf uses the platform's consumable list for the c
     { reference: { artifact_id: second.artifact_id, version: second.version }, title: "报告 run-2" },
     { reference: CHANGESET_REFERENCE, title: "这一轮的固定变更" },
   ] });
-  // A candidate is asked about once; the plan type is not one Shelf consumes, an archived version is not listed, and a foreign producer with no registered role provider is skipped without asking Coding.
-  assert.deepEqual(asked, Array(3).fill("coding.results.document@1"), "report, the second report, and change set, each once");
+  // The list opens no body: the plan type is not one Shelf consumes, an archived version is not listed, and a foreign producer with no
+  // registered document or preview role is skipped. A version that still will not read says so when it is previewed (W5-01-CODING-11).
+  assert.deepEqual(asked, [], "listing asks no producer for text");
 });
 
 test("W5-01-CODING-11 a refusal of the platform or of Coding reaches the person in its own code, and a missing version is Shelf's own", async () => {
@@ -142,7 +143,7 @@ test("F-modules-server-18 Shelf refuses a producer document whose returned refer
     },
   };
   const context = startContext(SHELF_PLUGIN, { artifacts: platform.artifacts(SHELF_PLUGIN), actions }, { project_id: undefined });
-  const handlers = shelfRuntimeActionHandlers(context, () => ({ admit: async () => { throw new Error("unused"); }, snapshot: async () => { throw new Error("unused"); } }));
+  const handlers = shelfRuntimeActionHandlers(context, () => ({ admit: async () => { throw new Error("unused"); }, snapshot: () => { throw new Error("unused"); } }));
   await assert.rejects(
     async () => handlerOf(handlers, shelfRuntimeActions.preview).handle(owner, { reference: REPORT_REFERENCE }),
     (error: unknown) => (error as { code?: string }).code === "shelf.invalid",

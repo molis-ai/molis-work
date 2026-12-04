@@ -132,6 +132,8 @@ export interface JudgmentRuleAuthoringDestination {
   readonly option_ids: readonly string[];
   readonly scene_version?: number;
   readonly provider_id?: string;
+  /** The title of the plugin that registered the scene, shown beside a destination another plugin offers under the same name. */
+  readonly plugin_title?: string;
   readonly availability?: import("../platform/actions.js").ActionAvailability;
 }
 

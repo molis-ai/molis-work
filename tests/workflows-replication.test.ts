@@ -136,7 +136,7 @@ test("imported workflow history is blocked at the public continue action before 
   assert.ok(handler);
   await assert.rejects(
     handler.handle({
-      actor_id: "alice", project_id: "project", audience: "user",
+      actor_id: "alice", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" },
       permissions: ["workflows:read", "workflows:write", "model:invoke"],
       beforeEffect: async () => {},
     } as never, { id: instance.instance_id }),

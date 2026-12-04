@@ -11,6 +11,8 @@
 import { spawn } from "node:child_process";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
+import type { FindProgram } from "./readiness.js";
 
 /** Where a language server comes from when it is not installed: an npm package at an exact version, and the bin it ships. */
 export interface ToolInstallSpec {
@@ -33,6 +35,8 @@ export interface ToolFetcherOptions {
   readonly install?: (input: { readonly package: string; readonly version: string; readonly registry: string; readonly destination: string }) => Promise<void>;
   /** A download is bounded: a hung registry is a failure with a retry, not a wedged round. */
   readonly timeoutMs?: number;
+  /** Finds `npm` for the default install; the Host's `resolveLocalExecutable`. */
+  readonly findProgram: FindProgram;
 }
 
 // 生产配置必须显式 registry；这个默认值只给直接调用/测试。
@@ -104,7 +108,7 @@ async function download(spec: ToolInstallSpec, options: ToolFetcherOptions, dire
     await mkdir(path.dirname(directory), { recursive: true });
     await rm(temporary, { recursive: true, force: true });
     await mkdir(temporary, { recursive: true });
-    await (options.install ?? ((input) => npmInstall(input, options.timeoutMs)))({ package: spec.package, version: spec.version, registry, destination: temporary });
+    await (options.install ?? ((input) => npmInstall(input, options.findProgram, options.timeoutMs)))({ package: spec.package, version: spec.version, registry, destination: temporary });
     // The marker is written **last**, so a directory that has one is complete; anything else is rebuilt.
     await writeFile(path.join(temporary, "installed.json"), JSON.stringify({ package: spec.package, version: spec.version, bin: spec.bin, registry }) + "\n", "utf8");
     await rm(directory, { recursive: true, force: true });
@@ -118,12 +122,14 @@ async function download(spec: ToolInstallSpec, options: ToolFetcherOptions, dire
 
 /**
  * `npm install` into the isolated directory only: **no scripts**, no audit, no fund, exact version, explicit registry.
- * The Home's own `MOLIS_WORK_*` environment never reaches the package manager either.
+ * The Host's own variables never reach the package manager either (`hostChildEnvironment`, S-103).
  */
-async function npmInstall(input: { readonly package: string; readonly version: string; readonly registry: string; readonly destination: string }, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<void> {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("MOLIS_WORK_")));
+async function npmInstall(input: { readonly package: string; readonly version: string; readonly registry: string; readonly destination: string }, findProgram: FindProgram, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<void> {
+  const npm = findProgram("npm");
+  if (npm === null) throw new Error("npm is not on this machine");
+  const env = hostChildEnvironment(process.env);
   await new Promise<void>((resolve, reject) => {
-    const child = spawn("npm", ["install", "--prefix", input.destination, "--no-save", "--ignore-scripts", "--no-audit", "--no-fund",
+    const child = spawn(npm, ["install", "--prefix", input.destination, "--no-save", "--ignore-scripts", "--no-audit", "--no-fund",
       "--registry", input.registry, `${input.package}@${input.version}`], {
       cwd: input.destination, stdio: ["ignore", "ignore", "pipe"], env, shell: false,
     });

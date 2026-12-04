@@ -6,7 +6,7 @@ import type { PluginConnectionDescription, PluginConnectionResponse } from "@mol
 import { CONNECTOR_REQUEST_SERVICES, type ConnectorRequestService } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { pluginBindingScope, type ConnectorConnectionStore } from "@molis-ai/molis-work-service-connector-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { currentPluginInvocation, type CallConnection, type CallConnectionsPort, type PluginConnectionDispatch, type PluginConnectionsPort, type PluginConnectionTarget } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginInvocation, type PluginConnectionDispatch, type PluginConnectionsPort, type PluginConnectionTarget } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveApiConnection } from "./connector-access.js";
 import { lastConnectorCheck, withConnectorConnections } from "./connector-connection-store.js";
 import { withConnectorRequest } from "./connector-lifecycle.js";
@@ -15,6 +15,7 @@ import { refreshRefused, shownState } from "./connector-refresh-refusals.js";
 import { inRun, useOfError, useOfStatus, type ConnectionUse } from "./connector-failure-runs.js";
 import { recordConnectionUse } from "./connector-call-observation.js";
 import { withConnectorObservations } from "./connector-observations.js";
+import { closeProjectMcpSessions } from "./connector-mcp.js";
 import { sendPublicHttps, type PublicHttpsFailure, type PublicHttpsTestServer, type PublicLookup } from "./public-https.js";
 
 // The Host's side of a plugin's `services.connections` (S0b-2, security invariants S-57 and S-69): which account a slot is bound to, the
@@ -38,6 +39,7 @@ export function pluginSlotScope(install_id: string): string {
 
 /** A deleted project's `per_record` bindings, of every plugin (S-57 extension X4); a Home that never saved an account has none. */
 export function forgetProjectConnectionBindings(home: string, project_id: string): void {
+  void closeProjectMcpSessions(home, project_id); // Its open MCP sessions close with it (C-09).
   if (existsSync(homeSqlitePath(home, "connectors"))) withConnectorConnections(home, store => store.forgetProjectBindings(project_id));
 }
 
@@ -104,41 +106,6 @@ export function createPluginConnectionsPort(home: string, options: PluginConnect
       if (existsSync(homeSqlitePath(home, "connectors"))) withConnectorConnections(home, store => store.unbind(targetScope(target), target.plugin_id, target.slot_id));
     },
   };
-}
-
-/**
- * The Host's side of a call's own connection (S-95): a sandboxed integration's pull uses the account the person chose for the source, which
- * the Host's proxy names; nothing is looked up by slot and nothing is bound. The service is the platform's when its table has it, and
- * otherwise the origins the signed package declared for its own service, sent with the account's token as a bearer and never refreshed.
- * Everything else is the slot's rule: only those origins, only public addresses, a connection that is gone, disabled, disconnected or of
- * another service refused rather than sent without its credential, and no account (`connection_id: null`) sent as the plugin wrote it.
- */
-export function createCallConnectionsPort(home: string, options: PluginConnectionsPortOptions = {}): CallConnectionsPort {
-  return {
-    async request(call, dispatch) {
-      const service = callService(call);
-      if (!service) throw pluginRequestErrors.service_unknown(`服务 ${call.service_id} 既不在平台的请求表里，插件也没有写它的来源`);
-      const what = "来源的账号", origin = reachable(service, dispatch.url, what);
-      // A Home that has never saved an account has no connection to name; reading must not create its registry.
-      if (call.connection_id !== null && !existsSync(homeSqlitePath(home, "connectors"))) throw pluginRequestErrors.connection_unavailable("来源的账号已不可用，请在来源上重新选择");
-      const connection = call.connection_id === null ? null : withConnectorConnections(home, store => usableConnection(home, store, call.connection_id!, call.service_id, service, origin, call.install_id));
-      return sendThrough(home, call.service_id, service, connection, dispatch, what, options);
-    },
-    describe(call) {
-      if (call.connection_id === null || !existsSync(homeSqlitePath(home, "connectors"))) return { bound: call.connection_id !== null, ...(call.connection_id === null ? {} : { state: "disconnected" as const }) };
-      return withConnectorConnections(home, store => {
-        const connection = store.get(call.connection_id!);
-        if (!connection || pinnedToAnother(store, connection.connection_id, call.install_id)) return { bound: true, state: "disconnected" as const };
-        return { bound: true, display_name: connection.display_name, state: connection.service_id === call.service_id ? shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) : "disconnected" };
-      }, true) ?? { bound: true, state: "disconnected" as const };
-    },
-  };
-}
-
-/** A service a package declared the origins of: the account's token as a bearer, no refresh path the Host knows. */
-function callService(call: CallConnection): ConnectorRequestService | undefined {
-  if (Object.hasOwn(CONNECTOR_REQUEST_SERVICES, call.service_id)) return CONNECTOR_REQUEST_SERVICES[call.service_id]!;
-  return call.origins?.length ? { origins: [...call.origins], credential: { token: "bearer" }, refresh: "none" } : undefined;
 }
 
 /** The request's origin when the service may reach it; a tenant's service any of its own sites, the account's pinned one checked later. */

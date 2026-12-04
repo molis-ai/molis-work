@@ -20,8 +20,9 @@ import { openPptStore } from "./fixtures/plugin-home-stores.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalHost, MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 
+import { hostOwnCall } from "./fixtures/principals.js";
 const permissions = [...FORM_ACTION_PERMISSIONS, ...DATASET_ACTION_PERMISSIONS, ...LINGGUANG_ACTION_PERMISSIONS, ...PAGES_ACTION_PERMISSIONS, ...COGNIA_ACTION_PERMISSIONS, ...PPT_ACTION_PERMISSIONS];
-const caller: ActionCallContext = { actor_id: "owner", audience: "user", project_id: "a", permissions };
+const caller: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "a", permissions };
 const gate = () => Promise.withResolvers<void>();
 const waitForModel = (entered: Promise<void>, pending: Promise<unknown>) => Promise.race([
   entered,
@@ -71,7 +72,8 @@ test("beforeEffect is dispatcher-owned, expires with its invocation, and recheck
     const rejected = assert.rejects(pending, errorCode("actions.provider_changed"));
     await entered.promise; dispose(); dispose = register(); release.resolve(); await rejected;
     assert.equal(writes, 1);
-    await assert.rejects(service.invoke({ ...caller, project_id: "b" }, definition, {}), errorCode("actions.scope_mismatch"));
+    // Registered only for project a: to a caller in b it is not there, the same refusal as an id registered nowhere (#2563).
+    await assert.rejects(service.invoke({ ...caller, project_id: "b" }, definition, {}), errorCode("actions.missing"));
   } finally { dispose(); }
 });
 
@@ -82,7 +84,7 @@ test("typed Action handlers retain the Host Runtime and share the same live effe
   const reference = { project_id: "a", storage_key: "memory:effect" };
   host.registerAction(definition, async (runtime, _, invocation) => { entered.resolve(); await release.promise; await invocation.beforeEffect(); return ++runtime.writes; });
   try {
-    const pending = host.client(reference).invoke(definition, {}), rejected = assert.rejects(pending, errorCode("fixture.disabled"));
+    const pending = host.actionClient(reference).invoke(hostOwnCall(reference), definition, {}), rejected = assert.rejects(pending, errorCode("fixture.disabled"));
     await entered.promise; enabled = false; release.resolve(); await rejected;
     await host.withRuntime(reference, runtime => assert.equal(runtime.writes, 0));
     enabled = true;
@@ -122,7 +124,7 @@ for (const kind of ["form", "dataset", "lingguang", "pages", "cognia", "ppt"] as
   test(`${kind}: ${mode} during model wait prevents all later original SQLite writes and permits authorized recovery`, { timeout: 15_000 }, async t => {
     const home = await mkdtemp(join(tmpdir(), `${kind}-effect-`)), entered = gate(), release = gate(); let enabled = true, allowed = true, dispatched = 0;
     // The Host's model port: wait (the runtime being prepared), then the action's own pre-dispatch check, then send.
-    const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: async (_prompt, options) => { entered.resolve(); await release.promise;
+    const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: async (_prompt, options) => { entered.resolve(); await release.promise;
       await options?.beforeDispatch?.(); dispatched++; return output[kind]; },
       actionAvailability: () => enabled ? { available: true } : { available: false, code: "actions.plugin_disabled", reason: "Disabled" } });
     const reference = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
@@ -171,7 +173,7 @@ for (const kind of ["form", "dataset", "lingguang", "pages", "cognia", "ppt"] as
     let allowed = true;
     let dispatched = 0;
     const host = new MolisWorkLocalHost({
-      homeDirectory: home,
+      homeDirectory: home, membersWithoutCatalog: "every shipped plugin",
       completeText: async (_prompt, options) => {
         await options?.beforeDispatch?.();
         dispatched++;

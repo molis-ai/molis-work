@@ -1,7 +1,6 @@
 import { homeAgentDefinitions } from "./agent-definitions/builtin-registrations.js";
 import { activeScopeSkillScenes } from "./agent-definitions/skill-catalog-host.js";
 import { sceneAfterRestart, skillAudienceActive } from './memory/memory-plugin-scene.js';
-import { hostLog } from "./host-log.js";
 import { homedir } from "node:os";
 import { ActionError, bindActionHandler, retainActionAuthority, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -13,9 +12,8 @@ import { pluginKitHeaders, pluginsKitReport } from "./kit-actions.js";
 import { pluginPackageExport, pluginPackageExportHandler } from "./plugin-package-export.js";
 import { homeIntegrationRegistry } from "./builtin-integrations.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
-import { currentInstalledPluginHost } from "./installed-plugin-host.js";
-import { controlPackageInProject, installationPresentationCatalog, savedPackageSecrets, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, repairInstalledPackage, type ProjectPluginHost } from "./project-plugin-ports.js";
-import { SandboxPackageStore } from "./sandbox-package-store.js";
+import { controlPackageInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, repairInstalledPackage, type ProjectPluginHost } from "./project-plugin-ports.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
 import { PLUGIN_INSTALL_PROVIDER_ID, pluginInstallDefinitions, pluginInstallHandlers, pluginInstallPerson } from "./plugin-install-actions.js";
 import { PluginInstallService, assertInstallAuthority } from "./plugin-install-service.js";
 import { studioPublisherIdentity, localPublisherKeyId, readSealedLocalPublisherKeyId } from "./installed-plugin-publisher.js";
@@ -74,7 +72,7 @@ export function skillImportFor(home: string, source: ProjectPluginHost, install:
 /** What making, signing and installing a package of Skills needs of this Home: shared by importing Skills and by writing one's own. */
 function skillPackagePorts(home: string, source: ProjectPluginHost, install: PluginInstallService,
   resolveProject?: (projectId: string) => Promise<LocalHostProjectReference | null>): Omit<SkillImportPorts, "scan"> {
-  const packages = new SandboxPackageStore(home);
+  const packages = new PluginPackageStore(home);
   return { install,
     publisherKeyId: () => localPublisherKeyId(home),
     readSealedPublisherKeyId: async (input, caller) => {
@@ -102,10 +100,10 @@ function skillPackagePorts(home: string, source: ProjectPluginHost, install: Plu
     },
     installed: async (pluginId, scope, projectId) => {
       const rows = scope === "home" ? await installedHomePlugins(source.homePlugins()) : await installedPluginsInProject(source, projectId);
-      const row = rows.find(({ record }) => record.plugin_id === pluginId && record.state !== "uninstalled" && record.publisher_trust === "pinned");
+      const row = rows.find(({ record }) => record.plugin_id === pluginId && record.state !== "uninstalled" && record.execution === "sandbox");
       return row && packages.load(pluginId, row.record.publisher_signature, row.record.version).packaged;
     },
-    activeScenes: (scope, projectId, locale) => activeScopeSkillScenes(home, source, scope === "home" ? null : projectId, locale) };
+    activeScenes: (scope, projectId, locale) => activeScopeSkillScenes(source, scope === "home" ? null : projectId, locale) };
 }
 
 /**
@@ -125,11 +123,11 @@ export function skillAuthoringFor(home: string, source: ProjectPluginHost, insta
       },
       installedPublisher: async (scope, projectId) => {
         const rows = scope === "home" ? await installedHomePlugins(source.homePlugins()) : await installedPluginsInProject(source, projectId);
-        return rows.find(({ record }) => record.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS[scope] && record.state !== "uninstalled" && record.publisher_trust === "pinned")?.record.publisher_signature;
+        return rows.find(({ record }) => record.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS[scope] && record.state !== "uninstalled" && record.execution === "sandbox")?.record.publisher_signature;
       } }),
     drafts: homeAgentDefinitions(home).skillDrafts,
     draft: async (intent, caller) => {
-      const scenes = await activeScopeSkillScenes(home, source, caller.project_id, caller.locale);
+      const scenes = await activeScopeSkillScenes(source, caller.project_id, caller.locale);
       return draftSkill(intent, model(), { signal: caller.signal, beforeDispatch: caller.beforeEffect, onReceipt: observeHostTextUsage(home, caller, SKILL_DRAFT.prompt_id) },
         prompt => resolveModelPrompt(home, prompt, "system.skills"), appliesTo => skillAudienceActive(appliesTo, scenes));
     },
@@ -148,9 +146,8 @@ export function pluginInstallProviderFor(home: string, source: ProjectPluginHost
 }
 
 function pluginInstallServiceFor(home: string, source: ProjectPluginHost): PluginInstallService {
-  return new PluginInstallService({ sceneAfterRestart: scene => sceneAfterRestart(home, scene), activeSkillScenes: (projectId, locale) => activeScopeSkillScenes(home, source, projectId, locale), skillStates: (scope, install) => new Map(homeAgentDefinitions(home).skills.settings(scope).filter(row => row.install_id === install).map(row => [row.skill_id, row.state])), ledger: new HomeConsentLedger(home), packages: new SandboxPackageStore(home),
+  return new PluginInstallService({ sceneAfterRestart: scene => sceneAfterRestart(home, scene), activeSkillScenes: (projectId, locale) => activeScopeSkillScenes(source, projectId, locale), skillStates: (scope, install) => new Map(homeAgentDefinitions(home).skills.settings(scope).filter(row => row.install_id === install).map(row => [row.skill_id, row.state])), ledger: new HomeConsentLedger(home), packages: new PluginPackageStore(home),
     installInProject: (projectId, release, check, complete, choices) => installPackageInProject(source, projectId, release, check, complete, choices),
-    savedSecrets: (projectId, pluginId) => savedPackageSecrets(source, projectId, pluginId),
     presentationCatalog: projectId => installationPresentationCatalog(source, projectId),
     assertIntegrationsFree: async manifest => (await homeIntegrationRegistry(home)).assertFree(manifest),
     installed: (projectId, keptFor) => installedPluginsInProject(source, projectId, keptFor),
@@ -162,14 +159,6 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost): Plugi
     control: (projectId, input) => controlPackageInProject(source, projectId, input),
     homeInstalled: keptFor => installedHomePlugins(source.homePlugins(), keptFor),
     personalSpaceInstalled: () => personalSpacePlugins(source),
-    onPublisherRevoked: () => {
-      // Stopping what it signed continues after this returns; a failure is logged (the next entry or restart reconciles again), never lost.
-      for (const project of source.host.projects()) {
-        void source.host.withExistingRuntime(project, async runtime => {
-          await currentInstalledPluginHost(runtime.store, runtime.project_id)?.reconcilePublishers();
-        }).catch(error => hostLog.warn("plugin-trust", "publisher_revoke_reconcile_failed", error, { scope: "project", project_id: project.project_id }));
-      }
-    },
     bundledDirectory: source.options.bundledPluginsDirectory ?? bundledPackagesDirectory(),
     // The official packs ship unsigned until batch 26's publisher key: this Home signs one as it signs an import from this machine.
     localSigner: { keyId: () => localPublisherKeyId(home), sign: async (draft, caller) => {

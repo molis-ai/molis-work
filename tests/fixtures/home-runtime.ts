@@ -17,7 +17,7 @@ import { testPluginUuid } from "./plugin-uuids.js";
 
 export const deferred = () => { let resolve!: () => void; return { promise: new Promise<void>(done => { resolve = done; }), resolve }; };
 export const person = (permissions: readonly string[], projectId: string | null = null): ActionCallContext =>
-  ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", permissions });
+  ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions });
 
 async function within(name: string, operation: Promise<unknown>) {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -117,7 +117,7 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
   const ask = { ...serial, capability_id: `${name}.ask`, action: { ...serial.action, scheduling: "concurrent" as const } };
   const scenes = (["home", "project"] as const).map(declared => ({ scene_id: `${name}.${declared}-review`, version: 1, title: `${declared} 审核位置`, description: "Home 提供方的消费场景",
     trigger: "读取材料", scope: scope === "project" ? "project" as const : declared, permissions: [read], configuration_permissions: [configure], subject_kinds: [], input_schema: empty, result_schema: empty }));
-  const seen: Array<Pick<ActionExecutionContext, "project_id" | "page_context">> = [];
+  const seen: Array<Pick<ActionExecutionContext, "project_id" | "page_context" | "audience" | "principal">> = [];
   const behavior = { ask: async (context: PluginStartContext) => (await context.services!.model!.complete(instructed(instruction, "  原始材料\n"))).text,
     stop: async (_context: PluginStartContext) => {} };
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version, name, kind: "app",
@@ -132,7 +132,7 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
       contexts.push(context);
       const stateRoute = bindPluginActionRoute(context, state, () => ({}), "state");
       return { kind: "app", actions: [
-        { ...state, handle(caller) { seen.push({ project_id: caller.project_id, page_context: caller.page_context }); return { value: context.services!.storage!.get("note"), project_id: caller.project_id }; } },
+        { ...state, handle(caller) { seen.push({ project_id: caller.project_id, page_context: caller.page_context, audience: caller.audience, principal: caller.principal }); return { value: context.services!.storage!.get("note"), project_id: caller.project_id }; } },
         { ...save, async handle(caller, input) { await caller.beforeEffect(); context.services!.storage!.set("note", (input as { text: string }).text); return "stored"; } },
         { ...project, handle: caller => caller.project_id },
         ...[ask, serial].map(action => ({ ...action, handle: () => behavior.ask(context) })),

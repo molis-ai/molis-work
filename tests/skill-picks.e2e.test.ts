@@ -9,7 +9,7 @@ import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/
 import { PLUGIN_INSTALL_PERMISSIONS, homeAgentDefinitions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, signedContentPackage } from "./fixtures/content-package.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { issueModel } from "./fixtures/issue-model.js";
@@ -23,12 +23,12 @@ test("SKL-11 SKL-12 SKP-10: the shell's panel says why a Skill was used, changes
   t.after(async () => { try { await browser?.close(); } finally { await rm(directory, { recursive: true, force: true }); } });
   const f = await serveHomeRuntime(t), project = await f.project("Skill picks");
   // The person installs a package with two Skills and turns both on (auto).
-  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, permissions: PLUGIN_INSTALL_PERMISSIONS, project_id: project.project_id,
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: PLUGIN_INSTALL_PERMISSIONS, project_id: project.project_id,
     user_action: { source: "management" as const, conversation_ref: "b41:install", message_ref: "b41:confirm" } };
   const client = f.host.actionClient(project.reference);
   const preview = await client.invoke(person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version },
     { bundle: signedContentPackage(newPublisher(), { skills: [{ ...MEETING_NOTES, name: "会议纪要" }, { id: "weekly-report", name: "周报" }] }) }) as { preview_id: string };
-  await client.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true, pin_label: "Example" });
+  await client.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true });
   const api = async <T>(path: string, body: unknown) => {
     const response = await f.request(`/projects/${project.project_id}/api/skills/${path}`, { method: "POST", body });
     assert.equal(response.status, 200, await response.clone().text());

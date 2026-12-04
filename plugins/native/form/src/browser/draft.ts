@@ -33,7 +33,7 @@ export function formDraft({ host, request, ask, prompt, button, form, done, note
     const record = form();
     if (!record) return;
     button.disabled = ask.inert = true;
-    const sent = request<DraftAnswer>("POST", "/" + encodeURIComponent(record.id) + "/draft-questions", { prompt: prompt.value, expected_version: record.version, ...extra })
+    const sent = request<DraftAnswer>("POST", "/" + encodeURIComponent(record.id) + "/draft-questions", { prompt: prompt.value, ...extra })
       .finally(() => { button.disabled = ask.inert = false; });
     try {
       const payload = await sent;

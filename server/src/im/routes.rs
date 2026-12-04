@@ -1,14 +1,20 @@
 use super::*;
 
-pub(super) async fn handle(mut req: Request, env: Env) -> ApiResult<Response> {
+pub(crate) async fn handle(
+    mut req: Request,
+    env: Env,
+    trace: &mut crate::http::Trace,
+) -> ApiResult<Response> {
     let url = req.url()?;
-    let ip = req.headers().get("CF-Connecting-IP")?.unwrap_or_default();
-    let ip = crate::sync::blob_store::checksum(ip.as_bytes()).await?;
-    rate_limit::admit(&env, &format!("ip:{ip}")).await?;
+    trace.enter("ip");
+    admission::ip(&req, &env, "").await?;
+    trace.enter("auth");
     let auth = Credentials::from_request(&req, &env)?;
     let user = auth.user("/api/v1/users/me", "IM_AUTH_UNAVAILABLE").await?;
     let account = crate::auth::space_id(&auth.origin, &auth.application, &user.id)?;
-    rate_limit::admit(&env, &format!("account:{account}")).await?;
+    trace.enter("account");
+    admission::account(&env, &account).await?;
+    trace.enter("input");
     let db = env.d1("DB")?;
     let method = req.method();
     let write = method == Method::Post;
@@ -19,6 +25,7 @@ pub(super) async fn handle(mut req: Request, env: Env) -> ApiResult<Response> {
         Value::Null
     };
     if matches!(url.path(), "/v1/im/shares" | "/v1/im/shares/revoke") {
+        trace.enter("shares");
         return shares::handle(&auth, &db, &user, method, &url, &input).await;
     }
     let route = url
@@ -26,10 +33,13 @@ pub(super) async fn handle(mut req: Request, env: Env) -> ApiResult<Response> {
         .strip_prefix("/v1/im/rooms/")
         .ok_or(Failure(404, "NOT_FOUND"))?;
     if route == "ensure" && write {
+        trace.enter("room.ensure");
         return rooms::ensure(&auth, &db, &user, &input).await;
     }
     let (id, action) = route.split_once('/').ok_or(Failure(404, "NOT_FOUND"))?;
+    trace.enter("room.access");
     let room = rooms::authorized(&auth, &db, id, write).await?;
+    trace.enter("room.operation");
     let value = match (method, action) {
         (Method::Get, "bootstrap") => rooms::bootstrap(&db, id, &user).await?,
         (Method::Get, "changes") => return messages::changes(&db, &room, &req).await,

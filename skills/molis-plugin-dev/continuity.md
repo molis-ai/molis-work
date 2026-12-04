@@ -35,7 +35,7 @@
    | `delegate` | 用户在你的页面上**刚刚**要求交给助理处理（如“交给助理”表单提交） | 只有页面上有真实的用户操作（`navigator.userActivation.isActive`）才立即开始或接着 `work_id` 那项工作；否则降为建议并注明“未确认是你发起的” |
    | `reply` | 你把结果交回给一项工作（`work_id`、`object` 必填） | 把对象作为这项工作的结果关联起来，之后向你重读；收到不等于工作完成 |
 
-   每条带唯一的 `message_id`（重复的只处理一次；委托用它做发送的请求号，同一条不会开始两次）。`materials` 最多 4 份、每份不超过 20000 字，带上 `object` 就能回到原对象。不要在信息里自称“用户已同意”——助理不看这种话，只看真实的操作与授权。样例：Pages 写作菜单里的“带到助理（由你发送）”（`suggest`）与“交给助理”（`delegate`）。
+   每条带唯一的 `message_id`（重复的只处理一次；委托用它做发送的请求号，同一条不会开始两次）。`materials` 与附件同一条规则：份数按一次发送能带的（`CONVERSATION_ATTACHMENT_LIMITS.round_materials`），多了在发送时当面说、不会悄悄丢；单份超过 `material_text_chars` 只带开头，标题会注明。带上 `object` 就能回到原对象。不要在信息里自称“用户已同意”——助理不看这种话，只看真实的操作与授权。样例：Pages 写作菜单里的“带到助理（由你发送）”（`suggest`）与“交给助理”（`delegate`）。
 
 同一个读取器也是系统搜索读取正文的地方：可搜索的对象再声明一个搜索来源即可被 ⌘K、助理与 MCP 搜到，见 [search.md](search.md)。
 
@@ -47,16 +47,12 @@
 
 **会启动后台任务的命令声明 `background_job`：** `{ status: { capability_id, version }, id: "run.jobId", input: "id", state: "status", done: [...], failed: [...] }`——本提供方的实际状态查询、输出里任务标识的位置、状态查询接收标识的字段、状态的位置和结束状态。注册时检查：状态查询存在、是查询、与本动作同一范围；`id` 在本动作的 `output_schema` 里，`input` 在状态查询的输入 schema 里，`state` 在状态查询的输出 schema 里；`done`、`failed` 是非空字符串数组。助理（或用户点的建议按钮）启动后，Host 经 Prologue 队列按状态查询跟进到结束，结束时提醒用户、按钮显示结果，并在下一轮告诉助理；不必自己推送。样例：图片的“生成图片”（`images.jobs.start`，状态查询 `images.jobs.get`）。
 
-**沙箱包的有限后台执行：** launcher 在 contract 的 `effects.background` 点名本包目标 command，并写 `background_job: { status: "job.status", id: "job_id", input: "job_id", state: "state", done: ["done"], failed: ["failed"] }`。SDK 从同一份已校验 contract 派生签名 Manifest 的精确动作引用与权限；动态费用、提供方和可用性由宿主依赖目录决定。状态必须是本包实际 query，包含可解析的标识与状态字段，其依赖闭包也须当前可用、只读、不收费；目标不得再启动后台执行。launcher 的权限和费用包含所有允许目标的依赖，声明不代替安装批准或调用者权限。
-
-`sdk.background.start(operation, input)` 返回当前 broker 的临时 `execution_id`；持久 `job_id`、状态和结果由包自己保存。目标可能在 start 返回前已写 `running` 或 `done`，受理回写必须原子地只把仍为 `pending` 的状态改为 `accepted`，附加 execution_id 不覆盖已有状态，返回已确认的业务结果。重启后只读业务事实：没有终态或当前存活证据时展示最后确认状态及「待核对」，不能凭旧句柄失效推断失败、补写 failed 或自动重放。取消用同一 broker 的 `sdk.background.cancel(execution_id)`；详见 [宿主服务的后台执行](host.md#已受理的后台执行)。
-
 ## 不要做的
 
 - 不要自己记录“助理做过什么”，也不要把对象正文复制到别处保存：关系由助理写进 Context Ledger，内容总是向所有者重读。
 - 不要把浏览当成任务：页面声明不写记录，不申请授权，不进记忆。
 - 不要让一个修改动作改多种对象却不声明结果对象。
-- 给插件加了新路由或动作时，要递增 Manifest `version`。内置插件（监督器条目 `trust: HOST_BUILD_TRUST`）随宿主升级；第三方或用户安装的插件（非 `host` 信任）还要声明 `upgrade_compatibility` 来源，否则已安装的项目仍按旧清单运行，新路由不存在（见 [elements.md · 版本升级](elements.md#版本升级)）。
+- 给插件加了新路由或动作时，要递增 Manifest `version`。内置插件（宿主构建拥有的代码）随宿主升级；第三方或用户安装的插件还要声明 `upgrade_compatibility` 来源，否则已安装的项目仍按旧清单运行，新路由不存在（见 [elements.md · 版本升级](elements.md#版本升级)）。
 
 ## 样例与验证
 
@@ -66,6 +62,6 @@ Shelf 文字副本用 `shelf.items.read@1` 的完整 `content_hash` 作为 `shel
 
 编辑读取入口返回对象及完整内容 `etag`；对应的修改动作必须携带该次读取的 `expectedEtag`。旧编辑在同步选择另一分支后也必须拒绝；不能临保存时重取最新指纹替旧内容补前提。MCP 修改工具与动作同版（__v1）。
 
-- 完整样例：Pages（`plugins/native/pages`：`pages.subject.read`、`result_subject`、`expected_version`、页面声明与刷新）和 Coding（`plugins/native/coding`：`coding.subject.read` 路由、页面声明、方式同步、两个入口同一会话）。
+- 完整样例：Pages（`plugins/native/pages`：`pages.subject.read`、`result_subject`、改动落在文档此刻的内容上并可经 `pages.revert` 撤回、「放进左边」的落点带 `expected_version` 且文档变了改放文末、页面声明与刷新）和 Coding（`plugins/native/coding`：`coding.subject.read` 路由、页面声明、方式同步、两个入口同一会话）。
 - 测试：`tests/assistant-work-continuity.test.ts`（关系、手动修改被感知、版本前提、相关工作查询、Home 作用域声明）、`tests/assistant-executor.test.ts`（两个入口、接续会话、交接与回到助理）。
 - 需求与验收：`specs/archive/system-assistant/spec.md` 第 10.4 节、AC46—AC51。

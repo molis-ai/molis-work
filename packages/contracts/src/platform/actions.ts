@@ -1,5 +1,6 @@
 import type { ActionSchema } from "./action-schema.js";
 import type { EffectClass } from "./effect-class.js";
+import type { CallPrincipal } from "./permissions.js";
 export { EFFECT_CLASSES, type EffectClass } from "./effect-class.js";
 export * from "./action-scene-configuration.js";
 export * from "./action-result.js";
@@ -132,6 +133,13 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   /** Host-only capture for one exact subject-state call; never business input. */
   readonly subject_state_capture?: import("./action-subjects.js").SubjectStateCapture;
   readonly actor_id: string;
+  /**
+   * Who is calling, signed by the Host at the place it builds this context (C-05), never read from input or guessed from `audience`. A
+   * delegated, scene or nested call carries the original caller's principal unchanged; `delegated_by` / `scene_binding` say how it came.
+   * Whether this is the person acting directly is answered only by `isDirectHuman`. A plugin may read it on its view of the context; the
+   * Host never reads it back from there.
+   */
+  readonly principal: CallPrincipal;
   /** Only the same stage entry may inspect its own saved scene bindings through these accepted exact refs. */
   readonly stage_scene_metadata?: StageSceneMetadataAuthority;
   /** Memory read intent fixed by a protected Host entry; never copied from business/model input. Absent means task. */
@@ -465,6 +473,12 @@ export type ActionAvailability = { readonly available: true } | {
   readonly reason: string;
   /** The owner's classification of this refusal; the Kernel and SDK preserve it when raising the failure. */
   readonly kind?: ActionErrorKind;
+  /**
+   * The words for the person, as a key of the owner's (or a shared `common.*` word) and its arguments; `reason` is then only for logs. A
+   * page shows `text_key` through `t()` when there is one, and the Kernel carries both onto the `ActionError` it raises from this refusal.
+   */
+  readonly text_key?: string;
+  readonly text_args?: Readonly<Record<string, string | number>>;
 };
 
 /** C-08: what cannot be taken back once it happened, a send out of the Home or a real deletion. Only these two ask by default. */
@@ -541,13 +555,29 @@ export interface ActionSceneDefinition {
   readonly default_rule?: ActionSceneDefaultRule;
 }
 
+/**
+ * Why a judgment cannot serve a scene, as a code and never as text (batch 113, #2585 follow-up): a page words it through `t()` with the
+ * shared key `common.scene-mismatch.<code>` (`sceneMismatchTextKey`), and `choice` names the subject offer the `choice_*` codes are about.
+ */
+export const ACTION_SCENE_MISMATCHES = [
+  "judgment_missing", "judgment_provider_changed", "not_judgment", "other_scene", "subject_kinds", "input_type", "result_type", "input_schema",
+  "result_schema", "choices_undeclared", "choice_missing", "choice_unavailable", "choice_subjects",
+] as const;
+export type ActionSceneMismatchCode = (typeof ACTION_SCENE_MISMATCHES)[number];
+export interface ActionSceneMismatch {
+  readonly code: ActionSceneMismatchCode;
+  readonly choice?: string;
+}
+export const sceneMismatchTextKey = (mismatch: ActionSceneMismatch): string => `common.scene-mismatch.${mismatch.code}`;
+
 export interface ActionSceneView {
   readonly configuration_availability: ActionAvailability;
   readonly definition: ActionSceneDefinition;
   readonly provider: ActionProvider;
   readonly availability: ActionAvailability;
   readonly compatible: boolean;
-  readonly reason?: string;
+  /** Present exactly when `compatible` is false. */
+  readonly mismatch?: ActionSceneMismatch;
 }
 
 export interface ActionSceneUsage extends ActionSceneBinding {
@@ -601,7 +631,8 @@ export interface ActionSceneClient {
   usages(context: ActionCallContext, judgment?: ActionReference): Promise<readonly ActionSceneUsage[]>;
   targets(context: ActionCallContext, judgment?: ActionReference, scene?: Pick<ActionSceneTarget, "scene_id" | "scene_version" | "provider_id">): Promise<readonly ActionSceneTarget[]>;
   bind(context: ActionCallContext, binding: ActionSceneBinding, options?: ActionSceneConfigureOptions): Promise<void>;
-  runScene(context: ActionCallContext, scene: { scene_id: string; version: number }, bindingId: string, event: unknown): Promise<unknown>;
+  /** `provider_id` names whose scene this is; without it, the only scene of this identity in scope, or `actions.provider_ambiguous`. */
+  runScene(context: ActionCallContext, scene: { scene_id: string; version: number; provider_id?: string }, bindingId: string, event: unknown): Promise<unknown>;
 }
 
 /** The consuming module owns this record. Catalogs derive usage from this port. */
@@ -609,6 +640,11 @@ export interface ActionSceneBinding {
   readonly binding_id: string;
   readonly scene_id: string;
   readonly scene_version: number;
+  /**
+   * Whose scene this binding is for: different plugins may register scenes of the same id and version. The Kernel names it on every
+   * binding it returns and a caller names it to bind; an owner never stores it, since the owner is that provider.
+   */
+  readonly scene_provider_id?: string;
   readonly project_id: string | null;
   readonly function: ActionReference;
   readonly enabled: boolean;

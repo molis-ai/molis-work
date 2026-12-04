@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { openGoalBrowser } from './fixtures/goal-browser.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { REVIEW_EVIDENCE, shouldSaveReviewScreenshots } from './fixtures/review-evidence.js';
 
 test('an idle closed account menu does not poll, but focus, opening and a pending login still refresh', { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true);
@@ -154,6 +155,136 @@ test('ASR-02 signed-in account menu has switch and logout, without an anonymous 
   writeFileSync('.impeccable/qa/review/personal-space-menu.png',Buffer.from(shot.data,'base64'));
 });
 
+test('BLIND-10 an expired login stays on the page with a quiet mark; 重新登录 takes the same person back without preparing or reloading; focus checks at most once a minute', {timeout:90_000}, async t => {
+  const browser=await openGoalBrowser(t,true);if(!browser)return;
+  const {command,sessionId,navigate,origin,projectId,evaluate,waitFor,click,setViewport}=browser;
+  await setViewport(1280, 900);
+  await command('Page.addScriptToEvaluateOnNewDocument',{source:`{
+    const original=window.fetch.bind(window),now=Date.now.bind(Date);
+    const probe=window.expiryProbe={expired:sessionStorage.getItem('expiryProbeExpired')==='1',complete:false,abandon:false,offline:false,deviceOffline:false,offset:0,status:0,prepare:0,login:0};
+    Date.now=()=>now()+probe.offset;
+    Object.defineProperty(Navigator.prototype,'onLine',{configurable:true,get:()=>!probe.deviceOffline});
+    window.open=()=>({closed:false,opener:null,location:{replace(){}},close(){this.closed=true;}});
+    window.fetch=(input,init)=>{
+      const url=new URL(String(input),location.href);
+      if(url.pathname==='/api/personal/status'){
+        probe.status++;
+        return Promise.resolve(Response.json({configured:true,space:'local',accountGeneration:3,ready:true,
+          identity:{userId:'test-alice',displayName:'测试用户',email:'alice@example.test'},
+          ...(probe.expired?{expired:true}:{}),...(probe.offline?{offline:true}:{}),
+          ...(probe.complete&&url.searchParams.get('attempt')==='renew-attempt'?{loginCompleted:true}:{}),
+          ...(probe.abandon&&url.searchParams.get('attempt')==='renew-attempt'?{loginPending:false}:{})}));
+      }
+      if(url.pathname==='/api/personal/login-cancel')return Promise.resolve(Response.json({cancelled:true}));
+      if(url.pathname.startsWith('/api/personal/prepare'))probe.prepare++;
+      if(url.pathname==='/api/personal/login'){probe.login++;return Promise.resolve(Response.json({loginUrl:location.origin+'/health',loginAttempt:'renew-attempt'}));}
+      if(url.pathname==='/api/sync'&&probe.expired)return Promise.resolve(Response.json({available:false,reason:'paused',expired:true}));
+      // Review pictures only: the login window as the Host answers another account signing in over an expired login.
+      if(sessionStorage.getItem('expiryProbeRefuse')==='1'){
+        if(url.pathname==='/api/account/session')return Promise.resolve(Response.json({data:{state:'ANONYMOUS'}}));
+        if(url.pathname==='/api/account/auth/capabilities')return Promise.resolve(Response.json({data:{methods:['ACCOUNT_PASSWORD']}}));
+        if(url.pathname==='/api/account/auth/login/password')return Promise.resolve(Response.json({code:'account.forbidden',error:globalThis.t.text('workbench.personal-account.another-account-signed-in')},{status:403}));
+      }
+      return original(input,init);
+    };
+  }`},sessionId);
+  await navigate(()=>command('Page.navigate',{url:origin+'/projects/'+projectId+'/'},sessionId));
+  await waitFor("document.querySelector('[data-personal-name]')?.textContent === '测试用户' && document.querySelector('[data-personal-status]')?.textContent === '本地空间'");
+  await evaluate("window.samePage = true");
+  const note='登录已过期，云端同步已暂停。本机内容照常可用，重新登录后会自动继续同步。';
+  // The login expires while the page is open (another tab's check found it): the page stays, marks it once, and keeps the person.
+  await evaluate("window.expiryProbe.expired = true; { const channel = new BroadcastChannel('molis-work-account'); channel.postMessage('changed'); channel.close(); }");
+  await waitFor("document.querySelector('[data-personal-status]')?.textContent === '登录已过期'");
+  await waitFor("document.querySelector('.mw-account-toast:not([hidden])')?.textContent === '登录已过期，同步已暂停'");
+  assert.equal(await evaluate("window.samePage === true && document.querySelector('[data-personal-name]').textContent"),'测试用户','no reload, no leaving: the person and the page stay');
+  // The network coming back checks again; sync says it is paused (a quiet dot, not an error) instead of disappearing.
+  await evaluate("window.dispatchEvent(new Event('online'))");
+  await waitFor("document.querySelector('.bar-account-sync[data-sync-phase=paused]:not([hidden])')");
+  assert.match(await evaluate<string>("document.querySelector('.bar-account-sync').title"),/重新登录后会自动继续同步/);
+  await click('.bar-account [data-account-link]');
+  await waitFor("!document.querySelector('#mw-account-menu').hidden");
+  assert.equal(await evaluate("document.querySelector('[data-account-expired-note]').hidden"),false);
+  assert.equal(await evaluate("document.querySelector('[data-account-expired-note]').textContent"),note);
+  assert.equal(await evaluate("document.activeElement?.dataset.personalAction"),'login','重新登录 comes first');
+  assert.equal(await evaluate("document.activeElement?.textContent"),'重新登录');
+  // 重新登录 is the one thing to do here: a bounded primary button in the same block as the note, and sync is said once (the note).
+  assert.equal(await evaluate("Boolean(document.querySelector('[data-account-renew] [data-account-expired-note] + [data-personal-action=login].mw-btn--primary'))"),true);
+  assert.equal(await evaluate("document.querySelector('#mw-account-menu .mw-account-sync').getClientRects().length"),0,'no second 同步已暂停 under the note');
+  assert.equal(await evaluate("document.querySelector('[data-personal-action=switch]').getClientRects().length > 0"),true,'switching account stays where it was');
+  await click('[data-personal-action=login]');
+  await waitFor("window.expiryProbe.login === 1");
+  assert.equal(await evaluate("window.expiryProbe.prepare"),0,'signing in again prepares no page: nothing changes hands');
+  assert.equal(await evaluate("document.querySelector('[data-account-transition-notice]').hidden && !document.body.inert"),true,'and nothing is locked while the person signs in');
+  // The login window ends without the login coming back (another account was refused there): the page says what is still true.
+  await evaluate("window.expiryProbe.abandon = true");
+  await waitFor("document.querySelector('#mw-account-menu [role=alert]')?.textContent === '还没有重新登录成功，同步仍暂停。想换成另一个账号，请选「切换账号」。'", 10_000);
+  assert.equal(await evaluate("window.samePage === true && document.querySelector('[data-personal-status]').textContent"),'登录已过期');
+  await evaluate("window.expiryProbe.abandon = false");
+  if (await evaluate<boolean>("document.querySelector('#mw-account-menu').hidden")) await click('.bar-account [data-account-link]');
+  await click('[data-personal-action=login]');
+  await waitFor("window.expiryProbe.login === 2");
+  // The same person finishes signing in; the Host keeps the generation. The pending-login poll sees it and the page carries on.
+  await evaluate("window.expiryProbe.expired = false; window.expiryProbe.complete = true");
+  await waitFor("document.querySelector('[data-personal-status]')?.textContent === '本地空间'", 10_000);
+  assert.equal(await evaluate("window.samePage === true"),true,'taking the same login back does not reload the page');
+  assert.equal(await evaluate("document.querySelector('[data-personal-action=login]').hidden && document.querySelector('[data-account-expired-note]').hidden"),true);
+  // Focus checks at most once a minute. The renewing check above has painted (the status line changed after its last request), and
+  // nothing after the paint asks for status: the login poll stopped with the attempt, so the count below is the final one.
+  await evaluate("new Promise(resolve => setTimeout(resolve, 0))");
+  const settled=await evaluate<number>('window.expiryProbe.status');
+  await evaluate("(async () => { window.dispatchEvent(new Event('focus')); await new Promise(resolve => setTimeout(resolve, 0)); })()");
+  assert.equal(await evaluate('window.expiryProbe.status'),settled,'a focus right after a check asks nothing');
+  await evaluate("window.expiryProbe.offset += 61000; window.dispatchEvent(new Event('focus'))");
+  await waitFor(`window.expiryProbe.status > ${settled}`);
+  // The account service being unreachable is not this device being offline: focus a minute later still checks, so the page recovers.
+  await evaluate("window.expiryProbe.offline = true; { const channel = new BroadcastChannel('molis-work-account'); channel.postMessage('changed'); channel.close(); }");
+  await waitFor(`window.expiryProbe.status > ${settled + 1}`);
+  await evaluate("window.expiryProbe.offline = false; window.expiryProbe.offset += 61000; window.dispatchEvent(new Event('focus'))");
+  await waitFor(`window.expiryProbe.status > ${settled + 2}`);
+  // This device offline: focus asks nothing; the network coming back does.
+  await evaluate("new Promise(resolve => setTimeout(resolve, 0))");
+  const offline=await evaluate<number>('window.expiryProbe.status');
+  await evaluate("(async () => { window.expiryProbe.deviceOffline = true; window.expiryProbe.offset += 61000; window.dispatchEvent(new Event('focus')); await new Promise(resolve => setTimeout(resolve, 0)); })()");
+  assert.equal(await evaluate('window.expiryProbe.status'),offline,'offline, focus asks nothing');
+  await evaluate("window.expiryProbe.deviceOffline = false; window.dispatchEvent(new Event('online'))");
+  await waitFor(`window.expiryProbe.status > ${offline}`);
+  // The bar's small line is the only status words on the bar: at 1280 it fits in every language, never an ellipsis.
+  const pictures=shouldSaveReviewScreenshots();
+  if (pictures) mkdirSync(REVIEW_EVIDENCE,{recursive:true});
+  for (const language of ['zh','en','ja'] as const) {
+    await command('Network.setCookie',{name:'molis_work_locale',value:language,url:origin},sessionId);
+    await evaluate("sessionStorage.setItem('expiryProbeExpired','1')");
+    await navigate(()=>command('Page.navigate',{url:origin+'/projects/'+projectId+'/'},sessionId));
+    await setViewport(1280, 900);
+    await waitFor("document.querySelector('.bar-account-sync[data-sync-phase=paused]:not([hidden])') && document.querySelector('.bar-account [data-personal-status]')?.textContent === globalThis.t.text('workbench.account-menu.login-expired')");
+    assert.equal(await evaluate("(status => status.scrollWidth <= status.clientWidth)(document.querySelector('.bar-account [data-personal-status]'))"),true,language+': the expired word fits the bar at 1280');
+    assert.equal(await evaluate("document.querySelector('.bar-account [data-personal-status]').title"),await evaluate<string>("globalThis.t.text('workbench.account-menu.login-expired-toast')"),language+': the whole sentence is its hover text');
+    // Review pictures (MOLIS_WORK_SAVE_SCREENSHOTS=1): the expired menu in each language, light and dark. Narrow widths hide the
+    // whole account bar (work-line.ts, a layout of its own that the U line takes on), so there is no narrow picture here.
+    if (!pictures) continue;
+    for (const theme of ['light','dark'] as const) {
+      await evaluate(`localStorage.setItem('molis-work:theme',${JSON.stringify(theme)});dispatchEvent(new StorageEvent('storage',{key:'molis-work:theme',newValue:${JSON.stringify(theme)}}))`);
+      if (await evaluate<boolean>("document.querySelector('#mw-account-menu').hidden")) await click('.bar-account [data-account-link]');
+      await waitFor("!document.querySelector('#mw-account-menu').hidden");
+      const shot=await command('Page.captureScreenshot',{format:'png'},sessionId) as {data:string};
+      writeFileSync(`${REVIEW_EVIDENCE}/blind10-expired-${language}-${theme}-1280.png`,Buffer.from(shot.data,'base64'));
+    }
+    if (language === 'ja') continue;
+    await evaluate("sessionStorage.setItem('expiryProbeRefuse','1')");
+    await navigate(()=>command('Page.navigate',{url:origin+'/projects/'+projectId+'/?accountLogin=review&accountEntry=1'},sessionId));
+    for (const theme of ['light','dark'] as const) {
+      await setViewport(1280, 900);
+      await evaluate(`localStorage.setItem('molis-work:theme',${JSON.stringify(theme)});dispatchEvent(new StorageEvent('storage',{key:'molis-work:theme',newValue:${JSON.stringify(theme)}}))`);
+      await waitFor("document.querySelector('.account-dialog input[name=password]')");
+      await evaluate("(() => { const form = document.querySelector('.account-dialog form'); form.elements.address.value = 'bob@example.test'; form.elements.password.value = 'review-only'; form.requestSubmit(); })()");
+      await waitFor("document.querySelector('.account-dialog .account-message')?.textContent.length > 20");
+      const shot=await command('Page.captureScreenshot',{format:'png'},sessionId) as {data:string};
+      writeFileSync(`${REVIEW_EVIDENCE}/blind10-refused-${language}-${theme}.png`,Buffer.from(shot.data,'base64'));
+    }
+    await evaluate("sessionStorage.removeItem('expiryProbeRefuse')");
+  }
+});
+
 test('account menu localizes its dynamic controls and accessible labels in English', {timeout:90_000}, async t => {
   const browser=await openGoalBrowser(t,true);if(!browser)return;
   const {command,sessionId,navigate,origin,projectId,evaluate,waitFor,click,setViewport}=browser;
@@ -176,9 +307,9 @@ test('account menu localizes its dynamic controls and accessible labels in Engli
   assert.equal(await evaluate("document.querySelector('[data-menu-name]').textContent"),'Not signed in');
   assert.equal(await evaluate("document.querySelector('[data-menu-email]').textContent"),'Sign in to manage your molis account');
   assert.equal(await evaluate("document.querySelector('[data-account-link]').getAttribute('aria-label')"),'Sign in / sign up to molis AI');
-  // The menu's opening status read must finish before the next focus refresh (idle pages deliberately do not poll).
+  // The menu's opening status read must finish before the sign-in elsewhere is announced (idle pages deliberately do not poll).
   await evaluate("new Promise(resolve => setTimeout(resolve, 0))");
-  await evaluate("window.accountEnglishSignedIn=true; sessionStorage.setItem('accountEnglishSignedIn','1'); setTimeout(() => window.dispatchEvent(new Event('focus')), 0)");
+  await evaluate("window.accountEnglishSignedIn=true; sessionStorage.setItem('accountEnglishSignedIn','1'); setTimeout(() => { const channel = new BroadcastChannel('molis-work-account'); channel.postMessage('changed'); channel.close(); }, 0)");
   await waitFor("document.querySelector('[data-menu-name]').textContent === '<img src=x onerror=alert(1)>'");
   assert.equal(await evaluate("document.querySelector('[data-account-link]').getAttribute('aria-label')"),'<img src=x onerror=alert(1)> · Switch account / Sign out');
   assert.equal(await evaluate("document.querySelector('#mw-account-menu img')"),null,'identity text is never interpreted as HTML');
@@ -238,4 +369,73 @@ test('ASR-04/05 account switching waits for the Host preparation and cancellatio
   await waitFor("window.preparationProbe.acks===2");
   await evaluate("const probe=window.preparationProbe;probe.preparation.ready=true;probe.events.onmessage({data:JSON.stringify({type:'changed',preparation:probe.preparation})})");
   await waitFor("window.preparationProbe.logins===1");
+});
+
+// User decision 102 (2026-12-04): when some text has still not finished saving at the page's deadline (account-transition.ts,
+// shortened here), switching accounts and signing out each ask once; cancelling keeps account A and editing, going ahead continues.
+for (const intent of ['switch', 'logout'] as const) test(`ASR-04 ${intent} asks once when a draft save is still running at the page's deadline; cancel keeps A, confirm goes on`, {timeout:90_000}, async t => {
+  const browser=await openGoalBrowser(t,true);if(!browser)return;
+  const {command,sessionId,navigate,origin,projectId,evaluate,waitFor,click,setViewport}=browser;
+  await setViewport(1280, 900);
+  // Presentation harness as in ASR-04/05 above; the Host's participant set and lease are covered by the HTTP/cohort tests.
+  await command('Page.addScriptToEvaluateOnNewDocument',{source:`{
+    const original=window.fetch.bind(window), Source=window.EventSource;
+    const probe=window.preparationProbe={confirm:false,asked:[],acks:0,cancels:0,sent:0};
+    window.confirm=message=>{probe.asked.push(message);if(probe.confirm)probe.dwell?.();return probe.confirm;};
+    // A Cache write that never lands, before the page wraps Cache.put for its account (account-cache.ts).
+    const put=Cache.prototype.put;Cache.prototype.put=function(request,response){return String(request).endsWith('/stuck-draft')?new Promise(()=>{}):put.call(this,request,response);};
+    window.open=()=>({closed:false,opener:null,location:{replace(){}},close(){this.closed=true;}});
+    window.EventSource=function(url,options){
+      if(new URL(url,location.href).pathname==='/api/personal/events')return probe.events={close(){}};
+      return new Source(url,options);
+    };
+    window.fetch=(input,init)=>{
+      const url=new URL(String(input),location.href);
+      if(url.pathname==='/api/personal/status')return Promise.resolve(Response.json({configured:true,identity:{userId:'alice',displayName:'Alice',email:null},pageBinding:'synthetic-page-binding',accountGeneration:1,ready:true,space:'account'}));
+      if(url.pathname==='/api/personal/prepare'){
+        const action=url.searchParams.get('action');
+        if(action==='start')probe.preparation={id:'test-preparation',ownerPageId:url.searchParams.get('page'),intent:url.searchParams.get('intent'),ready:false};
+        if(action==='ack')probe.acks++;
+        if(action==='cancel'){probe.cancels++;probe.preparation=null;}
+        return Promise.resolve(Response.json(probe.preparation||{preparation:null}));
+      }
+      // The account request itself is held: reaching it is what going ahead means here.
+      if(url.pathname==='/api/personal/${intent}'){probe.sent++;return new Promise(()=>{});}
+      return original(input,init);
+    };
+  }`},sessionId);
+  await navigate(()=>command('Page.navigate',{url:origin+'/projects/'+projectId+'/'},sessionId));
+  await waitFor("document.querySelector('[data-personal-name]')?.textContent==='Alice' && window.preparationProbe.events");
+  // An input that saves to the page's draft cache hands a Cache write that never lands; nothing else on the page is unsaved. The page's deadline
+  // is shortened to now; the 30 seconds other windows have to answer (account-cohort.ts) are kept, and the person going ahead
+  // reads the question for longer than that: every such wait already running is overdue the moment they answer, as a real
+  // confirm leaves it.
+  await evaluate(`(() => {
+    document.addEventListener('molis-work:draft-flush', event => event.detail.waitUntil(caches.open('molis-plugin-page:probe:drafts').then(cache => cache.put('/stuck-draft', new Response('typed')))));
+    const later = window.setTimeout, stop = window.clearTimeout, armed = new Map();
+    window.setTimeout = (job, wait, ...rest) => {
+      if (wait !== 30000) return later(job, wait === 10000 ? 0 : wait, ...rest);
+      const id = later(() => { armed.delete(id); job(); }, wait);
+      armed.set(id, {job, real: id});
+      return id;
+    };
+    window.clearTimeout = id => { const record = armed.get(id); armed.delete(id); stop(record ? record.real : id); };
+    window.preparationProbe.dwell = () => { for (const [id, record] of armed) { stop(record.real); record.real = later(() => { armed.delete(id); record.job(); }, 0); } };
+  })()`);
+  const late = await evaluate<string>("globalThis.t.text('workbench.personal-account.some-text-not-saved-yet-lost-leave')");
+  await click('.bar-account [data-account-link]');
+  await click(`[data-personal-action=${intent}]`);
+  await waitFor("window.preparationProbe.cancels===1 && !molisWorkAccountTransition.preparing");
+  assert.deepEqual(await evaluate("window.preparationProbe.asked"),[late],"the person is asked once, about text that has not finished saving");
+  assert.deepEqual(await evaluate("[window.preparationProbe.acks, window.preparationProbe.sent]"),[0,0],"cancelling keeps account A: nothing is acknowledged or sent");
+  assert.equal(await evaluate("document.querySelector('[data-account-transition-notice]').hidden"),true,"editing is available again");
+  assert.equal(await evaluate("[...document.body.children].some(node => node.inert)"),false,"the page lock is released");
+  await waitFor(`!document.querySelector('[data-personal-action=${intent}]')?.disabled`);
+  await evaluate("window.preparationProbe.confirm=true");
+  await click(`[data-personal-action=${intent}]`);
+  await waitFor("window.preparationProbe.acks===1");
+  assert.deepEqual(await evaluate("window.preparationProbe.asked"),[late,late],"going ahead is asked the same way");
+  await evaluate("const probe=window.preparationProbe;probe.preparation.ready=true;probe.events.onmessage({data:JSON.stringify({type:'changed',preparation:probe.preparation})})");
+  await waitFor("window.preparationProbe.sent===1");
+  assert.equal(await evaluate("window.preparationProbe.cancels"),1,"the person's own time on the question is not another window failing to answer");
 });

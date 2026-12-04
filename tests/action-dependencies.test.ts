@@ -4,7 +4,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionDefinition, ActionReference, ActionSceneBinding, ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 
-const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", permissions: ["source:read"] };
+const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["source:read"] };
 const provider = { provider_id: "24f0bbe3-43dd-4308-9a25-cd1040e01b82", title: "Unknown provider", kind: "plugin" as const };
 const action = (id: string, dependencies: readonly ActionReference[] = []): ActionDefinition => ({ capability_id: id, version: 1, operation: "query",
   action: { title: id, description: "Read through declared dependencies", kind: "query", effect: "read", scope: "project", audiences: ["user", "mcp"],
@@ -168,7 +168,8 @@ test("BCC-07 dependency projection preserves binding order, recurses per branch 
   denied.add(second.capability_id);
   assert.deepEqual(await state(), refusal(first.capability_id), "the first enabled refusal wins in owner order");
   denied.clear();
-  const narrow = { ...caller, allowed_actions: [entry] };
+  // W1-f: an allow-list entry without a provider admits only platform providers, so the narrow caller names the entry's plugin.
+  const narrow = { ...caller, allowed_actions: [{ ...entry, provider_id: provider.provider_id }] };
   const inspected = await host.inspectActions(narrow, project);
   assert.ok(inspected.some(row => row.capability_id === first.capability_id), "the wide inspection exposes metadata");
   const inspectedState = inspected.find(row => row.capability_id === entry.capability_id)!.availability;

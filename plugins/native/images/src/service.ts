@@ -78,12 +78,14 @@ export class ImagesService {
 
   canStartOrReplay(projectId: string | null | undefined): boolean {
     this.assertOpen();
-    return this.options.connections.tryList().some(connection => !connection.change && this.publicConnection(connection).available)
+    return this.options.connections.tryList().some(connection => !connection.deleting && this.publicConnection(connection).available)
       || (projectId === this.options.projectId && this.store.hasJobs());
   }
 
-  authConnections() { return [...this.options.imageGeneration.connections()]; }
-
+  /**
+   * The service's protocol, address and model. The account is not Images' to choose: the person connects one on the platform's connection
+   * card, which pins it to this service's address (`host.connectionNeed`); a service saved without one is unavailable until then.
+   */
   async saveConnection(input: ImageConnectionInput, control: ImagesControl): Promise<ImageConnection> {
     this.assertOpen();
     if (input.id && input.create_id) throw imagesErrors.invalid("请选择新建或编辑服务");
@@ -91,43 +93,18 @@ export class ImagesService {
     return this.changeConnection(id, async () => {
       const previous = this.options.connections.get(id, true);
       if (input.id !== undefined && !previous) throw imagesErrors.not_found("找不到要修改的生图服务。");
-      if (previous?.change?.authId === null) throw imagesErrors.connection_pending(uiText.text("images.service.delete-pending"));
+      if (previous?.deleting) throw imagesErrors.connection_pending(uiText.text("images.service.delete-pending"));
       if (input.api_format !== "openai-images" && input.api_format !== "gemini") throw imagesErrors.invalid("请选择受支持的图片 API 协议。");
       const now = new Date().toISOString();
       const connection: StoredConnection = { id, name: textField(input.name, "服务名称", IMAGES_INPUT_LIMITS.connection_name), api_format: input.api_format,
         base_url: normalizeImageBaseUrl(textField(input.base_url, "API 基址", 2048)), model: textField(input.model, "模型名称", IMAGES_INPUT_LIMITS.model),
         created_at: previous?.created_at ?? now, updated_at: now };
-      const selected = input.auth_connection_id?.trim() || previous?.change?.authId;
       if (input.create_id && previous) {
-        const saved = this.publicConnection(previous);
         if (previous.name !== connection.name || previous.model !== connection.model || previous.base_url !== connection.base_url
-          || previous.api_format !== connection.api_format || (selected || undefined) !== saved.auth_connection_id) {
-          throw imagesErrors.request_conflict("同一个新建请求已用于其他服务设置。");
-        }
-        if (!previous.change) return saved;
+          || previous.api_format !== connection.api_format) throw imagesErrors.request_conflict("同一个新建请求已用于其他服务设置。");
+        return this.publicConnection(previous);
       }
-      const target = { slot_id: id, base_url: connection.base_url };
-      const pendingBinding = await this.settle(control, connections => {
-        connections.save(connection);
-        if (!selected) return;
-        if (previous && !previous.change && previous.base_url === connection.base_url && previous.api_format === connection.api_format) {
-          const bound = this.options.imageGeneration.inspect(target);
-          if (bound.available && bound.connection_id === selected) return;
-        }
-        connections.planChange(id, selected);
-        return selected;
-      });
-      if (pendingBinding) {
-        try {
-          const actual = previous?.change ? this.options.imageGeneration.inspect(target) : undefined;
-          if (!actual?.available || actual.connection_id !== pendingBinding) await this.options.imageGeneration.bind(target, pendingBinding);
-          await this.settle(control, connections => connections.finishChange(id));
-        } catch {
-          control.signal?.throwIfAborted();
-          requireSynchronous(control.assert_authority_current?.());
-          throw imagesErrors.connection_pending(uiText.text("images.service.binding-pending"), { service_id: id });
-        }
-      }
+      await this.settle(control, connections => connections.save(connection));
       return this.publicConnection(connection);
     });
   }
@@ -137,7 +114,7 @@ export class ImagesService {
     return this.changeConnection(key, async () => {
       const existing = this.options.connections.get(key, true);
       if (!existing) throw imagesErrors.not_found("找不到要删除的生图服务。");
-      await this.settle(control, connections => connections.planChange(key, null));
+      await this.settle(control, connections => connections.planDelete(key));
       try {
         const bound = this.options.imageGeneration.inspect({ slot_id: key, base_url: existing.base_url });
         if (bound.connection_id) await this.options.imageGeneration.unbind(key);
@@ -198,7 +175,7 @@ export class ImagesService {
     // An Agent or a workflow may not read the person's services: it starts with the one this instance last read for the person (connections.ts).
     const connection = this.options.connections.tryList().find(item => item.id === normalized.connection_id);
     if (!connection) throw imagesErrors.not_found("找不到所选生图服务，请重新选择。");
-    if (connection.change) throw imagesErrors.connection_pending(uiText.text("images.service.change-pending"));
+    if (connection.deleting) throw imagesErrors.connection_pending(uiText.text("images.service.delete-pending"));
     if (connection.api_format === "gemini" && normalized.size || connection.api_format === "openai-images" && normalized.aspect_ratio) {
       throw imagesErrors.invalid("尺寸参数与当前 API 协议不匹配，请重新选择尺寸或宽高比。");
     }
@@ -212,18 +189,20 @@ export class ImagesService {
     this.active.set(job.id, controller);
     let admit!: (accepted: boolean) => void;
     const admitted = new Promise<boolean>(resolve => { admit = resolve; });
+    const open = () => { controller.signal.throwIfAborted(); this.assertOpen(); };
+    // Before the vendor is asked, a changed connection stops the job: nothing is paid yet and nothing is lost.
     const current = () => {
-      controller.signal.throwIfAborted(); this.assertOpen();
+      open();
       const latest = this.options.connections.tryList().find(item => item.id === connection.id);
-      if (!latest || latest.change || latest.base_url !== connection.base_url || latest.api_format !== connection.api_format || latest.model !== connection.model) {
-        throw imagesErrors.connection_changed("图像连接已改变，本次结果未保存。");
+      if (!latest || latest.deleting || latest.base_url !== connection.base_url || latest.api_format !== connection.api_format || latest.model !== connection.model) {
+        throw imagesErrors.connection_changed("图像连接已改变，请重新生成。");
       }
     };
     let recorded = false;
     try {
       const execution = await this.options.background.start(async background => {
         if (!await admitted) return;
-        const outcome = await runImageJob({ ...this.options, job, connection, revision: state.revision, control: background, current,
+        const outcome = await runImageJob({ ...this.options, job, connection, revision: state.revision, control: background, current: open, unchanged: current,
           read: () => this.store.getJob(job.id), write: (check, apply) => this.write(check, apply) });
         recorded = outcome === "recorded";
       }, { signal: controller.signal });
@@ -311,10 +290,8 @@ export class ImagesService {
   }
 
   private publicConnection(connection: StoredConnection): ImageConnection {
-    const { change, ...settings } = connection;
-    if (change) return { ...settings, has_key: false, available: false,
-      ...(change.authId ? { auth_connection_id: change.authId } : {}),
-      unavailable_reason: change.authId ? uiText.text("images.service.binding-pending") : uiText.text("images.service.delete-pending") };
+    const { deleting, ...settings } = connection;
+    if (deleting) return { ...settings, has_key: false, available: false, unavailable_reason: uiText.text("images.service.delete-pending") };
     const state = this.options.imageGeneration.inspect({ slot_id: connection.id, base_url: connection.base_url });
     return { ...settings, has_key: state.has_key, available: state.available,
       ...(!state.available ? { unavailable_reason: state.reason || "所选图像连接不可用" } : {}),

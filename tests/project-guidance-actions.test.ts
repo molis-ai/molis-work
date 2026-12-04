@@ -24,7 +24,7 @@ test("guidance action consumers preserve original receipts, revisions, prompt te
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: (_caller, action) =>
     blocked && action.capability_id.startsWith("projects.guidance.")
       ? { available: false, code: "actions.plugin_disabled", reason: "说明已停用" } : { available: true } });
-  const caller: ActionCallContext = { actor_id: "runtime:guidance", project_id: project.project_id, audience: "agent", permissions: ["projects:guidance-read", "projects:guidance"] };
+  const caller: ActionCallContext = { actor_id: "runtime:guidance", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["projects:guidance-read", "projects:guidance"] };
   const actions = host.actionClient(ref), bound = bindActionClient(actions, () => caller);
   const input = { kind: "constraint" as const, content: "用户数据只保存在本机。", source_refs: ["project://requirements"], reason: "长期数据边界",
     confirmation_summary: "用户已确认此原文", user_confirmed: true, idempotency_key: "original" };

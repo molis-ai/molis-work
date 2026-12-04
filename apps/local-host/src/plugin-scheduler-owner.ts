@@ -67,7 +67,7 @@ export function pluginSchedulerOwner(manifest: PluginManifest, context: PluginSt
       pendingRefresh.set(check, pending);
       try {
         const result = await ports.client.invoke({ actor_id: ports.plugin_caller.actor_id, project_id: ports.plugin_caller.project_id,
-          audience: "plugin", permissions: context.grants, host_plugin: ports.plugin_caller, plugin_install_id: context.install_id, signal: control.signal,
+          audience: "plugin", principal: { kind: "plugin", plugin_uuid: ports.plugin_caller.plugin_id }, permissions: context.grants, host_plugin: ports.plugin_caller, plugin_install_id: context.install_id, signal: control.signal,
           allowed_actions: [action], validate_authority: check, assert_authority_current: check,
         }, { ...definition, provider_id: ports.provider_id }, input);
         check();

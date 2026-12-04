@@ -17,6 +17,7 @@ import type { Blueprint } from '@molis-ai/molis-work-contracts/platform/blueprin
 import { ASSISTANT_PLUGIN_ID } from '@molis-ai/molis-work-contracts/services/assistant';
 import { syncNamespace, type SyncSelection } from '@molis-ai/molis-work-module-sync-replication';
 import { ensureStorageSpace, openOverviewIndex } from '@molis-ai/molis-work-storage';
+import { partitionRoot } from '@molis-ai/molis-work-module-projects';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -49,7 +50,7 @@ test('Host exposes and transfers all registered creative collections through the
     const flow=s.create({title:'跨设备流程',chain:{stations:[newStation('pages'),newStation('inbox')],links:[manualLink()]}});
     return {id:flow.workflow_id,instance:s.startInstance(flow,{plugin:'pages',item_id:'source',title:'资料'}).instance_id};
   }finally{s.close();}})();
-  const jelly=(()=>{const s=openJellyStore(f.homes[0],project.project_id);try{const now=new Date().toISOString();return s.write(store=>store.insert('note',{id:'sync-note',title:'跨设备笔记',body:'同步内容',day:null,revision:1,created_at:now,updated_at:now})).id;}finally{s.close();}})();
+  const jelly=(()=>{const s=openJellyStore(f.homes[0],project.project_id);try{const now=new Date().toISOString();return s.write(store=>store.insert('note',{id:'sync-note',title:'跨设备笔记',body:'同步内容',day:null,revision:1,created_at:now,updated_at:now,other_title:null,body_marks:[]})).id;}finally{s.close();}})();
   // Todo and Jelly keep a library in each partition since batch 108: these are the project's.
   const todo=(()=>{const s=openTodoStore(f.homes[0],undefined,project.project_id);try{return s.create({title:'跨设备待办'},{actor:'user',actorId:'alice'}).item.id;}finally{s.close();}})();
   const character=(()=>{const s=openCharacters(f.homes[0],LOCAL_PERSON_ACTOR_ID);try{
@@ -115,7 +116,7 @@ function appearanceClient(home: string, actor: string) {
     readFailed: noop, writeFailed: noop, writeSucceeded: noop }, listenerFailed: noop });
   const dispatcher = new ActionService();
   const close = dispatcher.registerProvider(owner.provider());
-  const client = bindActionClient(dispatcher, () => ({ actor_id: actor, audience: 'user' as const, project_id: null,
+  const client = bindActionClient(dispatcher, () => ({ actor_id: actor, audience: 'user' as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: null,
     permissions: [APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION] }));
   return { client, close() { close(); owner.close(); } };
 }
@@ -232,7 +233,7 @@ test('AC-M1-04 each platform configuration has independent consent, restores thr
   } finally { await reopened.close(); }
 });
 
-test('AC-M1-05 all six adapters reject unknown fields, oversize, physical paths and suspected credentials before owner writes', { timeout: 120_000 }, async t => {
+test('AC-M1-05 SLIM-08 all six adapters reject oversize, physical paths and suspected credentials before owner writes and ignore a harmless unknown field', { timeout: 120_000 }, async t => {
   const { source, target, owner, space, read } = await platformConfigPair(t);
   const make = (side: typeof source) => {
     const selections = side.sync.status().collections.filter(row => row.group === 'platform' && configIds.includes(row.selection.collection_id)).map(row => row.selection);
@@ -257,11 +258,10 @@ test('AC-M1-05 all six adapters reject unknown fields, oversize, physical paths 
     const mutation = origin.withReplica(replica => replica.next());
     assert.ok(mutation?.value, origin.title);
     for (const [index, mark] of [
-      'unrecognized', 'x'.repeat(1024 * 1024), '/private/tmp/only-on-source', ['token', 'dummy-payload-value'].join('='), 'synthetic-only',
+      'x'.repeat(1024 * 1024), '/private/tmp/only-on-source', ['token', 'dummy-payload-value'].join('='), 'synthetic-only',
     ].entries()) {
       const value = structuredClone(mutation.value) as Record<string, unknown>;
-      if (index === 0) value.foreign = mark;
-      else if (index === 4) value.clientSecret = mark;
+      if (index === 3) value.clientSecret = mark;
       else if (origin.selection.collection_id === 'attention') {
         const facts = value.facts as { attention_content: { attention_entries: { subject_id: string }[] } };
         facts.attention_content.attention_entries[0]!.subject_id = mark;
@@ -280,6 +280,23 @@ test('AC-M1-05 all six adapters reject unknown fields, oversize, physical paths 
       assert.deepEqual(await read(target), original, origin.title);
     }
   }
+  // SLIM-08: a harmless field this version does not know is ignored, not refused, and never reaches the owner's library.
+  for (const id of ['appearance', 'prompt_overrides', 'surfaces', 'attention']) {
+    const origin = origins.find(row => row.selection.collection_id === id)!, destination = targetById.get(syncNamespace(origin.selection))!;
+    const mutation = origin.withReplica(replica => replica.next())!;
+    const value = structuredClone(mutation.value) as Record<string, unknown>;
+    value.added_later = { note: 'NEWER_VERSION_FIELD' };
+    if (id === 'prompt_overrides') (value.data as Record<string, unknown>).added_later = 'NEWER_VERSION_FIELD';
+    if (id === 'attention') (value.facts as { attention_content: { attention_entries: Record<string, unknown>[] } }).attention_content.attention_entries[0]!.added_later = 'NEWER_VERSION_FIELD';
+    destination.withReplica(replica => {
+      replica.receive({ ...mutation, value, revision: 10, operationId: 'newer-' + id });
+      for (const held of replica.conflicts()) replica.resolve(held.key, 'remote');
+    });
+    assert.equal(destination.withReplica(replica => replica.counts().conflicts), 0, id);
+  }
+  const after = JSON.stringify(await read(target));
+  assert.notEqual(after, JSON.stringify(original), 'the copies were taken');
+  assert.doesNotMatch(after, /NEWER_VERSION_FIELD|added_later/u);
 });
 
 test('AC-M1-06 local space, another account, and a revoked account cannot read or write any platform configuration replica', { timeout: 120_000 }, async t => {
@@ -323,7 +340,7 @@ test('AP-04 synced attention_entries invalidate and refresh ATTENTION_OVERVIEW_S
   const event = origin.withReplica(replica => replica.next());
   assert.ok(event, 'source has an attention mutation ready to sync');
 
-  const index = openOverviewIndex({ homeDirectory: target.home });
+  const index = openOverviewIndex({ homeDirectory: target.home, partitionRoot });
   const attentionRowIds = () => index.rows({ partitions: [targetProject.project_id], kinds: ['notification'], limit: 50 })
     .filter(row => row.install_id === ATTENTION_OVERVIEW_SOURCE).map(row => row.row_id);
   try {

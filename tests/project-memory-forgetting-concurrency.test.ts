@@ -29,7 +29,7 @@ test(`project deletion refuses an actual ${change} mutation during its last asyn
   await reached;
   if (change === "formal") await f.raw(caller("later-edit")).update({ scope: "project", owner: "project-a", memory_id: saved.memory_id,
     expected_version: saved.version, operation_id: "later-edit", change: { text: "新版不能被旧预览删除" } });
-  else await f.raw(caller("later-discard")).candidates.discard({ scope: "project", owner: "project-a", candidate_id: candidate.candidate_id,
+  else await f.raw(caller("later-discard")).candidates.close({ scope: "project", owner: "project-a", candidate_id: candidate.candidate_id,
     expected_version: candidate.version, operation_id: "later-discard" });
   release(); await rejected;
   assert.deepEqual(f.ledger().forgetting.read().decisions, [], "no stale selection may become an accepted terminal decision");
@@ -37,7 +37,8 @@ test(`project deletion refuses an actual ${change} mutation during its last asyn
     (error: unknown) => error instanceof Error && ((error as { code?: string }).code === "memory.conflict" || /That memory changed since it was observed/u.test(error.message)),
     "replaying the same request cannot refresh its old versions");
   assert.equal((await service.list(caller("read"), { scope: "project" })).items.some(one => one.memory_id === saved.memory_id), true);
-  assert.equal((await f.raw().candidates.list("project", "project-a")).some(one => one.candidate_id === candidate.candidate_id), true);
+  assert.equal((await f.raw().candidates.list("project", "project-a")).some(one => one.candidate_id === candidate.candidate_id), change === "formal",
+    "the suggestion is as its own later decision left it: still pending, or given up by the person");
 });
 
 test("cancellation after project forgetting is accepted keeps reads closed and the same request resumes cleanup", async t => {
@@ -45,9 +46,11 @@ test("cancellation after project forgetting is accepted keeps reads closed and t
   await service.write(caller("write"), { scope: "project", text: "接受后取消仍不得重新读出", kind: "convention" });
   await service.propose(caller("propose"), { scope: "project", text: "同范围的独存待审候选", kind: "preference", basis: "inferred", why: "等待确认", from: "gate" }, { gate: true });
   const control = new AbortController();
-  const backend = observeMemoryBackend(f.raw(), bound => ({ ...bound, candidates: { ...bound.candidates, purge: async input => {
-    control.abort(); return bound.candidates.purge(input);
-  } } }));
+  // One table: the held suggestion is removed for good by the same removal as a memory, under its own id.
+  const backend = observeMemoryBackend(f.raw(), bound => ({ ...bound, remove: async input => {
+    if (input.operation_id.includes(":candidate:")) control.abort();
+    return bound.remove(input);
+  } }));
   const original = caller("cancel-after-accept");
   await assert.rejects(purgeProjectMemories({ backend, ledger: f.ledger(), caller: { ...original, signal: control.signal } }, "project-a"),
     (error: { details?: { forgetting?: string; cleanup?: string } }) => error.details?.forgetting === "accepted" && error.details.cleanup === "pending");
@@ -109,7 +112,7 @@ test("a later scope's Storage acceptance failure keeps prior decisions but start
   t.mock.method(f.ledger(), "forget", id => { ledgerCleanupCalls++; return forget(id); });
   const backend = observeMemoryBackend(f.raw(), bound => ({ ...bound,
     clearScope: async input => { cleanupCalls++; return bound.clearScope(input); },
-    candidates: { ...bound.candidates, purge: async input => { cleanupCalls++; return bound.candidates.purge(input); } },
+    remove: async input => { if (input.operation_id.includes(":candidate:")) cleanupCalls++; return bound.remove(input); },
   }));
   const rename = fs.renameSync;
   const fault = t.mock.method(fs, "renameSync", (source, target) => {

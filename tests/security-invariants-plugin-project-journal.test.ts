@@ -7,7 +7,7 @@ import { ActionError, type ActionCallContext, type ActionDefinition } from "@mol
 import type {
   PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest, PluginProjectDatabaseTransaction,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { deferred } from "./fixtures/home-runtime.js";
@@ -112,7 +112,7 @@ async function platform(t: TestContext) {
   const main = probe("journalmain", true), peer = probe("journalpeer", true, () => main.services()), bare = probe("journalbare", false);
   // A plugin id is a UUID now, so no id is another's dot-prefix; the two installs stay as strangers sharing one library (S-63).
   const child = probe("journalchild", true);
-  assert.deepEqual((await running.start([main, peer, bare, child].map(item => ({ definition: item.definition, trust: { level: "host" } })))).running.toSorted(),
+  assert.deepEqual((await running.start([main, peer, bare, child].map(item => ({ definition: registerHostCode(item.definition) })))).running.toSorted(),
     [main.id, peer.id, bare.id, child.id].toSorted());
   const noted = (short: string, name: string) => store.db.prepare(`SELECT 1 FROM ${short}_notes WHERE text = ?`).get(name) !== undefined;
   const event = (name: string) => store.db.prepare("SELECT seq, project_id, actor_id, type, object_id FROM events WHERE event_id = ?").get(`ev-${name}`) as
@@ -134,7 +134,7 @@ async function platform(t: TestContext) {
 function caller(permission: string, extra: Partial<ActionCallContext> = {}) {
   const abort = new AbortController();
   let refusal: ActionError | undefined;
-  const context: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", permissions: [permission], signal: abort.signal,
+  const context: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [permission], signal: abort.signal,
     assert_authority_current: () => { if (refusal) throw refusal; }, ...extra };
   const failures = { cancel: () => abort.abort(), revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked"); },
     replace: () => { refusal = new ActionError("actions.provider_changed", "the caller's provider changed"); } };

@@ -23,15 +23,10 @@
     "feed.directory.summary": "ソースを購読して新着を読み、大切な情報を残します。",
     "feed.factory.could-not-refresh-feed": "Feed一覧を更新できませんでした。既存の項目はそのまま残っています",
     "feed.factory.original-capture-rule-doesn-t-exist-may-have": "元の収集ルールが見つかりません。すでに削除された可能性があります。",
-    "feed.information-plan.check-before-running": "内容を確認してから実行してください。",
     "feed.information-plan.connect-text-model": "プランを作成するには、先に「設定 › モデル」でテキストモデルを接続してください。",
-    "feed.information-plan.entries-not-here": "プランで選ばれた資料はこのプロジェクトのInboxにありません。もう一度お試しください。",
+    "feed.information-plan.no-runnable-action": "この案には、そのまま実行できる操作がありません。内容を参考に自分で進めるか、言い方を変えて試してください。",
     "feed.information-plan.prompt-required": "何を絞り込みたいか、または整理したいかを1〜2文で入力してください。",
-    "feed.information-plan.reply-incomplete": "プランに必要な項目が不足しています。もう一度お試しください。",
-    "feed.information-plan.reply-invalid": "今回は使えるプランを作成できませんでした。もう一度お試しください。",
     "feed.information-plan.rule-ready": "ルール案の準備ができました。実行すると下書きを作成して試運転を行います。結果を確認してから有効化を決められます。",
-    "feed.information-plan.source-not-here": "プランで選ばれたソースまたはサンプルメッセージはこのプロジェクトにありません。もう一度お試しください。",
-    "feed.information-plan.unsupported": "まだ対応していない操作が含まれています。表現を変えてもう一度お試しください。",
     "feed.information-plan.writing-ready": "執筆要件の準備ができました。選んだ資料を確認して「生成」を押すと文書が保存されます。",
     "feed.rule-authoring.choose-judgment": "判定ルールを選択",
     "feed.rule-authoring.choose-published-rule": "公開済みのルールを選んでください。",
@@ -47,6 +42,7 @@
     "feed.rule-authoring.no-messages-preview-yet-pull-source-then-try": "プレビューできるメッセージがまだありません。先にソースを取得してからもう一度お試しください。",
     "feed.rule-authoring.original-judgment-capability-unavailable-choose-again": "元の判定ルールは利用できません。別のルールを選び直してください。",
     "feed.rule-authoring.original-judgment-capability-unavailable-configure-again": "元の判定ルールは利用できません。もう一度設定してください。",
+    "feed.rule-authoring.judgment-unavailable": "現在は使えません",
     "feed.rule-authoring.preview-current-description-before-saving-enabling-rule": "保存して有効にする前に、現在の説明でプレビューを実行してください。",
     "feed.rule-authoring.preview-latest-count-count": {
       "plural_arg": "count",
@@ -89,7 +85,7 @@
         "other": "{count} 件のソース"
       }
     },
-    "feed.sources.delete-source-stop-pulling-existing-messages-run-history": "このソースを削除して取得を停止しますか？取得済みのメッセージと実行履歴はそのまま残ります。",
+    "feed.sources.source-deleted-history-kept": "ソースを削除し、取得を停止しました。既存のメッセージと実行履歴は残ります。同じソースを再度追加すると戻りますが、定期取得とアカウントは設定し直してください。",
     "feed.sources.delete-source-together-its-local-messages-materials-inbox": "このソースと、ローカルのメッセージ・資料・Inboxへの参照・実行履歴をまとめて削除しますか？削除するとMolis Workから復元できません。",
     "feed.sources.directory-feeds": "ディレクトリ購読",
     "feed.sources.latest-updates-all-sources": "すべてのソースの最新情報",

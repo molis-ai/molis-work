@@ -98,8 +98,8 @@ test("S-45 only the Host's entry can offer a file: nothing a plugin, an input or
   const direct = (caller: Record<string, unknown>) => env.host.actionClient(env.space.reference).invoke({ ...person(probe.permissions, env.space.project_id), ...caller } as never, probe.claim, { key: "direct" });
   await assert.rejects(direct({}), { code: NOT_OFFERED });
   await assert.rejects(direct({ original_file: { path: file, install_id: "an-other-installation" } }), { code: NOT_OFFERED });
-  await assert.rejects(direct({ audience: "agent", original_file: { path: file, install_id: env.installId(probe) } }), { code: NOT_OFFERED });
-  await assert.rejects(direct({ audience: "mcp", original_file: { path: file, install_id: env.installId(probe) } }), { code: NOT_OFFERED });
+  await assert.rejects(direct({ audience: "agent", principal: { kind: "assistant" }, original_file: { path: file, install_id: env.installId(probe) } }), { code: NOT_OFFERED });
+  await assert.rejects(direct({ audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" }, original_file: { path: file, install_id: env.installId(probe) } }), { code: NOT_OFFERED });
   await notRegistered("direct");
 });
 

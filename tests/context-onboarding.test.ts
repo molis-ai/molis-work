@@ -18,6 +18,7 @@ import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-wor
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { asOAuthAnswer, oauthNetwork } from "./fixtures/oauth-network.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
+import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
 import { TODO_ORGANIZE_BASIC } from "@molis-ai/molis-work-plugin-todo";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { CONTEXT_ONBOARDING_HOME_STORE, withContextJourneys, type ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
@@ -32,6 +33,7 @@ import { serveTestHost } from "./fixtures/test-home.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js";
 import { authorizeLocalWebRequest, type LocalMutationState } from "@molis-ai/molis-work-app-local-host";
+import { observed } from "./fixtures/observation-block.js";
 
 const withCatalog = withMolisWorkProjectCatalog;
 const hosts = new Map<string, MolisWorkLocalHost>();
@@ -54,7 +56,7 @@ function pagesPorts(dir: string) {
       host = new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }); hosts.set(dir, host);
       runCatalog = host.configurePersonalPlanning(dir, host.ensureWebCatalog(dir, openMolisWorkProjectCatalog).withCatalog);
     }
-    return bindActionClient(host.actionClient(reference), () => ({ actor_id: "context-test", project_id: projectId, audience: "user", permissions: [...permissions], ...original_file ? { original_file } : {} }));
+    return bindActionClient(host.actionClient(reference), () => ({ actor_id: "context-test", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...permissions], ...original_file ? { original_file } : {} }));
   };
   // The materials and the summary go to the plugin that declares it keeps `documents` (contract-design §2.5): of what this build ships, Pages.
   return { withCatalog, takers: onboardingTakers,
@@ -98,7 +100,7 @@ test('adoption resumes after the summary action fails without replacing imported
     // OCL-02 (observation-collection design §3「用户导入」): what the adoption did in the new project, the retry's calls included, is the
     // person importing their own materials, kept apart from work they do there later.
     const records = hosts.get(dir)!.observation!; records.layer.flush();
-    const calls = readRecords(records.layer.writer.database()!.db, { fact: 'action.call', project_id: resumed.project_id });
+    const calls = observed(records.layer, db => readRecords(db, { fact: 'action.call', project_id: resumed.project_id }))!.value;
     const imports = calls.filter(record => String(record.detail.action).startsWith('pages.onboarding.documents@'));
     assert.ok(imports.length >= 2, calls.map(record => record.detail.action).join(' '));
     assert.deepEqual([...new Set(calls.map(record => record.source_class))], ['imported']);
@@ -784,7 +786,7 @@ test('RAC-617 PG-088 a real Pages body_too_large refusal is halved by the plugin
     assert.ok(parts.every((d,i)=>d.title.endsWith(` · 第 ${i+1} / 2 部分`)),parts.map(d=>d.title).join(', '));
     const restored=parts.map(part=>{
       const body=pages.get(part.id).body;
-      assert.ok(JSON.stringify(body).length<=1_400_000,'the persisted part fits onboarding and Pages');
+      assert.ok(JSON.stringify(pagesBodyContent(body)).length<=1_400_000,'the persisted part fits onboarding and Pages');
       return textOf(body);
     }).join('');
     const metadata=`原标题：${ref.title}来源：${ref.path} · 版本 ${ref.version}`;

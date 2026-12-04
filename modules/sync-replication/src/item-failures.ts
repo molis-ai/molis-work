@@ -6,6 +6,24 @@ import {ActionError,platformErrorKind} from '@molis-ai/molis-work-contracts/plat
 import {pinSyncProtection} from './local-protection.js';
 
 export interface SyncItemFailure {key:string;direction:'upload'|'download';reason:string;revision:number;automatic:boolean}
+/** Settings needs metadata only, grouped by the exact selected, available identities. */
+export function readSyncFailures(connection:import('node:sqlite').DatabaseSync,namespaces:readonly string[]){
+  const groups=new Map<string,SyncItemFailure[]>();
+  if(!namespaces.length)return groups;
+  const rows=connection.prepare(`SELECT namespace,key,direction,reason,revision,automatic FROM sync_failures
+    WHERE namespace IN (SELECT value FROM json_each(?)) ORDER BY namespace,key,direction`).iterate(JSON.stringify(namespaces));
+  for(const row of rows){
+    const namespace=String(row.namespace);
+    let items=groups.get(namespace);
+    if(!items){
+      items=[];
+      groups.set(namespace,items);
+    }
+    items.push({key:String(row.key),direction:row.direction as SyncItemFailure['direction'],reason:String(row.reason),
+      revision:Number(row.revision),automatic:row.automatic===1});
+  }
+  return groups;
+}
 const RETRY_DELAYS=[15_000,60_000,300_000,1_800_000] as const;
 export function syncItemFailures(home:string,authorize:()=>void,protection?:SyncLocalProtection) {
   const serialization=createSyncBodySerialization(authorize,protection),binding=(namespace:string,key:string)=>JSON.stringify([namespace,key]);
@@ -14,7 +32,11 @@ export function syncItemFailures(home:string,authorize:()=>void,protection?:Sync
   const advance=(connection:import('node:sqlite').DatabaseSync,namespace:string,revision:number)=>connection.prepare('INSERT INTO sync_stream_cursors VALUES (?,?) ON CONFLICT(namespace) DO UPDATE SET cursor=MAX(cursor,excluded.cursor)').run(namespace,revision);
   return {
     cursor:(namespace:string)=>db(c=>Number(c.prepare('SELECT cursor FROM sync_stream_cursors WHERE namespace=?').get(namespace)?.cursor??0)),
-    list:(namespace:string):SyncItemFailure[]=>db(c=>c.prepare('SELECT key,direction,reason,revision,automatic FROM sync_failures WHERE namespace=? ORDER BY key,direction').all(namespace).map(row=>({key:String(row.key),direction:row.direction as 'upload'|'download',reason:String(row.reason),revision:Number(row.revision),automatic:row.automatic===1}))),
+    keys:(namespace:string)=>db(c=>c.prepare('SELECT DISTINCT key FROM sync_failures WHERE namespace=?').all(namespace).map(row=>String(row.key))),
+    summary:(namespace:string)=>db(c=>{
+      const rows=c.prepare('SELECT reason,(SELECT COUNT(*) FROM sync_failures WHERE namespace=?1) AS total FROM sync_failures WHERE namespace=?1 ORDER BY key,direction LIMIT 3').all(namespace);
+      return {count:Number(rows[0]?.total??0),reasons:rows.map(row=>String(row.reason))};
+    }),
     deferred:(namespace:string,dependencyChanged=false):SyncEvent[]=>{pin(namespace);return db(c=>c.prepare("SELECT key,event FROM sync_failures WHERE namespace=? AND direction='download' AND automatic=1 AND (? OR next_retry_at<=?) ORDER BY revision LIMIT 20").all(namespace,dependencyChanged?1:0,Date.now()).map(row=>serialization.read(row.event,binding(namespace,String(row.key)),'deferred_event') as SyncEvent));},
     save(namespace:string,key:string,direction:'upload'|'download',error:unknown,event?:SyncEvent,automatic=false){pin(namespace);db(c=>{
       c.exec('BEGIN IMMEDIATE');try{

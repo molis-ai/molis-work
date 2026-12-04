@@ -8,7 +8,9 @@ export const SYNC_INDICATOR_SCRIPT=String.raw`
   try{
    if(!navigator.onLine){running=false;paint('offline',"workbench.sync-indicator.offline");return;}
    const value=await molisWorkRequest('/api/sync?view=indicator',{signal:control.signal,fallback:readText("workbench.sync-indicator.sync-temporarily-unavailable")});if(control.signal.aborted||document.hidden)return;
-   available=Boolean(value.available);running=value?.running===true;if(!available){document.querySelectorAll('[data-sync-indicator]').forEach(el=>el.hidden=true);return;}
+   available=Boolean(value.available)||value.expired===true;running=value?.running===true;
+   if(value.expired===true){paint('paused',"workbench.sync-indicator.paused",readText("workbench.sync-indicator.paused-sign-in"));return;}
+   if(!available){document.querySelectorAll('[data-sync-indicator]').forEach(el=>el.hidden=true);return;}
    const p=value.progress,tx=value.transfer;
    const state=running?['syncing',"workbench.sync-indicator.syncing"]:p.unavailable?['failed',"workbench.sync-indicator.sync-temporarily-unavailable"]:p.conflicts?['conflict',"workbench.sync-indicator.sync-conflict"]:p.failures||value.error?['failed',"workbench.sync-indicator.sync-not-complete"]:p.waiting?['waiting',"workbench.sync-indicator.waiting-linked-assets"]:p.pending?['pending',"workbench.sync-indicator.waiting-sync"]:p.complete?['complete',"workbench.sync-indicator.synced-last-check"]:['idle',"workbench.sync-indicator.sync-has-not-started"];
    const xfer=running&&tx&&tx.total>0?' '+(tx.done/1e6).toFixed(1)+'/'+(tx.total/1e6).toFixed(1)+' MB':'';

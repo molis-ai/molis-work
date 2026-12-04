@@ -1,15 +1,22 @@
 import {syncError} from './sync-errors.js';
 import {withSyncDatabase} from './database.js';
 import type {SyncReplicaAdapter} from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import { readReplicaConflictPage, type ReplicaConflictCursor, type ReplicaConflictPage } from '@molis-ai/molis-work-storage';
+
+const readPartitionedConflictPage = new WeakMap<SyncReplicaAdapter, (after?: ReplicaConflictCursor) => ReplicaConflictPage | undefined>();
+
+export function readOwnerConflictPage(replica: SyncReplicaAdapter, after?: ReplicaConflictCursor): ReplicaConflictPage | undefined {
+  return readPartitionedConflictPage.get(replica)?.(after) ?? readReplicaConflictPage(replica, after);
+}
 
 /** Business data and its receipt commit in the partition first. A crash before the shared
  * cursor commits safely replays that receipt; never advance the cursor before owner data. */
-export function partitionedReplica(options:{home:string;namespace:string;authorize():void;partitions():string[];projectPartitions?():string[];projectAbsent?(projectId:string):boolean;partition(key:string):string;projectPartition?(projectId:string):string;withPartition<T>(id:string,run:(adapter:SyncReplicaAdapter)=>T,passive?:boolean):T}):SyncReplicaAdapter {
+export function partitionedReplica(options:{home:string;namespace:string;authorize():void;partitions():string[];projectPartitions?():string[];projectAbsent?(projectId:string):boolean;partition(key:string):string;projectPartition?(projectId:string):string;withPartition<T>(id:string,run:(adapter:SyncReplicaAdapter)=>T,passive?:boolean):T;singlePartitionConflictPages?:boolean}):SyncReplicaAdapter {
   const db=<T>(run:(db:import('node:sqlite').DatabaseSync)=>T):T=>{
     options.authorize();return withSyncDatabase(options.home,run);
   };
   const cursor=()=>db(d=>Number(d.prepare('SELECT cursor FROM sync_partition_cursors WHERE namespace=?').get(options.namespace)?.cursor??0));
-  return {
+  const adapter: SyncReplicaAdapter = {
     cursor,
     maintain(){for(const id of options.partitions()){options.authorize();options.withPartition(id,p=>p.maintain?.());options.authorize();}},
     locate(key){options.authorize();return options.withPartition(options.partition(key),p=>p.locate?.(key)??null,true);},
@@ -38,5 +45,14 @@ export function partitionedReplica(options:{home:string;namespace:string;authori
     inspectRecovery(id){options.authorize();const [partition,local]=recoveryId(id);return options.withPartition(partition,p=>{const row=p.inspectRecovery?.(local);return row?{...row,id}:null;});},
     restoreRecovery(id,choice,revision){options.authorize();const [partition,local]=recoveryId(id);options.withPartition(partition,p=>{if(!p.restoreRecovery)throw new Error('SYNC_RECOVERY_UNAVAILABLE');p.restoreRecovery(local,choice,revision);});},
   };
+  if (options.singlePartitionConflictPages) readPartitionedConflictPage.set(adapter, after => {
+    options.authorize();
+    const partitions = options.partitions();
+    if (partitions.length !== 1) return undefined;
+    const result = options.withPartition(partitions[0]!, replica => readReplicaConflictPage(replica, after));
+    options.authorize();
+    return result;
+  });
+  return adapter;
 }
 function recoveryId(id:string):[string,string]{const value:unknown=JSON.parse(id);if(!Array.isArray(value)||value.length!==2||value.some(part=>typeof part!=='string'||!part||part.length>500))throw new Error('SYNC_RECOVERY_INVALID');return value as [string,string];}

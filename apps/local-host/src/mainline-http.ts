@@ -7,7 +7,6 @@ import { randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
-import { resolveManifestText } from "@molis-ai/molis-work-plugin-runtime";
 import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { shippedOwnerManifest } from "./host-surfaces.js";
 import { homePageRequestBound } from "./home-page-authority.js";
@@ -21,7 +20,7 @@ import { readWorkbenchText } from "./ui-error-words.js";
 import { manifestWordResolver, registeredBuiltinText } from "./ui-text-provider.js";
 import { projectActionLocaleReaders, resolveActionLibraryWords } from "./web-capabilities.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
-import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const ROUTES = new Map<string, ActionDefinition>([
   ["line", mainlineActions.line as ActionDefinition],
@@ -138,7 +137,7 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
       const title = typeof input.title === "string" ? input.title.slice(0, 200) : "", text = typeof input.text === "string" ? input.text : "";
       if (!title || !text || text.length > 200_000) throw new ActionError("actions.input_invalid", "请写好标题与正文");
       const station = typeof input.station === "string" && input.station ? input.station : PLATFORM_RECEIVE_STATION;
-      if (station === PLATFORM_RECEIVE_STATION) return { status: 200, body: await invokePersonPageAction(host, project, SHELF_ADMIT_ACTION as ActionDefinition, { title, text }, controller.signal) as object };
+      if (station === PLATFORM_RECEIVE_STATION) return { status: 200, body: await invokePersonPageAction(host, project, { ...SHELF_ADMIT_ACTION, provider_id: PLATFORM_RECEIVE_STATION } as ActionDefinition, { title, text }, controller.signal) as object };
       const source = input.source as { kind?: unknown; id?: unknown } | undefined;
       if (typeof source?.kind !== "string" || typeof source.id !== "string" || !SUBJECT_PART.test(source.kind) || !SUBJECT_PART.test(source.id)) throw new ActionError("actions.input_invalid", "要说明放的是哪一件");
       const converted = await invokePersonPageAction(host, project, placementActions.convert, { source: { kind: source.kind, id: source.id, project_id: project.project_id },

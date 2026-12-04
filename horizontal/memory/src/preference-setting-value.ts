@@ -1,13 +1,13 @@
 import { MEMORY_CONSUMERS, MEMORY_FORMAL_KINDS, MEMORY_KINDS, MEMORY_LIFECYCLES,
   isCompleteMemoryPrefs, type MemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
-import type { SandboxJson, SandboxSchema } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { JsonValue, JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import { memoryErrors } from "./errors.js";
 
-const flag: SandboxSchema = { type: "boolean" };
+const flag: JsonSchema = { type: "boolean" };
 /** A scene name; which names are scenes is checked when the value is read (`isCompleteMemoryPrefs`), the platform naming no plugin. */
-const sceneName: SandboxSchema = { type: "string", minLength: 1, maxLength: 40 };
-const options = (values: readonly string[]): SandboxSchema => ({ type: "string", enum: [...values] });
-const object = (properties: Record<string, SandboxSchema>, required = Object.keys(properties)): SandboxSchema =>
+const sceneName: JsonSchema = { type: "string", minLength: 1, maxLength: 40 };
+const options = (values: readonly string[]): JsonSchema => ({ type: "string", enum: [...values] });
+const object = (properties: Record<string, JsonSchema>, required = Object.keys(properties)): JsonSchema =>
   ({ type: "object", properties, required });
 
 /** Settings values have a closed schema. Per-plugin rules use a list so installation ids remain values. */
@@ -23,15 +23,15 @@ export const preferenceSettingSchema = object({
   }) },
 });
 
-export function encodePreferenceSetting(prefs: MemoryPrefs): SandboxJson {
+export function encodePreferenceSetting(prefs: MemoryPrefs): JsonValue {
   return { ...prefs, plugins: Object.keys(prefs.plugins).sort().map(plugin_id => ({ plugin_id, ...prefs.plugins[plugin_id]! })),
     class_restrictions: prefs.class_restrictions.map(rule => ({ ...rule, selector: { ...rule.selector } })) };
 }
 
 /** The common settings handler checks the schema. This checks unique ids and the Memory owner's rules. */
-export function decodePreferenceSetting(value: SandboxJson): MemoryPrefs {
+export function decodePreferenceSetting(value: JsonValue): MemoryPrefs {
   if (!value || typeof value !== "object" || Array.isArray(value) || !Array.isArray(value.plugins)) throw memoryErrors.invalid("记忆偏好无效");
-  const plugins = new Map<string, { allowed: SandboxJson | undefined; kinds: SandboxJson | undefined }>();
+  const plugins = new Map<string, { allowed: JsonValue | undefined; kinds: JsonValue | undefined }>();
   for (const rule of value.plugins) {
     if (!rule || typeof rule !== "object" || Array.isArray(rule) || typeof rule.plugin_id !== "string" || plugins.has(rule.plugin_id))
       throw memoryErrors.invalid("记忆偏好含无效或重复的插件规则");

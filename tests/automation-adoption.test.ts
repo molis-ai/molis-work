@@ -10,7 +10,7 @@ import { observationActions, type ObservationQueryOutput } from "@molis-ai/molis
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { AUTOMATION_ADOPTION_PROVIDER_ID, automationAdoptionActions, type AutomationOfferResult, type AutomationReport } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 import { attachAutomationWorkspace } from "./fixtures/automation-workspace.js";
 import { signedContentPackage } from "./fixtures/content-package.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
@@ -77,7 +77,7 @@ test("§7 AUT-06 AUT-07 AUT-08: the Assistant's card is said once, runs as the p
   await homeConnectorDirectory(fixture.home);
   const bundle = signedContentPackage(newPublisher(), { skills: [{ id: "review-tests" }, { id: "coverage-tests" }] });
   const preview = await fixture.web.post<{ preview_id: string }>(base(project) + "/api/plugin-trust/install/preview", { bundle });
-  await fixture.web.post(base(project) + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+  await fixture.web.post(base(project) + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
 
   // No folder: nothing is said (a project of its own, so this project's look is not spent).
   const empty = await fixture.createProject("No folder");
@@ -107,10 +107,10 @@ test("§7 AUT-06 AUT-07 AUT-08: the Assistant's card is said once, runs as the p
   assert.deepEqual(await offer(fixture, project), { offered: false, reason: "nothing-new" });
 
   // Only the person runs it: no Agent can reach the adoption, and the card ran nothing yet.
-  const agent = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "agent" as const, permissions: [] };
+  const agent = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: [] };
   await assert.rejects(fixture.host.actionClient(project.reference).invoke(agent, { ...automationAdoptionActions.adopt, provider_id: AUTOMATION_ADOPTION_PROVIDER_ID },
     { adopt: [], never: [], skill_state: "auto" }));
-  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, permissions: [...SKILLS_PERMISSIONS] };
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...SKILLS_PERMISSIONS] };
   const skills = async () => (await fixture.host.actionClient(project.reference).invoke(person, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] }).skills
     .filter(row => ["review-tests", "coverage-tests"].includes(row.ref.skill_id));
   assert.ok((await skills()).every(row => row.state === "off"));
@@ -184,7 +184,7 @@ test("SCAF-02 AUT-06 a failed preference save restores the skill and cancels onl
     const sample = await adoptionSample(fixture, project);
     const request = { service_id: "linear", method: "token", display_name: "Linear", expected_revision: null };
     const setup = () => fixture.host.actionClient(project.reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id,
-      audience: "user", permissions: ["connectors:management:write"] }, { capability_id: "connectors.setup.prepare", version: 1 }, request) as Promise<{ authorization_id: string }>;
+      audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["connectors:management:write"] }, { capability_id: "connectors.setup.prepare", version: 1 }, request) as Promise<{ authorization_id: string }>;
     const previous = reuse ? (await setup()).authorization_id : undefined;
     const preferences = join(fixture.home, "config", "automation-recommendations.json");
     await mkdir(preferences);
@@ -264,7 +264,7 @@ test("SCAF-03 AUT-08 undo preserves a previously enabled skill and a skill the p
   const fixture = await openTestHome(t), project = await fixture.createProject("Preserve original skills");
   const sample = await adoptionSample(fixture, project);
   const client = fixture.host.actionClient(project.reference), person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id,
-    audience: "user" as const, permissions: [...SKILLS_PERMISSIONS] };
+    audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...SKILLS_PERMISSIONS] };
   const skills = async () => (await client.invoke(person, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] }).skills;
   const set = (skill: SkillCatalogEntry, state: "manual" | "auto") => client.invoke(person, skillCatalogActions.setState,
     { scope: "project", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state, expected_revision: skill.settings_revision });
@@ -297,7 +297,7 @@ async function adoptionSample(fixture: TestHome, project: TestProject) {
   const bundle = signedContentPackage(samplePublisher, { skills: [{ id: "review-tests" }, { id: "coverage-tests" }] });
   const plugin = base(project) + "/api/plugin-trust/install";
   const preview = await fixture.web.post<{ preview_id: string }>(plugin + "/preview", { bundle });
-  await fixture.web.post(plugin + "/confirm", { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+  await fixture.web.post(plugin + "/confirm", { preview_id: preview.preview_id, consent: true });
   const provided = await offer(fixture, project);
   assert.ok(provided.offered);
   const path = base(project) + "/api/assistant/works/" + provided.work_id;
@@ -401,7 +401,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
   // 2. Install a skill pack at Home scope (not project scope), then offer & adopt in project: succeeds and stays isolated to this project.
   const homeBundle = signedContentPackage(newPublisher(), { scope: "home", skills: [{ id: "home-review-tests" }] });
   const preview = await fixture.web.post<{ preview_id: string }>(base(project) + "/api/plugin-trust/install/preview", { bundle: homeBundle });
-  await fixture.web.post(base(project) + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true, pin_label: "Home Skill Publisher" });
+  await fixture.web.post(base(project) + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
   await addProjectPlugin(fixture.web, project.project_id, homeBundle.payload.manifest.plugin_uuid);
 
   const offered = await offer(fixture, project);
@@ -422,7 +422,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
 
   const listSkillsIn = async (targetProject: TestProject | null) => {
     const client = targetProject ? fixture.host.actionClient(targetProject.reference) : fixture.host.homeActionClient();
-    const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: targetProject?.project_id ?? null, audience: "user" as const, permissions: [...SKILLS_PERMISSIONS] };
+    const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: targetProject?.project_id ?? null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...SKILLS_PERMISSIONS] };
     return ((await client.invoke(caller, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] }).skills)
       .find(row => row.ref.skill_id === "home-review-tests");
   };

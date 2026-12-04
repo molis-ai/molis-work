@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { captureHostLog, collectRetained, directoryForHome, forgetSandboxHomeChoicesOf, homeAgentDefinitions, mayUseInstallationSlot, ProjectDeletionService, sandboxImageNamespace, sandboxModelDeclaration, withConnectorConnections, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, collectRetained, directoryForHome, forgetHomeChoicesOf, homeAgentDefinitions, mayUseInstallationSlot, pluginImageNamespace, ProjectDeletionService, withConnectorConnections, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
 
+import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 // S-71 (docs/system/SECURITY-INVARIANTS.md; s57-connections-extension §4.2, BL-596): the accounts a plugin was bound to are the person's
 // authorization for an installation. Batch 109-3: a plugin is installed once, in the Home's one install table, and runs in every project it
 // is added to; its slots (`plugin-installation:<id>`) and its record bindings under every project go with that installation's uninstall,
@@ -46,7 +48,7 @@ async function world(t: TestContext, projectCount: number) {
   };
   const install = async (index: number) => {
     const runtime = open(index).platform.runtime;
-    const record = runtime.install({ trust: { level: "unsigned" }, definition: probe.withoutFiles(), deployment: "local", grants: probe.permissions }).install;
+    const record = runtime.install({ definition: probe.withoutFiles(), deployment: "local", grants: probe.permissions }).install;
     await runtime.start(record.install_id);
     return record.install_id;
   };
@@ -56,11 +58,11 @@ async function world(t: TestContext, projectCount: number) {
   const bound = (pluginId: string, scope: string, slot: string) => withConnectorConnections(home, store => store.binding(scope, pluginId, slot)) !== null;
   const account = () => withConnectorConnections(home, store => store.get(connection.connection_id));
   /** Installs without starting: what the Runtime says of the install itself. */
-  const attempt = (index: number) => open(index).platform.runtime.install({ trust: { level: "unsigned" }, definition: probe.withoutFiles(), deployment: "local", grants: probe.permissions });
+  const attempt = (index: number) => open(index).platform.runtime.install({ definition: probe.withoutFiles(), deployment: "local", grants: probe.permissions });
   /** The Runtime's records of the plugin in one project: what a refused install left there. */
   const records = (index: number) => open(index).platform.runtime.list().filter(record => record.plugin_id === probe.id);
-  /** Installs the package to run in the sandbox, without starting it: its models (image slots and model choice) are the Home's, per installation. */
-  const sandboxed = (index: number) => open(index).platform.runtime.install({ trust: { level: "unsigned" }, definition: { ...probe.withoutFiles(), execution: "sandbox" }, deployment: "local", grants: probe.permissions }).install;
+  /** Installs the package to run in the sandbox, without starting it: its image slots are the Home's, per installation. */
+  const sandboxed = (index: number) => open(index).platform.runtime.install({ definition: { ...probe.withoutFiles(), execution: "sandbox" }, deployment: "local", grants: probe.permissions }).install;
   return { home, projects, probe, sandboxed, other, install, attempt, uninstall, bind, bound, account, records, closeProject, connection };
 }
 
@@ -239,94 +241,95 @@ test("S-71 UPP-15 only the person, the personal assistant, the person's workflow
   const as = (caller: Partial<ActionExecutionContext>) => runInPluginAction({ install_id, installation_generation: "1",
     definition, caller: { project_id: "personal", permissions: [], ...caller } as ActionExecutionContext }, () => mayUseInstallationSlot(install_id));
   assert.equal(mayUseInstallationSlot(install_id), true, "the plugin's own work outside any call");
-  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" }), true, "the person");
-  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "agent", actor_kind: "runtime", audit_actor_id: "assistant:main" }), true, "the personal assistant");
-  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "workflow" }), true, "the person's workflow");
-  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", plugin_install_id: install_id }), true, "the plugin's own call");
-  assert.equal(as({ actor_id: "agent:project-a", audience: "agent" }), false, "a project Agent");
-  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "mcp" }), false, "an MCP client");
-  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", plugin_install_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb@molis" }), false, "another plugin's call");
-  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", delegated_by: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }), false, "a delegated call");
-  assert.equal(as({ actor_id: "member:someone", audience: "user" }), false, "another member");
+  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" } }), true, "the person");
+  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "agent", principal: { kind: "assistant" }, actor_kind: "runtime", audit_actor_id: "assistant:main" }), true, "the personal assistant");
+  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "workflow", principal: { kind: "workflow", workflow_id: LOCAL_PERSON_ACTOR_ID } }), true, "the person's workflow");
+  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: install_id }), true, "the plugin's own call");
+  assert.equal(as({ actor_id: "agent:project-a", audience: "agent", principal: { kind: "assistant" } }), false, "a project Agent");
+  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "mcp", principal: { kind: "mcp_client", client_id: LOCAL_PERSON_ACTOR_ID } }), false, "an MCP client");
+  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb@molis" }), false, "another plugin's call");
+  assert.equal(as({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, delegated_by: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }), false, "a delegated call");
+  assert.equal(as({ actor_id: "member:someone", audience: "user", principal: { kind: "human", entry: "workbench" } }), false, "another member");
 });
 
-test("S-71 B27-UN-02 the models chosen for a package that an uninstall keeps because the Home could not be read are said to the person taking it off; none, nothing is said; read, they go; installed elsewhere, they stay unsaid", { timeout: 60_000 }, async t => {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "installation-model-choice-")));
-  t.after(() => { if (existsSync(join(home, "plugin-files"))) chmodSync(join(home, "plugin-files"), 0o700); rmSync(home, { recursive: true, force: true }); });
+test("S-71 B27-UN-02 the image slots bound for a package that an uninstall keeps because the Home could not be read are said to the person taking it off; none, nothing is said; read, they go; installed elsewhere, they stay unsaid", { timeout: 60_000 }, async t => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "installation-image-slots-")));
+  t.after(() => { rmSync(home, { recursive: true, force: true }); });
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: randomUUID() }));
   const projectId = randomUUID(), scope = { home: { directory: home }, project_id: projectId };
-  const choice = (id: string) => { const { store_name, file_name } = sandboxModelDeclaration(id).preference; return join(home, store_name, file_name); };
-  /** An installation with an image slot bound and a model chosen: the two the uninstall of a package that keeps no data takes with the last place. */
+  /** An installation with an image slot bound: what the uninstall of a package that keeps no data takes with the last place . */
   const chosen = () => {
     const id = randomUUID();
-    withConnectorConnections(home, store => store.bind({ scopeId: "home", pluginId: sandboxImageNamespace(id), slotId: "image", serviceId: "github", connectionId: connection.connection_id }));
-    mkdirSync(join(choice(id), ".."), { recursive: true }); writeFileSync(choice(id), "{}");
+    withConnectorConnections(home, store => store.bind({ scopeId: "home", pluginId: pluginImageNamespace(id), slotId: "image", serviceId: "github", connectionId: connection.connection_id }));
     return id;
   };
-  const kept = (id: string) => [withConnectorConnections(home, store => store.binding("home", sandboxImageNamespace(id), "image")) !== null, existsSync(choice(id))];
-  const uninstall = (id: string, holders: Parameters<typeof forgetSandboxHomeChoicesOf>[2]) =>
-    collectRetained(projectId, id, async () => { forgetSandboxHomeChoicesOf(scope, id, holders); });
+  const kept = (id: string) => [withConnectorConnections(home, store => store.binding("home", pluginImageNamespace(id), "image")) !== null];
+  const uninstall = (id: string, holders: Parameters<typeof forgetHomeChoicesOf>[2]) =>
+    collectRetained(projectId, id, async () => { forgetHomeChoicesOf(scope, { install_id: id, plugin_id: id }, holders); });
 
   const unread = chosen();
-  assert.deepEqual(await uninstall(unread, null), [{ kind: "model_choice", reason: "inventory_unavailable" }], "the Home could not be read: the models chosen for it stay, and that is said");
-  assert.deepEqual(kept(unread), [true, true]);
-  assert.deepEqual(await uninstall(randomUUID(), null), [], "nothing was chosen for it: nothing is said");
+  assert.deepEqual(await uninstall(unread, null), [{ kind: "image_slot", reason: "inventory_unavailable" }], "the Home could not be read: its image slots stay, and that is said");
+  assert.deepEqual(kept(unread), [true]);
+  assert.deepEqual(await uninstall(randomUUID(), null), [], "no image slot is bound: nothing is said");
   const read = chosen();
   assert.deepEqual(await uninstall(read, []), [], "installed nowhere, read: they go, and there is nothing to say");
-  assert.deepEqual(kept(read), [false, false]);
+  assert.deepEqual(kept(read), [false]);
   // Another place still has the installation installed (the answer read says so): they are that place's too, so they stay, and that is not said.
   const elsewhere = chosen(), at = "2026-12-02T00:00:00.000Z";
   const record: PluginInstanceRecord = { install_id: elsewhere, installation_generation: "generation-1", plugin_id: randomUUID(), version: "1.0.0",
     publisher_id: "example", publisher_signature: "elsewhere", publisher_trust: "host", manifest_digest: "digest", deployment: "local", selected_entrypoint: "main",
     grants: [], execution: "sandbox", state: "running", recovery_count: 0, last_error_code: null, installed_at: at, updated_at: at, uninstalled_at: null, retain_private_data: false };
   assert.deepEqual(await uninstall(elsewhere, [{ record, manifest: null, scope: { kind: "home" } }]), [], "still installed elsewhere: nothing is said");
-  assert.deepEqual(kept(elsewhere), [true, true], "and both stay for the place that has it");
-  // A check that cannot tell whether a model was chosen counts as one: what stays is said, never left unsaid.
-  const unknown = randomUUID();
-  mkdirSync(join(home, "plugin-files", unknown), { recursive: true });
-  chmodSync(join(home, "plugin-files"), 0o000);
+  assert.deepEqual(kept(elsewhere), [true], "and it stays for the place that has it");
+  // A check that cannot tell whether an image slot is bound counts as one: what stays is said, never left unsaid. The bindings' table is set aside
+  // from another connection, so the Home's held one cannot read it.
+  const unknown = randomUUID(), aside = (from: string, to: string) => {
+    const db = new DatabaseSync(join(home, "connectors", "connectors.db"));
+    try { db.exec(`ALTER TABLE ${from} RENAME TO ${to}`); } finally { db.close(); }
+  };
   let unsure: unknown;
   const entries: HostLogEntry[] = [], stopLog = captureHostLog(entries);
-  try { unsure = await uninstall(unknown, null); } finally { stopLog(); chmodSync(join(home, "plugin-files"), 0o700); }
-  assert.deepEqual(unsure, [{ kind: "model_choice", reason: "inventory_unavailable" }]);
-  assert.ok(entries.some(entry => entry.event === "model_choice_unreadable"), `the check that could not tell is logged: ${JSON.stringify(entries.map(entry => entry.event))}`);
+  aside("connector_bindings", "connector_bindings_aside");
+  try { unsure = await uninstall(unknown, null); } finally { stopLog(); aside("connector_bindings_aside", "connector_bindings"); }
+  assert.deepEqual(unsure, [{ kind: "image_slot", reason: "inventory_unavailable" }]);
+  assert.ok(entries.some(entry => entry.event === "image_slots_unreadable"), `the check that could not tell is logged: ${JSON.stringify(entries.map(entry => entry.event))}`);
 });
 
 // User 2026-12-02 chose that what an uninstall kept because the Home could not be read goes before the plugin is installed again. The Home has one
 // row per installation (batch 109-3), so a reinstall anywhere is that row's: its cleanup (`keptDataDiscarded`) takes both, and one that cannot is
 // refused rather than starting with them. An uninstall in one project is that row's too, so no other project still has it installed when they go.
-test("S-60 S-91 B27-UN-02 the models an uninstall kept because the Home could not be read go before the package is installed again, anywhere; a reinstall that cannot take them is refused and leaves both; an uninstall is the Home's one row, so no project still has it when they go", { timeout: 240_000 }, async t => {
+test("S-60 S-91 B27-UN-02 the image slots an uninstall kept because the Home could not be read go before the package is installed again, anywhere; a reinstall that cannot take them is refused and leaves both; an uninstall is the Home's one row, so no project still has it when they go", { timeout: 240_000 }, async t => {
   const w = await world(t, 3), first = w.sandboxed(0), id = first.install_id, here = w.projects[0]!.project_id;
   assert.equal(first.execution, "sandbox");
-  const choice = () => { const { store_name, file_name } = sandboxModelDeclaration(id).preference; return join(w.home, store_name, file_name); };
-  const choose = () => { w.bind(sandboxImageNamespace(id), "home", "image"); mkdirSync(dirname(choice()), { recursive: true }); writeFileSync(choice(), "{}"); };
-  const kept = () => [w.bound(sandboxImageNamespace(id), "home", "image"), existsSync(choice())];
+  const namespace = pluginImageNamespace(first.plugin_id);
+  const choose = () => { w.bind(namespace, "home", "image"); };
+  const kept = () => [w.bound(namespace, "home", "image")];
   // Each running platform keeps its own connection, so the projects are opened before the Home's install table is made unreadable.
   w.records(1); w.records(2);
   const table = join(w.home, "plugin-runtime", "plugin-runtime.db");
   const unreadable = async <T>(run: () => Promise<T> | T): Promise<T> => { chmodSync(table, 0o000); try { return await run(); } finally { chmodSync(table, 0o600); } };
 
   choose();
-  assert.deepEqual(await collectRetained(here, id, async () => { await unreadable(() => w.uninstall(0, id, false)); }), [{ kind: "model_choice", reason: "inventory_unavailable" }],
-    "the Home could not be read: the models chosen for it stay, and the person taking it off is told");
-  assert.deepEqual(kept(), [true, true]);
+  assert.deepEqual(await collectRetained(here, id, async () => { await unreadable(() => w.uninstall(0, id, false)); }), [{ kind: "image_slot", reason: "inventory_unavailable" }],
+    "the Home could not be read: its image slots stay, and the person taking it off is told");
+  assert.deepEqual(kept(), [true]);
 
-  // A reinstall whose cleanup cannot finish is refused: it never starts with the models chosen for the earlier installation.
+  // A reinstall whose cleanup cannot finish is refused: it never starts with the image slots bound for the earlier installation.
   const files = join(dirname(w.projects[1]!.database_path), "plugin-files");
   mkdirSync(join(files, id), { recursive: true }); writeFileSync(join(files, id, "left.json"), "{}");
   chmodSync(files, 0o500);
   try { assert.throws(() => w.sandboxed(1), { code: "plugin.executor_failed", message: /清理失败/u }, "the cleanup could not finish: the reinstall is refused"); }
   finally { chmodSync(files, 0o700); }
-  assert.deepEqual(kept(), [true, true], "the refused reinstall took neither and left both for the retry");
+  assert.deepEqual(kept(), [true], "the refused reinstall did not take it and left it for the retry");
   assert.deepEqual(w.records(1).map(row => row.state), ["uninstalled"], "the refused reinstall left the uninstalled row as it was");
 
   assert.equal(w.sandboxed(1).install_id, id, "installed again in another project: the Home's one row");
-  assert.deepEqual(kept(), [false, false], "the new installation starts with no image slot and no model choice of the old one's");
+  assert.deepEqual(kept(), [false], "the new installation starts with no image slot of the old one's");
 
-  // The premise: adding it to a second project is the same row, and an uninstall in either is that row's. When the models go, no project has it.
+  // The premise: adding it to a second project is the same row, and an uninstall in either is that row's. When the image slots go, no project has it.
   assert.equal(w.sandboxed(2).install_id, id);
   choose();
   await w.uninstall(1, id, false);
   assert.deepEqual([w.records(1), w.records(2)].map(rows => rows.map(row => row.state)), [["uninstalled"], ["uninstalled"]], "the other project no longer has it either");
-  assert.deepEqual(kept(), [false, false], "read: they went with the uninstall");
+  assert.deepEqual(kept(), [false], "read: it went with the uninstall");
 });

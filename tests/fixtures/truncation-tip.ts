@@ -12,6 +12,17 @@ import { TRUNCATION_AUDIT, TRUNCATION_STRESS, type TruncationHeld, type Truncati
 const PLUGINS = ["todo", "pages", "coding", "ppt", "workflows", "feed", "goals", "issues", "im", "shelf", "lingguang", "form"];
 const pause = (ms = 300) => new Promise((resolve) => setTimeout(resolve, ms));
 const TIP = "(() => { const tip = document.querySelector('body > .craft-tip[data-shown]'); return tip ? tip.textContent : null; })()";
+// A surface is steady once every frame it holds has loaded: a lazy specimen frame scrolled into view during the audit would
+// otherwise boot on the shared main thread while a pointer rests (on a loaded runner its frames hold the tip past the rest).
+// Lazy frames, nested ones too, are loaded at once and each must have committed its own page and finished loading.
+const FRAMES_LOADED = `(() => { const loaded = (doc) => [...doc.querySelectorAll('iframe')].map((frame) => {
+  if (frame.loading === 'lazy') frame.loading = 'eager';
+  return frame;
+}).every((frame) => {
+  if (!frame.getAttribute('src') && !frame.hasAttribute('srcdoc')) return true;
+  const inner = frame.contentDocument;
+  return !inner || (frame.contentWindow.location.href !== 'about:blank' && inner.readyState === 'complete' && loaded(inner)); });
+  return loaded(document); })()`;
 
 export function testTruncationAudit(width: 1280 | 390) {
   test(`VUX-05 QEA-171 ${width}px: text cut short on the board, the project page and every plugin is shown whole by the tooltip; nothing is cut beyond recovery`, { timeout: 1_800_000 }, async (t) => {
@@ -27,6 +38,7 @@ export function testTruncationAudit(width: 1280 | 390) {
       await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
       await command("Page.bringToFront", {}, sessionId);
       await waitFor("document.readyState === 'complete'", 20_000);
+      await waitFor(FRAMES_LOADED, 20_000);
       await pause(1500);
       const stressed = await evaluate<number>(TRUNCATION_STRESS);
       await pause(200);

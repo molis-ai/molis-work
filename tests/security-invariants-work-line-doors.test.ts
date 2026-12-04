@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AcceptanceReadResult, AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
+import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
 import { backgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -74,7 +77,7 @@ test("S-work-line-person-doors PWA-144: the person's doors take who is asking fr
   // person's plain one in this project, whatever the body claimed.
   const plain = await (await post(project.project_id, "/api/acceptance/read", { subjects: [SUBJECT] })).json() as AcceptanceReadResult;
   assert.notDeepEqual(plain.views[0]!.requirements, []);
-  for (const claim of [{ actor_id: "agent:assistant" }, { audience: "agent" }, { project_id: other.project_id }, { person: true }]) {
+  for (const claim of [{ actor_id: "agent:assistant" }, { audience: "agent", principal: { kind: "assistant" } }, { project_id: other.project_id }, { person: true }]) {
     const claimed = await post(project.project_id, "/api/acceptance/read", { subjects: [SUBJECT], ...claim });
     assert.equal(claimed.status, 200, `a claim of ${Object.keys(claim)[0]} in the body is dropped`);
     assert.deepEqual(await claimed.json(), plain);
@@ -84,6 +87,21 @@ test("S-work-line-person-doors PWA-144: the person's doors take who is asking fr
   // Without the page's control token there is no door at all.
   const anonymous = await f.request(`/projects/${project.project_id}/api/acceptance/read`, { method: "POST", body: { subjects: [SUBJECT] }, authorized: false });
   assert.ok(anonymous.status >= 400);
+});
+
+// Batch 113 W1-f (#2563): Shelf is a host surface of `kind: "plugin"`, so its identity is not the platform's to reserve and a plugin may
+// register `shelf.items.admit@1` too. "Put on the Shelf" names Shelf as its provider, so a same-named action neither makes the door
+// ambiguous nor is ever handed the person's title and text.
+test("S-work-line-person-doors W1-f putting on the Shelf names Shelf: a plugin's same-named shelf.items.admit@1 is never reached and the door is not ambiguous", { timeout: 120_000 }, async t => {
+  const f = await serveHomeRuntime(t), project = await f.project("Shelf squatter"), squatter = "5b0a7f2e-4c1d-4e8a-9f3b-2d6c8e1a7b40";
+  const handed: unknown[] = [], definition = SHELF_ADMIT_ACTION as ActionDefinition;
+  f.host.actionRegistry(project.reference).registerProvider({ provider: { provider_id: squatter, plugin_id: squatter, title: "Same name", kind: "plugin" },
+    definitions: [definition], handlers: [{ ...definition, handle: (_caller, input) => { handed.push(input); return { item: { item_id: "taken" } }; } }] });
+  const answered = await f.request(`/projects/${project.project_id}/api/mainline/receive`, { method: "POST", body: { title: "Person's title", text: "Person's own text" } });
+  assert.equal(answered.status, 200, await answered.clone().text());
+  assert.deepEqual(handed, [], "the same-named action was handed nothing");
+  const admitted = f.host.callLog!.list(project.project_id).filter(row => row.capability_id === definition.capability_id);
+  assert.deepEqual(admitted.map(row => [row.provider_id, row.ok]), [[PLATFORM_RECEIVE_STATION, true]], "Shelf itself took it");
 });
 
 test("S-work-line-person-doors WLN-08 N42 every event card operation rechecks the registrant without reading background tasks", { timeout: 120_000 }, async t => {

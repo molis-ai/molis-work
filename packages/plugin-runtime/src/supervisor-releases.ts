@@ -1,55 +1,55 @@
 import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginTrust } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { PluginDefinition, PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSupervisorEntry } from "./supervisor.js";
 import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
 import { platformDefinition } from "./platform-definitions.js";
 import { pluginManifestDigest } from "./identity.js";
 import { defaultGrants, directlyUsable } from "./install-rules.js";
-import { UNSIGNED_TRUST, hostBuildConsents, isHostTrust } from "./trust-rules.js";
+import { ownerBuildConsents } from "./consent-rules.js";
 import { createPluginRuntimeReleaseArtifact, type PluginRuntimeReleaseArtifactRepository } from "./release-artifacts.js";
 
+/** Whether the Host's build owns a definition (`PluginOwners.owns`, asked through the Runtime). */
+export type OwnsDefinition = (definition: PluginDefinition) => boolean;
+
 /**
- * Persist a trusted factory once per exact manifest before activation or restoration. A build the Host itself ships (`host` trust) always
- * runs as this build (`directlyUsable`), so its archived code would never be read: only its Manifest is kept,
- * and nothing is bundled for it.
+ * Persist a factory once per exact manifest before activation or restoration. Code the Host's build owns always runs as this build
+ * (`directlyUsable`), so its archived code would never be read: only its Manifest is kept, and nothing is bundled for it. (The version
+ * engine these branches serve is retired in X-5a.)
  */
-export async function persistReleaseArtifact(entry: PluginSupervisorEntry, repository?: PluginRuntimeReleaseArtifactRepository, assertCurrent?: () => void): Promise<void> {
+export async function persistReleaseArtifact(entry: PluginSupervisorEntry, owns: OwnsDefinition, repository?: PluginRuntimeReleaseArtifactRepository, assertCurrent?: () => void): Promise<void> {
   if (!entry.releaseArtifact) return;
   if (!repository) throw Object.assign(new Error("Native 插件 Runtime 发行物存储未装配"), { code: "plugin.release_store_unavailable" });
   const manifest = entry.definition.manifest;
   const digest = pluginManifestDigest(manifest);
   if (repository.get(manifest.plugin_uuid, manifest.publisher.signature, manifest.version, digest)) return;
-  const source = isHostTrust(entry.trust ?? UNSIGNED_TRUST) ? undefined : await entry.releaseArtifact.capture();
+  const source = owns(entry.definition) ? undefined : await entry.releaseArtifact.capture();
   assertCurrent?.();
   repository.save(createPluginRuntimeReleaseArtifact(manifest, source));
 }
 
 /**
- * The Host agrees to read a default wiring only from what the Host itself ships, the platform's own producers included: a source of any
- * other trust level has no signature to agree to. Whether a platform source is agreed to on its own is the ledger's rule (`newRows`).
+ * The Host agrees to read a default wiring only from code its build owns, the platform's own producers included: any other source is a
+ * person's to agree to. Whether a platform source is agreed to on its own is the ledger's rule (`newRows`).
  */
-const hostSourceSignature = (entries: ReadonlyMap<string, { readonly trust?: PluginTrust; readonly definition: { readonly manifest: { readonly publisher: { readonly signature: string } } } }>) =>
+const ownedSourceSignature = (entries: ReadonlyMap<string, { readonly definition: PluginDefinition }>, owns: OwnsDefinition) =>
   (pluginId: string): string | undefined => {
     const system = systemOutputSource(pluginId);
     if (system) return system.signature;
     const source = entries.get(pluginId);
-    return source && isHostTrust(source.trust ?? UNSIGNED_TRUST) ? source.definition.manifest.publisher.signature : undefined;
+    return source && owns(source.definition) ? source.definition.manifest.publisher.signature : undefined;
   };
 
 /**
- * What a start installs an entry with: its trust (the entry's, or `unsigned`), its own grants, or `defaultGrants`. An entry of `host`
- * trust holds every permission its Manifest declares (`hostBuildGrants`), and the Host agrees, on its build's behalf, to every
- * declaration of the Manifest that asks for consent (`entries` name the publisher signature of a default wiring's source among the
- * start list's plugins).
+ * What a start installs an entry with: its own grants, or `defaultGrants`. Code the Host's build owns holds every permission its Manifest
+ * declares (`hostBuildGrants`), and the Host agrees, on its build's behalf, to every declaration of the Manifest that asks for consent
+ * (`entries` name the publisher signature of a default wiring's source among the start list's plugins).
  */
 export function startInstallInput(entry: PluginSupervisorEntry, installs: readonly PluginInstanceRecord[],
-  entries: ReadonlyMap<string, { readonly trust?: PluginTrust; readonly definition: { readonly manifest: { readonly publisher: { readonly signature: string } } } }>) {
+  entries: ReadonlyMap<string, { readonly definition: PluginDefinition }>, owns: OwnsDefinition) {
   const manifest = entry.definition.manifest;
-  const trust = entry.trust ?? UNSIGNED_TRUST;
-  const input = { definition: entry.definition, deployment: entry.deployment ?? "local" as const, grants: entry.grants ?? defaultGrants(manifest, installs), trust };
-  if (!isHostTrust(trust)) return input;
-  return { ...input, consents: hostBuildConsents(manifest, hostSourceSignature(entries)) };
+  const input = { definition: entry.definition, deployment: entry.deployment ?? "local" as const, grants: entry.grants ?? defaultGrants(manifest, installs) };
+  if (!owns(entry.definition)) return input;
+  return { ...input, consents: ownerBuildConsents(manifest, ownedSourceSignature(entries, owns)) };
 }
 
 function codedError(code: string, message: string): Error & { code: string } {
@@ -57,7 +57,7 @@ function codedError(code: string, message: string): Error & { code: string } {
 }
 
 /** Select the exact stored Native definition or a release that already declares compatibility with the recorded version. */
-export async function resolveInstalledEntry(candidate: PluginSupervisorEntry, installs: readonly PluginInstanceRecord[],
+export async function resolveInstalledEntry(candidate: PluginSupervisorEntry, installs: readonly PluginInstanceRecord[], owns: OwnsDefinition,
   repository: PluginRuntimeReleaseArtifactRepository | undefined, assertCurrent?: () => void): Promise<PluginSupervisorEntry> {
   const manifest = candidate.definition.manifest;
   const installed = installs.find(record => record.plugin_id === manifest.plugin_uuid
@@ -65,8 +65,8 @@ export async function resolveInstalledEntry(candidate: PluginSupervisorEntry, in
     && record.state !== "uninstalled");
   if (!installed || !candidate.releaseArtifact) return candidate;
 
-  if (directlyUsable(manifest, isHostTrust(candidate.trust ?? UNSIGNED_TRUST), installed)) {
-    await persistReleaseArtifact(candidate, repository, assertCurrent);
+  if (directlyUsable(manifest, owns(candidate.definition), installed)) {
+    await persistReleaseArtifact(candidate, owns, repository, assertCurrent);
     return candidate;
   }
 

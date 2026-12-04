@@ -239,8 +239,6 @@ test("S-home-page-files S-home-page-authority S-home-page-approval SPC-10 SPC-11
   await browser.evaluate(`(() => {
     const cmdBox = document.querySelector('[data-home-adopt-dialog] input[data-hp-grant="0"]');
     if (cmdBox && cmdBox.checked) cmdBox.click();
-    document.dispatchEvent(new CustomEvent("molis-work:language-changed"));
-    if (document.querySelector('[data-home-adopt-dialog] input[data-hp-grant="0"]').checked) throw Error("Language refresh granted an unchecked action");
     document.querySelector('[data-home-adopt-dialog] [data-hp-act="dialog-confirm"]').click();
   })()`);
 
@@ -310,7 +308,7 @@ test("S-home-page-files S-home-page-authority S-home-page-approval SPC-10 SPC-11
   await browser.waitFor(`window.__hpProbes.some(p => p.mode === "live")`, WAIT_MS);
 
   // 5b. Manual edit conflict (`edit-conflict`): save v2 by person (already v1 author='person'), then save v3 by assistant with based_on=1 -> compare blocks adopt until resolved!
-  const assistantCtx = { actor_id: "local-person", project_id: projectId, audience: "agent" as const, permissions: ["home:read", "home:write"] };
+  const assistantCtx = { actor_id: "local-person", project_id: projectId, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: ["home:read", "home:write"] };
   const v2Assistant = await browser.localHost!.actionClient(
     (await import("@molis-ai/molis-work-app-local-host")).molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId }),
   ).invoke(assistantCtx, { capability_id: "home.pages.drafts.save", version: 1 }, {
@@ -422,7 +420,7 @@ test("B37R-1 ONB-27: editing a merge starts with the person's text and approves 
   await web.post(api + "adopt", { page_id: first.page_id, version: 1, approved_actions: [], request_id: "original", expected_revision: (await overview()).revision });
   const reference = molisWorkHostProjectReference({ projectId: project, databasePath: browser.databasePath });
   assert.ok(browser.localHost);
-  await browser.localHost.actionClient(reference).invoke({ actor_id: "editor", audience: "agent", project_id: project, permissions: ["home:write", "home:read"] },
+  await browser.localHost.actionClient(reference).invoke({ actor_id: "editor", audience: "agent", principal: { kind: "assistant" }, project_id: project, permissions: ["home:write", "home:read"] },
     { capability_id: "home.pages.drafts.save", version: 1 }, { draft: draft("Proposed notes"), page_id: first.page_id, expected_version: 1, based_on: 1 });
   const visit = () => browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + route + "/" }, browser.sessionId));
   const compare = async () => {

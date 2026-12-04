@@ -7,7 +7,7 @@ import { ActionError, type ActionCallContext, type ActionDefinition, type HostOf
 import type {
   PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { captureHostLog, charactersProvider, createPluginPlatform, DEMO_PROJECT_ID, homeStores, LocalProjectDatabase, seedDemoBoard, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, charactersProvider, createPluginPlatform, DEMO_PROJECT_ID, homeStores, LocalProjectDatabase, seedDemoBoard, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { charactersActions, openCharacters } from "@molis-ai/molis-work-module-characters";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
@@ -173,7 +173,7 @@ async function platform(t: TestContext) {
   });
   const plugin = probe(), subscriber = listener(() => plugin.services());
   // The ids are not in the Host's catalog, so the Home reads what they declare from the release each install keeps (A3).
-  const hosted = (definition: PluginDefinition) => ({ definition, trust: { level: "host" } as const, releaseArtifact: { capture: () => "export {}", restore: () => definition } });
+  const hosted = (definition: PluginDefinition) => ({ definition: registerHostCode(definition), releaseArtifact: { capture: () => "export {}", restore: () => definition } });
   assert.deepEqual((await running.start([hosted(withLibrary(plugin.definition, DATABASE)), hosted(subscriber.definition)])).running.toSorted(), [LISTENER, ID].toSorted());
   const written = (target: Target, name: string): boolean => {
     const services = plugin.services();
@@ -197,7 +197,7 @@ async function platform(t: TestContext) {
 function caller() {
   const abort = new AbortController();
   let refusal: ActionError | undefined;
-  const context: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", permissions: [WRITE], signal: abort.signal,
+  const context: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [WRITE], signal: abort.signal,
     assert_authority_current: () => { if (refusal) throw refusal; } };
   return { context, cancel: () => abort.abort(), revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked"); },
     replace: () => { refusal = new ActionError("actions.provider_changed", "the caller's provider changed"); } };
@@ -299,7 +299,7 @@ test("S-18 Characters publish: a caller gone after its beforeWrite is refused by
   for (const failure of ["revoke", "cancel", "none"] as const) {
     const abort = new AbortController();
     let revoked = false;
-    const context: ActionCallContext = { actor_id: "user", project_id: DEMO_PROJECT_ID, audience: "user", permissions: [...charactersActions.publish.action.permissions],
+    const context: ActionCallContext = { actor_id: "user", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...charactersActions.publish.action.permissions],
       signal: abort.signal, assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "the caller was revoked"); } };
     gone = failure === "none" ? undefined : () => { if (failure === "cancel") abort.abort(); else revoked = true; };
     const outcome = await actions.client.invoke(context, charactersActions.publish, { id: draft.character_id, expected_revision: draft.revision })
@@ -319,7 +319,8 @@ test("S-18 action callback mutations cannot rewrite original-input proof or eras
     action: { capability_id: plugin.writeAction.capability_id, version: 1, provider_id: "original-provider" } };
   const expected = structuredClone(original);
   const context = { ...call.context, original_input: original, allowed_capability_ids: [plugin.writeAction.capability_id],
-    allowed_actions: [{ capability_id: plugin.writeAction.capability_id, version: 1 }] };
+    // W1-f: a grant without a provider admits only platform providers, so it names the probe plugin.
+    allowed_actions: [{ capability_id: plugin.writeAction.capability_id, version: 1, provider_id: ID }] };
   plugin.gate.corrupt = true;
   const pending = client.invoke(context, plugin.writeAction, { target: "storage", name: "mutated-cancel" }).then(() => undefined, (error: unknown) => error);
   try {

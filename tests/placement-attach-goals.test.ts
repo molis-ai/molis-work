@@ -25,7 +25,7 @@ test("PEQ-04 C1 Goals' attach parts and placement's 「挂到…」 run through 
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   host.configurePersonalPlanning(home, withCatalog);
-  const base: ActionCallContext = { actor_id: "web-user", audience: "user", project_id: project.project_id, permissions: [] };
+  const base: ActionCallContext = { actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [] };
   let views: readonly ActionView[] | undefined;
   const call = async <O = unknown>(capability: string, input: unknown): Promise<O> => {
     views ??= await host.inspectActions(base, ref);

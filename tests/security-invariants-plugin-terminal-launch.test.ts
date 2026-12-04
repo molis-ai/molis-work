@@ -18,7 +18,7 @@ import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { buildPtyEnvironment } from "@molis-ai/molis-work-service-runtime-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
@@ -491,14 +491,16 @@ test("RAC-2556 S-103 revoking terminal:run or workspace:read, or cancelling the 
   }
 });
 
-test("RAC-2557 S-103 a sandboxed package that asks for terminal:run is stopped before its code starts, in a project and in the Home", { timeout: 60_000 }, async t => {
+test("RAC-2557 S-103 an installed code package that asks for terminal:run is stopped before its code starts, in a project and in the Home", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "terminal-sandbox-"));
-  const manifest = (id: string): PluginManifest => ({ plugin_uuid: id, version: "1.0.0", name: "terminal probe", kind: "app",
+  // Code that runs in the ExtensionHost is refused terminal:run when its package is read (BL910-01), and again when it starts, whatever Runtime holds it.
+  const manifest = (id: string, home: boolean): PluginManifest => ({ plugin_uuid: id, version: "1.0.0", name: "terminal probe", kind: "app",
+    ...(home ? { runtime: { scope: "home" as const } } : {}),
     publisher: { publisher_id: "example", signature: `sandbox-${id}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "storage:private", reason: "probe" }, { permission: TERMINAL, reason: "probe" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
   const started: string[] = [];
-  const sandboxed = (id: string): PluginDefinition => ({ manifest: manifest(id), execution: "sandbox",
+  const sandboxed = (id: string, home: boolean): PluginDefinition => ({ manifest: manifest(id, home), execution: "sandbox",
     async start(context) { started.push(context.plugin_id); return { kind: "app" }; } });
   // Install means grant: a package that declares terminal:run holds it from install, and is still stopped before its code starts.
   const asks = [["162a796d-11b8-4ce9-a09c-be2b5a74cf2c", ["storage:private", TERMINAL]]] as const;
@@ -511,20 +513,20 @@ test("RAC-2557 S-103 a sandboxed package that asks for terminal:run is stopped b
   const actions = { registry: local.actionRegistry(project), client: { ...local.actionClient(project), ...local.syncActionClient(project) }, project_id: project.project_id };
   const executor = new PluginHostExecutor({ actions, project_id: project.project_id, actor_id: "web-user", artifacts, processItems, ui: new UiHost(), dependencyCheck: hostDependencyCheck(local.client(project)),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
-  const runtime = new PluginRuntime(undefined, executor, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS });
   const homeActions = new ActionService();
   const homeHost = new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, registry: homeActions, client: homeActions, entries: [] });
   t.after(async () => { try { await homeHost.close(); await local.close(); store.close(); } finally { await rm(home, { recursive: true, force: true }); } });
   const homeRuntime = (await homeHost.ready()).runtime;
   for (const [where, target] of [["project", runtime], ["Home", homeRuntime]] as const) {
     for (const [id, grants] of asks) {
-      const { install } = target.install({ trust: { level: "unsigned" }, definition: sandboxed(testPluginUuid(`${id}:${where}`)), deployment: "local", grants: [...grants] });
+      const { install } = target.install({ definition: sandboxed(testPluginUuid(`${id}:${where}`), where === "Home"), deployment: "local", grants: [...grants] });
       await assert.rejects(target.start(install.install_id), { code: "plugin.executor_failed" });
-      assert.deepEqual({ state: target.get(install.install_id).state, code: target.get(install.install_id).last_error_code }, { state: "crashed", code: "sandbox.service_not_given" },
+      assert.deepEqual({ state: target.get(install.install_id).state, code: target.get(install.install_id).last_error_code }, { state: "crashed", code: "plugin.declaration_invalid" },
         `${where}: declared terminal:run`);
     }
   }
-  assert.deepEqual(started, [], "no sandboxed package's code ran");
+  assert.deepEqual(started, [], "no code package's code ran");
 });
 
 test("RAC-2564 S-103 a command is an absolute path or a bare name on the platform's PATH, anything else is refused and a missing name is unavailable; the terminal gets the platform's variables and, without a named workspace, the output directory; a runtime resumes the session it names as one argument, and a session with a space or `;`, or with a command, is refused", { timeout: 60_000 }, async t => {
@@ -660,6 +662,56 @@ test("RAC-2564 S-103 a terminal's Molis Work variables come only from its caller
   assert.equal(env.MOLIS_WORK_HOME, "/overlay-home", "the caller's variable is");
   assert.equal(env.KEEP_ME, "kept", "the rest of the login environment is carried in");
   assert.deepEqual(Object.keys(env).filter(key => key.startsWith("MOLIS_WORK_")), ["MOLIS_WORK_HOME"]);
+});
+
+// C-06's list (`@molis-ai/molis-work-contracts/platform/local-process`), both groups, one row per name: a terminal's caller (a plugin, the
+// assistant) cannot hand it a variable that makes an interpreter or loader run named code as soon as it starts (`launch`) or points a
+// toolchain at another configuration, home or wrapper (`redirect`). The person's own login environment is theirs and carries them as they
+// set them (user decision 2026-12-03).
+const TERMINAL_STARTUP_CODE = ["LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH", "LUA_INIT", "LUA_INIT_5_4", "NODE_OPTIONS",
+  "ELECTRON_RUN_AS_NODE", "BASH_ENV", "ENV", "ZDOTDIR", "GCONV_PATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "PERL5OPT", "RUBYOPT",
+  "PYTHONSTARTUP", "DOTNET_STARTUP_HOOKS", "CORECLR_ENABLE_PROFILING", "COR_ENABLE_PROFILING", "PHPRC", "PHP_INI_SCAN_DIR", "NPM_CONFIG_SCRIPT_SHELL",
+  "NPM_CONFIG_NODE_OPTIONS", "npm_config_node_options", "npm_config_script-shell", "NPM_CONFIG_USERCONFIG", "npm_config_globalconfig", "NPM_CONFIG_PREFIX",
+  "NPM_CONFIG_GIT", "NPM_CONFIG_NODE_GYP", "SHELLOPTS", "PS4", "BASH_FUNC_ls%%", "JAVA_OPTS", "GRADLE_OPTS", "MAVEN_OPTS", "MAVEN_DEBUG_OPTS", "MAVEN_ARGS",
+  "OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES", "PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "PYTHONWARNINGS", "PYTHONPYCACHEPREFIX", "RUBYLIB",
+  "DOTNET_ROOT", "NODE_REPL_EXTERNAL_MODULE", "PNPM_CONFIG_SCRIPT_SHELL", "pnpm_config_script_shell", "PNPM_CONFIG_NODE_OPTIONS", "pnpm_config_node-options",
+  "PNPM_CONFIG_PNPMFILE", "pnpm_config_global_pnpmfile", "PNPM_CONFIG_NPM_PATH", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_COUNT",
+  "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_PARAMETERS", "GIT_EXEC_PATH", "RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER",
+  "CARGO_BUILD_RUSTC_WRAPPER", "CARGO_HOME", "COREPACK_HOME", "COREPACK_NPM_REGISTRY", "YARN_YARN_PATH", "YARN_RC_FILENAME", "GOFLAGS", "GOENV",
+  "GOTOOLCHAIN", "GRADLE_USER_HOME", "PROMPT_COMMAND"];
+// A terminal's clean table, which keeps what the Host application itself runs in out of terminals, from the login environment and the caller
+// alike: one or more per key and prefix.
+const TERMINAL_EXCLUDED = ["CI", "CONTINUOUS_INTEGRATION", "XPC_SERVICE_NAME", "__CFBundleIdentifier", "VSCODE_GIT_IPC_HANDLE", "VSCODE_INSPECTOR_OPTIONS",
+  "CURSOR_TRACE_ID", "__CURSOR_SANDBOX", "__NEXT_PRIVATE_ORIGIN", "ELECTRON_NO_ASAR", "ELECTRON_RUN_AS_NODE", "NODE_PATH", "NODE_OPTIONS", "NPM_TOKEN",
+  "NPM_CONFIG_REGISTRY", "npm_config_cache", "BUN_INSTALL", "DENO_DIR", "VITE_API_URL", "COMPOSER_HOME"];
+// The person's development variables C-06's spec line names as ones a terminal must stop dropping (`CLAUDE*`, `CODEX_*`, `PNPM_*`,
+// `NODE_EXTRA_CA_CERTS`; specs/slimming-and-unified-permissions/spec.md line 51): the person's login environment carries them, and they stay in
+// the clean table a caller's overlay goes through (`CODEX_HOME`, `CLAUDE_CONFIG_DIR` and `PNPM_CONFIG_*` point programs at code they run).
+const TERMINAL_PERSONS_DEVELOPMENT = ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "PNPM_HOME", "pnpm_config_registry", "NODE_EXTRA_CA_CERTS"];
+// Other development variables reach the terminal from either side (`RUST_LOG` is one the spec line names).
+const TERMINAL_KEPT = ["RUST_LOG", "PIP_INDEX_URL", "JAVA_HOME", "GOPATH"];
+
+test("C-06 S-103 a terminal's caller cannot hand it a name on C-06's list or in the clean table; the clean table keeps the Host application's environment out from the login shell; the login environment is otherwise carried as it is", async t => {
+  for (const name of TERMINAL_STARTUP_CODE) await t.test(`caller ${name}`, () => {
+    const env = buildPtyEnvironment({ [name]: "from-caller" }, { PATH: "/usr/bin" });
+    assert.equal(env[name], undefined, `${name} does not reach the terminal from its caller`);
+  });
+  for (const name of TERMINAL_EXCLUDED) await t.test(`clean table ${name}`, () => {
+    const env = buildPtyEnvironment({ [name]: "from-caller" }, { PATH: "/usr/bin", [name]: "from-login" });
+    assert.equal(env[name], undefined, `${name} reaches neither from the login shell nor from the caller`);
+  });
+  for (const name of TERMINAL_PERSONS_DEVELOPMENT) await t.test(`person's development variable ${name}`, () => {
+    assert.equal(buildPtyEnvironment({ [name]: "from-caller" }, { PATH: "/usr/bin" })[name], undefined, `${name} does not reach the terminal from its caller`);
+    assert.equal(buildPtyEnvironment({}, { PATH: "/usr/bin", [name]: "from-login" })[name], "from-login", `${name} the person's login shell sets is carried`);
+  });
+  // Those not also in the clean table's families (`NODE_`, `NPM_`, `ELECTRON_`), which drops them from the login shell too.
+  const loginStartup = Object.fromEntries(TERMINAL_STARTUP_CODE.filter(name => !/^(?:NODE_|NPM_|ELECTRON_)/iu.test(name)).map(name => [name, `login-${name}`]));
+  const login = { ...loginStartup, ...Object.fromEntries(TERMINAL_KEPT.map(name => [name, `login-${name}`])), PATH: "/usr/local/bin:./node_modules/.bin", PERSON_SECRET: "theirs" };
+  const env = buildPtyEnvironment(Object.fromEntries(TERMINAL_KEPT.map(name => [name, `caller-${name}`])), login);
+  for (const name of Object.keys(loginStartup)) assert.equal(env[name], `login-${name}`, `${name} the person's login shell sets is theirs`);
+  for (const name of TERMINAL_KEPT) assert.equal(env[name], `caller-${name}`, name);
+  assert.equal(env.PERSON_SECRET, "theirs", "a *_SECRET the person's login shell exports is theirs");
+  assert.ok((env.PATH ?? "").split(":").includes("./node_modules/.bin"), "the login PATH is the person's, as they set it");
 });
 
 test("RAC-2569 S-103 a terminal's record is its installation's, project's and person's: nobody else lists or closes it; one in the owner files is the project's too", { timeout: 60_000 }, async t => {

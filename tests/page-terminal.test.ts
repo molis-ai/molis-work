@@ -143,10 +143,12 @@ test("RAC-2566 the workbench's terminal client only attaches: no spawn carries a
   assert.ok(attaches >= 1, "the page terminal attaches");
 });
 
-test("RAC-902 a surface's terminal client rides in that surface's own bundle and reaches the terminal only through the platform's", () => {
+test("RAC-902 Shelf carries no terminal client; a surface that keeps one rides it in its own bundle and reaches the terminal only through the platform's", () => {
   const shelf = join(ROOT, "modules/shelf");
-  assert.match(readFileSync(join(shelf, "src/surface/browser/client.ts"), "utf8"), /installTerminal\(page\)/u, "Shelf's client bundle installs its own terminal well");
-  assert.equal(JSON.parse(readFileSync(join(shelf, "package.json"), "utf8")).exports["./terminal-client"], undefined, "no workbench imports Shelf's terminal");
+  for (const file of sources(join(shelf, "src"))) {
+    assert.doesNotMatch(readFileSync(file, "utf8"), /installTerminal|molisPageTerminal|molisTerminalRenderer|pty-client/u, `${file}: Shelf's bundle has no terminal client of its own`);
+  }
+  assert.equal(JSON.parse(readFileSync(join(shelf, "package.json"), "utf8")).exports["./terminal-client"], undefined, "no workbench imports a Shelf terminal");
   const characters = readFileSync(join(ROOT, "apps/workbench/src/browser/characters/terminal.ts"), "utf8");
   assert.doesNotMatch(characters, /from "(?:\.\.\/)+terminal\//u, "Characters does not reuse the work terminal's modules");
   assert.match(characters, /molisPageTerminal/u);

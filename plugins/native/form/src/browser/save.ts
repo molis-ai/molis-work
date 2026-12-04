@@ -1,7 +1,6 @@
-import type { FormRecord } from "../contract.js";
 import { remember } from "./list.js";
 import type { FormAnswer, FormPage } from "./page.js";
-import { questionsFromDom } from "./questions.js";
+import { applySavedQuestions, editedQuestions, questionsFromDom } from "./questions.js";
 import { paintStatus, showNote } from "./status.js";
 import type { FormFailure } from "./types.js";
 
@@ -14,15 +13,23 @@ const drain = async (page: FormPage) => {
   if (page.saveError) throw page.saveError;
   while (page.sel && page.savedRevision < page.editRev) {
     const revision = page.editRev;
-    const edits = draftFromDom(page);
+    const edits = draftFromDom(page), read = page.sel;
     try {
-      const payload = await page.request<FormAnswer>("POST", "/" + encodeURIComponent(page.sel.id), {
-        ...edits, expected_version: page.sel.version,
+      // Sent with the version this page read and the questions changed since: what another writer added or changed meanwhile
+      // stays. The title and description go only when the person changed them, so a page that read earlier does not put back
+      // what another writer changed since.
+      const payload = await page.request<FormAnswer>("POST", "/" + encodeURIComponent(read.id), {
+        ...(edits.title !== read.title ? { title: edits.title } : {}),
+        ...(edits.description !== read.description ? { description: edits.description } : {}),
+        questions: edits.questions, read_version: read.version, edited: editedQuestions(read.questions, edits.questions),
       });
-      // Preserve edits made while the previous request was in flight.
-      const laterDraft = page.editRev > revision ? draftFromDom(page) : null;
       page.savedRevision = revision;
-      remember(page, laterDraft ? { ...payload.form, ...laterDraft } as FormRecord : payload.form, false);
+      applySavedQuestions(page, edits.questions, read.version, payload.form);
+      // Another writer's title or description reaches the page when the person has not touched that field since the read.
+      if (page.titleInput.value === read.title) page.titleInput.value = payload.form.title;
+      if (page.descriptionInput.value === read.description) page.descriptionInput.value = payload.form.description;
+      // The Host's record, so the next save says what changed since it; edits made while this one was in flight are still on the page.
+      remember(page, payload.form, false);
       if (page.noteScope === "save" || (page.noteScope === "publication" && page.sel.publication_pending)) showNote(page, "", false);
     } catch (error) {
       page.saveError = error as FormFailure;

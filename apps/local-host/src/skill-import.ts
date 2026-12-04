@@ -13,7 +13,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { CharacterImportRuntimeId, CharacterImportSkill } from '@molis-ai/molis-work-contracts/modules/characters';
-import type { SandboxAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
+import type { PluginAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SkillAppliesTo } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import type { LocalPackageSignInput, LocalPackageSignResult } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { skillErrors, type SkillImportCandidate, type SkillImportConfirmRequest, type SkillImportConfirmResult, type SkillImportPreview, type SkillImportPreviewRequest,
@@ -24,8 +24,6 @@ import type { InstalledRelease } from './installed-release.js';
 import { builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf, type ActiveSkillScene } from './memory/memory-plugin-scene.js';
 import type { PluginInstallService } from './plugin-install-service.js';
 
-/** The name this Home's publisher is pinned under the first time the person confirms an import. */
-const PIN_LABEL = '这台电脑';
 const PREVIEW_TTL_MS = 30 * 60 * 1000;
 /**
  * The 「给谁用」 an import pre-selects: `both`, from any source. Only a suggestion; the platform names no plugin scene, so a coding tool's
@@ -47,7 +45,7 @@ export interface SkillImportPorts {
   /** Every verified release retained for this source, whoever signed it: the versions the preview and the confirmation both count up from. */
   retainedOf(pluginId: string): NonNullable<InstalledRelease['packaged']>[];
   sign(input: LocalPackageSignInput, caller: ActionExecutionContext): Promise<LocalPackageSignResult>;
-  install: Pick<PluginInstallService, 'readPreview' | 'confirm'>;
+  install: Pick<PluginInstallService, 'confirm'>;
   /** Active plugin scenes currently registered in the target scope; without it, built-in scenes only. */
   activeScenes?(scope: SkillScope, projectId: string, locale?: string): Promise<ReadonlyMap<string, ActiveSkillScene>>;
 }
@@ -97,7 +95,7 @@ const contentKey = (body: string | Uint8Array | undefined, resources: ReadonlyAr
 function versionOf(skill: FolderSkill, installed: NonNullable<InstalledRelease['packaged']> | undefined): number {
   const held = installed?.manifest.methods?.find(method => method.skill_id === skill.declaration.skill_id);
   if (!held) return 1;
-  const body = (installed!.agentBodies as readonly SandboxAgentBody[] | undefined)?.find(item => item.kind === 'method' && item.entry_id === held.skill_id)?.body;
+  const body = (installed!.agentBodies as readonly PluginAgentBody[] | undefined)?.find(item => item.entry_id === held.skill_id)?.body;
   const same = contentKey(body, held.resources, held.applies_to, held.native_only_reason) === contentKey(skill.files.get(skill.declaration.body!), skill.declaration.resources, skill.declaration.applies_to, skill.declaration.native_only_reason);
   return same ? held.version : held.version + 1;
 }
@@ -191,8 +189,7 @@ export class SkillImportService {
     });
     const draft = contentPackageDraft({ ...packageFields, version: nextVersion(installed ? [...retainedAll, installed] : retainedAll), skills });
     const { preview_id } = await this.ports.sign(draft, caller);
-    const preview = this.ports.install.readPreview(preview_id, who);
-    return this.ports.install.confirm({ preview_id, consent: true, ...(preview.publisher.pinned_label === null ? { pin_label: PIN_LABEL } : {}) }, who, caller);
+    return this.ports.install.confirm({ preview_id, consent: true }, who, caller);
   }
 }
 

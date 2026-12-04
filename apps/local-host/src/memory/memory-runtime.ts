@@ -29,7 +29,7 @@ async function sourceSessionAllowed(owner: AgentSessionView["owner"], home: stri
   return !!record && record.plugin_id === owner.plugin_id && record.state === "running";
 }
 
-/** One assembly of live permission, canonical sources and the existing Memory ledger's promotion/undo owner. */
+/** One assembly of live permission, canonical sources and the existing Memory ledger's promotion owner. */
 export function memoryRuntime(localHost: MolisWorkLocalHost, home: string, adapter: () => AgentRuntimeAdapter,
   projectPath: (projectId: string) => Promise<string | undefined>): Options {
   const current = () => {
@@ -49,10 +49,6 @@ export function memoryRuntime(localHost: MolisWorkLocalHost, home: string, adapt
     promotion: {
       policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
       decide: (caller, request) => current().service.promotion.decide(caller, request),
-      undo: {
-        prepare: (caller, request) => current().service.promotion.undo.prepare(caller, request),
-        record: (caller, request) => current().service.promotion.undo.record(caller, request),
-      },
     },
   };
 }

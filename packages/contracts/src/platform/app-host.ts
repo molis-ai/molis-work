@@ -44,11 +44,20 @@ export interface LocalHostProjectState extends LocalHostProjectReference {
   state: "opening" | "ready" | "closing";
 }
 
+/** A registered scene: its id, version and the provider that registered it (several plugins may register one id, user decision 94). */
+export interface HostSceneDescriptor {
+  scene_id: string;
+  version: number;
+  readonly provider: import("./actions.js").ActionProvider;
+}
+
 export interface LocalHostStatus {
   instance_id: string;
   state: "running" | "closing" | "closed";
   projects: LocalHostProjectState[];
   capabilities: HostCapabilityDescriptor[];
+  /** Every registered scene, not filtered by any caller's permissions, as `capabilities` lists every registered action. */
+  scenes: HostSceneDescriptor[];
 }
 
 /** Bound by the Home or project Plugin Host executor; never parsed from a request body. */
@@ -95,12 +104,6 @@ export interface LocalHostProjectClient {
   availability(capability: import("./actions.js").ActionReference, options?: { readonly consumer?: "plugin" }): import("./actions.js").ActionAvailability;
   /** Open before adapting the request and retain resources through response composition; exposes no Runtime. */
   withScope<Result>(operation: (client: LocalHostProjectClient) => Result | Promise<Result>): Promise<Result>;
-  /** Calls a registered action through the action service, in this project's operation queue. */
-  invoke<Input, Output>(
-    capability: import("./actions.js").ActionDefinition<Input, Output>,
-    input: Input,
-    options?: HostCapabilityCallOptions,
-  ): Promise<Output>;
 }
 
 export { SUPPORTED_RUNTIME_IDS, RUNTIME_DISPLAY_NAMES, type SupportedRuntimeId, type RuntimeConnectionState, type RuntimeIntegrationDetection, type MolisWorkWebServiceState, type MolisWorkWebServiceDetection } from "./installation-detection.js";

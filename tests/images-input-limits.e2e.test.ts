@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
 import test from "node:test";
 import type { TestContext } from "node:test";
+import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { httpsImageProvider, pickImageAccountOnCard } from "./fixtures/https-image-provider.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 // The compose form is open over the whole Images page (36A-3: the history is the page behind it), so the services are
@@ -27,7 +28,7 @@ const MODEL: Field = { selector: "[data-images-connection-model]", max: 200, nam
 
 async function openImages(t: TestContext) {
   const received: Array<Record<string, unknown>> = [];
-  const provider = createServer(async (request, response) => {
+  const provider = await httpsImageProvider(t, async (request, response) => {
     // Decoded once, whole: a 🟢 can be split across two chunks of the body.
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
@@ -35,11 +36,8 @@ async function openImages(t: TestContext) {
     response.writeHead(200, { "content-type": "application/json" });
     response.end(JSON.stringify({ data: [{ b64_json: PNG }] }));
   });
-  await new Promise<void>(resolve => provider.listen(0, "127.0.0.1", resolve));
-  t.after(() => { provider.closeAllConnections(); return new Promise<void>(resolve => provider.close(() => resolve())); });
-  const address = provider.address(); assert.ok(address && typeof address === "object");
   const browser = await openGoalBrowser(t, true); if (!browser) return null;
-  const { command, sessionId, navigate, origin, projectId } = browser;
+  const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
   const frame = await pluginFrameBrowser(t, browser, "images");
   const { evaluate, waitFor, click } = frame;
   await command("Emulation.setDeviceMetricsOverride", { width: 1360, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -53,6 +51,10 @@ async function openImages(t: TestContext) {
   const value = (field: Field) => evaluate<string>(`document.querySelector(${JSON.stringify(field.selector)}).value`);
   const images = {
     received, evaluate, waitFor, click, value,
+    /** An image-api account in the Home, made the way the settings make one; nothing is bound until the person picks it on the card. */
+    account: (token: string) => withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "image-api", displayName: "图片测试账号", token })).connection_id,
+    /** The person picks `accountId` on the platform connection card that saving the service shows in the generate area (decision 98). */
+    pinOnCard: (accountId: string) => pickImageAccountOnCard(browser, { evaluate, waitFor }, accountId),
     /** Clicks into the field, selects what it holds, and types `text` as Chrome's input does (one insertion, as a paste or a committed word is). */
     async type(field: Field, text: string, replace = true) {
       await click(field.selector);
@@ -85,7 +87,7 @@ async function openImages(t: TestContext) {
       await waitFor("document.querySelector('[data-images-advanced]').open");
       await click(`[data-images-format="${format}"]`);
       await images.type(NAME, name);
-      await evaluate(`document.querySelector('[data-images-connection-url]').value = 'http://127.0.0.1:${address.port}/v1'`);
+      await evaluate(`document.querySelector('[data-images-connection-url]').value = '${provider.origin}/v1'`);
       await images.type(MODEL, model);
       await click("[data-images-save-connection]");
       await waitFor("!document.querySelector('[data-images-dialog]').open", 15_000);
@@ -149,7 +151,10 @@ test("BL-985: the five Images fields take exactly the service's limit in charact
 
 test("BL-985: what the page submits is within the service's limits: a prompt of 32,000 🟢 and a size of 64 go through whole, a longer one set by the page stops at the form", { timeout: 240_000 }, async t => {
   const images = await openImages(t); if (!images) return;
+  // Images uses only keyed services (decision 98): the person picks an account for the new service on the connection card.
+  const account = images.account("fixture-image-key");
   await images.saveService("整字服务", "fixture-image", "openai-images");
+  await images.pinOnCard(account);
   await images.waitFor("!document.querySelector('[data-images-size-field]').hidden");
   const prompt = wide.repeat(32_000), size = wide.repeat(64);
   await images.type(PROMPT, prompt);

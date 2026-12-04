@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
-import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionHandlerBinding, type ActionProviderRegistration, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PROJECT_GUIDANCE_PROVIDER_ID, PROJECT_GUIDANCE_READ_PERMISSION, projectGuidanceActions as a, type ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { createProjectGuidance } from "@molis-ai/molis-work-module-projects";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalSqliteJournal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+
+/** What this project platform provider registers, reserved from the Host's start (`platformActions()`). */
+export const PROJECT_GUIDANCE_DEFINITIONS: readonly ActionDefinition[] = Object.values(a);
 
 /**
  * A project's guidance (specs/plugin-equal-standing/contract-design.md §9): the platform's own provider over the project library, whichever
@@ -24,7 +27,7 @@ export function projectGuidanceActionProvider(projectId: string, db: SqliteDatab
     bindActionHandler(a.update, async (input, caller) => { const who = actor(caller); await caller.beforeEffect(); return store.update(projectId, who, input); }),
   ];
   return { provider: { provider_id: PROJECT_GUIDANCE_PROVIDER_ID, title: "项目长期说明", kind: "system", project_id: projectId },
-    definitions: Object.values(a), handlers };
+    definitions: PROJECT_GUIDANCE_DEFINITIONS, handlers };
 }
 
 /**
@@ -37,7 +40,7 @@ export const pinnedProjectGuidanceRead = { ...a.read, provider_id: PROJECT_GUIDA
 
 export async function readProjectGuidance(client: ActionClient, reference: LocalHostProjectReference): Promise<ProjectGuidanceView> {
   const provider_id = PROJECT_GUIDANCE_PROVIDER_ID;
-  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", project_id: reference.project_id,
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id,
     permissions: [PROJECT_GUIDANCE_READ_PERMISSION], allowed_actions: [{ capability_id: a.read.capability_id, version: a.read.version, provider_id }] };
   return await client.invoke(caller, { ...a.read, provider_id }, {}) as ProjectGuidanceView;
 }

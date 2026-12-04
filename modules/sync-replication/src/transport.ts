@@ -7,12 +7,12 @@ import {syncError} from './sync-errors.js';
  * Stop waiting the moment the request is cancelled, whatever the injected `fetch` does with its signal: a device stop or
  * sign-out waits for the operation holding the sync lock, so a response that never comes must not hold that lock.
  */
-function untilAborted(pending:Promise<Response>,signal:AbortSignal):Promise<Response>{
+function untilAborted<T>(pending:Promise<T>,signal:AbortSignal):Promise<T>{
   if(signal.aborted){
     pending.catch(()=>undefined);
     return Promise.reject(signal.reason);
   }
-  return new Promise<Response>((resolve,reject)=>{
+  return new Promise<T>((resolve,reject)=>{
     const stop=()=>reject(signal.reason);
     signal.addEventListener('abort',stop,{once:true});
     pending.finally(()=>signal.removeEventListener('abort',stop)).then(resolve,reject);
@@ -28,9 +28,9 @@ export function syncTransport(ports:{
   authority():SyncAuthority;
   assert():void;
   backoff:ReturnType<typeof syncTransportBackoff>;
-  onWrite():void;
+  onWrite():()=>void;
 }){
-  const send=async(route:string,body?:string|Buffer,method=body===undefined?'GET':'POST',type='application/json',check=ports.assert)=>{
+  const send=async(route:string,body?:string|Buffer,method=body===undefined?'GET':'POST',type='application/json',check=ports.assert,after?:number)=>{
     const canSend=()=>{
       check();
       if(ports.cycleAbort?.()?.aborted)throw ports.backoff.currentError();
@@ -43,18 +43,18 @@ export function syncTransport(ports:{
     };
     canSend();
     const authority=ports.authority();
-    const token=await authority.accessToken();
-    canSend();
-    if(method!=='GET')ports.onWrite();
     const timeout=type==='application/octet-stream'?45_000:15_000;
     const cycleSignal=ports.cycleAbort?.();
     const signals=[authority.signal,ports.abort(),AbortSignal.timeout(timeout)];
     if(cycleSignal)signals.push(cycleSignal);
     const signal=AbortSignal.any(signals);
+    const token=await untilAborted(authority.accessToken(),signal);
+    canSend();
+    const finishWrite=method==='GET'?undefined:ports.onWrite();
     let response:Response;
     try{
       response=await untilAborted(ports.fetch()(new URL(route,ports.endpoint()),{
-        method,signal,redirect:'error',headers:{Authorization:`Bearer ${token}`,'Content-Type':type},
+        method,signal,redirect:'error',headers:{Authorization:`Bearer ${token}`,'Content-Type':type,...(after===undefined?{}:{'x-molis-sync-after':String(after)})},
         ...(body===undefined?{}:{body}),
       }),signal);
     }catch(error){
@@ -63,19 +63,22 @@ export function syncTransport(ports:{
       const backoffError=ports.backoff.offline(error);
       ports.onBackoff?.();
       throw backoffError;
-    }
+    }finally{finishWrite?.();}
     check();
     try{
-      await ports.backoff.check(response,check);
+      await untilAborted(ports.backoff.check(response,()=>{
+        signal.throwIfAborted();
+        check();
+      }),signal);
     }catch(error){
       if(isTransportBackoff(error))ports.onBackoff?.();
       throw error;
     }
-    return response;
+    return {response,signal};
   };
-  const request=async<T=unknown>(route:string,body?:unknown,method=body===undefined?'GET':'POST',check=ports.assert):Promise<T>=>{
-    const response=await send(route,body===undefined?undefined:JSON.stringify(body),method,'application/json',check);
-    const text=await response.text();
+  const request=async<T=unknown>(route:string,body?:unknown,method=body===undefined?'GET':'POST',check=ports.assert,after?:number):Promise<T>=>{
+    const {response,signal}=await send(route,body===undefined?undefined:JSON.stringify(body),method,'application/json',check,after);
+    const text=await untilAborted(response.text(),signal);
     check();
     if(text.length>4*1024*1024)throw new Error('SYNC_RESPONSE_TOO_LARGE');
     let result:Record<string,unknown>;
@@ -92,5 +95,13 @@ export function syncTransport(ports:{
     }
     return result as T;
   };
-  return {send,request};
+  const binary=async(route:string,body:Buffer|undefined,check:()=>void)=>{
+    const {response,signal}=await send(route,body,body===undefined?'GET':'PUT','application/octet-stream',check);
+    if(!response.ok)throw syncError('invalid','同步附件传输失败');
+    const bytes=new Uint8Array(await untilAborted(response.arrayBuffer(),signal));
+    check();
+    if(bytes.byteLength>4*1024*1024)throw syncError('limit','同步附件分块过大');
+    return bytes;
+  };
+  return {binary,request};
 }

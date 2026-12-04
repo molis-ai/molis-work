@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LocalHost, LocalProjectDatabase, createPluginPlatform, homeStores, seedDemoBoard, DEMO_PROJECT_ID, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, LocalProjectDatabase, createPluginPlatform, homeStores, seedDemoBoard, DEMO_PROJECT_ID, hostDependencyCheck, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { projectDirectories, withoutRoles } from "./fixtures/plugin-actions.js";
@@ -16,14 +16,16 @@ import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 // W2-18-CODING-EFFECT-01: production action/route, Host capability bridge, SDK read and both owner stores.
 for (const output of ["report", "changeset", "plan"] as const) for (const stop of ["cancel", "revoke", "replace"] as const)
   test(`Coding ${output} has no late commit after ${stop} during a real SDK read${output === "plan" ? " (W5-01-CODING-18: the plan row of the session library too)" : ""}`, { timeout: 30_000 }, async t => {
     const home = await mkdtemp(join(tmpdir(), "coding-effect-")); await seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "fixture" }]); seedDemoBoard(join(home, "project.db")); const store = new LocalProjectDatabase(join(home, "project.db"));
     const sessions = codingSessions(store), reviews = new AgentReviewQueue(), agentHost = new AgentHost({ reviews });
-    const adapter = await createPrologueNodeAdapter({ app: { appId: "0d50f2c3-e712-4874-b77d-f84690501e9b", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: reviews,
-      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" }); agentHost.register(adapter);
+    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "0d50f2c3-e712-4874-b77d-f84690501e9b", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: reviews,
+      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" }); agentHost.register(adapter);
     const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} } }), reference = { project_id: DEMO_PROJECT_ID, storage_key: join(home, "project.db") };
     registerAgentHostCapabilities({ register: (definition, handler) => local.registerAction(definition, handler) }, {
       agentHost: () => agentHost, projectId: () => DEMO_PROJECT_ID, authority: () => ({ manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [home] }),
@@ -51,10 +53,10 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
     });
     const platform = createPluginPlatform({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", db: store.db, artifacts, processItems, ui: new UiHost(), home: { directory: home, completeText: () => undefined, stores: homeStores() },
       actions: { registry, client, project_id: DEMO_PROJECT_ID }, dependencyCheck: hostDependencyCheck(local.client(reference)), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest) });
-    await platform.start([{ definition: createCodingPlugin(), trust: { level: "host" }, grants: ["search:read", "goals:read", "goals:write", "artifact:read", "artifact:write", "knowledge:read", "model:read", "storage:private", "workspace:read", "review:git-worktree", "review:git-integration"] }]);
+    await platform.start([{ definition: registerHostCode(createCodingPlugin()), grants: ["search:read", "goals:read", "goals:write", "artifact:read", "artifact:write", "knowledge:read", "model:read", "storage:private", "workspace:read", "review:git-worktree", "review:git-integration"] }]);
     t.after(async () => { releaseRead(); await platform.closeCoordination(); for (const id of platform.supervisor.enabledPluginIds()) { const active = platform.supervisor.state(id); platform.supervisor.revoke(id); if (active?.install_id) await platform.runtime.stop(active.install_id); }
       await local.close(); await adapter.close(); store.close(); await rm(home, { recursive: true, force: true }); });
-    t.mock.method(globalThis, "fetch", async () => cogniaModelResponse(JSON.stringify({ title: "Fixture plan", steps: [{ title: "Read fixture", acceptance: "Keep source" }], blockers: "", change_reason: "" })));
+    const modelEndpoint = await loopbackModel(t, async () => cogniaModelResponse(JSON.stringify({ title: "Fixture plan", steps: [{ title: "Read fixture", acceptance: "Keep source" }], blockers: "", change_reason: "" })));
     const router = platform.router(), path = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/app";
     await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "Fixture", runtime_id: "prologue", at: new Date().toISOString() });
     const started = await router.dispatch({ method: "POST", pathname: path + "/runs", actor_id: "web-user", body: { task: "Plan the fixture", intent: "plan", workspace_id: "work", provider_id: "fixture", model_id: "fixture" } });
@@ -76,7 +78,7 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
       if (stop === "cancel") controller.abort(); else if (stop === "revoke") valid = false;
       else {
         assert.ok(production); assert.ok(unregisterProduction);
-        const definition = (await client.discover({ actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user", permissions: ["artifact:read", "artifact:write", "storage:private"] })).find(row => row.capability_id === target);
+        const definition = (await client.discover({ actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] })).find(row => row.capability_id === target);
         assert.ok(definition); unregisterProduction();
         registry.registerProvider({ provider: { provider_id: platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!, plugin_install_id: platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!, title: "Replacement", kind: "plugin", project_id: DEMO_PROJECT_ID },
           definitions: [definition], handlers: [{ ...production, handle: () => ({}) }] });

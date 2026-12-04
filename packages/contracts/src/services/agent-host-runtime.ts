@@ -4,7 +4,7 @@ import type { AgentMemoryExecutionControl, AgentMemoryCapability } from "./agent
 import type { AgentRecoveryCapability, AgentScheduleCapability, AgentCheckpointsCapability, AgentMcpLibrary, AgentSubagentsCapability } from "./agent-host-ports.js";
 import type { AgentCreateSessionRequest, AgentStartExecution, AgentStartRequest } from "./agent-host-start.js";
 import type { AgentSessionView, AgentSessionStatus, AgentRunHandle, AgentRunView, AgentRunControl, AgentCommandOutputRef, AgentCommandOutput, AgentWriteCheckResult } from "./agent-host-run-view.js";
-import type { AgentProjectWorkCapability, AgentSessionMessagesCapability, AgentBackgroundCapability } from "./agent-host-session.js";
+import type { AgentProjectBoardCapability, AgentSessionMessagesCapability, AgentBackgroundCapability } from "./agent-host-session.js";
 import type { AgentCollaborationPort } from "./agent-collaboration.js";
 import type { AgentOriginalInput, AgentOriginalInputRef } from "./agent-inputs.js";
 
@@ -156,9 +156,26 @@ export interface AgentSessionLifecycleCapability {
    * This grants no read/write or model permission. Used only to reconcile an already accepted fixed deletion. */
   readOwner?(session: AgentSessionRef): Promise<AgentSessionView["owner"] | undefined>;
   read(session: AgentSessionRef): Promise<{ owner: AgentSessionView["owner"]; view: AgentSessionLifecycleView }>;
+  /** Archiving ends the conversation first (`end`): its round stops and its unfinished cells are cancelled. */
   archive(session: AgentSessionRef): Promise<AgentSessionLifecycleView>;
   unarchive(session: AgentSessionRef): Promise<AgentSessionLifecycleView>;
+  /**
+   * The conversation ends (its last tab closed, archived): the round running in it stops first, then every unfinished cell
+   * of its board is cancelled and its cell on the project board taken down. Opening it again goes on as usual.
+   */
+  end(session: AgentSessionRef): Promise<AgentConversationEnded>;
+  /** The conversation is deleted: it ends, and its board goes with its cell on the project board. */
+  remove(session: AgentSessionRef): Promise<AgentConversationEnded>;
+  /**
+   * A project is deleted: every conversation it holds ends and goes for good, with its sub-tasks and what it stored for
+   * reading later (command receipts, large tool outputs, reviews), then the project board. Running it again is fine. A
+   * conversation whose record cannot be read fails the call rather than staying behind unnoticed.
+   */
+  removeProject(projectId: string): Promise<void>;
 }
+
+/** What ending a conversation stopped: the cells it cancelled (none when nothing was unfinished). */
+export interface AgentConversationEnded { cancelled: Array<{ cell: string; title: string }> }
 
 export interface AgentRuntimeAdapter {
   /** Trusted Host commit scope through the runtime's asynchronous preparation; never an Agent payload. */
@@ -180,7 +197,7 @@ export interface AgentRuntimeAdapter {
   /** True while the original start, recovery or publication still owns this session's transition. */
   sessionTransitionPending?(session: AgentSessionRef): boolean;
   /** The project's work under way, when this Runtime keeps it. */
-  readonly projectWork?: AgentProjectWorkCapability;
+  readonly projectBoard?: AgentProjectBoardCapability;
   /** Messages between the project's sessions, when this Runtime carries them. */
   readonly messages?: AgentSessionMessagesCapability;
   /** What the project's sessions wait for and how they go on, when this Runtime keeps a task graph. */

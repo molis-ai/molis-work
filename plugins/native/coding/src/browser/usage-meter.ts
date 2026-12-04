@@ -1,4 +1,4 @@
-import { activeUiLocale, format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { errorMessage } from "./dom.js";
 import type { PagePorts } from "./types.js";
 
@@ -118,7 +118,7 @@ function drawUsage({ panel }: PanelParts, total: UsageTotal) {
 }
 
 /** The line the person sets for the session, and how much of it is spent. */
-function drawBudget({ ports, panel, budgetSaved, setBudgetDirty }: PanelParts, data: UsageData, draftValue?: string) {
+function drawBudget({ ports, panel, budgetSaved, setBudgetDirty }: PanelParts, data: UsageData) {
   const { lifetime, api, current, status, refresh } = ports;
   const budget = data.budget, spent = spentOf(data);
   const limit = section(panel, uiText.text("coding.meter.budget")), form = el("form", "coding-meter-budget"), input = el("input", "mw-input"), save = el("button", "mw-btn mw-btn--secondary", uiText.text("coding.meter.save"));
@@ -127,7 +127,7 @@ function drawBudget({ ports, panel, budgetSaved, setBudgetDirty }: PanelParts, d
   input.step = "any";
   input.inputMode = "decimal";
   input.placeholder = uiText.text("coding.meter.no-budget");
-  input.value = draftValue !== undefined ? draftValue : (budget ? String(budget.tokens / 1e4) : "");
+  input.value = budget ? String(budget.tokens / 1e4) : "";
   input.setAttribute("aria-label", uiText.text("coding.meter.budget-label"));
   save.type = "submit";
   form.append(input, el("span", "", uiText.text("coding.meter.budget-unit")), save);
@@ -169,7 +169,7 @@ export function usageMeter(ports: UsageMeterPorts): UsageMeter {
   const root = q("[data-coding-meter]"), toggle = q("[data-coding-meter-toggle]"), panel = q("[data-coding-meter-panel]"), fill = q<SVGElement>("[data-coding-meter-fill]"), label = q("[data-coding-meter-label]");
   const summaryBox = el("div"), budgetBox = el("div");
   let view: MeterView | null = null, owner = "", warned = "", quiet = true;
-  let drawnKey = "", drawnLocale: string | undefined, budgetDirty = false;
+  let drawnKey = "", budgetDirty = false;
   // The meter stays out of the way until the context or the budget is close to its limit, or the person opens it
   // (the palette's 「上下文与用量」); screen-polish §6.3.
   const show = () => { root.hidden = !view?.run || (quiet && panel.hidden); root.dataset.available = String(Boolean(view?.run)); };
@@ -185,18 +185,14 @@ export function usageMeter(ports: UsageMeterPorts): UsageMeter {
       budgetDirty = dirty;
     },
   };
-  const panelKey = (next: MeterView) => JSON.stringify([activeUiLocale(), owner, next.data.run_count, next.data.usage_total, next.data.budget, next.data.next_history, next.data.compact_requested, next.run?.frozen?.model_context, next.run?.usage?.context]);
+  const panelKey = (next: MeterView) => JSON.stringify([owner, next.data.run_count, next.data.usage_total, next.data.budget, next.data.next_history, next.data.compact_requested, next.run?.frozen?.model_context, next.run?.usage?.context]);
   const draw = (force = false) => {
     if (!view) return;
     const nextKey = panelKey(view);
     if (!force && nextKey === drawnKey) return;
-    const localeNow = activeUiLocale() ?? undefined, localeChanged = drawnLocale !== localeNow;
     const existingInput = budgetBox.querySelector<HTMLInputElement>("form.coding-meter-budget input");
     const budgetActive = Boolean(existingInput && budgetBox.contains(document.activeElement));
-    const draftValue = existingInput && (budgetActive || budgetDirty) ? existingInput.value : undefined;
-    const selection = existingInput && document.activeElement === existingInput ? [existingInput.selectionStart, existingInput.selectionEnd] as const : null;
     drawnKey = nextKey;
-    drawnLocale = localeNow;
     if (!summaryBox.isConnected || !budgetBox.isConnected) {
       panel.replaceChildren(summaryBox, budgetBox);
     }
@@ -204,7 +200,7 @@ export function usageMeter(ports: UsageMeterPorts): UsageMeter {
     drawContext({ ...parts, panel: summaryBox }, view);
     if (view.data.usage_total) {
       drawUsage({ ...parts, panel: summaryBox }, view.data.usage_total);
-      if (!force && (budgetActive || budgetDirty) && budgetBox.childElementCount > 0 && !localeChanged) {
+      if (!force && (budgetActive || budgetDirty) && budgetBox.childElementCount > 0) {
         const note = budgetBox.querySelector<HTMLElement>(".coding-meter-note");
         if (note) {
           const budget = view.data.budget, spent = spentOf(view.data);
@@ -212,14 +208,7 @@ export function usageMeter(ports: UsageMeterPorts): UsageMeter {
         }
       } else {
         budgetBox.replaceChildren();
-        drawBudget({ ...parts, panel: budgetBox }, view.data, localeChanged ? draftValue : undefined);
-        if (localeChanged && selection) {
-          const nextInput = budgetBox.querySelector<HTMLInputElement>("form.coding-meter-budget input");
-          if (nextInput) {
-            nextInput.focus({ preventScroll: true });
-            try { nextInput.setSelectionRange(selection[0], selection[1]); } catch { /* number input may reject setSelectionRange */ }
-          }
-        }
+        drawBudget({ ...parts, panel: budgetBox }, view.data);
       }
     } else {
       budgetBox.replaceChildren();

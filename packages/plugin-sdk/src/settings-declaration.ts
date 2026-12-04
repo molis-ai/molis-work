@@ -8,7 +8,7 @@ import {
 import { isId, isText } from "./action-declarations.js";
 import { quoted, validVersion } from "./declaration-problems.js";
 import { canonicalJsonText } from "./json-value.js";
-import { assertJson, assertSchema, isJsonObject, type SandboxSchemaFailure } from "./sandbox-schema.js";
+import { assertJson, assertJsonSchema, isJsonObject, type JsonSchemaFailure } from "./json-schema.js";
 import { textRefProblems, tryOwnedTextRef } from "./ui/text-ref.js";
 import { draftTextOwner, type TextOwner } from "./ui/text-owner.js";
 
@@ -55,7 +55,7 @@ function settingsAction<Input>(options: SettingsActionOptions, scope: ActionMeta
 }
 
 const root = "settings_entries";
-const schemaFailure: SandboxSchemaFailure = (_kind, reason) => { throw pluginErrors.declaration_invalid(reason); };
+const schemaFailure: JsonSchemaFailure = (_kind, reason) => { throw pluginErrors.declaration_invalid(reason); };
 
 /** The actions must be the declarations of the same owner that declares these setting entries. */
 export function validateSettingsDeclaration(manifest: {
@@ -140,7 +140,7 @@ function entryProblems(value: unknown, owner: TextOwner | null): PluginDeclarati
     }
     problems.push(...wordProblems(entry.title, owner, `${at}.title`));
     if (entry.summary !== undefined) problems.push(...wordProblems(entry.summary, owner, `${at}.summary`));
-    try { assertSchema(entry.schema, schemaFailure); }
+    try { assertJsonSchema(entry.schema, schemaFailure); }
     catch (error) { problems.push({ path: `${at}.schema`, reason: error instanceof Error ? error.message : "设置值 schema 无效" }); }
   }
   return problems;

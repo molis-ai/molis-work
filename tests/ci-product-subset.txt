@@ -267,7 +267,6 @@ tests/plugin-artifact-client.test.ts
 tests/plugin-authoring.test.ts
 tests/plugin-capability-availability.test.ts
 tests/plugin-catalog-companions.test.ts
-tests/plugin-composition.test.ts
 tests/plugin-dependency-resolution.test.ts
 tests/plugin-durable-coordination.test.ts
 tests/plugin-event-recovery.test.ts
@@ -277,7 +276,6 @@ tests/plugin-input-graph.test.ts
 tests/plugin-isolation-restart.test.ts
 tests/plugin-lifecycle-states.test.ts
 tests/plugin-market-catalog.test.ts
-tests/plugin-model-generation.test.ts
 tests/plugin-model-selection.test.ts
 tests/plugin-notification-bell.test.ts
 tests/plugin-package.test.ts
@@ -355,14 +353,12 @@ tests/demo-plugin-sample.test.ts
 tests/desktop-shell-bootstrap.test.ts
 tests/diff-plugin.test.ts
 tests/document-import-providers.test.ts
-tests/draft-dialogue-boundaries.test.mjs
 tests/execution-lifetime.test.ts
 tests/form-draft-questions.test.ts
 tests/form-draft-retry.test.ts
 tests/form-fillpage-answer-length.test.ts
 tests/functions-agent-references.test.ts
 tests/functions-version-contract.test.ts
-tests/generated-action-costs.test.ts
 tests/generated-plugin-prompts.test.ts
 tests/git-operation-review.test.ts
 tests/git-plugin.test.ts
@@ -423,7 +419,6 @@ tests/server-database-baseline.test.ts
 # PG-026-S1-S3-8: original registration failure keeps the copy; changed originals refuse processing.
 tests/shelf-original-feedback-http.test.ts
 tests/shelf-settings.test.ts
-tests/shelf-terminal-recovery.test.ts
 tests/soft-workbench-refinement.test.ts
 tests/system-search-artifact-open.test.ts
 tests/system-search.test.ts
@@ -527,3 +522,8 @@ tests/git-worktrees.test.ts
 tests/cli-goals-actions.test.ts
 tests/feed-out-rules.test.ts
 tests/connector-call-control.test.ts
+
+# Goal transport and trusted-review refusals that replaced the boundary scans (113-2, user 12-03): the behavior rejections themselves.
+tests/resident-management-actions.test.ts
+tests/management-door-identity.test.ts
+tests/goal-management-identity.test.ts

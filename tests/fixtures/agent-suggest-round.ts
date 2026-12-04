@@ -6,6 +6,8 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { sameProjectBoards } from "./board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 export const NOTES_WRITE: ActionView = { capability_id: "fixture.notes.write", version: 1, operation: "command",
   provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true },
@@ -44,14 +46,14 @@ export async function suggestRound(t: TestContext) {
   const turns: Turn[] = [], requests: Body[] = [];
   const counts = { invoked: 0, checked: 0 };
   let available: ActionView[] = [NOTES_WRITE, NOTES_DELETE];
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as Body;
     requests.push(body);
     return turns.shift()?.(body) ?? reply();
   });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const make = () => createPrologueNodeAdapter({ app: { appId: "497bc819-6ee3-4b9b-aaf4-246fb8b36d15", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "497bc819-6ee3-4b9b-aaf4-246fb8b36d15", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter = await make(); host.register(adapter);
   const owner = { project_id: "project", plugin_id: "caller", install_id: "i", actor_id: "user" }, directory = { canonical_path: home, realpath_verified: true };
   const authority = (execution: "read-only" | "workspace-write", hostTools: string[]): AgentStartAuthority => ({ authorizedDirectories: [home],

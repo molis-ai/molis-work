@@ -1,3 +1,4 @@
+import { registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type {
@@ -5,6 +6,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { ownersOf } from "./fixtures/isolated-host.js";
 
 const pluginId = "080f81e9-82e1-416f-854a-6129b37fd6da";
 const action: ActionDefinition = { capability_id: "callbackcontext.read", version: 1, operation: "query", action: {
@@ -31,14 +33,14 @@ test("BRC-01 BSH-12 · each Runtime callback copies references on its first read
   // The port receives the actual bindings the Kernel dispatches. Calling them here also exposes the empty-list shape,
   // which the Kernel normally rejects before selecting any action.
   const runtime = new PluginRuntime(undefined, undefined, {
-    hostIds: new Set([pluginId]), actions: { project_id: "sample", registry: {
+    owners: ownersOf([definition]), actions: { project_id: "sample", registry: {
       registerProvider(registration) {
         registrations.push(registration);
         return () => { registrations.pop(); };
       },
     } },
   });
-  const install = runtime.install({ definition, deployment: "local", trust: { level: "host" } }).install;
+  const install = runtime.install({ definition: registerHostCode(definition), deployment: "local" }).install;
   t.after(async () => { await runtime.stop(install.install_id); });
   assert.equal((await runtime.start(install.install_id)).install.state, "running");
   const [registered] = registrations;
@@ -51,7 +53,7 @@ test("BRC-01 BSH-12 · each Runtime callback copies references on its first read
     sceneRead: (caller: ActionExecutionContext) => consumer.bindings(caller),
     sceneWrite: (caller: ActionExecutionContext) => consumer.consume(caller, {}, true, { binding }),
   };
-  const caller: ActionExecutionContext = { actor_id: "person", audience: "user", project_id: "sample", permissions: [], beforeEffect: async () => undefined };
+  const caller: ActionExecutionContext = { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "sample", permissions: [], beforeEffect: async () => undefined };
   let copies = 0;
   // The symbol is not read by authorization or JSON. The original getter runs when a reference is copied by spread.
   const copied = Symbol("reference copy");

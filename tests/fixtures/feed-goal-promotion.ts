@@ -14,7 +14,7 @@ export const PROJECT = "project-feed-promotion";
 export function fixture(titles: string[], options: { disableGoals?: () => boolean; disableFeed?: () => boolean } = {}) {
   const home = mkdtempSync(join(tmpdir(), "molis-work-feed-promotion-"));
   const databasePath = join(home, "project.db");
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null,
     actionAvailability: (_caller, view) => options.disableGoals?.() && view.provider.plugin_id === GOALS_PLUGIN_ID
       ? { available: false, code: "actions.plugin_disabled", reason: "Goals 已从项目移除" }
       : options.disableFeed?.() && view.provider.plugin_id === FEED_PLUGIN_ID ? { available: false, code: "actions.plugin_disabled", reason: "Feed 已从项目移除" } : { available: true } });
@@ -28,9 +28,9 @@ export function fixture(titles: string[], options: { disableGoals?: () => boolea
   seed.close();
   const reference = molisWorkHostProjectReference({ databasePath, projectId: PROJECT });
   const permissions = [...new Set([...feedManifest.permissions.map(entry => entry.permission), "goals:read", "goals:write", "context-ledger:write"])];
-  const person: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", permissions };
+  const person: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions };
   const runtime: ActionCallContext = { actor_id: "runtime:promoter", audit_actor_id: "runtime:promoter:session", runtime_session_id: "session",
-    actor_kind: "runtime", audience: "agent", project_id: PROJECT, permissions };
+    actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" }, project_id: PROJECT, permissions };
   const client = host.actionClient(reference);
   return { home, databasePath, items, host, reference, client, person: bindActionClient(client, () => person), runtime: bindActionClient(client, () => runtime),
     personContext: person, runtimeContext: runtime, done: async () => { await host.close(); rmSync(home, { recursive: true, force: true }); } };

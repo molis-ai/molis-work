@@ -30,6 +30,21 @@ export declare function clampTo(value: number, limit: number, length: number): n
 
 export declare const codeOf: (error: unknown) => string | undefined;
 
+export declare function composerKey(event: {
+    key: string;
+    metaKey?: boolean;
+    ctrlKey?: boolean;
+    shiftKey?: boolean;
+    altKey?: boolean;
+    isComposing?: boolean;
+    keyCode?: number;
+}, submitKeys?: boolean): "send" | "after-run" | null;
+
+export declare function composing(event: {
+    isComposing?: boolean;
+    keyCode?: number;
+}): boolean;
+
 export declare function contentHtml(markup: string, ownerDocument?: Document): string;
 
 export declare function durationMs(raw: string, fallback: number): number;

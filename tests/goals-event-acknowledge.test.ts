@@ -8,7 +8,6 @@ import { LocalMcpServer, MolisWorkLocalHost, createMolisWorkLocalHost, molisWork
 import { GOALS_PLUGIN_ID, goalsActions, renderWorkEventBody } from "@molis-ai/molis-work-plugin-goals";
 import { withGoalLocale } from "./goals-page-mount.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { RECEIPT_WORDS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAvailability, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { GoalWorkEventRecord } from "@molis-ai/molis-work-plugin-goals/contract";
@@ -77,14 +76,14 @@ async function hostRig(label: string, plugin?: ReturnType<typeof goalsPlugin>) {
     const seen: HostPluginCaller[] = [];
     host.actionRegistry(ref).registerProvider({ provider: { provider_id: "goals-ack-probe", title: "探针", kind: "system" }, definitions: [PROBE],
       handlers: [{ ...PROBE, handle(context) { seen.push(context.host_plugin!); return null; } }] });
-    await host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id, permissions: [] }, ref);
+    await host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id, permissions: [] }, ref);
     const started = plugin.contexts.at(-1);
     assert.ok(started?.services?.actions, "the plugin has started and reaches actions through its own SDK");
     await started.services.actions.invoke(PROBE, {});
     const issued = seen.at(-1);
     assert.ok(issued, "the probe saw the plugin's call");
     assert.equal(issued.plugin_id, plugin.definition.manifest.plugin_uuid, "the caller is the one the Host issued that plugin");
-    return { actor_id: issued.actor_id, actor_kind: "user", project_id, audience: "plugin", permissions, plugin_install_id: issued.install_id, host_plugin: issued };
+    return { actor_id: issued.actor_id, actor_kind: "user", project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: issued.plugin_id }, permissions, plugin_install_id: issued.install_id, host_plugin: issued };
   };
   const withHostCatalog = host.configurePersonalPlanning(home, withCatalog);
   return { home, project_id, database_path: project.database_path, ref, host, actions, person, gate, events, acknowledged, cursor, newGoal, input, pluginCaller, withCatalog: withHostCatalog,
@@ -252,9 +251,9 @@ test("RCPT-379: who is speaking comes from the call alone; a Runtime with no sta
     }
 
     // The channel and the session are read from the context: the assistant's session, a Coding Agent with none, an MCP client by its Runtime.
-    const assistant: ActionCallContext = { actor_id: "assistant", audit_actor_id: "assistant:work-7", runtime_session_id: "asst-session-0001", actor_kind: "runtime", audience: "agent",
+    const assistant: ActionCallContext = { actor_id: "assistant", audit_actor_id: "assistant:work-7", runtime_session_id: "asst-session-0001", actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" },
       project_id: r.project_id, permissions: ["goals:read", "goals:write"] };
-    const coding: ActionCallContext = { actor_id: "agent:codex", actor_kind: "runtime", audience: "agent", project_id: r.project_id, permissions: ["goals:read", "goals:write"] };
+    const coding: ActionCallContext = { actor_id: "agent:codex", actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" }, project_id: r.project_id, permissions: ["goals:read", "goals:write"] };
     const unnamed = { ...mcp, actor_id: "client-without-runtime", audit_actor_id: "client-without-runtime:s1" };
     const writers: Array<[string, ActionCallContext, object]> = [
       ["assistant", assistant, { channel: "assistant", runtime_id: null, session_id: "asst-session-0001" }],
@@ -344,7 +343,7 @@ test("RCPT-382: the timeline says which session read what, how it will be handle
     const page = await r.person.invoke(goalsActions.historyItem, { goal_id, item_id: said.event_id });
     assert.ok(page, "the timeline opens the record");
     assert.ok(page.html.includes(`Claude Code 会话 ack-sess 在记录进度 ${note.observed_event_cursor} 读到了你的笔记「${reference.title}」`), page.html);
-    for (const part of [`处理方式：${RECEIPT_WORDS.TREATMENT["later-step"]}`, SAID, "AI 自己说的，Molis 没有核对", `data-locate-event="${note.event_id}"`, "定位到被说明的记录"]) {
+    for (const part of ["处理方式：留到后面某一步", SAID, "AI 自己说的，Molis 没有核对", `data-locate-event="${note.event_id}"`, "定位到被说明的记录"]) {
       assert.ok(page.html.includes(part), `the card shows ${part}`);
     }
 

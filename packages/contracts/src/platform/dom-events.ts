@@ -65,10 +65,6 @@ export const PAGE_STATE_OWNERS = {
     files: ["apps/workbench/src/browser/characters/task-picker.ts"],
     state: "The task's role picker and its default and editor modes.",
   },
-  "document-language": {
-    files: ["apps/workbench/src/browser/language-entry.ts", "apps/workbench/src/browser/plugin-frame/language-child.ts", "packages/im-ui/src/browser/locale.ts"],
-    state: "The displayed words and language of one document.",
-  },
   "side-panel": {
     files: ["apps/workbench/src/side-panel-context.ts", "apps/workbench/src/side-panel.ts", "apps/workbench/src/side-panel-browser.ts", "apps/workbench/src/side-panel-files.ts", "apps/workbench/src/side-panel-help.ts"],
     state: "The right side's views, their documents and what each was asked to show (a file, a web page, help text, the browser held by the person or by a Work). Whether it is open, its tabs, the current one and its width are the tab workspace's state, not this owner's.",
@@ -146,8 +142,8 @@ export const PAGE_STATE_OWNERS = {
     state: "The effective Home appearance that this document has finished preparing and rendered.",
   },
   shelf: {
-    files: ["modules/shelf/src/surface/browser/document.ts", "modules/shelf/src/surface/browser/tui.ts", "modules/shelf/src/surface/browser/terminal.ts", "modules/shelf/src/surface/browser/settings/reload.ts"],
-    state: "The Shelf surface: its list and selection, the notice line and the input to the terminal Agent.",
+    files: ["modules/shelf/src/surface/browser/document.ts", "modules/shelf/src/surface/browser/settings/reload.ts"],
+    state: "The Shelf surface: its list and selection and the notice line.",
   },
   "character-run": {
     files: ["apps/workbench/src/browser/characters/import-client.ts"],
@@ -256,6 +252,11 @@ export const DOM_EVENTS = [
     summary: "The input has applied the restored text. Its enclosing workspace may now restore the selection and scroll.",
   },
   {
+    name: "molis-work:draft-flush", kind: "request", owner: "composer-draft", on: "document",
+    detail: "UiDraftFlushDetail (platform/ui)",
+    summary: "The page is about to reload or switch accounts: every mounted input writes its pending draft now instead of waiting for the typing pause, and hands that write to waitUntil. The shell sends it on the top document when the page is prepared (account-transition.ts); a plugin frame sends it on its own document when the page asks it to flush (plugin-frame/drafts.ts), before host.drafts closes, so the draft writes it starts are counted too. Either one reports which typed text is not kept only after the handed writes settle or the page's deadline passes.",
+  },
+  {
     name: "molis-work:item-unreadable", kind: "request", owner: "context-actions", on: "element", bubbles: true,
     detail: "{ itemId }",
     summary: "A plugin surface could not read the item the workbench asked it to show (molis-work:select-item): it is gone, or the plugin is refused the read (no permission, or the project turned the plugin off). The surface says which on itself; the workbench does not name the surface after the item, so the Assistant does not carry it as what the person is looking at. Raised from the surface root and bubbling.",
@@ -269,11 +270,6 @@ export const DOM_EVENTS = [
     name: "molis-work:knowledge-picked", kind: "announcement", owner: "knowledge-picker", on: "document",
     detail: "{ request_id, outcome: 'confirmed' | 'cancelled' | 'unavailable', items: Array<{ ref: MaterialRef, title, hint? }> }",
     summary: "The picker's one answer to request_id. confirmed: items is the person's whole choice, replacing what was chosen before (an empty one clears it); cancelled: they closed it, or another request took its place, and the asking input keeps what it had; unavailable: there is no project here to pick from. Each item is an exact reference: a 成果 version, a piece as its owner indexed it, a folder file as read when ticked, or a quote or snapshot the materials service fixed.",
-  },
-  {
-    name: "molis-work:language-changed", kind: "announcement", owner: "document-language", on: "document",
-    detail: "{ tag: UiLanguageTag }",
-    summary: "This document has applied a new language in place; its existing views can refresh compound words.",
   },
   {
     name: "molis-work:layout-holds", kind: "request", owner: "tab-workspace", on: "document",
@@ -526,22 +522,12 @@ export const DOM_EVENTS = [
   {
     name: "molis:shelf-notice", kind: "request", owner: "shelf", on: "window",
     detail: "{ message }",
-    summary: "Show a one-line notice in the Shelf. Sent by the desktop shell, the native drop wheel and the Shelf's own terminal.",
+    summary: "Show a one-line notice in the Shelf. Sent by the desktop shell and the native drop wheel.",
   },
   {
     name: "molis:shelf-refresh", kind: "request", owner: "shelf", on: "window",
     detail: "{ item_ids? }",
     summary: "Reload the Shelf list and select the last of item_ids. Sent when something landed in the Shelf outside its page (desktop shell, drop wheel, Shelf settings).",
-  },
-  {
-    name: "molis:shelf-send-tui", kind: "request", owner: "shelf", on: "window",
-    detail: "{ item_ids, text? }",
-    summary: "Send the named Shelf items, or text, to the terminal Agent. Sent by the native drop wheel (Rust).",
-  },
-  {
-    name: "molis:shelf-tui-unsent", kind: "announcement", owner: "shelf", on: "window",
-    detail: "{ texts, message }",
-    summary: "The Shelf terminal was not connected, so typed text was not sent; the Shelf puts it back into its input.",
   },
   {
     name: "molis:side-browser-control", kind: "announcement", owner: "side-panel", on: "document",

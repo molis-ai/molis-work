@@ -18,7 +18,6 @@ import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host
 import { UNSTARTED_GENERATION, type HomeDirectoryEntry, type SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import { homeReference as reference, ownerReader, projectHomeDisplay, projectHomePeek, type HomeReadSample } from "./surface-home-display.js";
 import { assertHomeDisplayReader, homeObjectClick, openHomeObject, openProvedHomeObject, stageNavigation } from "./surface-home-open.js";
-import { homeFormDiscovery } from "./surface-home-form-authority.js";
 import { composeSurface, displayValues, preparePositionPlacement, projectSurfaceContext } from "./surface-project-read.js";
 import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
 import { projectRoutePrefix, type ProjectRequestContext } from "./web-project-context.js";
@@ -77,7 +76,7 @@ async function enablePackage({ client, caller, runtime, transport, deliver }: Ho
     requireSynchronous(transport.assert_authority_current?.());
     assertOfferCurrent();
     const now = records.get(target.installation.install_id);
-    if (!now || now.publisher_trust !== "pinned" || now.publisher_signature !== entry.record.publisher_signature || now.plugin_id !== entry.plugin.plugin_id
+    if (!now || now.execution !== "sandbox" || now.publisher_signature !== entry.record.publisher_signature || now.plugin_id !== entry.plugin.plugin_id
       || !sameInstalledRelease(target.installation, now)) throw changed();
   };
   // The lifecycle checks disabled before its first write. After the legitimate enable it still checks this edition, which is now running.
@@ -112,7 +111,7 @@ async function enableMembership({ owner, project, runtime, transport, deliver }:
       card.assertCurrent();
       return;
     }
-    if (!now || now.plugin_id !== entry.plugin.plugin_id || now.publisher_trust !== "host" || now.publisher_signature !== entry.record.publisher_signature
+    if (!now || now.plugin_id !== entry.plugin.plugin_id || now.execution === "sandbox" || now.publisher_signature !== entry.record.publisher_signature
       || !sameInstalledRelease(target.installation, now)) throw changed();
     if (card.isShownMember(member)) return;
     card.assertCurrent();
@@ -206,12 +205,11 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
   const project = projectSurfaceContext(host, owner, homeDirectory, readCatalog);
   return (reference: LocalHostProjectReference, intent: Intent, prefix: string, signal: AbortSignal, deliver: (value: unknown) => void, window?: OfferWindow) => {
     return project(reference, signal, undefined, async context => {
-      const { runtime, transport, caller, metadata, catalog, client } = context;
-      const discovery = homeFormDiscovery(caller, metadata, catalog.entries);
+      const { runtime, transport, caller, client } = context;
       const deadline = intent.kind !== "click" || intent.target.kind === "peek" ? startSurfaceRead(signal) : undefined;
       try {
         const home_order = intent.kind === "click" ? undefined : intent.home_order;
-        const sample = await composeSurface({ ...context, caller: discovery.caller }, { slot: { kind: "home" }, ...(home_order ? { home_order } : {}) }, deadline, discovery.formOnly);
+        const sample = await composeSurface(context, { slot: { kind: "home" }, ...(home_order ? { home_order } : {}) }, deadline);
         requireSynchronous(transport.assert_authority_current?.());
         const deliverCurrent = (result: unknown) => { requireSynchronous(transport.assert_authority_current?.()); deliver(result); };
         if (intent.kind === "read") {

@@ -97,20 +97,23 @@ test("Shelf opens as the side panel's first tab, extracts the sample PDF, and ke
   // 整合 stays on the bar and greys out until a second material joins.
   assert.equal(await evaluate("document.querySelector('[data-shelf-act=combine]')?.getAttribute('aria-disabled')"), "true");
   assert.equal(await evaluate("document.querySelector('[data-shelf-act=combine]')?.getAttribute('title')"), "「整合」至少要两份材料");
-  // FSS-35: the open Shelf keeps its selection and retitles the existing action on each language change.
+  // FSS-35: switching language reloads the Shelf in that language with its material; choosing it again shows Combine greyed in that language.
   const combine = "document.querySelector('[data-shelf-act=combine]')";
-  await evaluate(`window.originalCombine = ${combine}`);
   for (const [tag, lang, title] of [["en", "en", "“Combine” needs at least two items"], ["zh", "zh-CN", "「整合」至少要两份材料"]]) {
-    await browser.evaluate(`(() => {
+    await evaluate("window.shelfBeforeSwitch = true");
+    await navigate(() => browser.evaluate(`(() => {
       const link = document.createElement('a');
       link.dataset.uiLanguage = ${JSON.stringify(tag)};
+      link.href = '/locale?lang=' + ${JSON.stringify(tag)};
       document.body.append(link);
       link.click();
       link.remove();
-    })()`);
-    await waitFor(`document.documentElement.lang === ${JSON.stringify(lang)}`);
-    assert.equal(await evaluate(`${combine}.title`), title);
-    assert.equal(await evaluate(`${combine} === window.originalCombine && ${combine}.getAttribute('aria-disabled') === 'true'`), true);
+    })()`));
+    const material = '[data-shelf-list="materials"] [data-shelf-item][data-shelf-name="试用示例.pdf"]';
+    await waitFor(`document.documentElement.lang === ${JSON.stringify(lang)} && !window.shelfBeforeSwitch && document.querySelector(${JSON.stringify(material)})`, 15_000);
+    await click(material);
+    await waitFor(`${combine}?.title === ${JSON.stringify(title)}`);
+    assert.equal(await evaluate(`${combine}.getAttribute('aria-disabled')`), "true");
   }
   assert.equal(await evaluate("Boolean(document.querySelector('[data-shelf-act-rule]'))"), true);
   assert.equal(await evaluate("document.querySelector('[data-shelf-bar-hint]')?.hidden"), false);
@@ -126,11 +129,6 @@ test("Shelf opens as the side panel's first tab, extracts the sample PDF, and ke
   await waitFor("document.querySelector('[data-shelf-more-menu]') && !document.querySelector('[data-shelf-more-menu]').hidden");
   await click("[data-shelf-arrange]");
   await waitFor("!document.querySelector('[data-shelf-hide-act=extract_text]') && document.querySelector('[data-shelf-act=extract]')");
-  await click('[data-shelf-act="talk"]');
-  await waitFor("document.querySelector('[data-shelf-stage]')?.classList.contains('is-talk')");
-  await waitFor("document.querySelector('[data-shelf-tty-actor]')?.textContent.includes('电脑上未检测到外部 AI 工具')");
-  assert.equal(await evaluate("document.querySelector('[data-shelf-tty-screen] .xterm')"), null, "no terminal view attaches without an available agent");
-  assert.match(await evaluate<string>("document.querySelector('[data-shelf-tty-actor]')?.textContent || ''"), /电脑上未检测到外部 AI 工具|在终端中运行会直接读写原文件/);
   await click('[data-shelf-act="extract"]');
   await waitFor("document.querySelector('[data-shelf-stage]')?.classList.contains('is-confirm')");
   assert.match(await evaluate<string>("document.querySelector('[data-shelf-confirm-title]')?.textContent || ''"), /提取 PDF 文字/);
@@ -140,7 +138,6 @@ test("Shelf opens as the side panel's first tab, extracts the sample PDF, and ke
   assert.equal(await evaluate("document.querySelector('[data-shelf-fact=isolation]')?.textContent"), "本机提取，不发送");
   assert.equal(await evaluate("document.querySelector('[data-shelf-actor]')?.textContent"), "本机提取，不发送。");
   assert.equal(await evaluate("document.querySelector('[data-shelf-choice]')?.hidden"), true);
-  assert.equal(await evaluate("getComputedStyle(document.querySelector('.shelf-tty')).height"), "72px");
   const dir = `${REVIEW_EVIDENCE}/shelf-plugin`;
   await mkdir(dir, { recursive: true });
   const confirmLight = await command<{ data: string }>("Page.captureScreenshot", { format: "png", captureBeyondViewport: false }, sessionId);
@@ -234,7 +231,6 @@ test("Shelf opens as the side panel's first tab, extracts the sample PDF, and ke
   })()`);
   assert.equal(overlayOn, true);
   assert.match(await evaluate<string>("document.querySelector('[data-shelf=workbench] [data-shelf-drop]')?.innerText || ''"), /加入材料/);
-  assert.match(await evaluate<string>("document.querySelector('[data-shelf=directory] [data-shelf-drop]')?.innerText || ''"), /发给终端请拖到轮盘/);
   const dropLight = await command<{ data: string }>("Page.captureScreenshot", { format: "png", captureBeyondViewport: false }, sessionId);
   await writeFile(`${dir}/drop-light.png`, Buffer.from(dropLight.data, "base64"));
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] }, sessionId);

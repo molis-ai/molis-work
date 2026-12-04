@@ -58,7 +58,7 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
   // Withdrawn in this project the way switching it off does (revoked, then stopped), so no call starts it again until it is enabled.
   const withdraw = async () => { platform.supervisor.revoke(plugin.manifest.plugin_uuid); await platform.runtime.stop(install.install_id); };
   const restore = async () => assert.equal((await platform.supervisor.enable(plugin.manifest.plugin_uuid)).status, "running");
-  const ref = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, version: definition.version, provider_id: install.install_id });
+  const ref = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, version: definition.version, provider_id: install.plugin_id });
   const draft = withFunctionsService(homeDirectory, service => service.create({ primitive: "noul", name: "给 Agent 推荐原笔记动作", function_key: "agent_notes" }), functions);
   const record = () => withFunctionsService(homeDirectory, service => service.get(draft.id), functions);
   const history = () => withFunctionsService(homeDirectory, service => service.listJudgments().filter(row => row.function_key === draft.function_key), functions);
@@ -66,7 +66,7 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
   const saved = () => waitFor("document.querySelector('[data-functions-save-status]')?.textContent === '已保存'");
   const captures = reviewEvidenceUrl("function-agent/");
   let external: LocalMcpServer | undefined;
-  const owner: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", permissions: ["notes:read", "notes:write", "functions:manage", "functions:invoke"] };
+  const owner: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write", "functions:manage", "functions:invoke"] };
   const actions = bindActionClient(localHost.actionClient(reference), () => owner);
   try {
     const catalog = (await actions.invoke(functionContextActions.catalog, {})).catalog;
@@ -107,7 +107,7 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
     await waitFor("document.querySelector('[data-functions-editor-status]')?.textContent === 'v1'");
     const published = record(), judgment = publishedFunctionAction(published);
     assert.deepEqual(judgment.action.required_actions, [ref(write)]);
-    const caller: ActionCallContext = { actor_id: "runtime:agent-notes", project_id: projectId, audience: "mcp", permissions: [] };
+    const caller: ActionCallContext = { actor_id: "runtime:agent-notes", project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:agent-notes" }, permissions: [] };
     const views = await localHost.inspectActions(caller, reference);
     const viewOf = (definition: ActionDefinition) => {
       const view = views.find(row => row.capability_id === definition.capability_id && row.version === definition.version)!;

@@ -395,14 +395,12 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
     drawHead();
   }
   document.addEventListener("molis-work:work-item-changed", onWorkItemChanged);
-  document.addEventListener("molis-work:language-changed", paintItemPill);
   function disposeWorkItemPill() {
     document.removeEventListener("molis-work:work-item-changed", onWorkItemChanged);
     input.removeEventListener("molis-work:composer-draft-restored", restoreItemEditor);
     input.removeEventListener("select", rememberFocusedEditor);
     input.removeEventListener("scroll", rememberFocusedEditor);
     window.removeEventListener("pagehide", rememberItemEditor);
-    document.removeEventListener("molis-work:language-changed", paintItemPill);
     pillObserver.disconnect();
   }
   const mountComposer = () => {
@@ -411,7 +409,7 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
     mountedEditor = mountedFor = curId || newDraftKey(); draftHere = draftFor(curId); painted = shown();
     composer = window.molisComposer(compose, { kind: "ai", entry: "assistant", labels: words, draft: { adapter: draftHere },
       receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return commands(); },
-      attachments: { accept: upload.accept, upload: (file) => upload.upload(file) }, onMaterials: () => paintMats(),
+      attachments: { accept: upload.accept, upload: (file) => upload.upload(file, composer ? composer.materials() : []) }, onMaterials: () => paintMats(),
       near: () => { const page = pageObject(); return page ? { kind: page.object.kind, id: page.object.id, plugin_id: page.context.plugin_id } : null; },
       required: () => getWork()?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : !String(input.value || "").trim() ? readText("workbench.assistant-composer.write-something-first") : null,
       stop: () => control("stop"),

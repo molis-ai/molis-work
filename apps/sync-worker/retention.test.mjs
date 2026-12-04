@@ -100,8 +100,14 @@ for(const mode of ['read-only','mistyped-mode'])test('PCSYNC-26 operator '+mode+
  }else assert.equal((await f.call('/v1/round')).status,503,'invalid operator configuration fails closed');
  await f.scheduled();assert.deepEqual(await snapshot(),original);assert.deepEqual(await objects(),bytes,'scheduled GC cannot invalidate a paired backup');
  const fromOneIP=()=>f.call('/v1/round','invalid',undefined,'GET','https://sync.example.test','192.0.2.9');
- for(let i=0;i<40;i++)assert.equal((await fromOneIP()).status,401);
- assert.equal((await fromOneIP()).status,429,'edge rate checks remain active during maintenance');
+ // PCSYNC-26: Miniflare's rate windows start on the wall-clock minute, so a burst that crosses one counts again from zero.
+ // Up to 81 calls span at most two windows, so one of them reaches the 41st call: the limit is always met, and nothing before is refused.
+ // When the burst stayed inside one window, the 41st call is exactly the first refused.
+ const minute=()=>Math.floor(Date.now()/60000),startedIn=minute(),statuses=[];
+ while(statuses.length<81&&statuses.at(-1)!==429)statuses.push((await fromOneIP()).status);
+ assert.deepEqual(statuses,[...Array(statuses.length-1).fill(401),429],'edge rate checks remain active during maintenance');
+ assert.ok(statuses.length>=41,'no call under the limit is refused');
+ if(minute()===startedIn)assert.equal(statuses.length,41,'inside one window the 41st call is the first refused');
  assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM sync_rate_windows').first()).n,0);
  await f.writeMode('read-write');assert.equal((await f.call('/v1/maintenance','alice',{})).status,200);
  assert.equal((await f.bucket.list()).objects.length,0,'the same retained generation is collected only after writes explicitly resume');

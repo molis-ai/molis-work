@@ -1,8 +1,9 @@
-import type { DatasetColumn, DatasetRecord, DatasetRow, DatasetVersionRecord } from "../contract.js";
+import type { DatasetColumn, DatasetRecord, DatasetRow, DatasetSummary, DatasetVersionRecord } from "../contract.js";
 import type { UiClientScope as Scope, UiClientTranslate as Translate, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 
 export type { Scope, Translate };
 export type Dataset = DatasetRecord;
+export type Summary = DatasetSummary;
 export type Column = DatasetColumn;
 export type Row = DatasetRow;
 export type Version = DatasetVersionRecord;
@@ -54,9 +55,12 @@ export interface Elements {
 }
 
 export interface DatasetState {
-  records: Dataset[];
+  /** The directory: each table counted, not carried (its columns and rows are read when it opens). */
+  records: Summary[];
   /** The table open in the editor, as the Host last gave it, with what has been typed since drawn over it. */
   selected: Dataset | null;
+  /** The table as the Host last returned it: a save says what changed since, and which version it read. */
+  read: Dataset | null;
   saveTimer: ReturnType<typeof setTimeout> | undefined;
   /** Edits made, and the edits a save has taken: a table is unsaved while the first is ahead of the second. */
   editRev: number;
@@ -69,8 +73,11 @@ export interface DatasetState {
   /** Counts the editors opened and closed, so an answer that arrives after the editor changed is dropped. */
   editorSeq: number;
   listSeq: number;
-  /** The filter the rows on screen were drawn with (not a newer one being typed). */
-  filterSeen: string;
+  /** The rows the last drawing put on screen: a drawn row gone from the screen was removed, a row not drawn is kept as it was. */
+  renderedRowIds: Set<string>;
+  /** How many of the rows the filter lets through are drawn, and the table that count is for. */
+  rowWindow: number;
+  windowFor: string;
 }
 
 /**
@@ -99,7 +106,8 @@ export interface DatasetPage {
   columnsFromDom(): Column[];
   rowsFromDom(): Row[];
   readDraft(): Draft;
-  renderTable(record: Dataset): void;
+  renderTable(record: Dataset, options?: { readonly fromTop?: boolean }): void;
+  showMoreRows(): void;
   renderVersions(versions: readonly Version[]): void;
   // Installed by the list part.
   renderList(): void;

@@ -12,7 +12,7 @@ import { accountSourceRecord } from "./fixtures/feed-account-source.js";
 
 const gmailSource = (db: LocalProjectDatabase["db"], project_id = DEMO_PROJECT_ID) => createLocalFeedApplication(db).sources.upsert(accountSourceRecord("gmail", { project_id }));
 
-import { readRssHttpState } from "@molis-ai/molis-work-integration-rss";
+import { readRssHttpState } from "@molis-ai/molis-work-integration-catalog";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
@@ -275,6 +275,19 @@ test("RSS sync persists feed identity and validators, then treats 304 as a succe
       });
       assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).feed_items.length, 1);
       assert.equal(readRssHttpState(second.source.cursor).feed_title, "Product Signals");
+
+      // Delete → add again → sync: deleting with the local history and adding the source again pulls from the beginning, so the deleted
+      // messages come back instead of being skipped by the old validators. What deleting turned off stays off: the schedule is manual.
+      service.delete(source.source_id, "delete_local_history");
+      assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).feed_items.length, 0);
+      const revived = service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id });
+      assert.equal(revived.source.source_id, source.source_id);
+      assert.deepEqual(revived.source.cursor, {}); assert.equal(revived.source.last_sync_at, null);
+      assert.deepEqual(revived.source.schedule, { mode: "manual" });
+      const third = await service.sync(source.source_id, { idempotencyKey: "rss-http-sync-0003" });
+      assert.equal(seenHeaders[2]!.get("if-none-match"), null, "no validator of the deleted history is sent");
+      assert.equal(third.created, 1);
+      assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).feed_items.length, 1);
     } finally {
       store.close();
     }
@@ -510,8 +523,12 @@ test("source lifecycle keeps secrets out of configuration and honors explicit hi
       assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).sources.some((item) => item.source_id === source.source_id), false);
       assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).feed_items.length, 1);
 
-      // D0330: repeated registration must not overwrite the retained source's deletion marker.
-      assert.throws(() => service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }), { code: "feed.source_invalid_state" });
+      // Adding the deleted source again brings it back under its own id, with the history kept when it was deleted (spec slimming §5.2).
+      const revived = service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id });
+      assert.deepEqual([revived.registered, revived.source.source_id, revived.source.status, revived.source.enabled], [true, source.source_id, "active", true]);
+      assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).sources.some((item) => item.source_id === source.source_id), true);
+      assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).feed_items.filter(item => item.source_id === source.source_id).length, 1);
+      service.delete(source.source_id, "retain_history");
       const replacement = service.register({ kind: "custom_rss", feed_url: "https://example.com/new-lifecycle.xml" }).source;
       service.feed.ingestItem({
         source: replacement,
@@ -699,6 +716,13 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     assert.equal((await (await fetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot`)).json() as { connector_auth: { github: { bound: boolean } } })
       .connector_auth.github.bound, false);
 
+    // C-08: a delete that does not say whether the local history goes with it is refused at the route, and nothing is deleted.
+    for (const body of [{}, { history_decision: "maybe" }]) {
+      const refused = await mutate(`/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/sources/${encodeURIComponent(registeredBody.source.source_id)}`, "DELETE", body);
+      assert.equal(refused.status, 400, await refused.clone().text());
+      assert.ok(((await (await fetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot`)).json()) as { sources: Array<{ source_id: string }> })
+        .sources.some(source => source.source_id === registeredBody.source.source_id), "the refused delete left the source");
+    }
     const deleted = await mutate(
       `/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/sources/${encodeURIComponent(registeredBody.source.source_id)}`,
       "DELETE",

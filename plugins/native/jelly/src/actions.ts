@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { bindActionHandler, type ActionDefinition, type ActionHandlerBinding, type ActionMetadata, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { arraySchema as array, canonicalJsonText, createActionDefinition, nullableSchema as nullable, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, canonicalJsonText, createActionDefinition, liveMarks, mergeLine, mergeLines, nullableSchema as nullable, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { JellyCategory, JellyItem, JellyNote, JellyOccurrence, JellyRestoreReceipt, JellyRestoreRows, JellySeries } from "./contract.js";
 import { assertJellyDateRange, changeJellySeries, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyDaysBetween, jellyOccurrences } from "./calendar.js";
 import { isJellyFailure, jellyAssert, jellyErrors } from "./error.js";
@@ -13,14 +13,21 @@ export const JELLY_READ = ["jelly:read"];
 /** A command returns what it changed, so write permission alone would disclose rows: every command needs read too. */
 export const JELLY_WRITE = ["jelly:read", "jelly:write"];
 const JELLY_CATEGORY_SUBJECT_KIND = "jelly_category";
-type Extra = Partial<Pick<ActionMetadata, "result_subject" | "undo" | "effect">>;
+type Extra = Partial<Pick<ActionMetadata, "result_subject" | "input_subject" | "undo" | "effect">>;
 /** `define<Output>()("name", …)`: the input type comes from the schema. Curried because TypeScript cannot infer `S` while `Output` is written. */
 const define = <O>() => <const S extends ActionSchema>(name: string, version: number, title: string, description: string, operation: ActionShape, subject: string, input: S, output: ActionSchema, extra: Extra = {}) =>
   createActionDefinition<InferActionInput<S>, O>(`jelly.${name}`, operation, { title, description, scope: "project", audiences: ["user", "workflow", "agent", "mcp"],
     permissions: operation === "query" ? JELLY_READ : JELLY_WRITE, subject_kinds: [subject], input_schema: input, output_schema: output, ...extra }, version);
 const restoreUndo = { capability_id: "jelly.restore", version: 1, input: { rows: "restore" } } as const;
-const changed = (key: "item" | "series" | "note") => ({ result_subject: { id: `${key}.id`, revision: `${key}.revision` } });
 const expected = { expected_revision: s.revision } as const;
+/** What a save read (roadmap item 75): informational, never a precondition. Without it the save is an intended whole replacement. */
+const read = { read_revision: s.revision } as const;
+/** Where a save names its target and the revision it read: what an evaluation checks the write against. */
+const readSubject = { input_subject: { id: "id", expected_revision: "read_revision" } } as const;
+const titleText = { type: "string", maxLength: 500 } as const;
+const bodyText = { type: "string", maxLength: 200_000 } as const;
+const nameText = { type: "string", minLength: 1, maxLength: 100, pattern: "\\S" } as const;
+const changed = (key: "item" | "series" | "note") => ({ result_subject: { id: `${key}.id`, revision: `${key}.revision` } });
 /** A modified row may be deleted and recreated at the same revision. Keep its precise after-image compact in the undo receipt. */
 const rowDigest = (row: JellyRows[JellyRowKind]) => createHash("sha256").update(canonicalJsonText(row, "null")).digest("hex");
 const undoGuard = (kind: "item" | "series", row: JellyItem | JellySeries) => ({ kind, id: row.id, digest: rowDigest(row) });
@@ -43,30 +50,32 @@ export const jellyActions = {
 
   createItem: define<{ item: JellyItem }>()("item.create", 1, "新建日程", "新建一条单次日程或待办；不填时间是全天，时区默认本机", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ item: s.itemInput }), object({ item: s.item }),
-    { ...changed("item"), undo: { capability_id: "jelly.item.delete", version: 1, input: { id: "item.id", expected_revision: "item.revision" } } }),
-  updateItem: define<{ item: JellyItem }>()("item.update", 1, "修改日程", "按读到的 revision 修改一条单次日程，可标完成（completed）；只改开始日期时整段跟着移", "local_write", JELLY_ITEM_SUBJECT_KIND,
-    object({ id: s.id, ...expected, patch: s.itemPatch }), object({ item: s.item }), changed("item")),
-  deleteItem: define<{ restore: JellyRestoreRows }>()("item.delete", 1, "删除日程", "按读到的 revision 删除一条单次日程；可用 jelly.restore 撤销", "local_write", JELLY_ITEM_SUBJECT_KIND,
-    object({ id: s.id, ...expected }), object({ restore: s.rows }), { effect: "local_write", undo: restoreUndo }),
+    { ...changed("item"), undo: { capability_id: "jelly.item.discard", version: 1, input: { id: "item.id", expected_revision: "item.revision" } } }),
+  discardItem: define<{ ok: true }>()("item.discard", 1, "撤销新建日程", "撤回刚新建的单次日程：只在它新建后没被改过时删除；改过就不删并说明", "local_write", JELLY_ITEM_SUBJECT_KIND,
+    object({ id: s.id, ...expected }), object({ ok: { const: true } }), { effect: "local_write" }),
+  updateItem: define<{ item: JellyItem }>()("item.update", 1, "修改日程", "修改一条单次日程，落在它此刻的内容上，可标完成（completed）；只改开始日期时整段跟着移", "local_write", JELLY_ITEM_SUBJECT_KIND,
+    object({ id: s.id, patch: s.itemPatch }), object({ item: s.item }), changed("item")),
+  deleteItem: define<{ restore: JellyRestoreRows }>()("item.delete", 1, "删除日程", "删除一条单次日程；可用 jelly.restore 撤销", "local_write", JELLY_ITEM_SUBJECT_KIND,
+    object({ id: s.id }), object({ restore: s.rows }), { effect: "local_write", undo: restoreUndo }),
   createSeries: define<{ series: JellySeries }>()("series.create", 1, "新建每周重复日程", "新建一条按星期重复的日程（weekdays 1 是周一），可设结束日", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ series: s.seriesInput }), object({ series: s.series }), changed("series")),
   updateSeries: define<{ series: JellySeries; ended: JellySeries | null }>()("series.update", 1, "修改重复日程",
-    "按读到的 revision 修改重复日程的某一次（original_date）：只这一次、这次和以后（拆出新系列，结果是新系列，ended 是到前一天为止的原系列）或整个系列；只标完成时只能是这一次", "local_write", JELLY_ITEM_SUBJECT_KIND,
-    object({ id: s.id, ...expected, original_date: s.date, scope: s.scope, patch: s.seriesPatch }), object({ series: s.series, ended: nullable(s.series) }), changed("series")),
+    "修改重复日程的某一次（original_date）：只这一次、这次和以后（拆出新系列，结果是新系列，ended 是到前一天为止的原系列）或整个系列；只标完成时只能是这一次", "local_write", JELLY_ITEM_SUBJECT_KIND,
+    object({ id: s.id, original_date: s.date, scope: s.scope, patch: s.seriesPatch }), object({ series: s.series, ended: nullable(s.series) }), changed("series")),
   deleteSeries: define<{ series: JellySeries | null; restore: JellyRestoreReceipt }>()("series.delete", 1, "删除重复日程",
-    "按读到的 revision 删除重复日程的某一次、这次和以后或整个系列；series 是删后剩下的系列（全删了是 null）；可用 jelly.restore 撤销", "local_write", JELLY_ITEM_SUBJECT_KIND,
-    object({ id: s.id, ...expected, original_date: s.date, scope: s.scope }), object({ series: nullable(s.series), restore: s.restoreInput }), { effect: "local_write", undo: restoreUndo }),
+    "删除重复日程的某一次、这次和以后或整个系列；series 是删后剩下的系列（全删了是 null）；可用 jelly.restore 撤销", "local_write", JELLY_ITEM_SUBJECT_KIND,
+    object({ id: s.id, original_date: s.date, scope: s.scope }), object({ series: nullable(s.series), restore: s.restoreInput }), { effect: "local_write", undo: restoreUndo }),
   saveCategory: define<{ category: JellyCategory }>()("category.save", 1, "新建或修改分类",
-    "不带 id 或 id 不存在时新建（要名字，expected_revision 填 0）；改已有分类要带读到的 revision，可改名字、颜色（#RRGGBB）和排序。「未分类」只能改颜色", "local_write", JELLY_CATEGORY_SUBJECT_KIND,
-    object({ id: s.id, name: { type: "string", minLength: 1, maxLength: 100, pattern: "\\S" }, color: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" }, sort_index: s.revision, ...expected }, []), object({ category: s.category })),
+    "不带 id 或 id 不存在时新建（要名字）；改已有分类可改名字、颜色（#RRGGBB）和排序，带上读到的 revision（read_revision）与当时的名字（read_name）。这一条在你读过之后别处也改了名字、且和你改的不同时，你的名字照写，另一处的名字放在 other_name，下次改名时清掉；颜色和排序照写。不带 read_revision 视为有意整条替换，照写不合并；带了 read_revision 而这条已删掉会报 jelly.not_found。「未分类」只能改颜色", "local_write", JELLY_CATEGORY_SUBJECT_KIND,
+    object({ id: s.id, name: nameText, color: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" }, sort_index: s.revision, ...read, read_name: { type: "string", maxLength: 100 } }, []), object({ category: s.category }), readSubject),
   deleteCategory: define<{ restore: JellyRestoreReceipt }>()("category.delete", 1, "删除分类",
-    "按读到的 revision 删除分类，它下面的日程归到「未分类」；可用 jelly.restore 撤销", "local_write", JELLY_CATEGORY_SUBJECT_KIND,
-    object({ id: s.id, ...expected }), object({ restore: s.restoreInput }), { effect: "local_write", undo: restoreUndo }),
+    "删除分类，它下面的日程归到「未分类」；可用 jelly.restore 撤销", "local_write", JELLY_CATEGORY_SUBJECT_KIND,
+    object({ id: s.id }), object({ restore: s.restoreInput }), { effect: "local_write", undo: restoreUndo }),
   saveNote: define<{ note: JellyNote }>()("note.save", 1, "写随手记",
-    "不带 id 或 id 不存在时新写一篇（expected_revision 填 0）；改已有的要带读到的 revision。正文是纯文本或 Markdown，可挂到某一天（day）", "local_write", JELLY_NOTE_SUBJECT_KIND,
-    object({ id: s.id, title: { type: "string", maxLength: 500 }, body: { type: "string", maxLength: 200_000 }, day: nullable(s.date), ...expected }, []), object({ note: s.note }), changed("note")),
-  deleteNote: define<{ restore: JellyRestoreRows }>()("note.delete", 1, "删除随手记", "按读到的 revision 删除一篇随手记；可用 jelly.restore 撤销", "local_write", JELLY_NOTE_SUBJECT_KIND,
-    object({ id: s.id, ...expected }), object({ restore: s.rows }), { effect: "local_write", undo: restoreUndo }),
+    "不带 id 或 id 不存在时新写一篇；改已有的带上读到的 revision（read_revision）与当时的标题和正文（read_title、read_body）。这篇在你读过之后别处也改了时按行合并：只一边改的段落取那一边；两边改的是同一段且改得不同，留你的，紧跟着放另一处改的那几行并在 body_marks 标出（不写进正文以外的地方）；标题两边改得不同时留你的，另一处的放在 other_title，下次改标题时清掉。不带 read_body 时以两边共有的行为准，别处删掉的行可能回来。不带 read_revision 视为有意整篇替换，标题和正文照写不合并；带了 read_revision 而这篇已删掉会报 jelly.not_found。正文是纯文本或 Markdown，可挂到某一天（day）", "local_write", JELLY_NOTE_SUBJECT_KIND,
+    object({ id: s.id, title: titleText, body: bodyText, day: nullable(s.date), ...read, read_title: titleText, read_body: bodyText }, []), object({ note: s.note }), { ...changed("note"), ...readSubject }),
+  deleteNote: define<{ restore: JellyRestoreRows }>()("note.delete", 1, "删除随手记", "删除一篇随手记；可用 jelly.restore 撤销", "local_write", JELLY_NOTE_SUBJECT_KIND,
+    object({ id: s.id }), object({ restore: s.rows }), { effect: "local_write", undo: restoreUndo }),
   restore: define<{ rows: Required<JellyRestoreRows>; skipped: string[] }>()("restore", 1, "撤销删除",
     "把删除命令返回的 restore 原样传入，放回删除或移动前的行；只放回已经不在、或仍是删除命令留下样子的行。之后又被改过的行不放回，id 列在 skipped 里；「未分类」不经这里改", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ rows: s.restoreInput }), object({ rows: s.rows, skipped: array(s.id) }), { effect: "local_write" }),
@@ -76,12 +85,6 @@ export const JELLY_ACTION_PERMISSIONS = [...new Set(JELLY_ACTIONS.flatMap(defini
 
 const homeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const excerpt = (body: string) => [...body.replace(/\s+/gu, " ").trim()].slice(0, 200).join("");
-/** The row as stored, if it is still at the revision the caller read. */
-function current<K extends JellyRowKind>(store: JellyStore, kind: K, id: string, revision: number, label: string): JellyRows[K] {
-  const row = store.require(kind, id, label);
-  if (row.revision !== revision) store.conflict(kind, id);
-  return row;
-}
 /** Moving only the start of an entry moves its end with it. */
 function schedule(before: { start_date: string; end_date: string }, patch: { start_date?: string; end_date?: string }) {
   if (patch.start_date === undefined || patch.end_date !== undefined) return {};
@@ -115,14 +118,20 @@ export function createJellyActionHandlers(stores: JellyStores): ActionHandlerBin
       completed_at: input.completed ? now : null, revision: 1, created_at: now, updated_at: now,
     }) }))),
     bindActionHandler(jellyActions.updateItem, (input, caller) => write(caller, (store, now) => {
-      const before = current(store, "item", input.id, input.expected_revision, "日程");
+      const before = store.require("item", input.id, "日程");
       const { completed, ...patch } = input.patch;
       const item: JellyItem = { ...before, ...patch, ...schedule(before, patch), title: (patch.title ?? before.title).trim(),
         completed_at: completed === undefined ? before.completed_at : completed ? before.completed_at ?? now : null, revision: before.revision + 1, updated_at: now };
       return { item: store.replace("item", item, before.revision) };
     })),
+    bindActionHandler(jellyActions.discardItem, (input, caller) => write(caller, store => {
+      const before = store.require("item", input.id, "日程");
+      jellyAssert(before.revision === input.expected_revision, `「${before.title}」新建之后改过，没有撤销；需要时请在 Jelly 里自己删除`, jellyErrors.conflict);
+      store.delete("item", before.id, before.revision);
+      return { ok: true as const };
+    })),
     bindActionHandler(jellyActions.deleteItem, (input, caller) => write(caller, store => {
-      const before = current(store, "item", input.id, input.expected_revision, "日程");
+      const before = store.require("item", input.id, "日程");
       store.delete("item", before.id, before.revision);
       return { restore: { items: [before] } };
     })),
@@ -132,7 +141,7 @@ export function createJellyActionHandlers(stores: JellyStores): ActionHandlerBin
       weekdays: [...input.weekdays], until: input.until ?? null, exceptions: {}, completions: {}, revision: 1, created_at: now, updated_at: now,
     }) }))),
     bindActionHandler(jellyActions.updateSeries, (input, caller) => write(caller, (store, now) => {
-      const before = current(store, "series", input.id, input.expected_revision, "重复日程");
+      const before = store.require("series", input.id, "重复日程");
       const change = changeJellySeries(before, input.original_date, input.scope, input.patch, now, randomUUID());
       if (change.series) store.replace("series", change.series, before.revision); else store.delete("series", before.id, before.revision);
       if (change.created) store.insert("series", change.created);
@@ -141,7 +150,7 @@ export function createJellyActionHandlers(stores: JellyStores): ActionHandlerBin
       return { series, ended: change.created ? change.series : null };
     })),
     bindActionHandler(jellyActions.deleteSeries, (input, caller) => write(caller, (store, now) => {
-      const before = current(store, "series", input.id, input.expected_revision, "重复日程");
+      const before = store.require("series", input.id, "重复日程");
       const change = changeJellySeries(before, input.original_date, input.scope, null, now, randomUUID());
       if (change.series) store.replace("series", change.series, before.revision); else store.delete("series", before.id, before.revision);
       return { series: change.series, restore: { series: [before], ...(change.series ? { modified: [undoGuard("series", change.series)] } : {}) } };
@@ -151,17 +160,18 @@ export function createJellyActionHandlers(stores: JellyStores): ActionHandlerBin
       const name = input.name?.trim();
       jellyAssert(!name || !categories.some(category => category.id !== input.id && category.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase()), "已经有同名的分类");
       if (!before) {
-        jellyAssert(name, "新分类要有名字"); jellyAssert(!input.expected_revision, "分类不存在", jellyErrors.not_found);
-        return { category: store.insert("category", { id: input.id ?? randomUUID(), name, color: input.color ?? "#6A8D73", sort_index: input.sort_index ?? categories.length, revision: 1 }) };
+        jellyAssert(name, "新分类要有名字"); jellyAssert(!input.read_revision, "分类不存在", jellyErrors.not_found);
+        return { category: store.insert("category", { id: input.id ?? randomUUID(), name, color: input.color ?? "#6A8D73", sort_index: input.sort_index ?? categories.length, revision: 1, other_name: null }) };
       }
-      jellyAssert(input.expected_revision !== undefined, "修改分类要带读到的 revision");
-      if (before.revision !== input.expected_revision) store.conflict("category", before.id);
       jellyAssert(before.id !== JELLY_UNCATEGORIZED_ID || name === undefined, "「未分类」不能改名");
-      return { category: store.replace("category", { ...before, name: name ?? before.name, color: input.color ?? before.color, sort_index: input.sort_index ?? before.sort_index, revision: before.revision + 1 }, before.revision) };
+      const stale = input.read_revision !== undefined && input.read_revision !== before.revision;
+      const named = name === undefined ? { text: before.name, other: before.other_name }
+        : stale ? mergeLine({ base: input.read_name?.trim(), mine: name, theirs: before.name }) : { text: name, other: null };
+      return { category: store.replace("category", { ...before, name: named.text, other_name: named.other, color: input.color ?? before.color, sort_index: input.sort_index ?? before.sort_index, revision: before.revision + 1 }, before.revision) };
     })),
     bindActionHandler(jellyActions.deleteCategory, (input, caller) => write(caller, (store, now) => {
       jellyAssert(input.id !== JELLY_UNCATEGORIZED_ID, "「未分类」不能删除");
-      const before = current(store, "category", input.id, input.expected_revision, "分类");
+      const before = store.require("category", input.id, "分类");
       const items = store.itemsInCategory(before.id);
       const series = store.seriesInCategory(before.id).filter(value =>
         value.category_id === before.id || Object.values(value.exceptions).some(exception => exception.patch?.category_id === before.id));
@@ -177,15 +187,21 @@ export function createJellyActionHandlers(stores: JellyStores): ActionHandlerBin
     bindActionHandler(jellyActions.saveNote, (input, caller) => write(caller, (store, now) => {
       const before = input.id ? store.get("note", input.id) : null;
       if (!before) {
-        jellyAssert(!input.expected_revision, "这篇随手记已经不在了，可能在别处删除了", jellyErrors.not_found);
-        return { note: store.insert("note", { id: input.id ?? randomUUID(), title: input.title ?? "", body: input.body ?? "", day: input.day ?? null, revision: 1, created_at: now, updated_at: now }) };
+        jellyAssert(!input.read_revision, "这篇随手记已经不在了，可能在别处删除了", jellyErrors.not_found);
+        return { note: store.insert("note", { id: input.id ?? randomUUID(), title: input.title ?? "", body: input.body ?? "", day: input.day ?? null, revision: 1, created_at: now, updated_at: now, other_title: null, body_marks: [] }) };
       }
-      jellyAssert(input.expected_revision !== undefined, "修改随手记要带读到的 revision");
-      if (before.revision !== input.expected_revision) store.conflict("note", before.id);
-      return { note: store.replace("note", { ...before, title: input.title ?? before.title, body: input.body ?? before.body, day: input.day !== undefined ? input.day : before.day, revision: before.revision + 1, updated_at: now }, before.revision) };
+      // A save on an older read merges what another writer changed since (roadmap item 75); the read and this write share one
+      // transaction, so `replace` below only meets a changed row when another process wrote in between (C-12).
+      const stale = input.read_revision !== undefined && input.read_revision !== before.revision;
+      const title = input.title === undefined ? { text: before.title, other: before.other_title }
+        : stale ? mergeLine({ base: input.read_title, mine: input.title, theirs: before.title }) : { text: input.title, other: null };
+      const body = input.body === undefined ? { text: before.body, marks: [] }
+        : stale ? mergeLines({ base: input.read_body, mine: input.body, theirs: before.body }) : { text: input.body, marks: [] };
+      return { note: store.replace("note", { ...before, title: title.text, other_title: title.other, body: body.text, body_marks: liveMarks(body.text, [...before.body_marks, ...body.marks]),
+        day: input.day !== undefined ? input.day : before.day, revision: before.revision + 1, updated_at: now }, before.revision) };
     })),
     bindActionHandler(jellyActions.deleteNote, (input, caller) => write(caller, store => {
-      const before = current(store, "note", input.id, input.expected_revision, "随手记");
+      const before = store.require("note", input.id, "随手记");
       store.delete("note", before.id, before.revision);
       return { restore: { notes: [before] } };
     })),

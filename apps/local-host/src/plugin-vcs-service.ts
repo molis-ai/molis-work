@@ -5,8 +5,8 @@ import { constants, type BigIntStats } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { pluginErrors, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginTrustLevel } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { PluginReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import {
   PLUGIN_VCS_PERMISSION, type PluginVcsClient, type PluginVcsDirectory, type PluginVcsFile, type PluginVcsProgram,
@@ -14,6 +14,7 @@ import {
   type PluginVcsWriteClient,
 } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { ObservationBackgroundOrigin, ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
+import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationOpen } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginCatalogFor } from "./home-side.js";
 import { liveObservation } from "./observation-live.js";
@@ -55,6 +56,8 @@ export interface VcsProcessRequest {
   readonly env: Readonly<Record<string, string>>;
   readonly stdin?: string;
   readonly timeout_ms: number;
+  /** Bytes of standard output and error together before the run is stopped; `VCS_OUTPUT_LIMIT` when not given. */
+  readonly output_limit?: number;
   readonly signal?: AbortSignal;
   /** `probe`: the platform's own read (version, top level, remotes, filters, object format); `run`: what the plugin asked for. */
   readonly purpose: "probe" | "run";
@@ -115,7 +118,7 @@ export interface VcsInstallOptions {
 
 // ── Process and environment ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** `child_process.spawn` without a shell: output capped at 8 MiB, SIGTERM at the deadline or on the signal, SIGKILL after a grace. */
+/** `child_process.spawn` without a shell: output capped (`output_limit`, 8 MiB by default), SIGTERM at the deadline or on the signal, SIGKILL after a grace. */
 export const spawnVcsProcess: VcsProcessPort = request => new Promise((resolve, reject) => {
   let settled = false;
   const settle = (done: () => void) => { if (!settled) {
@@ -141,9 +144,10 @@ export const spawnVcsProcess: VcsProcessPort = request => new Promise((resolve, 
   if (request.signal?.aborted) onAbort();
   const out: Buffer[] = [], err: Buffer[] = [];
   let size = 0;
+  const limit = request.output_limit ?? VCS_OUTPUT_LIMIT;
   const collect = (into: Buffer[]) => (chunk: Buffer) => {
     size += chunk.length;
-    if (size > VCS_OUTPUT_LIMIT) stop("size"); else into.push(chunk);
+    if (size > limit) stop("size"); else into.push(chunk);
   };
   child.stdout.on("data", collect(out));
   child.stderr.on("data", collect(err));
@@ -151,24 +155,30 @@ export const spawnVcsProcess: VcsProcessPort = request => new Promise((resolve, 
   child.on("error", error => settle(() => reject((error as NodeJS.ErrnoException).code === "ENOENT" ? vcsErrors.unavailable("这台电脑找不到这个程序") : error)));
   child.on("close", exitCode => settle(() => {
     if (stopped === "timeout") return reject(vcsErrors.timeout("运行超时，已停止"));
-    if (stopped === "size") return reject(vcsErrors.output_too_large("输出超过 8 MiB，已停止"));
+    if (stopped === "size") return reject(vcsErrors.output_too_large("输出超过上限，已停止"));
     if (stopped === "cancelled") return reject(vcsErrors.cancelled("调用已取消，已停止"));
     resolve({ exit_code: exitCode ?? -1, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8") });
   }));
   child.stdin.end(request.stdin ?? "");
 });
 
-const KEPT_GIT_VARIABLES = new Set(["GIT_SSH_COMMAND", "GIT_ASKPASS"]);
+/**
+ * The inherited `GIT_*` a run keeps: this machine's own credential settings, and which global and system configuration files the person's
+ * login environment names (decision 96). Inherited only: no plugin, AI or call argument sets them, since a run's environment is built here.
+ */
+const KEPT_GIT_VARIABLES = new Set(["GIT_SSH_COMMAND", "GIT_ASKPASS", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"]);
 
 /**
- * The environment of every run, built by the platform: the inherited `GIT_*` cleared except this machine's own credential settings
- * (`GIT_SSH_COMMAND`, `GIT_ASKPASS`), `GH_REPO` and `GH_HOST` cleared, the fixed variables set, configuration only through `GIT_CONFIG_*`
- * (so the programs' own nested git calls carry it), `GIT_INDEX_FILE` only for a scratch index.
+ * The environment of every run, built by the platform from the inheritable environment (`inheritableEnvironment`: the host's own variables
+ * and the C-06 launch group gone, `PATH` absolute only): the inherited `GIT_*` cleared except `KEPT_GIT_VARIABLES`, `GH_REPO` and `GH_HOST`
+ * cleared, the fixed variables set, configuration only through `GIT_CONFIG_*` (so the programs' own nested git calls carry it),
+ * `GIT_INDEX_FILE` only for a scratch index.
  */
 export function vcsEnvironment(base: NodeJS.ProcessEnv, input: { readonly ceiling: string; readonly configuration: readonly (readonly [string, string])[]; readonly indexFile?: string }): Record<string, string> {
   const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(base)) {
-    if (value === undefined || key === "GH_REPO" || key === "GH_HOST" || (key.startsWith("GIT_") && !KEPT_GIT_VARIABLES.has(key))) continue;
+  for (const [key, value] of Object.entries(inheritableEnvironment(base, LOCAL_SEARCH_PATH_SYNTAX))) {
+    const upper = key.toUpperCase();
+    if (upper === "GH_REPO" || upper === "GH_HOST" || (upper.startsWith("GIT_") && !KEPT_GIT_VARIABLES.has(upper))) continue;
     env[key] = value;
   }
   Object.assign(env, {
@@ -187,7 +197,7 @@ export function vcsEnvironment(base: NodeJS.ProcessEnv, input: { readonly ceilin
 }
 
 /** The version-control program the platform's own probes run, and the one every run's fixed prefix and filters are for. */
-const GIT: PluginVcsProgram = "git";
+export const GIT: PluginVcsProgram = "git";
 
 const NO_HOOKS: ReadonlyArray<readonly [string, string]> = [["core.hooksPath", "/dev/null"]];
 const NO_SIGNATURES: ReadonlyArray<readonly [string, string]> = [["gpg.program", "false"], ["gpg.ssh.program", "false"], ["gpg.x509.program", "false"]];
@@ -1086,21 +1096,17 @@ export function catalogVcsDirectories(home: string): VcsDirectoryPort {
 }
 
 /**
- * `services.vcs` for a plugin the Host runs itself (`openHostSession`): only with host trust, Manifest `vcs` and the permission `vcs:run`.
- * A sandboxed package never gets here (`refuseUngivenSandboxServices`); an installation whose trust is not the Host's build is refused to
- * start with `plugin.declaration_invalid`, as its install preview already refused it (`sandbox-package.ts`).
+ * `services.vcs` for a plugin (`openHostSession`): given by the Manifest's `vcs` with the permission `vcs:run` and what the person granted,
+ * never by where the plugin came from or where its code runs (§7.1).
  */
 export function pluginVcsFor(options: {
   readonly home: string; readonly manifest: PluginManifest; readonly context: PluginStartContext; readonly project_id: string | null;
-  readonly trust: PluginTrustLevel | undefined; readonly sandboxed: boolean; readonly assertActive: () => void;
+  readonly assertActive: () => void;
   readonly sourceRuns?: VcsSourceRunPort; readonly process?: VcsProcessPort;
 }): { client: PluginVcsClient; install: VcsInstall; dispose(): Promise<void> } | undefined {
   const { manifest, context } = options;
   const holds = manifest.permissions.some(item => item.permission === PLUGIN_VCS_PERMISSION);
   if (!holds && manifest.vcs === undefined) return undefined;
-  if (options.sandboxed || (options.trust !== undefined && options.trust !== "host")) {
-    throw pluginErrors.declaration_invalid(`插件 ${manifest.plugin_uuid} 声明了 vcs：版本控制执行服务只给宿主自己构建的插件`);
-  }
   if (!holds || !manifest.vcs) throw pluginErrors.declaration_invalid(`插件 ${manifest.plugin_uuid} 的 vcs 与 ${PLUGIN_VCS_PERMISSION} 要一起声明`);
   const assertInstall = () => {
     try {

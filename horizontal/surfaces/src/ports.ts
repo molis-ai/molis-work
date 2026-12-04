@@ -44,8 +44,6 @@ export interface SurfaceHomePorts {
   readonly deadline?: ReturnType<typeof startDeadline>;
   overview(action: ActionView, signal: AbortSignal, assertCurrent: () => void): Promise<PresentationOverview>;
   acceptsEmptyInput(action: ActionView): boolean;
-  /** Some signed component actions are discoverable here solely to open their actual input form. */
-  formOnly?(action: ActionView): boolean;
   /** Synchronous recheck of the original visible directory, release identities, routes and member revision. */
   retainCatalog(plugins: readonly SurfacePlugin[]): () => void;
   hiddenAboveLabel(count: number): OwnedTextRef;

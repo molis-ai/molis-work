@@ -55,76 +55,80 @@ export const codingAgentManifest: AgentManifest = {
   // 2026-09-28 decision to continue an ending that only announces covers Coding too.
   ending_review: { prompt_id: "coding-ending-review" },
   skills: codingSkills.map(({ body: _body, body_by_locale: _localizedBodies, ...declaration }) => declaration),
-  // acknowledge-inputs: every role the person talks to may say how it handles a supplement; the runtime keeps that as the AI's
-  // claim on its own input ledger and shows the round each supplement's id only when it lists the tool (receipts 3e-0b).
+  // 3: the runtime swap took acknowledge-inputs away from every role; the coordinator, builder and writers gained board-open and
+  // board-plan, and the writers also write, edit-file and run-command to hand to their children (#2536).
   roles: [
     {
-      role_id: CODING_PLANNER_ROLE, version: 2, name: "规划者", execution: "read-only",
+      role_id: CODING_PLANNER_ROLE, version: 3, name: "规划者", execution: "read-only",
       prompts: ["coding-base", "coding-planner"],
-      host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "acknowledge-inputs", "read-file", "list", "search", "find-symbol"],
+      host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol"],
     },
     {
       role_id: CODING_READER_ROLE,
-      version: 2,
+      version: 3,
       name: "阅读者",
       execution: "read-only",
       prompts: ["coding-base", "coding-reader"],
       // find-symbol: the official coding pack's symbol lookup, answered by the Host's language servers when the person configured one.
-      host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "acknowledge-inputs", "read-file", "list", "search", "find-symbol"],
+      host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol"],
     },
     {
       role_id: CODING_REVIEWER_ROLE,
-      version: 2,
+      version: 3,
       name: "评审者",
       // Reviewing is reading with a different question in mind, so it stays
       // read-only: a reviewer that could edit would be fixing, not reviewing.
       execution: "read-only",
       prompts: ["coding-base", "coding-reviewer"],
-      host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "acknowledge-inputs", "read-file", "list", "search", "find-symbol"],
+      host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol"],
     },
     {
       role_id: CODING_COORDINATOR_ROLE,
-      version: 2,
+      version: 3,
       name: "协作",
       // It holds run-command only so its independent reviewer can be given it: a subagent gets no tool its parent lacks.
       execution: "workspace-write",
       prompts: ["coding-base", "coding-coordinator"],
       // session-send: it may ask another session of the project, or answer one (they are neighbours on the project's board), without a review each time (the person's decision).
       // Background commands: started and stopped under review like any command; reading and waiting on them are reads.
-      // board-read / board-report: held so its children can report the steps handed to them (a child never holds a tool its parent lacks).
+      // board-read / board-open / board-report: it takes up its own plan cells, and holds them so its children can report the steps handed to them (a child never holds a tool its parent lacks).
+      // board-plan: work for another conversation of the project goes onto that conversation's board as a cell for it (a letter does not move steps between boards).
       // find-symbol: the official coding pack's symbol lookup, for inspecting the main workspace before dispatching.
-      host_tools: ["suggest-action", "context-remaining", "find-tools", "ask-user", "acknowledge-inputs", "read-file", "list", "search", "find-symbol", "run-command", "start-command", "command-output", "command-stop", "await-commands", "dispatch-subagent", "await-subagents", "steer-subagent", "board-read", "board-report", "session-send"],
+      host_tools: ["suggest-action", "context-remaining", "find-tools", "ask-user", "read-file", "list", "search", "find-symbol", "run-command", "start-command", "command-output", "command-stop", "await-commands", "dispatch-subagent", "await-subagents", "steer-subagent", "board-read", "board-open", "board-plan", "board-report", "session-send"],
     },
     {
       role_id: CODING_WRITERS_ROLE,
-      version: 2,
+      version: 3,
       name: "并行写入",
       // Parallel writers work in their own worktrees; the parent itself only
       // reads and reports; integration is a separate reviewed Host operation.
+      // The parent holds the writing tools only to hand them to its children:
+      // its own directory is read-only in the runtime, which refuses them there.
       execution: "read-only",
       subagent_workspaces: "required",
       prompts: ["coding-base", "coding-writers"],
-      host_tools: ["context-remaining", "ask-user", "acknowledge-inputs", "read-file", "list", "search", "find-symbol", "dispatch-subagent", "await-subagents", "steer-subagent", "board-read", "board-report", "session-send"],
+      host_tools: ["context-remaining", "ask-user", "read-file", "list", "search", "find-symbol", "dispatch-subagent", "await-subagents", "steer-subagent", "board-read", "board-open", "board-plan", "board-report", "session-send", "write", "edit-file", "run-command"],
     },
     {
       role_id: CODING_BUILDER_ROLE,
-      version: 2,
+      version: 3,
       name: "构建者",
       // Edits and runs commands. Needs a Runtime that supports both under Host
       // approval, so it stays unavailable until one does.
       execution: "workspace-write",
       prompts: ["coding-base", "coding-builder", "coding-background"],
       // board-wait: the step waits on something outside (a result file, a read-only query's state) with the round over; a wait is a read.
-      host_tools: ["suggest-action", "context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "acknowledge-inputs", "read-file", "list", "search", "find-symbol", "write", "edit-file", "run-command", "start-command", "command-output", "command-stop", "await-commands", "board-read", "board-report", "board-wait", "session-send"],
+      // board-plan: work for another conversation of the project goes onto that conversation's board as a cell for it (a letter does not move steps between boards).
+      host_tools: ["suggest-action", "context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol", "write", "edit-file", "run-command", "start-command", "command-output", "command-stop", "await-commands", "board-read", "board-open", "board-plan", "board-report", "board-wait", "session-send"],
     },
     {
       role_id: CODING_WRITER_ROLE,
-      version: 2,
+      version: 3,
       name: "改写者",
       // File-only work does not request command permission.
       execution: "text-edit",
       prompts: ["coding-base", "coding-writer"],
-      host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "acknowledge-inputs", "read-file", "list", "search", "find-symbol", "write", "edit-file", "session-send"],
+      host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol", "write", "edit-file", "session-send"],
     },
   ],
   prompts: [

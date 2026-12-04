@@ -29,7 +29,7 @@ export async function knowledgeWorkspace(t: import("node:test").TestContext) {
   await writeFile(join(outside, "secret.txt"), "内测通行证 secret outside the folder\n");
   await symlink(outside, join(folder, "linked"));
   const workspace = { workspace_id: "ws1", canonical_path: await realpath(folder), display_name: "repo", realpath_verified: true };
-  const host = new MolisWorkLocalHost({ homeDirectory: join(root, "home"), completeText: null, workspacesFor: async projectId => projectId === "a" ? [workspace] : [] });
+  const host = new MolisWorkLocalHost({ homeDirectory: join(root, "home"), completeText: null, membersWithoutCatalog: "every shipped plugin", workspacesFor: async projectId => projectId === "a" ? [workspace] : [] });
   const reference = (projectId: string) => molisWorkHostProjectReference({ databasePath: join(root, `${projectId}.sqlite`), projectId });
   for (const projectId of ["a", "b"]) {
     await initializeBoard(host, reference(projectId), { actor_id: "web-user", idempotency_key: "init" });
@@ -39,13 +39,13 @@ export async function knowledgeWorkspace(t: import("node:test").TestContext) {
   // has no plugin record of, as before (`catalog.project_not_found`, project-action-availability.ts).
   const folders = (projectId: string): ProjectDirectories => ({ project_id: projectId, source_links: [], instructions: { off: false, trusted: false }, revision: "r1",
     directories: projectId === "a" ? [{ ...workspace, roles: ["output"], state: "ok" }] : [] });
-  const catalog: Pick<MolisWorkProjectCatalog, "projectDirectories" | "projectPluginMembership"> = { projectDirectories: folders,
+  const catalog: Pick<MolisWorkProjectCatalog, "projectDirectories" | "listPartitions" | "projectPluginMembership"> = { projectDirectories: folders, listPartitions: () => [],
     projectPluginMembership: () => { throw Object.assign(new Error("standalone project"), { code: "catalog.project_not_found" }); } };
   host.configurePersonalPlanning(join(root, "home"), async (_options, operation) => operation(catalog as MolisWorkProjectCatalog));
   const cards = openKnowledgeCards({ homeDirectory: root });
   t.after(async () => { cards.close(); await host.close(); await rm(root, { recursive: true, force: true }); });
   const knowledge = new KnowledgeService({ search: async () => ({ status: "complete", hits: [] }) as never, cards });
-  const agent = (permissions = ["workspace:read"], project_id = "a"): ActionCallContext => ({ actor_id: "agent:assistant", project_id, audience: "agent", permissions });
+  const agent = (permissions = ["workspace:read"], project_id = "a"): ActionCallContext => ({ actor_id: "agent:assistant", project_id, audience: "agent", principal: { kind: "assistant" }, permissions });
   /** The caller in its own project, through that project's client. */
   const access = (caller: ActionCallContext) => ({ client: host.actionClient(reference(caller.project_id ?? "a")), caller });
   return { knowledge, agent, access, outside };

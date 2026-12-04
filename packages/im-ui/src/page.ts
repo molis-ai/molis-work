@@ -6,7 +6,7 @@ import { renderIconSprite, THEME_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-d
 const button = (action: string, label: string, glyph: Parameters<typeof icon>[0], extra = "") =>
   `<button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only mw-btn--sm im-icon-button ${extra}" data-action="${action}" aria-label="${escapeImText(label)}" title="${escapeImText(label)}">${icon(glyph)}</button>`;
 function composer(kind: "group" | "thread", readText: ImReadText) {
-  return `<form class="im-composer" data-composer="${kind}">
+  return `<form class="im-composer" data-composer="${kind}" data-draft-kept>
     <div class="im-quote-draft" data-quote="${kind}" hidden></div>
     <label class="im-composer-destination" for="im-${kind}-input" data-destination="${kind}"></label>
     <textarea id="im-${kind}-input" data-fit rows="1" maxlength="12000" placeholder="${escapeImText(readText(kind === "group" ? "im-ui.message.group-placeholder" : "im-ui.message.placeholder"))}" aria-label="${kind === "group" ? (readText("im-ui.message.group")) : (readText("im-ui.message.thread-reply"))}" required></textarea>

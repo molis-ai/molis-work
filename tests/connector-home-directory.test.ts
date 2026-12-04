@@ -7,7 +7,7 @@ import type { ConnectorDirectoryEntry } from "@molis-ai/molis-work-contracts/ser
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { connectorDirectory, connectorManagementActions, connectorSetupAction, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 
 // RAC-2466 to RAC-2470 (BL-740, T-119): the settings cards and the new-connection paths read the Home's integration registry, so a service an
@@ -17,7 +17,7 @@ const PLUGIN_ID = "bcb63822-a68c-486f-8808-80a875a7d22f";
 const SERVICE = "example-feed";
 /** A throwaway credential for the probe service, made per call so no credential-shaped literal sits in the file. */
 const probeToken = (n: number) => `fixture-probe-token-${String(n).padStart(4, "0")}`;
-const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", permissions: ["connectors:management:read", "connectors:management:write"] };
+const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["connectors:management:read", "connectors:management:write"] };
 
 /** What a signed integration package declares; `attach` reads the declarations only, nothing runs. */
 function packageManifest(serviceId = SERVICE): PluginManifest {

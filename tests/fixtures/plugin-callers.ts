@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./isolated-host.js";
+import { ISOLATED_OWNERS } from "./isolated-host.js";
 import { declaredReviews } from "./review-plugins.js";
 import assert from "node:assert/strict";
 import { PluginHostExecutor, homeAgentDefinitions, homelessInstallDatabase, pluginAgentRegistration, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
@@ -88,7 +88,7 @@ export function withReaderRole(plugin: CallerPlugin): CallerPlugin {
 
 /** A project's plugins start when its actions are first looked at, as the workbench does when the person opens the project. */
 export async function startProjectPlugins(host: { inspectActions(caller: ActionCallContext, reference: LocalHostProjectReference): Promise<unknown> }, reference: LocalHostProjectReference) {
-  await host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: reference.project_id, permissions: [] }, reference);
+  await host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id, permissions: [] }, reference);
 }
 
 /**
@@ -109,8 +109,8 @@ export async function startPlugin(host: { actionRegistry(reference: LocalHostPro
   // A project library keeps no install table since batch 109-3; a platform without a Home keeps one beside its own library, as the product's
   // standalone platform does (`homelessInstallDatabase`).
   const installs = homelessInstallDatabase(store.db);
-  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(installs), executor, { hostIds: ISOLATED_HOST_IDS });
-  const { install } = runtime.install({ trust: { level: "unsigned" }, definition: plugin.definition, deployment: "local", grants: [...plugin.held, ...(options.grants ?? [])] });
+  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(installs), executor, { owners: ISOLATED_OWNERS });
+  const { install } = runtime.install({ definition: plugin.definition, deployment: "local", grants: [...plugin.held, ...(options.grants ?? [])] });
   // The release a product start archives (its supervisor does), so the project's own reads of what this plugin declares find it.
   new SqlitePluginRuntimeReleaseArtifactRepository(installs).save(createPluginRuntimeReleaseArtifact(plugin.definition.manifest, "export default {};"));
   await runtime.start(install.install_id);
@@ -134,7 +134,7 @@ export async function issuedCaller(probe: CallerProbe, plugin: CallerPlugin, pro
 
 /** A plugin-audience call that presents `issued`, as a plugin's SDK makes it, claiming whatever the test says. */
 export const callAs = (issued: HostPluginCaller, permissions: readonly string[], change: Partial<ActionCallContext> = {}): ActionCallContext => ({
-  actor_id: issued.actor_id, actor_kind: "user", project_id: issued.project_id, audience: "plugin", permissions,
+  actor_id: issued.actor_id, actor_kind: "user", project_id: issued.project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: issued.plugin_id }, permissions,
   plugin_install_id: issued.install_id, host_plugin: issued, ...change,
 });
 

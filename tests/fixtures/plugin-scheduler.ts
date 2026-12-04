@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { type TestContext } from "node:test";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseTransaction, PluginDefinition, PluginHostServices, PluginScheduleWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { createScheduleService } from "@molis-ai/molis-work-service-scheduler";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -45,7 +45,7 @@ export async function pluginSchedulerFixture(t: TestContext, options: { director
       databases: { project: { store_name: name.replaceAll("_", "-"), version: 1, read_permission: "schedule:read", write_permission: "schedule:write",
         schema: `CREATE TABLE ${name}_notes (text TEXT NOT NULL);` } } },
       async start(context) { services = context.services; return { kind: "app", views: [], actions: [{ ...command, handle: async caller => { await work(caller); return {}; } }, { ...wake, handle: (caller, input) => onWake(caller, input) }] }; } };
-    const started = await platform.start([{ definition, trust: { level: "host" } }]);
+    const started = await platform.start([{ definition: registerHostCode(definition) }]);
     assert.deepEqual(started.failed, [], JSON.stringify(started));
     assert.ok(started.running.includes(id), JSON.stringify(started));
     assert.ok(services?.project_database && services.scheduler);
@@ -53,10 +53,10 @@ export async function pluginSchedulerFixture(t: TestContext, options: { director
     return { id, get database() { return services!.project_database!; }, get schedule() { return services!.scheduler!; },
       install, restart: () => platform.runtime.start(install().install_id),
       reinstall: async () => { await platform.runtime.uninstall(install().install_id, { retain_private_data: true });
-        platform.runtime.install({ definition, deployment: "local", trust: { level: "host" } }); await platform.runtime.start(install().install_id); },
+        platform.runtime.install({ definition: registerHostCode(definition), deployment: "local" }); await platform.runtime.start(install().install_id); },
       onWake: (handler: typeof onWake) => { onWake = handler; },
       invoke: (execute: typeof work, caller: Partial<ActionCallContext> = {}) => { work = execute; return actions.client.invoke({ actor_id: "tester", project_id: DEMO_PROJECT_ID,
-        audience: "user", permissions: ["schedule:write"], ...caller }, command, {}); },
+        audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["schedule:write"], ...caller }, command, {}); },
       count: () => Number((store.db.prepare(`SELECT COUNT(*) AS n FROM ${name}_notes`).get() as { n: number }).n),
       stop: () => platform.runtime.stop(install().install_id) };
   };

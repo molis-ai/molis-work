@@ -13,14 +13,13 @@ import {
 import type { LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { OBSERVATION_PROVIDER_ID, observationActions, type ObservationService } from "@molis-ai/molis-work-contracts/services/observation";
 import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
-import { ObservationLayer, observationKeys, purgeObservationPluginFile, type CoveragePlanEntry, type ObservationEnvironment, type PluginPurge } from "@molis-ai/molis-work-service-observation";
+import { OBSERVATION_HOME_TABLES, ObservationLayer, observationKeys, purgeObservationPluginFile, type CoveragePlanEntry, type ObservationEnvironment, type PluginPurge } from "@molis-ai/molis-work-service-observation";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { hostLog } from "./host-log.js";
 import { isRegenerableDemo } from "./plugin-demo-seed.js";
 import { shippedParts } from "./plugin-registry.js";
 import { PRODUCT_VERSION } from "./product-version.js";
-import { OBSERVATION_OWNER } from "./project-deleted-owners.js";
-import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
+import { WORK_RECORDS_PRIORITY, projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import { observationShellDoor } from "./observation-shell-entry.js";
 import { liveObservation, setLiveObservation } from "./observation-live.js";
 import type { ProjectVersionStores } from "./project-version-stores.js";
@@ -50,7 +49,7 @@ export interface HostObservation {
  * calls it answered or made (§6). `project_id`: a project-level installation, only that project's. An installation is also named
  * by the provider it answers as (`resolveActionProviderId`). Never throws: what could not be cleared stays for the next clean-up.
  */
-export function observationPluginDataCleared(home: string, record: Pick<PluginInstanceRecord, "plugin_id" | "install_id" | "publisher_trust" | "execution">, projectId?: string): void {
+export function observationPluginDataCleared(home: string, record: Pick<PluginInstanceRecord, "plugin_id" | "install_id" | "execution">, projectId?: string): void {
   const purge: PluginPurge = { plugin_id: record.plugin_id, install_ids: [record.install_id],
     provider_ids: [...new Set([record.install_id, resolveActionProviderId(record)])], ...(projectId ? { project_id: projectId } : {}) };
   const live = liveObservation(home);
@@ -210,7 +209,9 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
   } });
   const bound = layer.actions(caller => { observationShellDoor.entryOf(caller); });
   let closed = false, stepDown = () => {};
-  const disposeOwner = projectDeletedHooksFor(home).register({ ...OBSERVATION_OWNER, survivesRebuild: false, alive: () => !closed,
+  // The block's deletion step for the work records (OBSERVATION_HOME_TABLES.forgetProject), taken over to drop what waits in the queue first.
+  const { id, label } = OBSERVATION_HOME_TABLES.forgetProject!;
+  const disposeOwner = projectDeletedHooksFor(home).register({ id, label, priority: WORK_RECORDS_PRIORITY, survivesRebuild: false, alive: () => !closed,
     clear: projectId => { seenAnyProject = true; projects.delete(projectId); layer.clearProject(projectId); } });
   const host: HostObservation = {
     layer,

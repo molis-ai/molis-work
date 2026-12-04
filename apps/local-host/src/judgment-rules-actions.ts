@@ -1,7 +1,7 @@
 import { FUNCTIONS_PROVIDER_ID, functionsActionProvider, publishedFunctionProvider, publishedFunctionAction, functionContextActions, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { sceneConfigurationActions, retainActionAuthority, ActionError, type ActionRegistryPort, type ActionCallContext, type ActionClient, type ActionSceneClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_MCP_DESTINATION_ID } from "@molis-ai/molis-work-contracts/modules/functions";
-import { actionSceneCompatibilityReason } from "@molis-ai/molis-work-kernel";
+import { actionSceneMismatch, sceneMismatchUnavailable } from "@molis-ai/molis-work-kernel";
 import { functionsConnectionSnapshot, functionsCredentialConfigured, openFunctionsService, type FunctionsHostOptions } from "./judgment-rules-host.js";
 import { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
 
@@ -49,12 +49,15 @@ export class SystemFunctionsActions {
         const purpose = liveHostJudgmentRuleAuthoringCatalog(directory, matches).destinations.find(row => row.destination_id === record.scene_id
           && row.scene_version === matched.definition.version && row.provider_id === matched.provider.provider_id);
         if (!purpose) throw new ActionError("actions.scene_missing", "原用途不存在或当前调用者无权使用，草稿已保留");
-        if (purpose.availability?.available === false) throw new ActionError(purpose.availability.code, purpose.availability.reason);
+        if (purpose.availability?.available === false) throw new ActionError(purpose.availability.code, purpose.availability.reason, { text_key: purpose.availability.text_key, text_args: purpose.availability.text_args });
         const intent = { scene_id: matched.definition.scene_id, version: matched.definition.version, provider_id: matched.provider.provider_id };
         const definition = publishedFunctionAction({ ...record, scene_version: intent.version, scene_provider_id: intent.provider_id, status: "published", version: 1 });
-        const reason = actionSceneCompatibilityReason(matched.definition,
+        const mismatch = actionSceneMismatch(matched.definition,
           { ...definition, provider: { provider_id: FUNCTIONS_PROVIDER_ID, kind: "system", title: "判断规则" }, availability: { available: true } }, undefined, directory, matched.provider);
-        if (reason) throw new ActionError("actions.scene_incompatible", reason);
+        if (mismatch) {
+          const refused = sceneMismatchUnavailable("actions.scene_incompatible", mismatch);
+          if (!refused.available) throw new ActionError(refused.code, refused.reason, { text_key: refused.text_key, text_args: refused.text_args });
+        }
         return intent;
       },
     };

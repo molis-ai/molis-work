@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { writeFile } from "node:fs/promises";
@@ -20,6 +20,7 @@ import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
+import { simulatedPrincipal, UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 // S-50 (PG-009, specs/coding-migration C5; batch 109-2, specs/unified-partition-plugins/git-plugin-contract-design.md §2(b)): a
 // person-reviewed operation is started only by the installation that declared its kind in its own Manifest (`reviews.kinds`) and holds
 // `review:<kind>`, and is approved and run only while that same activation still holds it. The Git plugin declares and holds the four
@@ -56,12 +57,12 @@ async function openHost(t: TestContext) {
     },
     /** The person calling a plugin's own command in the project, as the workbench does. */
     asPerson: <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input, permissions: readonly string[]): Promise<Output> => host.actionClient(reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID,
-      project_id: projectId, audience: "user", permissions: [...permissions] }, definition, input) as Promise<Output>,
+      project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...permissions] }, definition, input) as Promise<Output>,
     /** What `name`'s current session calls actions with, as its SDK does. */
     asPlugin: (name: string) => plugins.actions(pluginId(name)),
     /** A plugin-audience call into the project that no plugin made: it carries no caller the Host issued. */
     noPlugin: { invoke: <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => host.actionClient(reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID,
-      project_id: projectId, audience: "plugin", permissions: [READ, "review:git-integration"] }, definition, input) },
+      project_id: projectId, audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, permissions: [READ, "review:git-integration"] }, definition, input) },
     /** A session in the project's workspace, recorded as owned by `owner`; the model is never asked. */
     async session(owner: { project_id: string; plugin_id: string; install_id: string; actor_id: string }) {
       await composition.ready;
@@ -95,7 +96,7 @@ test("S-50 PG-009 a review: permission without its declared kind, a declared kin
   assert.throws(() => parsePluginManifest(withoutPermission), { code: "plugin.manifest_invalid" });
   const malformed = kindManifest("malformed", [{ permission: "review:Git_Reset", reason: "Not a kind name" }]);
   assert.throws(() => parsePluginManifest(malformed), { code: "plugin.manifest_invalid" });
-  assert.throws(() => new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS }).install({ trust: { level: "unsigned" }, definition: { manifest: undeclared, async start() { return { kind: "app" }; } }, deployment: "local", grants: ["review:git-reset"] }),
+  assert.throws(() => new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }).install({ definition: { manifest: undeclared, async start() { return { kind: "app" }; } }, deployment: "local", grants: ["review:git-reset"] }),
     { code: "plugin.manifest_invalid" });
   // Any plugin's own declared kind is read the same way: the platform keeps no list (plugin equal standing).
   for (const kind of ["git-index", "git-operation", "git-worktree", "git-integration", "notes-publish"]) {
@@ -308,14 +309,14 @@ test("S-15 PG035-GIT-02 Git's review-starting actions need what they declare fro
   const revision = await h.revisions(holder.actions);
   const gateway = h.host.actionClient(h.reference);
   for (const audience of ["user", "agent", "workflow", "mcp"] as const) {
-    const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: h.projectId, audience, permissions: [INDEX, OPERATION, READ] };
+    const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: h.projectId, audience, principal: simulatedPrincipal(audience, LOCAL_PERSON_ACTOR_ID), permissions: [INDEX, OPERATION, READ] };
     const seen = await gateway.discover(person);
     for (const action of [gitActions.prepareIndex, gitActions.results]) assert.ok(!seen.some(row => row.capability_id === action.capability_id), `${audience} without ${action.action.permissions.join(", ")} does not see ${action.capability_id}`);
     await assert.rejects(gateway.invoke(person, gitActions.prepareIndex, h.stage(revision.index, `index-${audience}`)), { code: "actions.forbidden" }, audience);
     await assert.rejects(gateway.invoke(person, gitActions.operations, { workspace_id: h.workspaceId }), { code: "actions.forbidden" }, audience);
   }
   // A plugin-audience call without a caller the Host issued.
-  const unissued = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: h.projectId, audience: "plugin" as const, permissions: [...GIT_ACTION_GRANTS, READ] };
+  const unissued = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: h.projectId, audience: "plugin" as const, principal: { kind: "plugin" as const, plugin_uuid: UNNAMED_TEST_PLUGIN }, permissions: [...GIT_ACTION_GRANTS, READ] };
   await assert.rejects(gateway.invoke(unissued, gitActions.prepareIndex, h.stage(revision.index, "index-unissued")), { code: "host.plugin_caller_invalid" });
   // There is no typed client, which Git used before: an action is called only as an action.
   for (const plugin of [holder, lacking]) assert.equal(Reflect.get(plugin.services, "capabilities"), undefined, plugin.plugin.id);
@@ -424,7 +425,7 @@ test("S-15 PG035-WRITER-02 the writers' actions are offered to plugins only and 
   const holder = await h.start("holder", [READ]), lacking = await h.start("lacking", []);
   const gateway = h.host.actionClient(h.reference);
   for (const audience of ["user", "agent", "workflow", "mcp"] as const) {
-    const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: h.projectId, audience, permissions: [WORKTREE, INTEGRATION, READ] };
+    const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: h.projectId, audience, principal: simulatedPrincipal(audience, LOCAL_PERSON_ACTOR_ID), permissions: [WORKTREE, INTEGRATION, READ] };
     const seen = await gateway.discover(person);
     for (const action of writerActions) assert.ok(!seen.some(row => row.capability_id === action.capability_id), `${audience} does not see ${action.capability_id}`);
     await assert.rejects(gateway.invoke(person, gitActions.writersPrepare, h.worktree(`worktree-${audience}`)), { code: "actions.forbidden" }, audience);
@@ -432,7 +433,7 @@ test("S-15 PG035-WRITER-02 the writers' actions are offered to plugins only and 
     await assert.rejects(gateway.invoke(person, gitActions.integrationRead, childResult), { code: "actions.forbidden" }, audience);
   }
   // A plugin-audience call without a caller the Host issued.
-  const unissued = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: h.projectId, audience: "plugin" as const, permissions: [WORKTREE, INTEGRATION, READ] };
+  const unissued = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: h.projectId, audience: "plugin" as const, principal: { kind: "plugin" as const, plugin_uuid: UNNAMED_TEST_PLUGIN }, permissions: [WORKTREE, INTEGRATION, READ] };
   await assert.rejects(gateway.invoke(unissued, gitActions.writersPrepare, h.worktree("worktree-unissued")), { code: "host.plugin_caller_invalid" });
   await assert.rejects(gateway.invoke(unissued, gitActions.writersList, { workspace_id: h.workspaceId }), { code: "host.plugin_caller_invalid" });
   // There is no typed client, which Coding used before: an action is called only as an action.

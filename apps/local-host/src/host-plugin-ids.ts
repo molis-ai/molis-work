@@ -7,8 +7,8 @@ import { builtinIntegrationDefinitions } from "./builtin-integrations.js";
 import { systemSkillPacks } from "./agent-definitions/system-skill-packs.js";
 
 /**
- * The `plugin_uuid` of every plugin this build ships, with the platform parts' own ids (S-75, ac-trust T6). A Runtime is given this
- * set so that an install of any other trust level cannot take one of them, whichever project or Home the plugin is installed in.
+ * The `plugin_uuid` of every plugin this build ships, with the platform parts' own ids (S-75, ac-trust T6): the ids the Host's code owns
+ * (`HOST_CODE_OWNERS`), so that no other code installed in any project or the Home takes one of them.
  * Every source is a registry, never a list written here: the native plugins and surfaces, the built-in integrations as their drivers
  * declare them (read from Manifests, nothing started), and the Skill packs that come with the system.
  */
@@ -22,7 +22,7 @@ export const HOST_PLUGIN_IDS: ReadonlySet<string> = new Set([
 
 /**
  * The release's own bundled packages (the official Skill packs, signed by this Home until the release has a publisher key of its own):
- * UUIDs an install without the build's trust takes only from the bundled folder itself, signed as the package there is
+ * UUIDs code the Host's build does not own takes only from the bundled folder itself, signed as the package there is
  * (S-reserved-host-prefix), so an import from elsewhere cannot take one.
  */
 export const RELEASE_PACKAGE_IDS: ReadonlySet<string> = releasePackageIds(bundledPackagesDirectory());

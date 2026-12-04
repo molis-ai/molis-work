@@ -8,7 +8,7 @@ import {
 } from "@molis-ai/molis-work-app-workbench";
 import { drawAssistantReply } from "./assistant/assistant-view-html.js";
 import { questionErrors } from "./agent-question-card.js";
-import { readText, currentLocale, htmlLang, isWebLocale, runWithLocale, runWithRegisteredText, WEB_LOCALES, type WebLocale } from "./web-locale.js";
+import { readText, currentLocale, htmlLang, isWebLocale, runWithLocale, runWithRegisteredText, type WebLocale } from "./web-locale.js";
 
 /** Which sheet the navigation frame is asked for: the project page's (the default), the arrival page's, or the work line's specimens. */
 const catalogSheet = (value: string | null) => value === "arrival" || value === "work-line" ? value : "workbench";
@@ -57,12 +57,10 @@ export function handleComponentBoardHttp(request: IncomingMessage, response: Ser
 }
 
 /**
- * The 语言与文字 section (specs/font-and-skin-system/a-section-contract.md §8.2): its content drawn in every UI language, each in a scope of its own, so the
- * page switches between them in place; the section itself in the page's language.
+ * The 语言与文字 section (specs/font-and-skin-system/a-section-contract.md §8.2), drawn in the page's language. Switching reloads the board with `?lang=`.
  */
 function environmentSection(locale: WebLocale): string {
-  const renders = Object.fromEntries(WEB_LOCALES.map(tag => [tag, runCatalogLocale(tag, () => renderEnvironmentSpecimen(tag))]));
-  return runCatalogLocale(locale, () => renderEnvironmentSection(renders, locale));
+  return runCatalogLocale(locale, () => renderEnvironmentSection(renderEnvironmentSpecimen(locale), locale));
 }
 
 /**

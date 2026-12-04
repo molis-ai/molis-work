@@ -89,17 +89,8 @@ export function renderInteractionExample(say: CatalogSay = resolveCatalogSay()):
     noteErr2: say('workbench.catalog-board.ex.ix-note-errors', { count: 2 }),
   };
   const script = `(()=>{const card=document.querySelector('[data-ix-question="ix-q-open"]');if(!card)return;
-    const readLive=()=>({errMinutes:globalThis.t.text("workbench.catalog-board.ex.ix-err-minutes"),errMaterials:globalThis.t.text("workbench.catalog-board.ex.ix-err-materials"),
-      materials:[{value:"goal",label:globalThis.t.text("workbench.catalog-board.ex.ix-target-label"),meta:globalThis.t.text("workbench.catalog-board.ex.ix-mat-meta-goal")},
-        {value:"notes",label:globalThis.t.text("workbench.catalog-board.ex.ix-mat-notes"),meta:globalThis.t.text("workbench.catalog-board.ex.ix-mat-meta-doc")},
-        {value:"plan",label:globalThis.t.text("workbench.catalog-board.ex.ix-mat-plan"),meta:globalThis.t.text("workbench.catalog-board.ex.ix-mat-meta-doc")}],
-      noteOk:globalThis.t.text("workbench.catalog-board.ex.ix-note-ok"),
-      noteErr1:globalThis.t.text("workbench.catalog-board.ex.ix-note-errors",{count:1}),
-      noteErr2:globalThis.t.text("workbench.catalog-board.ex.ix-note-errors",{count:2})});
-    let copy=${JSON.stringify(initialScriptCopy).replaceAll('<', '\\u003c')};
+    const copy=${JSON.stringify(initialScriptCopy).replaceAll('<', '\\u003c')};
     let errors={minutes:copy.errMinutes,materials:copy.errMaterials};
-    document.addEventListener("molis-work:language-changed",()=>{if(!globalThis.t?.text)return;copy=readLive();
-      if(errors.minutes)errors.minutes=copy.errMinutes;if(errors.materials)errors.materials=copy.errMaterials;});
     const client=(${INTERACTION_CLIENT_SCRIPT})(card,{
       references:(source,query)=>Promise.resolve({items:copy.materials.filter(item=>item.label.includes(query)||item.meta.includes(query))}),
       onChange:({field})=>{if(errors[field]){delete errors[field];client.showErrors(errors)}},

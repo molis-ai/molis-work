@@ -3,14 +3,12 @@
 import {createTrialAuthPeer,trialAccountConfig} from "../examples/personal-trial-tools/mock-auth.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, statSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { createConsumerModelConfiguration, BROWSER_SITES_FILE, BrowserSiteDecisions, COMPUTER_RECORD_FILE, ComputerRecords, ComputerSettings, dismissMolisWorkOnboarding, fileAccountSecrets, homeUpgradeDescriptors, markProjectOpened, ModelProviderStore, ONBOARDING_FILE, PersonalAuth, PROJECT_ARRIVAL_FILE, readMolisWorkOnboardingState, readProjectArrival, runHomeUpgrade, setProjectDescription, upgradeTarget, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { assertVersionedFileWritable, createFileSecretStore, LocalSqliteStorage, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { BROWSER_SITES_FILE, BrowserSiteDecisions, COMPUTER_RECORD_FILE, ComputerRecords, ComputerSettings, dismissMolisWorkOnboarding, fileAccountSecrets, homeUpgradeDescriptors, markProjectOpened, ONBOARDING_FILE, PersonalAuth, PROJECT_ARRIVAL_FILE, readMolisWorkOnboardingState, readProjectArrival, setProjectDescription, upgradeTarget } from "@molis-ai/molis-work-app-local-host";
+import { assertVersionedFileWritable, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { sha256, upgradeTestHome } from "./fixtures/home-upgrade-home.js";
 
@@ -47,34 +45,6 @@ test("S-upgrade-too-new-untouched: `browser/sites.json` one version ahead: fail-
   assert.deepEqual(sites.list(), [], "the refused allow is not taken");
   assert.equal(sites.assistantEnabled, false, "the refused switch is not taken");
   assert.equal(sites.blocked("https://b.example"), true, "the refused allow does not lift fail-closed blocking");
-});
-
-test("S-upgrade-too-new-untouched: a plugin's model preference one version ahead or unreadable: the model choice is refused before anything it would change", async t => {
-  const home = await mkdtemp(join(tmpdir(), "molis-too-new-preference-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  const folder = join("plugin-files", "probe-install", ".model-settings"), relative = join(folder, "preference.json");
-  await withMolisWorkProjectCatalog({ homeDirectory: home }, () => undefined);
-  const file = place(home, relative, { schema_version: versionAt("plugin-files/*/.model-settings/preference.json") + 1, provider_id: "later", model_id: "later" });
-  // A sandbox plugin's declaration (apps/local-host/src/sandbox-model-settings.ts); Jelly's own was retired in batch 112-2.
-  const configuration = createConsumerModelConfiguration(home, { preference: { store_name: folder, file_name: "preference.json" },
-    reserved_provider_id: "probe-text" });
-  const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "model-api", displayName: "还没有地址", token: "too-new-preference-fixture" }));
-  // B112-09: the file gate refuses the write before resolving the selection.
-  const save = () => configuration.save({ provider_id: "existing", model_id: "unwritten" });
-  for (const [contents, code] of [[null, "storage.store_too_new"], ["{", "storage.schema_version_mismatch"]] as const) {
-    if (contents !== null) place(home, relative, contents);
-    const before = sha256(file);
-    assert.throws(save, { code });
-    assert.equal(sha256(file), before, code);
-    assert.deepEqual(temporaryFiles(file), [], `${code}: and no temporary file`);
-  }
-  const catalog = new LocalSqliteStorage(join(home, "projects", "catalog.db"));
-  try {
-    const providers = new ModelProviderStore({ db: catalog.db, secrets: runWithMolisWorkHome(home, () => createFileSecretStore()) });
-    assert.equal(providers.get("probe-text"), null, "no provider of the plugin's own was made");
-  } finally { catalog.close(); }
-  // Not pinned by the refused save: another address can still be the connection's first.
-  withConnectorConnections(home, store => store.assertTarget(connection.connection_id, "model-api", "https://first-target.example/v1"));
 });
 
 test("S-upgrade-too-new-untouched: `config/onboarding.json` one version ahead or unreadable: no way in makes a project or the personal space", async t => {
@@ -174,7 +144,7 @@ test("S-upgrade-too-new-untouched: the other files that used to read as empty: n
       const records = new ComputerRecords(home);
       assert.equal(records.get(id), null);
       assert.deepEqual(records.list(), []);
-      assert.equal(records.finish(id, { outcome: "completed", conclusion: "", unfinished: [] }), null);
+      assert.equal(records.finish(id, { outcome: "completed", unfinished: [] }), null);
       assert.equal(records.step(id, { kind: "note" } as never), null);
       // Removing goes by the id alone: a record this build does not show is not this build's to take away.
       assert.throws(() => records.remove(id), { code: "storage.store_too_new" });

@@ -49,7 +49,7 @@ test("a todo made from an Inbox entry or a 灵光 keeps it as its source; conver
   service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
     definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)) }) });
   t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
-  const inA = bindActionClient(service, () => ({ actor_id: "web-user", project_id: "project-a", audience: "user", permissions: TODO_ACTION_PERMISSIONS }));
+  const inA = bindActionClient(service, () => ({ actor_id: "web-user", project_id: "project-a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: TODO_ACTION_PERMISSIONS }));
   const fromInbox = { title: "回复供应商报价", request_id: "inbox:entry-1",
     sources: [{ kind: "inbox" as const, title: "回复供应商报价", reason: "你从 Inbox 转为待办", subject: { kind: "inbox_entry", id: "entry-1" }, open: { surface: "inbox", id: "entry-1" } }] };
   const first = await inA.invoke(todoActions.create, fromInbox);
@@ -62,7 +62,7 @@ test("a todo made from an Inbox entry or a 灵光 keeps it as its source; conver
   assert.equal(spark.item.sources[0]!.kind, "lingguang");
   await assert.rejects(inA.invoke(todoActions.create, { title: "x", sources: [{ kind: "mail" as never, title: "x" }] }));
   // Deleting it lets the entry be converted afresh.
-  await inA.invoke(todoActions.remove, { id: first.item.id, expected_revision: first.item.revision });
+  await inA.invoke(todoActions.remove, { id: first.item.id });
   const afresh = await inA.invoke(todoActions.create, fromInbox);
   assert.equal(afresh.replayed, false);
   assert.notEqual(afresh.item.id, first.item.id);
@@ -75,7 +75,7 @@ test("RAC-135 a whole object or a passage made into a todo lands in the partitio
   service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
     definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)) }) });
   t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
-  const from = (project: string) => bindActionClient(service, () => ({ actor_id: "web-user", project_id: project, audience: "user", permissions: TODO_ACTION_PERMISSIONS }));
+  const from = (project: string) => bindActionClient(service, () => ({ actor_id: "web-user", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: TODO_ACTION_PERMISSIONS }));
   const object = { kind: "inbox_entry", id: "entry-9", title: "回复报价" };
   const asked = (granularity: "object" | "range", project: string) => from(project).invoke(todoActions.fragmentOffers, { request_id: "r", fragment: { object, granularity,
     targets: [{ kind: granularity === "object" ? "object" : "text_range", text: "回复报价" }] } }).then(out => out.offers[0]!.input as Record<string, unknown>);
@@ -95,7 +95,7 @@ test("RAC-1668 a selection made into a todo is cut in whole Unicode characters t
   service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
     definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)) }) });
   t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
-  const inA = bindActionClient(service, () => ({ actor_id: "web-user", project_id: "project-a", audience: "user", permissions: TODO_ACTION_PERMISSIONS }));
+  const inA = bindActionClient(service, () => ({ actor_id: "web-user", project_id: "project-a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: TODO_ACTION_PERMISSIONS }));
   const wide = (count: number) => "🟢".repeat(count);
   const offered = (request_id: string, texts: string[]) => inA.invoke(todoActions.fragmentOffers, { request_id, fragment: {
     object: { kind: "inbox_entry", id: "entry-w", title: wide(200) }, granularity: "range", targets: texts.map(text => ({ kind: "text_range" as const, text })) } })

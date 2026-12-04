@@ -1,6 +1,6 @@
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { ActionError, type ActionCallContext, type ActionClient, type ActionReference, type ActionSceneClient, type ActionSceneHandlerBinding, type ActionSceneView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, sceneMismatchTextKey, type ActionCallContext, type ActionClient, type ActionReference, type ActionSceneClient, type ActionSceneHandlerBinding, type ActionSceneView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { FeedApplication } from "./application.js";
 import type { FeedItemRecord } from "./projection.js";
@@ -85,7 +85,9 @@ export function createFeedSceneRuntime(options: FeedSceneRuntimeOptions): { hand
       const choices = candidates.map((action, index) => {
         const reference = references[index]!, scene = captureScenes(views[index]!)[0];
         return { reference, title: `${action.action.title} · ${action.provider.title}`, available: Boolean(scene?.compatible && scene.availability.available),
-          ...(!scene?.compatible || !scene.availability.available ? { reason: scene?.reason ?? (scene && !scene.availability.available ? scene.availability.reason : undefined) ?? "当前不可用" } : {}) };
+          ...(scene?.mismatch ? { text_key: sceneMismatchTextKey(scene.mismatch), ...(scene.mismatch.choice ? { text_args: { choice: scene.mismatch.choice } } : {}) }
+            : scene && !scene.availability.available ? { reason: scene.availability.reason, ...(scene.availability.text_key ? { text_key: scene.availability.text_key, text_args: scene.availability.text_args } : {}) }
+              : !scene ? { text_key: "feed.rule-authoring.judgment-unavailable" } : {}) };
       });
       return { choices, usages: (await scenes.usages(caller)).filter(use => use.scene_id === feedCaptureScene.scene_id) };
     },
@@ -95,7 +97,10 @@ export function createFeedSceneRuntime(options: FeedSceneRuntimeOptions): { hand
     },
     validate: async (reference, caller) => {
       const found = captureScenes(await scenes.discoverScenes(caller, reference));
-      if (found.length !== 1 || (!found[0]!.compatible || !found[0]!.availability.available)) throw new ActionError("actions.binding_invalid", found[0]?.reason ?? "判断能力与 Feed 捕捉场景不兼容或不可用");
+      const scene = found.length === 1 ? found[0]! : undefined;
+      if (scene?.mismatch) throw new ActionError("actions.binding_invalid", `scene mismatch: ${scene.mismatch.code}`, { text_key: sceneMismatchTextKey(scene.mismatch), ...(scene.mismatch.choice ? { text_args: { choice: scene.mismatch.choice } } : {}) });
+      if (scene && !scene.availability.available && scene.availability.text_key) throw new ActionError("actions.binding_invalid", scene.availability.reason, { text_key: scene.availability.text_key, text_args: scene.availability.text_args });
+      if (!scene || !scene.compatible || !scene.availability.available) throw new ActionError("actions.binding_invalid", "判断能力与 Feed 捕捉场景不兼容或不可用");
       return reference;
     },
   };
@@ -105,17 +110,18 @@ export function createFeedSceneRuntime(options: FeedSceneRuntimeOptions): { hand
     save: async (rule, binding, saveOptions, caller) => {
       const save = () => {
         const next = feed.outRules.prepareUpdate(projectId, rule.rule_id, { judgment: binding.function, enabled: binding.enabled });
-        feed.outRules.saveUpdate(next, saveOptions?.expected_revision ?? rule.revision);
+        // The Runtime's scene configuration may name the binding revision it read (its own protocol); Feed adds no check of its own.
+        feed.outRules.saveUpdate(next, saveOptions?.expected_revision ?? undefined);
       };
       await (writes ? writes.commit(caller, save) : save());
     },
-    record: async (item, rule, binding, result, caller) => {
+    record: async (item, rule, binding, result, caller, current) => {
       await writes?.beforeRecord(caller);
       const judgment = host.recordJudgment({ function: binding.function,
         subject: { kind: "feed_item", id: item.item_id, project_id: projectId }, scene_id: feedCaptureScene.scene_id,
         scene_provenance: { binding_id: binding.binding_id, binding_revision: binding.revision!, function: binding.function, subject_revision: feedCaptureSubjectRevision(item) },
         outcome: result.status, suggested_behavior_ids: result.suggested_behavior_ids, error_code: result.error_code ?? null });
-      const entryId = writes ? await writes.commit(caller, () => feed.capture.recordJudgment(item, rule, judgment)) : feed.capture.recordJudgment(item, rule, judgment);
+      const entryId = writes ? await writes.commit(caller, () => feed.capture.recordJudgment(item, rule, judgment, current)) : feed.capture.recordJudgment(item, rule, judgment, current);
       if (entryId && !writes) await feed.flushPendingInboxJudgments(caller, [entryId]);
       return judgment;
     },

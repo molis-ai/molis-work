@@ -1,40 +1,28 @@
-/** Merge visible table rows with rows hidden by the current filter.
- * `filterQuery` must be the filter that produced `visibleRows`, not a newer query. */
+/**
+ * Merge the rows on screen with the rows that are not: rows hidden by the filter, and rows past the part of a long table drawn so far.
+ * `renderedIds` must be the rows the last drawing put on screen (not a newer filter's): a drawn row missing from the screen was
+ * removed; a row never drawn is kept as it was.
+ */
 
 export interface DatasetDraftRow {
   readonly id: string;
   readonly cells?: Readonly<Record<string, string>>;
 }
 
-export interface DatasetDraftColumn {
-  readonly id: string;
-}
-
 export function mergeDatasetDraftRows<Row extends DatasetDraftRow>(
   selectedRows: readonly Row[] | undefined,
   visibleRows: readonly Row[] | undefined,
-  columns: readonly DatasetDraftColumn[] | undefined,
-  filterQuery: string | undefined,
+  renderedIds: ReadonlySet<string>,
 ): Row[] {
-  const needle = String(filterQuery || "").trim().toLowerCase();
-  const matches = (row: Row) => {
-    if (!needle) return true;
-    return (columns || []).some((column) => String(row.cells?.[column.id] ?? "").toLowerCase().includes(needle));
-  };
   const visible = new Map((visibleRows || []).map((row) => [row.id, row]));
   const rows: Row[] = [];
   const seen = new Set<string>();
-  (selectedRows || []).forEach((row) => {
+  for (const row of selectedRows || []) {
     seen.add(row.id);
     const fromDom = visible.get(row.id);
-    if (fromDom) {
-      rows.push(fromDom);
-      return;
-    }
-    if (!matches(row)) rows.push(row);
-  });
-  visible.forEach((row, id) => {
-    if (!seen.has(id)) rows.push(row);
-  });
+    if (fromDom) rows.push(fromDom);
+    else if (!renderedIds.has(row.id)) rows.push(row);
+  }
+  for (const [id, row] of visible) if (!seen.has(id)) rows.push(row);
   return rows;
 }

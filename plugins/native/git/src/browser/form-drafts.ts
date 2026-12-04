@@ -67,8 +67,15 @@ export async function offerCommitDraft(page: GitPage, workspace: string, message
 
 export function installFormDrafts(page: GitPage): void {
   const status = page.s("[data-git-draft-status]"), note = page.s("[data-git-draft-note]"), retry = page.s<HTMLButtonElement>("[data-git-draft-retry]");
+  // These fields come back from their drafts after a page reload (a language switch), so they are not text it would lose, unless a save failed.
+  const kept = (yes: boolean) => {
+    for (const selector of Object.values(textFields)) page.s(`[data-git-${selector}]`).toggleAttribute("data-draft-kept", yes);
+    page.conflictText.toggleAttribute("data-draft-kept", yes);
+  };
+  kept(true);
   page.drafts = new EditorDrafts(page.host.drafts, (state, reason) => {
     if (!page.lifetime.alive) return;
+    kept(state !== "failed");
     status.dataset.state = state; status.hidden = state === "ready"; retry.hidden = state !== "failed";
     note.textContent = state === "saving" ? uiText.text("git.draft.saving") : state === "failed" ? uiText.text("git.draft.failed", { reason }) : "";
   }, () => refresh(page));

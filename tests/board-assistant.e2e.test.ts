@@ -226,31 +226,20 @@ test("VUX-39 QEA-183 the board's Assistant section drives the shipped island thr
   await inFrame(`if (!d.querySelector('[data-assistant-island]').hasAttribute('data-side-shown')) d.querySelector('[data-assistant-side-toggle]').click();
     if (d.querySelector('[data-info-details]').hidden) d.querySelector('[data-info-details-open]').click();`);
   await waitFor(`${frame}.contentDocument.querySelector('[data-assistant-mode=execute]')?.checkVisibility()`);
-  await evaluate("document.querySelector('[data-board-lang=en]').click()");
-  await waitFor("document.documentElement.lang === 'en'");
-  await evaluate(`${frame}.scrollIntoView({block: 'start', behavior: 'instant'});`);
-  const point = await evaluate<{x: number; y: number}>(`(() => {
-    const frame = ${frame}, bounds = frame.getBoundingClientRect();
-    const note = frame.contentDocument.querySelector('[data-asst-note]').getBoundingClientRect();
-    return { x: bounds.left + note.left + 3, y: bounds.top + note.top + 3 };
-  })()`);
-  for (const type of ["mousePressed", "mouseReleased"]) await command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 }, sessionId);
-  assert.equal(await inFrame("return d.hasFocus();"), true);
-  await inFrame(`
-    const input = d.querySelector('[data-assistant-composer] textarea');
-    input.value = '换语言前的草稿';
-    input.dispatchEvent(new w.Event('input', {bubbles:true}));
-    w.modeSwitchDraft = input;
-    const mode = d.querySelector('[data-assistant-mode=execute]');
-    mode.focus();
-    if (d.activeElement !== mode) throw new Error("The mode button did not receive focus before the switch");`);
-  for (const [tag, label] of [["zh", "执行"], ["en", "Execute"]]) {
-    await evaluate(`document.querySelector('[data-board-lang=${tag}]').click()`);
-    await waitFor(`${frame}.contentDocument.documentElement.dataset.uiLanguageTag === ${JSON.stringify(tag)}
-      && ${frame}.contentDocument.querySelector('[data-assistant-mode=execute]')?.textContent === ${JSON.stringify(label)}`);
-    assert.deepEqual(await inFrame(`return [d.activeElement.dataset.assistantMode, d.activeElement.getAttribute('aria-pressed'),
-      d.querySelector('[data-assistant-head]')?.dataset.about, d.querySelector('[data-assistant-composer] textarea') === w.modeSwitchDraft, w.modeSwitchDraft.value];`),
-      ["execute", "true", "board-coding", true, "换语言前的草稿"], "the board retitles the open mode without losing focus, work or draft");
+  // 总规范第 93 条: choosing a language loads the board again in it, and the island is drawn in that language from its first frame.
+  for (const [tag, label] of [["en", "Execute"], ["zh", "执行"]]) {
+    await navigate(() => evaluate(`window.beforeBoardSwitch = true; document.querySelector('[data-board-lang=${tag}]').click()`));
+    await waitFor(`!window.beforeBoardSwitch && document.readyState === 'complete' && document.documentElement.dataset.uiLanguageTag === ${JSON.stringify(tag)}`, 30_000);
+    // The specimen frame loads lazily, so it is brought into view on the page loaded again before it is read.
+    await evaluate("document.querySelector('#assistant').scrollIntoView()");
+    await waitFor(`${frame}.contentDocument?.documentElement?.dataset.uiLanguageTag === ${JSON.stringify(tag)} && ${ready("board-plan")}`, 30_000);
+    // The frame loaded again starts from its first work; the coding work is opened in it again to read its mode.
+    await inFrame("d.dispatchEvent(new w.CustomEvent('molis:assistant-open', { detail: { work_id: 'board-coding' } })); return null;");
+    await waitFor(ready("board-coding"), 15_000);
+    await inFrame(`if (!d.querySelector('[data-assistant-island]').hasAttribute('data-side-shown')) d.querySelector('[data-assistant-side-toggle]').click();
+      if (d.querySelector('[data-info-details]').hidden) d.querySelector('[data-info-details-open]').click();`);
+    await waitFor(`${frame}.contentDocument.querySelector('[data-assistant-mode=execute]')?.checkVisibility()
+      && ${frame}.contentDocument.querySelector('[data-assistant-mode=execute]').textContent === ${JSON.stringify(label)}`);
   }
 });
 

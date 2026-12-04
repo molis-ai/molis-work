@@ -13,25 +13,29 @@ import type { PrologueStartInput } from "./prologue.js";
 import { TASKBOARD_PROMPT } from "../taskboard-prompt.js";
 type ChildRole = NonNullable<PrologueStartInput["subagents"]>[number];
 
-/** What a parent that hands its children their own directories may hold: reading, dispatching, asking the person, the board,
- * the project's sessions and saying how it handles a supplement (receipts 3e-0b); no tool that writes or runs anything.
+/** What a parent that hands its children their own directories may hold: reading, dispatching, asking the person, the board (its plan included),
+ * the project's sessions, and the tools its children write with. A child is never handed a tool its parent does not hold (the
+ * runtime's narrowing-only cap), so the parent holds them; its own directory is read-only in the runtime (`prologue-run.ts`),
+ * which refuses any write, edit or command of the parent there.
  * The names are read from the Agent Host's one tool set (`AGENT_TOOLS`), so this can never name a tool the set no longer has. */
-const WORKSPACE_PARENT_TOOL_NAMES: readonly string[] = ["read-file", "list", "search", "find-symbol", "context-remaining", "dispatch-subagent", "await-subagents", "steer-subagent", "ask-user", "acknowledge-inputs", "board-read", "board-report", "session-send"];
+const WORKSPACE_PARENT_TOOL_NAMES: readonly string[] = ["read-file", "list", "search", "find-symbol", "context-remaining", "dispatch-subagent", "await-subagents", "steer-subagent", "ask-user", "board-read", "board-open", "board-plan", "board-report", "session-send", "write", "edit-file", "run-command"];
 const WORKSPACE_PARENT_TOOLS: readonly string[] = WORKSPACE_PARENT_TOOL_NAMES.map(name => {
   const entry = AGENT_TOOLS.find(tool => tool.name === name);
   if (!entry) throw new Error(`workspace parent tool ${name} is not in AGENT_TOOLS`);
   return entry.name;
 });
 
-async function publishChildRole(runtime: Runtime, id: string, role: ChildRole, tools: readonly string[]) {
+async function registerChildRole(runtime: Runtime, id: string, role: ChildRole, tools: readonly string[]) {
   // Every sub-task holds a step on the board, so it is told once how the board is used.
   const instructionsRef = await stageInstructions(runtime, [...role.prompts.map(prompt => prompt.body), TASKBOARD_PROMPT.body].join("\n\n"));
-  const draft = runtime.characters.create({ id, version: role.version, name: role.name, role: role.role_id,
-    ...(instructionsRef ? { instructionsRef } : {}), tools });
-  return runtime.characters.publish(draft.ref);
+  // The role's own version is part of the id, so a restored child can be checked against the exact role it was given.
+  // A child reads no memory: the Host chose the parent round's memories for that round alone. Said explicitly, since an
+  // undeclared policy now follows the parent's.
+  return runtime.characters.create({ id: `${id}@${role.version}`, name: role.name, role: role.role_id,
+    ...(instructionsRef ? { instructionsRef } : {}), tools, memoryPolicy: { recall: false, write: false } });
 }
 
-/** The Host can re-register only the frozen role it originally published for this exact child. */
+/** The Host can re-register only the frozen role it originally registered for this exact child. */
 export function childRoleRestorer(runtime: Runtime) {
   const preparing = new Map<string, Promise<void>>();
   return async (ref: ExactRef<"character">, role: ChildRole, child: SubagentHandle, business: boolean): Promise<void> => {
@@ -39,7 +43,7 @@ export function childRoleRestorer(runtime: Runtime) {
     if (ref.revision !== 1 || !ref.id.startsWith("molis-child-") || !ref.id.endsWith(suffix)) throw agentErrors.role_not_declared("原子角色版本不可核验");
     try {
       const one = runtime.characters.resolve(ref);
-      if (!sameRef(one.ref, ref) || one.state !== "published" || one.input.role !== role.role_id) throw agentErrors.role_not_declared("原子角色登记不可用");
+      if (!sameRef(one.ref, ref) || one.input.role !== role.role_id) throw agentErrors.role_not_declared("原子角色登记不可用");
       return;
     } catch (error) {
       if (!(error instanceof Error && "code" in error && error.code === "CHARACTER_NOT_FOUND")) throw error;
@@ -47,7 +51,7 @@ export function childRoleRestorer(runtime: Runtime) {
     const existing = preparing.get(ref.id);
     if (existing) return existing;
     const tools = [...role.host_tools.map(prologueToolName), ...(business ? businessChildTools(child.tools ?? [], role.execution) : [])];
-    const publication = publishChildRole(runtime, ref.id.slice(0, -suffix.length), role, tools).then(one => {
+    const publication = registerChildRole(runtime, ref.id.slice(0, -suffix.length), role, tools).then(one => {
       if (!sameRef(one.ref, ref)) throw agentErrors.role_not_declared("原子角色引用不一致");
     });
     preparing.set(ref.id, publication);
@@ -55,7 +59,7 @@ export function childRoleRestorer(runtime: Runtime) {
   };
 }
 
-/** The round's child directories and fixed child roles, each a published Character, and what the round is told of them. */
+/** The round's child directories and fixed child roles, each a registered Character, and what the round is told of them. */
 export async function childSetup(deps: RunDeps, input: PrologueStartInput, actionNames: readonly string[], work?: PrologueWorkDelegation) {
   const { runtime } = deps;
   const childRoots: PrologueSubagentRoot[] = [];
@@ -71,8 +75,8 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
     if (work && work.permission.mode !== "original" && (role.execution !== "read-only" || role.host_tools.some(tool => AGENT_TOOLS.some(entry => entry.name === tool && entry.writes)))) continue;
     assertChildRoleTools(role.execution, role.host_tools, childRoots.length > 0, input.character.tools, input.workspace === "business");
     const tools = [...role.host_tools.map(prologueToolName), ...(input.workspace === "business" ? businessChildTools(actionNames, role.execution) : [])];
-    const published = await publishChildRole(runtime, `molis-child-${randomUUID()}`, role, tools);
-    childRoles.set(exactCharacterKey(published.ref), role);
+    const registered = await registerChildRole(runtime, `molis-child-${randomUUID()}`, role, tools);
+    childRoles.set(exactCharacterKey(registered.ref), role);
   }
   const childScope = input.workspace === "business" ? "子任务没有目录，只能使用自己获准的业务能力。不能读取文件、运行命令、调用 MCP 或再次派发。业务改动仍经原确认入口。"
     : childRoots.length
@@ -80,7 +84,6 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
       + "核对子任务成果时，可以给 read、list、search 加 workspace 参数（上面的标识）只读查看对应目录；不加就是主工作区。你的查看不代替子任务自己的先读后改，也不能在这些目录里写入或运行命令。"
     : "本轮没有分配独立子目录，不得填写 workspace 参数；所有子任务沿用当前授权目录，都不能修改文件；开放了运行命令的子角色可以运行检查命令，每条都经用户审查。";
   // Facts only: a named role brings the tools it declares, whatever `tools` says; runTools below always holds them all.
-  // The idempotencyKey sentence goes with SUBAGENT_KEY_PATTERN, both in PR-2 of the task-board refactor (the board keys sub-tasks itself).
-  const childInstructions = childRoles.size ? childScope + "可分派的固定子角色（character 用这里的引用，别的会被拒绝）：\n" + [...childRoles].map(([ref, role]) => `${ref}: ${role.name}; tools=${JSON.stringify(role.host_tools.map(prologueToolName))}`).join("\n") + "\nidempotencyKey 必须以字母或数字开头，只含字母、数字、点、下划线、冒号或连字符（最长 128 字符）。子任务不能再次分派。需要用户信息且子角色获准 ask-user 时使用原问卷；没有该能力时将缺少的信息作为阻塞回报父任务。普通消息不代替问题答案或审批。" : "";
+  const childInstructions = childRoles.size ? childScope + "可分派的固定子角色（character 用这里的引用，别的会被拒绝）：\n" + [...childRoles].map(([ref, role]) => `${ref}: ${role.name}; tools=${JSON.stringify(role.host_tools.map(prologueToolName))}`).join("\n") + "\n子任务不能再次分派。需要用户信息且子角色获准 ask-user 时使用原问卷；没有该能力时将缺少的信息作为阻塞回报父任务。普通消息不代替问题答案或审批。" : "";
   return { childRoots, childRoles, childInstructions };
 }

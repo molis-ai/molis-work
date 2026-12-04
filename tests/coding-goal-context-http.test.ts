@@ -24,7 +24,7 @@ function codingHostFixture(root: string) {
   let heldProgress: { enter(): void; wait: Promise<void> } | undefined;
   const host = new MolisWorkLocalHost({ actionAvailability: (caller, action) => { if (caller.audience === "plugin" && action.capability_id === goalPluginActions.contract.capability_id) captured = caller.host_plugin; if (heldProgress && caller.audience === "plugin" && action.capability_id === goalPluginActions.progress.capability_id && caller.allowed_capability_ids?.includes(action.capability_id)) {
       const held = heldProgress; heldProgress = undefined; held.enter(); return held.wait.then(() => ({ available: true as const }));
-    } return { available: true }; }, homeDirectory: root, workspacesFor: () => [{ workspace_id: "work", canonical_path: root, display_name: "fixture", realpath_verified: true }],
+    } return { available: true }; }, homeDirectory: root, membersWithoutCatalog: "every shipped plugin", workspacesFor: () => [{ workspace_id: "work", canonical_path: root, display_name: "fixture", realpath_verified: true }],
     directoriesFor: directoriesOf([{ workspace_id: "work", canonical_path: root, display_name: "fixture", realpath_verified: true }]) });
   // A Host with a Home composes its own Agent service (and registers its agent.* capabilities); the Home is what gives Coding's
   // `services.model` the provider catalog (PG-047). This test stands in the Agent capabilities, so it releases the real ones first.
@@ -70,7 +70,7 @@ async function setOriginalOutcome(host: MolisWorkLocalHost, ref: ReturnType<type
 }
 async function rejectCopiedCodingCaller(host: MolisWorkLocalHost, ref: ReturnType<typeof molisWorkHostProjectReference>, original: HostPluginCaller | undefined) {
   assert.ok(original);
-  const caller = { actor_id: original.actor_id, actor_kind: "user" as const, audience: "plugin" as const, project_id: original.project_id,
+  const caller = { actor_id: original.actor_id, actor_kind: "user" as const, audience: "plugin" as const, principal: { kind: "plugin" as const, plugin_uuid: original.plugin_id }, project_id: original.project_id,
     permissions: ["goals:read", "goals:write"], plugin_install_id: original.install_id, host_plugin: original };
   const copied = { ...original };
   for (const definition of [goalPluginActions.contract, goalPluginActions.state]) {
@@ -95,7 +95,7 @@ async function rejectStoppedGoalProgress(host: MolisWorkLocalHost, ref: ReturnTy
     assert.deepEqual(owner.readEventsDescending(DEMO_PROJECT_ID), before, "revocation writes no progress, receipt or Goal event");
   } finally { barrier.release(); }
   assert.ok(caller);
-  const stale = { actor_id: caller.actor_id, actor_kind: "user" as const, audience: "plugin" as const, project_id: caller.project_id,
+  const stale = { actor_id: caller.actor_id, actor_kind: "user" as const, audience: "plugin" as const, principal: { kind: "plugin" as const, plugin_uuid: caller.plugin_id }, project_id: caller.project_id,
     permissions: ["goals:read"], plugin_install_id: caller.install_id, host_plugin: caller };
   await assert.rejects(host.actionClient(ref).invoke(stale, goalPluginActions.state, { goal_id: "original" }), { code: "host.plugin_caller_invalid" });
   const reopened = await request(path); assert.equal(reopened.status, 200, JSON.stringify(reopened.body));
@@ -109,7 +109,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
   seedBoard(databasePath); await seedConfiguredModels(root);
   const ref = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
   const { host, starts, runs, sessionCount, codingCaller, holdProgress } = codingHostFixture(root);
-  const goalActions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "web-user", actor_kind: "user", audience: "user", project_id: DEMO_PROJECT_ID, permissions: ["goals:read", "goals:write"] }));
+  const goalActions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "web-user", actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: ["goals:read", "goals:write"] }));
   const readGoal = (goal_id: string) => readGoalSnapshot(goalActions, goal_id);
   const createGoal = (id: string, board = DEMO_PROJECT_ID, outcome = "固定原始目标🌲\r\n只评审，不写磁盘") => host.withProject(ref, runtime => { const coordinator = goalApplicationOf(runtime); return coordinator.goalEvents.createIntent({ project_id: board, goal_id: id, title: `目标 ${id}`, outcome, why: "保留原始依据", business_logic: "先评审再决定", actor_id: "web-user", actor_kind: "user", idempotency_key: `create-${id}`, requirements: [{ requirement_id: `human-${id}`, statement: "用户确认评审结果", human_decision_required: true }] }); });
   await createGoal("original"); await createGoal("next"); await createGoal("oversized", DEMO_PROJECT_ID, "长".repeat(21_000));

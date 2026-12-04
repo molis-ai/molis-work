@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
   const events: string[] = [], emit = (type: string, value: any) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -19,26 +21,30 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
   const root = await mkdtemp(join(tmpdir(), "molis-step-amend-")); await writeFile(join(root, "sample.txt"), "EVIDENCE");
   let turn = 0, release: () => void = () => {}; const held = new Promise<void>(resolve => { release = resolve; });
   let reportedInserted = "";
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
-    turn++;
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    // A request without tools is a side call of the runtime (history compaction, a round's ending review), not a step of the script.
+    if (!body.tools?.length) return response(JSON.stringify({ selections: [] }));
+    turn++;
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
-    const board = system.match(/本轮确认计划在项目任务图 (\S+) 上/)?.[1], prefix = system.match(/编号以 (\S+?)\. 开头/)?.[1]; assert.ok(board && prefix, system);
+    const board = system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)?.[1], prefix = system.match(/格 (plan-\d+)\./)?.[1]; assert.ok(board && prefix, system);
     const version = Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] || 1);
     const report = (node: string, state: string, note: string) => response("", { name: "board-report", input: { board, node: `${prefix}.${node}`, state, note, version } });
+    // The round holds one cell at a time: it takes a step up (board-open, which starts it) before it reports on it.
+    const open = (node: string) => response("", { name: "board-open", input: { node: `${prefix}.${node}` } });
     if (turn === 1) return response("", { name: "board-read", input: { board } });
-    if (turn === 2) return report("step-1", "running", "开始第一步");
+    if (turn === 2) return open("step-1");
     if (turn === 3) { await held; return response("", { name: "board-read", input: { board } }); }
     if (turn === 4) return report("step-1", "succeeded", "第一步完成");
     if (turn === 5) return response("", { name: "board-read", input: { board } });
-    if (turn === 6) return report("step-2", "running", "提前后的第二步");
+    if (turn === 6) return open("step-2");
     if (turn === 7) return report("step-2", "succeeded", "第二步完成");
-    if (turn === 8) return report("user-1", "running", "插入的步骤开始");
+    if (turn === 8) return open("user-1");
     if (turn === 9) { reportedInserted = messages; return report("user-1", "succeeded", "插入的步骤完成"); }
     return response("All adjusted steps reported.");
   });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "0b779418-cc11-441a-8703-061d9144bbc4", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue(),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "0b779418-cc11-441a-8703-061d9144bbc4", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue(),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const plan = { source: { artifact_id: "fixed-plan", version: 1 }, title: "Plan", steps: [
     { id: "step-1", title: "读取样本", acceptance: "读到 EVIDENCE" }, { id: "step-2", title: "核对结论", acceptance: "记录结果" }, { id: "step-3", title: "整理说明", acceptance: "写出总结" }] };
@@ -86,29 +92,33 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
 test("a later round continues the same unfinished graph, keeping a person's changes; a different plan or a finished graph is refused", { timeout: 45_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-step-continue-")); await writeFile(join(root, "sample.txt"), "EVIDENCE");
   let stage = "first", turn = 0, boards: string[] = [];
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
-    turn++;
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    // A request without tools is a side call of the runtime (history compaction, a round's ending review), not a step of the script.
+    if (!body.tools?.length) return response(JSON.stringify({ selections: [] }));
+    turn++;
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
-    const board = system.match(/本轮确认计划在项目任务图 (\S+) 上/)?.[1], prefix = system.match(/编号以 (\S+?)\. 开头/)?.[1]; assert.ok(board && prefix, system); if (!boards.includes(board)) boards.push(board);
+    const board = system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)?.[1], prefix = system.match(/格 (plan-\d+)\./)?.[1]; assert.ok(board && prefix, system); if (!boards.includes(board)) boards.push(board);
     const version = Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] || 1);
     const report = (node: string, state: string, note: string) => response("", { name: "board-report", input: { board, node: `${prefix}.${node}`, state, note, version } });
+    // The round holds one cell at a time: it takes a step up (board-open, which starts it) before it reports on it.
+    const open = (node: string) => response("", { name: "board-open", input: { node: `${prefix}.${node}` } });
     if (stage === "first") {
       if (turn === 1) return response("", { name: "board-read", input: { board } });
-      if (turn === 2) return report("step-1", "running", "开始");
+      if (turn === 2) return open("step-1");
       if (turn === 3) return report("step-1", "succeeded", "第一步完成");
       return new Promise<Response>((_resolve, reject) => { const abort = () => reject(new DOMException("Stopped", "AbortError")); if (init.signal?.aborted) abort(); else init.signal?.addEventListener("abort", abort, { once: true }); });
     }
     if (turn === 1) return response("", { name: "board-read", input: { board } });
-    if (turn === 2) return report("user-1", "running", "接着做插入的一步");
+    if (turn === 2) return open("user-1");
     if (turn === 3) return report("user-1", "succeeded", "插入的一步完成");
     if (turn === 4) return response("", { name: "board-read", input: { board } });
-    if (turn === 5) return report("step-2", "running", "最后一步");
+    if (turn === 5) return open("step-2");
     if (turn === 6) return report("step-2", "succeeded", "最后一步完成");
     return response("Plan finished across two rounds.");
   });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "50e3cb52-9fdd-4600-86cc-c938b9e1b934", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue(),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "50e3cb52-9fdd-4600-86cc-c938b9e1b934", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue(),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const plan = { source: { artifact_id: "fixed-plan", version: 1 }, title: "Plan", steps: [{ id: "step-1", title: "读取样本", acceptance: "读到" }, { id: "step-2", title: "收尾", acceptance: "完成" }] };
   const material = { material_id: "plan", source_artifact_id: plan.source.artifact_id, source_version: 1, title: plan.title, text: JSON.stringify(plan) };
@@ -122,7 +132,7 @@ test("a later round continues the same unfinished graph, keeping a person's chan
     const deadline = Date.now() + 10_000; while (turn < 4) { if (Date.now() > deadline) throw new Error("first round never held"); await new Promise(resolve => setTimeout(resolve, 10)); }
     let board = (await adapter.read(first.ref)).step_board!;
     board = await adapter.collaboration!.revise(first.ref, { kind: "insert", after: "step-1", title: "补一个边界测试", acceptance: "测试通过" }, board.version, "user");
-    await assert.rejects(host.start("prologue", request({ continue_step_board_of: first.ref.run_id }), authority), /还没有结束|仍在执行/, "a live round's graph is not taken over");
+    await assert.rejects(host.start("prologue", request({ continue_plan_of: first.ref.run_id }), authority), /还没有结束|仍在执行/, "a live round's graph is not taken over");
     await adapter.control(first.ref, { kind: "stop" }); const stopped = await finish(first.ref);
     assert.deepEqual(stopped.step_board!.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "ready"], ["step-2", "not-started"]]);
     // Between rounds the latest round's unfinished graph can still be changed: the next round carries on from it.
@@ -131,19 +141,19 @@ test("a later round continues the same unfinished graph, keeping a person's chan
     assert.ok(between.version > stopped.step_board!.version, "both changes are on the record");
 
     const otherPlan = { ...plan, steps: [...plan.steps, { id: "step-3", title: "多一步", acceptance: "x" }] };
-    await assert.rejects(host.start("prologue", request({ execution_plan: otherPlan, continue_step_board_of: first.ref.run_id }), authority), /同一版确认计划/);
+    await assert.rejects(host.start("prologue", request({ execution_plan: otherPlan, continue_plan_of: first.ref.run_id }), authority), /同一版确认计划/);
 
     stage = "second"; turn = 0;
-    const second = await host.start("prologue", request({ continue_step_board_of: first.ref.run_id }), authority);
+    const second = await host.start("prologue", request({ continue_plan_of: first.ref.run_id }), authority);
     const done = await finish(second.ref);
     assert.equal(done.phase, "completed", JSON.stringify(done));
-    assert.equal(done.frozen.continues_step_board_of, first.ref.run_id, "the continuation is part of what the round was frozen with");
+    assert.equal(done.frozen.continues_plan_of, first.ref.run_id, "the continuation is part of what the round was frozen with");
     assert.equal(boards.length, 1, "both rounds worked on one graph");
-    assert.equal(done.step_board!.project_id, stopped.step_board!.project_id);
+    assert.deepEqual([done.step_board!.taskboard_id, done.step_board!.plan], [stopped.step_board!.taskboard_id, stopped.step_board!.plan]);
     assert.deepEqual(done.step_board!.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "succeeded"], ["step-2", "succeeded"]]);
     assert.equal(done.step_board!.terminal, true);
     await assert.rejects(adapter.collaboration!.revise(first.ref, { kind: "skip", node: "step-2", reason: "x" }, done.step_board!.version, "user"), /新的计划轮/, "an earlier round's graph stays the record it was");
-    await assert.rejects(host.start("prologue", request({ continue_step_board_of: second.ref.run_id }), authority), /已经结束/, "a finished graph is not reopened");
+    await assert.rejects(host.start("prologue", request({ continue_plan_of: second.ref.run_id }), authority), /已经结束/, "a finished graph is not reopened");
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
@@ -153,22 +163,26 @@ test("F-horiz-runtime-05: reconciling a step keeps planVersion in version space 
   let turn = 0;
   let release: () => void = () => {};
   const held = new Promise<void>(resolve => { release = resolve; });
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
-    turn++;
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    // A request without tools is a side call of the runtime (history compaction, a round's ending review), not a step of the script.
+    if (!body.tools?.length) return response(JSON.stringify({ selections: [] }));
+    turn++;
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
-    const board = system.match(/本轮确认计划在项目任务图 (\S+) 上/)?.[1], prefix = system.match(/编号以 (\S+?)\. 开头/)?.[1];
+    const board = system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)?.[1], prefix = system.match(/格 (plan-\d+)\./)?.[1];
     assert.ok(board && prefix, system);
     const version = Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] || 1);
     const report = (node: string, state: string, note: string) => response("", { name: "board-report", input: { board, node: `${prefix}.${node}`, state, note, version } });
+    // The round holds one cell at a time: it takes a step up (board-open, which starts it) before it reports on it.
+    const open = (node: string) => response("", { name: "board-open", input: { node: `${prefix}.${node}` } });
     if (turn === 1) return response("", { name: "board-read", input: { board } });
-    if (turn === 2) return report("step-1", "running", "开始第一步");
+    if (turn === 2) return open("step-1");
     if (turn === 3) return report("step-1", "succeeded", "第一步完成");
     if (turn === 4) { await held; return response("Finished."); }
     return response("Finished.");
   });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "38879fbd-9cda-4804-84f8-98ac50886e83", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue(),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "38879fbd-9cda-4804-84f8-98ac50886e83", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue(),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const plan = { source: { artifact_id: "fixed-plan", version: 1 }, title: "Plan", steps: [
     { id: "step-1", title: "第一步", acceptance: "完成第一步" }, { id: "step-2", title: "第二步", acceptance: "完成第二步" }] };

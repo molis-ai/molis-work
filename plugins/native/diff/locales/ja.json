@@ -45,7 +45,6 @@
     "diff.stage.open-materials": "資料を開く",
     "diff.stage.reading": "固定内容を読み込んでいます…",
     "diff.stage.refresh": "更新",
-    "diff.stage.refresh-for-language": "現在の言語で表示するには、比較を更新してください。",
     "diff.stage.retry": "。「更新」を選んでやり直してください。",
     "diff.waiting.change-set": "Coding がターンの変更を準備すると、ここに表示されます",
     "diff.waiting.choose-input": "比較する対象を選んでください：固定した 2 つのファイル版、Coding の変更、または Git の未コミット変更",

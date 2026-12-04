@@ -40,7 +40,12 @@ export interface FeedCaptureScenePorts {
   save(rule: FeedOutRuleRecord, binding: ActionSceneBinding, options: ActionSceneConfigureOptions | undefined, caller: ActionCallContext): void | Promise<void>;
   /** The item as the judgment reads it, with its retained bodies. */
   resolve(itemId: string): FeedItemRecord | Promise<FeedItemRecord>;
-  record(item: FeedItemRecord, rule: FeedOutRuleRecord, binding: ActionSceneBinding, result: { status: "ok" | "needs_review"; suggested_behavior_ids: string[]; error_code?: string }, caller: ActionCallContext): JudgmentRecord | Promise<JudgmentRecord>;
+  /**
+   * Records a judgment of `item` as it was read for the model. `current` says the item and the rule are still as they were then: only a
+   * current judgment may put the item in the Inbox; a stale one is kept as history, and its provenance names the version it read.
+   */
+  record(item: FeedItemRecord, rule: FeedOutRuleRecord, binding: ActionSceneBinding, result: { status: "ok" | "needs_review"; suggested_behavior_ids: string[]; error_code?: string },
+    caller: ActionCallContext, current: boolean): JudgmentRecord | Promise<JudgmentRecord>;
 }
 const FEED_CAPTURE_CONTENT_MAX = 8000;
 export const feedCaptureContent = (item: FeedItemRecord) =>
@@ -52,15 +57,18 @@ export function feedCaptureSubjectRevision(item: FeedItemRecord): string {
   return createHash("sha256").update(JSON.stringify([item.revision, feedCaptureContent(item)])).digest("hex");
 }
 export function createFeedCaptureSceneHandler(ports: FeedCaptureScenePorts): ActionSceneHandlerBinding {
-  const checked = async (state: unknown, binding: ActionSceneBinding, caller: ActionCallContext): Promise<CaptureState> => {
+  // After the model answered: the rule must still be there (a deleted rule has nothing to record against) and the caller may still write.
+  // A rule or an item edited meanwhile does not throw the paid answer away (spec slimming §5.4): it is recorded as of the item it read.
+  const checked = async (state: unknown, binding: ActionSceneBinding, caller: ActionCallContext): Promise<CaptureState & { current: boolean }> => {
     const original = state as CaptureState;
-    const item = await ports.resolve(original.item.item_id);
     const rule = ports.rules().find(rule => rule.rule_id === original.rule.rule_id);
     if (binding.binding_id !== feedSceneBindingId(original.rule.rule_id)) throw new ActionError("actions.binding_invalid", "消息事件与捕捉规则不符");
-    if (!rule || rule.revision !== original.rule.revision || !feedOutRuleMatches(rule, item)) throw new ActionError("actions.binding_changed", "捕捉规则已变化，请重新判断");
-    if (item.revision !== original.item.revision || feedCaptureContent(item) !== original.content) throw new ActionError("actions.subject_changed", "原消息已变化，请重新判断");
+    if (!rule) throw new ActionError("actions.binding_changed", "捕捉规则已删除");
     if (rule.admission === "inbox" && !caller.permissions.includes("inbox:write")) throw new ActionError("actions.forbidden", "自动入箱需要 Inbox 写入权限");
-    return { item, rule, content: original.content };
+    const item = await ports.resolve(original.item.item_id);
+    const current = rule.revision === original.rule.revision && feedOutRuleMatches(rule, item)
+      && item.revision === original.item.revision && feedCaptureContent(item) === original.content;
+    return { item: original.item, rule, content: original.content, current };
   };
   return {
     scene_id: feedCaptureScene.scene_id, version: feedCaptureScene.version,
@@ -87,14 +95,14 @@ export function createFeedCaptureSceneHandler(ports: FeedCaptureScenePorts): Act
       return { input: { content }, state: { item, rule, content } satisfies CaptureState };
     },
     consume: async (caller, _input, result, execution) => {
-      const { item, rule } = await checked(execution.state, execution.binding, caller);
+      const { item, rule, current } = await checked(execution.state, execution.binding, caller);
       const value = result as { status: "ok" | "needs_review"; suggested_behavior_ids: string[] };
-      return ports.record(item, rule, execution.binding, { status: value.status, suggested_behavior_ids: value.status === "ok" ? value.suggested_behavior_ids : [] }, caller);
+      return ports.record(item, rule, execution.binding, { status: value.status, suggested_behavior_ids: value.status === "ok" ? value.suggested_behavior_ids : [] }, caller, current);
     },
     failed: async (caller, _input, error, execution) => {
-      const { item, rule } = await checked(execution.state, execution.binding, caller);
+      const { item, rule, current } = await checked(execution.state, execution.binding, caller);
       return ports.record(item, rule, execution.binding, { status: "needs_review", suggested_behavior_ids: [],
-        error_code: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "actions.judgment_failed" }, caller);
+        error_code: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "actions.judgment_failed" }, caller, current);
     },
   };
 }
@@ -112,7 +120,9 @@ export function createFeedCaptureTrigger(options: {
     for (const ruleId of event.rule_ids) {
       const usage = usages.find(usage => usage.scene_id === feedCaptureScene.scene_id && usage.scene_version === feedCaptureScene.version && usage.binding_id === feedSceneBindingId(ruleId));
       if (!usage || !usage.availability.available) {
-        if (explicitCaller) throw new ActionError("actions.binding_invalid", usage && !usage.availability.available ? usage.availability.reason : "捕捉规则的判断绑定不可用，请检查配置");
+        if (explicitCaller) throw usage && !usage.availability.available
+          ? new ActionError("actions.binding_invalid", usage.availability.reason, { text_key: usage.availability.text_key, text_args: usage.availability.text_args })
+          : new ActionError("actions.binding_invalid", "捕捉规则的判断绑定不可用，请检查配置");
         continue;
       }
       if (!usage.enabled) continue;

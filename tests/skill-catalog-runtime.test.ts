@@ -10,7 +10,7 @@ import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-def
 import { person as personIn, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { installedPackageHost } from "./fixtures/signed-package-host.js";
-import { newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
+import { newPublisher, signedPackage } from "./fixtures/code-package.js";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, signedContentPackage } from "./fixtures/content-package.js";
 
 const ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
@@ -133,7 +133,7 @@ test("SKC-10 cancellation after Runtime committed but before Supervisor returned
   } finally { PluginRuntime.prototype.upgrade = original; await h.close(); }
 });
 
-test("SKC-09 N42–N44: a body read of many references reads the publisher ledger once, not once per reference", { timeout: 90_000 }, async () => {
+test("SKC-09 N42–N44: a body read of many references does not reopen the consent ledger per reference", { timeout: 90_000 }, async () => {
   const h = await installedPackageHost();
   try {
     const publisher = newPublisher(), person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] };
@@ -150,7 +150,7 @@ test("SKC-09 N42–N44: a body read of many references reads the publisher ledge
     try {
       const read = await h.client.invoke(person, ref(skillCatalogActions.readBodies), { refs: listed.map(row => row.ref) }) as { results: SkillBodyReadResult[] };
       assert.equal(read.results.length, 20);
-      assert.equal(opens, 1, "one snapshot read the ledger once; a read path must not reopen it per reference");
+      assert.ok(opens <= 1, `the ledger was opened ${opens} times for 20 references; a read path must not reopen it per reference`);
     } finally { Object.defineProperty(HomeConsentLedger.prototype, "use", use); }
   } finally { await h.close(); }
 });
@@ -164,7 +164,7 @@ test("SKC-09 N42–N44: /api/skills/body previews a manual Skill in one body.rea
     ],
   });
   const preview = await (await f.request(`/projects/${project.project_id}/api/plugin-trust/install/preview`, { method: "POST", body: { bundle } })).json() as { preview_id: string };
-  assert.equal((await f.request(`/projects/${project.project_id}/api/plugin-trust/install/confirm`, { method: "POST", body: { preview_id: preview.preview_id, consent: true, pin_label: "Preview test" } })).status, 200);
+  assert.equal((await f.request(`/projects/${project.project_id}/api/plugin-trust/install/confirm`, { method: "POST", body: { preview_id: preview.preview_id, consent: true } })).status, 200);
   const catalog = await (await f.request(`/projects/${project.project_id}/api/skills/list`, { method: "POST", body: {} })).json() as { skills: SkillCatalogEntry[] };
   const installed = catalog.skills.filter(row => row.pack.plugin_id === CONTENT_PLUGIN_ID);
   assert.equal(installed.length, 2);
@@ -193,7 +193,7 @@ test("SKC-09 N42–N44: /api/skills/body previews a manual Skill in one body.rea
   } finally { spy.mock.restore(); }
 });
 
-test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox package scenes flow into skill/kit settings, authoring, replay and install preview, stay scope-isolated, and invalidate immediately on disable, uninstall and publisher revoke", { skip: process.platform !== "darwin", timeout: 180_000 }, async t => {
+test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox package scenes flow into skill/kit settings, authoring, replay and install preview, stay scope-isolated, and invalidate immediately on disable and uninstall", { skip: process.platform !== "darwin", timeout: 180_000 }, async t => {
   const completeText = async (prompt: unknown) => {
     const text = String(prompt);
     if (text.includes("你在对照技能回放的结果")) {
@@ -219,10 +219,10 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
     assert.equal(res.status, 200, JSON.stringify(res.body));
     return res.body.scenes ?? [];
   };
-  const installBundle = async (projectId: string, bundle: unknown, pinLabel: string) => {
+  const installBundle = async (projectId: string, bundle: unknown) => {
     const preview = await post<{ preview_id: string; memory_scene_after_restart?: true; skill_scenes?: SkillSceneChoice[]; code?: string }>(`/projects/${projectId}/api/plugin-trust/install/preview`, { bundle });
     assert.equal(preview.status, 200, JSON.stringify(preview.body));
-    const confirm = await post(`/projects/${projectId}/api/plugin-trust/install/confirm`, { preview_id: preview.body.preview_id, consent: true, pin_label: pinLabel });
+    const confirm = await post(`/projects/${projectId}/api/plugin-trust/install/confirm`, { preview_id: preview.body.preview_id, consent: true });
     assert.equal(confirm.status, 200, JSON.stringify(confirm.body));
     return preview.body;
   };
@@ -234,7 +234,7 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   // 1. Install a real signed third-party project-scoped sandbox package declaring `memory_scene: "field-notes"`.
   const publisherA = newPublisher();
   const fieldNotesBundle = signedPackage(publisherA, undefined, { pluginId: "9f39a651-249d-4fcb-9915-0b25dec581b8", name: "Field Notes", memoryScene: "field-notes" });
-  const fieldPreview = await installBundle(projectA.project_id, fieldNotesBundle, "Field Notes Publisher");
+  const fieldPreview = await installBundle(projectA.project_id, fieldNotesBundle);
   assert.equal(fieldPreview.memory_scene_after_restart, true, "preview reports new memory scene after restart and passes output schema");
 
   const scenesA = await skillScenes(projectA.project_id);
@@ -313,7 +313,7 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   assert.equal(disabled.status, 200, JSON.stringify(disabled.body));
   // TOCTOU check: confirming a preview held before disable must re-validate live active scenes and refuse.
   const staleConfirmRefused = await post<{ code: string }>(`/projects/${projectA.project_id}/api/plugin-trust/install/confirm`, {
-    preview_id: projectContentPreview.body.preview_id, consent: true, pin_label: "Content Publisher",
+    preview_id: projectContentPreview.body.preview_id, consent: true,
   });
   assert.equal(staleConfirmRefused.body.code, "plugin.declaration_invalid");
   assert.deepEqual((await skillScenes(projectA.project_id)).map(row => row.scene), ["coding"]);
@@ -379,11 +379,10 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
 
   // 5. A signed sandbox package with code is installed into partitions only (batch 109-3); only a personal Skill pack (Skills, no code) is a
   // member of every partition (user decision 2026-11-28). Installed into both projects, its scene is each project's, not the Home's, and
-  // disappears everywhere at once on publisher revocation.
-  const publisherHome = newPublisher();
-  const homeRadarBundle = signedPackage(publisherHome, undefined, { pluginId: "84fefe22-a6c1-43c8-afb8-3854501d54c8", name: "Home Radar", memoryScene: "radar" });
-  await installBundle(projectA.project_id, homeRadarBundle, "Home Radar Publisher");
-  await installBundle(projectB.project_id, homeRadarBundle, "Home Radar Publisher");
+  // disappears everywhere at once when it is uninstalled.
+  const homeRadarBundle = signedPackage(newPublisher(), undefined, { pluginId: "84fefe22-a6c1-43c8-afb8-3854501d54c8", name: "Home Radar", memoryScene: "radar" });
+  await installBundle(projectA.project_id, homeRadarBundle);
+  await installBundle(projectB.project_id, homeRadarBundle);
   for (const scopeProject of [projectA.project_id, projectB.project_id]) {
     const listed = await skillScenes(scopeProject);
     assert.ok(listed.some(row => row.scene === "radar" && row.name === "Home Radar" && row.scope === "project"), `radar visible in ${scopeProject}`);
@@ -400,22 +399,29 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   });
   assert.equal(adoptedHomeRadar.status, 200, JSON.stringify(adoptedHomeRadar.body));
 
-  // Revoke the Home plugin's publisher: `"radar"` vanishes immediately everywhere and new bindings are refused.
-  const revoked = await post("/api/settings/plugin-publishers/revoke", { key_id: publisherHome.identity });
-  assert.equal(revoked.status, 200, JSON.stringify(revoked.body));
+  // Uninstall it from one project: the Home has one install table, so the package comes off in every partition (BL-b47), `"radar"` vanishes
+  // immediately everywhere and new bindings are refused.
+  const radarRow = (await (await f.request(`/projects/${projectA.project_id}/api/plugin-trust/overview`)).json() as typeof overview).plugins
+    .find(item => item.plugin_id === "84fefe22-a6c1-43c8-afb8-3854501d54c8")!;
+  const removedRadar = await post(`/projects/${projectA.project_id}/api/plugin-trust/installed/uninstall`, {
+    plugin_id: "84fefe22-a6c1-43c8-afb8-3854501d54c8", keep_data: true, target: radarRow.uninstall_target,
+  });
+  assert.equal(removedRadar.status, 200, JSON.stringify(removedRadar.body));
+  const radarInB = (await (await f.request(`/projects/${projectB.project_id}/api/plugin-trust/overview`)).json() as typeof overview).plugins;
+  assert.equal(radarInB.some(item => item.plugin_id === "84fefe22-a6c1-43c8-afb8-3854501d54c8"), false, "the other project no longer lists it");
   for (const scopeProject of [null, projectA.project_id, projectB.project_id]) {
-    assert.equal((await skillScenes(scopeProject)).some(row => row.scene === "radar"), false, `radar removed in ${scopeProject ?? "home"} after revoke`);
+    assert.equal((await skillScenes(scopeProject)).some(row => row.scene === "radar"), false, `radar removed in ${scopeProject ?? "home"} after uninstall`);
     assert.equal((await kitScenes(scopeProject)).scenes?.some(row => row.scene === "radar"), false);
   }
-  const draftAfterRevoke = await post<SkillDraft>(`/projects/${projectA.project_id}/api/skills/drafts/create`, {
+  const draftAfterRadarUninstall = await post<SkillDraft>(`/projects/${projectA.project_id}/api/skills/drafts/create`, {
     scope: "project", target: { kind: "new" },
-    fields: { name: "撤权后绑定", description: "撤权后不应通过。", applies_to: "radar", body: "# 撤权后\n\n步骤。" },
+    fields: { name: "卸载后绑定", description: "卸载后不应通过。", applies_to: "radar", body: "# 卸载后\n\n步骤。" },
   });
-  const adoptAfterRevoke = await post<{ code: string; details?: { field?: string } }>(`/projects/${projectA.project_id}/api/plugin-trust/skills/drafts/adopt`, {
-    draft_id: draftAfterRevoke.body.draft_id, expected_revision: draftAfterRevoke.body.revision,
+  const adoptAfterRadarUninstall = await post<{ code: string; details?: { field?: string } }>(`/projects/${projectA.project_id}/api/plugin-trust/skills/drafts/adopt`, {
+    draft_id: draftAfterRadarUninstall.body.draft_id, expected_revision: draftAfterRadarUninstall.body.revision,
   });
-  assert.equal(adoptAfterRevoke.body.code, "skills.authored_invalid");
-  assert.equal(adoptAfterRevoke.body.details?.field, "applies_to");
+  assert.equal(adoptAfterRadarUninstall.body.code, "skills.authored_invalid");
+  assert.equal(adoptAfterRadarUninstall.body.details?.field, "applies_to");
   // Reading active scenes across built-in and third-party plugins must not produce spurious ui.text_missing problems.
   assert.deepEqual(hostTextProblems().slice(problemsBefore).filter(item => item.code === "ui.text_missing"), []);
 });

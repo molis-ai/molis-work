@@ -14,14 +14,11 @@ import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { lingguangActions, LINGGUANG_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-lingguang";
 import { feedInformationPlanAction } from "@molis-ai/molis-work-plugin-feed";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
-import { createConsumerModelConfiguration } from "../apps/local-host/dist/model-configuration.js";
-/** A plugin's model choice as its Manifest declares it (a sandbox plugin's is the same shape). */
-const PROBE_MODEL_CONFIGURATION = { preference: { store_name: "probe", file_name: "preferences.json" }, reserved_provider_id: "probe-text",
-  actions: { read: { capability_id: "probe.model.settings", version: 1 }, save: { capability_id: "probe.model.configure", version: 1 } } };
 import { asideReply } from "./fixtures/ending-review.js";
 import { AGENT_PROMPT_MAX_CHARS } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PERMISSIONS, skillAuthoringActions, skillDraftActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { observed } from "./fixtures/observation-block.js";
 
 const listen = async (server: Server) => {
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -92,7 +89,7 @@ test("B42-F01 Skills and Feed use the same work records for their Prologue recei
   }
   const { database_path } = f.catalog.getProject(project_id);
   const reference = molisWorkHostProjectReference({ databasePath: database_path, projectId: project_id });
-  const caller: ActionCallContext = { actor_id: "test", project_id, audience: "user",
+  const caller: ActionCallContext = { actor_id: "test", project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: [...SKILLS_PERMISSIONS, "model:invoke", "feed:read", "inbox:read"],
     user_action: { source: "management", conversation_ref: "fixture", message_ref: "usage" } };
   const actions = bindActionClient(f.host.actionClient(reference), () => caller);
@@ -114,13 +111,12 @@ test("B42-F01 Skills and Feed use the same work records for their Prologue recei
 
   const observation = f.host.observation!.layer;
   observation.flush();
-  const db = observation.writer.database()!.db;
-  const usage = readRecords(db, { fact: "agent.usage", project_id }).filter(record => record.stage === "inference");
+  const usage = observed(observation, db => readRecords(db, { fact: "agent.usage", project_id }))!.value.filter(record => record.stage === "inference");
   assert.deepEqual(usage.map(record => [record.detail.prompt_id, record.source_class]), [
     ["skills.draft", "real"], ["skills.revise", "real"], ["skills.trial", "trial"], ["skills.trial-judge", "trial"], ["feed.information-plan", "real"],
   ]);
   assert.equal(new Set(usage.map(record => record.work.run_id)).size, 5);
-  const calls = readRecords(db, { fact: "action.call", project_id });
+  const calls = observed(observation, db => readRecords(db, { fact: "action.call", project_id }))!.value;
   for (const record of usage) {
     assert.equal(record.conditions.model?.model_id, "configured-model");
     assert.deepEqual([record.detail.reported_model, record.detail.input_tokens, record.detail.output_tokens, record.detail.input_tokens_source,
@@ -140,12 +136,13 @@ test("B42-F01 a Prologue preflight refusal has no usage, and a response held bac
     const provider = f.catalog.models.get("configured")!;
     const { project_id, database_path } = await f.catalog.createProject({ display_name: "Inference receipt boundaries", actor_id: "test" });
     const reference = molisWorkHostProjectReference({ databasePath: database_path, projectId: project_id });
-    const caller: ActionCallContext = { actor_id: "test", project_id, audience: "user", permissions: [...SKILLS_PERMISSIONS, "model:invoke"],
+    const caller: ActionCallContext = { actor_id: "test", project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...SKILLS_PERMISSIONS, "model:invoke"],
       user_action: { source: "management", conversation_ref: "fixture", message_ref: "usage-boundary" } };
     const actions = bindActionClient(f.host.actionClient(reference), () => caller);
-    await assert.rejects(actions.invoke(skillAuthoringActions.draft, { intent: "wire preflight" }));
+    // Prologue's own code (`assertSchemaSupported` checks nesting before anything is sent), so an earlier throw on the Work side cannot pass this.
+    await assert.rejects(actions.invoke(skillAuthoringActions.draft, { intent: "wire preflight" }), { name: "PrologueInferenceError", code: "MODEL_STRUCTURED_UNSUPPORTED" });
     assert.equal(f.requests.length, 0);
-    assert.deepEqual(receipts.map(receipt => [receipt.state, receipt.usage.length]), [["failed", 0]]);
+    assert.equal(receipts.length, 0, "a start Prologue refuses leaves no execution record, so there is no receipt and no usage");
 
     f.answer(async () => {
       f.catalog.models.upsert({ ...provider, enabled: false });
@@ -153,18 +150,19 @@ test("B42-F01 a Prologue preflight refusal has no usage, and a response held bac
     });
     await assert.rejects(actions.invoke(skillAuthoringActions.draft, { intent: "private input" }), { code: "actions.configuration_changed" });
     assert.equal(f.requests.length, 1);
-    assert.deepEqual(receipts.map(receipt => [receipt.state, receipt.usage.length]), [["failed", 0], ["completed", 1]]);
+    assert.deepEqual(receipts.map(receipt => [receipt.state, receipt.usage.length]), [["completed", 1]]);
     const observation = f.host.observation!.layer;
     observation.flush();
-    const usage = readRecords(observation.writer.database()!.db, { fact: "agent.usage", project_id });
+    const usage = observed(observation, db => readRecords(db, { fact: "agent.usage", project_id }))!.value;
     assert.deepEqual(usage.map(record => [record.work.run_id, record.detail.reported_model, record.detail.input_tokens, record.detail.output_tokens]),
-      [[receipts[1]!.run_ref.id, "provider-reported", 4, 4]]);
+      [[receipts[0]!.run_ref.id, "provider-reported", 4, 4]]);
     assert.doesNotMatch(JSON.stringify(usage), /private input|private answer/);
   }, home => (prompt, options) => {
     const complete = hostCompleteText({ homeDirectory: home })!;
-    // Prologue accepts the schema but refuses to send a wire body above 4 MiB after starting the Run.
-    const structured = prompt.includes("wire preflight")
-      ? { mode: "native", schema: { type: "object", description: "x".repeat(4 * 1024 * 1024) } } as const : undefined;
+    // Prologue refuses a schema nested deeper than its stack floor before the Run starts (the request-size cap that used to refuse after
+    // the start is the provider's call since Prologue #174, so a start refusal is the preflight left).
+    const nested = (depth: number): Record<string, unknown> => depth === 0 ? { type: "string" } : { type: "object", properties: { next: nested(depth - 1) } };
+    const structured = prompt.includes("wire preflight") ? { mode: "native", schema: nested(80) } as const : undefined;
     return complete(prompt, { ...options, structured,
       onReceipt(receipt) { receipts.push(receipt); options?.onReceipt?.(receipt); } });
   });
@@ -249,7 +247,7 @@ test("production settings HTTP -> shared connection -> Lingguang action actually
     assert.equal(f.requests[0]!.body.model, "settings-model");
     assert.match(f.requests[0]!.body.messages[0].content, /本轮材料/);
     const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-    const caller = { actor_id: "test", project_id: project.project_id, audience: "user" as const, permissions: LINGGUANG_ACTION_PERMISSIONS };
+    const caller = { actor_id: "test", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: LINGGUANG_ACTION_PERMISSIONS };
     await http(`/api/settings/connectors/connections/${connection.connection_id}`, undefined, 200, "DELETE");
     const directory = await host.actionClient(ref).discover(caller);
     assert.equal(directory.find(row => row.capability_id === lingguangActions.message.capability_id)!.availability.available, false);
@@ -260,25 +258,17 @@ test("production settings HTTP -> shared connection -> Lingguang action actually
   } finally { await close(web); }
 }));
 
-test("discovery and a plugin's model settings never decrypt; explicit selections stay invalid rather than changing account", async t => fixture(async f => {
+test("discovery never decrypts; an explicit selection stays invalid rather than changing account", async t => fixture(async f => {
   const first = configure(f, "a"), second = configure(f, "b");
-  const configuration = createConsumerModelConfiguration(f.home, PROBE_MODEL_CONFIGURATION);
-  configuration.save({ provider_id: "a", model_id: "a-model" });
+  const selection = { provider_id: "a", model_id: "a-model" };
   const secrets = runWithMolisWorkHome(f.home, () => createFileSecretStore());
   const spy = t.mock.method(secrets, "get", () => { throw new Error("Directory attempted to decrypt a key"); });
-  const closure = hostCompleteText({ homeDirectory: f.home }); assert.ok(closure);
-  assert.equal(configuration.read().effective_selection?.provider_id, "a");
+  const closure = hostCompleteText({ homeDirectory: f.home, selection }); assert.ok(closure);
   assert.equal(spy.mock.callCount(), 0);
   spy.mock.restore();
   withConnectorConnections(f.home, store => store.disconnect(first.connection_id));
   process.env.MOLIS_WORK_TEXT_API_KEY = "legacy-environment-must-not-override-selection";
-  const settings = configuration.read();
-  assert.equal(settings.configured, false);
-  assert.deepEqual(settings.selection, { provider_id: "a", model_id: "a-model" });
-  assert.equal(settings.effective_selection, undefined);
-  assert.equal(hostCompleteText({ homeDirectory: f.home, selection: configuration.selection() }), undefined);
-  assert.throws(() => configuration.save({ provider_id: "a", model_id: "a-model" }), /原选择已保留/);
-  assert.deepEqual(configuration.read().selection, settings.selection);
+  assert.equal(hostCompleteText({ homeDirectory: f.home, selection }), undefined);
   await assert.rejects(closure("must not switch to b"), { code: "actions.connection_required" });
   assert.equal(f.requests.length, 0);
   withConnectorConnections(f.home, store => store.replaceToken(first.connection_id, "restored-fixture-key"));
@@ -302,7 +292,7 @@ for (const change of ["disconnect", "disable", "replace-model", "replace-key", "
     const created = await f.catalog.createProject({ display_name: "Pending request", actor_id: "test" });
     f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "lingguang", actor_id: "test" });
     const ref = molisWorkHostProjectReference({ databasePath: created.database_path, projectId: created.project_id });
-    const caller = { actor_id: "test", project_id: created.project_id, audience: "user" as const, permissions: LINGGUANG_ACTION_PERMISSIONS };
+    const caller = { actor_id: "test", project_id: created.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: LINGGUANG_ACTION_PERMISSIONS };
     const client = host.actionClient(ref);
     const { spark } = await client.invoke(caller, lingguangActions.create, { body: "材料" });
     const { conversation } = await client.invoke(caller, lingguangActions.openConversation, { spark_ids: [spark.id] });
@@ -323,7 +313,7 @@ for (const change of ["disconnect", "disable", "replace-model", "replace-key", "
 }
 
 // The information plan moved into Feed (BL-b44-information-plan-to-feed); a plugin's model call is held to the same check by
-// services.model (tests/plugin-model-generation.test.ts).
+// services.model (tests/security-invariants-sandbox-model.test.ts, S-66).
 for (const proposal of ["initial Skill draft"] as const) test(
   `QEA-131 the ${proposal} does not return a proposal after its model changes during final authorization`, { timeout: 45_000 }, async () => fixture(async f => {
     configure(f);
@@ -332,7 +322,7 @@ for (const proposal of ["initial Skill draft"] as const) test(
     seedDemoBoard(databasePath);
     const ref = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
     const client = f.host.actionClient(ref);
-    const person: ActionCallContext = { actor_id: "test", project_id: DEMO_PROJECT_ID, audience: "user",
+    const person: ActionCallContext = { actor_id: "test", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
       permissions: [...SKILLS_PERMISSIONS, "model:invoke", "feed:read", "inbox:read", "evidence:read"],
       user_action: { source: "management", conversation_ref: "fixture", message_ref: "proposal" } };
     let answered = false, modelChanged = false, checksAfterReply = 0;
@@ -360,7 +350,7 @@ for (const use of ["revise", "replay"] as const) test(
     configure(f);
     const provider = f.catalog.models.get("configured")!;
     const client = f.host.homeActionClient();
-    const person: ActionCallContext = { actor_id: "test", project_id: null, audience: "user", permissions: [...SKILLS_PERMISSIONS, "model:invoke"] };
+    const person: ActionCallContext = { actor_id: "test", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...SKILLS_PERMISSIONS, "model:invoke"] };
     const fields = { name: "比较实际状态", description: "检查模型是否仍能用于这次回放。", applies_to: "assistant" as const, body: "# 原来写下的做法" };
     const draft = await client.invoke(person, skillDraftActions.create, { scope: "home", target: { kind: "new" }, fields,
       case: { title: "原答案", task: "整理当前事项", expected: "按状态归类。" } });
@@ -402,7 +392,7 @@ for (const use of ["revise", "replay"] as const) test(
 
 test("QEA-128 replacing a connection after the Skill replies prevents sending them to the judge", { timeout: 35_000 }, async () => fixture(async f => {
   const connection = configure(f), client = f.host.homeActionClient();
-  const person: ActionCallContext = { actor_id: "test", project_id: null, audience: "user", permissions: [...SKILLS_PERMISSIONS, "model:invoke"] };
+  const person: ActionCallContext = { actor_id: "test", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...SKILLS_PERMISSIONS, "model:invoke"] };
   const draft = await client.invoke(person, skillDraftActions.create, { scope: "home", target: { kind: "new" },
     fields: { name: "分入口回放", description: "整理周报时使用。", applies_to: "both", body: "# 按状态归类" },
     case: { title: "已知答案", task: "整理进展", expected: "按状态归类。" } });
@@ -526,7 +516,7 @@ test("Dataset uses the configured model connection, keeps local columns offline 
   const connection = configure(f);
   const host = f.host;
   const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const caller = { actor_id: "test", project_id: project.project_id, audience: "user" as const, permissions: DATASET_ACTION_PERMISSIONS };
+  const caller = { actor_id: "test", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: DATASET_ACTION_PERMISSIONS };
   const client = host.actionClient(ref);
   assert.equal((await client.discover(caller)).find(row => row.capability_id === datasetActions.generateAi.capability_id)!.availability.available, true);
   const { dataset } = await client.invoke(caller, datasetActions.create, { title: "Private table contents are not sent" });
@@ -561,7 +551,7 @@ test("Form uses the configured model connection, keeps local questions offline a
   const connection = configure(f);
   const host = f.host;
   const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const caller = { actor_id: "test", project_id: project.project_id, audience: "user" as const, permissions: FORM_ACTION_PERMISSIONS };
+  const caller = { actor_id: "test", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: FORM_ACTION_PERMISSIONS };
   const client = host.actionClient(ref);
   assert.equal((await client.discover(caller)).find(row => row.capability_id === formActions.draft.capability_id)!.availability.available, true);
   const { form } = await client.invoke(caller, formActions.create, { title: "Private form contents are not sent" });

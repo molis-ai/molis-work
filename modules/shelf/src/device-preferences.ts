@@ -1,6 +1,6 @@
-import { assertSandboxJson, canonicalJsonText, type SettingSnapshot, type SettingsOwnerScope, type SettingsTransaction } from "@molis-ai/molis-work-plugin-sdk";
-import type { SandboxJson } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
-import type { ShelfAiPorts, ShelfDeviceSettings, ShelfSettingsPatch } from "./contract.js";
+import { assertJson, canonicalJsonText, type SettingSnapshot, type SettingsOwnerScope, type SettingsTransaction } from "@molis-ai/molis-work-plugin-sdk";
+import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
+import type { ShelfAiPorts, ShelfDeviceSettings } from "./contract.js";
 import { saveCatalog, type CatalogFile, type ShelfCatalogAccess } from "./catalog.js";
 import { shelfErrors } from "./errors.js";
 import { SHELF_PREFERENCE_FIELDS, shelfPreferenceKey, type ShelfPreferenceKey } from "./preference-keys.js";
@@ -11,16 +11,14 @@ function requireKey(key: string): ShelfPreferenceKey {
   return key;
 }
 
-function valueOf(settings: ShelfDeviceSettings, key: ShelfPreferenceKey): SandboxJson {
+function valueOf(settings: ShelfDeviceSettings, key: ShelfPreferenceKey): JsonValue {
   const fields = SHELF_PREFERENCE_FIELDS[key];
   const value: unknown = fields.length === 1 ? settings[fields[0]] ?? {} : Object.fromEntries(fields.map(field => [field, settings[field]]));
-  assertSandboxJson(value, (_kind, message) => { throw shelfErrors.invalid_file(message); });
+  assertJson(value, (_kind, message) => { throw shelfErrors.invalid_file(message); });
   return value;
 }
 
 function valueProblem(settings: ShelfDeviceSettings, key: ShelfPreferenceKey, ai?: ShelfAiPorts) {
-  if (key === "shelf.engine" && settings.engine.startsWith("custom:") && !settings.custom_runtimes.some(runtime => "custom:" + runtime.id === settings.engine))
-    return "所选终端工具已移除";
   if (key === "shelf.model" && settings.model_selection && !ai?.status(settings.model_selection).available)
     return "所选模型或连接当前不可用";
 }
@@ -37,16 +35,6 @@ export function shelfPreferenceSnapshot(catalog: CatalogFile, key: ShelfPreferen
 function advance(catalog: CatalogFile, key: ShelfPreferenceKey, explicit: boolean) {
   const revision = (catalog.preferences.layers[key]?.revision ?? 0) + 1;
   catalog.preferences.layers[key] = { revision, explicit };
-}
-
-/** Original local administration and the desktop panel edit the same layers as a scene. */
-export function saveDevicePatch(catalog: CatalogFile, patch: ShelfSettingsPatch) {
-  const previous = normalizeShelfSettings(catalog.settings);
-  catalog.settings = normalizeShelfSettings(mergeShelfSettings(previous, patch));
-  for (const name of Object.keys(SHELF_PREFERENCE_FIELDS)) {
-    const key = requireKey(name);
-    if (SHELF_PREFERENCE_FIELDS[key].some(field => Object.hasOwn(patch, field))) advance(catalog, key, true);
-  }
 }
 
 export class ShelfDevicePreferences {

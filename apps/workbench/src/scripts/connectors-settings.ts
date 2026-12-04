@@ -51,18 +51,19 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
       const settled = () => { void page.saved?.('connection'); void page.saved?.('setup'); };
       const stopWaiting = () => { if (waiting) { waiting.stopped = true; waiting.stop?.(); clearTimeout(waiting.timer); } waiting = null; remember(stateKey, null); };
       const busy = (node, on) => { if (node) { node.disabled = on; node.setAttribute('aria-busy', String(on)); } };
+      // A result box is shown in place and read out once through the page's one announcer; the box itself is not a live region.
+      const say = (message, urgent = false) => { if (message) window.molisAnnounce?.(message, { urgent }); };
       const output = (node, message, error = false, details) => {
         if (!node) return;
         node.hidden = false; node.dataset.tone = error ? 'error' : 'success';
-        node.setAttribute('role', error ? 'alert' : 'status');
-        const text = make('p'); text.textContent = message; node.replaceChildren(text);
+        const text = make('p'); text.textContent = message; node.replaceChildren(text); say(message, error);
         if (details !== undefined) {
           const fold = make('details'); const summary = make('summary'); summary.textContent = globalThis.t.text("workbench.connectors-settings.technical-details");
           const pre = make('pre'); pre.className = 'settings-connection-output'; pre.textContent = typeof details === 'string' ? details : JSON.stringify(details, null, 2);
           fold.append(summary, pre); node.append(fold);
         }
       };
-      const fail = (node, error) => { if (!node) return; output(node, '', true); molisWorkRequest.show(node.querySelector('p'), error, globalThis.t.text("workbench.connectors-settings.that-didn-t-finish-please-retry")); };
+      const fail = (node, error) => { if (!node) return; output(node, '', true); const text = node.querySelector('p'); molisWorkRequest.show(text, error, globalThis.t.text("workbench.connectors-settings.that-didn-t-finish-please-retry")); say(text.textContent, true); };
       const api = (path, body, method = 'POST', timeout = 45000) => molisWorkRequest('/api/settings/connectors/' + path, {method, body, signal: AbortSignal.timeout(timeout), fallback: globalThis.t.text("workbench.connectors-settings.can-t-reach-service-right-now-please-retry")});
       const template = name => box.querySelector('[data-connector-template="' + name + '"]')?.content.firstElementChild?.cloneNode(true);
       const pageUrl = id => {
@@ -233,7 +234,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
       const deviceFlow = async (area, body, popup, name) => {
         const started = await api('methods/device/start', body);
         watchConnection(area, undefined, started.verification_uri, Date.now() + started.expires_in * 1000, started.authorization_id);
-        const code = make('p'); code.textContent = globalThis.t.text("workbench.connectors-settings.enter-device-code-name-code", { name, code: started.user_code }); resultFor(area).prepend(code);
+        const code = make('p'); code.textContent = globalThis.t.text("workbench.connectors-settings.enter-device-code-name-code", { name, code: started.user_code }); resultFor(area).prepend(code); say(code.textContent);
         await openAuthorization(started.verification_uri, popup);
       };
       click('[data-protocol-start]', async button => {
@@ -256,7 +257,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
           if (url) {
             const opened = await openAuthorization(url, popup);
             watchConnection(area, id, url, undefined, payload.authorization_id);
-            if (!opened) resultFor(area).querySelector('p').textContent = globalThis.t.text("workbench.connectors-settings.browser-blocked-new-window-click-open-sign-page");
+            if (!opened) say(resultFor(area).querySelector('p').textContent = globalThis.t.text("workbench.connectors-settings.browser-blocked-new-window-click-open-sign-page"));
             const manual = area.querySelector('[data-oauth-return]');
             if (manual) manual.hidden = !(payload.manual_callback || body.redirect_uri);
           } else { popup?.close(); await completed(payload, body.service_id, globalThis.t.text("workbench.connectors-settings.tools-connected-can-now-view-available-tools"), area.dataset.replaces); }
@@ -267,8 +268,8 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
         const result = await api('methods/' + area.dataset.protocol + '/complete', protocolBody(area));
         await completed(result, area.dataset.protocolService, globalThis.t.text("workbench.connectors-settings.authorization-complete"), area.dataset.replaces);
       });
-      click('[data-copy-callback]', async button => {
-        // Refused: the address is selected, ready to copy by hand.
+      click('[data-copy-code]', async button => {
+        // Copies the <code> beside the button (a callback address, a command). Refused: it is selected, ready to copy by hand.
         const code = button.parentElement.querySelector('code');
         if (await window.molisCopy?.(button, code.textContent, { done: globalThis.t.text("workbench.connectors-settings.copied"), failed: globalThis.t.text("workbench.connectors-settings.could-not-copy") }) === false) { const range = document.createRange(); range.selectNodeContents(code); getSelection().removeAllRanges(); getSelection().addRange(range); }
       });
@@ -287,12 +288,17 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
       };
       box.querySelector('[data-connector-local]')?.addEventListener('submit', event => {
         event.preventDefault(); const form = event.currentTarget;
-        return perform(form.querySelector('button[type=submit]'), resultFor(form), async () => {
+        const submit = form.querySelector('button[type=submit]');
+        return perform(submit, resultFor(form), async () => {
           const environment = Object.fromEntries([...form.querySelectorAll('[data-local-secret]')].map(input => [input.dataset.localSecret, input.value]));
-          output(resultFor(form), globalThis.t.text("workbench.connectors-settings.installing-checking-local-tool-closing-page-does-not"));
-          const result = await api('methods/' + form.dataset.protocol + (form.dataset.protocol === 'cli' ? '/install' : '/connect'), { setup_id: box.dataset.setupId, environment }, 'POST', 600000);
-          form.querySelectorAll('input').forEach(input => { input.value = ''; });
-          await completed(result, form.dataset.protocolService, globalThis.t.text(result.status === 'needs_person' ? "workbench.connectors-settings.client-ready-can-sign" : "workbench.connectors-settings.connection-saved-check-use-its-capabilities-verify-what"));
+          output(resultFor(form), globalThis.t.text("workbench.connectors-settings.starting-checking-local-program-closing-page-does-not"));
+          // D5-04: the program is the person's own; when it is not on this machine the request stays prepared, so the same button
+          // checks again once they have installed it.
+          try {
+            const result = await api('methods/local/connect', { setup_id: box.dataset.setupId, environment }, 'POST', 600000);
+            form.querySelectorAll('input').forEach(input => { input.value = ''; });
+            await completed(result, form.dataset.protocolService, globalThis.t.text("workbench.connectors-settings.connection-saved-check-use-its-capabilities-verify-what"));
+          } catch (error) { if (error?.body?.details?.missing === 'program') submit.textContent = submit.dataset.recheckLabel; throw error; }
         });
       });
       click('[data-connection-check], [data-connection-preview]', async button => {
@@ -388,7 +394,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
       connectionAction('[data-connection-disconnect], [data-connection-manage]', async (scope, button) => {
         const action = button.dataset.connectionManage;
         const result = await api(connectionPath(scope.dataset.connectionScope) + (action ? '/manage' : ''), action ? { action, expected_revision: scope.dataset.connectionRevision } : undefined, action ? 'POST' : 'DELETE');
-        await reload(scope.dataset.connectionService, { message: result.cleanup?.message || result.verification?.reason || globalThis.t.text(action ? "workbench.connectors-settings.connection-status-updated" : "workbench.connectors-settings.account-disconnected-other-accounts-unaffected-sources-that-used") });
+        await reload(scope.dataset.connectionService, { message: result.verification?.reason || globalThis.t.text(action ? "workbench.connectors-settings.connection-status-updated" : "workbench.connectors-settings.account-disconnected-other-accounts-unaffected-sources-that-used") });
       });
       // After a new MCP login or another account added to switch to (§13.2, ASC-59), the new connection offers to take over the old one's
       // uses; the pair only decides what is offered, the switch and removal check both connections themselves.
@@ -427,6 +433,8 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
         const show = (message, lines, nodes, error, notes = []) => {
           output(result, message, error); listInto(result, lines);
           for (const note of notes) { const text = make('p'); text.textContent = note; result.append(text); }
+          // The lines and notes are part of the result: said with the message, in the same breath.
+          for (const line of [...lines, ...notes]) say(line, error);
           controls(nodes);
         };
         // A step that fails says why and leaves the same choices, so the person can try again or keep both connections.
@@ -441,10 +449,10 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
           await reload(service, { message: globalThis.t.text("workbench.connectors-settings.removed-name", { name }) });
         });
         // Removing cuts off whatever still uses the old connection, and the page cannot see all of it, so it asks once first. Cancel puts back
-        // what was there (its words, tone and role), so a switch still to do is not lost.
+        // what was there (its words and tone), so a switch still to do is not lost.
         const remove = button(globalThis.t.text("workbench.connectors-settings.remove-old-connection"), 'danger-outline', async () => {
-          const back = [...result.childNodes], before = shown, tone = result.dataset.tone, role = result.getAttribute('role');
-          const cancel = button(globalThis.t.text("common.control.cancel"), 'secondary', async () => { result.replaceChildren(...back); result.dataset.tone = tone; result.setAttribute('role', role); shown = before; result.focus(); });
+          const back = [...result.childNodes], before = shown, tone = result.dataset.tone;
+          const cancel = button(globalThis.t.text("common.control.cancel"), 'secondary', async () => { result.replaceChildren(...back); result.dataset.tone = tone; shown = before; result.focus(); });
           show(glue(globalThis.t.text("workbench.connectors-settings.removing-old-name-disconnects-whatever-still-uses", { name }), left ? globalThis.t.text("workbench.connectors-settings.count-known-count-not-moved", { count: left }) : ''), [], [cancel, confirm]);
         });
         const intro = globalThis.t.text(mcp ? "workbench.connectors-settings.logged-again-place-name" : "workbench.connectors-settings.account-was-added-replace-name", { name });
@@ -561,8 +569,25 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
         advanced.before(note);
       });
       const connectCli = async area => completed(await api('methods/cli/connect', protocolBody(area)), area.dataset.protocolService, globalThis.t.text("workbench.connectors-settings.local-account-check-passed-connection-saved"));
+      // D5-04: the person installs the client; the page only shows which of the states in the markup is true (settings-connector-guide).
+      const showCli = (area, status) => {
+        const view = area.querySelector('[data-cli-state]'); if (!view) return;
+        view.dataset.cliState = status.state;
+        view.querySelector('[data-cli-version]').textContent = status.version || '';
+        if (status.module_command) view.querySelector('[data-cli-module-command]').textContent = status.module_command;
+        area.querySelectorAll('[data-cli-login], [data-cli-connect], [data-cli-configure]').forEach(b => { b.disabled = status.state !== 'ready'; });
+      };
+      // Only the person's click runs the client (methods/cli/check); showing the page never does. While it runs, every check button is off.
       protocolAction('[data-cli-detect]', async area => {
-        const status = await api('methods/cli/status', protocolBody(area)); area.querySelector('[data-cli-availability]').textContent = status.binary + ' · ' + globalThis.t.text(status.installed ? "workbench.connectors-settings.installed" : "workbench.connectors-settings.not-installed"); area.querySelectorAll('[data-cli-login], [data-cli-connect], [data-cli-configure]').forEach(b => { b.disabled = !status.installed; }); output(resultFor(area), globalThis.t.text(status.installed ? "workbench.connectors-settings.client-ready-can-sign" : "workbench.connectors-settings.client-wasn-t-detected-install-following-official-instructions"), !status.installed);
+        const view = area.querySelector('[data-cli-state]'), checks = on => view.querySelectorAll('[data-cli-detect]').forEach(button => busy(button, on));
+        const note = view.querySelector('[data-cli-note]');
+        view.dataset.cliBusy = ''; checks(true); note.hidden = true;
+        try {
+          const status = await api('methods/cli/check', protocolBody(area)); showCli(area, status);
+          // What the check found is said under the button that ran it; a check that did not finish is already said next to its retry.
+          if (status.state === 'check_failed') say(globalThis.t.text("workbench.connectors-settings.check-did-not-finish"), true);
+          else { note.textContent = globalThis.t.text(status.state === 'ready' ? "workbench.connectors-settings.client-ready-can-sign" : "workbench.connectors-settings.still-not-found-install-then-recheck"); note.hidden = false; }
+        } finally { delete view.dataset.cliBusy; checks(false); }
       });
       protocolAction('[data-cli-connect]', connectCli);
       const watchCli = (area, id) => perform(null, resultFor(area), async () => {

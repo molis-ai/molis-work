@@ -38,7 +38,7 @@ test("Jelly shows what the Assistant changed and opens an entry or a note by id"
   await waitFor(shown);
 
   // Opened by id while the calendar shows: the note, written after the page loaded, opens on the notes tab.
-  write(store => store.insert("note", { id: "wall-note", title: "现场放一面用户留言墙", body: "发布会现场可以放一面用户留言墙", day: null, revision: 1, created_at: stamp, updated_at: stamp }));
+  write(store => store.insert("note", { id: "wall-note", title: "现场放一面用户留言墙", body: "发布会现场可以放一面用户留言墙", day: null, revision: 1, created_at: stamp, updated_at: stamp, other_title: null, body_marks: [] }));
   const select = (id: string) => browser.evaluate(`document.querySelector('[data-work-surface="jelly"]').dispatchEvent(new CustomEvent('molis-work:select-item', { detail: { itemId: ${JSON.stringify(id)} } }))`);
   const declared = "JSON.parse(document.querySelector('[data-work-surface=\"jelly\"]').getAttribute('data-assistant-context') || '{}').object";
   await select("wall-note");

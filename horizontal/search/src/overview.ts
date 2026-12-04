@@ -9,8 +9,8 @@ import { checkOverviewRow } from "@molis-ai/molis-work-plugin-sdk";
  * The Home's overview index (specs/unified-partition-plugins §6.1, U4/V11, batch 106): the overview tables the plugins keep in their
  * partition libraries, read on a read-only connection without starting the plugin or its partition's supervisor (S-partition-wake-scope),
  * stamped with the partition and installation the platform read them from (a plugin cannot name either), and dropped the moment the plugin
- * is disabled or uninstalled there or the partition goes. A synchronized write or a restore marks a library dirty; opening the overview
- * reads only dirty libraries, so dormant partitions stay closed. Each read hands the reminder times to the due registry (`reminders`), so a
+ * is disabled or uninstalled there or the partition goes. A plugin's write marks its library dirty before it commits, and a synchronized
+ * write or a restore marks it too; opening the overview reads only dirty libraries, so dormant partitions stay closed. Each read hands the reminder times to the due registry (`reminders`), so a
  * reminder that arrived by sync rings. The index is a cache beside the search index (`packages/storage` `openOverviewIndex`).
  *
  * Who reads it is the platform's rule (`overview-readers`, user 2026-11-24), applied on every read and again before the answer is handed
@@ -67,7 +67,6 @@ export function overviewReach(caller: OverviewCaller,
 }
 
 export interface OverviewServiceOptions {
-  readonly rebuilt?: (refreshed: number, failed: number) => void;
   /** Replaces the due registry's reminder entries of one library with the times read from it now. */
   readonly reminders?: (library: OverviewLibrary, entries: readonly { readonly entry_key: string; readonly due_at: string }[]) => void;
   /**
@@ -77,21 +76,23 @@ export interface OverviewServiceOptions {
   readonly readAttention?: (library: OverviewLibrary) => readonly OverviewTableRow[] | null;
 }
 
+/**
+ * What the overview index does with one library: tell whether it is stale, mark it, read it, and clear it. When each happens is the Host's
+ * one derived-index scheduler (`derivedIndex` in `packages/storage`, 113 item 20); nothing here queues or waits.
+ */
 export class OverviewService {
-  private readonly pending = new Map<string, OverviewLibrary>();
-  private turn?: NodeJS.Immediate;
-  private readonly failedReads = new Map<string, { library: OverviewLibrary; retryAt: number }>();
-
   constructor(private readonly port: OverviewIndexPort, private readonly options: OverviewServiceOptions = {}) {}
 
-  /** A synchronized write or a restore reached this partition (or one installation in it): read it again on the next open. */
+  /** A write, a synchronized write or a restore reached this partition (or one installation in it): read it again before showing it. */
   markDirty(partitionId: string, installId?: string): void {
-    this.forgetFailures(partitionId, installId);
     this.port.markDirty(partitionId, installId);
   }
 
-  /** A library to read; a new one is dirty until it is read. */
-  track(library: OverviewLibrary): void { this.port.track(library); }
+  /** Whether the index holds nothing current of `library`: never read, or marked since. */
+  stale(library: OverviewLibrary): boolean {
+    const state = this.port.state(library.partition_id, library.install_id);
+    return state === null || state.dirty;
+  }
 
   /**
    * Reads one library's overview table and replaces what the index holds of it. Each row is checked again as the SDK checks it before a
@@ -116,91 +117,17 @@ export class OverviewService {
     return rows.length;
   }
 
-  /** Reads those of `libraries` that are new or dirty, and only those: clean and dormant partitions are not opened. */
-  refreshDirty(libraries: readonly OverviewLibrary[]): number {
-    let read = 0;
-    for (const library of libraries) {
-      const state = this.port.state(library.partition_id, library.install_id);
-      if (state !== null && !state.dirty) continue;
-      this.refresh(library);
-      read += 1;
-    }
-    return read;
-  }
-
-  /** The foreground may read one source. A backlog is rebuilt one library per host event-loop turn. */
-  refreshForRead(libraries: readonly OverviewLibrary[]): { pending: OverviewLibrary[]; unavailable: OverviewLibrary[] } {
-    const unavailable: OverviewLibrary[] = [];
-    const dirty = libraries.filter(library => {
-      const state = this.port.state(library.partition_id, library.install_id);
-      if (!state) this.port.track(library);
-      if (state && !state.dirty) return false;
-      const failed = this.failedReads.get(JSON.stringify([library.partition_id, library.install_id]));
-      if (failed && Date.now() < failed.retryAt) {
-        unavailable.push(library);
-        return false;
-      }
-      return true;
-    });
-    if (dirty.length === 1 && !this.turn) {
-      if (!this.refreshAvailable(dirty[0]!)) unavailable.push(dirty[0]!);
-      return { pending: [], unavailable };
-    }
-    for (const library of dirty) this.pending.set(JSON.stringify([library.partition_id, library.install_id]), library);
-    if (this.pending.size && !this.turn) this.scheduleTurn(0, 0);
-    return { pending: dirty, unavailable };
-  }
-
-  private refreshAvailable(library: OverviewLibrary): boolean {
-    const key = JSON.stringify([library.partition_id, library.install_id]);
-    try {
-      if (this.refresh(library) !== null) {
-        this.failedReads.delete(key);
-        return true;
-      }
-    } catch { /* Keep the source dirty when the replacement cannot commit. */ }
-    // Revisit on the next change or a later read. A broken file is not work in progress.
-    this.failedReads.set(key, { library, retryAt: Date.now() + 30_000 });
-    return false;
-  }
-
-  private scheduleTurn(refreshed: number, failed: number): void {
-    this.turn = setImmediate(() => {
-      this.turn = undefined;
-      const [key, library] = this.pending.entries().next().value!;
-      this.pending.delete(key);
-      // Disabling or removing the plugin clears its tracked state, even if a read previously queued it.
-      if (this.port.state(library.partition_id, library.install_id)?.dirty) {
-        if (this.refreshAvailable(library)) refreshed++;
-        else failed++;
-      }
-      if (this.pending.size) this.scheduleTurn(refreshed, failed);
-      else this.options.rebuilt?.(refreshed, failed);
-    });
-    this.turn.unref();
-  }
-
-  /** The owner's default due reminder. An unreadable source must retry delivery, even during an index rebuild. */
+  /** One row of a library as the index holds it (a reminder's row); the Host reads the library first when it is stale. */
   row(library: OverviewLibrary, kind: string, rowId: string): OverviewIndexStoredRow | null {
     if (!(OVERVIEW_KINDS as readonly string[]).includes(kind)) return null;
     const { partition_id, install_id } = library;
-    if (this.port.state(partition_id, install_id)?.dirty !== false && this.refresh(library) === null) {
-      throw new ActionError("actions.plugin_unavailable", "暂时无法读取提醒");
-    }
     return this.port.rows({ partitions: [partition_id], kinds: [kind], ownerRow: { install_id, row_id: rowId }, limit: 1 })[0] ?? null;
   }
 
-  private forgetFailures(partition?: string, install?: string): void {
-    for (const [key, { library }] of this.failedReads) {
-      if ((!partition || library.partition_id === partition) && (!install || library.install_id === install)) this.failedReads.delete(key);
-    }
-  }
   removeInstall(installId: string, partitionId?: string): void {
-    this.forgetFailures(partitionId, installId);
     this.port.removeInstall(installId, partitionId);
   }
   removePartition(partitionId: string): void {
-    this.forgetFailures(partitionId);
     this.port.removePartition(partitionId);
   }
 
@@ -225,8 +152,6 @@ export class OverviewService {
   }
 
   close(): void {
-    if (this.turn) clearImmediate(this.turn);
-    this.pending.clear();
     this.port.close();
   }
 }

@@ -84,7 +84,7 @@ async function setup(t: TestContext, probes: readonly Probe[] = [delegateProbe("
     provider: { provider_id: "delegation-targets", title: "Delegation targets", kind: "system" }, definitions: [...definitions],
     handlers: definitions.map(definition => ({ ...definition, availability: (caller: ActionCallContext) => { availabilitySeen.push(caller); return { available: true as const }; },
       handle: async (caller: ActionExecutionContext) => { ran.push(definition.capability_id); targetsSeen.push(caller); await hold.wait?.(); return "done"; } })) });
-  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: PAGE_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: PAGE_PERMISSIONS };
   const run = (directive: Directive, current: ActionCallContext = caller, which: Probe = probe) => client.invoke(current, which.action, directive);
   return { ...served, project, platform, probe, installation, regrant, client, ran, targetsSeen, availabilitySeen, hold, offer, caller, run,
     log: () => readFileSync(join(served.home, "logs/action-calls.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as Record<string, unknown>) };
@@ -241,6 +241,20 @@ test("W5-01-DELEGATE-04 S-43 the nested caller is the original under the workflo
   assert.equal(s.probe.seen.at(-1)!.audience, "agent"); assert.equal(s.probe.seen.at(-1)!.delegated_by, undefined);
 });
 
+test("113 W1-e C-05 a plugin that rewrites the principal on its view of the caller and then delegates does not change who the target is called for", async t => {
+  const s = await setup(t); s.offer([OPEN]);
+  s.probe.behavior.handle = async (context, caller) => {
+    // The plugin reads its view of the call; whether or not that view is frozen, nothing the plugin writes into it is read back by the Host.
+    try { Reflect.set(caller, "principal", { kind: "system" }); } catch { /* a frozen view */ }
+    try { Reflect.set(caller.principal, "kind", "system"); } catch { /* a frozen principal */ }
+    return context.services!.actions!.directory!.invoke(ref(OPEN), {});
+  };
+  assert.equal(await s.run({ op: "invoke" }), "done");
+  const nested = s.targetsSeen.at(-1)!;
+  assert.deepEqual(nested.principal, { kind: "human", entry: "workbench" }, "the target is called for the original principal");
+  assert.equal(nested.delegated_by, s.probe.id);
+});
+
 test("T405-FULL17-D S-43 directory delegation removes stage metadata before target availability or dispatch", async t => {
   const s = await setup(t); s.offer([OPEN]);
   const entry = (await s.client.discover(s.caller)).find(view => view.capability_id === s.probe.action.capability_id)!;
@@ -302,7 +316,7 @@ function mcpShaped(base: ActionCallContext, granted: () => readonly ActionRefere
 test("W5-01-DELEGATE-05 S-43 a caller shaped like an MCP client cannot delegate past its own grants: a target open to workflow but not granted to it is refused and never runs", async t => {
   const s = await setup(t); s.offer([OPEN]);
   // The client holds `delegate:read` through some other granted action, so the permission is not what refuses the target: only its grant table is.
-  const granted: ActionReference[] = [{ capability_id: s.probe.action.capability_id, version: 1 }];
+  const granted: ActionReference[] = [{ capability_id: s.probe.action.capability_id, version: 1, provider_id: s.probe.id }];
   const mcp = mcpShaped(s.caller, () => granted);
   await assert.rejects(s.run({ op: "invoke", reference: ref(OPEN) }, mcp), { code: "actions.dependency_missing" });
   assert.deepEqual(s.ran, []); assert.equal(s.probe.delivered(), null);
@@ -316,7 +330,7 @@ test("W5-01-DELEGATE-05 S-43 a caller shaped like an MCP client cannot delegate 
 test("W5-01-DELEGATE-05 S-43 a caller shaped like an MCP client whose grant on the target was withdrawn after its action list was made is refused by its own authority check, and the target never runs", async t => {
   const s = await setup(t); s.offer([OPEN]);
   // The target is still in `allowed_actions`, but the client's authority check no longer accepts it (mcp.action_revoked): the nested call asks that check too.
-  const listed = [{ capability_id: s.probe.action.capability_id, version: 1 }, ref(OPEN)], accepted: ActionReference[] = [listed[0]!];
+  const listed = [{ capability_id: s.probe.action.capability_id, version: 1, provider_id: s.probe.id }, ref(OPEN)], accepted: ActionReference[] = [listed[0]!];
   const withdrawn: ActionCallContext = { ...mcpShaped(s.caller, () => accepted), get allowed_actions() { return listed.map(item => ({ ...item })); } };
   await assert.rejects(s.run({ op: "invoke", reference: ref(OPEN) }, withdrawn), { code: "mcp.action_revoked" });
   assert.deepEqual(s.ran, []); assert.equal(s.probe.delivered(), null);
@@ -616,7 +630,7 @@ test("W5-01-DELEGATE-09 S-43 check asks the original caller's own checks of the 
   const s = await setup(t); s.offer([OPEN]);
   s.probe.behavior.handle = async context => { await context.services!.actions!.directory!.check(ref(OPEN), {}); return "checked"; };
   // Both callers list the target; what refuses it is each caller's own check, made after the list (the action switched off, the grant withdrawn).
-  const listed = [{ capability_id: s.probe.action.capability_id, version: 1 }, ref(OPEN)].map(item => ({ ...item }));
+  const listed = [{ capability_id: s.probe.action.capability_id, version: 1, provider_id: s.probe.id }, ref(OPEN)].map(item => ({ ...item }));
   const off = new Set([OPEN.capability_id]);
   const refuse = (reference: ActionReference | undefined, code: string) => { if (reference && off.has(reference.capability_id)) throw new ActionError(code, "这项能力已关闭或授权已撤销"); };
   const assistant: ActionCallContext = { ...s.caller, actor_id: "assistant:round", audience: "agent", allowed_actions: listed,

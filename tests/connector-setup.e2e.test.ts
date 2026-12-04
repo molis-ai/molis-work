@@ -13,7 +13,7 @@ test("ASC-08 ASC-23 ASC-36 ASC-37: open, leave, reopen, fill and cancel a protec
   const browser = await openGoalBrowser(t, "empty", undefined, null); if (!browser) return;
   const { localHost, origin, homeDirectory, command, sessionId, evaluate, waitFor, click, navigate } = browser;
   assert.ok(localHost);
-  const caller: ActionCallContext = { actor_id: "assistant:protected-form", runtime_session_id: "protected-form", audience: "agent", project_id: null, permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ] };
+  const caller: ActionCallContext = { actor_id: "assistant:protected-form", runtime_session_id: "protected-form", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ] };
   const prepare = (name: string, service = "model-api") => localHost.homeActionClient().invoke(caller, connectorSetupAction, { service_id: service, method: "token", display_name: name }) as Promise<{ authorization_id: string; url: string }>;
   const read = (id: string) => localHost.homeActionClient().invoke(caller, connectorManagementActions.authorization, { authorization_id: id }) as Promise<{ status: string; connection_id: string }>;
   // The card's request was prepared on the person's own page, so the person's own route reads it; `read` stays for the requests `caller` prepares itself.

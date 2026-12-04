@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -14,7 +14,7 @@ import { boardSnapshot } from "./fixtures/goal-application.js";
 // process needs the Host's text context installed, as a running Host has it. Without a language scope the words come from
 // the owner's default language, so the Chinese assertions below read as before.
 installHostUiText();
-const caller: ActionCallContext = { actor_id: "owner", project_id: "event-project", audience: "user", permissions: ["home:read", "notes:read"] };
+const caller: ActionCallContext = { actor_id: "owner", project_id: "event-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["home:read", "notes:read"] };
 const window = { from: "2026-09-16T00:00:00Z", to: "2026-09-23T00:00:00Z", now: "2026-09-19T12:00:00Z" };
 const original: WorkEvent = { event_id: "feed:collision", subject: { kind: "unknown-note", id: "n1" }, occurred_at: window.now, placement: "occurred", category: "personal",
   title: "自有笔记", summary: "原始摘要", content: "原始正文", facts: [["状态", "待处理"]], needs_attention: true,
@@ -30,13 +30,13 @@ test("formal unknown plugins supply namespaced events and checked navigation thr
     permissions: [{ permission: "notes:read", reason: "读取原笔记" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [query] },
     async start() { return { kind: "app", actions: [{ ...query, handle: async () => { await Promise.resolve(); duringRead?.(); return { source: { surface: "notes", title: "我的笔记", icon: "note" }, events }; } }] }; } });
   const repository = new MemoryPluginRuntimeRepository();
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry: service, project_id: caller.project_id! } });
-  const install = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["notes:read"] }).install;
+  const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS, actions: { registry: service, project_id: caller.project_id! } });
+  const install = runtime.install({ definition: plugin, deployment: "local", grants: ["notes:read"] }).install;
   const read = async (context = caller) => await service.invoke(context, homeEventActions.events, window) as HomeEventsResult;
   try {
     await runtime.start(install.install_id);
     const result = await read(); assert.equal(result.events.length, 1); assert.deepEqual(result.issues, []);
-    const row = result.events[0]!; assert.equal(row.source.provider_id, install.install_id); assert.equal(row.content, "原始正文"); assert.notEqual(row.id, original.event_id);
+    const row = result.events[0]!; assert.equal(row.source.provider_id, install.plugin_id); assert.equal(row.content, "原始正文"); assert.notEqual(row.id, original.event_id);
     const request = { window, source: row.source, event_id: row.event_id, target: row.open };
     assert.deepEqual(await service.invoke(caller, homeEventActions.openEvent, request), { target: original.open });
     await assert.rejects(service.invoke(caller, homeEventActions.openEvent, { ...request, target: { ...original.open, id: "another" } }), { code: "actions.event_changed" });
@@ -61,7 +61,7 @@ test("formal unknown plugins supply namespaced events and checked navigation thr
     const withdrawn = await read(); assert.equal(withdrawn.events.length, 0); assert.ok(withdrawn.issues.length);
     duringRead = undefined; repository.save({ ...runtime.get(install.install_id), grants: ["notes:read"] });
     const revokeAtReturn: ActionCallContext = { ...caller, validate_authority: reference => {
-      if (reference.provider_id === install.install_id) repository.save({ ...runtime.get(install.install_id), grants: [] });
+      if (reference.provider_id === install.plugin_id) repository.save({ ...runtime.get(install.install_id), grants: [] });
     } };
     await assert.rejects(service.invoke(revokeAtReturn, homeEventActions.openEvent, request));
     repository.save({ ...runtime.get(install.install_id), grants: ["notes:read"] });
@@ -81,7 +81,7 @@ test("native event providers project original Feed, Inbox and source state", asy
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const databasePath = join(home, "project.db"); await seedDemoGoals(databasePath, caller.project_id!);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: caller.project_id! });
-  const host = new MolisWorkLocalHost({ homeDirectory: home });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   const owner = { ...caller, permissions: ["home:read", "feed:read", "evidence:read", "inbox:read", "goals:read"] };
   const now = new Date(); const range = { from: new Date(now.getTime() - 86400000).toISOString(), to: new Date(now.getTime() + 86400000).toISOString(), now: now.toISOString() };
   try {
@@ -94,7 +94,7 @@ test("native event providers project original Feed, Inbox and source state", asy
     const materialItem = feed.ingestItem({ source, externalId: "material-only", title: "材料附件", summary: "不能替代原文的摘要", body: null, occurredAt: now.toISOString(), attention: false,
       material: { material_id: "retained-material", canonical_url: null, title: "材料附件", source_name: source.name, published_at: null,
         preview: "附件预览", content_hash: null, content_ref: retained.contentRef, content_available: true, content_type: "text/markdown",
-        character_count: retainedText.length, captured_at: now.toISOString(), provenance: {}, selected_for_context: true } }).item;
+        character_count: retainedText.length, captured_at: now.toISOString(), provenance: {} } }).item;
     const goal = boardSnapshot(runtime.store, reference.project_id).goals[0]!;
     feed.linkGoal(reference.project_id, ordinary.item_id, goal.goal_id, "promoted");
     const activeEntry = feed.ensureInboxEntryForFeedItem(reference.project_id, active.item_id, "manual").entry;
@@ -204,7 +204,7 @@ test("RAC-2783/RAC-2784 real Host event reads use the project's actual plugin ca
   const { MolisWorkLocalHost, molisWorkHostProjectReference } = await import("@molis-ai/molis-work-app-local-host");
   const { withMolisWorkProjectCatalog: withCatalog } = await import("@molis-ai/molis-work-app-desktop");
   const home = await mkdtemp(join(tmpdir(), "t374-home-events-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const stops: Array<() => void> = [];
   const calls: Record<string, number> = {};
   const title = "事项目录接线证据";

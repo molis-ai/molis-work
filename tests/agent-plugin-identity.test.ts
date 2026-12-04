@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -15,7 +15,10 @@ import { agentHostCapabilities as agent, type AgentRunView } from "@molis-ai/mol
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
+import { hostOwnCall } from "./fixtures/principals.js";
 const rejected = { code: "agent.session_unknown" };
 async function terminal(adapter: any, ref: any): Promise<AgentRunView> {
   return new Promise((resolve, reject) => {
@@ -37,10 +40,10 @@ test("real Plugin executor binds unknown Agent declarations and rejects forged o
   const artifacts = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
   const local = new LocalHost({ runtimeFactory: { open: () => ({ project_id: project.project_id, store, artifacts }), close: () => {} } });
   let modelCalls = 0;
-  t.mock.method(globalThis, "fetch", async () => { modelCalls++; return cogniaModelResponse("Original owner result"); });
+  const modelEndpoint = await loopbackModel(t, async () => { modelCalls++; return cogniaModelResponse("Original owner result"); });
   const composition = composeAgentHost({ localHost: { registerAction: local.registerAction.bind(local), client: local.client.bind(local) } as any,
     workspaceFor: () => ({ workspace_id: "workspace", canonical_path: home, realpath_verified: true }),
-    prologue: { storageRoot: join(home, "runtime"), modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" } });
+    prologue: { boardPermission: sameProjectBoards, storageRoot: join(home, "runtime"), modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" } });
   const contexts: PluginStartContext[] = [], definitions: PluginDefinition[] = [];
   let stopWait: Promise<void> | undefined, stopEntered = () => {};
   const make = (plugin_id: string) => {
@@ -56,9 +59,9 @@ test("real Plugin executor binds unknown Agent declarations and rejects forged o
   const actions = { registry: local.actionRegistry(project), client: { ...local.actionClient(project), ...local.syncActionClient(project) }, project_id: project.project_id };
   const executor = new PluginHostExecutor({ actions, project_id: project.project_id, actor_id: "web-user", artifacts, processItems, ui: new UiHost(), dependencyCheck: hostDependencyCheck(local.client(project)),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
-  const runtime = new PluginRuntime(undefined, executor, { hostIds: ISOLATED_HOST_IDS });
-  const first = runtime.install({ trust: { level: "unsigned" }, definition: make("a30d53cd-22ad-4f7f-9b41-45e9c9d06f6a"), deployment: "local", grants: [] }).install;
-  const second = runtime.install({ trust: { level: "unsigned" }, definition: make("19e0b2be-d028-4e05-bfbf-bc4d17db3ce5"), deployment: "local", grants: [] }).install;
+  const runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS });
+  const first = runtime.install({ definition: make("a30d53cd-22ad-4f7f-9b41-45e9c9d06f6a"), deployment: "local", grants: [] }).install;
+  const second = runtime.install({ definition: make("19e0b2be-d028-4e05-bfbf-bc4d17db3ce5"), deployment: "local", grants: [] }).install;
   try {
     await runtime.start(first.install_id); await runtime.start(second.install_id);
     const a = contexts[0]!, b = contexts[1]!, api = a.services!.actions!, other = b.services!.actions!;
@@ -78,7 +81,7 @@ test("real Plugin executor binds unknown Agent declarations and rejects forged o
     const unforged = await api.invoke(agent.createSession, ["prologue", { ...place, title: "Forged options" }], forgedControl);
     assert.deepEqual((await api.invoke(agent.readSession, [unforged])).owner, { project_id: project.project_id, plugin_id: a.plugin_id, install_id: a.install_id, actor_id: "web-user" });
     // The Host's own project client is no plugin's: it calls as the person, and the plugin-only Agent action refuses it before the Agent Host is asked.
-    await assert.rejects(local.client(project).invoke(agent.createSession, ["prologue", { ...place, title: "Unbound client" }]), { code: "actions.forbidden" });
+    await assert.rejects(local.actionClient(project).invoke(hostOwnCall(project), agent.createSession, ["prologue", { ...place, title: "Unbound client" }]), { code: "actions.forbidden" });
     assert.equal(modelCalls, 0);
     const session = await api.invoke(agent.createSession, ["prologue", { ...place, title: "Owned" }]);
     const view = await api.invoke(agent.readSession, [session]);
@@ -105,7 +108,7 @@ test("real Plugin executor binds unknown Agent declarations and rejects forged o
     const blocker = { capability_id: "fixture.hold", version: 1, operation: "command" as const, action: { title: "Hold", description: "Hold the project's line",
       kind: "operation" as const, effect: "local_write" as const, scope: "project" as const, audiences: ["user" as const], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
     local.registerAction(blocker, async () => { queueEntered(); await queueWait; });
-    const holding = local.client(project).invoke(blocker, {}); await queueReady;
+    const holding = local.actionClient(project).invoke(hostOwnCall(project), blocker, {}); await queueReady;
     const queued = api.invoke(agent.createSession, ["prologue", { ...place, title: "Queued before stop" }]);
     // A stopping installation's calls are refused: by the SDK once it is stopped, or, now that these are actions, by the action
     // service, which no longer holds a caller the Host issued it.

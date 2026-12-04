@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ActionService } from '@molis-ai/molis-work-kernel';
-import { PluginRuntime, PluginSupervisor, HOST_BUILD_TRUST, bindRuntimeSyncCollection, installIdentity } from '@molis-ai/molis-work-plugin-runtime';
+import { PluginRuntime, PluginSupervisor, bindRuntimeSyncCollection, installIdentity } from '@molis-ai/molis-work-plugin-runtime';
 import { runtimeSyncRegistration } from '@molis-ai/molis-work-app-local-host';
 import { PersonalSync } from '@molis-ai/molis-work-module-sync-replication';
 import { openOverviewIndex } from '@molis-ai/molis-work-storage';
+import { partitionRoot } from '@molis-ai/molis-work-module-projects';
 import type { PluginDefinition } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { personalSyncFixture } from './fixtures/personal-sync-coordinator.js';
+import { ownersOf } from './fixtures/isolated-host.js';
 
 test('Runtime contributions prepare only selected installed owners and lose authority across awaited history reads',async t=>{
  const f=personalSyncFixture(t);let active=true,revokeOnRead=false,preparations=0,completed=0,reads=0;
@@ -16,8 +18,8 @@ test('Runtime contributions prepare only selected installed owners and lose auth
  const idle:SyncReplicaAdapter={next:()=>null,receive(){throw new Error('unexpected incoming');},acknowledge(){},cursor:()=>0,counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){throw new Error('unexpected resolve');}};
  const definition:PluginDefinition={manifest:{plugin_uuid:'b38361b7-2ef5-4856-804b-6b9129adfea0',name:'Fixture',version:'1.0.0',kind:'app',publisher:{publisher_id:'example',signature:'fixture'},entrypoints:[{deployment:'local',entrypoint:'./index.js'}],permissions:[{permission:'storage:private',reason:'Owner records'}],capabilities:{provides:[],consumes:[]},artifacts:{produces:[],consumes:[]},ui:{contributions:[]},sync:{protocol_version:1,collections:[{id:'content',title:'Content',schema_version:1,requires:[]},{id:'journal',title:'Journal',schema_version:1,requires:[]}]}},
   async start(){return {kind:'app',sync:[{collection_id:'content',replica:idle,async prepareUploads(){preparations++;await readHistory();completed++;return [];}},{collection_id:'journal',replica:{...idle,next(){throw new Error('Unselected owner must not be read');}}}]};}};
- const runtime=new PluginRuntime(undefined,undefined,{hostIds:new Set([definition.manifest.plugin_uuid]),actions:{registry:new ActionService()}}),supervisor=new PluginSupervisor(runtime);
- await supervisor.start([{definition,trust:HOST_BUILD_TRUST,grants:['storage:private']}]);
+ const runtime=new PluginRuntime(undefined,undefined,{owners:ownersOf([definition]),actions:{registry:new ActionService()}}),supervisor=new PluginSupervisor(runtime);
+ await supervisor.start([{definition,grants:['storage:private']}]);
  f.closeWith(async()=>{for(const record of runtime.list())if(record.state==='running')await runtime.stop(record.install_id);});
  const registrations=[];
  for(const id of ['content','journal']){
@@ -59,9 +61,9 @@ test('AP-09 runtimeSyncRegistration read-only polls do not dirty overview_librar
   },
   async start() { return { kind: 'app', sync: [{ collection_id: 'content', replica }] }; },
  };
- const runtime = new PluginRuntime(undefined, undefined, { hostIds: new Set([definition.manifest.plugin_uuid]), actions: { registry: new ActionService() } });
+ const runtime = new PluginRuntime(undefined, undefined, { owners: ownersOf([definition]), actions: { registry: new ActionService() } });
  const supervisor = new PluginSupervisor(runtime);
- await supervisor.start([{ definition, trust: HOST_BUILD_TRUST, grants: ['storage:private'] }]);
+ await supervisor.start([{ definition, grants: ['storage:private'] }]);
  f.closeWith(async () => { for (const record of runtime.list()) if (record.state === 'running') await runtime.stop(record.install_id); });
  const binding = await bindRuntimeSyncCollection(supervisor, definition.manifest.plugin_uuid, 'content', { authorize() {}, record: id => runtime.get(id) });
  assert.ok(binding);
@@ -69,7 +71,7 @@ test('AP-09 runtimeSyncRegistration read-only polls do not dirty overview_librar
  const installId = installIdentity(definition.manifest);
  const otherInstallId = 'other-install-id';
 
- const index = openOverviewIndex({ homeDirectory: f.homes[0] });
+ const index = openOverviewIndex({ homeDirectory: f.homes[0], partitionRoot });
  try {
   index.replace({ partition_id: 'proj-1', install_id: installId, plugin_id: definition.manifest.plugin_uuid, path: '/unused', kinds: ['task'] }, [], []);
   index.replace({ partition_id: 'proj-1', install_id: otherInstallId, plugin_id: 'ec816a07-64a6-4a90-a5d1-0df59fc85458', path: '/unused-other', kinds: ['task'] }, [], []);

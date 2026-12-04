@@ -4,8 +4,8 @@ import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-
 import {
   agentTaskGrantActions, type TaskGrantCategoryReference, type TaskGrantClearRequest, type TaskGrantListRequest, type TaskGrantListResult, type TaskGrantSetCategory, type TaskGrantSetRequest, type TaskGrantSubject,
 } from "@molis-ai/molis-work-contracts/services/agent-task-grants";
-import { resolveActionProviderId, resolveManifestText, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
-import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { createMcpActionGrant } from "./mcp-action-grants.js";
 import { actionGrantKey, readMcpToolPreference, removeMcpActionGrants, replaceMcpClientGrants, type McpActionGrant, type McpToolPreference } from "./mcp-settings-store.js";
@@ -61,9 +61,9 @@ export async function taskGrantDeclarations(
     for (const { record } of list) {
       projectReaders.set(
         record.install_id,
-        record.publisher_trust === "host"
-          ? registeredInstallationText(record)
-          : installedHost?.releaseFor(record.plugin_id)?.packaged?.localePacks ?? null,
+        record.execution === "sandbox"
+          ? installedHost?.releaseFor(record.plugin_id)?.packaged.localePacks ?? null
+          : registeredInstallationText(record),
       );
     }
     return { entries: list, projectReaders };
@@ -80,8 +80,7 @@ export async function taskGrantDeclarations(
   const declaration = (manifest: PluginManifest, record: PluginInstanceRecord, project: boolean): ProviderDeclaration => {
     const existing = declarations.get(record);
     if (existing) return existing;
-    const reader = project ? projectReaders.get(record.install_id) ?? null : record.publisher_trust === "host"
-      ? registeredInstallationText(record) : null;
+    const reader = project ? projectReaders.get(record.install_id) ?? null : registeredInstallationText(record);
     const locale = requestedLocale ?? activeLocale();
     const resolve = manifestWordResolver(reader, locale);
     const hasPackKey = (key: string): boolean => {
@@ -201,7 +200,7 @@ export function taskGrantHostPorts(homeDirectory: string, host: Host): TaskGrant
 
 /** The catalog as a task of this project sees it registered, to read what it may be given; the actor is no subject of anyone's. */
 const catalogCaller = (projectId: string, permissions: readonly string[], signal?: AbortSignal): ActionCallContext => ({ actor_id: `${TASK_GRANT_SUBJECT_PREFIX}${projectId}`,
-  actor_kind: "runtime", project_id: projectId, audience: "agent", permissions: [...permissions], ...(signal ? { signal } : {}) });
+  actor_kind: "runtime", project_id: projectId, audience: "agent", principal: { kind: "system" }, permissions: [...permissions], ...(signal ? { signal } : {}) });
 
 interface Answering { projectId: string; reference: LocalHostProjectReference; ownInstall: string | undefined }
 

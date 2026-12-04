@@ -31,7 +31,7 @@ export function createFormPlugin(): PluginDefinition {
     const model = context.services?.model;
     const ports: FormActionPorts = { ...stores,
       ...(database.transactionProjectRow && artifacts.join ? {
-        promote: (id: string, expectedVersion?: number) => promoteForm(database, artifacts, partition, id, expectedVersion),
+        promote: (id: string) => promoteForm(database, artifacts, partition, id),
       } : {}),
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
       ...(model ? { completeText: async (prompt, options) => (await model.complete(prompt, { signal: options.signal })).text } : {}) };

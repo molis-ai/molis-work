@@ -1,5 +1,5 @@
-import type { ExactRef, PolicyRule, UiExpectedTarget } from "@prologue/sdk";
-import { APP_MODE_SURFACE_TOOLS } from "@prologue/sdk";
+import type { EffectKind, ExactRef, PolicyRule, UiExpectedTarget } from "@prologue/sdk";
+import { SURFACE_TOOLS } from "../tool-catalog.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostSurfaceDriver, HostSurfaceRoundEnd } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { agentErrors } from "../errors.js";
@@ -33,7 +33,7 @@ const SITE_ALLOWED_ACTIONS = ["pointer", "key", "text", "navigate"] as const;
 // Desktop-only actions are asked too. An unnamed surface action is denied, so switching apps never reached a confirm card.
 const ASKED_ACTIONS = [...SITE_ALLOWED_ACTIONS, "upload", "download", "scroll", "drag", "hover", "app", "menu"] as const;
 
-const SURFACE_TOOL_NAMES: readonly string[] = APP_MODE_SURFACE_TOOLS;
+const SURFACE_TOOL_NAMES: readonly string[] = SURFACE_TOOLS;
 
 /**
  * Rules the runtime starts with. "ask" is named per action: on the whole surface it would also cover looking.
@@ -52,7 +52,7 @@ export function surfaceRules(): PolicyRule[] {
 }
 
 function siteApprovals(scope: string): PolicyRule[] {
-  return SITE_ALLOWED_ACTIONS.map(action => ({ source: "user" as const, effect: "approved" as const,
+  return SITE_ALLOWED_ACTIONS.map(action => ({ source: "user" as const, effect: "allow" as const, standing: true as const,
     match: { what: "surface" as const, scope, action }, why: "The person lets the Assistant act on this site without asking." }));
 }
 
@@ -232,11 +232,12 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
       const round = runs.get(runId);
       const original = runtime().surfaces.reviewTarget(effect);
       const binding = round?.bindings.find(item => item.driver.kind === subject.surface);
-      // A switch is approved for its destination. The driver still checks the pre-switch window.
-      const switchApp = subject.surface === "desktop" && subject.action === "app";
+      // A switch, and a navigation that leaves for another site, are approved for their destination (the SDK's own scope for them).
+      // The driver still checks the window or page they leave.
+      const leaving = subject.surface === "desktop" ? subject.action === "app" : subject.action === "navigate";
       if (round?.session !== sessionRefId || !binding || !original
         || original.targetRef.kind !== binding.target.kind || original.targetRef.id !== binding.target.id
-        || original.targetRef.revision !== binding.target.revision || !switchApp && original.expected.scope !== subject.scope) {
+        || original.targetRef.revision !== binding.target.revision || !leaving && original.expected.scope !== subject.scope) {
         throw agentErrors.review_not_permitted("原观察与这项审查的页面或窗口不一致");
       }
       return surfaceReviewTarget(binding, original.expected);
@@ -297,14 +298,14 @@ const DESKTOP_VERBS: Record<string, string> = {
   app: "打开或切换应用", upload: "把本机文件交给应用", download: "从应用取出文件到本机",
 };
 
-/** The approval card for one desktop action. Reversible actions inside an app may be allowed for the rest of the round. */
+/** The approval card for one desktop action. Acting inside an app (the SDK's `external_send`) may be allowed for the rest of the round; what the driver calls irreversible (`destructive`) is asked every time. */
 export async function desktopActionCard(
   target: SurfaceReviewTarget | undefined,
-  action: string, scope: string, label: string, typed: string | undefined, proposalKind: string,
+  action: string, scope: string, label: string, typed: string | undefined, proposalKind: EffectKind,
 ) {
   const detail = target ? await target.describe(action, label, typed) : { raw: label, words: [label], reviewable: false };
   const appName = target ? await target.appName(scope) : scope;
-  const reversible = detail.reviewable && (proposalKind === "mutate-local" || proposalKind === "user-visible")
+  const reversible = detail.reviewable && proposalKind === "external_send"
     && !["app", "upload", "download"].includes(action), actionWords = surfaceActionWords(DESKTOP_VERBS, action, "desktop");
   return { reviewable: detail.reviewable, focus: detail.focus, document: presentToolReview({ kind: "tool-operation", tool: "surface-act", summary: `在「${appName}」${DESKTOP_VERBS[action] ?? action}`,
     ...(reversible ? { round_allow: { app: scope, label: appName } } : {}) }, [

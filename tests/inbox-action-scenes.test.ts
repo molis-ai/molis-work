@@ -18,10 +18,10 @@ import { openTestHome } from "./fixtures/test-home.js";
 
 test("QEA-91 Inbox yields between committed judgments so a pending cancellation stops later writes and remaining entries can retry", async () => {
   const home = await mkdtemp(join(tmpdir(), "inbox-batch-cancel-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const databasePath = join(home, "project.db"); seedDemoBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
   let pending: ReturnType<typeof setImmediate> | undefined;
   try {
     const entries = await host.withProject(reference, runtime => {
@@ -64,10 +64,10 @@ test("QEA-91 Inbox yields between committed judgments so a pending cancellation 
 
 test("BFP-05 BL-inbox-update-blocks-host mid-batch permission revocation or plugin disablement synchronously rejects later entries with zero DB writes", async () => {
   const home = await mkdtemp(join(tmpdir(), "inbox-batch-fence-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const databasePath = join(home, "project.db"); seedDemoBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
   try {
     const entries = await host.withProject(reference, runtime => {
       const feed = createLocalFeedApplication(runtime.store.db);
@@ -156,7 +156,7 @@ test("FI-1 RAC-482 binding a published rule goes through the plugin's own scene 
     return { primitive: "choice", choice: "inbox.done", probabilities: { "inbox.done": 1 }, confidence: null,
       model: record.model, noul: null, score: null, legend: null };
   } } };
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: options, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions: options, completeText: null });
   const service = createFunctionsService({ home, credential: () => null, ...options });
   try {
     const publish = async (function_key: string) => {
@@ -170,7 +170,7 @@ test("FI-1 RAC-482 binding a published rule goes through the plugin's own scene 
     const draft = service.createChoice({ name: "Not published", function_key: "fi1_draft" });
     const databasePath = join(home, "project.db"); seedDemoBoard(databasePath);
     const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
-    const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
+    const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
     const actions = host.actionClient(reference);
     await actions.discover(caller); // the project's plugins register their scenes, and a scene's rule is written when it does
     const read = async () => await actions.invoke(caller, inboxActions.readJudgment, {}) as InboxJudgmentState & { binding: ActionSceneBinding | null };
@@ -201,7 +201,7 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const databasePath = join(home, "project.db"); seedDemoBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
   const inputs: string[] = [];
   let duringJudgment: (() => void | Promise<void>) | undefined;
   const options: FunctionsHostOptions = { env: { TYPESAFE_API_KEY: "fixture-only" },
@@ -211,7 +211,7 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
         model: record.model, noul: null, score: null, legend: null };
     } } };
   let disabled = false, bodyUnavailable = false;
-  const makeHost = () => new MolisWorkLocalHost({ homeDirectory: home, functions: options,
+  const makeHost = () => new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions: options,
     actionAvailability: (_caller, view) => bodyUnavailable && view.capability_id === feedInboxActions.content.capability_id
       ? { available: false, code: "actions.execution_failed", reason: "Feed body read is unavailable" } : { available: true },
     sceneAvailability: () => disabled ? { available: false, code: "actions.plugin_disabled", reason: "disabled fixture" } : { available: true } });
@@ -328,8 +328,7 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     assert.deepEqual(await recommendations(), [], "an edited entry invalidates previously saved advice");
     bodyUnavailable = true;
     await assert.rejects(recommendations(), { code: "actions.execution_failed" });
-    const current = feed.getInboxEntry(reference.project_id, entry.entry_id);
-    await actions.invoke(caller, inboxActions.setStatus, { entry_id: entry.entry_id, status: "dismissed", expected_revision: current.revision });
+    await actions.invoke(caller, inboxActions.setStatus, { entry_id: entry.entry_id, status: "dismissed" });
     assert.deepEqual(await recommendations(), [], "a dismissed subject cannot depend on unavailable content for advice");
     const stage = await actions.invoke(caller, inboxActions.stage, {}) as { entries: Array<{ entry_id: string; status: string }>; judgments: JudgmentRecord[] };
     assert.equal(stage.entries.find(item => item.entry_id === entry.entry_id)?.status, "dismissed");
@@ -357,14 +356,14 @@ test("admission actions wait for the Inbox next-step judgment beside the project
   const databasePath = join(home, "project.db"); seedDemoBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
   // The hand-in reaches feed.content.receive, which pins what the capture rules match in its commit (artifact:write, RAC-510).
-  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read", "feed:write", "inbox:write", "artifact:write"] };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read", "feed:write", "inbox:write", "artifact:write"] };
   let gate = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>();
   const options: FunctionsHostOptions = { env: { TYPESAFE_API_KEY: "fixture-only" },
     provider: { async evaluate(_key, record) {
       asked.resolve(); await gate.promise;
       return { primitive: "choice", choice: "inbox.done", probabilities: { "inbox.done": 1 }, confidence: null, model: record.model, noul: null, score: null, legend: null };
     } } };
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: options });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions: options });
   const actions = host.actionClient(reference);
   const settle = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
   // The same unrelated serial command of the project, sent while the model is still thinking.
@@ -384,7 +383,7 @@ test("admission actions wait for the Inbox next-step judgment beside the project
     });
 
     // feed.items.inbox: the admission is saved, then the judgment is awaited.
-    const admission = actions.invoke(caller, feedItemActions.inbox, { item_id: first.item_id, expected_revision: first.revision });
+    const admission = actions.invoke(caller, feedItemActions.inbox, { item_id: first.item_id });
     await asked.promise;
     assert.equal(await unrelatedRead(other.item_id), "answered");
     gate.resolve(); await admission;
@@ -413,9 +412,9 @@ const candidateKey = ({ capability_id, version, provider_id }: ExactActionRefere
 
 function assertSceneCandidateBudget(counts: SceneCandidateCounts, isInbox: boolean, candidates: number) {
   assert.deepEqual(counts.discover, { workflow: 1, user: 1 }, "Kernel directory projections per audience");
-  // QEA-90: required_scene checks have separate, selected reads; total passes stay six while actual rows and binding reads shrink.
-  assert.deepEqual(counts.scenePasses, { workflow: 2, user: 4 }, "actual scene declaration enumerations");
-  assert.equal(counts.sceneRows, 12, "only the requested owner's scene is projected for the batch");
+  // QEA-90: required_scene checks read their one scene by key (113 (B)), so no workflow pass enumerates scenes; three user passes remain.
+  assert.deepEqual(counts.scenePasses, { user: 3 }, "actual scene declaration enumerations");
+  assert.equal(counts.sceneRows, 7, "only the requested owner's scene is projected for the batch");
   assert.deepEqual(counts.bindingReads, { inbox: isInbox ? 3 : 2, feed: 1, home: 0 });
   assert.deepEqual(counts.kernelUsages, { workflow: 2, user: 1 });
   assert.deepEqual(counts.ownerUsages, { user: 1 });
@@ -505,7 +504,7 @@ test("BRC-05 Inbox and Feed HTTP candidate catalogs do the same full reads at ei
       assert.equal(valid?.available, !sceneDenied);
       assert.equal(valid?.reason, sceneDenied ? feedReason : undefined);
       if (refs.length > 1) assert.deepEqual(body.choices[0], {
-        reference: incompatible, title: "Fixture judgment · Fixture", available: false, reason: "判断结果类型不匹配",
+        reference: incompatible, title: "Fixture judgment · Fixture", available: false, text_key: "common.scene-mismatch.result_type",
       });
       const usage = body.usages.find(row => row.binding_id === `feed.capture:${rule.rule_id}`);
       assert.deepEqual(usage?.function, feedRef);
@@ -535,12 +534,12 @@ test("BRC-05 Inbox and Feed HTTP candidate catalogs do the same full reads at ei
 test("F-plugins-rest-w2-02: disabling Feed degrades Inbox list/search/events cleanly and converts reopen refusal to inbox.invalid", async () => {
   const home = await mkdtemp(join(tmpdir(), "inbox-feed-disabled-"));
   let feedDisabled = false;
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null,
     actionAvailability: (_caller, view) => feedDisabled && view.provider.plugin_id === "04e96c4f-993a-405f-8b01-d65d1b47ef51"
       ? { available: false, code: "actions.plugin_disabled", reason: "Feed 已停用" } : { available: true } });
   const databasePath = join(home, "project.db"); seedDemoBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
   try {
     const entry = await host.withProject(reference, runtime => {
       const feed = createLocalFeedApplication(runtime.store.db);
@@ -550,7 +549,7 @@ test("F-plugins-rest-w2-02: disabling Feed degrades Inbox list/search/events cle
     });
     const actions = host.actionClient(reference);
     await actions.discover(caller);
-    const dismissed = await actions.invoke(caller, inboxActions.setStatus, { entry_id: entry.entry_id, status: "dismissed", expected_revision: entry.revision }) as { entry: { revision: number } };
+    await actions.invoke(caller, inboxActions.setStatus, { entry_id: entry.entry_id, status: "dismissed" });
     feedDisabled = true;
     const contentList = await actions.invoke(caller, inboxContentActions.list, {}) as unknown[];
     assert.ok(Array.isArray(contentList));
@@ -561,7 +560,7 @@ test("F-plugins-rest-w2-02: disabling Feed degrades Inbox list/search/events cle
     const events = await actions.invoke(caller, eventsAction, { from: "2026-01-01T00:00:00Z", to: "2027-01-01T00:00:00Z", now: "2026-06-01T00:00:00Z" }) as { events: unknown[] };
     assert.ok(Array.isArray(events.events));
     await assert.rejects(
-      actions.invoke(caller, inboxActions.setStatus, { entry_id: entry.entry_id, status: "open", expected_revision: dismissed.entry.revision }),
+      actions.invoke(caller, inboxActions.setStatus, { entry_id: entry.entry_id, status: "open" }),
       { code: "inbox.invalid" },
     );
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }

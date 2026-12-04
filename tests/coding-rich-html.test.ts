@@ -111,7 +111,7 @@ test("PG062-05, PG062-06: Coding's routes answer its page with the model's words
     assert.deepEqual(again.runs.find(entry => entry.ref.run_id === "talk"), { ref: talk.ref, fingerprint: talk.fingerprint, unchanged: true });
 
     // A model, a workflow or MCP reading the same action gets the words alone, with the same fingerprint.
-    const caller = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "agent" as const, permissions: ["artifact:read"] };
+    const caller = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: ["artifact:read"] };
     const direct = await actions.client.invoke(caller, codingRouteActions["coding.read-session"]!.definition, { session_id: "app", window: 5 }) as ReadBody;
     const plain = direct.runs.find(entry => entry.ref.run_id === "talk")!;
     assert.equal(plain.fingerprint, talk.fingerprint);

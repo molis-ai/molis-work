@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm, realpath, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, realpath } from "node:fs/promises";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -18,7 +18,7 @@ import { MolisWorkLocalHost, ensureSystemAgentService, withConnectorConnections 
 import { memoryForAgentRun, memoryHostFor, recordMemoryUsage } from "../apps/local-host/dist/memory/memory-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 
-const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", permissions: [...MEMORY_PERMISSIONS] };
+const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...MEMORY_PERMISSIONS] };
 
 test("an Agent run receives the Host memory recipe frozen into its role; no recipe when the Host declines", async () => {
   const host = new AgentHost();
@@ -196,7 +196,20 @@ test("a real pending read failure during SDK shutdown keeps late memory receipts
   const gate = new Promise<void>(resolve => { release = resolve; });
   const waiting = new Promise<void>(resolve => { entered = resolve; });
   const sent = new Promise<void>(resolve => { finished = resolve; });
-  let requests = 0, memoryRequest = "", pendingPath: string | undefined, pendingBytes: Buffer | undefined;
+  let requests = 0, memoryRequest = "", pendingId: string | undefined, pendingBytes: Buffer | undefined;
+  // The runtime keeps each record as one row of its own SQLite library (`agent-runtime/records.sqlite`): (kind, id, envelope).
+  const records = () => join(home, "agent-runtime", "records.sqlite");
+  const envelopeOf = (kind: string, id: string): Buffer => {
+    const db = new DatabaseSync(records(), { readOnly: true });
+    try {
+      const row = db.prepare("SELECT envelope FROM records WHERE kind = ? AND id = ?").get(kind, id) as { envelope: Uint8Array } | undefined;
+      assert.ok(row, `the runtime keeps the ${kind} record ${id}`); return Buffer.from(row.envelope);
+    } finally { db.close(); }
+  };
+  const putEnvelope = (kind: string, id: string, envelope: Buffer) => {
+    const db = new DatabaseSync(records(), { timeout: 5_000 });
+    try { assert.equal(db.prepare("UPDATE records SET envelope = ? WHERE kind = ? AND id = ?").run(envelope, kind, id).changes, 1); } finally { db.close(); }
+  };
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const question = ++requests === 1;
@@ -210,7 +223,7 @@ test("a real pending read failure during SDK shutdown keeps late memory receipts
   const local = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   const withHostCatalog = local.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   t.after(async () => {
-    if (pendingPath && pendingBytes) await writeFile(pendingPath, pendingBytes);
+    if (pendingId && pendingBytes) putEnvelope("io.molis.work~pendings", pendingId, pendingBytes);
     release(); await local.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
     if (previousBackend === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previousBackend;
     await rm(home, { recursive: true, force: true });
@@ -251,16 +264,17 @@ test("a real pending read failure during SDK shutdown keeps late memory receipts
     role: { role_id: "reader", version: 1, workspace: "none", execution: "read-only", prompts: [], host_tools: [], memory: recipe } });
   await waiting; assert.match(memoryRequest, /Release checklist: keep the change summary concise/);
   assert.ok((await adapter.recovery!.inspect(session)).runs.some(run => run.run_id === handle.ref.run_id && run.live));
-  pendingPath = join(home, "agent-runtime", "records", "io.molis.work~pendings", `${question.pending_id}.json`);
-  pendingBytes = await readFile(pendingPath);
+  pendingId = question.pending_id;
+  pendingBytes = envelopeOf("io.molis.work~pendings", pendingId);
   const envelope = JSON.parse(pendingBytes.toString()), tag = Buffer.from(envelope.secure.tag, "base64");
   tag[0] = tag[0]! ^ 1; envelope.secure.tag = tag.toString("base64");
-  await writeFile(pendingPath, JSON.stringify(envelope));
-  await assert.rejects(local.close(), { code: "STORAGE_RECONCILE_REQUIRED" });
+  putEnvelope("io.molis.work~pendings", pendingId, Buffer.from(JSON.stringify(envelope)));
+  // A pending record whose sealed body no longer authenticates: the SDK refuses that one read (S-12) and the close fails on it.
+  await assert.rejects(local.close(), { code: "STORAGE_ENCRYPTION_UNAVAILABLE" });
   assert.equal(memoryHostFor(local), memory); assert.equal(memory.policy.alive(), false);
   assert.throws(() => new MolisWorkLocalHost({ homeDirectory: home, completeText: null }), { code: "storage.owner.busy" });
   await assert.rejects(adapter.recovery!.inspect(session), { code: "RUNTIME_NOT_READY" });
-  await writeFile(pendingPath, pendingBytes); pendingBytes = undefined;
+  putEnvelope("io.molis.work~pendings", pendingId, pendingBytes); pendingBytes = undefined;
   // Observe the actual response without adapter.read(), which could repair a missed receipt.
   let responseObserved = false;
   const stopObserving = adapter.observe(handle.ref, view => {
@@ -272,8 +286,7 @@ test("a real pending read failure during SDK shutdown keeps late memory receipts
     await until(async () => responseObserved ? true : undefined, "B did not emit a late response receipt");
   } finally { stopObserving(); }
   const closing = local.close(); assert.equal(local.close(), closing); await closing;
-  const runPath = join(home, "agent-runtime", "records", "io.molis.work~runs", `${session.session_id}.${handle.ref.run_id}.json`);
-  const run = JSON.parse(await readFile(runPath, "utf8"));
+  const run = JSON.parse(envelopeOf("io.molis.work~runs", `${session.session_id}.${handle.ref.run_id}`).toString());
   assert.equal(run.metadata.state, "failed", "the shutdown guard prevents the interrupted run from completing");
   assert.equal(memoryHostFor(local), undefined);
   const reopened = openMemoryLedger({ homeDirectory: home });

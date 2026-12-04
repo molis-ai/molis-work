@@ -3,7 +3,7 @@ import { parseExactActionReferences } from "@molis-ai/molis-work-contracts/platf
 import { pluginErrors, type PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { quoted, validToken } from "./declaration-problems.js";
 import { isPluginUuid } from "./plugin-uuid.js";
-import { assertJson, isJsonObject } from "./sandbox-schema.js";
+import { assertJson, isJsonObject } from "./json-schema.js";
 import { textRefProblems, tryOwnedTextRef } from "./ui/text-ref.js";
 import type { TextOwner } from "./ui/text-owner.js";
 

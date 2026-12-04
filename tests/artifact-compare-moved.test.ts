@@ -41,7 +41,7 @@ for (const owner of owners) {
     const object = withStore("project-a")(store => store.create({ title: "Plan" }));
     const version = (id: string) => ({ artifact_type_id: owner.type, origin: { kind: "pinned", subject: { kind: owner.kind, id }, revision: String(object.version) },
       payload: JSON.parse(JSON.stringify(object)) });
-    const caller = (project: string) => ({ actor_id: "web-user", audience: "user", project_id: project, permissions: [] }) as any;
+    const caller = (project: string) => ({ actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project, permissions: [] }) as any;
     const state = (project: string, id = object.id) => (compare(project).handle(caller(project), { artifact: version(id) }) as { state: string }).state;
 
     assert.equal(state("project-a"), "same");

@@ -10,7 +10,10 @@ import {
   ObservationLayer, observationKeys, readCoverage, readCoverageGaps, readRecords, snapshotText, withObservationSource,
   type ExitAction, type ExitObservation, type ObservationEnvironment,
 } from "@molis-ai/molis-work-service-observation";
+import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { observationBlock, observed } from "./fixtures/observation-block.js";
 
+import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 /** An in-memory secret store: the layer only asks for `get` and `createIfAbsent`. */
 function memorySecrets() {
   const values = new Map<string, string>();
@@ -25,15 +28,15 @@ function fixture(t: test.TestContext, options: { demo?: string[]; now?: () => Da
   const open = () => new ObservationLayer({ home, env, keys: has => observationKeys(secrets, has), flushDelayMs: 5, batchRows: options.batchRows });
   let layer = open();
   t.after(() => { layer.close(); rmSync(home, { recursive: true, force: true }); });
-  const db = () => layer.writer.database()!.db;
+  const db = observationBlock(t, home, () => layer);
   return { home, secrets, projects, env, get layer() { return layer; }, reopen: () => { layer.close(); layer = open(); return layer; }, db,
     records: (filter?: Parameters<typeof readRecords>[1]) => { layer.flush(); return readRecords(db(), filter); } };
 }
 
-const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "local-person", actor_kind: "user", project_id: "p1", audience: "user", permissions: [], call_id: "call-1", ...extra });
-const agent = (extra: Partial<ActionCallContext> = {}): ActionCallContext => person({ actor_id: "agent-1", actor_kind: "runtime", audience: "agent", runtime_session_id: "rs-1", ...extra });
+const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "local-person", actor_kind: "user", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], call_id: "call-1", ...extra });
+const agent = (extra: Partial<ActionCallContext> = {}): ActionCallContext => person({ actor_id: "agent-1", actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" }, runtime_session_id: "rs-1", ...extra });
 /** A plugin's Host-issued caller, as the platform gives it to a system action. */
-const pluginCaller = (plugin_id: string, install_id: string): ActionCallContext => person({ audience: "plugin", actor_kind: "runtime",
+const pluginCaller = (plugin_id: string, install_id: string): ActionCallContext => person({ audience: "plugin", principal: { kind: "plugin", plugin_uuid: { plugin_id, install_id, actor_id: "x", project_id: "p1", declaration: { manifest: {} as never }, assertActive: () => {} }.plugin_id }, actor_kind: "runtime",
   host_plugin: { plugin_id, install_id, actor_id: "x", project_id: "p1", declaration: { manifest: {} as never }, assertActive: () => {} } });
 /** Runs the report handler as the dispatcher would; it answers synchronously, from the queue. */
 const reporter = (layer: ObservationLayer, shellEntry: (caller: ActionCallContext) => void = () => {}) => {
@@ -84,7 +87,7 @@ test("OCL-05: a successful command keeps its input and result, sealed and compre
   const input = record!.evidence.find(item => item.role === "input")!.ref;
   assert.equal(input.kind, "snapshot");
   if (input.kind !== "snapshot") return;
-  assert.equal(snapshotText(f.db(), f.layer.writer.database()!.keys, input.digest), JSON.stringify({ title: "季度计划正文" }));
+  assert.equal(snapshotText(f.db(), observed(f.layer, (_db, keys) => keys)!.value, input.digest), JSON.stringify({ title: "季度计划正文" }));
   assert.notEqual(input.digest, createHash("sha256").update(JSON.stringify({ title: "季度计划正文" })).digest("hex"));
   const body = (f.db().prepare("SELECT body FROM evidence_blobs WHERE digest = ?").get(input.digest) as { body: Uint8Array }).body;
   assert.ok(!Buffer.from(body).toString("latin1").includes("title"), "the stored body is not plain text");
@@ -96,6 +99,19 @@ test("OCL-05: a successful command keeps its input and result, sealed and compre
   const [, same] = f.records({ fact: "action.call" });
   assert.equal((same!.evidence.find(item => item.role === "input")!.ref as { digest: string }).digest, input.digest);
   assert.equal(f.db().prepare("SELECT COUNT(*) AS n FROM evidence_blobs").get()!.n, 2, "input and result, each stored once");
+});
+
+test("OCL-05 SLIM-05: the first evidence of a new Home is kept after the block's connection was closed and opened again", t => {
+  const f = fixture(t);
+  // The layer starts on its first borrow, then the pooled connection closes (the idle close, or a restore swap) before any evidence exists.
+  assert.ok(observed(f.layer, () => undefined));
+  releaseHeldHomeSqlite(f.home);
+  f.layer.observed(agent(), write, done({ title: "第一条" }, { id: "n1" }));
+  const [record] = f.records({ fact: "action.call" });
+  const input = record!.evidence.find(item => item.role === "input")!.ref;
+  assert.equal(input.kind, "snapshot", "the keys ask whether sealed bodies exist through the connection borrowed now, not the closed one");
+  assert.ok(!readCoverageGaps(f.db()).some(gap => gap.reason === "evidence_key"));
+  assert.equal(f.db().prepare("SELECT COUNT(*) AS n FROM evidence_blobs").get()!.n, 2);
 });
 
 test("OCL-06: a person's page read keeps the result's digest only, by rule, and the register counts it; an Agent's read keeps both", t => {
@@ -127,7 +143,7 @@ test("OCL-11: credential shapes are redacted before a snapshot is kept, and the 
   f.layer.observed(agent(), write, done({ header: "authorization: Bearer abc.def" }, { ok: true }));
   const input = f.records()[0]!.evidence.find(item => item.role === "input")!.ref;
   assert.ok(input.kind === "snapshot" && input.redacted === true);
-  assert.ok(!snapshotText(f.db(), f.layer.writer.database()!.keys, input.digest)!.includes("abc.def"));
+  assert.ok(!snapshotText(f.db(), observed(f.layer, (_db, keys) => keys)!.value, input.digest)!.includes("abc.def"));
   assert.equal(readCoverage(f.db())[0]!.redacted, 1);
   // Detail is not sealed, so a writer's free text loses credential shapes there too.
   const sink = f.layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: "agent:a", project_id: null });
@@ -223,7 +239,7 @@ test("OCL-09: clearing a plugin's data removes its records and the content of ca
   const plugin = pluginCaller("notes", "notes-install");
   reporter(f.layer)(plugin, [{ fact: "notes.saved", outcome: "succeeded" }]);
   f.layer.observed(agent(), write, done({ to: "notes" }, { id: 1 }));
-  f.layer.observed(person({ audience: "plugin", plugin_install_id: "notes-install" }), { ...write, capability_id: "todo.create", provider_id: "todo-install" }, done({ from: "notes" }, {}));
+  f.layer.observed(person({ audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: "notes-install" }), { ...write, capability_id: "todo.create", provider_id: "todo-install" }, done({ from: "notes" }, {}));
   f.layer.observed(agent(), { ...write, capability_id: "todo.create", provider_id: "todo-install" }, done({ other: true }, {}));
   f.layer.flush();
   f.layer.purgePlugin({ plugin_id: "notes", install_ids: ["notes-install"], provider_ids: ["notes-install"] });
@@ -261,7 +277,7 @@ test("OCL-15: a gap raised in a failed batch is retried, not dropped", t => {
   t.after(() => { layer.close(); rmSync(home, { recursive: true, force: true }); });
   layer.observed(agent(), write, done({ secret: "first" }, {}));
   layer.flush();
-  const db = layer.writer.database()!.db;
+  const db = observationBlock(t, home, () => layer)();
   assert.ok(readCoverageGaps(db).some(gap => gap.state === "unavailable" && gap.reason === "evidence_key"));
   db.exec("CREATE TRIGGER fail_gaps BEFORE INSERT ON coverage_gaps BEGIN SELECT RAISE(ABORT, 'disk full'); END");
   layer.observed(agent(), write, done({ secret: "second" }, {}));
@@ -284,7 +300,7 @@ test("OCL-15: a run that ended without writing its queue shows the stretch since
   const next = new ObservationLayer({ home: f.home, env: f.env, keys: has => observationKeys(f.secrets, has), flushDelayMs: 5 });
   t.after(() => next.close());
   next.flush();
-  assert.ok(readCoverageGaps(next.writer.database()!.db).some(gap => gap.reason === "unknown_exit" && gap.state === "lost"));
+  assert.ok(observed(next, db => readCoverageGaps(db))!.value.some(gap => gap.reason === "unknown_exit" && gap.state === "lost"));
 });
 
 test("OCL-11: the exit never records the observation layer's own calls, known by the provider that answered, not by the name", t => {
@@ -297,7 +313,7 @@ test("OCL-11: the exit never records the observation layer's own calls, known by
 
 test("OCL-01: an exit record names the runtime client that acted, from the Host's audit name and never from input", t => {
   const f = fixture(t);
-  f.layer.observed(agent({ audience: "mcp", audit_actor_id: "client-7:session-2" }), read, done({ client: "forged" }, { ok: true }));
+  f.layer.observed(agent({ audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" }, audit_actor_id: "client-7:session-2" }), read, done({ client: "forged" }, { ok: true }));
   f.layer.observed(person(), read, done({}, { ok: true }));
   const [mcp, page] = f.records({ fact: "action.call" });
   assert.equal(mcp!.detail.client, "client-7:session-2");
@@ -315,7 +331,7 @@ test("QEA-89 unavailable digests never fold different reads; newly available key
   layer.observed(agent(), read, done({ q: "first" }, { items: ["a"] }));
   layer.observed(agent(), read, done({ q: "second" }, { items: ["b"] }));
   layer.flush();
-  const { db, keys } = layer.writer.database()!;
+  const db = observationBlock(t, home, () => layer)(), keys = observed(layer, (_db, keys) => keys)!.value;
   const unknown = readRecords(db);
   assert.equal(unknown.length, 2, "missing digests do not prove these two reads were identical");
   assert.ok(unknown.every(row => row.coalesced === undefined && row.evidence.every(item => item.ref.kind === "missing" && item.ref.reason === "not_obtained")));

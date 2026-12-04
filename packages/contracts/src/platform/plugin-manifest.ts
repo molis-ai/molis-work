@@ -285,8 +285,8 @@ export interface PluginManifest {
   image_generation?: import("./plugin-image-generation.js").PluginImageGenerationDeclaration;
   /**
    * Where this plugin runs, written here and nowhere else (PG-011). Left out, it is a project plugin. `home` is the Host's own Home
-   * Runtime: only code of the Host's build, or a sandboxed package under a pinned publisher (BL-628), is started there; an unsigned or
-   * generated plugin that writes it is refused at install (`plugin.home_scope_unavailable`).
+   * Runtime: only code of the Host's build is started there; an installed code package that writes it is refused at install
+   * (`plugin.home_scope_unavailable`).
    */
   runtime?: PluginRuntimeDeclaration;
   /**

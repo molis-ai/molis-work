@@ -1,15 +1,6 @@
 import { createHash } from "node:crypto";
-import { fillSkillBody, MAX_SKILL_BODY_CHARS, prepareSkillIntent, type Runtime, type Skill } from "@prologue/sdk";
-import { MAX_SKILL_BODY_CHARS as CONTRACT_MAX_SKILL_BODY_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { fillSkillBody, prepareSkillIntent, type Runtime, type Skill } from "@prologue/sdk";
 import type { AgentRoundSkill } from "@molis-ai/molis-work-contracts/services/agent-host";
-
-/**
- * The contract's body limit is Prologue's: a round takes a body whole, and the SDK refuses a longer one. Both are literal types, so
- * changing either side alone stops this from compiling (batch 09, 9-5).
- */
-type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
-const bodyLimitsAgree: Same<typeof CONTRACT_MAX_SKILL_BODY_CHARS, typeof MAX_SKILL_BODY_CHARS> = true;
-void bodyLimitsAgree;
 
 /**
  * The Skills frozen for this round, registered with Prologue and filled in as instructions (specs/capability-pack/contract-design.md
@@ -25,7 +16,7 @@ export function inlineMethods(runtime: Runtime, registered: Map<string, Skill>, 
     const digest = createHash("sha256").update(JSON.stringify([definition.body, definition.name, tools])).digest("hex");
     let skill = registered.get(digest);
     if (!skill) {
-      skill = runtime.skills.register({ id: `molis-skill-${digest.slice(0, 48)}`, version: 1, label: definition.name, shape: "bounded",
+      skill = runtime.skills.register({ id: `molis-skill-${digest.slice(0, 48)}`, label: definition.name,
         tools, body: definition.body, humanInvocable: true });
       registered.set(digest, skill);
     }

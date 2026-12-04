@@ -1,23 +1,20 @@
 import { projectInstallation } from "./fixtures/signed-package-host.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { effectsFromContract, sandboxPluginManifest } from '@molis-ai/molis-work-plugin-sdk';
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { captureHostLog, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { ActionError, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { captureHostLog, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { PLUGIN_PROJECTS_EXIST_LIMITS, PLUGIN_PROJECTS_EXIST_PERMISSION, SANDBOX_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SandboxOperationContract, SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import { PLUGIN_PACKAGE_FILES, PLUGIN_PROJECTS_EXIST_LIMITS, PLUGIN_PROJECTS_EXIST_PERMISSION, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginProjectsClient } from "@molis-ai/molis-work-plugin-runtime";
-import { assertSandboxDeclarations, DEFAULT_SANDBOX_LIMITS, SandboxBroker, SandboxError } from "@molis-ai/molis-work-plugin-sandbox";
-import { MolisWorkLocalHost, pluginControlActions, pluginInstallActions, readSandboxPackage } from "@molis-ai/molis-work-app-local-host";
-import { newPublisher, PACKAGE_PLUGIN_ID, payloadOf, signedPackage } from "./fixtures/sandbox-package.js";
-import { mac, operate, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
+import { MolisWorkLocalHost, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { newPublisher, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, signedPackage } from "./fixtures/code-package.js";
+import { mac, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
 import { partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -25,6 +22,13 @@ import { projectsProbe } from "./fixtures/plugin-projects.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+
+/** An offered action by the last part of its id (`notes.list` for `<plugin>.notes.list`): a code package's actions carry no `local_id`. */
+const operate = (client: ActionClient, caller: ActionCallContext, views: readonly ActionView[], name: string, input: unknown) => {
+  const view = views.find(item => item.capability_id.endsWith('.' + name));
+  assert.ok(view, `${name} is offered`);
+  return client.invoke(caller, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input);
+};
 
 // S-96 (BL-680, 用户 2026-10-26 弹窗决定): `services.projects` tells a plugin, for project ids it passes in, whether each is still a project of
 // this Home, to a plugin that declared `projects:exist` and holds the person's grant, and says nothing else.
@@ -48,20 +52,23 @@ const manifestWithout = (declared: boolean): PluginManifest => ({ plugin_uuid: "
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] });
 const gate = { assertActive() {}, requireGrant() {} };
 
+/** The fixture code package, whose list action answers what `services.projects` says for `ids` (or the input's), or the code of its refusal. */
 function projectsPackage(ids: readonly string[]) {
   return signedPackage(newPublisher(), (files, manifest) => {
-    const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
-    const query = contract.operations.find(operation => operation.id === "notes.list")!;
-    query.effects = { projects: ["exist"] };
-    query.input = { type: "object", properties: { ids: { type: "array", items: { type: "string" }, maxItems: 201 } }, required: [] };
-    files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
-    files[SANDBOX_PACKAGE_FILES.entrypoint] = `export const operations = {
-      'notes.list': async (input, sdk) => { try { return [{id:'answer',text:JSON.stringify(await sdk.projects.exist(input.ids ?? ${JSON.stringify(ids)}))}]; }
-        catch (error) { return [{id:'denied',text:error.code ?? String(error)}]; } },
-      'notes.add': async () => true
-    };`;
-    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, version: manifest.version, name: manifest.name, publisher: manifest.publisher,
-      presentation: false, effects: effectsFromContract(contract) }));
+    manifest.permissions.push({ permission: PLUGIN_PROJECTS_EXIST_PERMISSION, reason: "Ask" });
+    const list = manifest.actions!.find(action => action.capability_id === PACKAGE_ACTIONS.list)!;
+    (list.action as { input_schema: unknown }).input_schema = { type: "object", properties: { ids: { type: "array", items: { type: "string" }, maxItems: 201 } }, required: [] };
+    files[PLUGIN_PACKAGE_FILES.entry] = `export default {
+  start(context) {
+    const projects = context.services.projects;
+    return { kind: "app", views: [], actions: [
+      { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.list)}, version: 1, handle: async (_caller, input) => {
+        try { return [{ id: "answer", text: JSON.stringify(await projects.exist(input.ids ?? ${JSON.stringify(ids)})) }]; }
+        catch (error) { return [{ id: "denied", text: error.code ?? String(error) }]; } } },
+      { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.add)}, version: 1, handle: () => true },
+    ] };
+  },
+};\n`;
   });
 }
 
@@ -189,49 +196,6 @@ test("S-96 RAC-1064 a grant revoked while the Host is looking, and a plugin that
   assert.equal(await settled(client.exist([project.project_id])), false, "a stopped plugin's call never answers");
 });
 
-test("S-96 RAC-1065 a sandboxed declaration can request the same project-existence service", () => {
-  const manifest = manifestWithout(true);
-  assert.doesNotThrow(() => assertSandboxDeclarations({ manifest }));
-  assert.doesNotThrow(() => assertSandboxDeclarations({ manifest: manifestWithout(false) }));
-});
-
-test("S-96 RAC-1065-MANIFEST only the validated projects effect derives the projects permission and the exact package shape is retained", () => {
-  const payload = projectsPackage([]).payload;
-  assert.deepEqual(readSandboxPackage(payload).manifest.permissions.map(item => item.permission), ["storage:private", "projects:exist"]);
-  const mutations: Array<(manifest: PluginManifest, files: Record<string, string>) => void> = [
-    manifest => { manifest.permissions = manifest.permissions.filter(item => item.permission !== PLUGIN_PROJECTS_EXIST_PERMISSION); },
-    manifest => { manifest.permissions.push({ permission: "network:any", reason: "arbitrary extra" }); },
-    (_manifest, files) => { const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!); contract.operations.find((item: { id: string }) => item.id === "notes.list").effects = {}; files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract); },
-    (_manifest, files) => { const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!); contract.operations.find((item: { id: string }) => item.id === "notes.list").effects.projects = ["list"]; files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract); },
-  ];
-  for (const mutate of mutations) {
-    const manifest = structuredClone(payload.manifest), files = Object.fromEntries(payload.files.map(file => [file.path, Buffer.from(file.content_base64, "base64").toString("utf8")]));
-    mutate(manifest, files);
-    assert.throws(() => readSandboxPackage(payloadOf(manifest, files)), { code: "plugin.declaration_invalid" });
-  }
-});
-
-test("S-96 RAC-1065-BROKER operation approval and the unchanged 200-id bound guard the shared client", async () => {
-  let reads = 0;
-  const projects = createPluginProjectsClient(manifestWithout(true), { existing: async () => { reads++; return new Set(["kept", "unasked"]); } }, gate);
-  const identity = { projectId: "project", installationId: "sandbox-projects", pluginId: "fdf0798f-1e50-467a-b8e8-5ee08b3756c9", namespace: "installed" } as const;
-  const operation = (approved: boolean): SandboxOperationContract => ({ id: "projects", kind: "query", input: { type: "null" }, output: { type: "null" },
-    errors: [], effects: approved ? { projects: ["exist"] } : {}, examples: [] });
-  const broker = new SandboxBroker(identity, { projects: ["exist"] }, { projects }, DEFAULT_SANDBOX_LIMITS);
-  const unapproved = new SandboxBroker(identity, {}, { projects }, DEFAULT_SANDBOX_LIMITS);
-  const signal = new AbortController().signal;
-  try {
-    await assert.rejects(broker.invoke(operation(false), signal, "projects.exist", [["kept"]]), { code: "sandbox.not_authorized" });
-    await assert.rejects(unapproved.invoke(operation(true), signal, "projects.exist", [["kept"]]), { code: "sandbox.not_authorized" });
-    await assert.rejects(broker.invoke(operation(true), signal, "projects.exist", [Array.from({ length: 201 }, (_, index) => `id-${index}`)]), { code: "sandbox.invalid_request" });
-    assert.equal(reads, 0, "refused calls never reach the catalog port");
-    assert.deepEqual(await broker.invoke(operation(true), signal, "projects.exist", [["kept", "unknown", "kept"]]), { kept: true, unknown: false });
-    assert.equal(reads, 1);
-  } finally {
-    broker.stop(new SandboxError("sandbox.stopped", "done")); unapproved.stop(new SandboxError("sandbox.stopped", "done"));
-  }
-});
-
 // A signed package runs in the partitions it is installed in (batch 109-3; a Home scope is refused): installing it there granted what it declares.
 test("S-96 RAC-1065-SIGNED a real package queries projects only while its installation holds the permission", mac, async t => {
   const served = await serveHomeRuntime(t), kept = await served.project("sandbox projects kept"), gone = await served.project("sandbox projects gone");
@@ -242,21 +206,22 @@ test("S-96 RAC-1065-SIGNED a real package queries projects only while its instal
   const client = served.host.actionClient(kept.reference);
   const preview = await client.invoke(person(kept.project_id), ref(pluginInstallActions.preview), { bundle }) as { preview_id: string; runtime_scope: string };
   assert.equal(preview.runtime_scope, "project");
-  await client.invoke(person(kept.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Projects test publisher" });
+  await client.invoke(person(kept.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const installed = await client.invoke(person(kept.project_id), ref(pluginInstallActions.installed), {}) as { plugins: Array<{ install_id: string; plugin_id: string }> };
   const install = installed.plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID); assert.ok(install);
-  const caller = { ...person(kept.project_id), permissions: [] };
+  // The caller does not hold projects:exist: that comes from the installation's grant.
+  const caller = { ...person(kept.project_id), permissions: ["storage:private"] };
   const views = await operationsOf(client, caller);
   const query = (input = {}) => operate(client, caller, views, "notes.list", input);
   // Install means grant: the one consent above granted projects:exist with the rest of the Manifest.
   const answer = await query() as Array<{ id: string; text: string }>;
   assert.deepEqual(answer.map(row => row.id), ["answer"]);
   assert.deepEqual(JSON.parse(answer[0]!.text), { [kept.project_id]: true, [gone.project_id]: false, "no-such-project": false });
-  assert.deepEqual(await query({ ids: Array.from({ length: 201 }, (_, index) => `id-${index}`) }), [{ id: "denied", text: "sandbox.invalid_request" }]);
+  assert.deepEqual(await query({ ids: Array.from({ length: 201 }, (_, index) => `id-${index}`) }), [{ id: "denied", text: "plugin.projects_input_invalid" }]);
   // An installation that does not hold it (narrowed through the Runtime's own grant(); no person-facing switch exists) is refused in the child.
   const { platform } = await partitionInstallation(served.host, kept, PACKAGE_PLUGIN_ID);
   await setInstallGrant(platform.runtime, install.install_id, PLUGIN_PROJECTS_EXIST_PERMISSION, false);
-  assert.deepEqual(await query(), [{ id: "denied", text: "sandbox.host_service_error" }], "the real child receives the protocol's sanitized Host-service refusal without exposing a Host error");
+  assert.deepEqual(await query(), [{ id: "denied", text: "plugin.grant_denied" }], "the plugin's code is told its grant is gone, and nothing of the Host's");
 });
 
 // The Home-scope variant is gone with the Home package runtime (batch 109-3): a signed package's installation is a partition's.
@@ -264,7 +229,7 @@ test("S-96 RAC-1065-RESTORE-project a disabled signed package keeps its install 
   const home = await openTestHome(t), project = await home.createProject("projects grant restart");
   const caller = person(project.project_id), client = home.host.actionClient(project.reference);
   const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle: projectsPackage([project.project_id, "unknown"]) }) as { preview_id: string };
-  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Projects restart test publisher" });
+  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const control = (host: MolisWorkLocalHost, action: "disable" | "enable", expected_installation?: SurfaceInstallationRef) =>
     host.actionClient(project.reference).invoke(caller, ref(pluginControlActions[action]), { plugin_id: PACKAGE_PLUGIN_ID, ...(expected_installation ? { expected_installation } : {}) });
   const list = async (host: MolisWorkLocalHost) => {
@@ -285,15 +250,16 @@ test("S-96 RAC-1065-RESTORE-project a disabled signed package keeps its install 
     const projectEnable = (await restarted.actionClient(project.reference).invoke(caller, ref(pluginInstallActions.installed), {}) as
       { plugins: Array<{ plugin_id: string } & Omit<SurfaceInstallationRef, "scope">> }).plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID);
     await control(restarted, "enable", projectEnable && projectInstallation(projectEnable));
-    const target = restarted.actionClient(project.reference), who = caller;
+    // The person calls with the action's declared permission (`storage:private`); projects:exist stays the installation's grant.
+    const target = restarted.actionClient(project.reference), who = { ...caller, permissions: [...caller.permissions, "storage:private"] };
 
     const answer = await operate(target, who, await operationsOf(target, who), "notes.list", {}) as Array<{ id: string; text: string }>;
     assert.deepEqual(answer.map(row => row.id), ["answer"]);
-    assert.deepEqual(JSON.parse(answer[0]!.text), { [project.project_id]: true, unknown: false }, "the current grant reaches the real sandbox child through its actual owner");
+    assert.deepEqual(JSON.parse(answer[0]!.text), { [project.project_id]: true, unknown: false }, "the current grant reaches the plugin's code through its actual owner");
     const { platform } = await partitionInstallation(restarted, project, PACKAGE_PLUGIN_ID);
     await setInstallGrant(platform.runtime, before.install_id, PLUGIN_PROJECTS_EXIST_PERMISSION, false);
     assert.deepEqual(await operate(target, who, await operationsOf(target, who), "notes.list", {}),
-      [{ id: "denied", text: "sandbox.host_service_error" }], "the child receives the existing sanitized refusal after Runtime revocation");
+      [{ id: "denied", text: "plugin.grant_denied" }], "the plugin's code is refused after Runtime revocation");
   } finally { await served.close(); await restarted.close(); }
 });
 
@@ -314,7 +280,7 @@ test("S-96 RAC-1067 a project instance is given the service by the same rule, an
     let context: PluginStartContext | undefined;
     const definition: PluginDefinition = { manifest: { ...manifestWithout(declare), plugin_uuid: testPluginUuid(`com.example.${name}`), name, publisher: { publisher_id: "example", signature: `fixture-${name}` } },
       async start(value) { context = value; return { kind: "app", actions: [] }; } };
-    const report = await platform.start([{ definition, trust: { level: "host" } }]);
+    const report = await platform.start([{ definition: registerHostCode(definition) }]);
     assert.deepEqual(report.failed, []);
     return { platform, services: () => context!.services!, install: () => platform.runtime.list().find(record => record.plugin_id === definition.manifest.plugin_uuid)! };
   };

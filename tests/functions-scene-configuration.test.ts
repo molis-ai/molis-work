@@ -21,10 +21,10 @@ test("system configuration writes Home, Inbox and existing Feed rules through th
     return { primitive: record.primitive, choice: "inbox.done", noul: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model };
   } } };
   let unavailable = false;
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions, actionAvailability: (_caller, action) => unavailable && action.action.kind === "judgment"
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions, actionAvailability: (_caller, action) => unavailable && action.action.kind === "judgment"
     ? { available: false, code: "fixture.disconnected", reason: "判断连接断开" } : { available: true } });
   seedDemoBoard(databasePath);
-  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user",
+  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: [...HOME_ACTION_PERMISSIONS, ...GOALS_ACTION_PERMISSIONS, "functions:manage", "functions:invoke", "judgments:write", "attention:write", ...FEED_ACTION_PERMISSIONS, "inbox:read", "inbox:write"] };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   const rule = (key: string) => withFunctionsService(home, service => service.list().find(row => row.function_key === key)!, functions);

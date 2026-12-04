@@ -14,6 +14,7 @@ import { projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
 import { createLazyFileSecretStore, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { backgroundPlugin, type BackgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
+import { observationBlock, observed } from "./fixtures/observation-block.js";
 
 /*
  * Work items on the mainline (specs/work-mainline/contract-design.md §9, MLC-01–MLC-14): one person's container of work in one
@@ -24,7 +25,7 @@ import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
  */
 
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
-const person = (projectId: string, change: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: projectId,
+const person = (projectId: string, change: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId,
   permissions: [MAINLINE_READ_PERMISSION, MAINLINE_ARRANGE_PERMISSION, MAINLINE_PLACE_PERMISSION, "notes:read", "notes:write", "goals:read", "goals:write", "homebg:read"], ...change });
 const groupOf = (mainline: Mainline, itemId: string) => mainline.groups.find(group => group.items.some(entry => entry.item_id === itemId))?.group_id;
 const order = (mainline: Mainline, groupId: string) => mainline.groups.find(group => group.group_id === groupId)!.items.map(entry => [entry.item_id, entry.pinned]);
@@ -259,7 +260,7 @@ test("MLC-08 another person's item, another project's item and an object the cal
   await assert.rejects(me.invoke(mainlineItemActions.holdsBind, { subject: at, target: at }), code("actions.input_invalid"), "an item does not hold an item");
   const unread = as(person(projectId, { permissions: [MAINLINE_READ_PERMISSION, MAINLINE_ARRANGE_PERMISSION] }));
   await assert.rejects(unread.invoke(mainlineItemActions.create, { from: N1 }), code("mainline.subject_unreadable"), "a caller without the owner's grant reads nothing");
-  await assert.rejects(as(person(projectId, { audience: "workflow" })).invoke(mainlineItemActions.move, { item_id: item.item_id, group_id: "next", index: 0 }),
+  await assert.rejects(as(person(projectId, { audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" } })).invoke(mainlineItemActions.move, { item_id: item.item_id, group_id: "next", index: 0 }),
     code("actions.forbidden"), "a workflow does not arrange anyone's mainline");
   assert.deepEqual((await me.invoke(mainlineItemActions.read, {})).mainline, mainline, "nothing changed");
   const rows = host.callLog!.list(projectId).filter(row => row.capability_id.startsWith("mainline."));
@@ -379,10 +380,10 @@ test("MLC-12 putting in, moving, switching and completing each leave one work re
   await me.invoke(mainlineItemActions.complete, { item_id: item.item_id, completed: true });
   assert.ok(moved);
   const layer = host.observation!.layer; layer.flush();
-  const keys = observationKeys(createLazyFileSecretStore(home), () => true), db = layer.writer.database()!.db;
+  const keys = observationKeys(createLazyFileSecretStore(home), () => true), db = observationBlock(t, home, () => layer)();
   const kept = (record: { evidence: Array<{ role: string; ref: { kind: string; digest?: string } }> }) => record.evidence
     .map(entry => entry.ref.kind === "snapshot" ? snapshotText(db, keys, entry.ref.digest!) ?? "" : "").join("\n");
-  const records = readRecords(layer.writer.database()!.db, { limit: 5000 }).filter(record => record.fact === "action.call" && String(record.detail.action).startsWith("mainline.")
+  const records = observed(layer, db => readRecords(db, { limit: 5000 }))!.value.filter(record => record.fact === "action.call" && String(record.detail.action).startsWith("mainline.")
     && record.project_id === projectId);
   for (const action of ["mainline.holds.bind@1", "mainline.items.move@1", "mainline.switch@1", "mainline.items.complete@1"]) {
     const mine = records.filter(record => record.detail.action === action);

@@ -9,7 +9,7 @@ import type { DemoAcceptanceRequest } from "./plugin-demo-seed.js";
 import { closePlugin, supervisedInstall } from "./plugin-platform-close.js";
 import { noteProjectOpened, noteProjectReleased } from "./running-project-platforms.js";
 import type { LocalProjectDatabase } from "./project-database.js";
-import { HOST_BUILD_TRUST, installIdentity, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
+import { installIdentity, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { consentRevision } from "./consent-revision.js";
 import { bindDeclaredDefaults } from "./plugin-default-bindings.js";
@@ -19,7 +19,7 @@ import { installationSwitchedOff, projectPluginEnablement, projectPluginEnableme
 import { projectPluginDatabaseRefusal, withoutRefusedPlugins } from "./project-plugin-databases.js";
 import { reviewSettlementForwarder, type ObserveReviewSettlements } from "./review-settlement-events.js";
 import { continuationForwarder, type ObserveContinuations } from "./agent-continuation-starts.js";
-import { projectRuntimeDeclarations } from "./plugin-registry.js";
+import { builtinPluginByManifestId, projectRuntimeDeclarations } from "./plugin-registry.js";
 import { assembledPerPartition, PARTITION_MAIN_GROUP, type PartitionPluginScope } from "./partition-plugin-assembly.js";
 import { existingPartitionPluginHost, partitionPluginHostFor, partitionPluginMembershipChanged, releasePartitionPlugins, type PartitionPluginInstance } from "./partition-plugin-host.js";
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
@@ -39,6 +39,11 @@ export interface ProjectPluginPorts {
   actions: import("./plugin-platform.js").PluginPlatformOptions["actions"];
   routePrefix?: string;
   homeDirectory?: string;
+  /**
+   * Tests only, for a platform a test starts with no Host (the Host's own option `membersWithoutCatalog` does it for every platform a
+   * Host starts): while no catalog is bound, every plugin the app ships is a member. A Host never sets it here (RAC-995).
+   */
+  membersWithoutCatalog?: "every shipped plugin";
   /** Definitions a test installs into this platform by hand, which its Runtime then admits to the process (S-75 ⑥); none in production. */
   installedByHand?: ReadonlySet<PluginDefinition>;
   /** Protected Host review seam for a plugin's `demo_seed` when its sample needs accepted requirements. */
@@ -184,8 +189,9 @@ export async function releaseProjectPlugins(store: LocalProjectDatabase, project
 
 async function stopProjectPlugins(platform: PluginPlatform, projectId: string): Promise<void> {
   const failures: unknown[] = [];
-  await platform.stopProjectJobs(projectId);
-  await platform.closeCoordination();
+  // Each step is isolated: a failure to stop the jobs or close the coordination still closes every plugin, and is reported with them.
+  try { await platform.stopProjectJobs(projectId); } catch (error) { failures.push(error); }
+  try { await platform.closeCoordination(); } catch (error) { failures.push(error); }
   // Closing the project is not switching the plugin off (see closePlugin): the next start runs it, and only a plugin list keeps a
   // project plugin off; stored disabled records are restarted, with grants still checked (BL-755, choice A).
   for (const pluginId of platform.supervisor.enabledPluginIds()) await closePlugin(platform, pluginId, supervisedInstall(platform, pluginId), failures);
@@ -379,7 +385,7 @@ function instancePlatform(ports: ProjectPluginPorts, scope: PartitionPluginScope
  */
 async function startGroupInstance(ports: ProjectPluginPorts, entries: readonly PluginPlatformEntry[], installDatabase: PluginRuntimeDatabase | undefined): Promise<PartitionPluginInstance> {
   const storage = new SqlitePluginPrivateStorage(ports.store.db);
-  // The only definitions that run in the Host's process without `host` trust are the Host's test fixtures, admitted as the objects they are (S-75 ⑥); a product Host is given none.
+  // The only definitions that run in the Host's process without the Host owning them are the Host's test fixtures, admitted as the objects they are (S-75 ⑥); a product Host is given none.
   const platform = createPluginPlatform({ scheduler: scheduleServiceFor(ports.store.db, { home: ports.homeDirectory, projectId: ports.projectId }),
     inProcess: fixtureAdmission(projectFixtureEntries(ports.homeDirectory), ports.installedByHand ?? installedFixturesFor(ports.homeDirectory)),
     project_id: ports.projectId, actor_id: ports.actorId, db: ports.store.db, journal: ports.store, artifacts: ports.artifacts, processItems: ports.processItems,
@@ -394,10 +400,15 @@ async function startGroupInstance(ports: ProjectPluginPorts, entries: readonly P
   });
   const observers = instanceObservers(platform, ports);
   try {
-    const enabled = await projectPluginEnablement(ports.homeDirectory, ports.projectId);
+    // The one membership read the partition host and installed packages take too (C-09): while it is unknown (no catalog bound, or a project
+    // the catalog does not list) no plugin of the build is enabled, and the group's refresh switches them on once the catalog lists it. A
+    // fixture outside the build keeps its own rule, and a disposable Host built with `membersWithoutCatalog` (a test's, the demo seed's) or
+    // with no Home at all enables every one.
+    const read = await projectPluginEnablement(ports.homeDirectory, ports.projectId, ports.membersWithoutCatalog === "every shipped plugin");
+    const enabled = (pluginId: string) => read.state === "known" ? read.value.get(pluginId) ?? true : read.state === "every" || !builtinPluginByManifestId(pluginId);
     await platform.start(withoutRefusedPlugins(ports.store.db, entries, entry => entry.definition.manifest.plugin_uuid).map(entry => {
       const pluginId = entry.definition.manifest.plugin_uuid;
-      return { ...entry, enabled: (enabled?.get(pluginId) ?? true) && !installationSwitchedOff(platform, pluginId) };
+      return { ...entry, enabled: enabled(pluginId) && !installationSwitchedOff(platform, pluginId) };
     }));
     bindDeclaredDefaults(platform, ports.projectId, ports.actorId);
   } catch (error) {
@@ -437,6 +448,6 @@ function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts):
  */
 function projectPluginEntries(): PluginPlatformEntry[] {
   return projectRuntimeDeclarations().map(entry => ({
-    ...registeredNativePlugin(entry), trust: HOST_BUILD_TRUST,
+    ...registeredNativePlugin(entry),
   }));
 }

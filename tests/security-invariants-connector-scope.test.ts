@@ -65,6 +65,68 @@ test("S-37 a prepared CLI connects only for the person, project and session that
   assert.ok(cli.calls().length > 0, "its own preparer reached the person's client");
 });
 
+type Status = { status: string };
+/** The preparer's first connect fails on the client's account check (nobody has signed in yet), which leaves the request failed. */
+async function failedCli(home: TestHome, cli: ReturnType<typeof useLocalVercel>, request: Request) {
+  const actions = home.host.homeActionClient();
+  await assert.rejects(actions.invoke(preparer, connectorCliActions.connect, request), (error: { code?: string }) => error.code !== "connector.setup.foreign_request");
+  assert.equal((await actions.invoke(preparer, connectorManagementActions.authorization, request) as Status).status, "failed");
+  return cli.calls().length;
+}
+
+test("S-37 a failed CLI request is reopened only by the person, project and session that prepared it", { timeout: 60_000 }, async t => {
+  const home = await openTestHome(t), cli = useLocalVercel(t, home.home), actions = home.host.homeActionClient();
+  const { fromHome, refused } = await continuations(home, (client, caller) => client.invoke(caller, connectorCliActions.prepare, cli.input));
+  const ran = await failedCli(home, cli, fromHome);
+  for (const { who, client, caller, request } of refused)
+    await assert.rejects(client.invoke(caller, connectorCliActions.connect, request), { code: "connector.setup.foreign_request" }, who);
+  assert.equal(cli.calls().length, ran, "a refused reopen runs nothing");
+  assert.equal((await actions.invoke(preparer, connectorManagementActions.authorization, fromHome) as Status).status, "failed", "a refused reopen leaves the request failed");
+});
+
+test("S-37 a cancelled, expired or connected CLI request is never reopened", { timeout: 60_000 }, async t => {
+  const home = await openTestHome(t), cli = useLocalVercel(t, home.home), actions = home.host.homeActionClient();
+  const prepare = async () => ({ authorization_id: (await actions.invoke(preparer, connectorCliActions.prepare, cli.input) as Request).authorization_id });
+  const cancelled = await prepare();
+  await failedCli(home, cli, cancelled);
+  assert.equal((await actions.invoke(preparer, connectorManagementActions.cancel, cancelled) as Status).status, "cancelled");
+  let ran = cli.calls().length;
+  await assert.rejects(actions.invoke(preparer, connectorCliActions.connect, cancelled), { code: "connector.connection.invalid" }, "a cancelled request");
+  assert.equal(cli.calls().length, ran, "a cancelled request runs nothing");
+  assert.equal((await actions.invoke(preparer, connectorManagementActions.authorization, cancelled) as Status).status, "cancelled");
+
+  const connected = await prepare();
+  writeFileSync(join(cli.state, "identity"), "local-account", { mode: 0o600 });
+  assert.equal((await actions.invoke(preparer, connectorCliActions.connect, connected) as Status).status, "connected");
+  ran = cli.calls().length;
+  assert.equal((await actions.invoke(preparer, connectorCliActions.connect, connected) as Status).status, "connected", "a connected request answers with its connection");
+  assert.equal(cli.calls().length, ran, "a connected request runs nothing again");
+  assert.equal(withConnectorConnections(home.home, store => store.list()).length, 1, "a connected request saves no second connection");
+
+  const expired = await prepare();
+  const now = Date.now(); t.mock.method(Date, "now", () => now + 25 * 60 * 60_000);
+  await assert.rejects(actions.invoke(preparer, connectorCliActions.connect, expired), { code: "connector.connection.invalid" }, "an expired request");
+  assert.equal(cli.calls().length, ran, "an expired request runs nothing");
+  assert.equal((await actions.invoke(preparer, connectorManagementActions.authorization, expired) as Status).status, "expired");
+});
+
+test("S-37 a failed CLI request past its original expiry is refused and a reopen never extends it", { timeout: 60_000 }, async t => {
+  const home = await openTestHome(t), cli = useLocalVercel(t, home.home), actions = home.host.homeActionClient();
+  const request = { authorization_id: (await actions.invoke(preparer, connectorCliActions.prepare, cli.input) as Request).authorization_id };
+  await failedCli(home, cli, request);
+  const now = Date.now(), clock = t.mock.method(Date, "now", () => now + 24 * 60 * 60_000 - 5 * 60_000);
+  // Five minutes before the original lifetime ends the preparer reopens it; nobody has signed in, so it fails again.
+  const ran = await failedCli(home, cli, request);
+  // A minute past the original lifetime: an attempt that had restarted the clock would still be open here.
+  clock.mock.mockImplementation(() => now + 24 * 60 * 60_000 + 60_000);
+  assert.equal((await actions.invoke(preparer, connectorManagementActions.authorization, request) as Status).status, "expired", "the reopen did not extend the original lifetime");
+  writeFileSync(join(cli.state, "identity"), "local-account", { mode: 0o600 });
+  await assert.rejects(actions.invoke(preparer, connectorCliActions.connect, request), { code: "connector.connection.invalid" });
+  assert.equal(cli.calls().length, ran, "a failed request past its expiry runs nothing");
+  assert.equal((await actions.invoke(preparer, connectorManagementActions.cancel, request) as Status).status, "expired", "it cannot be cancelled back to life either");
+  assert.deepEqual(withConnectorConnections(home.home, store => store.list()), [], "nothing was connected");
+});
+
 test("S-37 a prepared credential-free MCP connects only for the person, project and session that prepared it", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), actions = home.host.homeActionClient();
   // Nothing listens here: a continuation that got past the initiator check would fail on connecting, not with foreign_request.

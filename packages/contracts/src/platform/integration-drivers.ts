@@ -120,9 +120,13 @@ export interface CliDriver {
   read?: readonly string[];
   /** The official page that tells a person how to install the client: the Host never installs it. */
   install: string;
-  /** Prints the client's version (default `--version`); with `powershell_module`, it must also load that module. */
+  /** Prints the client's version (default `--version`). Not used with `powershell_module`: the platform checks the module itself. */
   version?: readonly string[];
-  /** The PowerShell module the client (`pwsh`) needs; a person installs it with `Install-Module <module> -Scope CurrentUser`. */
+  /**
+   * The PowerShell module the client needs; `binary` is then `pwsh`, which pages call PowerShell. A plain module name
+   * (`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`), or the driver is refused at registration. The platform's check looks the module up, loads it
+   * and reads its version; a person installs it with `Install-Module <module> -Scope CurrentUser`.
+   */
   powershell_module?: string;
   /** A workbench text key shown beside the client. */
   note?: string;

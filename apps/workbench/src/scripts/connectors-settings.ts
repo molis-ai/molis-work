@@ -268,8 +268,8 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
         const result = await api('methods/' + area.dataset.protocol + '/complete', protocolBody(area));
         await completed(result, area.dataset.protocolService, globalThis.t.text("workbench.connectors-settings.authorization-complete"), area.dataset.replaces);
       });
-      click('[data-copy-callback]', async button => {
-        // Refused: the address is selected, ready to copy by hand.
+      click('[data-copy-code]', async button => {
+        // Copies the <code> beside the button (a callback address, a command). Refused: it is selected, ready to copy by hand.
         const code = button.parentElement.querySelector('code');
         if (await window.molisCopy?.(button, code.textContent, { done: globalThis.t.text("workbench.connectors-settings.copied"), failed: globalThis.t.text("workbench.connectors-settings.could-not-copy") }) === false) { const range = document.createRange(); range.selectNodeContents(code); getSelection().removeAllRanges(); getSelection().addRange(range); }
       });
@@ -572,19 +572,21 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
       // D5-04: the person installs the client; the page only shows which of the states in the markup is true (settings-connector-guide).
       const showCli = (area, status) => {
         const view = area.querySelector('[data-cli-state]'); if (!view) return;
-        view.dataset.cliState = status.installed ? 'ready' : status.missing || 'checking';
+        view.dataset.cliState = status.state;
         view.querySelector('[data-cli-version]').textContent = status.version || '';
         if (status.module_command) view.querySelector('[data-cli-module-command]').textContent = status.module_command;
-        area.querySelectorAll('[data-cli-login], [data-cli-connect], [data-cli-configure]').forEach(b => { b.disabled = !status.installed; });
+        area.querySelectorAll('[data-cli-login], [data-cli-connect], [data-cli-configure]').forEach(b => { b.disabled = status.state !== 'ready'; });
       };
+      // Only the person's click runs the client (methods/cli/check); showing the page never does. While it runs, every check button is off.
       protocolAction('[data-cli-detect]', async area => {
-        const status = await api('methods/cli/status', protocolBody(area)); showCli(area, status);
-        output(resultFor(area), globalThis.t.text(status.installed ? "workbench.connectors-settings.client-ready-can-sign" : "workbench.connectors-settings.still-not-found-install-then-recheck"), !status.installed);
-      });
-      // A module client is only known once it has run, and an installed one shows the version it reports.
-      box.querySelectorAll('[data-cli-state="checking"], [data-cli-state="ready"]').forEach(view => {
-        const area = view.closest('[data-protocol]');
-        api('methods/cli/status', protocolBody(area)).then(status => showCli(area, status), error => fail(resultFor(area), error));
+        const view = area.querySelector('[data-cli-state]'), checks = on => view.querySelectorAll('[data-cli-detect]').forEach(button => busy(button, on));
+        view.dataset.cliBusy = ''; checks(true);
+        try {
+          const status = await api('methods/cli/check', protocolBody(area)); showCli(area, status);
+          // A check that did not finish is already said next to its retry button; the result box would only repeat it.
+          if (status.state === 'check_failed') { const result = resultFor(area); if (result) result.hidden = true; say(globalThis.t.text("workbench.connectors-settings.check-did-not-finish"), true); }
+          else output(resultFor(area), globalThis.t.text(status.state === 'ready' ? "workbench.connectors-settings.client-ready-can-sign" : "workbench.connectors-settings.still-not-found-install-then-recheck"), status.state !== 'ready');
+        } finally { delete view.dataset.cliBusy; checks(false); }
       });
       protocolAction('[data-cli-connect]', connectCli);
       const watchCli = (area, id) => perform(null, resultFor(area), async () => {

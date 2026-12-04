@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readLocalWebBody, requestHost, sendLocalWebJson as json } from "./web-http.js";
 import { startApiOAuth, completeApiOAuth, ApiOAuthError } from "./connector-api-oauth.js";
 import { pollDeviceOAuth, startDeviceOAuth } from "./connector-device-oauth.js";
-import { probeCli, cliLoginJob, connectCli, ConnectorCliError, inspectCliConnection, startCliLogin } from "./connector-cli.js";
+import { checkCli, cliAvailability, cliLoginJob, connectCli, ConnectorCliError, inspectCliConnection, startCliLogin } from "./connector-cli.js";
 import { inspectApiConnection } from "./connector-access.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
 import { inspectMcpConnection } from "./connector-mcp.js";
@@ -49,7 +49,9 @@ export async function handleConnectorApiMethodsHttp(request: IncomingMessage, re
     else if (url.pathname === `${ROOT}/device/start`) json(response, 200, await startDeviceOAuth(home, { serviceId: str("service_id"), displayName: str("display_name"), clientId: str("client_id"), origin,
       connectionId: str("connection_id") || undefined, setupId: str("setup_id") || undefined }));
     else if (url.pathname === `${ROOT}/device/poll`) json(response, 200, await pollDeviceOAuth(home, { origin, state: str("state"), ...(control?.signal ? { signal: control.signal } : {}) }));
-    else if (url.pathname === `${ROOT}/cli/status`) json(response, 200, await probeCli(str("service_id"), control?.signal));
+    // Reading what this computer has runs nothing; only the person's check runs the client.
+    else if (url.pathname === `${ROOT}/cli/status`) json(response, 200, cliAvailability(str("service_id")));
+    else if (url.pathname === `${ROOT}/cli/check`) json(response, 200, await checkCli(home, str("service_id"), control?.signal));
     else if (url.pathname === `${ROOT}/cli/login`) {
       const id = str("setup_id"), service = str("service_id");
       const environment: Record<string, string> = {};

@@ -33,7 +33,9 @@ export function beginConnectorAuthorization(home: string, state: string, connect
     const expired = db.prepare("DELETE FROM connector_authorization_results WHERE setup_json IS NULL AND expires_at < ? RETURNING id").all(now - TTL) as Array<{ id: string }>;
     for (const row of expired) clearConnectorAuthorizationPresentation(home, row.id);
     if (preparedId) {
-      const updated = db.prepare("UPDATE connector_authorization_results SET state_hash=?, connection_id=?, status='pending', expires_at=? WHERE id=? AND service_id=? AND status='prepared' AND expires_at>=?")
+      // A CLI check runs on the person's machine and keeps the request's original lifetime, so a failed check can be retried within it
+      // and no attempt ever extends it; other methods wait for a one-use callback and get the protocol window.
+      const updated = db.prepare("UPDATE connector_authorization_results SET state_hash=?, connection_id=?, status='pending', expires_at=CASE WHEN json_extract(setup_json,'$.method')='cli' THEN expires_at ELSE ? END WHERE id=? AND service_id=? AND status='prepared' AND expires_at>=?")
         .run(hash(state), connectionId, now + TTL, preparedId, serviceId, now);
       if (!updated.changes) throw connectorErrors["connector.connection.invalid"]("接入请求已开始、取消或过期，请查看当前状态");
       return preparedId;
@@ -70,7 +72,7 @@ export function assertConnectorAuthorizationPending(home: string, state: string)
 }
 /** A cancellation is accepted only while the owner has not committed. Never undo an established connection. */
 export function cancelConnectorAuthorization(home: string, id: string, expectedStatus?: "prepared") {
-  withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET status='cancelled' WHERE id=? AND (? IS NULL OR status=?) AND (status IN ('prepared','pending') AND expires_at>=? OR status='failed' AND json_extract(setup_json,'$.method')='cli')")
+  withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET status='cancelled' WHERE id=? AND (? IS NULL OR status=?) AND (status IN ('prepared','pending') OR status='failed' AND json_extract(setup_json,'$.method')='cli') AND expires_at>=?")
     .run(id, expectedStatus ?? null, expectedStatus ?? null, Date.now()));
   if (connectorAuthorizationStatus(home, id)?.status === "cancelled") { invalidateConnectorRequests(home, id); clearConnectorAuthorizationPresentation(home, id); }
   return connectorAuthorizationStatus(home, id);
@@ -97,7 +99,7 @@ export function connectorAuthorizationStatus(home: string, id: string, now = Dat
     if (!row) return null;
     const { setup_json, initiator_json, ...view } = row;
     const intent = initiator_json ? JSON.parse(initiator_json) as { intent_revision?: string; commit_held?: boolean } : {};
-    return { ...view, status: ["prepared", "pending"].includes(row.status) && now > row.expires_at ? "expired" as const : row.status,
+    return { ...view, status: now > row.expires_at && (["prepared", "pending"].includes(row.status) || row.status === "failed" && failedCli(setup_json)) ? "expired" as const : row.status,
       ...(readConnectorAuthorizationCompletion(home, id) ? { completion_ready: true } : {}),
       ...(intent.intent_revision ? { intent_revision: intent.intent_revision, commit_held: intent.commit_held === true } : {}),
       ...(setup_json ? { setup: JSON.parse(setup_json) as ConnectorSetupPlan } : {}) };
@@ -181,8 +183,10 @@ export function releaseConnectorAuthorizationIntent(home: string, id: string, re
   if (!changed.changes) throw connectorErrors["connector.connection.invalid"]("接入要求已变化或请求已结束，请读取最新状态");
 }
 
-/** The client stays on the person's machine, so a failed CLI check (usually a missing sign-in) reopens the same request for a retry. */
+/** The client stays on the person's machine, so a failed CLI check (usually a missing sign-in) reopens the same request for a retry,
+ * only within the request's original lifetime; a failed CLI request past it reads as expired and is never extended. */
 export function reopenFailedCliAuthorization(home: string, id: string): void {
-  const changed = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET status='prepared', expires_at=? WHERE id=? AND status='failed' AND json_extract(setup_json,'$.method')='cli'").run(Date.now() + 24 * 60 * 60_000, id));
-  if (!changed.changes) throw connectorErrors["connector.connection.invalid"]("接入请求已变化，请读取当前状态");
+  const changed = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET status='prepared' WHERE id=? AND status='failed' AND json_extract(setup_json,'$.method')='cli' AND expires_at>=?").run(id, Date.now()));
+  if (!changed.changes) throw connectorErrors["connector.connection.invalid"]("接入请求已过期或已变化，请重新发起");
 }
+const failedCli = (setup: string | null) => setup !== null && (JSON.parse(setup) as { method?: string }).method === "cli";

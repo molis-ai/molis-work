@@ -90,16 +90,23 @@ export const CONNECTOR_EXPERIENCE_STYLES = `${SERVICE_CONNECTION_ITEM_STYLES}${S
   .settings-connector-copy code { overflow-wrap: anywhere; font: 12px/1.6 var(--font-mono, monospace); min-width: 0; flex: 1; }
   .settings-connector-copy button { flex: none; }
   /* One command on one line (D5-04 缺模块): it scrolls sideways rather than breaking, so what is copied is what is read. */
+  .settings-connector-copy--line { min-width: 0; }
   .settings-connector-copy--line code { white-space: nowrap; overflow-x: auto; overflow-wrap: normal; }
   /* The official client's state on this machine (settings-connector-guide renderCliState): every state is in the markup, one shows. */
-  .settings-connector-cli { display: grid; gap: 12px; justify-items: start; }
+  /* One column no wider than the card: a long command scrolls in its own box instead of widening the page. */
+  .settings-connector-cli { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; justify-items: start; }
   .settings-connector-cli > * { margin: 0; }
-  .settings-connector-cli > [data-cli-when] { display: none; justify-self: stretch; }
+  .settings-connector-cli > [data-cli-when], .settings-connector-cli > [data-cli-checking] { display: none; justify-self: stretch; }
   .settings-connector-cli > [data-cli-when] > p { margin: 0 0 8px; }
-  .settings-connector-cli[data-cli-state="program"] > [data-cli-when="program"], .settings-connector-cli[data-cli-state="module"] > [data-cli-when="module"],
-  .settings-connector-cli[data-cli-state="checking"] > [data-cli-when="checking"], .settings-connector-cli[data-cli-state="ready"] > [data-cli-when="ready"] { display: block; }
-  .settings-connector-cli[data-cli-state="ready"] > [data-cli-detect] { display: none; }
+  .settings-connector-cli > [data-cli-when] > [data-cli-detect] { margin-top: 4px; }
+  .settings-connector-cli[data-cli-state="unchecked"] > [data-cli-when="unchecked"], .settings-connector-cli[data-cli-state="missing_program"] > [data-cli-when="missing_program"],
+  .settings-connector-cli[data-cli-state="missing_module"] > [data-cli-when="missing_module"], .settings-connector-cli[data-cli-state="check_failed"] > [data-cli-when="check_failed"],
+  .settings-connector-cli[data-cli-state="ready"] > [data-cli-when="ready"] { display: block; }
+  /* Only while the person's check runs (its button is off meanwhile). */
+  .settings-connector-cli[data-cli-busy] > [data-cli-checking] { display: block; color: var(--muted); }
   .settings-connector-cli__version { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .settings-connector-cli__version::before { content: "·"; margin-inline: 8px; }
+  .settings-connector-cli__version:empty { display: none; }
   .settings-connector-help { border-top: 1px solid var(--line); padding-top: 12px; }
   .settings-connector-request__footer { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 16px; }
   [data-connectors-settings] summary { cursor: pointer; min-height: 40px; align-content: center; font-size: 13px; color: var(--ink-soft); }

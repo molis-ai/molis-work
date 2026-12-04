@@ -1,4 +1,5 @@
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { ConnectorMethodOption } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { builtinCliDrivers, type CliDriver } from "./builtin-drivers.js";
 import { activateConnectorConnection, type ConnectorActivation } from "./connector-activation.js";
 import type { submitConnectorActivation } from "./connector-authorization-commit.js";
@@ -12,6 +13,10 @@ import { withConnectorRequest } from "./connector-lifecycle.js";
 import { loadNodePty, type NodePty } from "@molis-ai/molis-work-service-runtime-host";
 import { withConnectorConnections } from "./connector-connection-store.js";
 import { withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
+import { currentCallId } from "@molis-ai/molis-work-kernel";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { hostLog } from "./host-log.js";
+import { liveObservation } from "./observation-live.js";
 
 const execute = promisify(execFile);
 /**
@@ -49,30 +54,58 @@ function cliEnvironment(service: string): NodeJS.ProcessEnv {
 const program = (spec: CliDriver) => resolveLocalExecutable(spec.binary, process.env.PATH ?? "");
 const fields = (spec: CliDriver) => ({ setup_available: Boolean(spec.setup), environment_fields: spec.login_environment?.map(field => ({ ...field, label: t.text(field.label) })), note: spec.note === undefined ? undefined : t.text(spec.note) });
 /**
- * What this machine has for the service's client, without running it: the program on `PATH` or not. A client that needs a PowerShell
- * module is not `installed` until {@link probeCli} has loaded it, and carries no `missing` until then. The Host never installs anything:
- * a person installs the client from the driver's `install` page, or the module with `module_command`.
+ * What this machine has for the service's client, without running it: the program on `PATH` or not. Pages and status calls read only
+ * this; a client that needs a PowerShell module stays `unchecked` until the person asks for {@link checkCli}. The Host never installs
+ * anything: a person installs the client from the driver's `install` page, or the module with `module_command`.
  */
 export function cliAvailability(service: string): CliAvailability {
   const spec = definition(service), found = Boolean(program(spec));
-  return { installed: found && !spec.powershell_module, ...(found ? {} : { missing: "program" as const }), binary: spec.binary, install_url: spec.install,
+  return { state: !found ? "missing_program" : spec.powershell_module ? "unchecked" : "ready", binary: spec.binary, install_url: spec.install,
     ...(spec.powershell_module ? { powershell_module: spec.powershell_module } : {}), ...fields(spec) };
 }
 export interface CliAvailability {
-  installed: boolean; missing?: "program" | "module"; binary: string; install_url: string; powershell_module?: string; module_command?: string; version?: string;
+  state: NonNullable<ConnectorMethodOption["cli"]>["state"]; binary: string; install_url: string; powershell_module?: string; module_command?: string; version?: string;
   setup_available: boolean; environment_fields?: { name: string; label: string; secret: boolean }[]; note?: string;
 }
-/** {@link cliAvailability} after running the driver's `version` command: the client's version, and whether its PowerShell module loads. */
+/** The exit code of the module check when PowerShell has no such module: only that answer means the module is missing. */
+const MODULE_MISSING = 3;
+/** How the client's version is read: the driver's command, or for a PowerShell module (a plain name, checked at registration) the platform's. */
+function versionCommand(spec: CliDriver): readonly string[] {
+  const module = spec.powershell_module;
+  return module ? ["-NoProfile", "-NonInteractive", "-Command",
+    `if (-not (Get-Module -ListAvailable -Name '${module}')) { exit ${MODULE_MISSING} }; Import-Module '${module}' -ErrorAction Stop; (Get-Module '${module}').Version.ToString()`]
+    : spec.version ?? ["--version"];
+}
+/**
+ * {@link cliAvailability} after running the client's version command, only when the person asks (the check button, or signing in): the
+ * client's version, and whether its PowerShell module loads. Only PowerShell's own "no such module" answer is `missing_module`; a crash,
+ * a timeout or a blocked script is `check_failed`, with no install command. A plain client whose version command fails stays `ready`.
+ */
 export async function probeCli(service: string, signal?: AbortSignal): Promise<CliAvailability> {
   const spec = definition(service), binary = program(spec), base = cliAvailability(service);
   if (!binary) return base;
-  let version: string | undefined;
   try {
-    const output = clean((await execute(binary, [...spec.version ?? ["--version"]], { timeout: 30_000, signal, maxBuffer: 64_000, cwd: homedir(), env: cliEnvironment(service) })).stdout);
-    version = output.split(/\r?\n/u).map(line => line.trim()).find(Boolean)?.slice(0, 80);
-  } catch { signal?.throwIfAborted(); }
-  if (spec.powershell_module && version === undefined) return { ...base, installed: false, missing: "module", module_command: `Install-Module ${spec.powershell_module} -Scope CurrentUser` };
-  return { ...base, installed: true, ...(version ? { version } : {}) };
+    const output = clean((await execute(binary, [...versionCommand(spec)], { timeout: 30_000, signal, maxBuffer: 64_000, cwd: homedir(), env: cliEnvironment(service) })).stdout);
+    const version = output.split(/\r?\n/u).map(line => line.trim()).find(Boolean)?.slice(0, 80);
+    return { ...base, state: "ready", ...(version ? { version } : {}) };
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (!spec.powershell_module) return { ...base, state: "ready" };
+    return (error as { code?: unknown }).code === MODULE_MISSING
+      ? { ...base, state: "missing_module", module_command: `Install-Module ${spec.powershell_module} -Scope CurrentUser` }
+      : { ...base, state: "check_failed" };
+  }
+}
+/** The person's "check this computer": runs {@link probeCli} and keeps a work record of what it found (never the client's output). */
+export async function checkCli(home: string, service: string, signal?: AbortSignal): Promise<CliAvailability> {
+  const result = await probeCli(service, signal), live = liveObservation(home);
+  if (live) try {
+    const call_id = currentCallId();
+    live.sink("connections").bind({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [],
+      ...(call_id ? { call_id } : {}) }).record({ fact: "connections.cli_check", outcome: result.state === "check_failed" ? "failed" : "succeeded",
+      subjects: [{ kind: "service", id: service }], detail: { state: result.state } });
+  } catch (error) { hostLog.warn("observation", "connector_cli_check_record_failed", error); }
+  return result;
 }
 async function run(service: string, args: readonly string[], signal?: AbortSignal): Promise<unknown> {
   const spec = definition(service), binary = program(spec);

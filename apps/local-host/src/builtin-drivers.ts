@@ -13,6 +13,14 @@ function once<T>(make: () => T): () => T {
   };
 }
 
+/** A PowerShell module name goes into the commands the Host runs and the one a person copies, so only a plain name registers. */
+const POWERSHELL_MODULE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
+function checkedCli(drivers: Readonly<Record<string, CliDriver>>): Readonly<Record<string, CliDriver>> {
+  for (const [service, driver] of Object.entries(drivers))
+    if (driver.powershell_module !== undefined && !POWERSHELL_MODULE.test(driver.powershell_module)) throw new Error(`the CLI of ${service} declares a PowerShell module that is not a plain module name`);
+  return drivers;
+}
+
 /**
  * What the integrations declare, merged by kind (D3 A, M11): a second declaration of the same service or of a single driver is a build
  * mistake and stops the Host as it starts.
@@ -82,7 +90,7 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
   const accounts = merged<AccountDriver>(drivers => drivers.accounts, "account"), webSearch = merged<WebSearchDriver>(drivers => drivers.web_search, "web search");
   const marks = merged<string>(drivers => drivers.marks, "mark"), oauthCallbackAliases = callbackAliases();
   const localMcpServers = merged<LocalMcpServerDeclaration>(drivers => drivers.local_mcp_servers, "local MCP server");
-  const cli = merged<CliDriver>(drivers => drivers.cli, "CLI"), publicFeed = single(drivers => drivers.public_feed, "public-feed driver");
+  const cli = checkedCli(merged<CliDriver>(drivers => drivers.cli, "CLI")), publicFeed = single(drivers => drivers.public_feed, "public-feed driver");
   const documents = collectDocuments();
   const mailboxes = (() => {
     const byService: Record<string, MailboxDriver> = {};

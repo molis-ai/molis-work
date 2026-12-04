@@ -52,9 +52,10 @@ test("ASC-08 ASC-14 ASC-22: local setup shows the fixed plan, protects input and
 test("ASC-07 ASC-14 ASC-19 ASC-22: the CLI page names what this computer is missing, checks again, and resumes the same real PTY login", { timeout: 180_000 }, async t => {
   const browser = await openGoalBrowser(t, "empty", undefined, null); if (!browser) return;
   const { localHost, homeDirectory, origin, command, sessionId, evaluate, navigate, waitFor, click } = browser; assert.ok(localHost);
-  const vercel = useLocalVercel(t, homeDirectory), modules = join(homeDirectory, "person-modules"), hold = join(homeDirectory, "hold-pwsh"); await mkdir(modules);
-  // While `hold` exists the client has not answered yet, so the page stays in its `checking` state long enough to review it.
-  useLocalCli(t, homeDirectory, "pwsh", `while(fs.existsSync(${JSON.stringify(hold)}))await new Promise(resolve=>setTimeout(resolve,20));if(!fs.existsSync(path.join(${JSON.stringify(modules)},'Microsoft.Graph.Authentication')))process.exit(2);process.stdout.write('2.41.2');`);
+  const vercel = useLocalVercel(t, homeDirectory), modules = join(homeDirectory, "person-modules"), hold = join(homeDirectory, "hold-pwsh"), broken = join(homeDirectory, "pwsh-broken"); await mkdir(modules);
+  // While `hold` exists the client has not answered yet, so the page stays in its checking state long enough to review it. Exit 3 is
+  // PowerShell's "no such module"; with `broken` it fails some other way.
+  useLocalCli(t, homeDirectory, "pwsh", `while(fs.existsSync(${JSON.stringify(hold)}))await new Promise(resolve=>setTimeout(resolve,20));if(fs.existsSync(${JSON.stringify(broken)}))process.exit(1);if(!fs.existsSync(path.join(${JSON.stringify(modules)},'Microsoft.Graph.Authentication')))process.exit(3);process.stdout.write('2.41.2');`);
   const actions = localHost.homeActionClient();
   const caller: ActionCallContext = { actor_id: "cli-form-person", audience: "agent", principal: { kind: "assistant" }, project_id: null,
     permissions: ["connectors:management:read", "connectors:management:write", CONNECTOR_RECORDS_READ] };
@@ -68,6 +69,9 @@ test("ASC-07 ASC-14 ASC-19 ASC-22: the CLI page names what this computer is miss
   const leave = () => navigate(() => command("Page.navigate", { url: "about:blank" }, sessionId));
   const shown = (cliState: string) => waitFor(`document.querySelector('[data-cli-state]')?.dataset.cliState === ${JSON.stringify(cliState)}`);
   const visible = () => evaluate<string>("[...document.querySelectorAll('[data-cli-state] > *')].filter(node => node.offsetParent !== null).map(node => node.innerText).join(' ')");
+  // The check button of the state on screen, and how many are on screen at all.
+  const checkOf = (cliState: string) => `[data-cli-when="${cliState}"] [data-cli-detect]`;
+  const checksShown = () => evaluate<number>("[...document.querySelectorAll('[data-cli-detect]')].filter(node => node.offsetParent !== null).length");
   const shots = reviewEvidenceUrl("assistant-service-connections/"), save = shouldSaveReviewScreenshots(); if (save) await mkdir(shots, { recursive: true });
   // Each state fits a phone in light and dark, and is captured for review on request.
   const review = async (name: string, language: string) => {
@@ -77,6 +81,10 @@ test("ASC-07 ASC-14 ASC-19 ASC-22: the CLI page names what this computer is miss
       await command("Emulation.setDeviceMetricsOverride", { width, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
       await evaluate("document.querySelector('[data-cli-state]').scrollIntoView({ block: 'center' })");
       assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true, `CLI ${name} fits ${width}px`);
+      // No box from the state up to the settings page is wider than it shows, and the state sits inside the screen: a one-line command
+      // scrolls in its own box, and its copy button stays on screen.
+      assert.equal(await evaluate("(() => { const view = document.querySelector('[data-cli-state]'), box = view.getBoundingClientRect(); if (box.left < 0 || box.right > innerWidth) return 'off screen'; for (let node = view; node && !node.matches('.settings-shell'); node = node.parentElement) if (node.scrollWidth > node.clientWidth) return node.className || node.tagName; return ''; })()"), "", `CLI ${name} has no sideways overflow at ${width}px`);
+      if (name === "module") assert.equal(await evaluate("(() => { const box = document.querySelector('[data-cli-when=\"missing_module\"] [data-copy-code]').getBoundingClientRect(); return box.width > 0 && box.left >= 0 && box.right <= innerWidth; })()"), true, `the copy button is on screen at ${width}px`);
       if (save) await writeFile(new URL(`cli-${name}-${language}-${width}${theme === "dark" ? "-dark" : ""}.png`, shots), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
     }
   };
@@ -84,39 +92,62 @@ test("ASC-07 ASC-14 ASC-19 ASC-22: the CLI page names what this computer is miss
   const path = process.env.PATH; process.env.PATH = join(homeDirectory, "empty-path");
   try {
     for (const language of ["zh", "en", "ja"]) {
-      await open(prepared.url, language); await shown("program");
+      await open(prepared.url, language); await shown("missing_program");
       assert.match(await visible(), /vercel/); assert.equal(await evaluate("document.querySelector('[data-cli-login]').disabled"), true);
-      assert.equal(await evaluate("!!document.querySelector('[data-cli-when=\"program\"] a[href^=\"https://\"]')"), true, "the official installation page is one click away");
+      assert.equal(await evaluate("!!document.querySelector('[data-cli-when=\"missing_program\"] a[href^=\"https://\"]')"), true, "the official installation page is one click away");
+      assert.equal(await checksShown(), 1, "「装好了，再检查」 follows what is missing");
       await review("program", language);
-      await open(graph.url, language); await shown("program"); assert.match(await visible(), /pwsh/);
+      // A client that runs in PowerShell is called PowerShell, never by its program name.
+      await open(graph.url, language); await shown("missing_program"); assert.match(await visible(), /PowerShell/); assert.doesNotMatch(await visible(), /pwsh/);
+      assert.doesNotMatch(await evaluate<string>("document.querySelector('[data-cli-when=\"missing_program\"] a').textContent"), /pwsh/);
       await review("pwsh", language);
     }
-    await open(prepared.url); await click("[data-cli-detect]");
+    await open(prepared.url); await click(checkOf("missing_program"));
     await waitFor("document.querySelector('[data-protocol-result]')?.textContent.trim().length > 0");
-    assert.equal(await evaluate("document.querySelector('[data-cli-state]').dataset.cliState"), "program", "checking again before installing changes nothing");
+    assert.equal(await evaluate("document.querySelector('[data-cli-state]').dataset.cliState"), "missing_program", "checking again before installing changes nothing");
   } finally { process.env.PATH = path; }
 
-  await writeFile(hold, "");
   for (const language of ["zh", "en", "ja"]) {
-    await open(graph.url, language); await shown("checking");
+    // Showing the page runs nothing: what only the client can tell waits for the person's check.
+    const ran = vercel.calls().length;
+    await writeFile(hold, ""); await open(graph.url, language); await shown("unchecked");
+    assert.equal(vercel.calls().length, ran, "showing the page runs no program");
     assert.equal(await evaluate("document.querySelector('[data-cli-login]').disabled"), true, "nothing to sign in with until the client answers");
+    assert.equal(await checksShown(), 1); assert.equal(await evaluate(`document.querySelector(${JSON.stringify(checkOf("unchecked"))}).disabled`), false);
+    assert.doesNotMatch(await visible(), /pwsh/);
+    await review("unchecked", language);
+    await click(checkOf("unchecked"));
+    await waitFor("document.querySelector('[data-cli-state]').hasAttribute('data-cli-busy')");
+    assert.equal(await evaluate("[...document.querySelectorAll('[data-cli-detect]')].every(button => button.disabled)"), true, "no second check while one runs");
+    assert.equal(await evaluate("document.querySelector('[data-cli-checking]').offsetParent !== null"), true);
     await review("checking", language);
-  }
-  await rm(hold);
-  for (const language of ["zh", "en", "ja"]) {
-    await open(graph.url, language); await shown("module");
+    await rm(hold); await shown("missing_module");
+    assert.equal(await evaluate("document.querySelector('[data-cli-state]').hasAttribute('data-cli-busy')"), false);
     assert.equal(await evaluate("document.querySelector('[data-cli-module-command]').textContent"), "Install-Module Microsoft.Graph.Authentication -Scope CurrentUser");
     assert.equal(await evaluate("getComputedStyle(document.querySelector('[data-cli-module-command]')).whiteSpace"), "nowrap", "the command stays on one line");
+    assert.equal(await checksShown(), 1); assert.equal(await evaluate(`document.querySelector(${JSON.stringify(checkOf("missing_module"))}).disabled`), false);
     await review("module", language);
+    // A check that fails without saying the module is missing offers the check again, with no install command.
+    await writeFile(broken, ""); await click(checkOf("missing_module")); await shown("check_failed"); await rm(broken);
+    assert.equal(await evaluate("document.querySelector('[data-cli-module-command]').offsetParent === null"), true, "no install command for a failed check");
+    assert.equal(await checksShown(), 1);
+    assert.equal(await evaluate("document.querySelector('[data-protocol-result]').hidden"), true, "the failed check is said once, next to its retry");
+    await review("check-failed", language);
   }
   await writeFile(join(modules, "Microsoft.Graph.Authentication"), "installed by the person");
-  await click("[data-cli-detect]"); await shown("ready");
-  assert.match(await visible(), /pwsh.*2\.41\.2/s); assert.equal(await evaluate("document.querySelector('[data-cli-login]').disabled"), false);
+  await click(checkOf("check_failed")); await shown("ready");
+  assert.match(await visible(), /PowerShell.*2\.41\.2/s); assert.doesNotMatch(await visible(), /pwsh/);
+  // The version stands apart from the sentence, and with none there is no mark left trailing.
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('[data-cli-version]'), '::before').content"), '"·"');
+  assert.equal(await checksShown(), 0, "no 「check again」 once it is ready"); assert.equal(await evaluate("document.querySelector('[data-cli-login]').disabled"), false);
 
   for (const language of ["zh", "en", "ja"]) {
+    // A plain client on PATH is ready without running it, so the page shows no version and no stray mark.
+    const ran = vercel.calls().length;
     await open(prepared.url, language); await shown("ready");
-    await waitFor("document.querySelector('[data-cli-version]')?.textContent === 'Vercel CLI 1.2.3'");
-    assert.match(await visible(), /vercel.*Vercel CLI 1\.2\.3/s);
+    assert.equal(vercel.calls().length, ran, "showing a ready client runs nothing");
+    assert.match(await visible(), /vercel/); assert.equal(await checksShown(), 0);
+    assert.equal(await evaluate("getComputedStyle(document.querySelector('[data-cli-version]')).display"), "none", "no version without a check");
     await review("ready", language);
   }
 

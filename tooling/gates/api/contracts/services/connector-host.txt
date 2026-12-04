@@ -444,8 +444,7 @@ export interface ConnectorMethodOption {
     };
     readonly cli?: {
         readonly binary: string;
-        readonly installed: boolean;
-        readonly missing?: "program" | "module";
+        readonly state: "ready" | "missing_program" | "missing_module" | "unchecked" | "check_failed";
         readonly install_url: string;
         readonly powershell_module?: string;
         readonly module_command?: string;

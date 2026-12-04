@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after } from "node:test";
-import { type NodeHost, prologueEffects } from "@molis-ai/molis-work-service-agent-host/testing";
+import { createNodeRuntime, type NodeHost, prologueEffects } from "@molis-ai/molis-work-service-agent-host/testing";
 
 // A real Node Host whose storage the test replaces with an in-memory one, so each write the effects layer lets through is seen.
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
@@ -95,15 +95,15 @@ const givenBack = (node: Body) => ({ ...node, continuation: { ...unclaimed, revi
 
 /** A start that opens its attempt on the step while still allowed (the SDK's `openCollaborationAttempt`), then is refused. */
 async function refusedStart(fake: ReturnType<typeof fakeHost>, work: (storage: NodeHost["storage"]) => Promise<void>,
-  open = async (storage: NodeHost["storage"]) => { await storage.commitBatch(batch(fake, opened)); }) {
+  open = async (storage: NodeHost["storage"]) => { await storage.commitBatch(batch(fake, opened)); }, through: "host" | "runtimeHost" = "host") {
   const effects = prologueEffects(fake.host);
   let revoked = false;
   await effects.start({ beforeStart: async () => { if (revoked) throw new Error("授权已撤回"); }, assertBeforeStart: () => undefined }, async () => {
-    await open(effects.host.storage);
+    await open(effects[through].storage);
     revoked = true;
     await assert.rejects(effects.beforeEffect(), /授权已撤回/);
     fake.writes.length = 0;
-    await work(effects.host.storage);
+    await work(effects[through].storage);
   });
 }
 
@@ -117,6 +117,24 @@ test("S-18 C-09 a refused start settles the attempt it opened refused, leaves it
   assert.deepEqual(fake.writes, ["app~taskboards/b1", "app~taskboards/b1.0", "app~taskboards/b1", "app~taskboards/b1.0", "app~taskboards/b1", "app~taskboards/b1.0"]);
   const node = nodeOf(fake);
   assert.deepEqual([node.state, node.attempts.map(one => [one.id, one.state]), node.continuation.state], ["waiting", [["a0", "settled"], ["a1", "refused"]], "eligible"]);
+});
+
+test("S-18 C-09 the Runtime's board writes in a refused start (the host its storage guard writes through) land only as the refusal's bookkeeping, and no row holds any text past it", async () => {
+  const fake = seeded();
+  await refusedStart(fake, async storage => {
+    await assert.rejects(storage.commitBatch(batch(fake, node => ({ ...settle("a1")(node), title: "把周报发给全组" }))), /授权已撤回/, "the refusal carrying new text");
+    await storage.commitBatch(batch(fake, settle("a1")));
+    await storage.commitBatch(batch(fake, waiting));
+    await storage.commitBatch(batch(fake, givenBack));
+    await assert.rejects(storage.commitBatch([...batch(fake, node => node, { cells: [0, 1], nextCell: 2 }), row("b1.1", 0, { kind: "cell", board: "b1", cell: 1, node: { id: "n2", title: "发邮件", state: "ready" } })]), /授权已撤回/, "a new step");
+  }, undefined, "runtimeHost");
+  assert.deepEqual(fake.writes, ["app~taskboards/b1", "app~taskboards/b1.0", "app~taskboards/b1", "app~taskboards/b1.0", "app~taskboards/b1", "app~taskboards/b1.0"]);
+  const bodies = [...fake.rows.values()].map(held => JSON.stringify(held.body));
+  assert.equal(bodies.length, 2, "no row was added");
+  assert.ok(bodies.every(body => !body.includes("把周报发给全组") && !body.includes("发邮件")), "no row holds the refused writes' text");
+  const node = nodeOf(fake);
+  assert.deepEqual([node.title, node.state, node.attempts.map(one => [one.id, one.state, (one.reason as Body | undefined)?.code]), node.continuation.state],
+    ["写周报", "waiting", [["a0", "settled", undefined], ["a1", "refused", "ACTION_REVOKED"]], "eligible"]);
 });
 
 test("S-18 C-09 after a refused start, a board write carrying anything more than the refusal's bookkeeping is refused and writes nothing", async () => {
@@ -223,6 +241,27 @@ test("S-18 C-09 a refused start's move whose write failed is not used up: writte
   assert.deepEqual([node.state, node.attempts.map(one => [one.id, one.state]), node.continuation.state], ["waiting", [["a0", "settled"], ["a1", "refused"]], "eligible"]);
 });
 
+test("S-18 C-09 the first batch of a refused start's bookkeeping names its one step even when that write fails: another step's moves stay refused after it", async () => {
+  const fake = seeded();
+  const at = { board: "b1", cell: "b1.1" };
+  const a2 = { id: "a2", state: "dispatching", requestKey: "start:req-2" };
+  const second = { ...before, id: "n2", title: "发邮件", attempts: [], continuation: { ...continuation, requestKey: "req-2" } };
+  fake.seed(BOARDS, at.cell, 1, { kind: "cell", board: "b1", cell: 1, node: second });
+  const settledSecond = (node: Body) => ({ ...node, attempts: [{ ...a2, state: "refused", settledAtMs: 8, reason: { code: "ACTION_REVOKED" } }] });
+  await refusedStart(fake, async storage => {
+    fake.conflictOnce();
+    await assert.rejects(storage.commitBatch(batch(fake, settle("a1"))), /STORAGE_CONFLICT/);
+    await assert.rejects(storage.commitBatch(batch(fake, waiting, {}, at)), /授权已撤回/, "the second step left waiting after the first step's write failed");
+    await storage.commitBatch(batch(fake, settle("a1")));
+  }, async storage => {
+    await storage.commitBatch(batch(fake, opened));
+    await storage.commitBatch(batch(fake, node => ({ ...node, attempts: [a2] }), {}, at));
+    await storage.commitBatch(batch(fake, settledSecond, {}, at));
+  });
+  assert.deepEqual(fake.writes, ["app~taskboards/b1", "app~taskboards/b1.0"]);
+  assert.equal((fake.rows.get(`${BOARDS}/${at.cell}`)!.body.node as Body).state, "running");
+});
+
 test("S-18 C-09 the refusal's bookkeeping is no pass outside a refused start: a start still allowed asks its authority for every write", async () => {
   const fake = seeded();
   let asked = 0;
@@ -232,4 +271,48 @@ test("S-18 C-09 the refusal's bookkeeping is no pass outside a refused start: a 
     await effects.host.storage.commitBatch(batch(fake, settle("a1")));
   });
   assert.equal(asked, 2);
+});
+
+/** The slice of the SDK runtime the next test drives. */
+interface TestRuntime {
+  readonly boards: {
+    open(input: { key: string; keepFinished: number }): Promise<{ ref: unknown; version: number }>;
+    add(input: { ref: unknown; expectedVersion: number; nodes: readonly { id: string; title: string; dependsOn: readonly string[]; onFailure: string }[] }): Promise<{ ref: unknown; version: number }>;
+    remove(ref: unknown): Promise<unknown>;
+  };
+  shutdown(): Promise<void>;
+}
+
+test("S-18 C-09 on the Runtime's own write path (the adapter's own Runtime, over the host it gives it), a refused start's board write carrying text, or taking a board away, is refused and changes none of it", { timeout: 15_000 }, async () => {
+  const nodeHost = createNodeHost({ storageRoot: join(root, "runtime-path") });
+  const app = { appId: "5b2f0f53-3d5e-4f0e-9c55-0d7b6a8e2c11", appVersion: "1.0.0" };
+  const effects = prologueEffects(nodeHost);
+  // The Runtime the adapter builds (`createNodeRuntime`, prologue-node.ts): given the effects, it runs on their `runtimeHost` and `storageGuard`.
+  const none = () => undefined;
+  const runtime: TestRuntime = await createNodeRuntime({ app } as never, effects, async () => {}, none, { forRun: none, onAdmitted: async () => {} } as never, {} as never, { authority: undefined } as never,
+    new Set() as never, { current: none } as never, () => false, () => false) as never;
+  const stored = async () => {
+    const records = (await nodeHost.storage.list({ kind: `${app.appId}~taskboards` })).records.filter((record: { tombstoned?: boolean; hasSecureBody?: boolean }) => !record.tombstoned && record.hasSecureBody);
+    return (await Promise.all(records.map((record: { kind: string; id: string }) => nodeHost.storage.readSecure(record)))).map(bytes => new TextDecoder().decode(bytes));
+  };
+  try {
+    const opened = await runtime.boards.open({ key: "refused-start", keepFinished: 5 });
+    const board = await runtime.boards.add({ ref: opened.ref, expectedVersion: opened.version, nodes: [{ id: "n1", title: "写周报", dependsOn: [], onFailure: "block-for-human" }] });
+    const before = await stored();
+    assert.ok(before.some(body => body.includes("写周报")), "this reading sees a board's text, so the checks below are not empty");
+    let revoked = false;
+    await effects.start({ beforeStart: async () => { if (revoked) throw new Error("授权已撤回"); }, assertBeforeStart: () => undefined }, async () => {
+      revoked = true;
+      await assert.rejects(effects.beforeEffect(), /授权已撤回/);
+      await assert.rejects(runtime.boards.add({ ref: board.ref, expectedVersion: board.version, nodes: [{ id: "n2", title: "把周报发给全组", dependsOn: [], onFailure: "block-for-human" }] }), /授权已撤回/);
+      // Taking a board away carries no rows to judge: it meets the start's authority like any other write.
+      await assert.rejects(runtime.boards.remove(board.ref), /授权已撤回/);
+      for (const operation of ["remove", "purge", "discard"] as const) {
+        await assert.rejects(Promise.resolve(effects.storageGuard.beforeWrite!({ operation, entries: [{ kind: "taskboards", id: "row" }] } as never)), /授权已撤回/, operation);
+      }
+    });
+    const after = await stored();
+    assert.deepEqual(after, before, "the refused write left the board's rows as they were");
+    assert.ok(after.length > 0 && after.every(body => !body.includes("把周报发给全组")), "no row holds the refused write's text");
+  } finally { await runtime.shutdown(); await nodeHost.closeStorage(); }
 });

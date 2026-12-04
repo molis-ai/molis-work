@@ -1,10 +1,11 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { DATASET_TABLE_BODY_BYTES } from "../contract.js";
 import type { Dataset, DatasetPage, Failure } from "./types.js";
 
 const uiText = globalThis.t;
 
-const MAX_CSV_BYTES = 2_000_000;
-const MAX_IMPORT_BODY_BYTES = 8_000_000;
+/** The import route takes the table bound the Manifest declares: a larger request is refused, so the page says so before the person confirms. */
+const bodyBytes = (body: unknown) => new TextEncoder().encode(JSON.stringify(body)).byteLength;
 
 /**
  * Importing a CSV file. It holds the same command lock as pasted CSV; `editorSeq` invalidates pending reads and results when
@@ -20,15 +21,16 @@ export function installFileImport(page: DatasetPage): void {
     let seq = s.editorSeq;
     const current = () => seq === s.editorSeq && page.scope.alive;
     try {
-      if (file.size > MAX_CSV_BYTES) throw new Error(uiText.text("dataset.import.too-large"));
+      // JSON encoding only adds bytes, so a file already over the bound is refused before it is read into memory.
+      if (file.size > DATASET_TABLE_BODY_BYTES) throw new Error(uiText.text("dataset.error.too-large"));
       if (!await page.ask(uiText.text("dataset.import.confirm"), uiText.text("dataset.import.action"))) return;
       if (!current()) return;
       const target = await page.save();
       if (!current() || !target) return;
-      const text = (await file.text()).replace(/^﻿/, "");
+      const text = (await file.text()).replace(/^\uFEFF/, "");
       if (!current()) return;
       const body = { csv: text, expected_version: target.version };
-      if (new TextEncoder().encode(JSON.stringify(body)).byteLength > MAX_IMPORT_BODY_BYTES) throw new Error(uiText.text("dataset.import.too-large"));
+      if (bodyBytes(body) > DATASET_TABLE_BODY_BYTES) throw new Error(uiText.text("dataset.error.too-large"));
       const payload = await page.request<{ dataset: Dataset }>("POST", `${page.api}/${encodeURIComponent(target.id)}/import-csv`, body);
       if (!current()) return;
       const filling = page.fillEditor(payload.dataset);

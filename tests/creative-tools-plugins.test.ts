@@ -227,8 +227,7 @@ test("工作台客户端脚本在挂上三个创作插件后仍能解析", () =>
   assert.doesNotMatch(pptSource("list.ts"), /className = "ppt-row/);
 });
 
-test("Dataset：删行丢掉，筛选藏着的行留下；页面包用同一合并函数", () => {
-  const columns = [{ id: "name" }];
+test("Dataset：画出来又删掉的行丢掉，没画出来的行（筛掉的、长表还没画到的）原样留下；页面包用同一合并函数", () => {
   const deleted = mergeDatasetDraftRows(
     [
       { id: "keep-hidden", cells: { name: "苹果" } },
@@ -236,23 +235,11 @@ test("Dataset：删行丢掉，筛选藏着的行留下；页面包用同一合�
       { id: "visible", cells: { name: "香蕉派" } },
     ],
     [{ id: "visible", cells: { name: "香蕉派改" } }],
-    columns,
-    "香蕉",
+    new Set(["deleted", "visible"]),
   );
   assert.deepEqual(deleted.map((row) => row.id), ["keep-hidden", "visible"]);
   assert.equal(deleted.find((row) => row.id === "visible")?.cells?.name, "香蕉派改");
   assert.equal(deleted.find((row) => row.id === "keep-hidden")?.cells?.name, "苹果");
-
-  const filtered = mergeDatasetDraftRows(
-    [
-      { id: "hidden", cells: { name: "苹果" } },
-      { id: "shown", cells: { name: "香蕉" } },
-    ],
-    [{ id: "shown", cells: { name: "香蕉" } }],
-    columns,
-    "香蕉",
-  );
-  assert.deepEqual(filtered.map((row) => row.id), ["hidden", "shown"]);
 
   const appended = mergeDatasetDraftRows(
     [{ id: "old", cells: { name: "一" } }],
@@ -260,27 +247,21 @@ test("Dataset：删行丢掉，筛选藏着的行留下；页面包用同一合�
       { id: "old", cells: { name: "一" } },
       { id: "new", cells: { name: "二" } },
     ],
-    columns,
-    "",
+    new Set(["old"]),
   );
   assert.deepEqual(appended.map((row) => row.id), ["old", "new"]);
 
-  const clearedFilterTooSoon = mergeDatasetDraftRows(
-    [
-      { id: "hidden", cells: { name: "苹果" } },
-      { id: "shown", cells: { name: "香蕉" } },
-    ],
-    [{ id: "shown", cells: { name: "香蕉" } }],
-    columns,
-    "",
-  );
-  assert.deepEqual(clearedFilterTooSoon.map((row) => row.id), ["shown"], "空筛选只能描述当前 DOM；隐藏行要用画出 DOM 时的旧筛选提交");
+  // A long table drawn a window at a time: rows past the window are kept, in place, with what they held.
+  const selected = Array.from({ length: 1000 }, (_, index) => ({ id: `r${index}`, cells: { name: String(index) } }));
+  const drawn = new Set(selected.slice(0, 200).map((row) => row.id));
+  const onScreen = selected.slice(0, 200).filter((row) => row.id !== "r5").map((row) => row.id === "r7" ? { ...row, cells: { name: "改" } } : row);
+  const windowed = mergeDatasetDraftRows(selected, onScreen, drawn);
+  assert.equal(windowed.length, 999);
+  assert.equal(windowed.some((row) => row.id === "r5"), false);
+  assert.equal(windowed.find((row) => row.id === "r7")?.cells.name, "改");
+  assert.deepEqual(windowed.slice(-2).map((row) => row.cells.name), ["998", "999"]);
 
-  // The page's code takes the same function from the package's source (the bundle includes it) and hands it the filter the rows
-  // were drawn with (filterSeen), not the one being typed.
   assert.match(datasetSource("table.ts"), /import \{ mergeDatasetDraftRows \} from "\.\.\/row-merge\.js"/);
-  assert.match(datasetSource("table.ts"), /mergeDatasetDraftRows\(s\.selected\?\.rows \|\| \[\], page\.rowsFromDom\(\), columns, s\.filterSeen\)/);
-  assert.match(datasetSource("page.ts"), /filterSeen: ""/);
   // Actual type switching (including textarea replacement) is covered by Dataset browser tests.
   assert.match(datasetSource("table-commands.ts"), /filter\(\(item\) => item\.id !== id\)/);
 });
@@ -408,68 +389,5 @@ test("问卷、数据表、演示稿按项目隔离", async () => {
     assert.throws(() => otherForms.get(formA.id));
     // A page asking Forms in one project for another project's forms is refused by the route: tests/form-runtime-routes.test.ts.
     for (const store of [forms, otherForms, datasets, otherDatasets, ppts, otherPpts]) store.close();
-  });
-});
-test("RAC-1635: Forms counts a form's title in Unicode characters, as its action schemas do", async () => {
-  // create and update in plugins/native/form/src/actions.ts allow an 80-character title; one 🟢 is one character but two UTF-16 units.
-  await withHome(async (home) => {
-    const store = openFormStore(home, PROJECT);
-    try {
-      const { actions } = formTestPorts(store, PROJECT);
-      const wide = (count: number) => "🟢".repeat(count);
-      const created = (await actions.invoke(formActions.create, { title: wide(80) })).form;
-      assert.equal(created.title, wide(80), "create keeps an 80-character title");
-      const renamed = (await actions.invoke(formActions.update, { id: created.id, title: "改" + wide(79) })).form;
-      assert.equal(renamed.title, "改" + wide(79), "update keeps an 80-character title");
-      assert.equal((await actions.invoke(formActions.get, { id: created.id })).form.title, "改" + wide(79), "the stored title reads back whole");
-      await assert.rejects(actions.invoke(formActions.create, { title: wide(81) }), { code: "actions.input_invalid" }, "81 characters is still past the schema");
-    } finally {
-      store.close();
-    }
-  });
-});
-
-test("RAC-1636: a form's description, a question's title and questions.add's prompt are counted in Unicode characters", async () => {
-  // update allows a 2000-character description and 200-character question titles; questions.add allows a 200-character prompt, which becomes the new question's title.
-  await withHome(async (home) => {
-    const store = openFormStore(home, PROJECT);
-    try {
-      const { actions } = formTestPorts(store, PROJECT);
-      const wide = (count: number) => "🟢".repeat(count);
-      const id = (await actions.invoke(formActions.create, { title: "字数" })).form.id;
-      const described = (await actions.invoke(formActions.update, { id, description: wide(2000) })).form;
-      assert.equal(described.description, wide(2000), "update keeps a 2000-character description");
-      const asked = (await actions.invoke(formActions.update, { id, questions: [{ id: "q1", type: "text", title: wide(200), required: false, order: 1 }] })).form;
-      assert.equal(asked.questions[0]?.title, wide(200), "update keeps a 200-character question title");
-      const added = (await actions.invoke(formActions.generate, { id, prompt: "加" + wide(199) })).form;
-      assert.equal(added.questions.at(-1)?.title, "加" + wide(199), "questions.add keeps a 200-character prompt as the new question's title");
-      const stored = (await actions.invoke(formActions.get, { id })).form;
-      assert.deepEqual([stored.description, ...stored.questions.map((question) => question.title)], [wide(2000), wide(200), "加" + wide(199)], "the stored description and titles read back whole");
-      await assert.rejects(actions.invoke(formActions.update, { id, description: wide(2001) }), { code: "actions.input_invalid" }, "2001 characters is still past the schema");
-      await assert.rejects(actions.invoke(formActions.update, { id, questions: [{ id: "q1", type: "text", title: wide(201), required: false, order: 1 }] }), { code: "actions.input_invalid" }, "a 201-character question title is still past the schema");
-      await assert.rejects(actions.invoke(formActions.generate, { id, prompt: wide(201) }), { code: "actions.input_invalid" }, "a 201-character prompt is still past the schema");
-    } finally {
-      store.close();
-    }
-  });
-});
-
-test("RAC-1637: an answer is counted in Unicode characters, as submit's schema does", async () => {
-  // submit allows an answer of FORM_ANSWER_LIMIT (4000, plugins/native/form/src/fillpage.ts) characters; the package does not export it, so the number is written here.
-  await withHome(async (home) => {
-    const store = openFormStore(home, PROJECT);
-    try {
-      const { actions } = formTestPorts(store, PROJECT);
-      const wide = (count: number) => "🟢".repeat(count);
-      const id = (await actions.invoke(formActions.create, { title: "回答" })).form.id;
-      await actions.invoke(formActions.update, { id, questions: [{ id: "q1", type: "text", title: "想说的话", required: true, order: 1 }] });
-      // A draft takes the person's own trial fill: the caller is the user audience, recorded as preview (assertTakesAnswers in src/store.ts).
-      const { submission } = await actions.invoke(formActions.submit, { id, answers: { q1: wide(4000) } });
-      assert.equal(submission.answers.q1, wide(4000), "submit keeps a 4000-character answer");
-      assert.equal((await actions.invoke(formActions.results, { id })).submissions[0]?.answers.q1, wide(4000), "the stored answer reads back whole");
-      await assert.rejects(actions.invoke(formActions.submit, { id, answers: { q1: wide(4001) } }), { code: "actions.input_invalid" }, "4001 characters is still past the schema");
-    } finally {
-      store.close();
-    }
   });
 });

@@ -1,7 +1,5 @@
 export const LINGGUANG_PLUGIN_ID = "1664eed4-14e6-4a1d-816d-0583cff24bab";
 export const LINGGUANG_PROJECT_PLUGIN_ID = "lingguang";
-/** A spark may hold text read from a file or page, not only a line typed in. */
-export const LINGGUANG_BODY_LIMIT = 200_000;
 
 export type LingguangSourceKind = "manual";
 export type LingguangStatus = "inbox" | "discarded";
@@ -16,6 +14,20 @@ export interface LingguangSpark {
   readonly status: LingguangStatus;
   readonly created_at: string;
   readonly updated_at: string;
+}
+
+/** How much of the body a list row carries: its first line, cut to this many characters. The whole body is read with `get`. */
+export const LINGGUANG_SUMMARY_CHARS = 200;
+
+/** One spark as the list shows it: the body's first line in place of the body. */
+export interface LingguangSparkSummary extends Omit<LingguangSpark, "body"> {
+  readonly summary: string;
+}
+
+/** The first line of a body with text on it, cut to `LINGGUANG_SUMMARY_CHARS` characters. */
+export function sparkSummaryText(body: string): string {
+  const line = body.split(/\r?\n/).map(part => part.trim()).find(Boolean) ?? "";
+  return [...line].slice(0, LINGGUANG_SUMMARY_CHARS).join("");
 }
 
 export interface LingguangConversation {

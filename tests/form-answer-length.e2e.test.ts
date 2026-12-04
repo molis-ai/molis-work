@@ -5,11 +5,11 @@ import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 
-// Form answers are at most FORM_ANSWER_LIMIT characters (actions.ts schema, store.ts): one 🙂 (U+1F642) is one character and two UTF-16
-// units. A maxlength attribute counts units, so the box stopped at half the limit; the box is filled through the browser's own text input
-// (Input.insertText), which applies the box's limits. Setting `.value` by script, as tests/form-actions.e2e.test.ts does, goes around them.
+// B2 F2: a form answer has no length bound of its own (decision 70); only the request body bound refuses, whole and honestly.
+// One 🙂 (U+1F642) is one character and two UTF-16 units. The box is filled through the browser's own text input (Input.insertText),
+// which would apply any limit the box carried; setting `.value` by script, as tests/form-actions.e2e.test.ts does, goes around them.
 const wide = "🙂";
-const LIMIT = 4000;
+const LONG = 4001;
 
 /** A real Form page on its preview tab, the one text question's box, and what typing into it does. */
 async function openPreview(t: TestContext) {
@@ -50,25 +50,15 @@ async function openPreview(t: TestContext) {
   };
 }
 
-test("RAC-2215: a text answer takes 4000 two-unit characters in the preview, the same count the store takes", { timeout: 60_000 }, async t => {
+test("B-F2: a long answer typed in the preview is kept as typed, says nothing about a limit, and the store saves all of it", { timeout: 60_000 }, async t => {
   const open = await openPreview(t); if (!open) return;
-  await open.type(wide.repeat(LIMIT));
-  await open.form.waitFor(`document.querySelector('[data-form-pane=preview] input[type=text]').value.length === ${2 * LIMIT}`);
-  assert.deepEqual(await open.box(), { units: 2 * LIMIT, characters: LIMIT, only: true }, "4000 whole characters (8000 units) fit in the box");
-  assert.equal(await open.note(), "", "the box was not capped, so nothing says it was");
+  await open.type(wide.repeat(LONG));
+  await open.form.waitFor(`document.querySelector('[data-form-pane=preview] input[type=text]').value.length === ${2 * LONG}`);
+  assert.deepEqual(await open.box(), { units: 2 * LONG, characters: LONG, only: true }, "every whole character is in the box");
+  assert.equal(await open.note(), "", "nothing speaks of a limit");
   await open.form.click("[data-form-submit]");
   await open.form.waitFor("document.querySelector('[data-form-pane=results]') && !document.querySelector('[data-form-pane=results]').hidden", 20_000);
-  assert.deepEqual(open.stored(), [LIMIT], "the store saved all 4000 characters, so the page and the store take the same count");
-});
-
-test("RAC-2216: typing past 4000 characters stops at 4000 whole characters and says the limit the library uses", { timeout: 60_000 }, async t => {
-  const open = await openPreview(t); if (!open) return;
-  await open.type(wide.repeat(LIMIT + 1000));
-  await open.form.waitFor(`[...document.querySelector('[data-form-pane=preview] input[type=text]').value].length === ${LIMIT}`);
-  assert.deepEqual(await open.box(), { units: 2 * LIMIT, characters: LIMIT, only: true }, "the box stops at 4000 whole characters, never half of one");
-  assert.match(await open.note(), /4000/, "the note says the same limit the library uses");
-  assert.match(await open.note(), /备注/, "and names the question it is about");
-  assert.deepEqual(open.stored(), [], "nothing was submitted, so the store has no answer");
+  assert.deepEqual(open.stored(), [LONG], "the store saved the whole answer");
 });
 
 /** A published form with one required text question, its full-screen fill page open, and what that page says when it is touched. */
@@ -108,18 +98,16 @@ async function openFill(t: TestContext) {
   };
 }
 
-test("RAC-2218: the fill page's error line stays visible when the length prompt is taken back, so a later required-field error is not swallowed", { timeout: 60_000 }, async t => {
+test("B-F2: the fill page keeps a long answer as typed with an empty error line, and a missing required answer is still named", { timeout: 60_000 }, async t => {
   const open = await openFill(t); if (!open) return;
-  await open.type(wide.repeat(LIMIT + 1000));
-  await open.form.waitFor(`[...document.querySelector('.form-fill-sheet input[type=text]').value].length === ${LIMIT}`);
-  assert.match((await open.note()).text, /4000/, "the length prompt is shown");
-  assert.equal((await open.note()).hidden, false, "and visible");
-  await open.shrink(100);
-  assert.deepEqual(await open.note(), { text: "", hidden: false }, "back within the limit the prompt is taken back, and the error line stays visible for the next error");
+  await open.type(wide.repeat(LONG));
+  await open.form.waitFor(`[...document.querySelector('.form-fill-sheet input[type=text]').value].length === ${LONG}`);
+  assert.deepEqual(await open.box(), { units: 2 * LONG, characters: LONG }, "every whole character is in the box");
+  assert.equal((await open.note()).text, "", "nothing speaks of a limit");
   await open.shrink(0);
   await open.form.click(".form-fill-sheet button[type=submit]");
   await open.form.waitFor("document.querySelector('.form-fill-sheet .form-fill-error').textContent.length > 0");
   const missing = await open.note();
-  assert.equal(missing.hidden, false, "the missing required answer is shown, not written into a hidden line");
+  assert.equal(missing.hidden, false, "the missing required answer is shown");
   assert.match(missing.text, /备注/, "and it names the question");
 });

@@ -12,6 +12,8 @@ export { LINGGUANG_PLUGIN_ID, LINGGUANG_PROJECT_PLUGIN_ID };
 
 const MATERIAL_BYTES = 36_000_000;
 const BODY_BYTES = 1_000_000;
+/** A spark's body has no length of its own (B2 L1): saving it takes as many bytes as reading a material can give it, so a long reading is kept, not refused after it was read. */
+const SPARK_BYTES = MATERIAL_BYTES;
 
 export const lingguangManifest: PluginManifest = {
   plugin_uuid: LINGGUANG_PLUGIN_ID,
@@ -32,14 +34,14 @@ export const lingguangManifest: PluginManifest = {
   databases: { partition: LINGGUANG_DATABASE },
   routes: [
     { route_id: "lingguang.list", method: "GET", path: "/sparks" },
-    { route_id: "lingguang.create", method: "POST", path: "/sparks", max_body_bytes: BODY_BYTES },
+    { route_id: "lingguang.create", method: "POST", path: "/sparks", max_body_bytes: SPARK_BYTES },
     { route_id: "lingguang.discard_many", method: "POST", path: "/sparks/discard", max_body_bytes: BODY_BYTES },
     { route_id: "lingguang.material_read", method: "POST", path: "/sparks/material", max_body_bytes: MATERIAL_BYTES, stream: "ndjson" },
     { route_id: "lingguang.source_read", method: "POST", path: "/sparks/source", max_body_bytes: BODY_BYTES, stream: "ndjson" },
     { route_id: "lingguang.conversation_open", method: "POST", path: "/sparks/conversations", max_body_bytes: BODY_BYTES },
     { route_id: "lingguang.conversation_message", method: "POST", path: "/sparks/conversations/:id/messages", max_body_bytes: BODY_BYTES, stream: "ndjson" },
     { route_id: "lingguang.get", method: "GET", path: "/sparks/:id" },
-    { route_id: "lingguang.update", method: "POST", path: "/sparks/:id", max_body_bytes: BODY_BYTES },
+    { route_id: "lingguang.update", method: "POST", path: "/sparks/:id", max_body_bytes: SPARK_BYTES },
     { route_id: "lingguang.discard", method: "POST", path: "/sparks/:id/discard", max_body_bytes: BODY_BYTES },
   ],
   artifacts: { produces: [], consumes: [] },

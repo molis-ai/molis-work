@@ -838,7 +838,6 @@
  "tests/health-gates-action-input-counts.test.ts": 56,
  "tests/health-gates-api-snapshot.test.ts": 131,
  "tests/health-gates-app-import-sites.test.ts": 2,
- "tests/health-gates-browser-fetch.test.ts": 168,
  "tests/health-gates-ci-conflict-records.test.ts": 1,
  "tests/health-gates-host-lines.test.ts": 10,
  "tests/health-gates-impeccable.test.ts": 102,

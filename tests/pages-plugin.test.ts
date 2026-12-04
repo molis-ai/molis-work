@@ -5430,6 +5430,21 @@ test("BSH-01 AI 缺模型拒绝，配置模型返回候选，Promote 经统一�
   });
 });
 
+test("B2 P2: pages.ai keeps its paid candidate when the person edits the document while the model writes", async () => {
+  await withHome(async (home) => {
+    const store = openPagesStore(home, PROJECT);
+    const page = store.create({ title: "边写边改" });
+    const { actions } = pagesTestPorts(store, PROJECT, { completeText: async () => {
+      store.update(page.id, { title: "本人中途改了标题" });
+      return "先写目标，再写范围。";
+    } });
+    const ai = await actions.invoke(pagesActions.ai, { id: page.id, command: "outline", text: "先写目标再写范围", expected_version: page.version });
+    assert.equal(ai.text, "先写目标，再写范围。", "the candidate comes back; the editor offers it beside the person's edit");
+    assert.equal(store.get(page.id).title, "本人中途改了标题", "the person's edit stays");
+    store.close();
+  });
+});
+
 test("RAC-1980 a picture caption is cut at 200 UTF-16 units on a whole character, never between the two units of one", () => {
   const wide = (count: number) => "🟢".repeat(count); // one character, two UTF-16 units
   assert.equal(safePagesImageCaption("a".repeat(199) + wide(1) + "tail"), "a".repeat(199), "unit 200 is the first half of a character: the half is not kept");

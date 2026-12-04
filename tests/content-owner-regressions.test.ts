@@ -43,40 +43,46 @@ async function owners(t: TestContext, completion?: Completion) {
   return { home, project, service, caller, bound: bindActionClient(service, () => caller), pages, forms, datasets, ppt, provider };
 }
 
-test("W2-18-DATASET-SCHEMA-01: rejected CSV keeps the nonempty table and its public reads; the exact schema bound works", async t => {
+test("W2-18-DATASET-SCHEMA-01 B-D2: a headerless CSV is refused without touching the table; a CSV header of any length imports whole, and quoted cells keep their line breaks and quotes", async t => {
   const f = await owners(t);
   const { dataset } = await f.bound.invoke(datasetActions.create, { title: "Existing" });
+  // A CSV with no header is still refused, and the refusal leaves the nonempty table and its public reads untouched.
   const before = (await f.bound.invoke(datasetActions.import, { id: dataset.id, csv: 'Name,Note\r\nAlice,"first\nsecond, ""quoted"""' })).dataset;
-  await assert.rejects(f.bound.invoke(datasetActions.import, { id: dataset.id, csv: "A".repeat(81) + "\nchanged" }), { code: "dataset.invalid" });
-  assert.deepEqual((await f.bound.invoke(datasetActions.get, { id: dataset.id })).dataset, before);
-  assert.deepEqual((await f.bound.invoke(datasetActions.list, {})).datasets, [before]);
-  const header = "A".repeat(80);
-  const normal = (await f.bound.invoke(datasetActions.import, { id: dataset.id, csv: header + '\r\n"left\nright, ""quote"""' })).dataset;
-  assert.equal(normal.columns[0]!.name, header);
-  assert.equal(normal.rows[0]!.cells[normal.columns[0]!.id], 'left\nright, "quote"');
-  const unicode = (await f.bound.invoke(datasetActions.import, { id: dataset.id, csv: "🟢".repeat(80) + "\nvalid" })).dataset;
-  assert.equal(unicode.columns[0]!.name, "🟢".repeat(80), "maxLength is the public Unicode-character bound");
+  for (const csv of ["", "\ufeff"]) {
+    await assert.rejects(f.bound.invoke(datasetActions.import, { id: dataset.id, csv }), { code: "dataset.invalid" });
+    assert.deepEqual((await f.bound.invoke(datasetActions.get, { id: dataset.id })).dataset, before);
+    assert.deepEqual((await f.bound.invoke(datasetActions.list, {})).datasets, [(({ columns, rows, ...rest }) => ({ ...rest, column_count: columns.length, row_count: rows.length }))(before)]);
+  }
+  for (const header of ["A".repeat(81), "🟢".repeat(81)]) {
+    const imported = (await f.bound.invoke(datasetActions.import, { id: dataset.id, csv: header + '\r\n"left\nright, ""quote"""' })).dataset;
+    assert.equal(imported.columns[0]!.name, header, "the header is the column name, not cut");
+    assert.equal(imported.rows[0]!.cells[imported.columns[0]!.id], 'left\nright, "quote"');
+  }
 });
 
-test("W2-18-DATASET-SCHEMA-02: legal large/long-title Forms refuse conversion atomically and keep answers and CSV", async t => {
+test("W2-18-DATASET-SCHEMA-02 B-D2: Forms with a long question title or many questions convert whole, the answers and CSV stay, and a refused delivery leaves no table or receipt", async t => {
   const f = await owners(t);
-  for (const questions of [[{ id: "long", title: "L".repeat(81) }], Array.from({ length: 40 }, (_, index) => ({ id: `q${index}`, title: `Question ${index + 1}` }))]) {
+  for (const questions of [[{ id: "long", title: "L".repeat(81) }], Array.from({ length: 41 }, (_, index) => ({ id: `q${index}`, title: `Question ${index + 1}` }))]) {
     const form = f.forms.receive("form-" + questions.length, "Original form", questions);
     f.forms.submit(form.id, Object.fromEntries(questions.map(question => [question.id, "kept answer"])), { source: "preview", requestId: "answers-" + questions.length });
     const answers = f.forms.listSubmissions(form.id), csv = formResultsCsv(form, answers);
     const file = join(f.home, `answers-${questions.length}.csv`); await writeFile(file, csv);
-    const before = f.datasets.list();
-    const input = { title: "Responses", body: csv, source: "Form", request_id: `workflow:instance-${questions.length}:0` };
-    await assert.rejects(f.bound.invoke(datasetContentActions.receive, input), { code: "dataset.invalid" });
-    assert.deepEqual(f.datasets.list(), before);
+    const received = await f.bound.invoke(datasetContentActions.receive, { title: "Responses", body: csv, source: "Form", request_id: `workflow:instance-${questions.length}:0` });
+    const table = f.datasets.get(received.subject.id);
+    for (const question of questions) assert.ok(table.columns.some(column => column.name === question.title), `column ${question.title.slice(0, 12)} kept whole`);
+    assert.ok(Object.values(table.rows[0]!.cells).includes("kept answer"));
     assert.deepEqual(f.forms.listSubmissions(form.id), answers);
     assert.equal(await readFile(file, "utf8"), csv);
-    // The same request id remains usable (W4-6-02): a refusal left neither a table nor a receipt behind.
-    const received = await f.bound.invoke(datasetContentActions.receive, { ...input, body: "Name,Answer\nAlice,usable" });
-    const table = f.datasets.get(received.subject.id);
-    assert.deepEqual(table.columns.map(column => column.name), ["Name", "Answer"]);
-    assert.deepEqual(Object.values(table.rows[0]!.cells), ["Alice", "usable"]);
   }
+  // A delivery that is not a CSV with a header is refused atomically: no table, no receipt, and the same request id stays usable (W4-6-02).
+  const before = f.datasets.list();
+  const input = { title: "Responses", body: "\ufeff", source: "Form", request_id: "workflow:instance-refused:0" };
+  await assert.rejects(f.bound.invoke(datasetContentActions.receive, input), { code: "dataset.invalid" });
+  assert.deepEqual(f.datasets.list(), before);
+  const received = await f.bound.invoke(datasetContentActions.receive, { ...input, body: "Name,Answer\nAlice,usable" });
+  const table = f.datasets.get(received.subject.id);
+  assert.deepEqual(table.columns.map(column => column.name), ["Name", "Answer"]);
+  assert.deepEqual(Object.values(table.rows[0]!.cells), ["Alice", "usable"]);
 });
 
 test("AC-T2-01 AC-T2-02 AC-T2-03 AC-T2-04: sending another batch of form responses appends unique rows to its original table", async t => {
@@ -126,17 +132,16 @@ test("AC-T2-01 AC-T2-02 AC-T2-03 AC-T2-04: sending another batch of form respons
   assert.equal((await receive("after-rebuild")).subject.id, rebuilt);
 });
 
-test("W2-18-FORM-ANSWER-01: the owner keeps the 4000 bound and checks required answers for every declared id", async t => {
+test("W2-18-FORM-ANSWER-01: the owner checks required answers for every declared id and keeps a long answer whole (B2 F2)", async t => {
   const f = await owners(t);
   const { form } = await f.bound.invoke(formActions.create, { title: "Answer boundary" });
   const configured = (await f.bound.invoke(formActions.update, { id: form.id, questions: [{ id: "constructor", title: "Required text", required: true }] })).form;
   await assert.rejects(f.bound.invoke(formActions.submit, { id: configured.id, answers: {}, source: "preview", request_id: "missing" }), { code: "form.invalid" });
-  await assert.rejects(f.bound.invoke(formActions.submit, { id: configured.id, answers: { constructor: "x".repeat(4001) }, source: "preview", request_id: "oversized" }), { code: "actions.input_invalid" });
   assert.equal(f.forms.listSubmissions(form.id).length, 0);
-  await f.bound.invoke(formActions.submit, { id: configured.id, answers: { constructor: "x".repeat(4000) }, source: "preview", request_id: "valid" });
-  await f.bound.invoke(formActions.submit, { id: configured.id, answers: { constructor: "x".repeat(4000) }, source: "preview", request_id: "valid" });
+  await f.bound.invoke(formActions.submit, { id: configured.id, answers: { constructor: "x".repeat(4001) }, source: "preview", request_id: "valid" });
+  await f.bound.invoke(formActions.submit, { id: configured.id, answers: { constructor: "x".repeat(4001) }, source: "preview", request_id: "valid" });
   assert.equal(f.forms.listSubmissions(form.id).length, 1);
-  assert.equal(f.forms.listSubmissions(form.id)[0]!.answers.constructor, "x".repeat(4000));
+  assert.equal(f.forms.listSubmissions(form.id)[0]!.answers.constructor, "x".repeat(4001));
 });
 
 test("W2-18-PAGES-EXPORT-01: the public content consumer receives every cell paragraph and card/mention fact", async t => {

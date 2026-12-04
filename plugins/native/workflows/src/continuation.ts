@@ -8,7 +8,7 @@ import { workflowStepFact, type WorkflowStepReport } from "./observation.js";
 
 type Input = typeof workflowsActions.continue extends ActionDefinition<infer I, unknown> ? I : never;
 type Pending = NonNullable<WorkflowInstance["steps"][number]["pending"]>;
-type Arrival = { payload?: WorkflowPayload; result?: unknown; result_presentation?: ActionResultPresentation; result_truncated?: true };
+type Arrival = { payload?: WorkflowPayload; result?: unknown; result_presentation?: ActionResultPresentation };
 interface Dependencies<Reach> {
   projectId: string;
   read: WorkflowsStores["read"];
@@ -70,7 +70,7 @@ export function createWorkflowContinuation<Reach>(d: Dependencies<Reach>) {
       const base = current;
       const advanced = await d.commit(caller, store => store.saveInstance(base, advanceInstance(base, from, recorded, arrived, nextUpdatedAt(base.updated_at), arrival)));
       await d.report?.(workflowStepFact(advanced, from, "succeeded", pending, { ...(recorded.verdict ? { verdict: recorded.verdict } : {}),
-        ...(retry && isActionStation(target) ? { retry } : {}), ...(arrival.result_truncated ? { result_truncated: true } : {}) }));
+        ...(retry && isActionStation(target) ? { retry } : {}) }));
       return d.changed({ instance: advanced });
     } catch (error) {
       await original.beforeEffect(); original.assert_authority_current?.(); original.signal?.throwIfAborted();

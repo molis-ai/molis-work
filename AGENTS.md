@@ -83,7 +83,7 @@ Molis Work：本地优先的 **Agent OS**、**人机与团队协作工作台**�
 - **定向测试、排队与全量：** 跑测试用 `node scripts/run-tests.mjs <文件…>`，挑相关用例用 `node scripts/affected-tests.mjs`。本机整体构建、工作区清理、类型检查、定向测试（含非浏览器）和健康检查经 `scripts/machine-slot.mjs` 共用一个槽，每批默认执行一个测试文件或同时编译至多两个包；单包构建按开发手册显式取槽；**本机不跑全量**（全量交 CI `full-suite` 标签）；停进程只按 `pid`，不用 `pkill`。详见 `docs/system/PARALLEL-DEVELOPMENT.md` 第 5–8 节。
 - **门禁只许变严。** `pnpm health:check` 的各组数字对照 merge-base 量、只许变小，PR 里没有办法调大（`--update`、改基线都不行）；包含 Biome 静态检查与测试双加载绝对零（`testImportSplits`，同一测试进程不能既读 `src` 又读包名/`dist`，可用 `node scripts/test-imports.mjs --write` 修复）。日常边界与专项校验还有 `pnpm boundary:check`、`pnpm test:security`、`pnpm test:contracts`。口径与例外见 `tooling/gates/README.md`。
 - **快照与合并重生：** 中央版本表、版本声明与开发前 v1 锁定检查、动作合同快照已在 `113-2` G1 退役（版本号直接写在用它的地方，不再有中央版本表与生成步骤）。有意改公开 API 时跑 `pnpm api:update`，提交生成的文件并在 PR 里写对调用方的影响（不新增插件版本号、库升级段或历史格式兼容）。同步 `main` 后跑 `pnpm merge:regenerate` 重生成被合并驱动跳过的快照，不手工合并快照文件。
-- **页面资源与首屏字节是按需工具（`113-2` G2 起不卡 CI）：** 想看体积时跑静态资源（`pnpm page-assets:check`）与首屏字节（`node scripts/gates/first-screen.mjs --base origin/main`），对照 `tooling/gates/page-asset-budgets.json` 的路由、总载荷与首屏冷热参考值；调高预算表上限或把资源移出路由仍先问用户（量法见 `docs/cli-and-development.md`「页面资源体积」「首屏字节」）；函数与文件长度、调用次数、插件样式条数、错误码前缀登记等只许变小的数字锁已在同批退役，建议写在开发规范与 Skill 里、评审时看。改共用样式或外壳另跑 `pnpm visual:compare`。
+- **页面资源与首屏字节是按需工具（`113-2` G2 起不卡 CI）：** 想看体积时跑静态资源（`pnpm page-assets:check`）与首屏字节（`node scripts/gates/first-screen.mjs --base origin/main`），对照 `tooling/gates/page-asset-budgets.json` 的路由、总载荷与首屏冷热参考值；调高预算表上限或把资源移出路由在 PR 里写明原因、评审时看（量法见 `docs/cli-and-development.md`「页面资源体积」「首屏字节」）；函数与文件长度、调用次数、插件样式条数、错误码前缀登记等只许变小的数字锁已在同批退役，建议写在开发规范与 Skill 里、评审时看。改共用样式或外壳另跑 `pnpm visual:compare`。
 - **原生与脚本检查：** 改 Rust（`apps/desktop`、`server/src/sync`、`apps/sync-worker`）、Swift 或 `.sh`/`.py` 时，跑 `node scripts/gates/native-checks.mjs <rust|swift|shell|python>`（对应 CI 的 `native-checks` 与 `shell-checks`）。
 - spec 的验收标准逐条带编号，证明它的测试在名字或注释里写出编号（`specs/README.md`「验收编号」）。
 - 不为变绿而跳过、放宽或删除断言；先分清产品回归、预期变化、测试缺陷、环境与时序。偶发失败写进 `tests/quarantine.json`（带 owner 与到期日），不从 `tests/ci-product-subset.txt` 删行（规则见 `docs/system/PACKAGE-BOUNDARIES.md`「产品子集作业」）。
@@ -95,5 +95,5 @@ Molis Work：本地优先的 **Agent OS**、**人机与团队协作工作台**�
 ## 协作
 
 - **工作树与真实 Home 隔离：** 同一台机器上常有多个会话与工作树，开工前看 `git worktree list`；从最新 `origin/main` 开独立工作树，不在主检出里改、不重置或覆盖别人的未提交改动，只提交自己的。测试与预览一律用隔离 Home（`MOLIS_WORK_HOME` 或 `pnpm dev`），不直接动真实 Home（`~/.molis-work`，常驻服务占 `4173` / `4207` / `4208` 与唯一存储锁）。
-- **以下红线必须先问用户：** 触碰正在运行的本机真实 Home（按指示重建时可直接清空重建，无需保留旧数据）、换 `vendor/prologue-sdk/` 或改上游、推送 / 开 PR / 发版 / 改版本号、改门禁或 CI、调高页面资源或首屏预算（含把资源移出路由）、改变产品语义或推翻已定决定。**开发前阶段一律禁止新增历史兼容读取、数据迁移步骤或旧 Home 一次性补丁，也不得就此向用户提出迁移方案。**
+- **以下红线必须先问用户：** 触碰正在运行的本机真实 Home（按指示重建时可直接清空重建，无需保留旧数据）、换 `vendor/prologue-sdk/` 或改上游、推送 / 开 PR / 发版 / 改版本号、改门禁或 CI、改变产品语义或推翻已定决定。**开发前阶段一律禁止新增历史兼容读取、数据迁移步骤或旧 Home 一次性补丁，也不得就此向用户提出迁移方案。**
 - **并行规则与包登记：** 并行开发规矩见 `docs/system/PARALLEL-DEVELOPMENT.md`；包归属与 CODEOWNERS 规则维护在 `scripts/package-owners.mjs`（改了跑 `node scripts/package-owners.mjs --write`），包成熟度维护在 `scripts/workspace-packages.mjs`（内置插件写在各自 `package.json` 的 `"molis-work"` 块，变更同步 `docs/SSOT-MATRIX.md` 并由 `pnpm boundary:check` 核对）。

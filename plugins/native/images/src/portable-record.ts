@@ -78,6 +78,5 @@ export function validateImageValue(value: unknown, spaceId: string, projectId: s
     ids.add(item.id);
     portableImageBytes(image as PortableImage);
   }
-  if (Buffer.byteLength(JSON.stringify(value)) > 100000000) throw imagesErrors.sync_limit("图片记录超过账号容量上限");
   return value as PortableImageRecord;
 }

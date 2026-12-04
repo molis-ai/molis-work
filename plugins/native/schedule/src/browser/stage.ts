@@ -1,4 +1,4 @@
-import { detailOf } from "./dom.js";
+import { boundRescheduleTime, detailOf } from "./dom.js";
 import type { SchedulePage } from "./page.js";
 import type { RowKind } from "./types.js";
 import { post } from "./request.js";
@@ -64,6 +64,7 @@ export function select(page: SchedulePage, id: string | null | undefined, kind: 
     row.classList.toggle("is-selected", selected); row.setAttribute("aria-selected", String(selected)); row.tabIndex = selected ? 0 : -1;
   });
   workbench.querySelectorAll<HTMLElement>("[data-schedule-detail]").forEach(detail => { detail.hidden = detail.dataset.scheduleDetail !== id; });
+  if (kind === "job") boundRescheduleTime(detailOf(workbench, id));
   const empty = workbench.querySelector<HTMLElement>("[data-schedule-detail-empty]");
   if (empty) empty.hidden = true;
   page.pane.hidden = true;

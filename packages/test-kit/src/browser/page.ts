@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import type { ChromeHarness, CdpParams } from "./cdp.js";
-import { armPress, PRESS_ATTEMPTS, pressLanding, type PressBox } from "./press.js";
+import { armPress, PRESS_ATTEMPTS, pressLanding, pressReadLost, type PressBox } from "./press.js";
 
 export interface WaitOptions {
   /** How long the expression may stay false. */
@@ -81,7 +81,7 @@ export class ChromePage {
       const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
       await this.command("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 });
       await this.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 });
-      const landed = await this.evaluate<string | null>(pressLanding);
+      const landed = await this.evaluate<string | null>(pressLanding).catch((error: unknown) => { if (pressReadLost(error)) return null; throw error; });
       if (landed !== null) throw new Error(`Click on ${selector} at (${Math.round(point.x)}, ${Math.round(point.y)}) landed on ${landed}`);
       return;
     }

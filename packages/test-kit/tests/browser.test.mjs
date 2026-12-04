@@ -864,11 +864,11 @@ test("click and fill wait like a person for the element to be there, enabled and
   });
 });
 
-test("click measures again when the target moved before the press, names what is there when it keeps moving, and names what a press reached instead", async () => {
+test("click measures again when the target moved before the press, names what is there when it keeps moving, and names what a press reached instead; a scale-in, a re-render and a page change are not misses", async () => {
   // A row that slides down 51px between measuring and pressing (AUT-06 on a loaded runner), then one that never stops moving.
   let rects = [];
   const at = (y) => ({ x: 10, y, width: 100, height: 30 });
-  const button = { disabled: false, scrollIntoView() {}, getBoundingClientRect: () => (rects.length > 1 ? rects.shift() : rects[0]), contains: (node) => node === button };
+  const button = { disabled: false, isConnected: true, scrollIntoView() {}, getBoundingClientRect: () => (rects.length > 1 ? rects.shift() : rects[0]), contains: (node) => node === button };
   const toast = { tagName: "DIV", id: "", className: "toast is-shown", outerHTML: '<div class="toast is-shown">Saved</div>', closest: () => null };
   const listeners = new Set();
   let reached = button;
@@ -876,8 +876,11 @@ test("click measures again when the target moved before the press, names what is
     addEventListener: (type, listener) => { if (type === "pointerdown") listeners.add(listener); }, removeEventListener: (type, listener) => listeners.delete(listener) };
   const run = pageRuntime(document, { requestAnimationFrame: (callback) => setTimeout(callback, 1) }, { persistent: true });
   const mouse = [];
+  let contextLost = false;
   await withHarness((message, reply) => {
     if (message.method === "Target.attachToTarget") reply({ result: { sessionId: "s" } });
+    else if (message.method === "Runtime.evaluate" && contextLost && message.params.expression.includes("const press = globalThis.__testKitPress"))
+      reply({ error: { code: -32000, message: "Execution context was destroyed." } });
     else if (message.method === "Runtime.evaluate") void run(message.params.expression).then(reply);
     else {
       if (message.method === "Input.dispatchMouseEvent") {
@@ -903,6 +906,24 @@ test("click measures again when the target moved before the press, names what is
     reached = toast;
     await assert.rejects(page.click("#save", { timeoutMs: 500 }), /Click on #save at \(60, 35\) landed on div\.toast\.is-shown <div class="toast is-shown">Saved<\/div>/);
     assert.equal(listeners.size, 0);
+    // Another element matching the selector while the target is still there is a miss too.
+    const twin = { ...toast, className: "save twin", outerHTML: '<button class="save twin"></button>', closest: () => twin };
+    reached = twin;
+    await assert.rejects(page.click("#save", { timeoutMs: 500 }), /landed on div\.save\.twin/);
+    // The target re-rendered between the check and the press: what replaced it counts.
+    button.isConnected = false;
+    await page.click("#save", { timeoutMs: 500 });
+    button.isConnected = true;
+    // Scaling in about the same centre is not moving: pressed at once.
+    mouse.length = 0;
+    rects = [at(20), { x: 15, y: 22, width: 90, height: 26 }];
+    reached = button;
+    await page.click("#save", { timeoutMs: 500 });
+    assert.deepEqual(mouse, [["mousePressed", 60, 35], ["mouseReleased", 60, 35]]);
+    // The press opened another page before the landing was read: nothing was recorded there, as for a press into a frame.
+    contextLost = true;
+    await page.click("#save", { timeoutMs: 500 });
+    contextLost = false;
   });
 });
 

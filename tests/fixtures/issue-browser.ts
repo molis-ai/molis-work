@@ -45,7 +45,9 @@ const SIDE_FRAME_COUNTS = `(() => { if (window !== window.top) return; const cou
 export async function issueView(t: TestContext, b: IssueBrowser, evidence = "issue-capture", { enablePersonal = true } = {}) {
   if (enablePersonal) await personalIssues(b);
   const child = await pluginFrameBrowser(t, b, "issues", SHOWN_ISSUE_FRAME);
+  // Counted afresh in each page: from now in this one, and from the start in every page opened after.
   await b.command("Page.addScriptToEvaluateOnNewDocument", { source: SIDE_FRAME_COUNTS }, b.sessionId);
+  await b.evaluate(SIDE_FRAME_COUNTS);
   const within = (body: string) => `(() => { const d = document, $ = q => d.querySelector(q); return (${body}); })()`;
   const ask = <T = unknown>(body: string) => child.evaluate<T>(within(body));
   const until = (body: string, timeout = 8000) => child.waitFor(within(body), timeout);

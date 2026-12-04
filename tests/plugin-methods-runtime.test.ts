@@ -2,6 +2,7 @@ import { projectInstallation } from "./fixtures/signed-package-host.js";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { execFileSync } from "node:child_process";
 import { openTestHome } from "./fixtures/test-home.js";
+import { PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { signedAgentPackage, newPublisher, PACKAGE_PLUGIN_ID } from "./fixtures/sandbox-package.js";
 import { person } from "./fixtures/home-sandbox.js";
@@ -470,7 +471,26 @@ test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold r
   } finally { await host.close(); }
 });
 
-test("P1-10 a signed package taken out of a project stops offering its role there at once, and the project it stays in keeps offering it", { skip: process.platform !== "darwin", timeout: 120_000 }, async t => {
+test("P1-10 a signed package taken out of a project stops offering its role there at once, and the project it stays in keeps offering it", { skip: process.platform !== "darwin", timeout: 600_000 }, async t => {
+  // DIAGNOSTIC ONLY (not for merge): observe every supervisor and each enable/revoke of the package, without changing what they do.
+  const started = Date.now(), supervisors: PluginSupervisor[] = [], calls: unknown[] = [];
+  const startSupervisor = PluginSupervisor.prototype.start, enableOf = PluginSupervisor.prototype.enable, revokeOf = PluginSupervisor.prototype.revoke;
+  t.mock.method(PluginSupervisor.prototype, "start", function(this: PluginSupervisor, ...args: Parameters<PluginSupervisor["start"]>) {
+    if (!supervisors.includes(this)) supervisors.push(this);
+    return startSupervisor.apply(this, args);
+  });
+  t.mock.method(PluginSupervisor.prototype, "enable", async function(this: PluginSupervisor, ...args: Parameters<PluginSupervisor["enable"]>) {
+    const at = Date.now() - started, which = supervisors.indexOf(this);
+    try {
+      const state = await enableOf.apply(this, args);
+      if (args[0] === PACKAGE_PLUGIN_ID) calls.push({ call: "enable", supervisor: which, at, took: Date.now() - started - at, status: state.status, message: state.message });
+      return state;
+    } catch (error) { if (args[0] === PACKAGE_PLUGIN_ID) calls.push({ call: "enable", supervisor: which, at, threw: String(error) }); throw error; }
+  });
+  t.mock.method(PluginSupervisor.prototype, "revoke", function(this: PluginSupervisor, ...args: Parameters<PluginSupervisor["revoke"]>) {
+    if (args[0] === PACKAGE_PLUGIN_ID) calls.push({ call: "revoke", supervisor: supervisors.indexOf(this), at: Date.now() - started });
+    return revokeOf.apply(this, args);
+  });
   const h = await openTestHome(t), a = await h.createProject("正文 A"), b = await h.createProject("正文 B"), publisher = newPublisher();
   const bundle = signedAgentPackage(publisher, { version: "1.1.0" });
   for (const project of [a, b]) {
@@ -490,6 +510,44 @@ test("P1-10 a signed package taken out of a project stops offering its role ther
   assert.equal(await offered(a), false, "its role goes from the project it was taken out of");
   assert.equal(await offered(b), true, "and stays where it is still a member");
   const removed = await catalog.invoke(caller, exact(projectPluginActions.get), {}) as VersionedProjectPluginMembership;
-  await catalog.invoke(caller, exact(projectPluginActions.set), { plugin_id: PACKAGE_PLUGIN_ID, enabled: true, expected_revision: removed.revision });
-  assert.equal(await offered(a), true, "added back, it offers its role there again");
+  // DIAGNOSTIC ONLY: what the Host shows of the package right now, to tell a role that is late from one that never comes.
+  const snapshot = async (project: typeof a) => {
+    const { plugins } = await h.host.actionClient(project.reference).invoke(person(project.project_id), pluginInstallActions.installed, {}) as { plugins: ProjectPluginInstalledView[] };
+    const installed = plugins.filter(plugin => plugin.plugin_id === PACKAGE_PLUGIN_ID);
+    const registry = homeAgentDefinitions(h.home);
+    return {
+      at: Date.now() - started,
+      installed,
+      registered: installed.map(plugin => { const row = registry.installation(PACKAGE_PLUGIN_ID, (plugin as { install_id?: string }).install_id ?? "");
+        return row ? JSON.parse(JSON.stringify(row, (key, value) => typeof value === "string" && value.length > 80 ? `${value.slice(0, 80)}…` : value)) : null; }),
+      supervisors: supervisors.map((supervisor, index) => ({ index, state: supervisor.state(PACKAGE_PLUGIN_ID), active: supervisor.enabledPluginIds().includes(PACKAGE_PLUGIN_ID), generation: supervisor.generation(PACKAGE_PLUGIN_ID) })),
+      membership: (await catalog.invoke(caller, exact(projectPluginActions.get), {}) as VersionedProjectPluginMembership).plugins.includes(PACKAGE_PLUGIN_ID),
+    };
+  };
+  const misses: unknown[] = [];
+  const addBack = async (round: number, revision: VersionedProjectPluginMembership["revision"]) => {
+    calls.length = 0;
+    const saved = await catalog.invoke(caller, exact(projectPluginActions.set), { plugin_id: PACKAGE_PLUGIN_ID, enabled: true, expected_revision: revision }) as VersionedProjectPluginMembership;
+    if (await offered(a)) return;
+    const first = await snapshot(a), since = Date.now();
+    let arrived: number | null = null;
+    while (Date.now() - since < 8_000) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      if (await offered(a)) { arrived = Date.now() - since; break; }
+    }
+    const miss = { round, saved_has_it: saved.plugins?.includes(PACKAGE_PLUGIN_ID), calls: [...calls], first, arrived_after_ms: arrived, last: arrived === null ? await snapshot(a) : undefined };
+    console.error(`P1-10 DIAGNOSTIC ${JSON.stringify(miss)}`);
+    misses.push(miss);
+  };
+  await addBack(0, removed.revision);
+  // DIAGNOSTIC ONLY: the same take-out and add-back, again, to raise the odds of catching a miss on a CI runner.
+  for (let round = 1; round <= 20; round++) {
+    const before = await catalog.invoke(caller, exact(projectPluginActions.get), {}) as VersionedProjectPluginMembership;
+    await catalog.invoke(caller, exact(projectPluginActions.set), { plugin_id: PACKAGE_PLUGIN_ID, enabled: false, expected_revision: before.revision });
+    assert.equal(await offered(a), false, `round ${round}: its role goes from the project it was taken out of`);
+    assert.equal(await offered(b), true, `round ${round}: and stays where it is still a member`);
+    const out = await catalog.invoke(caller, exact(projectPluginActions.get), {}) as VersionedProjectPluginMembership;
+    await addBack(round, out.revision);
+  }
+  assert.deepEqual(misses, [], "added back, it offers its role there again");
 });

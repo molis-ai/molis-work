@@ -3,11 +3,22 @@ import type { DocumentAccess } from './sync-document.js';
 import { canonicalDocumentValue, documentEvent, documentHead, documentSetHead, type DocumentState } from './sync-document-state.js';
 import { documentRecovery } from './sync-document-recovery.js';
 import { syncError } from './sync-errors.js';
+import { createSyncConflictIndex } from './sync-conflict-index.js';
 import { authorizeDocumentKey, documentKeyVisible, documentRead } from './sync-document-authority.js';
 
 export function documentReplica<T>(access: DocumentAccess<T>): SyncReplicaAdapter {
   const { owner, transaction, inspect } = access;
+  const visible = () => inspect(state => state.conflicts.filter(row => documentKeyVisible(access, state, row.event.key) && documentKeyVisible(access, state, row.event.key, row.event.value)).map(row => ({ key: row.event.key, reason: row.reason, waiting: row.waiting })));
+  const statusRevision = () => {
+    owner.authorize();
+    if (!owner.visibilityRevision || !owner.storage.revision) return null;
+    const token = JSON.stringify([owner.spaceId, owner.visibilityRevision(), owner.storage.revision()]);
+    owner.authorize();
+    return token;
+  };
+  const window = createSyncConflictIndex(statusRevision);
   return {
+    statusRevision, conflictWindow: query => window(query, visible),
     ...documentRecovery(access),
     authorizeKey:(key,value)=>inspect(state=>authorizeDocumentKey(access,state,key,value)),
     cursor: () => inspect(state => state.cursor),
@@ -22,7 +33,7 @@ export function documentReplica<T>(access: DocumentAccess<T>): SyncReplicaAdapte
       });
     }),
     counts: () => inspect(state => ({ pending: new Set([...state.changes.map(row => row.key),...state.outbox.map(row=>row.operation.key)]).size, conflicts: state.conflicts.length })),
-    conflicts: () => inspect(state => state.conflicts.filter(row => documentKeyVisible(access, state, row.event.key) && documentKeyVisible(access, state, row.event.key, row.event.value)).map(row => ({ key: row.event.key, reason: row.reason, waiting: row.waiting }))),
+    conflicts: visible,
     next: options => transaction(state => {
       const eligible = (key: string) => !options?.excludeKeys?.includes(key) && !state.conflicts.some(row => row.event.key === key) && owner.canUpload?.(state.data, key) !== false;
       const frozen = state.outbox.find(row => eligible(row.operation.key) && (!options?.deletionsOnly || row.operation.value === null));

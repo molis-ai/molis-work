@@ -42,6 +42,7 @@ export { parseSyncDocumentValue } from "./sync-document-state.js";
 export { SYNC_DOCUMENT_MAX_BYTES, createSyncDocument, type SyncDocument, type SyncDocumentOwner, type SyncDocumentStorage } from './sync-document.js';
 export { syncTupleLocation } from './sync-location.js';
 export { createSyncConflictState } from './sync-conflict.js';
+export { createSyncConflictIndex } from './sync-conflict-index.js';
 export type { PluginSyncDeclaration, PluginSyncCollection, PluginSyncIdentity, PluginSyncSnapshot, PluginSyncSnapshotAdapter, PluginSyncBinding, PluginSyncContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 export { assertSandboxAgentDefinition, parsePluginPackageManifest, sandboxPromptId, sandboxRoleIdentity, sandboxAgentDeclarations } from "./sandbox-agent-declarations.js";
 export { inspectActionDeclarations, isProjectReadQuery } from "./action-declarations.js";

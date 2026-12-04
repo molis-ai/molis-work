@@ -1,3 +1,7 @@
+import { syncOwnerConnection } from './sync-owner-connections.js';
+import { passiveSyncRevisions } from './sync-status-revision.js';
+import { pluginSyncAuthority } from './plugin-sync-authority.js';
+import { createSyncConflictIndex } from '@molis-ai/molis-work-plugin-sdk';
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginSyncBinding, PluginSyncCollection } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginManifestDigest, type RuntimeSyncCollection } from "@molis-ai/molis-work-plugin-runtime";
@@ -50,9 +54,11 @@ export function passivePartitionSync(
   if (!available()) return null;
   const scope = partitionPluginScope(home, projectId, manifest.plugin_uuid, installId);
   const instance = { install_id: installId, installation_generation: installed.installation_generation, requireGrant: allowed };
+  const borrow = syncOwnerConnection<ReturnType<typeof import('./partition-plugin-assembly.js').openPartitionPluginLibrary>>();
+  let observe: ReturnType<typeof passiveSyncRevisions.get>;
   function use<T>(run: (binding: PluginSyncBinding) => T): T {
     check();
-    const library = openPartitionPluginDatabase(scope, home, manifest, allowed, instance);
+    const library = openPartitionPluginDatabase(scope, home, manifest, allowed, instance, (path, open) => borrow(path, open, path));
     let pending = false;
     try {
       const ownerFiles = partitionOwnerFilesFor(
@@ -74,6 +80,7 @@ export function passivePartitionSync(
         })
         .find((row) => row.collection_id === collection.id);
       if (!binding) throw new ActionError("actions.plugin_unavailable", "分区插件没有提供这个同步集合");
+      observe = passiveSyncRevisions.get(binding.replica);
       const result = run(binding);
       if (result instanceof Promise) {
         pending = true;
@@ -90,6 +97,19 @@ export function passivePartitionSync(
       if (!pending) library.close();
     }
   }
+  const statusRevision = () => {
+    check();
+    scope.assertOwnPath(scope.libraryPath(manifest.databases!.partition!.store_name));
+    return observe?.(allowed) ?? null;
+  };
+  const visible = () => use(binding => binding.replica.conflicts());
+  const identity = { plugin_id: manifest.plugin_uuid, publisher_id: manifest.publisher.publisher_id,
+    publisher_signature: manifest.publisher.signature, collection_id: collection.id, schema_version: collection.schema_version };
+  const window = createSyncConflictIndex(() => {
+    const permission = pluginSyncAuthority(home, identity).permissionRevision?.();
+    const token = statusRevision();
+    return permission == null || token === null ? null : JSON.stringify([permission, token]);
+  });
   return {
     plugin_id: manifest.plugin_uuid,
     publisher_id: manifest.publisher.publisher_id,
@@ -98,6 +118,11 @@ export function passivePartitionSync(
     dependencies: manifest.sync!.collections.filter((row) => collection.requires.includes(row.id)),
     available,
     replica: {
+      statusRevision,
+      conflictWindow(query) {
+        if (!observe) return use(({ replica }) => replica.conflictWindow?.(query) ?? createSyncConflictIndex(() => null)(query, () => replica.conflicts()));
+        return window(query, visible);
+      },
       authorizeKey: (key, value) =>
         use(({ replica }) => {
           if (!replica.authorizeKey) throw new ActionError("actions.forbidden", "同步集合没有标识授权");
@@ -108,7 +133,7 @@ export function passivePartitionSync(
       receive: (event, options) => use(({ replica }) => replica.receive(event, options)),
       cursor: () => use(({ replica }) => replica.cursor()),
       counts: () => use(({ replica }) => replica.counts()),
-      conflicts: () => use(({ replica }) => replica.conflicts()),
+      conflicts: visible,
       resolve: (key, choice, revision, state) => use(({ replica }) => replica.resolve(key, choice, revision, state)),
       locate: (key) => use((binding) => binding.locate?.(key) ?? null),
       hasProjectChanges: (id) => use(({ replica }) => {

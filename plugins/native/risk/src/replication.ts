@@ -90,7 +90,7 @@ function portable(value: unknown, riskId: string, spaceId: string) {
 }
 
 export function riskCollection(projectId: string): PluginSyncCollectionDefinition {
-  return { tracking, create(db, context) {
+  return { statusScope: "library", tracking, create(db, context) {
     const keyId = (key: string) => {
       const tuple = json(key);
       requireValue(Array.isArray(tuple) && tuple.length === 3 && tuple[0] === projectId && tuple[1] === "risk"

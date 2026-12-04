@@ -587,6 +587,7 @@ export interface SyncDocumentOwner<T> {
     spaceId: string;
     storage: SyncDocumentStorage;
     authorize(): void;
+    visibilityRevision?(): string;
     authorizeKey(data: T, key: string, value?: unknown): void;
     initial(): T;
     validate(value: unknown): T;
@@ -795,6 +796,8 @@ export declare function controlledConnectorFetch<Input>(fetchImpl: (input: Input
 export declare function createActionDefinition<Input = unknown, Output = unknown>(capability_id: string, shape: ActionShape, metadata: Omit<ActionMetadata, "kind" | "scope" | "effect"> & Partial<Pick<ActionMetadata, "kind" | "scope">>, version: number): ActionDefinition<Input, Output>;
 
 export declare function createExecutionLifetime(options?: ExecutionLifetimeOptions): ExecutionLifetime;
+
+export declare function createSyncConflictIndex(revision: () => string | null): ({ after, partition, permissionRevision }: SyncConflictQuery, visible: SyncReplicaAdapter["conflicts"]) => SyncConflictWindow;
 
 export declare function createSyncConflictState(event: SyncEvent, local: unknown, localRevision: number): string;
 

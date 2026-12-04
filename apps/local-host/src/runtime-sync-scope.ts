@@ -37,6 +37,12 @@ export function scopeRuntimeReplica(source: SyncReplicaAdapter, scope: RuntimeSy
   const localKey = (key: string) => { const parsed = runtimeSyncKey(key); if (parsed.projectId !== scope.projectId) throw invalid(); return parsed.key; };
   const mutation = (value: SyncMutation) => ({ ...value, key: wrapKey(value.key), value: runtimeSyncValue(scope, value.value) });
   return {
+    ...(source.conflictWindow ? { conflictWindow(query) {
+      const result = source.conflictWindow!({ after: query.after, partition: scope.projectId });
+      for (const row of result.conflicts) localKey(row.key);
+      return result;
+    } } : {}),
+    ...(source.statusRevision ? { statusRevision: () => source.statusRevision!() } : {}),
     authorizeKey(key,value){if(!source.authorizeKey)throw invalid();source.authorizeKey(localKey(key),value===undefined?undefined:readRuntimeSyncValue(scope,value));},
     next(options) {
       const excludeKeys = options?.excludeKeys?.flatMap(key => { const parsed = runtimeSyncKey(key); return parsed.projectId === scope.projectId ? [parsed.key] : []; });

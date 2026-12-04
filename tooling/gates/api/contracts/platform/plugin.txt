@@ -5931,6 +5931,8 @@ export interface PluginSyncCollectionCopy {
 }
 
 export interface PluginSyncCollectionDefinition {
+    readonly statusScope?: 'library';
+    statusRevision?(): string | null;
     readonly copy?: PluginSyncCollectionCopy;
     readonly tracking: readonly SyncTrackedTable[];
     create(database: PluginSyncBusinessDatabase, context: PluginSyncOwnerContext): PluginSyncCollectionOwner;

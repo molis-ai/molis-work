@@ -3,6 +3,60 @@ import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {openGoalBrowser} from './fixtures/goal-browser.js';
 import {seedBoard} from './fixtures/goal-application.js';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+test('T6 HTTP status and cursor pages after Runtime value authorization changes', {timeout:60000}, async () => {
+  const {stdout} = await promisify(execFile)(process.execPath, ['tests/fixtures/sync-visibility-poll.mjs'], {env:{...process.env,MOLIS_TEST_SYNC_HTTP:'1'}});
+  const result = JSON.parse(stdout);
+  assert.deepEqual(result.opens, [0,0]);
+  assert.deepEqual(result.counts, [220,165]);
+  assert.deepEqual(result.pagesAfterRevocation, [100,65]);
+});
+
+test('T6 settings keeps an expanded history across the five-second poll and rejects a late partition page', {timeout:60000}, async t => {
+  const browser = await openGoalBrowser(t, 'empty', seedBoard);
+  if (!browser) return;
+  await browser.command('Page.addScriptToEvaluateOnNewDocument', {source: `(() => {
+    const original = window.fetch.bind(window);
+    const selection = {plugin_id:'system.test',publisher_id:'molis',publisher_signature:'demo',collection_id:'items',schema_version:1};
+    const item = key => ({key,reason:key});
+    window.polls = 0; window.pageQueries = [];
+    window.fetch = async (input, init) => {
+      const url = new URL(String(input), location.href);
+      if (url.pathname === '/api/sync' && !url.search) {
+        window.polls++;
+        return Response.json({available:true,device:{automatic:false},policy:{spaceId:'demo',revision:1,selections:[selection]},progress:{selected:1},unavailable:[],
+          collections:[{selection,title:'Records',pending:window.polls,decisionCount:101,waitingCount:0,conflicts:[item('first')],failures:[],
+            partitions:[{id:'a',title:'A'},{id:'b',title:'B'}],nextConflict:{key:'first',waiting:false,snapshot:'snap'}}]});
+      }
+      if (url.pathname !== '/api/sync/conflicts') return original(input, init);
+      const query = Object.fromEntries(url.searchParams);
+      window.pageQueries.push(query);
+      if (query.partition === 'a') await new Promise(resolve => window.releaseFirst = resolve);
+      return Response.json({conflicts:[item(query.after ? 'last' : query.partition)],nextConflict:query.after ? null : {key:query.partition,waiting:false,snapshot:'version'}});
+    };
+  })()`}, browser.sessionId);
+  await browser.navigate(() => browser.command('Page.navigate', {url:browser.origin+'/settings/sync'}, browser.sessionId));
+  await browser.waitFor("!!document.querySelector('[data-sync-conflicts] select')");
+  await browser.evaluate("window.input=document.querySelector('[data-collection]');document.querySelector('[data-sync-history] details').open=true;window.initialPoll=window.polls");
+  await browser.waitFor('window.polls>window.initialPoll');
+  assert.equal(await browser.evaluate("window.input===document.querySelector('[data-collection]') && document.querySelector('[data-sync-history] details').open"), true);
+  await browser.evaluate("const s=document.querySelector('[data-sync-conflicts] select');s.value='a';s.dispatchEvent(new Event('change'));s.value='b';s.dispatchEvent(new Event('change'))");
+  await browser.waitFor("document.querySelector('[data-sync-conflicts] code')?.textContent==='b'");
+  await browser.evaluate("window.releaseFirst();new Promise(resolve => requestAnimationFrame(resolve))");
+  assert.equal(await browser.evaluate("document.querySelector('[data-sync-conflicts] code')?.textContent"), 'b');
+  await browser.evaluate(`(() => {
+    const label = globalThis.t.text('workbench.settings-sync.load-more');
+    const matches = [...document.querySelectorAll('[data-sync-conflicts] button')].filter(button => button.textContent.trim() === label);
+    if (matches.length !== 1) throw new Error('Expected one conflict pagination button');
+    matches[0].click();
+  })()`);
+  await browser.waitFor("document.querySelectorAll('[data-sync-conflicts] code').length===2");
+  assert.deepEqual(await browser.evaluate("Array.from(document.querySelectorAll('[data-sync-conflicts] code'),el=>el.textContent)"), ['b','last']);
+  const queries = await browser.evaluate<Record<string,string>[]>("window.pageQueries");
+  assert.deepEqual(queries.map(({namespace,...query}) => query), [{partition:'a'},{partition:'b'},{partition:'b',after:'b',waiting:'false',snapshot:'version'}]);
+});
 
 test('PCSYNC-27 sync progress distinguishes unfinished work from a past successful connection',{timeout:60000},async t=>{
   const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;

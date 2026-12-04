@@ -47,15 +47,19 @@ export function openPluginDatabase(home: string, declaration: PluginDatabaseDecl
  * main database (`pinned_rows`).
  */
 export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: string, manifest: PluginManifest, authorize: (permission: string) => void,
-  instance: PluginInstance): OpenedPluginDatabase {
+  instance: PluginInstance, borrow?: (path: string, open: () => ReturnType<typeof openPartitionPluginLibrary>) =>
+    { db: ReturnType<typeof openPartitionPluginLibrary>; release(): void }): OpenedPluginDatabase {
   const business = manifest.databases?.partition;
   if (!business) throw new Error(`插件 ${manifest.plugin_uuid} 没有申报分区独立库`);
   authorize("storage:private");
   const realHome = realpathSync(home);
   const root = pinnedArtifactRoot(business, business.pinned_rows, manifest.plugin_uuid);
   const declaration = pluginSyncDatabaseDeclaration(manifest, business);
-  const connections = openPartitionPluginLibrary(scope, realHome, declaration);
   const path = scope.libraryPath(declaration.store_name);
+  scope.assertOwnPath(path);
+  const open = () => openPartitionPluginLibrary(scope, realHome, declaration);
+  const lease = borrow?.(path, open);
+  const connections = lease ? { ...lease.db, close: lease.release } : open();
   try {
     if (root) pinnedJournal(connections.writer, path);
     else connections.writer.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 1000;");
@@ -97,7 +101,7 @@ function libraryServices(options: {
       ...(reads && writes ? {perform: <T>(connection: typeof writer, sql: string, parameters: readonly import("@molis-ai/molis-work-contracts/platform/plugin").PluginSqlValue[], mode: 'read' | 'write', run: () => T) => (connection === reader ? reads : writes)(sql, parameters, mode, run)} : {}),
     }, declaration, authorize, instance, () => closed);
     const assertActive = () => { if (closed) throw new Error('PLUGIN_LIBRARY_CLOSED'); authorize('storage:private'); };
-    const sync = manifest && business && writes ? pluginSyncForVerifiedLibrary({home, manifest, declaration: business, db: writer, client,
+    const sync = manifest && business && writes ? pluginSyncForVerifiedLibrary({home, manifest, declaration: business, db: writer, client, databasePath: writer.location() ?? undefined,
       ...(options.partitionId === undefined ? {} : { projectId: options.partitionId }),
       inTransaction: () => writer.isTransaction, assertActive, authorize, guard: () => {}, perform: writes}) : undefined;
     const artifactRows = root && manifest && business && options.path !== undefined && options.partitionId !== undefined

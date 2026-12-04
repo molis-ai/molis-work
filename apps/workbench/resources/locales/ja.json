@@ -5398,6 +5398,7 @@
     "workbench.settings-connector-guide.what-works-now-ways-all-under-advanced-below": "現在利用できる方法：{ways}。いずれも下の「詳細設定」から設定できます。",
     "workbench.settings-connector-guide.when-company-requires-its-own-registered-app": "会社で登録済みの専用アプリの利用が求められる場合",
     "workbench.settings-connector-guide.cli-why": "{name} への接続には公式のコマンドラインツール {program} を使います。サインインと読み取りはお使いのコンピューターの {program} で行われ、Molis Work がパスワードを扱うことはありません。",
+    "workbench.settings-connector-guide.cli-why-powershell": "{name} への接続には PowerShell（Microsoft のコマンドラインツール）を使います。サインインと読み取りはお使いのコンピューターの PowerShell で行われ、Molis Work がパスワードを扱うことはありません。",
     "workbench.settings-connector-guide.cli-missing-program": "このコンピューターにはまだ {program} がありません。下の公式手順でインストールしてから、戻ってもう一度確認してください。",
     "workbench.settings-connector-guide.cli-missing-module": "PowerShell モジュールがあと 1 つ必要です。PowerShell で下の 1 行を実行し、インストールが終わったら戻ってもう一度確認してください。",
     "workbench.settings-connector-guide.cli-checking": "このコンピューターの {program} を確認しています…",

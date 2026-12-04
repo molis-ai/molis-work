@@ -99,12 +99,15 @@ test("ASC-07 ASC-14 ASC-19 ASC-22: the CLI page names what this computer is miss
       await review("program", language);
       // A client that runs in PowerShell is called PowerShell, never by its program name.
       await open(graph.url, language); await shown("missing_program"); assert.match(await visible(), /PowerShell/); assert.doesNotMatch(await visible(), /pwsh/);
+      assert.match(await evaluate<string>("document.querySelector('[data-protocol] > p').textContent"), /Microsoft|微软/, "PowerShell is Microsoft's, not the service's");
       assert.doesNotMatch(await evaluate<string>("document.querySelector('[data-cli-when=\"missing_program\"] a').textContent"), /pwsh/);
       await review("pwsh", language);
     }
     await open(prepared.url); await click(checkOf("missing_program"));
-    await waitFor("document.querySelector('[data-protocol-result]')?.textContent.trim().length > 0");
+    await waitFor("document.querySelector('[data-cli-note]')?.hidden === false");
+    assert.equal(await evaluate("document.querySelector('[data-protocol-result]').hidden"), true, "what the check found is said under its button, not further down the page");
     assert.equal(await evaluate("document.querySelector('[data-cli-state]').dataset.cliState"), "missing_program", "checking again before installing changes nothing");
+    await review("program-recheck", "zh");
   } finally { process.env.PATH = path; }
 
   for (const language of ["zh", "en", "ja"]) {

@@ -580,12 +580,13 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
       // Only the person's click runs the client (methods/cli/check); showing the page never does. While it runs, every check button is off.
       protocolAction('[data-cli-detect]', async area => {
         const view = area.querySelector('[data-cli-state]'), checks = on => view.querySelectorAll('[data-cli-detect]').forEach(button => busy(button, on));
-        view.dataset.cliBusy = ''; checks(true);
+        const note = view.querySelector('[data-cli-note]');
+        view.dataset.cliBusy = ''; checks(true); note.hidden = true;
         try {
           const status = await api('methods/cli/check', protocolBody(area)); showCli(area, status);
-          // A check that did not finish is already said next to its retry button; the result box would only repeat it.
-          if (status.state === 'check_failed') { const result = resultFor(area); if (result) result.hidden = true; say(globalThis.t.text("workbench.connectors-settings.check-did-not-finish"), true); }
-          else output(resultFor(area), globalThis.t.text(status.state === 'ready' ? "workbench.connectors-settings.client-ready-can-sign" : "workbench.connectors-settings.still-not-found-install-then-recheck"), status.state !== 'ready');
+          // What the check found is said under the button that ran it; a check that did not finish is already said next to its retry.
+          if (status.state === 'check_failed') say(globalThis.t.text("workbench.connectors-settings.check-did-not-finish"), true);
+          else { note.textContent = globalThis.t.text(status.state === 'ready' ? "workbench.connectors-settings.client-ready-can-sign" : "workbench.connectors-settings.still-not-found-install-then-recheck"); note.hidden = false; }
         } finally { delete view.dataset.cliBusy; checks(false); }
       });
       protocolAction('[data-cli-connect]', connectCli);

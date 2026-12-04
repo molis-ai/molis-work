@@ -145,7 +145,8 @@ export function renderMethodGuide(card: ConnectorSettingsCardView, option: Conne
       ${variant === "own" ? primary('data-protocol-start="mcp"', uiText.text("workbench.settings-connector-guide.connect-these-settings")) : start}${manualReturn}`;
   } else if (option.cli) {
     const cli = option.cli, ready = cli.state === "ready";
-    body = `<p>${uiText("workbench.settings-connector-guide.cli-why", { name: card.title, program: cliProgram(cli) })}</p>
+    // PowerShell is Microsoft's, not the service's: a module client says so instead of calling it the service's official tool.
+    body = `<p>${cli.powershell_module ? uiText("workbench.settings-connector-guide.cli-why-powershell", { name: card.title }) : uiText("workbench.settings-connector-guide.cli-why", { name: card.title, program: cli.binary })}</p>
       ${card.card?.client_note ? `<p>${e(card.card.client_note)}</p>` : ""}
       ${renderCliState(cli, p)}
       ${(cli.environment_fields ?? []).map(input => field(`setting:${input.name}`, input.label, "", input.secret)).join("")}
@@ -175,6 +176,7 @@ function renderCliState(cli: NonNullable<ConnectorMethodOption["cli"]>, p: Conne
     <div data-cli-when="missing_module"><p>${uiText("workbench.settings-connector-guide.cli-missing-module")}</p><div class="settings-connector-copy settings-connector-copy--line"><code data-cli-module-command>${e(cli.module_command ?? "")}</code><button type="button" class="mw-btn mw-btn--ghost" data-copy-code>${uiText("common.control.copy")}</button></div>${check("workbench.settings-connector-guide.cli-recheck")}</div>
     <div data-cli-when="check_failed"><p>${uiText("workbench.settings-connector-guide.cli-check-failed")}</p>${check("workbench.settings-connector-guide.cli-retry")}</div>
     <p data-cli-when="ready">${uiText("workbench.settings-connector-guide.cli-ready", { program })}<span class="settings-connector-cli__version" data-cli-version>${e(cli.version ?? "")}</span></p>
+    <p data-cli-note hidden></p>
     <p class="settings-connector-cli__checking" data-cli-checking>${uiText("workbench.settings-connector-guide.cli-checking", { program })}</p>
   </div>`;
 }

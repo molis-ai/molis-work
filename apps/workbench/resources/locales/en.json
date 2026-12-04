@@ -6010,6 +6010,7 @@
     "workbench.settings-connector-guide.what-works-now-ways-all-under-advanced-below": "What works now: {ways}. All under Advanced below.",
     "workbench.settings-connector-guide.when-company-requires-its-own-registered-app": "When your company requires its own registered app",
     "workbench.settings-connector-guide.cli-why": "Connecting {name} uses its official command-line tool, {program}. You sign in and read through {program} on your computer; Molis Work never handles your password.",
+    "workbench.settings-connector-guide.cli-why-powershell": "Connecting {name} uses PowerShell, Microsoft’s command-line tool. You sign in and read through PowerShell on your computer; Molis Work never handles your password.",
     "workbench.settings-connector-guide.cli-missing-program": "{program} isn’t on this computer yet. Install it with the official instructions below, then come back and check again.",
     "workbench.settings-connector-guide.cli-missing-module": "One PowerShell module is still missing. Run the line below in PowerShell, then come back and check again.",
     "workbench.settings-connector-guide.cli-checking": "Looking for {program} on this computer…",

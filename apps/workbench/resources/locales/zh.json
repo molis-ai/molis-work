@@ -5563,6 +5563,7 @@
     "workbench.settings-connector-guide.what-works-now-ways-all-under-advanced-below": "现在能走的路：{ways}。都在下面的「高级」里。",
     "workbench.settings-connector-guide.when-company-requires-its-own-registered-app": "公司要求用自己注册的应用时",
     "workbench.settings-connector-guide.cli-why": "连 {name} 要用它的官方命令行工具 {program}：登录和读取都在你电脑上的 {program} 里完成，Molis Work 不经手你的密码。",
+    "workbench.settings-connector-guide.cli-why-powershell": "连 {name} 要用 PowerShell（微软的命令行工具）：登录和读取都在你电脑上的 PowerShell 里完成，Molis Work 不经手你的密码。",
     "workbench.settings-connector-guide.cli-missing-program": "这台电脑上还没有 {program}。按下面的官方说明装好后，回来再检查一次。",
     "workbench.settings-connector-guide.cli-missing-module": "还差一个 PowerShell 模块。在 PowerShell 里运行下面这行，装好后回来再检查。",
     "workbench.settings-connector-guide.cli-checking": "正在查看这台电脑上的 {program}…",

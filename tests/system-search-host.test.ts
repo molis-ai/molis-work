@@ -10,16 +10,19 @@ import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work
 import { MolisWorkLocalHost, molisWorkHostProjectReference, pluginInstallRecords, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
-import { formActions } from "@molis-ai/molis-work-plugin-form";
+import { FORM_PLUGIN_ID, formActions as formPluginActions } from "@molis-ai/molis-work-plugin-form";
 import { lingguangActions } from "@molis-ai/molis-work-plugin-lingguang";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { cogniaActions } from "@molis-ai/molis-work-plugin-cognia";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PERSONAL_SPACE_PROJECT_ID, pinProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { shelfActions } from "@molis-ai/molis-work-module-shelf/surface";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindSearchEntriesHandler, defineSearchEntriesAction, definePlugin, defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
+
+// W1-f: a grant without a provider admits only platform providers, so the Form grants below name Form.
+const formActions = pinProvider(formPluginActions, FORM_PLUGIN_ID);
 
 const doc = (text: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 const ids = (response: SearchQueryResponse) => response.hits.map(hit => `${hit.plugin_id}:${hit.subject.kind}`).sort();
@@ -117,10 +120,10 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     assert.equal((await call(refA, searchActions.open, { hit_id: hit.hit_id })).state, "missing");
 
     // An external client sees only what it was granted, through the same action.
-    const mcp = (allowed: ActionDefinition[]): ActionCallContext => ({ actor_id: "mcp:test-client", project_id: refA.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp:test-client" },
+    const mcp = (allowed: ReadonlyArray<ActionDefinition & { readonly provider_id?: string }>): ActionCallContext => ({ actor_id: "mcp:test-client", project_id: refA.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp:test-client" },
       permissions: [...new Set(allowed.flatMap(definition => definition.action.permissions))],
-      allowed_actions: allowed.map(definition => ({ capability_id: definition.capability_id, version: definition.version })) });
-    const asClient = (allowed: ActionDefinition[], query: string) => host.actionClient(refA).invoke(mcp(allowed), searchActions.query, { query }) as Promise<SearchQueryResponse>;
+      allowed_actions: allowed.map(definition => ({ capability_id: definition.capability_id, version: definition.version, ...(definition.provider_id ? { provider_id: definition.provider_id } : {}) })) });
+    const asClient = (allowed: ReadonlyArray<ActionDefinition & { readonly provider_id?: string }>, query: string) => host.actionClient(refA).invoke(mcp(allowed), searchActions.query, { query }) as Promise<SearchQueryResponse>;
     await assert.rejects(asClient([], "OKR"), (error: { code?: string }) => ["actions.forbidden", "actions.missing"].includes(error.code ?? ""));
     assert.deepEqual(ids(await asClient([searchActions.query], "OKR")), [], "search itself grants no content");
     assert.deepEqual(ids(await asClient([searchActions.query, formActions.searchEntries, formActions.subject], "OKR")), ["320281a5-951e-4d88-8059-982a0578e75e:form"]);

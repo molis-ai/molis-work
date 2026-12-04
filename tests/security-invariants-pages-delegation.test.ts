@@ -132,7 +132,8 @@ test("APR-08: Pages presentation reads names once, excludes bodies and other pro
   f.reads.length = 0;
   await assert.rejects(f.bound.invoke(pagesActions.presentation, { subjects: [...subjects, subjects[0]!], fields: ["title"] }), { code: "actions.input_invalid" });
   await assert.rejects(f.service.invoke({ ...caller, permissions: [] }, pagesActions.presentation, { subjects: [subjects[0]!], fields: ["title"] }), { code: "actions.forbidden" });
-  await assert.rejects(f.service.invoke({ ...caller, project_id: "b" }, pagesActions.presentation, { subjects: [subjects[0]!], fields: ["title"] }), { code: "actions.scope_mismatch" });
+  // Registered for project a only: a caller in b gets the same refusal as for an id registered nowhere (#2563).
+  await assert.rejects(f.service.invoke({ ...caller, project_id: "b" }, pagesActions.presentation, { subjects: [subjects[0]!], fields: ["title"] }), { code: "actions.missing" });
   assert.equal(f.reads.length, 0, "rejected calls do not read the library");
   f.store.update(documents[0]!.id, { title: "New title" }); f.store.delete(documents[1]!.id);
   const current = await f.bound.invoke(pagesActions.presentation, { subjects: [subjects[0]!, subjects[1]!, { kind: PAGES_SUBJECT_KIND, id: foreign.id }, { kind: "alien", id: foreign.id }], fields: ["title"] });

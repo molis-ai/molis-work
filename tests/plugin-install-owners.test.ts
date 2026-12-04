@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { MemoryPluginRuntimeRepository, PluginRuntime, assertConsentsDeclared, resolveActionProviderId, sandboxProviderId, consentGranter, consentSubject, declarationsNeedingConsent, ownerBuildConsents } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginRuntimeRepository, PluginRuntime, assertConsentsDeclared, resolveActionProviderId, consentGranter, consentSubject, declarationsNeedingConsent, ownerBuildConsents } from "@molis-ai/molis-work-plugin-runtime";
 
 // RAC-380 (batch 113 X-1a): whether the Host's build owns an install is answered only by the definition objects the Host registered
 // (`PluginOwners.owns`). Nothing a plugin writes, and nothing a stored record says, makes it owned.
@@ -48,7 +48,7 @@ test("RAC-380 a stored record's publisher_trust decides nothing: forged to \"hos
     const again = runtime.install({ definition: code, deployment: "local", grants: [] }).install;
     assert.deepEqual(again.grants, [], "installing again does not follow it as the Host's build, which would hold every declared permission");
     assert.equal(runtime.owns(code), false);
-    assert.equal(resolveActionProviderId(again), execution === "sandbox" ? sandboxProviderId(value.plugin_uuid) : value.plugin_uuid, "the provider is where the code runs");
+    assert.equal(resolveActionProviderId(again), value.plugin_uuid, "the provider is the bare plugin UUID wherever the code runs");
   }
 });
 

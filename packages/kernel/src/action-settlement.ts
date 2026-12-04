@@ -3,6 +3,7 @@ import { requireSynchronous, type ActionCallContext, type ActionExecutionContext
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { currentCallId, insideHandler, newCallId, withCallId, withCallIdSync } from "./call-scope.js";
 import { outsideDirectoryPass } from "./directory-pass.js";
+import { resolveAction, type ActionResolutionSource } from "./action-resolution.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { currentInvocationId, withInvocation, withInvocationSync } from "./invocation-scope.js";
 
@@ -124,9 +125,11 @@ const describeUnknown = (reference: ActionReference): CallDescription => ({ ...r
  * Names a call after the definition it ran against, or, when it ran against none, after the caller's own reference.
  * Another project's definition is never used: a caller must not learn from its own record that the id exists there.
  */
-export function describeCall(source: { descriptor(reference: ActionReference, projectId?: string | null): HostCapabilityDescriptor | undefined },
+export function describeCall(source: ActionResolutionSource,
   call: ActionCallContext, reference: ActionReference, resolved?: HostCapabilityDescriptor): CallDescription {
-  const found = resolved ?? source.descriptor(reference, call.project_id);
+  // A reference that names no single provider is described as the caller wrote it: naming one of them would pick for it.
+  const resolution = resolved ? undefined : resolveAction(source, call, reference);
+  const found = resolved ?? (resolution?.kind === "found" ? resolution.descriptor : undefined);
   const provider = found?.action_provider;
   if (!found?.action || !provider || (provider.project_id && provider.project_id !== call.project_id)) return describeUnknown(reference);
   return { ...reference, provider_id: provider.provider_id, operation: found.operation, title: found.action.title, provider_title: provider.title,

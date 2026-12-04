@@ -106,12 +106,15 @@ export function webEntryDoor<Entry>(scope: string, refusal: () => string): WebEn
         if (target && (target.capability_id !== definition.capability_id || target.version !== definition.version)) throw new ActionError("actions.forbidden", refusal());
       };
       assertAuthority();
+      // Called by the provider that registered it (batch 113 W1-f): a same-named action of anyone else is neither reached nor in the way.
+      const provider_id = doorProviders.get(definition);
+      const target: ActionReference = { capability_id: definition.capability_id, version: definition.version, ...(provider_id ? { provider_id } : {}) };
       const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: call.reference?.project_id ?? null, audience: "user", principal: { kind: "human", entry: "workbench" },
-        permissions: [], user_action, allowed_actions: [{ capability_id: definition.capability_id, version: definition.version }],
+        permissions: [], user_action, allowed_actions: [target],
         ...(locale ? { locale } : {}), ...(call.signal ? { signal: call.signal } : {}), ...(call.original_file ? { original_file: call.original_file } : {}),
         validate_authority: async target => { assertAuthority(target); }, assert_authority_current: target => { assertAuthority(target); } };
       try {
-        return await bindActionClient(call.reference ? call.host.actionClient(call.reference) : call.host.homeActionClient(), () => caller).invoke(definition, input);
+        return await bindActionClient(call.reference ? call.host.actionClient(call.reference) : call.host.homeActionClient(), () => caller).invoke({ ...definition, ...target }, input);
       } finally {
         revokeWebEntryAction(user_action);
         issued.delete(user_action);
@@ -120,7 +123,11 @@ export function webEntryDoor<Entry>(scope: string, refusal: () => string): WebEn
   };
 }
 
+/** Which provider registered a door's action, so the door calls exactly that one. */
+const doorProviders = new WeakMap<object, string>();
+
 /** One `system` provider for a door's actions, registered with the Host's platform providers (`project-host.ts`). */
 export function webEntryProvider(provider_id: string, title: string, actions: readonly { readonly definition: ActionDefinition; readonly handler: ActionHandlerBinding }[]): ActionProviderRegistration {
+  for (const action of actions) doorProviders.set(action.definition, provider_id);
   return { provider: { provider_id, title, kind: "system" }, definitions: actions.map(action => action.definition), handlers: actions.map(action => action.handler) };
 }

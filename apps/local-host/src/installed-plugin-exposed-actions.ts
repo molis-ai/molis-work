@@ -11,7 +11,7 @@ import { pluginTextOwner, tryOwnedTextRef } from '@molis-ai/molis-work-plugin-sd
 import { ActionError, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionExecutionPolicy, type ActionHandlerBinding, type ActionProviderRegistration, type ExactActionReference } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { SandboxJson } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import type { InstalledRelease as AgentRelease } from './installed-release.js';
-import { runInPluginAction, pluginActionBeforeEffect, reservePluginInvocationPlace, sandboxProviderId, type PluginInstance } from '@molis-ai/molis-work-plugin-runtime';
+import { runInPluginAction, pluginActionBeforeEffect, reservePluginInvocationPlace, type PluginInstance } from '@molis-ai/molis-work-plugin-runtime';
 
 import type { ProjectActions } from './installed-plugin-catalog.js';
 import { latestCapability, type CapabilityExecution } from './installed-plugin-capabilities.js';
@@ -22,7 +22,7 @@ type InstalledOperationCall = (pluginId: string, operationId: string, input: San
 /** A plugin's functions as the directory names them: stable across versions, distinct between plugins. */
 export const exposedActionId = (release: Pick<AgentRelease, 'buildId'>, operationId: string) => sandboxActionId(release.buildId, operationId);
 export function exposedActionReference(release: Pick<AgentRelease, 'buildId' | 'pluginId' | 'version'>, operationId: string): ExactActionReference {
-  return { capability_id: exposedActionId(release, operationId), version: release.version, provider_id: sandboxProviderId(release.pluginId) };
+  return { capability_id: exposedActionId(release, operationId), version: release.version, provider_id: release.pluginId };
 }
 
 type Cost = NonNullable<ActionExecutionPolicy['cost']>;
@@ -100,7 +100,7 @@ export interface InstalledPluginActions {
 export function exposeInstalledPlugin(actions: ProjectActions, release: AgentRelease, call: InstalledOperationCall, availability?: (context: ActionCallContext) => ActionAvailability, plugin?: PluginInstance,
   operationAvailability?: (operationId: string, context: ActionCallContext) => ActionAvailability,
   redeemed?: Pick<ActionProviderRegistration, 'provider' | 'scenes' | 'scene_handlers'>): InstalledPluginActions {
-  const providerId = redeemed?.provider.provider_id ?? sandboxProviderId(release.pluginId), title = release.design.title;
+  const providerId = redeemed?.provider.provider_id ?? release.pluginId, title = release.design.title;
   const upgradeOperation = sandboxUpgradeOperation(release.packaged?.manifest);
   const scope: 'home' | 'project' = actions.project_id === null ? 'home' : 'project';
   const definitions = sandboxOperationActions({ contract: release.design.contract, buildId: release.buildId, version: release.version, title,

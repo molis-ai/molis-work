@@ -1,4 +1,5 @@
 import { accountTransition } from './account-transition.js';
+import { declaredUnsaved, editedInputs, watchTypedInputs } from '@molis-ai/molis-work-design-system/unsaved-inputs';
 import type { accountCohort } from './account-cohort.js';
 
 /** Trusted same-origin carrier documents save through their parent; opaque plugin documents never receive this bridge. */
@@ -6,12 +7,16 @@ export function accountFrameCohort(prepare: (signal: AbortSignal) => Promise<boo
   const frame = window.frameElement;
   if (window.parent === window || !frame || window.parent.location.origin !== location.origin) return null;
   const transition = accountTransition();
+  watchTypedInputs();
   let detach: (() => void) | undefined, unwatch: (() => void) | undefined, closed = false, controller = new AbortController();
   const connect = async () => {
     // An arriving carrier is still inert; it joins only after the parent's account preparation ends.
     while (!closed && (!window.parent.molisWorkAccountTransition || window.parent.molisWorkAccountTransition.preparing)) await new Promise(resolve => setTimeout(resolve, 50));
     if (closed || detach) return;
-    const attach = () => window.parent.molisWorkAccountTransition!.page(frame as HTMLElement, async () => {
+    const attach = () => window.parent.molisWorkAccountTransition!.page(frame as HTMLElement, async purpose => {
+      // The window loads again in the same account (a language change): this carrier saves its views' drafts and tells the top
+      // window what typed text it would lose; the top window asks once, and nothing here speaks of an account.
+      if (purpose === 'reload') return await transition.prepare('reload') || editedInputs(document) || declaredUnsaved(document);
       if (!await prepare(controller.signal)) throw new Error(globalThis.t.text('workbench.personal-account.cancelled'));
     }, () => { closed = true; unwatch?.(); controller.abort(); return transition.invalidate(); }, () => { controller.abort(); controller = new AbortController(); transition.resume(); });
     detach = attach();

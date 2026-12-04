@@ -1,4 +1,5 @@
-import { installUiText, isFrameUiLanguage, matchLocale, parseLocalePack, platformTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { editedInputs, watchTypedInputs } from "@molis-ai/molis-work-design-system/unsaved-inputs";
+import { installUiText, isFrameUiLanguage, matchLocale, parseLocalePack, platformTextOwner, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { IM_DEFAULT_LOCALE, IM_PACK_ID, IM_TEXT_OWNER, imIntlLocale, type ImLanguageProjection } from "../locale-owner.js";
 
 function pageProjection(page: Document): ImLanguageProjection {
@@ -55,9 +56,28 @@ export function installImLanguage(): void {
     };
   }
   // A standalone window follows a switch made elsewhere by reloading; inside the Workbench the page around it reloads.
-  if (window.parent === window && typeof BroadcastChannel === "function") {
-    const channel = new BroadcastChannel("molis-work-ui-language");
-    channel.addEventListener("message", () => location.reload());
-    addEventListener("pagehide", event => { if (!event.persisted) channel.close(); });
-  }
+  if (window.parent === window && typeof BroadcastChannel === "function") followLanguage(projection.language.tag);
+}
+
+/**
+ * Another window chose a language. The message boxes keep their drafts across a reload; other typed text is asked about once,
+ * and a hidden window with typed text waits until the person is back.
+ */
+function followLanguage(tag: string): void {
+  watchTypedInputs();
+  const channel = new BroadcastChannel("molis-work-ui-language");
+  let waiting = false;
+  const follow = () => {
+    if (!editedInputs(document)) { location.reload(); return; }
+    if (document.visibilityState === "hidden") {
+      if (!waiting) { waiting = true; addEventListener("visibilitychange", () => { waiting = false; follow(); }, { once: true }); }
+      return;
+    }
+    if (confirm(uiText.text("im-ui.language.reload-unsaved"))) location.reload();
+  };
+  channel.addEventListener("message", event => {
+    const chosen = (event.data as { tag?: unknown } | null)?.tag;
+    if (typeof chosen === "string" && chosen !== tag && !waiting) follow();
+  });
+  addEventListener("pagehide", event => { if (!event.persisted) channel.close(); });
 }

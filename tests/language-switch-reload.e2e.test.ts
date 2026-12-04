@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { addProjectPlugin, createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { issueView } from "./fixtures/issue-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 // 总规范第 93 条 (user 2026-12-04): choosing another language saves drafts, then reloads the whole page at the same address.
 
@@ -170,4 +171,52 @@ test("FSS-35 another window holding typed text asks in that window and keeps its
   await inOtherUntil(`window.asked?.length === 2 || ${reloadedIn("en")}`, "the other window was not asked again");
   await inOtherUntil(reloadedIn("en"), "the other window did not reload in English");
   assert.equal(await inOther<string>("location.pathname"), "/settings/appearance");
+});
+
+test("FSS-35 QEA-168 typed text in a split pane asks once; going ahead reloads the deep link in Japanese with both panes, the pane's draft, Discussion and Shelf", { timeout: 180_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null); if (!b) return;
+  assert.ok(b.projectId);
+  const { command, sessionId, origin, waitFor, evaluate } = b;
+  const pane = await pluginFrameBrowser(t, b, "issues", undefined, '[data-tab-pane].is-focused iframe[data-plugin-frame="issues"]');
+  const shelf = await pluginFrameBrowser(t, b, "shelf", '[data-side-body="plugin:shelf/side"] iframe');
+  await addProjectPlugin(b.web, b.projectId, "issues");
+  await b.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=zh&next=" + encodeURIComponent(`/projects/${b.projectId}/?desktop=1&openPlugin=issues`) }, sessionId));
+  await waitFor("document.documentElement?.lang === 'zh-CN' && document.querySelector('[data-tab-pane]') && document.querySelector('[data-side-tabs]') && document.readyState === 'complete'", 25_000);
+  await b.click("[data-layout-open]");
+  await b.click("[data-layout-split=right]");
+  const twoPanes = "document.querySelectorAll('[data-tab-pane]').length === 2 && document.querySelectorAll('[data-tab-pane] iframe[data-plugin-frame=issues]').length === 2";
+  await waitFor(twoPanes, 20_000);
+  await pane.waitFor("document.querySelector('[data-issues=workbench]')?.dataset.ready === 'true'", 25_000);
+  // The description is kept as a draft by Issues itself; a field no draft keeps is what makes the switch ask.
+  await pane.evaluate(`(() => {
+    const desc = document.querySelector('[data-issue-composer] [name=description]');
+    desc.value = '分屏里的草稿'; desc.dispatchEvent(new Event('input', { bubbles: true }));
+    const loose = window.looseField = document.createElement('textarea');
+    document.querySelector('[data-issues=workbench]').append(loose);
+    loose.value = '没进草稿的字'; loose.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`, undefined, "person");
+  const address = await evaluate<string>("location.pathname + location.search");
+  await evaluate(`(() => { window.asked = []; window.answer = false; window.confirm = message => { asked.push(message); return answer; }; })()`);
+
+  await evaluate(choose("ja"));
+  await waitFor("asked.length === 1", 20_000);
+  assert.deepEqual(await evaluate("[asked[0], document.documentElement.lang, window.beforeLanguageSwitch]"),
+    ["有还没保存的输入。切换语言会重新加载页面，这些输入可能会丢失。仍要切换吗？", "zh-CN", true], "the split pane's typed text is asked about once, in the page's language");
+  assert.deepEqual(await pane.evaluate("[document.querySelector('[data-issue-composer] [name=description]').value, looseField.value, looseField.isConnected]"),
+    ["分屏里的草稿", "没进草稿的字", true], "declined, the pane keeps what was typed");
+
+  await evaluate("answer = true");
+  await b.navigate(() => evaluate(choose("ja")));
+  await waitFor(reloadedIn("ja"), 30_000);
+  assert.equal(await evaluate<string>("location.pathname + location.search"), address, "QEA-168: the deep link reloads at the same address");
+  await waitFor(twoPanes, 25_000);
+  await pane.waitFor("document.documentElement.lang.startsWith('ja') && document.querySelector('[data-issue-composer] [name=description]')?.value === '分屏里的草稿'", 25_000);
+
+  // Discussion and Shelf, opened after the reload, are drawn in Japanese.
+  await evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'discussion' }, cancelable: true }))");
+  const im = "document.querySelector('[data-side-body=\"discussion\"] iframe')?.contentDocument";
+  await waitFor(`${im}?.readyState === 'complete' && Boolean(${im}.documentElement?.lang.startsWith('ja'))`, 25_000);
+  await evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'plugin', view: 'shelf/side' }, cancelable: true }))");
+  await waitFor(`document.querySelector('[data-side-body="plugin:shelf/side"] iframe') && !document.querySelector('[data-side-body="plugin:shelf/side"] [data-ui-client-state=failed]')`, 25_000);
+  await shelf.waitFor("document.documentElement.lang.startsWith('ja') && document.readyState === 'complete'", 25_000);
 });

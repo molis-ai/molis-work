@@ -1,12 +1,14 @@
 import { installAccountCache } from './account-cache.js';
 import { accountCacheOwner, missingAccountCacheScope } from '../account-cache-owner.js';
 import { pageSessionScope } from '../account-cache-key.js';
+/** Why the page is prepared: the account changes, or the page loads again in the same account (a language change). */
+export type TransitionPurpose = 'account' | 'reload';
 interface AccountTransition {
   readonly preparing: boolean;
-  page(root: HTMLElement, flush: () => Promise<boolean | void>, dispose: () => void | Promise<void>, resume: () => void): () => void;
+  page(root: HTMLElement, flush: (purpose: TransitionPurpose) => Promise<boolean | void>, dispose: () => void | Promise<void>, resume: () => void): () => void;
   changed(listener: () => void): () => void;
   /** Locks the page and saves every view's drafts; true when a view still holds typed text it does not keep across a reload. */
-  prepare(): Promise<boolean>;
+  prepare(purpose?: TransitionPurpose): Promise<boolean>;
   hasDrafts(): Promise<boolean>;
   lock(): void;
   resume(): void;
@@ -21,7 +23,7 @@ declare global { var molisWorkAccountTransition: AccountTransition | undefined; 
  */
 export function accountTransition(options?: { scope?: string | null }): AccountTransition {
   if (globalThis.molisWorkAccountTransition) return globalThis.molisWorkAccountTransition;
-  const pages = new Map<HTMLElement, {flush(): Promise<boolean | void>; dispose(): void | Promise<void>; resume(): void}>();
+  const pages = new Map<HTMLElement, {flush(purpose: TransitionPurpose): Promise<boolean | void>; dispose(): void | Promise<void>; resume(): void}>();
   const listeners = new Set<() => void>();
   const changed = () => { for (const listener of listeners) listener(); };
   const inert = new Map<HTMLElement, boolean>();
@@ -43,10 +45,10 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
     page(root, flush, dispose, resume) { pages.set(root, {flush, dispose, resume}); changed(); return () => { if (pages.delete(root)) changed(); }; },
     changed(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     lock,
-    async prepare() {
+    async prepare(purpose = 'account') {
       if (invalidated) throw new Error('Account page has expired');
       lock();
-      return (await Promise.all([...pages.values()].map(page => page.flush()))).some(edited => edited === true);
+      return (await Promise.all([...pages.values()].map(page => page.flush(purpose)))).some(edited => edited === true);
     },
     resume() { if (invalidated) return; preparing = false; for (const page of pages.values()) page.resume(); for (const [node, value] of inert) node.inert = value; inert.clear(); for (const notice of document.querySelectorAll<HTMLElement>('[data-account-transition-notice]')) notice.hidden = true; },
     invalidate(clearCache = true) {

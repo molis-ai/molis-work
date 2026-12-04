@@ -3557,7 +3557,7 @@
     "workbench.env.count": "Count",
     "workbench.env.editable": "Text you can edit",
     "workbench.env.font": "Font",
-    "workbench.env.lead": "The platform’s text tools draw this section. Switching the language changes the words in place, without reloading: what is typed in a field, what is open and where it is scrolled stay.",
+    "workbench.env.lead": "The platform’s text tools draw this section. Switching the language saves drafts first, then reloads the whole page at the same address; if something typed isn’t saved yet, you’re asked once.",
     "workbench.env.line": "Line {n}",
     "workbench.env.lines": "Content that scrolls",
     "workbench.env.more": "More",

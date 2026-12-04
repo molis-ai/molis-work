@@ -11,7 +11,6 @@ import type { FrameScope } from "./plugin-frame/types.js";
 type DrawnReview = AssistantPendingReview & { html: string };
 export interface AssistantWorkReviewMount {
   mount(root: HTMLElement, review: DrawnReview, control: { current(): boolean; decide(decision: "approve" | "reject", version: string): Promise<unknown>; refresh(): void; error(error: unknown): void; permission?(trigger: HTMLElement, reviewId: string, version: string): void }): { update(review: DrawnReview): void; destroy(): void };
-  retitle(root: HTMLElement): void;
   permission?(trigger: HTMLElement, work: AssistantWorkView["work"], review: DrawnReview, signal: AbortSignal): Promise<boolean>;
 }
 export interface AssistantSubtaskReviewFactories {
@@ -48,7 +47,7 @@ export function assistantSubtaskReviews(ports: AssistantSubtaskReviewFactories &
           if (original) void ports.work.permission?.(trigger, record.work, original, lifetime.signal).then(changed => { if (changed && lifetime.alive && lifetime.visible) ports.refresh(); }).catch(error); },
       });
       lifetime.own(() => mounted.destroy());
-      update = () => { if (lifetime.alive) { const current = works.get(key(view.target, view.binding))?.reviews.find(one => one.review_id === review.review_id); if (current) mounted.update(current); ports.work.retitle(content); } };
+      update = () => { if (lifetime.alive) { const current = works.get(key(view.target, view.binding))?.reviews.find(one => one.review_id === review.review_id); if (current) mounted.update(current); } };
     } else {
       const original = sdk!, childRun = original.conversation.child.child_run!;
       const route = (path: string) => (original.scope.kind === "project" ? "/projects/" + encodeURIComponent(original.scope.project_id) : "") + path;

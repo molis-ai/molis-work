@@ -3233,7 +3233,7 @@
     "workbench.env.count": "件数",
     "workbench.env.editable": "編集できるテキスト",
     "workbench.env.font": "フォント",
-    "workbench.env.lead": "プラットフォームのテキスト機能で描画。言語切替時に再読込せずその場で更新し、入力文字・展開状態・スクロール位置を保ちます。",
+    "workbench.env.lead": "プラットフォームのテキスト機能で描画。言語を切り替えると下書きを保存してからページ全体を同じアドレスで再読み込みし、保存していない入力があれば一度だけ確認します。",
     "workbench.env.line": "{n}行目",
     "workbench.env.lines": "スクロール可能なテキスト",
     "workbench.env.more": "詳細説明",

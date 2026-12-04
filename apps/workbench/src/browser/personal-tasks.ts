@@ -15,12 +15,12 @@ export function bindPersonalTasks(root: HTMLElement): () => void {
   let retry: number | undefined;
   const request = globalThis.molisWorkRequest;
   type Place = { project_id: string; display_name: string; plugins: string[]; revision: string };
-  let translate: (() => void) | undefined;
-  const words = (paint: () => void) => {
-    translate = paint;
+  let lastPaint: (() => void) | undefined;
+  const show = (paint: () => void) => {
+    lastPaint = paint;
     paint();
   };
-  const onLanguage = () => translate?.();
+  const repaint = () => lastPaint?.();
   const button = () => {
     const control = document.createElement("button");
     control.type = "button";
@@ -30,7 +30,7 @@ export function bindPersonalTasks(root: HTMLElement): () => void {
   const draw = async () => {
     clearTimeout(retry);
     read?.abort();
-    translate = undefined;
+    lastPaint = undefined;
     body.replaceChildren();
     if (!panel.open) return;
     const { signal } = (read = new AbortController());
@@ -64,21 +64,21 @@ export function bindPersonalTasks(root: HTMLElement): () => void {
             li.append(link);
             list.append(li);
           }
-          translate = undefined;
+          lastPaint = undefined;
           body.replaceChildren();
           if (list.childElementCount) body.append(list);
           if (result.updating) {
             const status = document.createElement("p");
             status.setAttribute("role", "status");
-            words(() => { status.textContent = t.text("workbench.home.refreshing"); });
+            show(() => { status.textContent = t.text("workbench.home.refreshing"); });
             body.append(status);
             retry = window.setTimeout(() => void refresh().catch(showError), 750);
           } else if (result.incomplete) {
             const status = document.createElement("p");
             status.setAttribute("role", "status");
-            words(() => { status.textContent = t.text("workbench.personal-tasks.incomplete"); });
+            show(() => { status.textContent = t.text("workbench.personal-tasks.incomplete"); });
             body.append(status);
-          } else if (!list.childElementCount) words(() => { body.textContent = t.text("workbench.personal-tasks.empty"); });
+          } else if (!list.childElementCount) show(() => { body.textContent = t.text("workbench.personal-tasks.empty"); });
         };
         await refresh();
         return;
@@ -89,7 +89,7 @@ export function bindPersonalTasks(root: HTMLElement): () => void {
         const prompt = document.createElement("p");
         const enable = button(), cancel = button(), failure = document.createElement("span");
         let retryEnable = false;
-        words(() => {
+        show(() => {
           prompt.textContent = t.text("workbench.side-view.enable-personal", { name: t.text("workbench.personal-tasks.name") });
           enable.textContent = retryEnable ? t.text("common.control.retry") : t.text("workbench.side-view.enable-confirm");
           cancel.textContent = t.text("common.control.cancel");
@@ -108,7 +108,7 @@ export function bindPersonalTasks(root: HTMLElement): () => void {
               enable.disabled = false;
               request.show(failure, error);
               retryEnable = true;
-              onLanguage();
+              repaint();
               enable.onclick = draw;
             }
           }
@@ -126,7 +126,7 @@ export function bindPersonalTasks(root: HTMLElement): () => void {
       const save = form.querySelector("button")!;
       const failure = document.createElement("span");
       form.append(failure);
-      words(() => {
+      show(() => {
         form.querySelector("label span")!.textContent = t.text("workbench.personal-tasks.prompt");
         save.textContent = t.text("workbench.personal-tasks.save");
       });
@@ -142,7 +142,7 @@ export function bindPersonalTasks(root: HTMLElement): () => void {
             body: { title: input.value.trim() },
             signal,
           });
-          if (!signal.aborted) words(() => { body.textContent = t.text("workbench.personal-tasks.saved"); });
+          if (!signal.aborted) show(() => { body.textContent = t.text("workbench.personal-tasks.saved"); });
         } catch (error) {
           if (!signal.aborted) {
             save.disabled = false;

@@ -5,7 +5,7 @@ import { installLanguageText } from "./language-text.js";
 import { surfaceTextState } from "./surface-text.js";
 import { installLanguageAssets } from "./language-asset.js";
 import { nativeLanguagePublisher } from "./native-language.js";
-import { editedInputs, watchTypedInputs } from "./unsaved-inputs.js";
+import { declaredUnsaved, editedInputs, watchTypedInputs } from "@molis-ai/molis-work-design-system/unsaved-inputs";
 import { RELOAD_IN_PLACE_KEY } from "../reload-in-place.js";
 import type {} from "./plugin-frame/types.js";
 
@@ -86,11 +86,6 @@ function packsFor(pack: UiLocalePack, pages: readonly InlinePageText[], surface:
   return [...packs.values()];
 }
 
-/** Whether the shell still declares an edit it has not saved (the same declaration an account change asks about). */
-const declaredUnsaved = () => [...document.querySelectorAll("[data-assistant-context]")].some(node => {
-  try { return JSON.parse(node.getAttribute("data-assistant-context") ?? "{}").unsaved === true; } catch { return false; }
-});
-
 /**
  * The page is shown in one language for its whole life. Choosing another saves every view's drafts, asks once when typed text would
  * not survive, saves the preference and reloads at the same address; the Host renders the reloaded page and its views in the new
@@ -108,7 +103,9 @@ function documentLanguage(initial: LanguageAsset) {
   globalThis.molisWorkLanguageCatalog = () => initial.catalog;
   nativeLanguagePublisher(() => { const { html_lang, direction } = languageOf(initial); return { tag, html_lang, direction }; });
   const local = localLanguageQuery();
-  const broadcast = !local && typeof BroadcastChannel === "function" ? new BroadcastChannel("molis-work-ui-language") : null;
+  // A pane carried in a window of the same site loads again with that window, which asks about its typed text once.
+  const carried = window.parent !== window && (() => { try { return window.parent.location.origin === location.origin; } catch { return false; } })();
+  const broadcast = !local && !carried && typeof BroadcastChannel === "function" ? new BroadcastChannel("molis-work-ui-language") : null;
   let busy = false, failure: HTMLElement | undefined;
 
   function retry(message: "workbench.language.load-failed" | "workbench.language.save-failed", again: () => void, anchor?: Element) {
@@ -136,8 +133,9 @@ function documentLanguage(initial: LanguageAsset) {
   async function leave(ask: boolean): Promise<boolean> {
     const transition = globalThis.molisWorkAccountTransition;
     if (transition?.preparing) return false;
-    const edited = transition ? await transition.prepare() : false;
-    const go = !(edited || editedInputs(document) || declaredUnsaved()) || (ask && confirm(t.text("workbench.language.reload-unsaved")));
+    // Panes and plugin frames save their drafts and report what they would lose; none of them is asked about an account.
+    const edited = transition ? await transition.prepare("reload") : false;
+    const go = !(edited || editedInputs(document) || declaredUnsaved(document)) || (ask && confirm(t.text("workbench.language.reload-unsaved")));
     transition?.resume();
     return go;
   }
@@ -157,7 +155,7 @@ function documentLanguage(initial: LanguageAsset) {
           const found = await molisWorkRequest<EntryLanguage>("/api/ui/locale", { control: true }).catch(() => null);
           if (!found || !saved(found)) { retry("workbench.language.save-failed", again, anchor); return; }
         }
-        broadcast?.postMessage(null);
+        broadcast?.postMessage({ tag: choice.tag });
       }
       if (choice.tag === tag) { paintLanguageControls(choice.preference); return; }
       if (local) location.replace(languagePath(choice.tag)); else reloadInPlace();
@@ -170,16 +168,19 @@ function documentLanguage(initial: LanguageAsset) {
   /** Another window saved a preference. A visible page follows now; a hidden page with typed text waits until the person is back. */
   async function follow() {
     if (busy) return;
-    const value = await molisWorkRequest<EntryLanguage>("/api/ui/locale", { control: true }).catch(() => null);
-    if (!value || !knownLanguage(initial.catalog, value.tag)) return;
-    if (value.tag === tag) { paintLanguageControls(value.preference); return; }
+    // Taken before the read, so two notices in a row ask at most once.
     busy = true;
+    let later = false;
     try {
+      const value = await molisWorkRequest<EntryLanguage>("/api/ui/locale", { control: true }).catch(() => null);
+      if (!value || !knownLanguage(initial.catalog, value.tag)) return;
+      if (value.tag === tag) { paintLanguageControls(value.preference); return; }
       const hidden = document.visibilityState === "hidden";
       if (await leave(!hidden)) { reloadInPlace(); return; }
-      if (hidden) addEventListener("visibilitychange", () => void follow(), { once: true });
+      later = hidden;
     } catch { globalThis.molisWorkAccountTransition?.resume(); }
     finally { busy = false; }
+    if (later) addEventListener("visibilitychange", () => void follow(), { once: true });
   }
 
   broadcast?.addEventListener("message", () => void follow());

@@ -3293,7 +3293,7 @@
     "workbench.env.count": "数量",
     "workbench.env.editable": "可以改的文字",
     "workbench.env.font": "字体",
-    "workbench.env.lead": "这一节由平台的文字工具画出来。切换语言时原地改字，不刷新页面，输入框里的字、展开的部分和滚动位置都留着。",
+    "workbench.env.lead": "这一节由平台的文字工具画出来。切换语言会先存好草稿，再重新加载整页，地址不变；还没保存的输入会先问你一次。",
     "workbench.env.line": "第 {n} 行",
     "workbench.env.lines": "一段能滚动的内容",
     "workbench.env.more": "更多说明",

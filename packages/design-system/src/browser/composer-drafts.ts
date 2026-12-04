@@ -25,7 +25,7 @@ export function composerDrafts(c: Composer, retained: ComposerRetained): Compose
     c.paint();
     field.dispatchEvent(new CustomEvent("molis-work:composer-draft-restored"));
   };
-  // A box whose draft is kept is not text a page reload would lose (language switch, unsaved-inputs.ts), until its storage refuses.
+  // A box whose draft is kept is not text a page reload would lose (language switch, `unsaved-inputs.ts`), until its storage refuses.
   const kept = (yes: boolean) => { field.toggleAttribute("data-draft-kept", yes); };
   if (local || adapter) kept(true);
   const refused = (now: boolean) => { if (!signal.aborted && c.unsaved !== now) { c.unsaved = now; kept((local || adapter) !== null && !now); c.paint(); } };

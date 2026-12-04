@@ -9,6 +9,7 @@ import {ChromeHarness} from '@molis-ai/molis-work-test-kit/browser';
 import {v2AccountPeer} from './fixtures/v2-account-peer.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
 import {openGoalBrowser} from './fixtures/goal-browser.js';
+import {pageConfirmAnswerer} from './fixtures/page-dialog-answers.js';
 
 async function until(check: () => boolean | Promise<boolean>) {
   const end = Date.now()+15_000;
@@ -162,15 +163,15 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
       const frame=[...document.querySelectorAll('iframe')].find(f=>{try{return Boolean(f.contentWindow?.molisWorkAccountTransition);}catch{return false;}});
       frame.contentWindow.molisWorkAccountTransition.page(frame.contentDocument.body,async()=>{recordAccountDraftSaved('saved');},()=>new Promise(resolve=>setTimeout(()=>{localStorage.setItem('molis-work-plugin-records:board','late-account-A-write');resolve();},25)),()=>{});
     }`);
-    await second.evaluate(`{window.confirm=()=>true;for(const f of document.querySelectorAll('iframe')){try{f.contentWindow.confirm=window.confirm;}catch{/* Opaque plugin frames cannot access the top-level dialog. */}}}`);
-    await page.evaluate(`window.draftConfirmations=0;window.confirm=()=>{window.draftConfirmations++;return false;};for(const f of document.querySelectorAll('iframe')){try{f.contentWindow.confirm=window.confirm;}catch{/* Opaque plugin frames cannot access the top-level dialog. */}}`);
+    await second.evaluate(`window.pageConfirmAnswer=()=>true;${pageConfirmAnswerer}`);
+    await page.evaluate(`window.draftConfirmations=0;window.pageConfirmAnswer=()=>{window.draftConfirmations++;return false;};${pageConfirmAnswerer}`);
     stage='cancel logout preserves browser-only drafts';
     await clickLogout();
     await page.wait("window.draftConfirmations>0 && !molisWorkAccountTransition.preparing && !document.querySelector('[data-personal-action=logout]').disabled");
     assert.ok((await (await request('/api/personal/status')).json()).identity,'cancel preserves the current account');
     assert.equal(await page.evaluate(`sessionStorage.getItem('molis-review-feedback:/api/agent/reviews:synthetic')`),'account-A-feedback');
     assert.equal(await page.evaluate(`(async()=>{const cache=await caches.open('molis-plugin-page:synthetic-account-A:drafts');return await(await cache.match('/.molis-draft/synthetic')).text();})()`),'account-A-draft');
-    await page.evaluate(`window.confirm=()=>{window.draftConfirmations++;return true;};for(const f of document.querySelectorAll('iframe')){try{f.contentWindow.confirm=window.confirm;}catch{/* Opaque plugin frames cannot access the top-level dialog. */}}`);
+    await page.evaluate(`window.pageConfirmAnswer=()=>{window.draftConfirmations++;return true;};`);
     stage='confirmed logout discards browser-only drafts';
     await clickLogout();
     await until(async()=>!(await (await request('/api/personal/status')).json()).identity);

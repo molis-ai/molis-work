@@ -16,6 +16,7 @@ interface AccountStatus {
 }
 interface AccountActionResult { loginUrl?: string; loginAttempt?: string; signedOut?: boolean }
 import type {} from "@molis-ai/molis-work-plugin-sdk";
+import { pageConfirm } from "./page-dialog.js";
 
 const uiText = globalThis.t;
 declare global {
@@ -61,7 +62,8 @@ async function prepareAccountChange(notice: HTMLElement, signal?: AbortSignal): 
   const tasks = [...document.querySelectorAll('[data-background-tasks-count]')].some(node => Number(node.textContent) > 0);
   const ask = unsaved || drafts || tasks ? 'workbench.personal-account.there-unsaved-edits-running-tasks-cancel-return-save'
     : late ? 'workbench.personal-account.some-text-not-saved-yet-lost-leave' : null;
-  if (ask && !confirm(uiText.text(ask))) { transition.resume(); return false; }
+  // In the page, the dialog does not stop this page's timers: a preparation cancelled meanwhile closes it unanswered (account-cohort.ts).
+  if (ask && !await pageConfirm({ title: uiText.text(ask) }, signal)) { signal?.throwIfAborted(); transition.resume(); return false; }
   return true;
 }
 

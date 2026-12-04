@@ -24,6 +24,7 @@ Local Host 提供页面模型和操作端口；Workbench renderer 组合公共�
 | [src/terminal/index.ts](src/terminal/index.ts) | 平台对象工作终端：面板、xterm 画面与连接（`./terminal` 子路径），请求都走共同 UiRequest；开、列、关、重开与推进提示词走平台路由 `/api/work-terminals/:pluginId/:kind/:id`（由页面 `data-tui-plugin-id`/`subject-kind`/`subject-id` 给出，客户端不点名插件），`/pty` 只附着（S-103 ⑦，PEQ-17） |
 | [src/write-checkers-section.ts](src/write-checkers-section.ts) | 项目设置「写后检查」的宿主标记：每句话都由宿主按页面语言写出（`data-say`、三个 `<template>` 带 `{槽}`、catalog 的表单对话框与删除用的警示对话框），页面程序不带任何中文 |
 | [src/browser/write-checkers.ts](src/browser/write-checkers.ts) | 项目设置「写后检查」的页面程序：有类型的 TypeScript（`tsconfig.browser.json` 按 DOM 检查），构建时 esbuild 从 `write-checkers-factory.ts` 打成 `dist/write-checkers-client.js`（页面全局 `molisWorkWriteCheckers = (host) => {…}`），`src/scripts/write-checkers-client.ts` 读这份包；只有画这一段的两处（工作台脚本、项目设置页）带它，全局设置页不带，`project-settings.ts` 有它才绑定 |
+| [src/browser/page-dialog.ts](src/browser/page-dialog.ts) | 页内确认框（catalog 的警示对话框）：插件页的 `host.confirm`/`prompt` 与工作台自己的确认（账号区、切换账号前的未存提醒）共用这一份；取消为默认焦点，`⌘+Enter` 提交，`Escape` 关闭并归还焦点，传入的 `signal` 中止时不作答关闭。不用浏览器原生 `confirm()` |
 | [src/assistant-text-html.ts](src/assistant-text-html.ts)、[src/assistant-text-parts.ts](src/assistant-text-parts.ts) | Assistant 正文、代码与审查的 Host HTML 投影；原始文字始终转义，浏览器只绑定阅读与决定操作 |
 
 可对照现有调用方 [apps/local-host/src/workbench-renderer.ts](../local-host/src/workbench-renderer.ts) 阅读装配方式。

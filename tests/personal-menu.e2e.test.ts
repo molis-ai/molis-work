@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { openGoalBrowser } from './fixtures/goal-browser.js';
+import { pageConfirmAnswerer } from './fixtures/page-dialog-answers.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { REVIEW_EVIDENCE, shouldSaveReviewScreenshots } from './fixtures/review-evidence.js';
 
@@ -325,7 +326,7 @@ test('ASR-04/05 account switching waits for the Host preparation and cancellatio
     const original=window.fetch.bind(window), Source=window.EventSource;
     window.preparationProbe={confirm:false,acks:0,cancels:0,logins:0,connections:0};
     const probe=window.preparationProbe;
-    window.confirm=()=>probe.confirm;
+    window.pageConfirmAnswer=()=>probe.confirm;
     window.open=()=>({closed:false,opener:null,location:{replace(){}},close(){this.closed=true;}});
     window.EventSource=function(url,options){
       if(new URL(url,location.href).pathname==='/api/personal/events'){probe.connections++;return probe.events={close(){}};}
@@ -344,6 +345,7 @@ test('ASR-04/05 account switching waits for the Host preparation and cancellatio
       if(url.pathname==='/api/personal/switch'){probe.logins++;return Promise.resolve(Response.json({loginUrl:location.origin+'/health',loginAttempt:'prepared-attempt'}));}
       return original(input,init);
     };
+    ${pageConfirmAnswerer}
   }`},sessionId);
   await navigate(()=>command('Page.navigate',{url:origin+'/projects/'+projectId+'/'},sessionId));
   await waitFor("document.querySelector('[data-personal-name]')?.textContent==='Alice' && window.preparationProbe.events");
@@ -353,7 +355,14 @@ test('ASR-04/05 account switching waits for the Host preparation and cancellatio
   await waitFor("window.preparationProbe.cancels===1 && !document.querySelector('[data-personal-action=switch]').disabled");
   assert.equal(await evaluate("window.preparationProbe.logins"),0);
   assert.equal(await evaluate("molisWorkAccountTransition.preparing"),false);
-  await evaluate("window.preparationProbe.confirm=true");
+  // The question is asked inside the page, so a preparation cancelled while it is open (here the Host's) closes it unanswered.
+  await evaluate("window.pageConfirmAnswer=()=>new Promise(()=>{})");
+  await click('[data-personal-action=switch]');
+  await waitFor("Boolean(document.querySelector('dialog[data-page-dialog=confirm][open]'))");
+  await evaluate("window.preparationProbe.preparation=null;window.preparationProbe.events.onmessage({data:JSON.stringify({type:'cancelled',reason:'timeout',preparation:null})})");
+  await waitFor("!document.querySelector('dialog[data-page-dialog]') && !molisWorkAccountTransition.preparing && !document.querySelector('[data-personal-action=switch]').disabled");
+  assert.deepEqual(await evaluate("[window.preparationProbe.acks, window.preparationProbe.logins]"),[0,0],'a dialog closed by the cancellation acknowledges nothing');
+  await evaluate("window.pageConfirmAnswer=()=>window.preparationProbe.confirm;window.preparationProbe.confirm=true");
   await click('[data-personal-action=switch]');
   await waitFor("window.preparationProbe.acks===1");
   assert.equal(await evaluate("window.preparationProbe.logins"),0,'this page ACK cannot substitute for other Host participants');
@@ -381,7 +390,7 @@ for (const intent of ['switch', 'logout'] as const) test(`ASR-04 ${intent} asks 
   await command('Page.addScriptToEvaluateOnNewDocument',{source:`{
     const original=window.fetch.bind(window), Source=window.EventSource;
     const probe=window.preparationProbe={confirm:false,asked:[],acks:0,cancels:0,sent:0};
-    window.confirm=message=>{probe.asked.push(message);if(probe.confirm)probe.dwell?.();return probe.confirm;};
+    window.pageConfirmAnswer=message=>{probe.asked.push(message);if(!probe.confirm)return false;probe.dwell?.();return new Promise(resolve=>probe.later(()=>resolve(true),50));};
     // A Cache write that never lands, before the page wraps Cache.put for its account (account-cache.ts).
     const put=Cache.prototype.put;Cache.prototype.put=function(request,response){return String(request).endsWith('/stuck-draft')?new Promise(()=>{}):put.call(this,request,response);};
     window.open=()=>({closed:false,opener:null,location:{replace(){}},close(){this.closed=true;}});
@@ -403,13 +412,13 @@ for (const intent of ['switch', 'logout'] as const) test(`ASR-04 ${intent} asks 
       if(url.pathname==='/api/personal/${intent}'){probe.sent++;return new Promise(()=>{});}
       return original(input,init);
     };
+    ${pageConfirmAnswerer}
   }`},sessionId);
   await navigate(()=>command('Page.navigate',{url:origin+'/projects/'+projectId+'/'},sessionId));
   await waitFor("document.querySelector('[data-personal-name]')?.textContent==='Alice' && window.preparationProbe.events");
   // An input that saves to the page's draft cache hands a Cache write that never lands; nothing else on the page is unsaved. The page's deadline
   // is shortened to now; the 30 seconds other windows have to answer (account-cohort.ts) are kept, and the person going ahead
-  // reads the question for longer than that: every such wait already running is overdue the moment they answer, as a real
-  // confirm leaves it.
+  // reads the question for longer than that: every such wait already running runs out while the question is still open.
   await evaluate(`(() => {
     document.addEventListener('molis-work:draft-flush', event => event.detail.waitUntil(caches.open('molis-plugin-page:probe:drafts').then(cache => cache.put('/stuck-draft', new Response('typed')))));
     const later = window.setTimeout, stop = window.clearTimeout, armed = new Map();
@@ -420,6 +429,7 @@ for (const intent of ['switch', 'logout'] as const) test(`ASR-04 ${intent} asks 
       return id;
     };
     window.clearTimeout = id => { const record = armed.get(id); armed.delete(id); stop(record ? record.real : id); };
+    window.preparationProbe.later = (job, wait) => later(job, wait);
     window.preparationProbe.dwell = () => { for (const [id, record] of armed) { stop(record.real); record.real = later(() => { armed.delete(id); record.job(); }, 0); } };
   })()`);
   const late = await evaluate<string>("globalThis.t.text('workbench.personal-account.some-text-not-saved-yet-lost-leave')");

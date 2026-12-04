@@ -6,7 +6,7 @@ import { PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionDescription, type P
 import { CONNECTOR_REQUEST_SERVICES, type ConnectorRequestService } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { pluginBindingScope, type ConnectorConnectionStore } from "@molis-ai/molis-work-service-connector-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { currentPluginInvocation, type PluginConnectionDispatch, type PluginConnectionsPort, type PluginConnectionTarget, type SourceAccountPort } from "@molis-ai/molis-work-plugin-runtime";
+import { assertSourceAccountMethod, currentPluginInvocation, type PluginConnectionDispatch, type PluginConnectionsPort, type PluginConnectionTarget, type SourceAccountPort } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveApiConnection } from "./connector-access.js";
 import { lastConnectorCheck, withConnectorConnections } from "./connector-connection-store.js";
 import { withConnectorRequest } from "./connector-lifecycle.js";
@@ -139,6 +139,7 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
   return {
     async request(dispatch) {
       granted();
+      assertSourceAccountMethod(dispatch.method);
       if (!service) throw pluginRequestErrors.service_unknown(`服务 ${call.service_id} 既不在平台的请求表里，插件也没有写它的来源`);
       const what = "来源的账号", origin = reachable(service, dispatch.url, what);
       // A Home that has never saved an account has no connection to name; reading must not create its registry.

@@ -6,7 +6,7 @@ import type { ConnectorPullReceipt } from "@molis-ai/molis-work-contracts/platfo
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { ObservationOwnerSourceClass } from "@molis-ai/molis-work-contracts/services/observation";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
-import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { homeSqlitePath, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { createSourceAccountClient, type PluginConnectionTarget, type PluginConnectorPort } from "@molis-ai/molis-work-plugin-runtime";
 import { lastConnectorCheck, withConnectorConnections } from "./connector-connection-store.js";
@@ -40,7 +40,7 @@ export const supportsAccountSource = (account: Pick<ConnectorConnectionRecord, "
   account.auth_method === "token" || account.auth_method === "oauth";
 
 /** What the registry is asked with when no account is involved: the adapter and the integration's identity do not depend on one. */
-const noAccount = (source_id: string): IntegrationBinding => ({ source_id, connection_id: null, credential_ref: null, config: {} });
+const noAccount = (source_id: string): IntegrationSourceBinding => ({ source_id, connection_id: null, credential_ref: null, config: {} });
 /** Names the platform reads from the account; the Runtime client refuses them, and a Host asked anyway drops them. */
 const RESERVED = new Set(["token_refs", "connection_id", "credential_ref", "config"]);
 
@@ -207,7 +207,7 @@ function accountOf(home: string, target: PluginConnectionTarget): ConnectorConne
 /** What makes an account the same account: any of these changing is the person changing it. */
 const markerOf = (account: ConnectorConnectionRecord): string => [account.connection_id, account.updated_at, account.credential_ref, account.refresh_ref, account.expires_ref].join("\u0000");
 
-function bindingOf(account: ConnectorConnectionRecord, source_id: string, settings: Readonly<Record<string, string>> | undefined): IntegrationBinding {
+function bindingOf(account: ConnectorConnectionRecord, source_id: string, settings: Readonly<Record<string, string>> | undefined): IntegrationSourceBinding {
   const config: Record<string, unknown> = Object.fromEntries(Object.entries(settings ?? {}).filter(([key]) => !RESERVED.has(key)));
   return { source_id, connection_id: account.connection_id, credential_ref: account.credential_ref, config };
 }

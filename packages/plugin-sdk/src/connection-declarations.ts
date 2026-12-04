@@ -18,8 +18,9 @@ export function parseConnectionSlots(value: unknown, used: readonly string[]): P
 }
 
 /**
- * `integrates`: the Manifest declares `integrations`. Then `connections:use` may stand without slots: it is what lets its sources use the
+ * `integrates`: the Manifest declares an integration of kind `source`. Then `connections:use` may stand without slots: it is what lets its sources use the
  * account the person picked for them (`ConnectorCallControl.account`, S-95, C7), and that account is chosen on the source, not in a slot.
+ * No other integration kind is handed an account, so a Manifest whose integrations are all of another kind still has to name its slots.
  */
 export function connectionDeclarationProblems(value: unknown, permissions: ReadonlySet<string>, used?: readonly string[], integrates = false): string[] {
   const declaresPermission = permissions.has(PLUGIN_CONNECTIONS_PERMISSION);

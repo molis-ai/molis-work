@@ -153,6 +153,14 @@ export interface SourceAccountPort {
 }
 
 /**
+ * A source call's account is read-only (S-95, C7): a pull changes nothing at the service, so only GET and HEAD leave. Asked by the
+ * integration's client and again by the Host's side that sends (`sourceAccountRequests`), so neither relies on the other.
+ */
+export function assertSourceAccountMethod(method: string | undefined): void {
+  if (method !== "GET" && method !== "HEAD") throw errors.connections_read_only("来源拉取只能发 GET 或 HEAD 请求");
+}
+
+/**
  * The account one source call hands its integration (`ConnectorCallControl.account`, S-95): read-only (GET and HEAD: a pull changes
  * nothing at the service), checked as a slot's request is, and only while the call lasts. A call that has ended refuses with its own
  * reason (the pull cancelled, the integration switched off or removed); the integration learns whether the source has an account, its
@@ -167,7 +175,7 @@ export function createSourceAccountClient(port: SourceAccountPort, call: Connect
       // Only the fields a source request has: a record key or a signal of the integration's own is not read.
       const checked = connectionRequest({ url: request?.url, ...(request?.method === undefined ? {} : { method: request.method }),
         ...(request?.headers === undefined ? {} : { headers: request.headers }), ...(request?.body === undefined ? {} : { body: request.body }) } as PluginConnectionRequest);
-      if (checked.method !== "GET" && checked.method !== "HEAD") throw errors.connections_read_only("来源拉取只能发 GET 或 HEAD 请求");
+      assertSourceAccountMethod(checked.method);
       await beforeEffect();
       const response = await port.request({ ...checked, signal: call.signal, beforeEffect, current });
       await beforeEffect();

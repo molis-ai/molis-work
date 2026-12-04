@@ -20,7 +20,7 @@ export function createGithubIntegrationPlugin(input: { providerFor(binding: Inte
 }
 ```
 
-插件只启动一次；每个来源绑定时问一次 `createProvider(context, binding)`。`binding` 是 `{ source_id, connection_id, credential_ref, config }`，只有引用、没有密钥，连接是来源已经绑定的那一条，不是按服务去查的。来源的配置变了不用重启，下一次绑定就拿到新值。可选的 `presentAccount(cursor, currentAccountLabel, binding)` 说一次拉取之后来源的账号怎样显示：返回 `{ account_label, …要写进来源配置的字段 }`，返回 `null` 或不写这一项，来源的账号与配置都不变；Feed 照它写，宿主不按集成名选。
+插件只启动一次；每个来源绑定时问一次 `createProvider(context, binding)`。`binding` 是 `{ source_id, connection_id, credential_ref, has_account, config }`，没有密钥。安装的集成包拿到的 `connection_id`、`credential_ref` 都是 `null`，只凭 `has_account` 知道来源有没有选账号；要带账号发请求，用拉取时的 `control.account?.request(...)`。来源的配置变了不用重启，下一次绑定就拿到新值。可选的 `presentAccount(cursor, currentAccountLabel, binding)` 说一次拉取之后来源的账号怎样显示：返回 `{ account_label, …要写进来源配置的字段 }`，返回 `null` 或不写这一项，来源的账号与配置都不变；Feed 照它写，宿主不按集成名选。
 
 ## 声明：服务和集成
 

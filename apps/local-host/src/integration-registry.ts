@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { IntegrationDriverDefinition } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import type { PluginContribution, PluginDefinition, PluginIntegrationContribution, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { IntegrationBinding, IntegrationKind, OAuthGrant, PluginAuthMethodDeclaration, PluginConnectionServiceDeclaration, PluginMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { IntegrationBinding, IntegrationKind, IntegrationSourceBinding, OAuthGrant, PluginAuthMethodDeclaration, PluginConnectionServiceDeclaration, PluginMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { assertContributionMatchesManifest, installIdentity, resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { checkedSourcePresentation, checkedSourcePresentationInput, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import type { SourcePresentation, SourcePresentationInput } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
@@ -59,6 +59,19 @@ export interface SourceAccountScope {
   readonly origins?: readonly string[];
   readonly install_id: string | undefined;
   granted(permission: string): boolean;
+}
+
+/**
+ * What a driver is handed of a source's binding (S-95, C7): an installed package gets whether the source has an account and never its
+ * connection id or credential reference; its pulls reach the account only through `ConnectorCallControl.account`. A driver of the Host's
+ * build still gets both until its `ConnectorSourceAccount.credential()` goes (transitional, removed with N9; then every driver gets the
+ * package's shape).
+ */
+function handedBinding(driver: IntegrationDriver, binding: IntegrationSourceBinding): IntegrationBinding {
+  const has_account = binding.connection_id !== null;
+  return driver.declarer
+    ? { source_id: binding.source_id, connection_id: null, credential_ref: null, has_account, config: binding.config }
+    : { ...binding, has_account };
 }
 
 /** What answers for an integration now: the same contribution, whether the Host's build or an installed code package handed it over. */
@@ -287,7 +300,7 @@ export class IntegrationRegistry {
   }
 
   /** The driver and adapter of one source of an integration. A missing integration, or one of another kind, is unavailable. */
-  async bind(integrationId: string, kind: IntegrationKind, binding: IntegrationBinding,
+  async bind(integrationId: string, kind: IntegrationKind, binding: IntegrationSourceBinding,
     retain?: (validate: () => void) => void, partitionId?: string): Promise<ReturnType<PluginIntegrationContribution["bind"]>> {
     const entry = this.declarations.integration(integrationId);
     if (!entry) throw pluginErrors.integration_unavailable(`集成 ${integrationId} 不可用：没有已启用的插件登记它`);
@@ -309,7 +322,7 @@ export class IntegrationRegistry {
     retain?.(current);
     current();
     if (contribution?.kind !== "integration") throw pluginErrors.integration_unavailable(`集成 ${integrationId} 的插件没有在运行`);
-    const bound = contribution.bind(binding);
+    const bound = contribution.bind(handedBinding(driver!, binding));
     // Handed over a turn later and checked again (RAC-2615): a producer stopped before the caller holds the binding wins.
     await Promise.resolve();
     current();

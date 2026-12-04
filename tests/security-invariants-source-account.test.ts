@@ -7,13 +7,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { randomUUID } from "node:crypto";
-import type { IntegrationProviderPort, PluginContribution, PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginConnectionServiceDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { IntegrationProviderPort, PluginContribution, PluginDefinition, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { IntegrationBinding, PluginConnectionServiceDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorCallControl, SourceAccountClient } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { createConnectorSourcePort, homeIntegrationRegistry, IntegrationRegistry, PluginInstallService, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { createConnectorSourcePort, homeIntegrationRegistry, IntegrationRegistry, PluginInstallService, PluginPackageStore, sourceAccountRequests, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
-import { definePollingIntegrationPlugin, parsePluginManifest, pollingIntegrationBinding } from "@molis-ai/molis-work-plugin-sdk";
+import { definePollingIntegrationPlugin, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { newPublisher } from "./fixtures/code-package.js";
 
@@ -68,7 +68,7 @@ type Sync = (control: ConnectorCallControl) => Promise<void | unknown>;
  * service, and a pull port whose requests reach only the stand-in. `sync` runs inside the package's provider with the call's control.
  */
 async function rig(t: TestContext, options: { service?: Partial<PluginConnectionServiceDeclaration> & { service_id: string }; grants?: Set<string>; privateAddresses?: boolean;
-  manifest?: Partial<PluginManifest> } = {}) {
+  manifest?: Partial<PluginManifest>; withoutBuiltins?: boolean } = {}) {
   const stand = await standIn(t, [HOST, "other.example-feed.com"]);
   const home = await mkdtemp(join(tmpdir(), "source-account-home-")); t.after(() => rm(home, { recursive: true, force: true }));
   const service = options.service ?? { service_id: SERVICE, origins: [ORIGIN] };
@@ -85,11 +85,20 @@ async function rig(t: TestContext, options: { service?: Partial<PluginConnection
       return (answer ?? { ok: true, mode: "live", items: [{ externalId: "n1", title: "t" }], cursor: "c1" }) as never;
     },
   };
-  const contribution = { kind: "integration", bind: () => pollingIntegrationBinding({ manifest, provider }),
-    presentSource(...args: unknown[]) { presented.push(args); return { home_url: null, conditional_request: "not-fetched" }; } } as PluginContribution;
+  // The package as an author writes it with the SDK: `createProvider` is handed whatever binding the registry gives the package.
+  const handed: IntegrationBinding[] = [];
+  const contributionOf = (declared: PluginManifest): Promise<PluginContribution> => definePollingIntegrationPlugin({ manifest: declared,
+    createProvider(_context: unknown, binding: IntegrationBinding) { handed.push(binding); return provider; },
+    presentSource(...args: unknown[]) { presented.push(args); return { home_url: null, conditional_request: "not-fetched" }; } } as never).start({} as never) as Promise<PluginContribution>;
+  const contribution = await contributionOf(manifest);
   const grants = options.grants ?? new Set(["connections:use"]);
-  const registry = await homeIntegrationRegistry(home);
+  const registry = options.withoutBuiltins ? new IntegrationRegistry() : await homeIntegrationRegistry(home);
   const attach = async () => assert.equal(await registry.attach(manifest, install_id, () => contribution, () => alive, null, PROJECT, permission => grants.has(permission)), true);
+  /** Attaches `declared` as this installation's Manifest from now on, as installing a new version of the package does. */
+  const attachManifest = async (declared: PluginManifest) => {
+    const next = await contributionOf(declared);
+    assert.equal(await registry.attach(declared, install_id, () => next, () => alive, null, PROJECT, permission => grants.has(permission)), true);
+  };
   await attach();
   const requests = options.privateAddresses ? { lookup: stand.lookup, testServer: stand.testServer } : { lookup: stand.lookup, allowAddress: () => true, testServer: stand.testServer };
   const port = createConnectorSourcePort({ home, registry: async () => registry, requests });
@@ -112,7 +121,7 @@ async function rig(t: TestContext, options: { service?: Partial<PluginConnection
     const receipt = await pull().catch((error: unknown) => ({ failed: error }));
     return { ...outcome, receipt };
   };
-  return { ...stand, home, registry, manifest, plugin_id, install_id, account, connect, bind, unbind, attach, abort, within, grants, presented, pull,
+  return { ...stand, home, registry, manifest, plugin_id, install_id, account, connect, bind, unbind, attach, attachManifest, abort, within, grants, presented, handed, pull,
     setSync: (next: Sync) => { sync = next; }, setAlive: (value: boolean) => { alive = value; }, synced: () => synced };
 }
 
@@ -134,6 +143,17 @@ test("S-95 C7 RAC-895: a source call's account sends a GET or HEAD to the packag
   const result = (receipt as { result?: { ok?: boolean; events?: Array<{ provider_dedupe_id: string }> } }).result;
   assert.equal(result?.ok, true, JSON.stringify(receipt));
   assert.deepEqual(result?.events?.map(event => event.provider_dedupe_id), ["n1"]);
+});
+
+test("S-95 C7 RAC-895: an installed package's createProvider is told only that its source has an account, never the connection id or credential reference", { timeout: 60_000 }, async t => {
+  const f = await rig(t);
+  const { value } = await f.within(async account => (await account.request({ url: `${ORIGIN}/feed` })).status);
+  assert.equal(value, 200);
+  assert.equal(f.handed.length, 1);
+  const [given] = f.handed;
+  assert.deepEqual(given, { source_id: given!.source_id, connection_id: null, credential_ref: null, has_account: true, config: {} });
+  const text = JSON.stringify(f.handed);
+  for (const secret of [f.account.connection_id, f.account.credential_ref!, BEARER]) assert.equal(text.includes(secret), false, secret);
 });
 
 test("S-95 C7 RAC-895: a pull whose answer does not fit is refused whole, and nothing of it is taken", { timeout: 60_000 }, async t => {
@@ -172,6 +192,52 @@ test("S-95 C7: a source call's account is read-only: POST, PUT, PATCH and DELETE
     assert.ok(code("plugin.connections_read_only")(error), `${method}: ${String(error)}`);
   }
   assert.deepEqual(f.seen, []);
+});
+
+test("S-95 C7: the Host's side of a source account refuses anything but GET and HEAD by itself, whatever reaches it, and sends nothing", { timeout: 60_000 }, async t => {
+  const f = await rig(t);
+  const port = sourceAccountRequests(f.home, { connection_id: f.account.connection_id, service_id: SERVICE, origins: [ORIGIN], install_id: f.install_id, granted: () => true },
+    { lookup: f.lookup, allowAddress: () => true, testServer: f.testServer });
+  for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) {
+    await assert.rejects(port.request({ url: new URL(`${ORIGIN}/feed`), method, headers: {}, body: "{}", signal: new AbortController().signal, current() {}, async beforeEffect() {} }),
+      code("plugin.connections_read_only"), method);
+  }
+  assert.deepEqual(f.seen, []);
+});
+
+test("S-95 C7: a source request may not write a credential or transport header of its own (private-token, x-figma-token, host, transfer-encoding); nothing is sent", { timeout: 60_000 }, async t => {
+  const f = await rig(t);
+  for (const headers of <Array<Record<string, string>>>[{ "private-token": "x" }, { "X-Figma-Token": "x" }, { host: "other.example-feed.com" }, { "transfer-encoding": "chunked" }]) {
+    const { error } = await f.within(account => account.request({ url: `${ORIGIN}/feed`, headers }));
+    assert.ok(code("plugin.connections_request_invalid")(error), `${JSON.stringify(headers)}: ${String(error)}`);
+  }
+  assert.deepEqual(f.seen, []);
+});
+
+test("S-95 C7: an address that only looks like the declared origin (credentials in it, a trailing dot, a backslash, a look-alike letter) is refused; the declared origin's explicit :443 is the same origin", { timeout: 60_000 }, async t => {
+  const f = await rig(t);
+  const refused: Array<[string, string]> = [
+    [`https://user:secret@${HOST}/feed`, "plugin.connections_request_invalid"],
+    [`https://${HOST}./feed`, "connector.plugin_requests.origin_refused"],
+    [`https://other.example-feed.com\\@${HOST}/feed`, "connector.plugin_requests.origin_refused"],
+    ["https://\u0430pi.example-feed.com/feed", "connector.plugin_requests.origin_refused"],
+  ];
+  for (const [url, expected] of refused) {
+    const { error } = await f.within(account => account.request({ url }));
+    assert.ok(code(expected)(error), `${url}: ${String(error)}`);
+  }
+  assert.deepEqual([...f.seen], []);
+  const { value } = await f.within(account => account.request({ url: `${ORIGIN}:443/feed` }));
+  assert.equal(value?.status, 200);
+  assert.deepEqual(f.seen.map(row => [row.host, row.path, row.authorization]), [[HOST, "/feed", `Bearer ${BEARER}`]]);
+});
+
+test("S-95 C7: a redirect from one declared origin to another is followed without the credential", { timeout: 60_000 }, async t => {
+  const OTHER = "https://other.example-feed.com";
+  const f = await rig(t, { service: { service_id: SERVICE, origins: [ORIGIN, OTHER] } });
+  const { value, error } = await f.within(account => account.request({ url: `${ORIGIN}/redirect?to=${encodeURIComponent(`${OTHER}/next`)}` }));
+  assert.equal(value?.status, 200, String(error));
+  assert.deepEqual(f.seen.map(row => [row.host, row.path?.split("?")[0], row.authorization]), [[HOST, "/redirect", `Bearer ${BEARER}`], ["other.example-feed.com", "/next", undefined]]);
 });
 
 test("S-95 C7 RAC-2464: the account of a call that has ended (finished or cancelled) refuses with the call's own reason and sends nothing", { timeout: 60_000 }, async t => {
@@ -214,7 +280,7 @@ test("S-95 C7 T-134 S-104 RAC-2524 RAC-2527: a connection pinned to another inst
   });
   assert.equal(value, undefined);
   assert.ok(code("connector.plugin_requests.connection_unavailable")(error), String(error));
-  assert.deepEqual(f.seen, []);
+  assert.deepEqual([...f.seen], []);
   // A connection pinned to this installation works: the pin is the installation's, not the service id's.
   const own = f.connect();
   withConnectorConnections(f.home, store => store.declarers.pin(own.connection_id, { plugin_id: f.plugin_id, install_id: f.install_id, plugin_title: "Feed package" }));
@@ -262,17 +328,17 @@ test("S-95 C7: a redirect to an origin the request may not reach (another host, 
 });
 
 test("S-95 C7: a service the platform's request table has always uses the table's origins; the package's own origins for that name receive nothing", { timeout: 60_000 }, async t => {
-  // `stripe` is in the table (`https://api.stripe.com`). A package that declares it with its own origin does not move the credential there.
-  let f: Awaited<ReturnType<typeof rig>>;
-  try { f = await rig(t, { service: { service_id: "stripe", origins: [ORIGIN] } }); }
-  catch (error) {
-    // The registry may refuse the declaration outright (a service of that name is the Host's): the credential then has nowhere to go at all.
-    assert.ok(code("plugin.integration_declaration_conflict")(error) || code("plugin.declaration_invalid")(error), String(error));
-    return;
-  }
+  // `stripe` is in the table (`https://api.stripe.com`). In a Home the name is held by the plugin that ships it (the next test), so this
+  // runs in a registry with no built-ins, where the package's declaration attaches: its own origin for that name still receives nothing.
+  const f = await rig(t, { service: { service_id: "stripe", origins: [ORIGIN] }, withoutBuiltins: true });
+  assert.equal(f.registry.integration("stripe")?.plugin_id, f.plugin_id, "the package's declaration of the table service was attached");
   const { error } = await f.within(account => account.request({ url: `${ORIGIN}/feed` }));
   assert.ok(code("connector.plugin_requests.origin_refused")(error), String(error));
   assert.deepEqual(f.seen, []);
+});
+
+test("S-95 C7: in a Home, a package declaring a service of the platform's request table is refused, since the plugin that ships that service holds its name; it attaches nothing", { timeout: 60_000 }, async t => {
+  await assert.rejects(rig(t, { service: { service_id: "stripe", origins: [ORIGIN] } }), code("plugin.integration_declaration_conflict"));
 });
 
 test("S-95 C7: a service neither in the platform's request table nor given origins by its package is refused as unknown", { timeout: 60_000 }, async t => {
@@ -284,11 +350,11 @@ test("S-95 C7: a service neither in the platform's request table nor given origi
 
 test("S-95 C7: credential and cookie headers written by the package are refused; a record key or signal of its own is not read", { timeout: 60_000 }, async t => {
   const f = await rig(t);
-  for (const headers of [{ authorization: "Bearer someone-else" }, { Cookie: "session=x" }, { "proxy-authorization": "Basic eA==" }]) {
+  for (const headers of <Array<Record<string, string>>>[{ authorization: "Bearer someone-else" }, { Cookie: "session=x" }, { "proxy-authorization": "Basic eA==" }]) {
     const { error } = await f.within(account => account.request({ url: `${ORIGIN}/feed`, headers }));
     assert.ok(code("plugin.connections_request_invalid")(error), `${JSON.stringify(headers)}: ${String(error)}`);
   }
-  assert.deepEqual(f.seen, []);
+  assert.deepEqual([...f.seen], []);
   const own = new AbortController(); own.abort(new Error("the package's own signal"));
   const { value } = await f.within(account => account.request({ url: `${ORIGIN}/feed`, record_key: "src-2", signal: own.signal } as never));
   assert.equal(value?.status, 200);
@@ -339,11 +405,14 @@ test("S-95 C7 RAC-2507: a source presentation is a pure call: the package gets t
   assert.deepEqual(f.seen, []);
 });
 
-test("S-95 C7: an integration package may ask for connections:use without slots; any other plugin still has to name its slots", () => {
+test("S-95 C7: a source integration may ask for connections:use without slots; any other integration kind or plugin still has to name its slots", () => {
   const manifest = packageManifest(randomUUID(), { service_id: SERVICE, origins: [ORIGIN] });
   assert.doesNotThrow(() => parsePluginManifest(manifest));
+  const refused = (value: unknown) => assert.throws(() => parsePluginManifest(value), (error: unknown) => code("plugin.declaration_invalid")(error) && /connections\.slots/u.test(String((error as Error).message)));
+  // Only a source reaches its account through the pull's own call; a document import or web search names its slots as any plugin does.
+  for (const kind of ["document_import", "web_search"] as const) refused({ ...manifest, integrations: [{ integration_id: `${SERVICE}-${kind}`, kind, service_id: SERVICE }] });
   const { integrations: _integrations, connection_services: _services, ...app } = manifest;
-  assert.throws(() => parsePluginManifest({ ...app, kind: "app" }), /connections\.slots/u);
+  refused({ ...app, kind: "app" });
 });
 
 test("S-95 C7: an installed code package (execution sandbox) is never started as a driver of the Host's build, and nothing of it is registered", async () => {
@@ -364,7 +433,7 @@ test("S-95 C7: the install preview lists the exact origins of each service the p
   const home = await mkdtemp(join(tmpdir(), "c7-preview-origins-")), registry = new IntegrationRegistry(); t.after(() => rm(home, { recursive: true, force: true }));
   const install = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(home),
     assertIntegrationsFree: async value => registry.assertFree(value), installed: async () => [], control: async () => ({ state: "disabled" }),
-    installInProject: async () => undefined, installInHome: async () => undefined });
+    installInProject: async () => undefined });
   const publisher = newPublisher(), caller = { project_id: "c7-preview", actor_id: "person" };
   const own = await install.preview({ bundle: integrationPackage(publisher, { origins: ["https://api.example-feed.com", "https://files.example-feed.com:8443"] }) }, caller);
   assert.deepEqual(own.origins, [{ service_id: "example-feed", title: "Example feed", origins: ["https://api.example-feed.com", "https://files.example-feed.com:8443"] }]);
@@ -373,21 +442,31 @@ test("S-95 C7: the install preview lists the exact origins of each service the p
 });
 
 test("S-95 C7: an upgrade's preview marks the origins the installed version lacks, and until the person confirms it they receive nothing while the installed origins keep working", { timeout: 60_000 }, async t => {
+  // The install service, its kept packages and the registry the pulls go through are the real ones: confirming attaches the confirmed
+  // version's Manifest to the same registry, as the project's supervisor does.
   const f = await rig(t), publisher = newPublisher(), ADDED = "https://other.example-feed.com";
-  const next = integrationPackage(publisher, { pluginId: f.plugin_id, version: "1.1.0", origins: [ORIGIN, ADDED] });
-  const signature = next.payload.manifest.publisher.signature;
-  const installedRow = { record: { plugin_id: f.plugin_id, publisher_signature: signature, version: "1.0.0", state: "enabled" } };
-  const install = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(),
-    packages: { load: () => ({ packaged: { manifest: { ...f.manifest, publisher: { ...f.manifest.publisher, signature } } } }) } as unknown as PluginPackageStore,
-    assertIntegrationsFree: async () => {}, installed: async () => [installedRow] as never, control: async () => ({ state: "disabled" }),
-    installInProject: async () => undefined, installInHome: async () => undefined });
-  const preview = await install.preview({ bundle: next }, { project_id: PROJECT, actor_id: "person" });
+  const rows: Array<{ record: PluginInstanceRecord; manifest: PluginManifest }> = [];
+  const install = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(f.home),
+    assertIntegrationsFree: async value => f.registry.assertFree(value), installed: async () => [...rows], control: async () => ({ state: "disabled" }),
+    installInProject: async (_project, release) => {
+      const manifest = release.packaged!.manifest;
+      rows.splice(0, rows.length, { record: { plugin_id: manifest.plugin_uuid, publisher_signature: manifest.publisher.signature, version: manifest.version, state: "running" } as PluginInstanceRecord, manifest });
+      await f.attachManifest(manifest);
+    } });
+  const who = { project_id: PROJECT, actor_id: "person" }, request = (url: string) => f.within(account => account.request({ url }));
+  const first = await install.preview({ bundle: integrationPackage(publisher, { pluginId: f.plugin_id, origins: [ORIGIN] }) }, who);
+  await install.confirm({ preview_id: first.preview_id, consent: true }, who);
+  assert.equal((await request(`${ORIGIN}/feed`)).error, undefined, "the installed version's origin works");
+  const preview = await install.preview({ bundle: integrationPackage(publisher, { pluginId: f.plugin_id, version: "1.1.0", origins: [ORIGIN, ADDED] }) }, who);
   assert.deepEqual(preview.origins, [{ service_id: SERVICE, title: "Example feed", origins: [ORIGIN, ADDED], added: [ADDED] }]);
   // The preview is held, not confirmed: the installation still has only what its installed version declared.
-  const added = await f.within(account => account.request({ url: `${ADDED}/feed` }));
+  const sent = f.seen.length, added = await request(`${ADDED}/feed`);
   assert.ok(code("connector.plugin_requests.origin_refused")(added.error), String(added.error));
-  assert.deepEqual(f.seen, [], "a newly declared origin receives nothing before the person has seen and confirmed it");
-  const kept = await f.within(account => account.request({ url: `${ORIGIN}/feed` }));
-  assert.equal(kept.error, undefined, String(kept.error));
-  assert.deepEqual(f.seen.map(({ host, authorization }) => ({ host, authorization })), [{ host: HOST, authorization: `Bearer ${BEARER}` }]);
+  assert.equal(f.seen.length, sent, "a newly declared origin receives nothing before the person has seen and confirmed it");
+  assert.equal((await request(`${ORIGIN}/feed`)).error, undefined, "the installed origin keeps working");
+  await install.confirm({ preview_id: preview.preview_id, consent: true }, who);
+  const confirmed = await request(`${ADDED}/feed`);
+  assert.equal(confirmed.error, undefined, String(confirmed.error));
+  assert.deepEqual(f.seen.slice(-1).map(({ host, authorization }) => ({ host, authorization })), [{ host: "other.example-feed.com", authorization: `Bearer ${BEARER}` }],
+    "confirmed, the added origin receives the person's credential");
 });

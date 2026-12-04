@@ -327,6 +327,34 @@ test("DraftStore: a store that never read a key does not write over another stor
   assert.equal(tab.state, "ready");
 });
 
+test("DraftStore: a write built on an earlier one that failed gives that failure's reason, not a change elsewhere", async (t) => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
+  const storage = drafts(), swap = storage.compareAndSwap.bind(storage);
+  let reason = "", calls = 0;
+  storage.compareAndSwap = async (key, expected, value) => {
+    calls += 1;
+    if (calls === 1) { await settled(); throw new Error("Draft too large"); }
+    return swap(key, expected, value);
+  };
+  const store = new DraftStore(storage, { changed: (_state, why) => { reason = why; } });
+  const first = store.write("k", "one"), second = store.write("k", "one two");
+  await assert.rejects(first, /Draft too large/);
+  await assert.rejects(second, /Draft too large/, "the key never changed elsewhere: the write it built on was not made");
+  assert.equal(reason, "Draft too large");
+  assert.equal(storage.saved.has("k"), false);
+  await store.retry();
+  assert.equal(JSON.parse(storage.saved.get("k")!), "one two");
+});
+
+test("page drafts without the page's words (outside Workbench) give the key instead of throwing", async () => {
+  const storage = drafts(), sidebar = new DraftStore(storage), tab = new DraftStore(storage);
+  Reflect.deleteProperty(globalThis, "t");
+  try {
+    await sidebar.write("k", "sidebar");
+    await assert.rejects(tab.write("k", "tab"), /^Error: common\.form-draft\.changed-elsewhere$/);
+  } finally { Reflect.set(globalThis, "t", sdkText); }
+});
+
 test("formDraft for a record opened again keeps the first baseline, even drawn with the kept words as its default, until clear", async () => {
   // Risk: leaving a risk and opening it again in the same page draws the note typed so far as the field's default.
   const storage = drafts(), store = new DraftStore(storage), note = (value = "") => new Form([new Field("TEXTAREA", "textarea", "note", value)]);

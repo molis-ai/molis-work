@@ -26,15 +26,17 @@ export interface DraftUpdateOptions {
 }
 
 /**
- * The words the page's language entry installs in every Workbench document before its client runs (`globalThis.t`). Read from the
- * page rather than bundling the SDK's own text runtime into each plugin's client: a page keeping drafts already has it.
+ * Words from what the page's language entry installs in every Workbench document before its client runs (`globalThis.t`). Read from the
+ * page rather than bundling the SDK's own text runtime into each plugin's client: a page keeping drafts already has it. Outside
+ * Workbench (an author's own test that installed no `t`) the key stands in for the words.
  */
-const pageText = (): UiTextTool => Reflect.get(globalThis, "t") as UiTextTool;
+const words = (key: string, values?: Parameters<UiTextTool["text"]>[1]): string =>
+  (Reflect.get(globalThis, "t") as UiTextTool | undefined)?.text(key, values) ?? key;
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
 /** Another view of the same page wrote the key after this store read or wrote it, so this write was not made. */
 class DraftChanged extends Error {
-  constructor() { super(pageText().text("common.form-draft.changed-elsewhere")); }
+  constructor() { super(words("common.form-draft.changed-elsewhere")); }
 }
 /** Before it, a key's base is unknown: never this store's to write over. */
 const STALE = Symbol("stale");
@@ -75,6 +77,8 @@ export class DraftStore {
   readonly #writing = new Set<Promise<void>>();
   readonly #failures = new Map<string, { reason: string; write: boolean; retry(): Promise<unknown> }>();
   readonly #inside: Inside = { bases: new Map(), settled: new Map(), baselines: new Map() };
+  /** Each key's latest write: what it wrote and whether the key took it, so a write built on one that was not made can say why. */
+  readonly #latest = new Map<string, { raw: string | null; swapping: Promise<boolean> }>();
   constructor(storage: UiPageDrafts, options: DraftStoreOptions = {}) {
     this.#storage = storage;
     this.#changed = options.changed ?? (() => {});
@@ -103,7 +107,7 @@ export class DraftStore {
     if (existing) return existing as Promise<DraftEntry<T>>;
     const entry = this.entry<T>(key);
     const reading = this.#storage.read(key).then(raw => {
-      if (entry.saved === null) { entry.value = parsed<T>(raw); this.#inside.bases.set(key, raw); }
+      if (entry.saved === null) { entry.value = parsed<T>(raw); this.#inside.bases.set(key, raw); this.#latest.delete(key); }
       if (!this.#failures.get(key)?.write) this.#failures.delete(key);
       this.#draw();
       return entry;
@@ -122,11 +126,16 @@ export class DraftStore {
   #put<T>(entry: DraftEntry<T>, value: T | null): Promise<void> {
     const raw = value === null ? null : JSON.stringify(value), expected = this.#inside.bases.get(entry.key) ?? null;
     entry.value = value; this.#inside.bases.set(entry.key, raw);
+    const earlier = this.#latest.get(entry.key);
     const swapping = expected === STALE ? Promise.resolve(false) : this.#storage.compareAndSwap(entry.key, expected, raw);
-    return swapping.then(swapped => {
+    this.#latest.set(entry.key, { raw, swapping });
+    return swapping.then(async swapped => {
       if (swapped) return;
       // Taking a draft away leaves another view's text where it is: nothing of this view's is lost, and nothing is known to build on.
       if (value === null) { this.#inside.bases.set(entry.key, STALE); return; }
+      // Built on a write sent before this one and not made: the key did not change elsewhere, that write failed, and its reason stands.
+      const missed = earlier?.raw === expected ? await earlier.swapping.then(() => undefined, (error: unknown) => error ?? new Error(String(error))) : undefined;
+      if (missed !== undefined) throw missed;
       throw new DraftChanged();
     }, (error: unknown) => {
       // The write was not made: the next one builds on what the key held before it, as it would have without this one.
@@ -143,7 +152,7 @@ export class DraftStore {
     }, (error: unknown) => {
       // Retrying writes this view's value over whatever the key now holds: the person chose it, having been told.
       if (entry.saved === writing) {
-        const retry = async () => { this.#inside.bases.set(entry.key, await this.#storage.read(entry.key)); await this.write(entry.key, entry.value); };
+        const retry = async () => { this.#inside.bases.set(entry.key, await this.#storage.read(entry.key)); this.#latest.delete(entry.key); await this.write(entry.key, entry.value); };
         this.#failures.set(entry.key, { reason: messageOf(error), write: true, retry });
         settle(false);
       }
@@ -272,7 +281,7 @@ export function formDraft(store: DraftStore, key: string, root: HTMLElement, opt
   };
   // Fields the page drew again have lost the mark, so it is put on every edit as well as when a save settles.
   const mark = () => keepDraft(current(), kept);
-  const note = () => restoredAt === null ? "" : pageText().text("common.form-draft.restored", { time: { kind: "date", at: restoredAt, style: "relative" } });
+  const note = () => restoredAt === null ? "" : words("common.form-draft.restored", { time: { kind: "date", at: restoredAt, style: "relative" } });
   const show = () => { if (options.status) { options.status.textContent = note(); options.status.hidden = restoredAt === null; } };
   const write = (value: SavedForm | null): Promise<void> => store.write(storeKey, value);
   // Kept only while the key's latest write held: one that found the key changed by another view, or failed, takes the mark off until a

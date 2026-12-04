@@ -1,5 +1,6 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiClientScope, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { DraftStore, FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { RiskEvent, RiskLevel, RiskLink, RiskRecord, RiskRow, RiskStatus } from "../model.js";
 import type { RiskReview } from "../review.js";
 
@@ -12,7 +13,7 @@ export interface Scope extends UiClientScope {
 
 /** What the workbench hands the risk page's client. */
 export type RiskHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "root" | "mount" | "invokeAction" | "openItem" | "openPlugin" | "surfaceFor" | "view" | "confirm" | "readRefusal" | "projectTitle"> & {
+  "root" | "mount" | "drafts" | "invokeAction" | "openItem" | "openPlugin" | "surfaceFor" | "view" | "confirm" | "readRefusal" | "projectTitle"> & {
   mountPluginClient(root: HTMLElement): Scope | null;
 };
 
@@ -66,6 +67,10 @@ export interface RiskPage {
   /** The one-risk view in the side panel (design C) rather than the stage. */
   side: boolean;
   state: RiskPageState;
+  /** The page's drafts at the platform (`host.drafts`), one store for every form draft it keeps. */
+  drafts: DraftStore;
+  /** The open risk's note, kept at the platform until it is added (`formDraft`): a reload or a language switch gives it back. */
+  note: FormDraft | null;
   render(): void;
   /** A risk action, refused or failed in the person's words. */
   call<O>(capability: string, input: unknown): Promise<O>;

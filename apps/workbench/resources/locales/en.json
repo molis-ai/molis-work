@@ -287,6 +287,8 @@
     "common.control.save": "Save",
     "common.control.undo": "Undo",
     "common.file-picker.add-file": "Add this file",
+    "common.form-draft.changed-elsewhere": "another window just changed this draft; retrying keeps what’s here",
+    "common.form-draft.restored": "Restored what you were writing · {time}",
     "common.framed-area.window-too-small": "The window is too small for this. Make it a little larger to use it here.",
     "common.generated.action-done": "{action} completed.",
     "common.generated.action-done-new-input": "{action} completed. New input has yet to be submitted.",

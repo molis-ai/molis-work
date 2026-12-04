@@ -1,4 +1,5 @@
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
+import { DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { renderToast } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { RiskHost, RiskPage, RiskPageState } from "./types.js";
 
@@ -58,7 +59,7 @@ export function riskPage(host: RiskHost, render: (page: RiskPage) => void): Risk
   scope.own(() => { style.remove(); toasts.remove(); });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const page: RiskPage = {
-    host, scope, root, body, side: root.hasAttribute("data-risk-side"), state: initialState(),
+    host, scope, root, body, side: root.hasAttribute("data-risk-side"), state: initialState(), drafts: new DraftStore(host.drafts), note: null,
     render: () => { if (scope.alive) render(page); },
     async call<O>(capability: string, input: unknown): Promise<O> {
       const version = VERSIONS[capability];

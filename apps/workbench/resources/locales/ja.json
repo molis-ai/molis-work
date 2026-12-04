@@ -287,6 +287,8 @@
     "common.control.save": "保存",
     "common.control.undo": "元に戻す",
     "common.file-picker.add-file": "ローカルファイルを追加",
+    "common.form-draft.changed-elsewhere": "別の画面でこの下書きが変更されました。再試行するとここの内容で上書きします",
+    "common.form-draft.restored": "書きかけの内容を戻しました · {time}",
     "common.framed-area.window-too-small": "ウィンドウが小さすぎて表示できません。少し大きくするとここで操作できます。",
     "common.generated.action-done": "{action}を完了しました。",
     "common.generated.action-done-new-input": "{action}を完了しました。新しい入力はまだ送信されていません。",

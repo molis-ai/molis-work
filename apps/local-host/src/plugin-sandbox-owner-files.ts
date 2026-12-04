@@ -3,7 +3,7 @@ import { pluginErrors, type PluginDefinition, type PluginOwnerFilesClient, type 
 import { createPluginOwnerFilesClient } from "@molis-ai/molis-work-plugin-runtime";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ensureOwnerFilesBase, isOwnerFilesSegment, removeOwnerFiles } from "@molis-ai/molis-work-storage";
+import { isOwnerFilesSegment, preparedOwnerFilesBase, removeOwnerFiles } from "@molis-ai/molis-work-storage";
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 
 // The declared files of a plugin (`owner_files`, S-64): the one path rule for an owner's files, `<root>/plugin-files/<owner>/` in `packages/storage`
@@ -31,7 +31,8 @@ export function ownerFilesRoot(homeDirectory: string, projectId: string | null):
 
 /**
  * A plugin's declared files (`owner_files`, S-64), for every plugin alike, shipped or installed: under `<root>/plugin-files/<plugin_uuid>/`, where
- * the root is the partition the instance runs in (the Home for a Home instance); deleting the partition deletes them with it. A per-partition
+ * the root is the partition the instance runs in (the Home for a Home instance); the folder is made on the first write, and deleting the
+ * partition deletes it with it. A per-partition
  * instance's are its own partition's, never another's. The UUID is the one the Host started this definition under, never one the plugin names.
  * Code run in the ExtensionHost is not told where they are: its `rootPath()` is refused (RAC-354). `base` is for the trusted shell only.
  */
@@ -43,7 +44,7 @@ export function pluginOwnerFilesFor(scope: PluginOwnerFilesScope & { readonly pa
     throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_uuid} 的文件只给它在这个分区里的实例`);
   }
   if (!scope.home) throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_uuid} 声明了主人文件，但这个插件平台没有 Home`);
-  const base = ensureOwnerFilesBase(ownerFilesRoot(scope.home.directory, scope.project_id), definition.manifest.plugin_uuid);
+  const base = preparedOwnerFilesBase(ownerFilesRoot(scope.home.directory, scope.project_id), definition.manifest.plugin_uuid);
   const { client } = createPluginOwnerFilesClient(definition.manifest, declaration, openPluginOwnerFiles(base, declaration),
     { install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: permission => context.requireGrant(permission) },
     definition.execution === "sandbox" ? undefined : base);

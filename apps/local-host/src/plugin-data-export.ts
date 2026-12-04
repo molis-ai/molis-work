@@ -247,10 +247,9 @@ function readOwnerFileSnapshots(
   if (projectId !== null && isHomeScoped) {
     throw new ActionError("actions.scope_mismatch", `插件 ${manifest.plugin_uuid} 的 Home 级文件不按项目隔离，不能在项目范围内导出`);
   }
-  const installation = builtinPartition ? installIdentity(manifest) : scopeRecord?.sandboxInstallId;
-  const base = installation ? checkedOwnerFilesBase(ownerFilesRoot(homeDirectory, section.scope === "project" ? projectId : null), installation)
-    : discovered.builtin ? homeDirectory : null;
-  if (!base || !existsSync(base)) return { files: [], truncated: false };
+  // A root holds one installation per UUID, so its files are the UUID's folder (`pluginOwnerFilesFor`), shipped or installed alike.
+  const base = checkedOwnerFilesBase(ownerFilesRoot(homeDirectory, section.scope === "project" ? projectId : null), manifest.plugin_uuid);
+  if (!existsSync(base)) return { files: [], truncated: false };
   const reader = openPluginOwnerFiles(base, declaration);
   const files: PluginDataFileSnapshot[] = [];
   let truncated = false;

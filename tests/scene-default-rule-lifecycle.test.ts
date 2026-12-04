@@ -30,7 +30,7 @@ function fixture(t: test.TestContext) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "declared-rules-lifecycle-")));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const probe = ownerFilesProbe("rulelife", "project"), other = ownerFilesProbe("ruleother", "project");
-  const project = ownerFilesProject(home, probe);
+  const project = ownerFilesProject(home);
   t.after(() => project.close());
   const runtime = project.platform.runtime;
   const install = (discard = false) => runtime.install({ definition: probe.withoutFiles(), deployment: "local", ...(discard ? { discard_kept_data: true } : {}) }).install;
@@ -82,7 +82,7 @@ async function twoInstalls(t: test.TestContext) {
   const testHome = await openTestHome(t, { host: { functions: OPTIONS } });
   const probe = ownerFilesProbe("rulehold", "project"), thirdParty = ownerFilesProbe("rulethird", "project");
   const [a, b] = [await testHome.createProject("项目 A"), await testHome.createProject("项目 B")];
-  const open = (entry: TestProject) => ownerFilesProject(testHome.home, probe, { file: entry.database_path, projectId: entry.project_id });
+  const open = (entry: TestProject) => ownerFilesProject(testHome.home, { file: entry.database_path, projectId: entry.project_id });
   const opened = new Set<ReturnType<typeof open>>();
   const track = (project: ReturnType<typeof open>) => { opened.add(project); return project; };
   const projectA = track(open(a)), projectB = track(open(b));

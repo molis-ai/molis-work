@@ -42,7 +42,7 @@ async function world(t: TestContext, projectCount: number) {
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: randomUUID() }));
   const open = (index: number) => {
     const project = projects[index]!;
-    const rig = opened.get(project.project_id) ?? ownerFilesProject(home, probe, { file: project.database_path, projectId: project.project_id });
+    const rig = opened.get(project.project_id) ?? ownerFilesProject(home, { file: project.database_path, projectId: project.project_id });
     opened.set(project.project_id, rig);
     return rig;
   };

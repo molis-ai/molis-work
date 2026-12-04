@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { ensureStorageSpace, personalStorageSpace, type AggregateReplicaContext } from "@molis-ai/molis-work-storage";
 import type { SyncEvent, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import {createWorkflowsActionHandlers, manualLink, newStation, workflowsActions, type WorkflowsActionPorts,, WORKFLOWS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-workflows";
+import {createWorkflowsActionHandlers, manualLink, newStation, workflowsActions, type WorkflowsActionPorts, WORKFLOWS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-workflows";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 
 function fixture(t: TestContext) {

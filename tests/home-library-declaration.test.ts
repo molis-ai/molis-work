@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { homeStores, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
+import { PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 
 // specs/archive/repository-anti-corruption/slices/pg022-manifest-declarations.md, P1: a library in the Home is declared in the plugin's
 // Manifest (`databases.home`) and nowhere else. The start entries, the build's catalog and the Host's entry types carry no `database`.
@@ -25,18 +26,15 @@ test("PLIB-11 RAC-301 a Home library is declared only in the Manifest's database
 
   const libraries = BUILTIN_PLUGIN_CATALOG.flatMap(entry => entry.manifest.databases?.home ? [entry] : []);
   // Batch 109: Work Brief moved into the partitions and Feed's holds to the platform's evidence ledger, so no shipped plugin keeps a Home library.
-  assert.deepEqual(libraries.map(entry => entry.manifest.databases!.home!.store_name), []);
+  assert.deepEqual(libraries.map(entry => entry.project_plugin_id), []);
   // Batches 107, 108 and 109: these keep a library in each partition (`databases.partition`, U2) and none in the Home.
-  assert.deepEqual(BUILTIN_PLUGIN_CATALOG.flatMap(entry => entry.manifest.databases?.partition ? [entry.manifest.databases.partition.store_name] : []).sort(),
+  assert.deepEqual(BUILTIN_PLUGIN_CATALOG.flatMap(entry => entry.manifest.databases?.partition ? [entry.project_plugin_id] : []).sort(),
     ["cognia", "dataset", "form", "images", "issues", "jelly", "lingguang", "pages", "ppt", "todo", "work-brief", "workflows"]);
-  for (const entry of BUILTIN_PLUGIN_CATALOG) {
-    assert.equal("database" in (entry.runtime ?? {}), false, `${entry.project_plugin_id}: runtime.database`);
-    assert.equal(entry.home_store?.library, undefined, `${entry.project_plugin_id}: home_store.library`);
-  }
+  for (const entry of BUILTIN_PLUGIN_CATALOG) assert.equal("database" in (entry.runtime ?? {}), false, `${entry.project_plugin_id}: runtime.database`);
+  // Every Home-level plugin library is `libraries/<plugin_uuid>.db`, one folder the Home's stores list once (no store per plugin).
+  assert.equal(homeStores().get(PLUGIN_LIBRARIES_DIRECTORY)?.owner, "apps/local-host");
   for (const { manifest } of libraries) {
-    const library = pluginSyncDatabaseDeclaration(manifest, manifest.databases!.home!), store = homeStores().get(library.store_name);
-    assert.equal(store?.owner, manifest.plugin_uuid, library.store_name);
-    assert.deepEqual(store?.library, { baseline: { version: library.version, schema: library.schema, ...library.upgrades ? { upgrades: library.upgrades } : {} } }, library.store_name);
+    const library = pluginSyncDatabaseDeclaration(manifest, manifest.databases!.home!);
     const permissions = new Set(manifest.permissions.map(item => item.permission));
     for (const permission of ["storage:private", library.read_permission, library.write_permission]) assert.ok(permissions.has(permission), `${manifest.plugin_uuid}: ${permission}`);
   }

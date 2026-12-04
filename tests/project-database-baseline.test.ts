@@ -27,7 +27,7 @@ test("PCSYNC-12 a project database at a newer version refuses before WAL or owne
 });
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
-const ledgerOf = (path: string) => { const db = new DatabaseSync(path, { readOnly: true }); try { return db.prepare("SELECT plugin_id, publisher_signature, store_name, version, tables_json FROM plugin_project_databases ORDER BY plugin_id").all().map(row => ({ ...row })); } finally { db.close(); } };
+const ledgerOf = (path: string) => { const db = new DatabaseSync(path, { readOnly: true }); try { return db.prepare("SELECT plugin_id, publisher_signature, version, tables_json FROM plugin_project_databases ORDER BY plugin_id").all().map(row => ({ ...row })); } finally { db.close(); } };
 /** The built-in project plugins that declare tables in the library, as the Host reads them from the one catalog. */
 const declaring = BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.databases?.project).map(entry => entry.manifest);
 /** What a library is once the Host has opened it: the baseline, then each declaring plugin's own statements. */
@@ -184,7 +184,7 @@ test("a new project database is made at the baseline, its plugins' tables made a
   } finally { created.close(); }
   assert.deepEqual(shapeOf(project.database_path), opened);
   const ledger = ledgerOf(project.database_path);
-  assert.deepEqual(ledger.map(row => [row.plugin_id, row.publisher_signature, row.store_name, row.version]), declaring.map(manifest => [manifest.plugin_uuid, manifest.publisher.signature, manifest.databases!.project!.store_name, manifest.databases!.project!.version]).sort());
+  assert.deepEqual(ledger.map(row => [row.plugin_id, row.publisher_signature, row.version]), declaring.map(manifest => [manifest.plugin_uuid, manifest.publisher.signature, manifest.databases!.project!.version]).sort());
 
   // Opening the project's pages starts its plugins and their owners; none of them makes a table of its own any more.
   const server = createMolisWorkWebServer({ homeDirectory: home, controlToken: "project-database-baseline-token-123456789" });

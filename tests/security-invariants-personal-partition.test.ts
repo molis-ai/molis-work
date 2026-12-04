@@ -295,7 +295,7 @@ async function backupArea(t: TestContext) {
     (await catalog.createProject({ display_name: "项目 A", actor_id: LOCAL_PERSON_ACTOR_ID })).project_id);
   return { area, home, snapshot: join(area, "snapshot"), projectA };
 }
-const NOTES = { store_name: "notes", version: 1, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);", read_permission: "notes:read", write_permission: "notes:write" };
+const NOTES = { version: 1, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);", read_permission: "notes:read", write_permission: "notes:write" };
 const writeNote = (home: string, partition: string, body: string) => {
   const library = openPartitionPluginLibrary(partitionPluginScope(home, partition, "com.example.notes", "notes-install"), home, NOTES);
   try { library.writer.prepare("INSERT INTO notes (id, body) VALUES ('n1', ?) ON CONFLICT (id) DO UPDATE SET body = excluded.body").run(body); } finally { library.close(); }

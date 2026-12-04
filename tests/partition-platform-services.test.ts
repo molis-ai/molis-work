@@ -218,7 +218,7 @@ test("UPP-34 one overview row check: what the SDK refuses to write is what the p
 
 const TODO_PLUGIN = "6ba4e034-a3f6-4c95-ba01-e127a550907a";
 const todoDb: PluginDatabaseDeclaration = {
-  store_name: "todo",
+  
   version: 1,
   schema: `CREATE TABLE todos (id TEXT PRIMARY KEY);\n${OVERVIEW_TABLE_SQL}`,
   read_permission: "todo:read",

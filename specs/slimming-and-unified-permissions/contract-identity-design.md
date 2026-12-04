@@ -23,7 +23,7 @@
 | 项 | 现在在哪 | 规模 |
 | --- | --- | --- |
 | 插件身份 | `PluginManifest.plugin_id`（反向域名，`PLUGIN_ID_PATTERN` 在 `packages/contracts/src/platform/plugin-manifest.ts`，SDK 的 `PLUGIN_ID` 在 `packages/plugin-sdk/src/plugin-id.ts`）；另有 `project_plugin_id` 短名、`install_id`、`installation_generation`、`manifest_digest`、`publisher.signature` 共六套 | `plugin_id` 字段名出现在仓内约 1,760 个文件（测试约 1,070）；`"io.molis.work.*"` 字面量出现在 777 个测试文件、约 150 个源码文件；`plugin_uuid` 0 处 |
-| 存储键与路由 | 分区库按 `store_name` 命名（`<partition>/libraries/<store_name>.db`，注释在 `plugin-database.ts`）；路由 `pluginRouteBase()` 给 `/api/plugins/<plugin_id>` | `/api/plugins/` 字面量在 365 个文件（测试 343） |
+| 存储键与路由 | 分区库与 Home 库都按插件 UUID 命名（`<root>/libraries/<plugin_uuid>.db`，contracts 的 `pluginLibraryPath`，第 113 批 S 线落地，`store_name` 已删）；路由 `pluginRouteBase()` 给 `/api/plugins/<plugin_id>` | `/api/plugins/` 字面量在 365 个文件（测试 343） |
 | 动作身份 | `capability_id` + `version`，提供方 `provider_id`；快照 `tooling/gates/actions/*.tsv` 1,257 行 | `"x@N"` 引用 546 个文件（代码约 190 处，其余在文档与测试） |
 | 权限 | 无统一类型；碎片在 `services/agent-authorizations.ts`、`agent-task-grants.ts`、`agent-delegations.ts`、`agent-delegation-actions.ts`、`platform/action-delegation.ts`、`services/project-approvals.ts`、`platform/plugin-trust.ts`（同意账本）、`platform/plugin-directory.ts` 等；`HOST_SERVICE_PERMISSIONS` 在 `apps/local-host/src/plugin-service-permissions.ts` | `PermissionScope` 等总规范 §2.4 的类型 0 处 |
 | 调用主体与效应 | `ActionCallContext`（`platform/actions.ts`）里的 `actor_kind`、`audience`、`direct_person_entry`；`ActionMetadata.effect?: "read" \| "write" \| "irreversible"` 加私有 `IRREVERSIBLE_ID` 正则猜测 | `ActionCallContext` 被 588 个文件引用；非测试构造点约 40 处（几乎全在 `apps/local-host`），测试约 534 处 |
@@ -63,7 +63,7 @@ SDK 新文件 `packages/plugin-sdk/src/plugin-uuid.ts`：`mintPluginUuid()`（`c
 | 动作提供方 | `provider_id` 的值就是 `plugin_uuid`；`ActionProvider.plugin_id` 并入 `provider_id`。今天 `resolveActionProviderId` 按信任级别给插件号、沙箱提供方号或 `install_id`，授权管理按它匹配，所以这一步会改运行期身份，不是机械改名 | X，波 3，与删安装号同一个 PR；同时改 `CapabilityRegistry` 主键为 `[provider_id, capability_id, project_id]` |
 | 调用上下文 | `calling_plugin_uuid` 改名 `calling_plugin_uuid` | C，M-ID |
 | 权限主体键 | `plugin:<plugin_uuid>` | P，波 2 起写入时直接用 |
-| 分区库 | `<partition>/libraries/<plugin_uuid>.db`，取代按 `store_name` | S，波 2 分库原语 |
+| 分区库 | `<partition>/libraries/<plugin_uuid>.db`，取代按 `store_name`（已落地：Home 库同为 `<Home>/libraries/<plugin_uuid>.db`，主人文件 `plugin-files/<plugin_uuid>/`） | S，波 2 分库原语 |
 | 路由 | `/api/plugins/<plugin_uuid>/...`（`pluginRouteBase` 不改写法，值变了自然跟着变） | M-ID 后自动生效；U 线外壳里写死的路径在波 3 动态目录时清 |
 | 同步命名空间 | `{ plugin_uuid, collection_id }`；Rust `server/src/sync/protocol.rs` 今天要求命名空间里非空的 `publisher_id`、`publisher_signature` | 去发布者字段随 X 波 2 去签名 PR 一起改（否则去签名当天同步就断）；改成 `plugin_uuid` 在 X 波 3（`BLIND-11`）。`server/src/sync` 在批次文件里没有主人，开闸前在 #1743 登记给 X |
 | `project_plugin_id` 短名 | 删除，内置登记改按 `plugin_uuid` 键 | X，波 3 |

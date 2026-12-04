@@ -646,3 +646,12 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **删掉的合同字段：** `IntegrationDrivers.order`（`packages/contracts/src/platform/integration-drivers.ts`）。Host 按登记顺序、再按每个包自己列出的顺序启动集成，不再排序；catalog 列的顺序是 RSS、GitHub、Gmail，然后是目录里的连接器。
   - **门禁读法（用户授权只此两处）：** `plugin-package-integrity.mjs` 删 `KIND_BY_FOLDER`；`translations.mjs` 的官方连接器文案主人改读 catalog 的 `CATALOG_TEXT` 与每个服务 Manifest 的 `ui.locales.text_prefix`，三种拒绝（缺文案包、主人重复、缺前缀）不变。
   - **对调用方：** 仓内只有 Host 的 `builtin-drivers.ts` 与测试读这些包；外部插件作者不受影响。快照 `tooling/gates/api/contracts/platform/integration-drivers.txt` 重生成。
+- **2026-12-04 第 113 批 S 线：插件库与主人文件只按插件 UUID 放，`store_name` 与 `home_store` 删除**（决定 70「唯一 UUID 身份」；开发前阶段原地改，不留兼容、不迁移）：
+  - **路径：** 每个插件库都是 `<根>/libraries/<plugin_uuid>.db`，分区与 Home 同一条规则：contracts `platform/plugin-identity` 的 `pluginLibraryPath(uuid)` 与新常量 `PLUGIN_LIBRARIES_DIRECTORY`，storage 的 `pluginLibraryFile(root, pluginUuid)`（UUID 以外的名字、越出根的路径、链接都拒绝）。主人文件是 `<根>/plugin-files/<plugin_uuid>/`，声明的条目直接放在里面，插件的文件夹第一次写入时才建（storage 新增 `preparedOwnerFilesBase`）；平台包用自己的包名（如 `system.shelf`、`plugin-studio`），不能是 UUID 形式。
+  - **删掉的合同：** `PluginDatabaseDeclaration.store_name`（`databases.home`／`databases.partition`）、`PluginOwnerFilesDeclaration.store_name`、`PluginRegistration.home_store`（与 `HostSurfaceRegistration` 的同名挑选）；SDK 的声明校验不再收 `store_name`，带了按未知字段拒绝。storage 的 `partitionLibraryFile(root, libraryName)` 改为 `pluginLibraryFile(root, pluginUuid)`，`openPartitionLibrary` 的 `libraryName` 改为 `pluginUuid`。宿主的 `partitionLibraryPath`、`INSTALLED_LIBRARY_NAME`、`installedHomeLibraryName` 删除。
+  - **删掉的两条拒绝：** 「插件库名不能和平台登记的库同名」（`plugin.home_database.object_taken` 的占名、账本库名不符的 `shape_mismatch`）与「同一分区两个插件不能申报同名库」。原因：一个根里一个 UUID 只有一份安装记录（安装确认时同 UUID 不能并存，RAC-1500～1502），路径只由 UUID 决定，没有可以撞上的名字。
+  - **账本：** `plugin-libraries.db` 的 `plugin_home_libraries` 只留 `(plugin_id, version, schema_digest, created_at)`；项目库账本 `plugin_project_databases` 去掉 `store_name`。
+  - **数据分区：** 插件数据导出的 `section_id` 不再取自插件的库名，改为库所在的位置（`project`、`home`、`partition`）与主人文件的 `files`。
+  - **同步：** `home-document` 绑定的 `path` 相对插件自己的文件夹 `<Home>/plugin-files/<plugin_uuid>/`，`open` 收到的是这个文件夹。
+  - **对调用方：** 仓内消费者（内置插件声明、宿主、测试夹具与 SQL 金样）同批改完；仓外无消费者。插件作者不再给库或文件夹起名，按 `skills/molis-plugin-dev/` 写。
+  - **快照：** `pnpm api:update` 重生 `contracts/platform/*`、`plugin-sdk/index` 与 `storage`。

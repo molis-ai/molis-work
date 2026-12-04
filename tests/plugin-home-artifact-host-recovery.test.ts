@@ -80,7 +80,7 @@ test("BSH-03 · the real Home owner recovers before its upgrade stamp and an off
 test("BSH-01 · the real owner refuses a nonzero pending library before starting U1", async t => {
   const f = await smallSnapshotHome(t);
   // Dataset's library in the personal partition (U2): the pending check reads every partition's pinned library.
-  const space = ensureStorageSpace(f.home), file = partitionLibraryFile(f.home, "personal", DATASET_DATABASE.store_name);
+  const space = ensureStorageSpace(f.home), file = partitionLibraryFile(f.home, "personal", DATASET_PLUGIN_ID);
   mkdirSync(dirname(file), { recursive: true });
   const db = openSqliteConnection(file);
   try {

@@ -31,8 +31,8 @@ test("RAC-324 a plugin reads and writes its files in its own start and in a time
   };
   // Installed, it holds what it declares (install means grant, batch 109), so its first start in the partition is the one that writes.
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } }), space = await f.project("Owner files");
-  const { install } = await grantPartitionFixture(f.host, space, probe.id);
-  const root = join(partitionRoot(f.home, space.project_id), "plugin-files", install.install_id, probe.owner_files.store_name);
+  await grantPartitionFixture(f.host, space, probe.id);
+  const root = join(partitionRoot(f.home, space.project_id), "plugin-files", probe.id);
   assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "seeded in start");
   fire.resolve(); await timerDone.promise;
   assert.equal(timer, "wrote"); assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "written by the timer");

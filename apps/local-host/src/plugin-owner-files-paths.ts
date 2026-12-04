@@ -1,5 +1,5 @@
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, realpathSync, type Stats } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOwnerFilesDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 
@@ -41,10 +41,11 @@ export function withOwnerFile<Result>(file: string, flags: number, kind: "file" 
 
 /**
  * The declared entries under one owner's folder (`base`, `<root>/plugin-files/<owner>/` from `packages/storage`). Binding is read-only. Only
- * an authorized writer asks for directory creation.
+ * an authorized writer asks for directory creation, the owner's folder included: it is checked like every folder below it, so a link or a
+ * file in its place is refused, and it does not exist until something is written.
  */
 export function ownerFilePaths(base: string, declaration: PluginOwnerFilesDeclaration) {
-  const root = realpathSync(base);
+  const parent = realpathSync(dirname(base)), owner = basename(base), root = join(parent, owner);
   const entries = new Map(declaration.entries.map(entry => [entry.name, entry.kind]));
   const parse = (relative: string, kind?: "file" | "directory") => {
     const parts = ownerFileSegments(relative), top = entries.get(parts[0]!);
@@ -54,8 +55,8 @@ export function ownerFilePaths(base: string, declaration: PluginOwnerFilesDeclar
     return { parts, path: join(root, ...parts), top };
   };
   const directories = (parts: readonly string[], create: boolean): boolean => {
-    let current = root;
-    for (const part of parts) {
+    let current = parent;
+    for (const part of [owner, ...parts]) {
       current = join(current, part);
       let stat = ownerFileNode(current);
       if (!stat && create) {

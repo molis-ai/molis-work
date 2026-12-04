@@ -182,7 +182,7 @@ export interface UnifiedPluginManifestSkeleton {
   readonly entrypoints: readonly { readonly deployment: "local" | "server"; readonly entrypoint: string }[];
   readonly permissions?: readonly PluginPermissionDeclaration[];
   readonly databases?: { readonly partition?: PluginPartitionDatabaseDeclaration };
-  readonly owner_files?: { readonly store_name: string };
+  readonly owner_files?: PluginOwnerFilesDeclaration; // entries + read/write permissions; the folder is named for plugin_uuid
   readonly routes?: readonly PluginRouteDeclaration[];
   readonly lifecycle?: { readonly keep_warm?: boolean; readonly idle_timeout_ms?: number; readonly stop_timeout_ms?: number };
   readonly background?: { readonly jobs?: readonly PluginJobDeclaration[]; readonly concurrency?: number };

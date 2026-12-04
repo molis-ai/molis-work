@@ -79,6 +79,17 @@ export function ensureOwnerFilesBase(root: string, owner: string): string {
   return base;
 }
 
+/**
+ * The owner's folder for a writer that makes it on its first write: the root's `plugin-files/` is made if missing (owner-only) and the
+ * owner's path checked, but the owner's own folder is left alone, so reading or starting leaves nothing on disk.
+ */
+export function preparedOwnerFilesBase(root: string, owner: string): string {
+  const base = checkedOwnerFilesBase(root, owner);
+  mkdirSync(dirname(base), { recursive: true, mode: 0o700 });
+  assertOwnPath(root, base);
+  return base;
+}
+
 /** A platform package's folder, made if missing. Its name is its own constant; one in a plugin's UUID form is refused before anything is made. */
 export function ensurePlatformOwnerFilesBase(root: string, owner: string): string {
   if (isPluginUuid(owner)) {

@@ -17,7 +17,7 @@ import { shelfTestAi } from "./shelf-test-ai.js";
  * that breaks them fails here too: a path stays inside the entries Shelf declares, and a writer answers only while its callback runs.
  */
 export function openTestShelfFiles(home: string): PluginOwnerFilesClient {
-  const root = join(resolve(home), SHELF_OWNER_FILES.store_name), entries = new Map(SHELF_OWNER_FILES.entries.map(entry => [entry.name, entry.kind]));
+  const root = join(resolve(home), "plugin-files", SHELF_PLUGIN_ID), entries = new Map(SHELF_OWNER_FILES.entries.map(entry => [entry.name, entry.kind]));
   const files = (open: () => boolean) => {
     const at = (relative: string, kind?: "file" | "directory") => {
       if (!open()) throw new ActionError("actions.expired", "文件写入作用域已结束");

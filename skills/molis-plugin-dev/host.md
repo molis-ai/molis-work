@@ -22,7 +22,7 @@ Manifest 写完不等于底栏插件切换里有入口：内置插件还要在�
 
 ### 统一分区与 Home 范围插件
 
-**所有有状态插件统一走独立分区库与单扩展进程（决定 70）**：第 109 批起构建内已无普通 Home 级插件与双实例插件，全部有状态插件（含最后 6 个原留主库的内置插件、创作台与外部插件）一律在 Manifest 声明 `databases.partition`（写法与现役 `databases.project` 相同：`store_name`、`version`、`schema`、`read_permission`、`write_permission`；没有 `databases.home`；按插件唯一 UUID 建独立分区 SQLite 文件，开启 `WAL + synchronous=NORMAL` + 懒打开长连接），彻底淘汰 `databases.project`、内置并回 `molis-work.db` 特例、发布者签名账本、`HOST_BUILD_TRUST` 信任档位与双宿主分裂。
+**所有有状态插件统一走独立分区库与单扩展进程（决定 70）**：第 109 批起构建内已无普通 Home 级插件与双实例插件，全部有状态插件（含最后 6 个原留主库的内置插件、创作台与外部插件）一律在 Manifest 声明 `databases.partition` (fields: `version`, `schema`, `read_permission`, `write_permission`; there is no library name to pick and no `databases.home`. The platform names the file for the plugin's UUID alone, `<partition root>/libraries/<plugin_uuid>.db`, and opens it in `WAL + synchronous=NORMAL`, lazily, on a long-lived connection)，彻底淘汰 `databases.project`、内置并回 `molis-work.db` 特例、发布者签名账本、`HOST_BUILD_TRUST` 信任档位与双宿主分裂。
 
 个人数据（跨项目一致、没有项目也能用）放在个人空间这个分区（`personal`）里，和项目里的数据同一种写法：插件在每个启用它的分区各跑一个实例，实例只拿到自己分区的库与文件（[partitions.md](partitions.md)、S-partition-isolation）。插件不写 `runtime: { scope: "home" }`，也没有 Home 库、Home 实例或「双实例」：这些已随第 109-3 批删除；Home 范围只留给平台自己的用途（集成包的来源登记、本人的个人技能包）。随宿主发布的内置插件只写 `registration` 的 `project_runtime`，由每分区装配按登记启动。实际例子是 `plugins/native/issues`。删项目时平台删掉这个分区的整份库，插件不写清除代码，也没有 `project_rows`（确认框那一行写 `databases.partition.deletion.label`）。
 
@@ -40,7 +40,7 @@ Manifest 写完不等于底栏插件切换里有入口：内置插件还要在�
 
 ### 主人文件树
 
-在 Manifest 里声明 `owner_files: { store_name, entries, read_permission, write_permission }`（宿主条目上不再写），其中 entries 固定顶层文件或目录；文件夹在实例所在分区的 `<分区根>/plugin-files/<安装>/<store_name>/`，路径只由平台求，删分区随之删除，别的分区的文件夹拿不到（S-partition-isolation）。条目不能叫库文件（`<库名>.db*`）。`services.ownerFiles` 提供 `stat/read/list` 与 `await write(writer => …)`；写回调同步完成，动作之内每个原语重查原动作和原调用者的权限，不能保存 writer 或跨 await 使用；动作之外（`start`、`start` 里设的定时器、路由）凭当前授权决定，手动撤权、停用、卸载后拒绝，别的实例的动作里和场景里一律拒绝。Writer 支持 mkdir、独占 create/copy、存在文件 replace、原子替换、树删除与固定访问模式（只读 0o400/0o500、读写 0o600/0o700，不留组和其他人的位），接受 Unicode 相对路径但拒绝链接、硬链接和特殊节点。声明目录顶层不能删除。
+Declare `owner_files: { entries, read_permission, write_permission }` in the Manifest (never on a Host entry); `entries` fixes the top-level files or folders. Your folder is `<partition root>/plugin-files/<plugin_uuid>/` of the partition the instance runs in, with the entries directly inside: the platform alone works the path out from your UUID, makes the folder on your first write, deletes it with the partition, and never hands you another partition's (S-partition-isolation). There is no folder name to pick.`services.ownerFiles` 提供 `stat/read/list` 与 `await write(writer => …)`；写回调同步完成，动作之内每个原语重查原动作和原调用者的权限，不能保存 writer 或跨 await 使用；动作之外（`start`、`start` 里设的定时器、路由）凭当前授权决定，手动撤权、停用、卸载后拒绝，别的实例的动作里和场景里一律拒绝。Writer 支持 mkdir、独占 create/copy、存在文件 replace、原子替换、树删除与固定访问模式（只读 0o400/0o500、读写 0o600/0o700，不留组和其他人的位），接受 Unicode 相对路径但拒绝链接、硬链接和特殊节点。声明目录顶层不能删除。
 
 没有启动钩子：初始文件由插件在自己的 `start` 里用 `await services.ownerFiles.write(…)` 写（写 grant 有效才写）。写回调同步完成，失败不回滚已写入的字节。原子替换在 rename 前失败保留原文件，树删除先预检；没有多文件事务或抵御同 OS 用户并发替换父目录的承诺。平台置物架也使用此服务，Home 实例在自己的 `start` 里放一次首次示例（见[置物架的 Home 实例](../../modules/shelf/src/surface/home-plugin.ts)）；Images 用它存生成的图片（`images:files:write`），在自己的 `start` 里回收没人引用的图片。详情见 [开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#home-主人的私有文件树)。
 

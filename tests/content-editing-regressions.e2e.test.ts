@@ -124,7 +124,7 @@ test("W2-18-PAGES-READONLY-01: real Back/import/publish/extract never save the e
     assert.deepEqual(readPage(b, page.id), page);
   }
   const replacement = openPagesStore(b.homeDirectory, b.projectId!);
-  try { replacement.update(page.id, { body: body("Supported replacement"), expected_version: page.version }); } finally { replacement.close(); }
+  try { replacement.update(page.id, { body: body("Supported replacement") }); } finally { replacement.close(); }
   await b.frame.evaluate("window.dispatchEvent(new Event('focus'))");
   await b.frame.waitFor("document.querySelector('[data-pages-editor] .ProseMirror').textContent.includes('Supported replacement') && document.querySelector('[data-pages-editor] .ProseMirror').getAttribute('contenteditable') !== 'false'");
 });

@@ -223,9 +223,8 @@ export class TodoOrganizer {
   }
 
   /** Apply the person's choices, all or nothing. Candidates not mentioned stay open for later. */
-  apply(batchId: string, decisions: readonly TodoCandidateDecision[], expectedRevision: number | undefined, access: TodoAccess): TodoApplyResult {
+  apply(batchId: string, decisions: readonly TodoCandidateDecision[], access: TodoAccess): TodoApplyResult {
     const row = this.visibleRow(batchId, access);
-    if (expectedRevision !== undefined && row.revision !== expectedRevision) throw todoErrors.conflict("这份整理结果已在别处处理过，请重新打开");
     const body = decodeBody(row);
     body.candidates = body.candidates.map(candidate => this.afterUndo(candidate));
     if (!decisions.length) throw todoErrors.invalid("先选要怎么处理");
@@ -267,10 +266,10 @@ export class TodoOrganizer {
           // and what the candidate keeps as its record come from the same reading.
           record = settled(currentExisting(candidate.existing, target), decision.action, decision.accept_protected ?? []);
           if (decision.action === "update" || decision.action === "reopen") {
-            if (Object.keys(record.changes).length) this.store.update(target.id, record.changes as TodoFields, undefined, access, changeBatch);
-            if (decision.action === "reopen") this.store.setStatus(target.id, "open", undefined, access, changeBatch);
+            if (Object.keys(record.changes).length) this.store.update(target.id, record.changes as TodoFields, access, changeBatch);
+            if (decision.action === "reopen") this.store.setStatus(target.id, "open", access, changeBatch);
           }
-          if (decision.action === "complete") this.store.setStatus(target.id, "done", undefined, access, changeBatch);
+          if (decision.action === "complete") this.store.setStatus(target.id, "done", access, changeBatch);
           for (const source of sources) {
             const current = this.store.get(target.id, access);
             if (!current.sources.some(existing => sourceKeyOf(existing) === sourceKeyOf(source) && existing.excerpt === source.excerpt)) this.store.addSource(target.id, source, access, changeBatch);
@@ -297,7 +296,7 @@ export class TodoOrganizer {
           if (!otherItem || ownItem === otherItem) continue;
           if (this.store.get(ownItem, access).links.some(link => link.kind === "todo" && link.subject.id === otherItem)) continue;
           const target = this.store.get(otherItem, access);
-          this.store.link(ownItem, { add: { kind: "todo", subject: { kind: TODO_SUBJECT_KIND, id: otherItem }, title: target.title, relation: "blocked_by", outcome: null, open: null } }, undefined, access, changeBatch);
+          this.store.link(ownItem, { add: { kind: "todo", subject: { kind: TODO_SUBJECT_KIND, id: otherItem }, title: target.title, relation: "blocked_by", outcome: null, open: null } }, access, changeBatch);
         }
       }
       const status = body.candidates.every(candidate => candidate.decision) ? "done" : "open";

@@ -88,7 +88,8 @@ for (const mode of ["cancelled", "revoked", "replaced"] as const) for (const pre
       const replay = await service.invoke(caller(), pagesActions.import, input) as { documents: { id: string; title: string }[] };
       assert.equal(replay.documents[0]!.id, id); assert.equal(replay.documents[0]!.title, "用户后续编辑");
       assert.equal(store.list().length, 1); assert.equal(other.list().length, 0);
-      await assert.rejects(service.invoke({ ...caller(), project_id: "b" }, pagesActions.import, input), { code: "actions.scope_mismatch" });
+      // Registered for project a only: a caller in b gets the same refusal as for an id registered nowhere (#2563).
+      await assert.rejects(service.invoke({ ...caller(), project_id: "b" }, pagesActions.import, input), { code: "actions.missing" });
     } finally { release.resolve(); await pending?.catch(() => {}); dispose(); store.close(); other.close(); await rm(home, { recursive: true, force: true }); }
   });
 }

@@ -275,7 +275,7 @@ test("BSH-09 Runtime document routes reject mismatching query or body project fi
   }
 });
 
-test("real routes: a change made on a stale version is 409 <owner>.conflict at Pages, PPT, Dataset, Form and Workflows", async t => {
+test("real routes: a whole save made on a stale version is 409 <owner>.conflict at PPT, Dataset, Form and Workflows", async t => {
   const datasets = await datasetRoutes(t);
   const forms = await formRoutes(t);
   const created = await forms.post("", { title: "原稿" });
@@ -284,12 +284,6 @@ test("real routes: a change made on a stale version is 409 <owner>.conflict at P
   assert.ok(record, "form answers the record it created");
   const staleForm = await forms.post(`/${record.id}`, { title: "改过", expected_version: record.version + 40 });
   assert.deepEqual([staleForm.status, staleForm.body.code], [409, "form.conflict"], JSON.stringify(staleForm.body));
-  const documents = await pagesRoutes(t);
-  const createdPage = await documents.post("", { title: "原稿" });
-  assert.equal(createdPage.status, 200, JSON.stringify(createdPage.body));
-  const page = (createdPage.body as { document: { id: string; version: number } }).document;
-  const stalePage = await documents.post(`/${page.id}`, { title: "改过", expected_version: page.version + 40 });
-  assert.deepEqual([stalePage.status, stalePage.body.code], [409, "pages.conflict"], JSON.stringify(stalePage.body));
   const createdTable = await datasets.post("", { title: "原稿" });
   assert.equal(createdTable.status, 200, JSON.stringify(createdTable.body));
   const table = (createdTable.body as { dataset: { id: string; version: number } }).dataset;
@@ -394,7 +388,7 @@ test("real routes: Dataset's Runtime edge reads up to the 8 MB its table routes 
   // Below the route's 8,000,000, a CSV of 300,000 characters still comes in.
   const created = await datasets.post("", { title: "导入" });
   const table = (created.body as { dataset: { id: string; version: number } }).dataset;
-  const imported = await datasets.raw(`/${table.id}/import-csv`, JSON.stringify({ csv: "名称\n" + "a".repeat(300_000), expected_version: table.version }));
+  const imported = await datasets.raw(`/${table.id}/import-csv`, JSON.stringify({ csv: "名称\n" + "a".repeat(300_000)}));
   assert.equal(imported.status, 200, JSON.stringify(imported.body));
 });
 
@@ -417,9 +411,6 @@ test("MCP action port: a Pages failure comes out as its own code and message, no
     return { isError: result.isError, ...(result.isError ? JSON.parse(result.content[0]!.text) as { code: string; error: string } : {}) };
   };
   assert.deepEqual(await call(pagesActions.get, { id: "no-such-document" }), { isError: true, code: "pages.not_found", error: "找不到这篇文档" });
-  const document = store.create({ title: "原稿" });
-  const stale = await call(pagesActions.update, { id: document.id, title: "改过", expected_version: document.version + 5 });
-  assert.deepEqual([stale.isError, stale.code], [true, "pages.conflict"]);
 });
 
 // Nothing of the old shape is left. These read the sources, so a later change that brings one back is caught here and not only by a reviewer.

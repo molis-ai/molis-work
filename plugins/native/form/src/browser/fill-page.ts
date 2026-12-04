@@ -49,7 +49,7 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
       attempt ||= crypto.randomUUID();
       submit.disabled = true; error.textContent = "";
       try {
-        await request("POST", "/" + encodeURIComponent(record.id) + "/submit", { answers, expected_version: record.version, request_id: attempt, source: "fill" });
+        await request("POST", "/" + encodeURIComponent(record.id) + "/submit", { answers, request_id: attempt, source: "fill" });
         await thanks();
       } catch (failure) { error.textContent = (failure as Error).message || uiText.text("form.fill.failed"); submit.disabled = false; }
     };

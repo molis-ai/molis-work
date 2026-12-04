@@ -27,10 +27,10 @@ for (const failure of ["artifact write", "root update"] as const) {
     const alterProject = (sql: string) => f.host.withProject(f.ref, ({ store }) => store.db.exec(sql));
     if (failure === "root update") {
       const sentinel = (await f.bound.invoke(pagesActions.create, { title: "Published constraint fixture" })).document;
-      await f.bound.invoke(pagesActions.promote, { id: sentinel.id, expected_version: sentinel.version });
+      await f.bound.invoke(pagesActions.promote, { id: sentinel.id });
       alterLibrary("CREATE UNIQUE INDEX fail_publication ON pages ((1)) WHERE artifact_version > 0");
     } else await alterProject("CREATE TRIGGER fail_publication BEFORE INSERT ON library_artifact_versions BEGIN SELECT RAISE(ABORT, 'fixture artifact write interrupted'); END");
-    await assert.rejects(f.bound.invoke(pagesActions.promote, { id: original.id, goal_id: "refused-goal", expected_version: original.version }),
+    await assert.rejects(f.bound.invoke(pagesActions.promote, { id: original.id, goal_id: "refused-goal" }),
       failure === "artifact write" ? /fixture artifact write interrupted/u : /UNIQUE constraint failed/u);
     const failed = (await f.bound.invoke(pagesActions.get, { id: original.id })).document;
     assert.deepEqual(failed, original);
@@ -38,11 +38,11 @@ for (const failure of ["artifact write", "root update"] as const) {
     assert.deepEqual(await versions(), []);
     if (failure === "root update") alterLibrary("DROP INDEX fail_publication");
     else await alterProject("DROP TRIGGER fail_publication");
-    const edited = (await f.bound.invoke(pagesActions.update, { id: original.id, title: "New draft title", body: body("Later draft edits"), goal_id: "later-goal" })).document;
+    await f.bound.invoke(pagesActions.update, { id: original.id, title: "New draft title", body: body("Later draft edits"), goal_id: "later-goal" });
     await f.host.closeProject(f.ref);
     const fresh = { ...await f.host.localPersonContext(f.ref), actor_id: f.caller.actor_id };
     const reopened = bindActionClient(f.client, () => fresh);
-    const result = await reopened.invoke(pagesActions.promote, { id: original.id, expected_version: edited.version });
+    const result = await reopened.invoke(pagesActions.promote, { id: original.id });
     assert.equal(result.recovered, false);
     assert.equal(result.document.artifact_version, 1);
     assert.equal(result.document.publication_pending, undefined);
@@ -50,7 +50,6 @@ for (const failure of ["artifact write", "root update"] as const) {
     assert.deepEqual(result.document.body, body("Later draft edits"));
     assert.equal(result.document.goal_id, "later-goal");
     assert.deepEqual((await versions())[0]?.payload, { title: "New draft title", page_id: original.id, goal_id: "later-goal", body: body("Later draft edits") });
-    await assert.rejects(reopened.invoke(pagesActions.promote, { id: original.id, expected_version: edited.version }), { code: "pages.conflict" });
     assert.equal((await versions()).length, 1);
   });
 }
@@ -75,7 +74,7 @@ test("W1-18-PIN-CURRENT-01: an untracked Artifact head without a snapshot advanc
   await f.host.withProject(f.ref, runtime => seedUntrackedHead(runtime.artifacts, f.projectId, original));
   const edited = (await f.bound.invoke(pagesActions.update, { id: original.id, body: body("New unpublished work"), goal_id: "new-goal" })).document;
   assert.equal(edited.publication_pending, undefined);
-  const result = await f.bound.invoke(pagesActions.promote, { id: original.id, expected_version: edited.version });
+  const result = await f.bound.invoke(pagesActions.promote, { id: original.id });
   assert.equal(result.recovered, false); assert.equal(result.artifact.version, 2); assert.equal(result.document.goal_id, "new-goal");
   assert.equal(result.document.publication_pending, undefined);
   assert.deepEqual(result.document.body, body("New unpublished work"));

@@ -18,7 +18,7 @@ for (const width of [1440, 390]) test(`Todo ${width}px: a todo is handed to the 
   const scope = { projectId, projectIds: [], actor: "user" as const, actorId: "test" };
   const made = store.create({ title: "给王总回电话", notes: "问预算" }, scope).item;
   // A draft the Assistant made and linked back, with where it opens.
-  const item = store.link(made.id, { add: { kind: "outcome", subject: { kind: "pages_document", id: "doc-reply" }, title: "给王总的回电要点", outcome: "draft", open: { surface: "pages", id: "doc-reply" } } }, made.revision, scope).item;
+  const item = store.link(made.id, { add: { kind: "outcome", subject: { kind: "pages_document", id: "doc-reply" }, title: "给王总的回电要点", outcome: "draft", open: { surface: "pages", id: "doc-reply" } } }, scope).item;
   store.close();
   const output = new URL(`../${specEvidenceDirectory("specs/archive/todo-plugin/verification")}/`, import.meta.url);
   await mkdir(output, { recursive: true });

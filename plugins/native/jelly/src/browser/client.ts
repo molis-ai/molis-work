@@ -97,9 +97,24 @@ function readDraftForm(draft: Draft | null, view: HTMLElement): void {
   draft.notes = value("notes");
 }
 
+/** The draft's fields that differ from the entry as read; dates and times travel in pairs, so a moved range lands whole. */
+function changedFields(entry: JellyOccurrence, fields: Record<string, unknown>): Record<string, unknown> {
+  const patch: Record<string, unknown> = Object.fromEntries(Object.entries(fields).filter(([key, value]) => entry[key as keyof JellyOccurrence] !== value));
+  if ("start_date" in patch || "end_date" in patch) {
+    patch.start_date = fields.start_date;
+    patch.end_date = fields.end_date;
+  }
+  if ("start_time" in patch || "end_time" in patch) {
+    patch.start_time = fields.start_time;
+    patch.end_time = fields.end_time;
+  }
+  return patch;
+}
+
 /**
  * The Jelly page (batch 112, plan B): the calendar with the chosen day beside it, and the notes. Every change is one of Jelly's own actions on one
- * row, at the revision the page read; a deletion is undone from the workbench's toast, and a row changed elsewhere asks for that row alone.
+ * row: a note or category is saved at the revision the page read, an entry sends only the fields changed here; a deletion is undone from the
+ * workbench's toast, and a row changed or deleted elsewhere asks for that row alone.
  */
 export function mountJelly(host: JellyHost): void {
   const root = document.querySelector<HTMLElement>('[data-jelly="workbench"]');
@@ -345,7 +360,6 @@ export function mountJelly(host: JellyHost): void {
     const note = editor.note;
     const { restore } = await call<{ restore: JellyRestoreReceipt }>(host, "jelly.note.delete", {
       id: note.id,
-      expected_revision: note.revision,
     });
     state.notes = state.notes.filter((row) => row.id !== note.id);
     Object.assign(editor, blankNote(editor === state.dayNote ? state.selected : null));
@@ -430,15 +444,7 @@ export function mountJelly(host: JellyHost): void {
           await call(host, "jelly.series.create", { series: { ...fields, ...rule, time_zone: homeZone() } });
         } else await call(host, "jelly.item.create", { item: { ...fields, time_zone: homeZone() } });
       } else if (entry.series_id) {
-        const patch: Record<string, unknown> = Object.fromEntries(Object.entries(fields).filter(([key, value]) => entry[key as keyof typeof fields] !== value));
-        if ("start_date" in patch || "end_date" in patch) {
-          patch.start_date = fields.start_date;
-          patch.end_date = fields.end_date;
-        }
-        if ("start_time" in patch || "end_time" in patch) {
-          patch.start_time = fields.start_time;
-          patch.end_time = fields.end_time;
-        }
+        const patch = changedFields(entry, fields);
         const originalRule = draft.originalRule;
         if (draft.scope !== "onlyThis" && originalRule) {
           if (draft.weekdays.join() !== originalRule.weekdays.join()) patch.weekdays = draft.weekdays;
@@ -446,12 +452,15 @@ export function mountJelly(host: JellyHost): void {
         }
         if (Object.keys(patch).length) await call(host, "jelly.series.update", {
           id: entry.series_id,
-          expected_revision: entry.revision,
           original_date: entry.original_date,
           scope: draft.scope,
           patch,
         });
-      } else await call(host, "jelly.item.update", { id: entry.id, expected_revision: entry.revision, patch: fields });
+      } else {
+        // Only the fields changed here, so a field someone changed elsewhere meanwhile is not written back over.
+        const patch = changedFields(entry, fields);
+        if (Object.keys(patch).length) await call(host, "jelly.item.update", { id: entry.id, patch });
+      }
       state.draft = null;
       if (!state.dayNote.dirty && !state.dayNote.saving) {
         state.selected = draft.start_date;
@@ -468,11 +477,10 @@ export function mountJelly(host: JellyHost): void {
     const { restore } = entry.series_id
       ? await call<{ restore: JellyRestoreReceipt }>(host, "jelly.series.delete", {
           id: entry.series_id,
-          expected_revision: entry.revision,
           original_date: entry.original_date,
           scope,
         })
-      : await call<{ restore: JellyRestoreReceipt }>(host, "jelly.item.delete", { id: entry.id, expected_revision: entry.revision });
+      : await call<{ restore: JellyRestoreReceipt }>(host, "jelly.item.delete", { id: entry.id });
     state.draft = null;
     await refresh();
     toast("jelly.item.deleted", { title: entry.title }, () => {
@@ -484,13 +492,12 @@ export function mountJelly(host: JellyHost): void {
     if (entry.series_id)
       await call(host, "jelly.series.update", {
         id: entry.series_id,
-        expected_revision: entry.revision,
         original_date: entry.original_date,
         scope: "onlyThis",
         patch: { completed },
       });
     else
-      await call(host, "jelly.item.update", { id: entry.id, expected_revision: entry.revision, patch: { completed } });
+      await call(host, "jelly.item.update", { id: entry.id, patch: { completed } });
     await refresh();
   }
   async function quickAdd(input: HTMLInputElement): Promise<void> {
@@ -532,7 +539,6 @@ export function mountJelly(host: JellyHost): void {
     if (!category) return;
     const { restore } = await call<{ restore: JellyRestoreReceipt }>(host, "jelly.category.delete", {
       id,
-      expected_revision: category.revision,
     });
     state.filter.delete(id);
     await refresh();

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalHost, LocalMcpServer, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, type LocalHostOptions } from "@molis-ai/molis-work-app-local-host";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
-import type { ActionAvailability, ActionCallContext, ActionDefinition, ActionSceneBinding, ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionAvailability, ActionError, ActionCallContext, ActionDefinition, ActionSceneBinding, ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
@@ -436,6 +436,32 @@ test("an id registered only for another project is refused as missing and descri
   try {
     await assert.rejects(host.actionClient(ref("a")).invoke(context("a"), secret, { amount: 1 }), { code: "actions.missing" });
     assert.deepEqual(rows.map(row => [row.operation, row.title, row.provider_title, row.code, row.refused]), [["unknown", secret.capability_id, "", "actions.missing", true]]);
+    assert.doesNotMatch(JSON.stringify(rows), /项目 b/u);
+  } finally { await host.close(); }
+});
+
+// Batch 113 W1-f (#2563): "another project registered it" and "nobody registered it" are one answer to the caller, named provider or not.
+test("a capability only another project has and one that exists nowhere give the caller the same code, message and details", async () => {
+  const { rows, actionSettled } = settlements();
+  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, actionSettled });
+  const elsewhere = { ...counter, capability_id: "host.counter.elsewhere" };
+  host.actionRegistry(ref("b")).registerProvider({ provider: { provider_id: "b-only", title: "项目 b 的来源", kind: "plugin" }, definitions: [elsewhere], handlers: [{ ...elsewhere, handle: () => 1 }] });
+  const answer = async (reference: typeof counter) => {
+    const error = await host.actionClient(ref("a")).invoke(context("a"), reference, { amount: 1 }).then(() => assert.fail("refused"), (caught: ActionError) => caught);
+    return { code: error.code, message: error.message, details: error.details, kind: error.kind };
+  };
+  try {
+    for (const named of [{}, { provider_id: "b-only" }]) {
+      const there = await answer({ ...elsewhere, ...named });
+      const nowhere = await answer({ ...elsewhere, ...named, capability_id: "host.counter.nowhere" });
+      assert.equal(there.code, "actions.missing");
+      assert.deepEqual(there, nowhere, `provider named: ${"provider_id" in named}`);
+    }
+    // The settled rows differ only by the caller's own reference (its id, and the provider it named itself).
+    const own = ({ call_id: _call, capability_id: _id, title: _title, ...rest }: SettledRow) => rest;
+    assert.equal(rows.length, 4);
+    assert.deepEqual(own(rows[0]!), own(rows[1]!));
+    assert.deepEqual(own(rows[2]!), own(rows[3]!));
     assert.doesNotMatch(JSON.stringify(rows), /项目 b/u);
   } finally { await host.close(); }
 });

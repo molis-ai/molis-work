@@ -35,7 +35,7 @@
   - 本人以外的调用者刷新，不把它读不到的来源和依据写成缺口；返回给任何调用者的都只是它看得到的部分。
   - 下一步的执行没有确认结果（被取消、撤权、进程停止）时读作「结果未确认」，由本人核对后清除，不自动重跑。
   - 没有 Goals 的项目里完整可用；不认任何插件自己的状态词，来源轮到谁只从本简报的内容和上一版的比较推出。
-  - 写按读到的 `revision` 提交，不对报 `work_brief.conflict`；失败都是 `ActionError`，码是 `work_brief.<原因>`。
+  - 写落在简报此刻的现行版上，调用方不带读到的版本号；等模型或读来源期间本人改过的句子在写入的同一事务里比对，不一致的草稿存成提案，不覆盖本人的写法（各版都留在版本列表里）。失败都是 `ActionError`，码是 `work_brief.<原因>`。
   - 界面文字走语言文件（`locales/`），文字里不许有 `<`、`>`、`&`、`"`、`'`。
 - 改动后必跑：`node scripts/run-tests.mjs tests/work-brief-plugin.test.ts`；改页面（`src/browser/`、`src/styles.ts`、`src/ui.ts`、`locales/`）加跑 `tests/work-brief-page.e2e.test.ts`（需要本机 Chrome）和 `tests/ui-text-locale-files.test.ts`。
 - 相关手册：[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。

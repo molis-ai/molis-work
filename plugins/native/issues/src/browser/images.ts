@@ -54,8 +54,9 @@ export function installImages(page: IssuesPage): void {
 
   // Screenshots are the page's draft (`page.drafts`), kept locally within this installation; no business record is created.
   // `update` reads the kept draft once and applies each change to the latest value, so a later drop or removal builds on the
-  // one before it while that write is still on its way. A change that refuses (too many, too large) says why in its own words;
-  // only a draft that cannot be read or kept is a fault.
+  // one before it while that write is still on its way; when another Issues view changed the pictures first, the change is made
+  // again on theirs, so the list is taken again once the write is done. A change that refuses (too many, too large) says why in
+  // its own words; only a draft that cannot be read or kept is a fault.
   page.pictures = async (change) => {
     try {
       let entry;
@@ -63,7 +64,7 @@ export function installImages(page: IssuesPage): void {
       if (change) entry = await page.drafts.update<IssueImage[]>(DRAFT_KEY, (items) => change(items ?? []));
       state.images = entry.value ?? [];
       if (!change) return;
-      try { await entry.saved; } catch { throw new Error(t.text("issues.shots.draft-unsaved")); }
+      try { await entry.saved; } catch { throw new Error(t.text("issues.shots.draft-unsaved")); } finally { state.images = entry.value ?? []; }
     } finally { if (scope.alive) page.paint(); }
   };
   page.shots = (items, editable) => items.map((image, index) => '<figure><button type="button" data-preview><img src="' + esc(image.data_url) + '" alt="' + esc(image.name) + '"></button>'

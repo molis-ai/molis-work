@@ -49,7 +49,12 @@ function drafts(): UiPageDrafts & { saved: Map<string, string>; refuse: boolean 
       if (store.refuse) throw new Error("Draft refused");
       if (value === null) saved.delete(key); else saved.set(key, value);
     },
-    async compareAndSwap() { return false; },
+    async compareAndSwap(key: string, expected: string | null, value: string | null) {
+      if (store.refuse) throw new Error("Draft refused");
+      if ((saved.get(key) ?? null) !== expected) return false;
+      if (value === null) saved.delete(key); else saved.set(key, value);
+      return true;
+    },
   };
   return store;
 }
@@ -175,4 +180,74 @@ test("putting a draft back keeps when it was written, and never overwrites words
   typing.redraw(new Form([new Field("INPUT", "text", "note", "new words")]));
   assert.equal(await pending, false);
   assert.equal(typing.inner!.fields[0]!.value, "new words");
+});
+
+test("two views of one page never write over each other unseen: a change of a list is made again on the other's, typed text waits for retry", async (t) => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
+  // Two Issues views adding a screenshot each at once: both read nothing, and the later write is redone on the earlier one's list.
+  const storage = drafts(), sidebar = new DraftStore(storage), tab = new DraftStore(storage);
+  const shot = (name: string) => (items: string[] | null) => [...items ?? [], name];
+  const [left, right] = await Promise.all([sidebar.update<string[]>("shots", shot("a.png")), tab.update<string[]>("shots", shot("b.png"))]);
+  await Promise.all([left.saved, right.saved]);
+  assert.deepEqual(JSON.parse(storage.saved.get("shots")!).sort(), ["a.png", "b.png"], "neither view's screenshot is lost");
+  assert.equal(sidebar.state, "ready"); assert.equal(tab.state, "ready");
+
+  // Two forms on one key: the one that wrote first and writes again finds the other's words, and its mark comes off.
+  const reasons: string[] = [], first = noteForm(), second = noteForm();
+  const firstStore = new DraftStore(storage, (_, reason) => reasons.push(reason));
+  formDraft(firstStore, "note:r8", asForm(first));
+  first.type(first.fields[1]!, "first view");
+  await settled();
+  assert.equal(first.fields[1]!.kept, true);
+  assert.equal(await formDraft(storage, "note:r8", asForm(second)).restore(), true);
+  second.type(second.fields[1]!, "second view");
+  await settled();
+  first.type(first.fields[1]!, "first view, again");
+  await settled();
+  assert.equal(first.fields[1]!.kept, false, "a reload would lose these words, so the platform asks first");
+  assert.match(reasons.at(-1)!, /another window just changed this draft/);
+  first.type(first.fields[1]!, "first view, typed on");
+  await settled();
+  assert.equal(JSON.parse(storage.saved.get("note:r8")!).fields.body, "second view", "typing on does not write over the other view");
+  assert.equal(first.fields[1]!.kept, false);
+  // Only the person's retry writes this view's words over the other's.
+  await firstStore.retry();
+  await settled();
+  assert.equal(JSON.parse(storage.saved.get("note:r8")!).fields.body, "first view, typed on");
+  assert.equal(first.fields[1]!.kept, true);
+  assert.equal(reasons.at(-1), "");
+});
+
+test("a change made again on another view's value stops after three tries in a row and counts as not saved", async (t) => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
+  let tries = 0;
+  const storage = drafts();
+  storage.compareAndSwap = async () => { tries += 1; storage.saved.set("shots", JSON.stringify([`other ${tries}`])); return false; };
+  const states: string[] = [], store = new DraftStore(storage, state => states.push(state));
+  const entry = await store.update<string[]>("shots", items => [...items ?? [], "mine.png"]);
+  await assert.rejects(entry.saved!, /another window just changed this draft/);
+  assert.equal(tries, 4, "the first write and three redos");
+  assert.equal(store.state, "failed");
+  assert.deepEqual(entry.value, ["other 3", "mine.png"], "the last redo was made on what the other view wrote");
+});
+
+test("a draft left out when putting one back is not written over unseen, and taking a draft away leaves another view's", async (t) => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
+  const storage = drafts();
+  storage.saved.set("note:r9", JSON.stringify({ at: "2026-01-01T00:00:00.000Z", fields: { title: "kept title", body: "kept body" } }));
+  const form = noteForm();
+  form.fields[0]!.value = "typed title"; // typed before the draft came back, so the kept title is left out
+  const draft = formDraft(storage, "note:r9", asForm(form));
+  assert.equal(await draft.restore(), true);
+  await settled();
+  assert.equal(JSON.parse(storage.saved.get("note:r9")!).fields.title, "kept title");
+  assert.equal(form.fields[0]!.kept, false);
+
+  const other = noteForm(), store = new DraftStore(storage), mine = formDraft(store, "note:r10", asForm(other));
+  other.type(other.fields[1]!, "this view");
+  await settled();
+  storage.saved.set("note:r10", JSON.stringify({ at: "2026-01-01T00:00:00.000Z", fields: { body: "another view" } }));
+  await mine.clear();
+  assert.equal(JSON.parse(storage.saved.get("note:r10")!).fields.body, "another view", "clearing this view's draft leaves the other view's words");
+  assert.equal(store.state, "ready", "nothing of this view's was lost");
 });

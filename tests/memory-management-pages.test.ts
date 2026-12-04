@@ -30,8 +30,11 @@ test("formal management uses bounded SDK pages, resumes after reopen and never c
   })), managementPages: { scanLimit: 2 } });
   const first = await service().page(person, { scope: "personal", limit: 2 });
   assert.equal(first.items.length, 2); assert.equal(scans, 1); assert.equal(first.exhausted, false);
-  assert.deepEqual(first.total, { kind: "unknown" }); assert.equal(first.scanned, "unknown");
-  assert.deepEqual(Object.values(first.cost), ["unknown", "unknown", "unknown", "unknown", "unknown"]);
+  assert.deepEqual(first.total, { kind: "unknown" });
+  // The SDK counts the records it looked at and the bodies it read, and its records store reports what one bounded page cost
+  // it: a bounded read of its rows, never a full traversal.
+  assert.equal(first.scanned, 2); assert.equal(typeof first.cost.body_reads, "number");
+  assert.equal(first.cost.directory_traversal, "bounded"); assert.equal(typeof first.cost.metadata_reads, "number");
   await f.close(); await f.open();
   const second = await service().page(person, { scope: "personal", limit: 2, cursor: first.cursor });
   const last = await service().page(person, { scope: "personal", limit: 2, cursor: second.cursor });

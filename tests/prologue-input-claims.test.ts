@@ -1,6 +1,6 @@
 // Stage 3a of specs/ai-input-receipts (§3.4, §11): what the runtime's ledger says about each supplement beyond its state —
-// the model's own statement about it and the questions asked about it — reaches the run view through the runtime's own
-// projection (`projectInputReceipts`), never a second one.
+// the questions asked about it — reaches the run view through the runtime's own projection (`projectInputReceipts`), never a
+// second one.
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -9,10 +9,11 @@ import { join } from "node:path";
 import test from "node:test";
 import { AgentReviewQueue, applyRunEvent, createPrologueNodeAdapter, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRunView, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 /** The runtime's own projection, resolved the way the Host resolves its SDK. */
-interface RuntimeReceipt { steerId: string; state: string; handlingRevisions?: number; questions?: Array<{ pending: string; state: string }>;
-  handling?: { treatment: string; targets: object[]; impacts: string[]; note?: string; callId?: string; toolCallId?: string } }
+interface RuntimeReceipt { steerId: string; state: string; key?: string; questions?: Array<{ pending: string; state: string }> }
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { projectInputReceipts } = await import(requireSdk.resolve("@prologue/sdk")) as { projectInputReceipts: (events: readonly unknown[]) => readonly RuntimeReceipt[] };
 
@@ -33,7 +34,7 @@ function sse(content: { tool?: { name: string; input: unknown }; text?: string }
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
 
-test("RCPT-301/302 a real round's statements and questions about its supplements reach the run view as the model's claim, and survive a restart", { timeout: 60_000 }, async t => {
+test("RCPT-302 a real round's questions about its supplements reach the run view, and survive a restart", { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-input-claims-")), project = join(root, "project");
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(project); await writeFile(join(project, "a.ts"), "export const api = 1;\n");
@@ -41,24 +42,20 @@ test("RCPT-301/302 a real round's statements and questions about its supplements
   let release = () => {};
   const held = new Promise<void>(resolve => { release = resolve; });
   let round = 0;
-  t.mock.method(globalThis, "fetch", async () => {
+  const modelEndpoint = await loopbackModel(t, async () => {
     round += 1;
     if (round === 1) { await held; return sse({ tool: { name: "read", input: { path: "a.ts" } } }, round); }
-    if (round === 2) return sse({ tool: { name: "acknowledge-inputs", input: { items: [{ input: ids.keep, treatment: "later-step", impacts: ["scope"], note: "先记下" }] } } }, round);
-    // The model changes its mind: the latest statement stands, and it was made twice.
-    if (round === 3) return sse({ tool: { name: "acknowledge-inputs", input: { items: [{ input: ids.keep, treatment: "apply-now", kind: "constraint", impacts: ["constraint", "scope"],
-      targets: [{ kind: "input", id: ids.logs }], note: "公开接口不改" }] } } }, round);
-    if (round === 4) return sse({ tool: { name: "ask-user", input: { why: "日志要改成中文吗？", about: ids.logs } } }, round);
+    if (round === 2) return sse({ tool: { name: "ask-user", input: { why: "日志要改成中文吗？", about: ids.logs } } }, round);
     return sse({ text: "完成。" }, round);
   });
   const queue = new AgentReviewQueue();
-  const make = () => createPrologueNodeAdapter({ app: { appId: "molis.input-claims.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
+  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.input-claims.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
   let adapter = await make();
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: project, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "input claims" });
   const handle = await adapter.start({ ...owner, directory, session, task: "改 a.ts 的注释", role_id: "reader", role: { role_id: "reader", version: 1, execution: "text-edit", prompts: [],
-    host_tools: ["read-file", "acknowledge-inputs", "ask-user"] } });
+    host_tools: ["read-file", "ask-user"] } });
   await until(() => round >= 1, "the first model request");
   ids.keep = (await adapter.inputs!.send(handle.ref, { text: "不要改公开接口" })).input_id;
   ids.logs = (await adapter.inputs!.send(handle.ref, { text: "日志也改成中文" })).input_id;
@@ -68,13 +65,9 @@ test("RCPT-301/302 a real round's statements and questions about its supplements
   assert.deepEqual(steers(waiting).get("日志也改成中文")?.questions, [{ pending_id: asked.pending_id, state: "open" }], "RCPT-302 the question points at the input it is about");
   await adapter.control(handle.ref, { kind: "answer", pending_id: asked.pending_id, pending_revision: asked.pending_revision!, text: "要" });
   const done: AgentRunView = await until(async () => { const view = await adapter.read(handle.ref); return view.phase === "completed" && view; }, "the round's end");
-  const claim = steers(done).get("不要改公开接口");
-  assert.equal(claim?.state, "read", "a statement does not move the receipt: read stays read");
-  assert.deepEqual({ ...claim?.model_claim, call_id: undefined, tool_call_id: undefined }, { treatment: "apply-now", kind: "constraint", impacts: ["constraint", "scope"],
-    targets: [{ kind: "input", id: ids.logs }], note: "公开接口不改", revisions: 2, call_id: undefined, tool_call_id: undefined }, "RCPT-301 the latest statement, counted twice");
-  assert.equal(claim?.model_claim?.tool_call_id, "call-3", "it names the tool call that carried it");
+  assert.equal(steers(done).get("不要改公开接口")?.state, "read");
+  assert.equal(steers(done).get("不要改公开接口")?.questions, undefined, "no question is invented for an input nothing was asked about");
   assert.deepEqual(steers(done).get("日志也改成中文")?.questions, [{ pending_id: asked.pending_id, state: "settled" }]);
-  assert.equal(steers(done).get("日志也改成中文")?.model_claim, undefined, "no statement is invented for an input the model said nothing about");
   // The view is rebuilt from the saved ledger after a restart: the same receipts.
   await adapter.close?.();
   adapter = await make();
@@ -87,12 +80,9 @@ test("RCPT-301/302 a real round's statements and questions about its supplements
 // Host adds (a round it closed on a record that stopped short read nothing more).
 const prompt = (steerId: string, text: string, extra: object = {}): PrologueEvent => ({ type: "prompt", role: "user", text, steerId, atMs: 1, ...extra });
 const LEDGERS: Record<string, PrologueEvent[]> = {
-  "revised statements, then withdrawn after another was read": [
+  "read, then withdrawn after another was read": [
     prompt("s-1", "先跑测试", { key: "send.k1" }), prompt("s-2", "别动夹具"), prompt("s-3", "改成 40 分钟"),
     { type: "steer-applied", steerId: "s-1" }, { type: "steer-applied", steerId: "s-2" }, { type: "steer-read", steerIds: ["s-1", "s-2"], callId: "c-1" },
-    { type: "inputs-acknowledged", callId: "c-1", toolCallId: "t-1", items: [{ steerId: "s-1", treatment: "later-step", targets: [], impacts: ["approach"] }] },
-    { type: "inputs-acknowledged", callId: "c-2", toolCallId: "t-2", items: [{ steerId: "s-1", treatment: "apply-now", kind: "request", targets: [{ kind: "board-node", board: "b-1", id: "n-1" }], impacts: ["approach"], note: "现在就跑" },
-      { steerId: "s-2", treatment: "noted", targets: [], impacts: [] }] },
     { type: "steer-withdrawn", steerId: "s-3" },
     { type: "completed" },
   ],
@@ -120,13 +110,6 @@ for (const [name, events] of Object.entries(LEDGERS)) {
       const steer = view.get(receipt.steerId);
       assert.equal(steer?.state, receipt.state === "accepted" ? "received" : receipt.state, receipt.steerId);
       assert.equal(steer?.key, receipt.key, `${receipt.steerId} key (RC-17: the page that sent it knows it by its key)`);
-      assert.equal(steer?.model_claim?.treatment, receipt.handling?.treatment, `${receipt.steerId} treatment`);
-      assert.equal(steer?.model_claim?.revisions, receipt.handlingRevisions, `${receipt.steerId} revisions`);
-      assert.deepEqual(steer?.model_claim?.targets, receipt.handling?.targets.map(target => ({ ...target })), `${receipt.steerId} targets`);
-      assert.deepEqual(steer?.model_claim?.impacts, receipt.handling ? [...receipt.handling.impacts] : undefined);
-      assert.equal(steer?.model_claim?.note, receipt.handling?.note);
-      assert.equal(steer?.model_claim?.call_id, receipt.handling?.callId);
-      assert.equal(steer?.model_claim?.tool_call_id, receipt.handling?.toolCallId);
       assert.deepEqual(steer?.questions, receipt.questions?.map(question => ({ pending_id: question.pending, state: question.state })), `${receipt.steerId} questions`);
     }
   });
@@ -151,27 +134,29 @@ test("RCPT-303 the step board carries the inputs a report refers to", { timeout:
   let place = { board: "", prefix: "" }, input = "", release = () => {}, round = 0;
   const held = new Promise<void>(resolve => { release = resolve; });
   const results: string[] = [];
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as Body;
     const messages = JSON.stringify(body.messages), version = Number([...messages.matchAll(/version (\d+)/g)].at(-1)?.[1] ?? 1);
     round += 1; results.push(messages.slice(-400));
     if (round === 1) {
       const system = JSON.stringify(body.system);
-      place = { board: system.match(/本轮确认计划在项目任务图 (\S+) 上/)![1]!, prefix: system.match(/编号以 (\S+?)\. 开头/)![1]! };
+      place = { board: system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)![1]!, prefix: system.match(/格 (plan-\d+)\./)![1]! };
       await held;
       return sse({ tool: { name: "board-read", input: { board: place.board } } }, round);
     }
-    if (round === 2) return sse({ tool: { name: "board-report", input: { board: place.board, node: `${place.prefix}.step-1`, state: "running", note: "按补充先写文档", version, inputs: [input] } } }, round);
+    // The round takes the step up (board-open) before it reports on it: a round reports only on the cell it holds.
+    if (round === 2) return sse({ tool: { name: "board-open", input: { node: `${place.prefix}.step-1` } } }, round);
+    if (round === 3) return sse({ tool: { name: "board-report", input: { board: place.board, node: `${place.prefix}.step-1`, state: "running", note: "按补充先写文档", version, inputs: [input] } } }, round);
     return sse({ text: "记下了。" }, round);
   });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "molis.input-origins.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.input-origins.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const plan = { source: { artifact_id: "plan-a", version: 1 }, title: "改 a.ts", steps: [{ id: "step-1", title: "改 a.ts", acceptance: "测试通过" }] };
   const session = await adapter.createSession({ ...owner, directory, title: "origins" });
   const handle = await adapter.start({ ...owner, directory, session, task: "改 a.ts", role_id: "builder", execution_plan: plan,
     text_materials: [{ material_id: "plan", source_artifact_id: "plan-a", source_version: 1, title: plan.title, text: JSON.stringify(plan) }],
-    role: { role_id: "builder", version: 1, execution: "text-edit", prompts: [], host_tools: ["board-read", "board-report"] } } as never);
+    role: { role_id: "builder", version: 1, execution: "text-edit", prompts: [], host_tools: ["board-read", "board-open", "board-report"] } } as never);
   await until(() => round >= 1, "the first model request");
   input = (await adapter.inputs!.send(handle.ref, { text: "先补一份文档" })).input_id;
   release();

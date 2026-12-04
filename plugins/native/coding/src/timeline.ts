@@ -273,7 +273,7 @@ export function createCodingTimeline(words: TimelineWords, changeTally: CodingCh
     return false;
   };
   /** Only side effects go through review; a read started alongside one is merely held until the round resumes. */
-  const REVIEWED = new Set(["edit", "write", "run-command", "start-command", "command-stop", "dispatch-subagent", "steer-subagent"]);
+  const REVIEWED = new Set(["edit", "write", "run-command", "start-command", "dispatch-subagent", "steer-subagent"]);
   const outcome = (item: TimelineActivity, ended: boolean, waiting = false, items?: TimelineActivity[]) => {
     const end = commandEnd(item);
     if (item.state === "started") return ended ? { tone: "unknown", label: uiText.text("coding.timeline.no-result") }

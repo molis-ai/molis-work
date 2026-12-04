@@ -11,6 +11,8 @@ import { hostTextGeneration } from "../apps/local-host/src/host-complete-text.js
 import { createPrologueInference } from "../horizontal/agent-host/dist/adapters/prologue-inference.js";
 import { PrologueCredentialBridge } from "@molis-ai/molis-work-service-agent-host";
 import { isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const require = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createRuntime } = await import(require.resolve("@prologue/sdk"));
@@ -30,7 +32,7 @@ test("Host structured generation exposes real Run progress and receipts, and inv
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.structured.test", appVersion: "1.0.0" }, storageRoot: join(home, "runtime") });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.structured.test", appVersion: "1.0.0" }, storageRoot: join(home, "runtime") });
   try {
     const generate = hostTextGeneration({ homeDirectory: home, env: { MOLIS_WORK_TEXT_API_KEY: "fixture-key",
       MOLIS_WORK_TEXT_API_FORMAT: "openai-chat-completions", MOLIS_WORK_TEXT_BASE_URL: `http://127.0.0.1:${address.port}/v1`, MOLIS_WORK_TEXT_MODEL: "selected" },
@@ -57,24 +59,24 @@ test("Host structured generation exposes real Run progress and receipts, and inv
   }
 });
 
-test("native final dispatch rechecks source after an awaited credential check", { timeout: 20_000 }, async () => {
+test("native final dispatch rechecks source after an awaited credential check", { timeout: 20_000 }, async t => {
   const storageRoot = await mkdtemp(join(tmpdir(), "prologue-native-guard-"));
   const scope = new AsyncLocalStorage<() => Promise<void>>();
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let allowed = true, finalDispatch = false, held = false, fetches = 0;
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => {
+  const modelEndpoint = await loopbackModel(t, async () => {
     fetches++;
     return new Response('data: {"choices":[{"delta":{"content":"late"},"finish_reason":null}]}\n\ndata: [DONE]\n\n', {
       headers: { "content-type": "text/event-stream" },
     });
-  };
+  }, "/v1/chat/completions");
   const host = createNodeHost({ storageRoot, beforeModelDispatch: async () => {
     finalDispatch = true;
     await scope.getStore()?.();
   } });
   const runtime = await createRuntime({ app: { appId: "io.molis.native.guard-test", appVersion: "1.0.0" }, host,
-    preset: "local-agent", network: { model: true } });
+    // The fixture provider listens on loopback, which a runtime reaches only when it says so (C-04).
+    preset: "local-agent", network: { model: true, loopback: true } });
   const resolveCredential = async () => {
     if (finalDispatch && !held) { held = true; entered.resolve(); await release.promise; }
     return "fixture-only";
@@ -86,7 +88,7 @@ test("native final dispatch rechecks source after an awaited credential check", 
     return { ref, assertCurrent: async () => { assert.equal(await input.resolveCredential(input.credential_ref), snapshot); } };
   }, (guard, operation) => scope.run(async () => { await guard.beforeEffect(); guard.assertCurrent(); }, operation));
   try {
-    const pending = inference.completeText({ protocol: "openai-compatible", endpoint: "https://1.1.1.1/v1/chat/completions",
+    const pending = inference.completeText({ protocol: "openai-compatible", endpoint: modelEndpoint,
       model: "fixture", prompt: "public fixture", credential_ref: "fixture", resolveCredential,
       beforeDispatch: () => { if (!allowed) throw new Error("source revoked"); }, max_output_tokens: 50, timeout_ms: 10_000 });
     // The caller gets its own check's reason back, not a generic model failure.
@@ -100,7 +102,6 @@ test("native final dispatch rechecks source after an awaited credential check", 
     release.resolve();
     await inference.close();
     await runtime.shutdown();
-    globalThis.fetch = originalFetch;
     await rm(storageRoot, { recursive: true, force: true });
   }
 });

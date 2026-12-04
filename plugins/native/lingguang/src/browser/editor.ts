@@ -71,8 +71,7 @@ export function installEditor(page: LingguangPage): void {
   // Registered with the Host while the open spark is a blank one this page made and nothing has changed: the Host runs it when
   // the page goes away (reload, window closed), so the list is what comes back.
   page.closingBlank = () => {
-    const open = s.selected;
-    const record = open ? s.records.find((item) => item.id === open.id) : undefined;
+    const record = s.selected ?? undefined;
     const given = record ? s.fresh.get(record.id) : undefined;
     const blank = record !== undefined && given !== undefined && !el.bodyInput.value.trim() && (!el.titleInput.value.trim() || el.titleInput.value === given)
       && !(record.body || "").trim() && (!record.title.trim() || record.title === given) && el.saveStatus.dataset.mwState === "saved";
@@ -110,6 +109,13 @@ export function installEditor(page: LingguangPage): void {
     revealEditor(el);
     page.markSelected(id);
     page.publishContext(el.saveStatus.dataset.mwState !== "saved");
+  };
+
+  page.openRecord = async (id) => {
+    const { spark } = await request<{ spark: Spark }>("GET", `${api}/${encodeURIComponent(id)}`);
+    if (spark.status !== "inbox") return false;
+    page.fillEditor(spark);
+    return true;
   };
 
   page.fillEditor = (record) => {

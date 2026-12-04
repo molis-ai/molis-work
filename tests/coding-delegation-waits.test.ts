@@ -43,9 +43,9 @@ test("the delegation view names both ends as this project's sessions and counts 
 const command = { kind: "command" as const, ref: "task-1", label: "后台命令 构建结束", last: { status: "satisfied" as const, at: "2026-09-28T03:00:00.000Z" } };
 const view = (wait: Partial<AgentCollaborationWait>, continuation?: Partial<NonNullable<CodingWaitView["continuation"]>>): CodingWaitView => ({
   session_id: "rt-a",
-  wait: { wait_id: "w1", session_id: "rt-a", graph_id: "b1", node_id: "session", by: "agent", reason: "等构建结束", mode: "all", until: "success", on_failure: "block",
+  wait: { wait_id: "w1", session_id: "rt-a", taskboard_id: "b1", node_id: "session", by: "agent", reason: "等构建结束", mode: "all", until: "success", on_failure: "block",
     deadline_at: "2026-10-05T02:00:00.000Z", conditions: [command], state: "satisfied", created_at: "2026-09-28T02:00:00.000Z", ...wait },
-  ...(continuation ? { continuation: { graph_id: "b1", node_id: "session", session_id: "rt-a", request_key: "b1.w1", state: "eligible", auto: true, ...continuation } } : {}),
+  ...(continuation ? { continuation: { taskboard_id: "b1", node_id: "session", session_id: "rt-a", request_key: "b1.w1", state: "eligible", auto: true, ...continuation } } : {}),
 });
 
 test("a wait that is over goes on to the next round with how things stand and the original task", () => {
@@ -54,9 +54,9 @@ test("a wait that is over goes on to the next round with how things stand and th
   assert.equal((woke as Record<string, unknown>).actor_id, undefined);
   assert.match(String((woke as Record<string, unknown>).task), /后台命令 构建结束已经有了结果[\s\S]*请接着完成原来的任务：修复登录/);
   assert.match(String((wakeBodyOf(view({ state: "waiting" }), {}, true) as Record<string, unknown>).task), /你决定不再等后台命令 构建结束/);
-  // A round the person queued behind another goes on as they sent it, taking over its project work item.
-  const app = wakeBodyOf(view({ by: "app" }, {}), {}, false, { body: { task: "下一件" }, work_id: "work-1" });
-  assert.deepEqual(app, { task: "下一件", queued_work_id: "work-1" });
+  // A round the person queued behind another goes on as they sent it, taking over its queued wait.
+  const app = wakeBodyOf(view({ by: "app" }, {}), {}, false, { body: { task: "下一件" } });
+  assert.deepEqual(app, { task: "下一件", queued_wait_id: "w1" });
 });
 
 test("a wait that did not succeed, or needs checking after a restart, is held for the person; the page shows what it waits for", () => {

@@ -1,7 +1,8 @@
 import { FIBONACCI_STORY_POINTS, isValidFibonacciStoryPoints, type AgentExecutionPlan, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 export { FIBONACCI_STORY_POINTS, isValidFibonacciStoryPoints };
-export const STEP_TOOLS = ["board-read", "board-report"];
+/** A plan round reads its conversation board, takes each cell up (board-open) and reports on the one it holds. */
+export const STEP_TOOLS = ["board-read", "board-open", "board-report"];
 
 /** The caller owns plan semantics; Host binds bounded steps to a frozen material. */
 export function freezeExecutionPlan(request: AgentStartRequest): AgentExecutionPlan | undefined {

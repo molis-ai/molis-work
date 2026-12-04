@@ -19,11 +19,11 @@ import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import { createPrologueCompactor } from "./prologue-compaction.js";
 import type { PrologueCredentialBridge } from "./prologue-credentials.js";
 import type { PrologueEffects } from "./prologue-effects.js";
-import { mcpConnectionId, type createPrologueMcpLibrary } from "./prologue-mcp.js";
+import { mcpConnectionId, mcpToolVersion, type createPrologueMcpLibrary } from "./prologue-mcp.js";
 import type { createPrologueMemory } from "./prologue-memory.js";
 import type { createSessionMessages } from "./prologue-messages.js";
 import { inlineMethods } from "./prologue-methods.js";
-import { projectWorkDigest, workPaths, type createProjectWork } from "./prologue-project-work.js";
+import { workPaths, type ConversationBoards } from "./prologue-conversation-board.js";
 import type { createWorkGraphs } from "./prologue-work-graphs.js";
 import { createPrologueWriteCheckers } from "./prologue-write-checkers.js";
 import { withInteractionRepairLimit } from "./prologue-questions.js";
@@ -32,7 +32,6 @@ import { DEFAULT_ROUND_EXTENSIONS, type PreparedRoundExtension } from "./prologu
 import { roundGateway } from "./prologue-round-gateway.js";
 import { roundInstructions } from "./prologue-run-instructions.js";
 import { runModelParams } from "./prologue-run-params.js";
-import { blockId, canTakeUp, collaborates, eligibleContinuation, planPrefix, readyStep, releaseStartClaim, sessionBlock } from "./prologue-collaboration.js";
 import type { PlanPlace } from "./prologue-plan-steps.js";
 import { exactCharacterKey, verifySubagentStart, type PrologueSubagentRoot } from "./prologue-subagents.js";
 import { DESKTOP_GUIDANCE, SURFACE_GUIDANCE, emptySurfaceAttachment, type PrologueSurfaces, type SurfaceAttachment } from "./prologue-surfaces.js";
@@ -58,8 +57,6 @@ import { worksOnBoard } from "../tool-catalog.js";
  * handed back with its controls.
  */
 
-/** Turns a round started without a budget may take: the SDK's own default, unchanged. */
-const ROUND_DEFAULT_TURNS = 8;
 /** One model call's wait for its answer to start, and between its parts, when the round has no time budget. */
 const MODEL_CALL_TIMEOUT_MS = 180_000;
 
@@ -83,7 +80,7 @@ export interface RunDeps {
   readonly platformMemory: ReturnType<typeof createPrologueMemory>;
   readonly credentials: PrologueCredentialBridge;
   readonly stepBoards: ReturnType<typeof createPrologueTaskBoards>;
-  readonly projectWork: ReturnType<typeof createProjectWork>;
+  readonly conversationBoards: ConversationBoards;
   readonly workGraphs: ReturnType<typeof createWorkGraphs>;
   readonly messages: ReturnType<typeof createSessionMessages>;
   readonly waitsPort: ReturnType<typeof createPrologueWaits>;
@@ -142,74 +139,48 @@ async function roundChecks(deps: RunDeps, input: PrologueStartInput, index: Sess
     }) });
 }
 
-/** Called at admission (before first-run freezing), and again under current authority for an explicit continuation. */
-/** The project's work board, where every session of the project has its block (the user's B, 2026-10-14). */
-const projectBoardOf = async (deps: RunDeps, index: SessionIndex) => ({ kind: "task-board", id: await deps.projectWork.projectId(index.owner.project_id), revision: 1 }) as ExactRef<"task-board">;
-
-/** Steps another session handed to this one and not yet done: on the project's board, held by it, outside its own block. */
-const handedSteps = (runtime: Runtime, board: ExactRef<"task-board">, session: ExactRef<"session">, block: string) => runtime.boards.get(board).nodes
-  .filter(node => node.assignee?.kind === "session" && node.assignee.id === session.id && node.id !== block && !node.id.startsWith(`${block}.`)
-    && !["succeeded", "failed", "cancelled"].includes(node.state) && node.reports.some(report => report.handover?.to?.kind === "session" && report.handover.to.id === session.id));
-
 /**
- * What the round is given to read beside its task: the person's text materials, where its plan stands, and in a main
- * round what other sessions are doing, the messages left for it and the steps handed to it.
+ * What the round is given to read beside its task: the person's text materials, where its plan stands, where its boards
+ * are, and in a main round the messages left for it.
  */
-async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, session: Session, none: boolean, plan: PrologueStartInput["provenance"]["frozen"]["execution_plan"], textResources: Array<{ ref: ExactRef<"resource">; as: "original" }>) {
-  const { runtime, stepBoards, projectWork, messages } = deps;
-  const continued = input.provenance.frozen.continues_step_board_of;
-  // A confirmed plan's steps go under the session's block on the project's board; a continued plan keeps its steps —
-  // with every step a person inserted, skipped or reordered — rather than starting over.
+async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, session: Session, none: boolean, onBoard: boolean, plan: PrologueStartInput["provenance"]["frozen"]["execution_plan"], textResources: Array<{ ref: ExactRef<"resource">; as: "original" }>) {
+  const { runtime, stepBoards, conversationBoards, messages } = deps;
+  const continued = input.provenance.frozen.continues_plan_of;
+  // A confirmed plan's steps become cells on the conversation's board; a continued plan keeps its cells — with every
+  // step a person inserted, skipped or reordered — rather than starting over.
   let stepBoard: PlanPlace | undefined;
   if (plan && continued) stepBoard = await stepBoards.resume({ session_id: input.session_id, run_id: continued });
-  else if (plan) {
-    const board = await projectBoardOf(deps, index), block = await sessionBlock(runtime, board, session.ref, input.session_title ?? index.title);
-    stepBoard = await stepBoards.admit(plan, session.ref, { board, block, prefix: planPrefix(block, index.attempts.filter(attempt => attempt.step_prefix).length + 1) });
-  }
-  // A round without a plan of its own still starts knowing where the session's unfinished plan stands.
-  const earlier = plan ? undefined : [...index.attempts].reverse().map(placeOf).find(Boolean);
+  else if (plan) stepBoard = await stepBoards.admit(plan, session.ref, index.attempts.reduce((top, attempt) => Math.max(top, attempt.plan_revision ?? 0), 0) + 1);
+  // A round without a plan of its own still starts knowing where the conversation's unfinished plan stands.
+  const earlierAttempt = plan ? undefined : [...index.attempts].reverse().find(attempt => attempt.plan_revision !== undefined && attempt.frozen.execution_plan);
+  const earlier = earlierAttempt ? placeOf(earlierAttempt, await conversationBoards.open(session.ref.id)) : undefined;
   // The plan as it stands travels with this round's task, where it reads as newer than the conversation before it.
   const digest = stepBoard ? await stepBoards.digest(stepBoard, session.ref.id) : earlier ? await stepBoards.standing(earlier, session.ref.id) : "";
   if (digest) textResources.push({ ref: await stageTextResource(runtime, digest, "agent-board-digest"), as: "original" });
-  // What other sessions in the project are doing, and where it overlaps this round, as the round starts.
-  const project = index.owner.project_id, workText = `${input.task}\n${(plan?.steps ?? []).map(step => `${step.title}\n${step.acceptance}`).join("\n")}`;
-  const scopePaths = none ? [] : workPaths(workText);
+  // Where this conversation's board and its project's board are: the project board has a cell for every conversation with
+  // unfinished work, and that cell's id is the conversation's board, which a round names to hand work to it.
+  if (onBoard && !index.parent_run) {
+    const ids = await conversationBoards.ids(session.ref.id);
+    textResources.push({ ref: await stageTextResource(runtime, `本对话的任务板：${ids.conversation}。所在项目的任务板：${ids.project}（只读；每段还有事没办完的对话在上面有一格，格的编号就是那段对话的任务板）。`, "agent-boards"), as: "original" });
+  }
+  const project = index.owner.project_id;
   const projectDirectory = !none && !index.parent_run ? input.root_path : undefined;
   if (projectDirectory) {
-    try {
-      const seen = await projectWork.read(project, { session_id: session.ref.id, directory: projectDirectory, paths: scopePaths });
-      const note = projectWorkDigest(await projectWork.projectId(project), seen.items, session.ref.id, seen.overlaps, input.character.tools.includes("session-send"));
-      if (note) textResources.push({ ref: await stageTextResource(runtime, note, "agent-project-work"), as: "original" });
-    } catch { /* the project's list is a courtesy to the round; a failed read leaves it out rather than stopping the round */ }
     // Messages other sessions left for this one while it was not running.
     const inbox = await messages.inbox(session.ref.id, project).catch(() => "");
     if (inbox) textResources.push({ ref: await stageTextResource(runtime, inbox, "agent-session-inbox"), as: "original" });
-    // Steps other sessions handed to this one and not yet done: where they are, so this round can go on with them.
-    const board = await projectBoardOf(deps, index).catch(() => undefined);
-    const handed = board ? handedSteps(runtime, board, session.ref, `s-${session.ref.id}`) : [];
-    if (handed.length) textResources.push({ ref: await stageTextResource(runtime, ["别的会话交给你、还没做完的步骤（项目任务图上现在归你）：",
-      ...handed.map(node => `- 任务图 ${board!.id}：${node.id}「${node.title.slice(0, 60)}」（${node.state}）`),
-      "用 board-read / board-report（board 写上面的任务图编号）处理这些步骤；做完后在交接信上答复对方。"].join("\n"), "agent-handed-steps"), as: "original" });
   }
-  return { textResources, stepBoard, project, scopePaths, projectDirectory };
+  return { textResources, stepBoard, projectDirectory };
 }
 
 /**
- * Where a round that works with others stands (specs/prologue-adoption §4.6.10, the user's B): on its session's block
- * on the project's work board — under the continuation's request key when one of this session's may go on now, so the
- * round takes it up. A round of a session on a work's own graph stands on the step it holds there (§6.0k). A subtask
- * session and a round that does not collaborate stand nowhere.
+ * Where a round that works on the board stands (the user's 12-01 plan): on its conversation's board — under a
+ * continuation's request key when one of its cells may go on now, so the round takes it up; a round of a work's own
+ * session stands on the work's root step. A subtask session and a round that does not work on the board stand nowhere.
  */
-async function roundBinding(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, session: Session, stepBoard: PlanPlace | undefined) {
-  const { runtime } = deps;
-  if (index.work_graph) return deps.workGraphs.binding({ ...index, work_graph: index.work_graph }, session.ref, index.owner.actor_id ?? "user");
-  if (index.parent_run || !collaborates(systemTools(input), Boolean(stepBoard))) return undefined;
-  const board = stepBoard?.ref ?? await projectBoardOf(deps, index);
-  const block = stepBoard?.block ?? await sessionBlock(runtime, board, session.ref, input.session_title ?? index.title);
-  const ready = eligibleContinuation(runtime, session.ref, [board]);
-  if (ready && await canTakeUp(runtime, ready)) return { board: ready.board, node: ready.node, requestKey: ready.requestKey };
-  await readyStep(runtime, board.id, block, index.owner.actor_id ?? "user");
-  return { board: board.id, node: block };
+async function roundBinding(deps: RunDeps, index: SessionIndex, session: Session, onBoard: boolean) {
+  if (index.parent_run || !onBoard) return undefined;
+  return deps.workGraphs.binding(session.ref.id, index.owner.actor_id ?? "user");
 }
 
 /**
@@ -231,19 +202,16 @@ async function roundSurface(deps: RunDeps, input: PrologueStartInput, index: Ses
 /** The round's Character: its instructions (role, methods, guidance, plan, recovery), its tools, and the memories chosen for it. */
 async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, parts: {
   readonly mode: Mode; readonly methods: readonly string[]; readonly childInstructions: string; readonly childRoles: Map<string, ChildRole>;
-  readonly surface: Awaited<ReturnType<typeof roundSurface>>; readonly stepBoard: Awaited<ReturnType<typeof roundMaterials>>["stepBoard"];
+  readonly surface: Awaited<ReturnType<typeof roundSurface>>; readonly stepBoard: Awaited<ReturnType<typeof roundMaterials>>["stepBoard"]; readonly onBoard: boolean;
   readonly actionTools: ReturnType<typeof roundGateway>["actionTools"];
   readonly toolOverrides?: ReadonlyMap<string, string>;
   readonly excludedHostTools?: ReadonlySet<string>;
 }) {
   const { runtime, stepBoards, mcpLibrary } = deps;
-  const { mode: { none, business }, surface, stepBoard, childRoles } = parts;
-  // How to use the board, once, for a round that works on one: bound to a plan, able to dispatch, or offered any tool the catalog
-  // marks as working on the board (a delegation tool of the capability gateway included).
-  const onBoard = Boolean(stepBoard) || childRoles.size > 0 || worksOnBoard([...input.character.tools, ...(parts.actionTools?.names ?? [])]);
+  const { mode: { none, business }, surface, stepBoard, onBoard, childRoles } = parts;
   const instructions = await stageInstructions(runtime, [input.character.instructions, ...(onBoard ? [TASKBOARD_PROMPT.body] : []), parts.childInstructions, ...parts.methods,
     ...(surface.surfaces.includes("browser") ? [SURFACE_GUIDANCE] : []), ...(surface.surfaces.includes("desktop") ? [DESKTOP_GUIDANCE] : []), ...(surface.note ? [`## 界面控制\n${surface.note}`] : []),
-    ...(stepBoard ? [stepBoards.instructions(stepBoard, { dispatch: childRoles.size > 0 })] : []), (none || business ? "" : await deps.checkpoints?.context(input.session_id) ?? "")].join("\n\n"));
+    ...(stepBoard ? [stepBoards.instructions(stepBoard)] : []), (none || business ? "" : await deps.checkpoints?.context(input.session_id) ?? "")].join("\n\n"));
   if (!none && !business) {
     await mcpLibrary.validate(index.owner, input.mcp_tools ?? []);
     await mcpLibrary.validateSources(index.owner, input.mcp_sources ?? []);
@@ -252,7 +220,7 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
   for (const selected of input.mcp_tools ?? []) {
     const conn = runtime.mcp.list().find(item => item.id === mcpConnectionId(selected))!;
     const snapshot = runtime.mcp.snapshotOf(conn.ref);
-    const at = snapshot.tools.findIndex(tool => tool.name === selected.tool && tool.shapeFingerprint === selected.version);
+    const at = snapshot.tools.findIndex(tool => tool.name === selected.tool && mcpToolVersion(tool) === selected.version);
     const adopted = runtime.adoptMcpTools(conn.ref);
     if (at < 0 || !adopted[at]) throw new Error("MCP 工具已变化，请重新选择");
     mcpTools.push(adopted[at]!);
@@ -263,11 +231,10 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
   // The memories the Host chose for this run, as exact references (one deleted meanwhile is simply not given).
   const pinnedMemory = input.memory?.pinned.map(item => ({ scope: item.scope, owner: item.owner,
     ref: { kind: "memory" as const, id: item.memory_id, revision: 1 as const }, ...(item.version === undefined ? {} : { version: item.version }) })) ?? [];
-  const created = runtime.characters.create({
-    // This is a projection of the frozen role, not a user-managed Character.
-    // A project prompt may change without changing the package role version.
+  const character = runtime.characters.create({
+    // This is a projection of the frozen role, not a user-managed Character: one per round, so a project prompt that
+    // changed meanwhile never reaches a round already under way.
     id: `molis-role-${randomUUID()}`,
-    version: input.character.version,
     name: input.character.name,
     role: input.character.name,
     ...(instructions === undefined ? {} : { instructionsRef: instructions }),
@@ -275,7 +242,7 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
     // Reads memory only when the Host chose some for this run; never writes through the runtime's own path.
     ...(input.memory ? { memoryPolicy: { recall: true, write: false } } : {}),
   });
-  return { character: runtime.characters.publish(created.ref), runTools, pinnedMemory };
+  return { character, runTools, pinnedMemory };
 }
 
 /**
@@ -436,7 +403,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   readonly childRoles: Map<string, ChildRole>; readonly childRoots: PrologueSubagentRoot[]; readonly runTools: string[];
   readonly character: { ref: ExactRef<"character"> }; readonly textResources: Array<{ ref: ExactRef<"resource">; as: "original" }>;
   readonly pinnedMemory: Awaited<ReturnType<typeof roundCharacter>>["pinnedMemory"];
-  readonly binding: { board: string; node: string; requestKey?: string } | undefined;
+  readonly binding: { board: string; node?: string; requestKey?: string } | undefined;
   readonly referenceKinds?: Array<{ kind: string; title: string }>;
 }): Parameters<Runtime["startAgentRun"]>[0] {
   const { session, root, business, credentialRef, childRoles, childRoots } = parts;
@@ -444,7 +411,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   const cache = input.model.prompt_cache === undefined || input.model.prompt_cache === "off" ? {} : { promptCache: input.model.prompt_cache };
   return {
     session: deps.effects.session(session),
-    ...(parts.binding ? { collaboration: { board: parts.binding.board, node: parts.binding.node } } : {}),
+    ...(parts.binding ? { collaboration: { board: parts.binding.board, ...(parts.binding.node ? { node: parts.binding.node } : {}) } } : {}),
     ...(root ? { rootRef: root.ref } : business ? { workspace: "app" as const } : { workspace: "none" as const }),
     // A digest round carries earlier rounds in its task; replaying them verbatim too is what stopped long sessions.
     ...(input.history === "digest" ? {} : { history: "session" as const, readOpening: sessionOpeningReader(index, deps.index) }),
@@ -484,9 +451,9 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       ...cache,
     },
     agent: {
-      // A round started without a budget keeps the turns it always had; only subagents use the raised default.
+      // A round started without a turn budget takes the SDK's own default.
       budget: {
-        maxTurns: input.provenance.frozen.budget?.max_turns ?? ROUND_DEFAULT_TURNS,
+        ...(input.provenance.frozen.budget?.max_turns === undefined ? {} : { maxTurns: input.provenance.frozen.budget.max_turns }),
         ...(input.provenance.frozen.budget?.max_total_tokens === undefined ? {} : { maxTokens: input.provenance.frozen.budget.max_total_tokens }),
         ...(input.provenance.frozen.budget?.max_duration_ms === undefined ? {} : { maxWallClockMs: input.provenance.frozen.budget.max_duration_ms }),
       },
@@ -506,6 +473,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
           ...(input.memory.facts.object_kinds ? { objectKinds: input.memory.facts.object_kinds } : {}),
           ...(input.memory.facts.objects ? { objects: input.memory.facts.objects.map(obj => ({ plugin: obj.plugin_id, kind: obj.kind, id: obj.id })) } : {}) } } : {}),
         scopes: input.memory.scopes, resident: parts.pinnedMemory, task: input.memory.task, skip: input.memory.skip,
+        ...(input.memory.namespaces ? { filter: { namespace: input.memory.namespaces } } : {}),
         budgetChars: input.memory.budget_chars, budgetTokens: input.memory.budget_tokens } } : {}),
       // This round's project's kinds replace the Runtime's built-in ones; its subagents keep them (BL-152).
       ...(parts.referenceKinds ? { askUserReferenceKinds: parts.referenceKinds } : {}),
@@ -514,9 +482,9 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
 }
 
 /** After the SDK started the run: its root, its id in the index, its controls, and in a main round its project work. */
-export async function attachStartedRound(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, at: {
+export async function attachStartedRound(deps: RunDeps, input: PrologueStartInput, at: {
   readonly started: Started; readonly session: Session; readonly root: { ref: ExactRef<"authorized-root"> } | undefined; readonly attemptIndex: number;
-  readonly actionController: AbortController; readonly surface: SurfaceAttachment; readonly hasActions: boolean; readonly projectDirectory?: string; readonly project: string; readonly scopePaths: string[];
+  readonly actionController: AbortController; readonly surface: SurfaceAttachment; readonly hasActions: boolean; readonly projectDirectory?: string;
   readonly plan: PrologueStartInput["provenance"]["frozen"]["execution_plan"]; readonly stepBoard: Awaited<ReturnType<typeof roundMaterials>>["stepBoard"]; readonly stopping: () => boolean;
   readonly work?: PrologueWorkDelegation; readonly appliedPolicies: Map<string, () => void>;
   readonly exactPermissions: Map<string, { ref: ExactRef<"effect">; control: ReviewDecisionControl }>; readonly mcp?: RoundMcp;
@@ -543,39 +511,43 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
     },
     steer: async text => { await started.control.steer({ text, source: "app" }); } });
   if (at.stepBoard) deps.stepBoards.follow(at.stepBoard, { session_id: session.ref.id, run_id: started.run.ref.id });
-  // A main round is work under way in its project until it ends; a subtask's work is its parent's.
+  // A main round is live in its conversation until it ends, and what it covers is its conversation's scope; a subtask's is its parent's.
   if (at.projectDirectory) {
     state.liveSessions.set(session.ref.id, started.run.ref.id);
-    try {
-      const workId = await deps.projectWork.begin(at.project, { session: session.ref, run_id: started.run.ref.id, title: input.session_title ?? index.title, task: input.task,
-        directory: at.projectDirectory, paths: at.scopePaths, ...(input.queued_work_id ? { queued: input.queued_work_id } : {}) });
-      state.runWork.set(started.run.ref.id, { project: at.project, id: workId, session: session.ref, directory: at.projectDirectory });
-      if (workId === input.queued_work_id) await deps.waitsPort.queueTakenOver(session.ref.id, { board: await deps.projectWork.projectId(at.project), node: blockId(session.ref) });
-    } catch { /* Project registration and queue handoff are best effort; an admitted round keeps its inbox. */ }
+    const named = `${input.task}\n${(at.plan?.steps ?? []).map(step => `${step.title}\n${step.acceptance}`).join("\n")}`;
+    await deps.conversationBoards.project.begin(session.ref.id, { run_id: started.run.ref.id, ...(input.session_title ? { title: input.session_title } : {}), task: input.task, directory: at.projectDirectory, paths: workPaths(named) })
+      .catch(() => { /* the scope is a courtesy to the other conversations; a failed save leaves the round running */ });
   }
 }
 
-/** When the round ends: its actions and step board let go, the page released, its project work ended and its messages settled. */
+/** When the round ends: its actions and plan let go, the page released, and its messages settled. */
 function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): void {
   const { started, session, stepBoard, actionController, surface, onAborted } = at;
   const { state } = deps;
   const surfaceHost = deps.surfaces();
   const end = type === "completed" || type === "failed" ? type : "stopped";
-  if (type === "cancelled" || type === "tripped" || type === "circuit-tripped") onAborted();
+  if (type === "cancelled" || type === "tripped") onAborted();
+  // Asked before the round's controls go: a round stopped, or whose caller is no longer current, writes no more (C-09); one
+  // no longer registered has no caller to ask, and counts as withdrawn.
+  const registered = state.activeRuns.get(started.run.ref.id);
+  const current = end !== "stopped" && registered !== undefined && (() => { try { registered.assertAuthority(); return true; } catch { return false; } })();
   actionController.abort(); state.actionControllers.delete(started.run.ref.id); state.dispatchChecks.delete(started.run.ref.id); state.activeRuns.delete(started.run.ref.id);
   deps.options.reviewQueue?.permissions.releaseRun(started.run.ref.id);
   state.childAdmissions.delete(started.run.ref.id);
   if (stepBoard) deps.stepBoards.unfollow(started.run.ref.id);
-  deps.workGraphs.ended(started.run.ref, session.ref, type);
-  if (state.liveSessions.get(session.ref.id) === started.run.ref.id) state.liveSessions.delete(session.ref.id);
+  deps.workGraphs.ended(started.run.ref, type);
+  if (state.liveSessions.get(session.ref.id) === started.run.ref.id) {
+    state.liveSessions.delete(session.ref.id);
+    // Whoever queued behind this conversation waits on its project cell, which goes once nothing else is in hand. A round
+    // stopped or withdrawn leaves that cell as it was: what it had in hand waits for the person's next step (S-18, C-09).
+    if (at.projectDirectory && current) void deps.conversationBoards.project.ended(session.ref.id).catch(() => undefined);
+  }
   // The side panel stops saying the Assistant is using the page the moment its round is over, and this run's app approvals are dropped.
   void surface.release(end).catch(() => undefined);
   surfaceHost?.releaseRun(started.run.ref); state.runRefs.delete(started.run.ref.id); state.runRoots.delete(started.run.ref.id);
-  const work = state.runWork.get(started.run.ref.id);
-  if (work) { state.runWork.delete(started.run.ref.id); void deps.projectWork.end(work.project, work.id, end).catch(() => undefined); }
   // A round that finished normally saw every message given to it; unanswered requests are settled.
   if (at.projectDirectory && type === "completed") void deps.messages.settle(session.ref.id).catch(() => undefined);
-  // A failure or a guardrail/circuit stop will not answer the requests someone waits on; they are ended so the waiting session wakes.
+  // A failure or a guardrail stop will not answer the requests someone waits on; they are ended so the waiting session wakes.
   // A person's cancellation stays on its existing wait-cancellation path.
   if (at.projectDirectory && type !== "completed" && type !== "cancelled") void deps.messages.endUnanswered(session.ref.id, type).catch(() => undefined);
 }
@@ -796,7 +768,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const session = ref === undefined ? undefined : await runtime.sessions.open(ref, dynamicTools ? { tools: dynamicTools } : undefined);
     if (bindActions && session) state.actionToolSessions.add(input.session_id);
     if (session === undefined) throw agentErrors.session_unknown("找不到这条会话");
-    const root = mode.none || mode.business ? undefined : await runtime.workspace.authorize({ path: input.root_path! });
+    // A read-only round's directory is read-only in the runtime itself: a write, an edit or a command there is refused by the
+    // directory, whatever tools the round holds (a coordinator holds the writing tools only to hand them to children in their own trees).
+    const root = mode.none || mode.business ? undefined : await runtime.workspace.authorize({ path: input.root_path!,
+      ...(input.provenance.frozen.execution === "read-only" ? { posture: "read-only" as const } : {}) });
     const resolveHostTool = (tool: string) => toolOverrides.get(tool) ?? prologueToolName(tool);
     const methods = inlineMethods(runtime, state.registeredMethods, input.skills ?? [],
       hostSystemTools(input).filter(tool => !excludedHostTools.has(tool) || toolOverrides.has(tool)), resolveHostTool);
@@ -804,10 +779,25 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     for (const material of input.text_materials ?? []) textResources.push({ ref: await stageTextResource(runtime, agentTextMaterialContent(material), "agent-material"), as: "original" });
     const { childRoots, childRoles, childInstructions } = await childSetup(deps, input, actionTools?.names ?? [], work);
     const plan = input.provenance.frozen.execution_plan;
-    const materials = await roundMaterials(deps, input, index, session, mode.none, plan, textResources);
+    // A round works on the board when it carries a plan, may hand out sub-tasks, or holds any tool the catalog marks as
+    // working on the board (a delegation tool of the capability gateway included): it stands on its conversation's board,
+    // and is told once how the board is used.
+    const onBoard = Boolean(plan) || childRoles.size > 0 || worksOnBoard([...input.character.tools, ...(actionTools?.names ?? [])]);
+    const materials = await roundMaterials(deps, input, index, session, mode.none, onBoard, plan, textResources);
     surface = await roundSurface(deps, input, index, session, mode.business, surfaceControl);
-    const binding = await roundBinding(deps, input, index, session, materials.stepBoard);
-    const { character, runTools, pinnedMemory } = await roundCharacter(deps, input, index, { mode, methods, childInstructions, childRoles, surface, stepBoard: materials.stepBoard, actionTools,
+    // A round the person queued and starts now anyway: its queue cell is settled by the person and its wait goes with it,
+    // so nothing starts it a second time and the cell does not keep the conversation waiting on them. A start revoked or
+    // stopped by now leaves the queue as it was: the start's check comes first, because the settling's last write drops the
+    // queue from the conversation's scope, a Host record no runtime write guards, and a cell already ended (its conversation
+    // ended) goes straight to it.
+    const queuedCell = input.queued_wait_id && !index.parent_run ? await deps.conversationBoards.project.queuedCell(session.ref.id, input.queued_wait_id) : undefined;
+    if (queuedCell) {
+      await surfaceControl.beforeEffect();
+      await deps.conversationBoards.project.release(index.owner.project_id, { session: session.ref.id, cell: queuedCell }, index.owner.actor_id ?? "user",
+        "你没有等，直接开始了这一轮").catch(() => undefined);
+    }
+    const binding = await roundBinding(deps, index, session, onBoard);
+    const { character, runTools, pinnedMemory } = await roundCharacter(deps, input, index, { mode, methods, childInstructions, childRoles, surface, stepBoard: materials.stepBoard, onBoard, actionTools,
       toolOverrides, excludedHostTools });
     const referenceKinds = await roundReferenceKinds(deps.options, index.owner);
     // Exchange our reference for one Prologue can resolve, before the Run is started rather than when it first calls out.
@@ -816,7 +806,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       ...(input.model_selection ? { model_selection: structuredClone(input.model_selection) } : {}),
       frozen_model: structuredClone(input.model),
       ...(actionTools?.names.length ? { action_tool_scope: actionTools.scope } : {}),
-      ...(materials.stepBoard ? { step_board: materials.stepBoard.ref, step_prefix: materials.stepBoard.prefix } : {}), ...(childRoles.size ? { subagent_roles: [...childRoles], subagent_roots: childRoots } : {}),
+      ...(materials.stepBoard ? { plan_revision: materials.stepBoard.revision } : {}), ...(childRoles.size ? { subagent_roles: [...childRoles], subagent_roots: childRoots } : {}),
       ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}) });
     // The stop check follows this round; its ending review, when the round's owner gave one, runs with the owner's
     // instructions on the round's own model, behind the same pre-dispatch check.
@@ -837,9 +827,6 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         try { requireSynchronous(input.assertBeforeStart?.(), "最终授权检查必须同步完成"); } catch { current = false; }
         if (!current || !code || !REFUSED_BEFORE_RUN.has(code)) await abandon();
         else await deps.index.update(input.session_id, saved => { saved.attempts[attemptIndex]!.refused = { code, at: new Date().toISOString() }; }).catch(() => undefined);
-        // The continuation the SDK claimed for this start: its own give-back is refused with the rest once the caller is not current.
-        const requestKey = binding?.requestKey;
-        if (requestKey) await deps.effects.detach(() => releaseStartClaim(runtime, { ...binding!, requestKey })).catch(() => undefined);
       }
       if ((error as { code?: string }).code === "SESSION_HISTORY_UNAVAILABLE") throw agentErrors.capability_unavailable("旧会话开场无法可靠核验，不能继续携带历史，没有发给模型。原记录仍可查看，请新建会话并补充必要背景。");
       throw error;
@@ -870,9 +857,9 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       });
     });
 
-    await attachStartedRound(deps, input, index, { started, session, root, attemptIndex, actionController, surface, appliedPolicies, exactPermissions, work, mcp,
+    await attachStartedRound(deps, input, { started, session, root, attemptIndex, actionController, surface, appliedPolicies, exactPermissions, work, mcp,
       hasActions: Boolean(actionTools?.names.length), projectDirectory: materials.projectDirectory,
-      project: materials.project, scopePaths: materials.scopePaths, plan, stepBoard: materials.stepBoard, stopping: () => stopping.current !== undefined || aborted });
+      plan, stepBoard: materials.stepBoard, stopping: () => stopping.current !== undefined || aborted });
     lifecycle.markReady();
     // Recorded once with the round, and reported only when the owner update succeeded: the files the SDK actually packed, and which languages it can understand (A4).
     const freeze = async <K extends "instructions" | "code_intelligence">(key: K, value: AgentFrozenStart[K] | undefined) => value

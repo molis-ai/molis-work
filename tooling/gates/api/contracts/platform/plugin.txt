@@ -2179,7 +2179,7 @@ export declare const BACKGROUND_TASK_SCHEMA: {
     required: string[];
 };
 
-export declare const BUSINESS_HOST_TOOLS: readonly ["ask-user", "update-todo", "find-tools", "context-remaining", "board-wait", "acknowledge-inputs"];
+export declare const BUSINESS_HOST_TOOLS: readonly ["ask-user", "update-todo", "find-tools", "context-remaining", "board-open", "board-plan", "board-revise", "board-wait"];
 
 export declare const BUSINESS_SUBAGENT_HOST_TOOLS: readonly ["dispatch-subagent", "await-subagents", "steer-subagent"];
 
@@ -6890,7 +6890,7 @@ export declare const SKILL_RESOURCE_FOLDERS: {
     readonly asset: "assets";
 };
 
-export declare const SKILL_TOOLS: readonly ["find-capabilities", "read-capability", "change-capability", "suggest-action", "ask-user", "update-todo", "find-tools", "context-remaining", "board-wait", "acknowledge-inputs"];
+export declare const SKILL_TOOLS: readonly ["find-capabilities", "read-capability", "change-capability", "suggest-action", "ask-user", "update-todo", "find-tools", "context-remaining", "board-open", "board-plan", "board-revise", "board-wait"];
 
 export declare const STATE_MACHINES_PROVIDER_ID = "system.state-machines";
 

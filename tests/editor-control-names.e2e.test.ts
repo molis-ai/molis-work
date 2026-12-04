@@ -137,7 +137,8 @@ async function auditDataset(t: TestContext, b: Browser) {
   const frame = await pluginFrameBrowser(t, b, "dataset");
   const read = () => {
     const store = openDatasetStore(b.homeDirectory, b.projectId!);
-    try { return store.list()[0]!; } finally { store.close(); }
+    // The list carries summaries; the whole table (columns and rows) is read one by one.
+    try { return store.get(store.list()[0]!.id); } finally { store.close(); }
   };
   const title = "[data-dataset-title]";
   const more = "[data-dataset-stage-workspace] .plugin-stage-more > summary";

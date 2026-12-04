@@ -2,7 +2,7 @@
 
 ## Memory 管理分页
 
-`AgentMemoryCapability.page` 直接委托当前 SDK 的 `MemoryStore.page`；沿原可信 caller 和执行控制，只转换 `scan_limit` 与字段命名，不先 list、不推算总数、不自行解释游标。SDK 的原条目版本、穷尽/停止事实、诊断授权及隐藏成本保持原样。该薄口使用当前 SDK107；没有集合读取优化或新缓存接口。条件改类继续复用现 `setMeta/update`，不建立第二写入口。专项见 `tests/memory-authorize-each.test.ts` 与 `tests/memory-classification-edit.test.ts`。
+`AgentMemoryCapability.page` 直接委托当前 SDK 的 `MemoryStore.page`；沿原可信 caller 和执行控制，只转换 `scan_limit` 与字段命名，不先 list、不推算总数、不自行解释游标。SDK 的原条目版本与穷尽/停止事实保持原样；整页只经一次记忆授权（每个操作问一次），授权的复核在返回前由 SDK 同步再问。没有集合读取优化或新缓存接口。条件改类继续复用现 `setMeta/update`，不建立第二写入口。专项见 `tests/memory-authorize-per-operation.test.ts` 与 `tests/memory-classification-edit.test.ts`。
 
 ## Memory 维护命令边界
 
@@ -13,8 +13,6 @@ Agent Runtime 的注册、能力矩阵、启动授权，以及宿主拥有的副
 Surface 每轮创建新的 SDK target，`HostSurfaceContext` 固定原轮检查与驱动租约身份。临时拒绝不释放独占浏览器；接受停止或实际终态才永久释放。SDK `detach` 清掉活 target/observation/plan，原 effect/pending 仍由 SDK 保存与结算。审批卡展示完整输入和原目标；原权限丢失、目标/焦点/正文不可读只保留可拒绝的摘要，不能批准或记住本轮许可。关闭时 Surface 失败仍执行原关闭链，依赖 SDK 的 owner 失败则保留 Runtime；已确认在关库后抛出的原 Surface 错误不能被一次空 shutdown 冲掉。工程拒绝证据见 [S-surface-round](../../docs/system/security-invariants/S-surface-round.md)；实际 CDP、桌面 helper 和最终用户操作仍须另验。
 
 Node 适配器类型与运行时都要求明确的绝对 `storageRoot`；缺失、空值、相对路径以 `agent.storage_root_invalid` 在 SDK 与磁盘初始化前拒绝，不回退到 cwd 或用户默认目录。适配器通过 storage 的同一 SQLite 独占端口取得所有权，或借用本 Home Host 已持有的 opaque owner；没有另一套锁、同 PID 放行或可复制的 proof。获取或第二借用失败报告 `agent.storage_busy`，不读取恢复记录。只有实际 SDK 关闭成功才归还借用；失败关闭保留所有权，下一次明确 close 可以重试。初始化失败先清理已创建的 Runtime 资源再归还自己的部分，父 Host 继续持锁。跨进程入口转发给常驻 Host，不能用多个 Runtime 直接共享目录。回归：`tests/security-invariants-home-storage-sdk.test.ts`、`tests/security-invariants-home-storage-host.test.ts`。
-
-`verifyPrologueNodeStorageContents` 是 Home 快照的无正文薄包装，直接调用 SDK 的公开 `verifyNodeStorageContents`，不创建 Node Host 或 Runtime。快照（`apps/local-host/src/home-backup.ts`）复制完 `agent-runtime/` 后，用复制出的数据根、本 Home 的 key 根、同步 `assertCurrent` 和 signal 调它：认证所有实际记录 kind/分页、空正文和带密文墓碑，SDK 的拒绝都传回，快照据此重拍或拒绝。它不复制 key、不补 leases/claims、不生成 key、不运行模型；无 sealed 数据不要求 key。回归：`tests/security-invariants-home-backup.test.ts`（HB-12）。
 
 `createPrologueNodeAdapter(options)` 返回可等待的初始化句柄，`await` 仍取得原 adapter；从创建时保留该句柄，其 `close()` 即使初始化拒绝也可继续清理。初始化失败后的清理再次失败会继续占锁，显式重试只处理未完成项，全部成功才归还 borrow/独立 owner。成功 adapter 的 `close()` 复用同一入口；同次并发共享结果，失败后可以明确重试。Local Host composition 在初始化前保存句柄，dispose 总能关闭它；失败后的显式 ready 先完成旧实例清理，再创建新实例，关闭中的实例不登记为可用。回归：`tests/security-invariants-agent-initialization-cleanup.test.ts`。
 
@@ -165,7 +163,7 @@ Prologue Node 将基础/内置角色、固定 Character、项目说明、选定�
 
 ## 子任务观察与控制
 
-Prologue Node 接上宿主审查队列时声明子任务能力 `partial`。同目录只读角色保留原路径；声明必须分配子目录的只读协调者可以冻结宿主已授权、互不包含的独立目录，以及各子角色的正文、版本和工具。未授权、重复、主目录或嵌套目录不能启动。SDK 在第一次子模型请求前再次核对本轮角色和目录归属；父 Character 只接收读取/分派工具，SDK 的运行工具上限额外包含子角色工具，不能让父任务直接调用写工具。
+Prologue Node 接上宿主审查队列时声明子任务能力 `partial`。同目录只读角色保留原路径；声明必须分配子目录的只读协调者可以冻结宿主已授权、互不包含的独立目录，以及各子角色的正文、版本和工具。未授权、重复、主目录或嵌套目录不能启动。SDK 在第一次子模型请求前再次核对本轮角色和目录归属。SDK 只把父任务自己持有的工具交给子任务（只收窄），所以父 Character 除读取/分派外还持有子角色写入用的 `write`、`edit-file`、`run-command`；只读轮次的主目录在运行时按只读授权（`prologue-run.ts`），父任务在主目录的写、改和命令（含重定向与 `git commit`）由目录层直接拒绝，不出审查、不落文件。子任务只能在自己的独立目录里写，主目录和其他子任务的目录都拒绝。
 
 子任务沿用原 SDK Session、Run、Pending 和 Effect；Host 只在已有加密归属索引保存父子引用、固定角色和目录，将原待审操作送入同一个 Review 队列。文本与命令审查明确显示所属工作区；命令的相对 cwd 保持原值，命令输出按原子任务回执读取。审查桥失败停止子任务并保留宿主失败原因；重启只读取原记录，不能批准旧待审操作来重派执行。独立目录是工具根目录与命令 cwd 的边界，不代表获得操作系统级进程隔离；批准命令仍须审查其完整参数和执行范围。
 
@@ -248,6 +246,4 @@ Host-only disposeDispatch 与 L 的 SourceObservations 共用一份 activeRuns �
 
 现 Memory capability 可选提供 `previewSessionPurge` 与 `purgeSessionTarget`：只映射公开 SDK Session selection、完整 scope/owner/kind/id/version 和原 operation tuple，沿同一受控调用，不靠普通管理读授予 purge-inspection。inspection 同时核当前绑定、原持久 Session owner 与 App 固定计划；未装配明确不可用。Session lifecycle 的可选 `readOwner` 只读原 App index，不 create/open/restore/Run；正常管理仍走 read，仅全部独立决定已接受的固定清理继续可用此 owner 投影与当前业务/安装/本人/项目复核求交。缺失或坏 owner 不猜，需对账；SDK purge 的 void 返回只在确认成功时报告 completed，不据缺失推断 already-absent。
 
-Memory authority 桥仅转发 App 明确选择的 readInput: frozen；生产 memoryRuntimePolicy 采用它后，普通 list 的 owned read/manage-read 收深冻结且普通 prototype 的请求。默认调用方仍收独立 mutable 副本；Session/项目/角色及等待后的最终 current 全部保留，异常不退回可变输入重试。没有新的授权来源，SDK 仍只走公开入口。见现 Memory spec 的 WARM-APP-01。
-
-App 选择提供 `memory.authorizeEach` 时，桥在 SDK 的 Authority 上装同名可选方法（BL-1072）：只为读取（read/manage-read）而答，一次调用对每条请求各答一个是或否，第 i 条与单独 `authorize([第 i 条])` 的结论相同；空批答 `[]`，混入有副作用的动作、拿不到可信调用者或请求的调用者上下文不一致时全部答否（不抛错，SDK 只发同一上下文的读取，所以正常走不到）。App 一侧整批共用一次遗忘读取，批内遗忘事实变化时抛 `memory.conflict`，整次读取失败，不交付部分结论。获准条目仍由 SDK 合成一次同步 `assertCurrent` 复核。没有这个选项时 Authority 上没有该键，SDK 照旧逐条询问。
+Memory authority 桥对每个记忆操作只问 App 一次（`memory.authorize(caller, request, session?)`）：请求带操作、所触及的范围与所点名的条目，从不带条目的类别或正文。可信调用者从持久归属取，不从请求读。App 的答复可带只收窄的读取限制，由 SDK 逐条套用；答复的 `current()` 由桥包成 SDK 的 `revoked`，SDK 在该操作每次返回与提交前同步再问，复核时还核对调用者上下文未变。没有逐条答复、没有管理读与召回的另一条授权口。见 `tests/memory-authorize-per-operation.test.ts`（BL-1072、MEM-38）。

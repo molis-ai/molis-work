@@ -12,6 +12,8 @@ import type { ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules
 import { ModelProviderStore, createModelProviderTables } from "@molis-ai/molis-work-app-local-host";
 import { AgentReviewQueue, createPrologueNodeAdapter, prologueModelConfiguration } from "@molis-ai/molis-work-service-agent-host";
 import { renderModelSettingsDocument as drawModelSettingsDocument, type ModelSettingsPrimitives } from "@molis-ai/molis-work-app-workbench";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 /**
  * 思考档是用户对每个供应商的选择：多花用量和时间，所以没选过就是关着，关着时请求里一个字段都没有；
@@ -65,7 +67,7 @@ test("思考档：关着时配置里没有这个字段；设置页只在 Anthrop
 test("packed SDK: 开着时请求带上思考档、这一轮记下它；关着时请求里没有这个字段", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-thinking-")), project = join(root, "project");await mkdir(project);
   const bodies: any[] = [];
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     bodies.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
     const events: string[] = [], emit = (type: string, value: unknown) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value as object })}\n\n`);
     emit("message_start", { message: { id: "m" + bodies.length, type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 5, output_tokens: 0 } } });
@@ -78,8 +80,8 @@ test("packed SDK: 开着时请求带上思考档、这一轮记下它；关着�
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
   let thinking: "adaptive" | undefined = "adaptive";
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "molis.thinking.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "test", ...(thinking ? { thinking } : {}) }),
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.thinking.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test", ...(thinking ? { thinking } : {}) }),
     resolveCredential: () => "test-only" });
   try {
     const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: project, realpath_verified: true };
@@ -109,7 +111,7 @@ test("packed SDK: 回答被输出上限截断时接着写，几段连成一条�
   const root = await mkdtemp(join(tmpdir(), "molis-continue-")), project = join(root, "project");await mkdir(project);
   const bodies: any[] = [];
   const replies = [{ text: "计划第一段，", stop: "max_tokens" }, { text: "计划第二段。", stop: "end_turn" }];
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     bodies.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
     const reply = replies[bodies.length - 1] ?? replies.at(-1)!;
     const events: string[] = [], emit = (type: string, value: unknown) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value as object })}\n\n`);
@@ -122,8 +124,8 @@ test("packed SDK: 回答被输出上限截断时接着写，几段连成一条�
     emit("content_block_stop", { index: 1 });emit("message_delta", { delta: { stop_reason: reply.stop, stop_sequence: null }, usage: { output_tokens: 4 } });emit("message_stop", {});
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "molis.continue.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "test", thinking: "adaptive" as const }),
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.continue.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test", thinking: "adaptive" as const }),
     resolveCredential: () => "test-only" });
   try {
     const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: project, realpath_verified: true };

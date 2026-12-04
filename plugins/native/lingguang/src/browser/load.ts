@@ -1,5 +1,5 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { LingguangPage, Spark } from "./types.js";
+import type { LingguangPage, SparkSummary } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -33,14 +33,14 @@ export function installLoad(page: LingguangPage): void {
     if (s.selected?.id === record.id) { page.resumeEditor(record.id); return; }
     if (s.selected) await page.save();
     s.picks = new Set([record.id]);
-    page.fillEditor(record);
+    await page.openRecord(record.id);
     page.renderList();
   };
 
   page.loadList = async () => {
     const seq = ++s.listSeq;
     s.loadingFor = s.wantedId;
-    const payload = await request<{ sparks?: Spark[] }>("GET", api).finally(() => { if (seq === s.listSeq) s.loadingFor = null; });
+    const payload = await request<{ sparks?: SparkSummary[] }>("GET", api).finally(() => { if (seq === s.listSeq) s.loadingFor = null; });
     if (seq !== s.listSeq) return;
     s.records = payload.sparks || [];
     s.picks = new Set([...s.picks].filter((id) => s.records.some((item) => item.id === id)));

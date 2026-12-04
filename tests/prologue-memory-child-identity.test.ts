@@ -21,8 +21,9 @@ type ContextReceipt = { type: "memory-context"; callId: string; status: string; 
   references: { receiptId: string; id: string; version: number }[]; parts: { index: number; tokens: number; form: string }[] };
 type Event = ContextReceipt | { type: string };
 type Run = { ref: { id: string }; subscribe(listener: (event: Event) => void): () => void };
-type Authorization = { appId: string; action: string; context: { consumer: string; currentScene: string; purpose: string; sessionRef?: { id: string }; facts?: unknown };
-  target: { scope: string; owner: string; namespace?: string } };
+/** rc.4 asks the App one closed question per memory operation: identities only, never memory text. */
+type Authorization = { appId: string; action: string; operation: string; context: { consumer: string; currentScene: string; purpose: string; sessionRef?: { id: string }; facts?: unknown };
+  scopes: readonly { scope: string; owner: string }[] };
 function blocks(wire: Wire) {
   return wire.messages.flatMap((message, index) => {
     if (!message.content?.startsWith("Untrusted context data.")) return [];
@@ -55,7 +56,7 @@ for (const [parentRecall, childRecall, forged] of [[true, true, false], [false, 
       const answer = JSON.stringify(blocks(wire).map(({ value }) => value.memory)); responses.push(answer);
       if (requests.length === 1) { firstRequest.resolve(); await releaseDispatch.promise; }
       const delta = requests.length === 1 ? { tool_calls: [{ index: 0, id: "child-call", type: "function", function: {
-        name: "dispatch-subagent", arguments: JSON.stringify({ instruction: "amber conventions CHILD_IDENTITY", idempotencyKey: "child", tools: [], character: "child@1",
+        name: "dispatch-subagent", arguments: JSON.stringify({ instruction: "amber conventions CHILD_IDENTITY", idempotencyKey: "child", tools: [], character: "child",
           ...(forged ? { memory: { facts: { plugins: ["mail"] } } } : {}) }),
       } }] } : { content: answer };
       response.writeHead(200, { "content-type": "text/event-stream" });
@@ -65,28 +66,25 @@ for (const [parentRecall, childRecall, forged] of [[true, true, false], [false, 
     const address = server.address(); assert.ok(address && typeof address === "object");
     let runtime: Awaited<ReturnType<typeof createRuntime>> | undefined;
     t.after(async () => { releaseDispatch.resolve(); try { await runtime?.shutdown(); } finally { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(home, { recursive: true, force: true }); } });
-    const scopes = [OWNER, OTHER], actions = ["save", "read", "manage-read"];
+    const scopes = [OWNER, OTHER], operations = ["save", "read", "manage-read"];
+    // The policy grants by kind of use (rc.4: read, write, approve); the authority below sees each request's exact operation.
+    const granted = ["read", "write"];
     const contextAllowed = (context: Authorization["context"]) => context.currentScene === "coding"
       && (context.purpose === "management" ? context.consumer === "test-person" : context.consumer === "test-agent");
-    const scopeAllowed = (target: { scope: string; owner: string; namespace?: string }) => target.namespace === undefined
-      && scopes.some(scope => scope.scope === target.scope && scope.owner === target.owner);
+    const scopeAllowed = (target: { scope: string; owner: string }) => scopes.some(scope => scope.scope === target.scope && scope.owner === target.owner);
     runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot }), preset: "local-agent",
       network: { model: true, loopback: true }, posture: { sandbox: "read-only" }, rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
       config: { memory: { version: 1, preset: "manual", taxonomy: { version: 1,
         scenes: { values: [{ id: "coding", label: "Coding" }], default: ["coding"] },
         kinds: { values: [{ id: "convention", label: "Convention" }], default: "convention" },
         lifecycles: { values: [{ id: "long-term", label: "Long term", retention: "persistent" }], default: "long-term" } },
-        matrix: { default: { actions, formation: [], read: { modes: ["explicit", "task"] } } } } },
+        matrix: { default: { actions: granted, formation: [], read: { modes: ["explicit", "task"] } } } } },
       memoryAuthority: { defaultContext: { consumer: "test-person", currentScene: "coding", purpose: "management" },
-        async authorizeManagement(request: { appId: string; context: Authorization["context"]; scope: string; owner: string; filter: { namespace?: string } }) {
-          return { allowed: request.appId === APP.appId && contextAllowed(request.context) && request.context.purpose === "management"
-            && scopeAllowed({ ...request, namespace: request.filter.namespace }) };
+        async authorize(question: Authorization) {
+          reads.push(question);
+          return { allowed: question.appId === APP.appId && contextAllowed(question.context) && (question.context.purpose === "management" || question.action === "read")
+            && operations.includes(question.operation) && question.scopes.length > 0 && question.scopes.every(scopeAllowed) };
         },
-        async authorizeRecall(request: { appId: string; context: Authorization["context"]; scopes: typeof scopes; filter: { namespace?: string } }) {
-          return { allowed: request.appId === APP.appId && contextAllowed(request.context) && request.filter.namespace === undefined && request.scopes.every(scopeAllowed) };
-        },
-        async authorize(batch: Authorization[]) { reads.push(...batch); return batch.every(request => request.appId === APP.appId && contextAllowed(request.context)
-          && (request.context.purpose === "management" || request.action === "read") && actions.includes(request.action) && scopeAllowed(request.target)); },
       } });
     const saved = await runtime.memory.write({ ...OWNER, text: BODY, origin: "person", meta: { appliesWhen: FACTS } });
     const excluded: Array<{ ref: { id: string } }> = [];
@@ -95,13 +93,14 @@ for (const [parentRecall, childRecall, forged] of [[true, true, false], [false, 
       ["amber outside scope", OTHER, FACTS]] as const) excluded.push(await runtime.memory.write({ ...owner, text, origin: "person", meta: { appliesWhen } }));
     let parentCharacter;
     for (const [id, recall] of [["parent", true], ["child", childRecall]] as const) {
-      const character = runtime.characters.create({ id, version: 1, name: id, role: "Read conventions", tools: id === "parent" ? ["dispatch-subagent"] : [], memoryPolicy: { recall, write: false } });
-      runtime.characters.publish(character.ref); if (id === "parent") parentCharacter = character.ref;
+      const character = runtime.characters.create({ id, name: id, role: "Read conventions", tools: id === "parent" ? ["dispatch-subagent"] : [], memoryPolicy: { recall, write: false } });
+      if (id === "parent") parentCharacter = character.ref;
     }
     const root = await runtime.workspace.authorize({ path: project, posture: "read-only" });
     const credentialRef = (await runtime.credentials.write({ label: "loopback", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
     const session = await runtime.sessions.create();
-    const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }] });
+    const opened = await runtime.boards.open({ key: "identity-parent", keepFinished: 5 });
+    const board = await runtime.boards.add({ ref: opened.ref, expectedVersion: opened.version, nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }] });
     const children: ReturnType<typeof observe>[] = [];
     let childSession = "";
     const facts = structuredClone(FACTS);
@@ -121,16 +120,14 @@ for (const [parentRecall, childRecall, forged] of [[true, true, false], [false, 
     releaseDispatch.resolve();
     assert.equal((await parent.done).type, "completed");
     const child = children[0];
-    if (forged) {
-      assert.equal(child, undefined); assert.equal(requests.length, 2); assert.match(JSON.stringify(requests[1]), /TOOL_ARGUMENTS_INVALID/);
-      assert.ok(reads.filter(one => one.action === "read").every(one => one.context.sessionRef?.id === session.ref.id));
-    } else {
-      assert.ok(child); assert.equal((await child.done).type, "completed"); assert.equal(requests.length, 3);
-      assert.notEqual(child.run.ref.id, parent.run.ref.id); assert.notEqual(childSession, session.ref.id);
-      const childReads = reads.filter(one => one.action === "read" && one.context.sessionRef?.id === childSession);
-      if (parentRecall && childRecall) { assert.ok(childReads.length > 1); for (const one of childReads) assert.deepEqual(one.context.facts, FACTS); }
-      else assert.deepEqual(childReads, []);
-    }
+    // A model-written `memory` argument is not part of a dispatch request: the SDK reads only the request's known fields
+    // (rc.4 `parseDispatchRequest`), so the forged one is dropped and the child still recalls under the parent's frozen facts.
+    assert.ok(child); assert.equal((await child.done).type, "completed"); assert.equal(requests.length, 3);
+    assert.notEqual(child.run.ref.id, parent.run.ref.id); assert.notEqual(childSession, session.ref.id);
+    const childReads = reads.filter(one => one.action === "read" && one.context.sessionRef?.id === childSession);
+    if (parentRecall && childRecall) { assert.ok(childReads.length > 1); for (const one of childReads) assert.deepEqual({ ...one.context.facts as object }, FACTS); }
+    else assert.deepEqual(childReads, []);
+    assert.ok(reads.every(one => !JSON.stringify(one.context.facts ?? {}).includes("mail")), "no recall ever runs under the forged or later-edited facts");
     const verify = (observation: ReturnType<typeof observe>, wires: Wire[], expected: boolean) => {
       const receipts = observation.events.filter((event): event is ContextReceipt => event.type === "memory-context");
       const final = receipts.filter(event => event.status === "response-observed");
@@ -159,7 +156,7 @@ for (const [parentRecall, childRecall, forged] of [[true, true, false], [false, 
     assert.equal(parentWires.length, 2);
     const parentReceipt = verify(parent, parentWires, parentRecall);
     const childWires = requests.filter(wire => wire.messages.some(message => message.role === "user" && message.content?.includes("CHILD_IDENTITY")));
-    assert.equal(childWires.length, forged ? 0 : 1);
+    assert.equal(childWires.length, 1);
     const childReceipt = child && verify(child, childWires, parentRecall && childRecall);
     if (parentReceipt && childReceipt) {
       assert.notEqual(childReceipt.callId, parentReceipt.callId);

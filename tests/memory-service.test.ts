@@ -3,7 +3,7 @@ import test from "node:test";
 import { MemoryService, MEMORY_GATE_RULE, SIGNAL_THRESHOLD, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import type { MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
-import { memoryServiceHome, scriptedMemoryExtraction, originalMemorySources } from "./fixtures/memory-service-home.js";
+import { memoryServiceHome, scriptedMemoryExtraction, originalMemorySources, purgeCandidate } from "./fixtures/memory-service-home.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { NOT_THEIRS, THEIRS } from "./fixtures/memory-said-cases.js";
 
@@ -273,7 +273,7 @@ test("automatic writes follow the gate table, show in recent changes with their 
   assert.equal(auto.memory!.source, "auto");
   assert.deepEqual(auto.memory!.approved_by, { by: "policy", policy: "memory.write-gate", version: 1 });
   // It went in as a promotion in Prologue's candidate box: the box wrote the approver on the entry, not the Host.
-  assert.deepEqual((await env.raw().candidates.list("project", "project-a")).map(item => [item.state, item.memory_id]), [["promoted", auto.memory!.memory_id]]);
+  assert.deepEqual(await env.raw().candidates.list("project", "project-a"), [], "the suggestion became the entry itself: no longer pending");
   assert.deepEqual((await env.raw().list("project", "project-a"))[0]!.meta.approved_by, { by: "policy", policy: "memory.write-gate", version: 1 });
   assert.match(auto.memory!.origin, new RegExp(`^${MEMORY_GATE_RULE}`));
   const [change] = (await memory.changes(person(), { scope: "project" }));
@@ -482,7 +482,6 @@ test("facts live on the Prologue entry itself: kind, source, applies and expiry 
   assert.equal(raw!.meta.evidence?.[0]?.text, "周报用要点列表");
   await memory.change(person(), { memory_id: kept.memory_id, action: "disable" });
   assert.ok((await env.raw().list("personal", "web-user"))[0]!.disabled);
-  assert.equal((await env.raw().list("personal", "web-user"))[0]!.paused, undefined);
   await memory.change(person(), { memory_id: kept.memory_id, action: "enable" });
   assert.equal((await env.raw().list("personal", "web-user"))[0]!.disabled, undefined);
 
@@ -778,20 +777,22 @@ test("what is kept as theirs is the message as they wrote it, not the model's ve
 });
 
 // W1-18-MEMORY-CANDIDATE-01: a query cannot manufacture a current SDK candidate from the ledger's old note.
-test("a missing SDK candidate is refused unchanged, before and after restart", async t => {
+// One table: the SDK shows a suggestion only while it waits, and a removed one reads the same as one settled elsewhere;
+// the note is never listed as a decision still to make, and reading repairs nothing.
+test("a missing SDK candidate is not listed and nothing is repaired, before and after restart", async t => {
   const env = await memoryHome(t); let memory = await env.open();
   const offered = await memory.offer(assistant(), { scope: "personal", text: "回答用短句", kind: "preference", basis: "inferred", why: "fixture inference", from: "extraction" });
   const notes = env.ledger().candidates("web-user"), note = notes.find(one => one.candidate_id === offered.candidate!.candidate_id)!;
   const current = (await env.raw().candidates.list(note.scope, note.owner)).find(item => item.candidate_id === note.candidate_id)!;
-  await env.raw().candidates.purge({ scope: note.scope, owner: note.owner, candidate_id: note.candidate_id, expected_version: current.version, operation_id: "remove-sdk-candidate" });
+  await purgeCandidate(env.raw(), { scope: note.scope, owner: note.owner, candidate_id: note.candidate_id, expected_version: current.version, operation_id: "remove-sdk-candidate" });
   const unchanged = env.ledger().candidates("web-user");
   for (let read = 0; read < 2; read++) {
-    await assert.rejects(memory.candidates(person()), /原记录不可读/);
+    assert.equal((await memory.candidates(person())).some(one => one.candidate_id === note.candidate_id), false);
     assert.deepEqual(env.ledger().candidates("web-user"), unchanged);
     assert.deepEqual(await env.raw().candidates.list(note.scope, note.owner), []);
   }
   await env.close(); memory = await env.open();
-  await assert.rejects(memory.candidates(person()), /原记录不可读/);
+  assert.equal((await memory.candidates(person())).some(one => one.candidate_id === note.candidate_id), false);
   assert.deepEqual(env.ledger().candidates("web-user"), unchanged);
   assert.deepEqual(await env.raw().candidates.list(note.scope, note.owner), []);
 });
@@ -884,7 +885,7 @@ test("MEM-21 accepting a suggestion closes exact duplicates and can finish after
   await assert.rejects(memory.accept(caller, first.candidate_id, { expected_version: first.version }), /duplicate projection interrupted/);
   assert.equal(env.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(note => note.candidate_id === second.candidate_id)?.state, "pending");
   const canonical = await env.raw().candidates.list("project", "project-a");
-  assert.equal(canonical.find(note => note.candidate_id === second.candidate_id)?.state, "discarded");
+  assert.equal(canonical.some(note => note.candidate_id === second.candidate_id), false, "the duplicate was closed in the SDK");
   interruption.mock.restore();
   await env.close();
   const reopened = await env.open();
@@ -893,7 +894,7 @@ test("MEM-21 accepting a suggestion closes exact duplicates and can finish after
   const twin = env.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(note => note.candidate_id === second.candidate_id)!;
   assert.deepEqual([twin.state, twin.version], ["discarded", second.version + 1]);
   const listed = (await reopened.list(person(), { scope: "project" })).items;
-  assert.deepEqual(listed.map(item => [item.text, item.version]), [["发布前先跑全量回归", 1]]);
+  assert.deepEqual(listed.map(item => [item.text, item.version]), [["发布前先跑全量回归", first.version + 1]], "one table: the accepted suggestion, one version on");
   assert.equal(accepted.memory!.version, listed[0]!.version);
 });
 

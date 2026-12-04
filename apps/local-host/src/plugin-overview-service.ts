@@ -20,7 +20,7 @@ interface Connection { prepare(sql: string): Statement }
  */
 export function pluginOverviewFor(manifest: PluginManifest, context: Pick<PluginStartContext, "install_id">, database: PluginProjectDatabase | undefined,
   connection: object | undefined, assertActive: () => void, record: () => PluginInstanceRecord | null,
-  joined: (installId: string, hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">) => void): PluginOverviewClient | undefined {
+  joined: (hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">) => void): PluginOverviewClient | undefined {
   const kinds = manifest.overview_projection?.kinds ?? [];
   if (!kinds.length || !manifest.databases?.project || manifest.databases.partition || !database || !connection || !("prepare" in connection)) return undefined;
   const db = connection as Connection, declared = new Set<string>(kinds);
@@ -42,7 +42,7 @@ export function pluginOverviewFor(manifest: PluginManifest, context: Pick<Plugin
       live();
       const install = installation();
       // On every changed row: a savepoint can rewind what was registered, and the transaction keeps one copy of each.
-      const touch = () => joined(install, { beforeCommit, afterCommit });
+      const touch = () => joined({ beforeCommit, afterCommit });
       const beforeWrite = () => {
         live();
         installation();

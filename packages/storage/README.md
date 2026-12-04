@@ -126,13 +126,14 @@ Home 块在 `home-database.ts`（113-4 ②）：平台包放 Home 级表的库�
 
 插件库的写事务在 `library-commit.ts`（113 第 20 项 S1）：`runLibraryTransaction(connection, body, options)` 是插件库事务开始、提交、回滚的唯一一处（`BEGIN IMMEDIATE`、同步的 `body`、`options.check`、`COMMIT`；抛错、返回 Promise 或 `check` 不再成立都回滚；返回 Promise 的 `body` 在类型上就被拒，漏过的在返回时以 `actions.async_required` 拒绝）。`body` 拿到三个钩子：`beforeCommit(effect, once?)` 登记提交前的效果，在 `check` 之后、`COMMIT` 之前按登记顺序执行，仍在事务里，抛错即回滚；它只给宿主自己的记账用（派生索引的脏标记），宿主不把它交给插件，插件拿到的事务句柄上没有它。`afterCommit(effect, once?)` 登记提交后才跑的效果，`COMMIT` 成功后按登记顺序执行，`once` 对同一个函数只留一份；某个效果抛错时，后面的效果不再跑，异常原样交给调用方，而这时库已经提交（调用方看到异常不等于没写进去；搬进原语之前就是这样）；`savepoint(body)` 开一个保存点，`keep: false` 或抛错时连同里面登记的两种效果一起退回。回滚丢掉全部效果；事务结束后再用钩子以 `actions.forbidden` 拒绝（C-09：撤权、停用后零业务写入）。宿主的插件数据库客户端（`apps/local-host/src/plugin-database-client.ts`）与平台服务加入事务（`plugin-transaction.ts` 的 `joinPluginTransaction`）都用这一份，不再各自记效果与保存点。回归：`tests/storage-partition-library.test.ts`、`tests/security-invariants-plugin-savepoint.test.ts`。
 
-派生索引的调度在 `derived-index.ts`（113 第 20 项 S2）：`derivedIndex(registration, options)` 是「从各主人库读出来、可以整个丢掉重建的索引」唯一的一套调度，现在只有系统概览（`search.db` 的 `overview_libraries` / `overview_rows`，[spec §6.1](../../specs/unified-partition-plugins/spec.md)）用它。主人提供 `key`、`stale`（索引里没有它的现行内容：从没读过，或之后被标脏）、`mark`、`standing`、`derive`、`forget`；原语只管什么时候调它们。
-- 写：宿主在主人的写事务里调 `join(hooks, owner)`：`beforeCommit` 写脏标记、`afterCommit` 读一遍。标记在 `COMMIT` 之前落盘，所以「库已写、索引还说是现行的」这一刻不存在。锁顺序固定为主人库的写锁 → 索引库，反过来从不发生。已标脏、还没读过的不再重复标。标记写不进去（索引库忙、满、坏）不挡主人的写：这个主人在本进程里记成「可疑」，按陈旧对待直到读成功。同一事务里写多次只登记一份；退回的保存点连同登记一起退回。
-- 读：`refresh(owners)` 只看陈旧的。只有一个、又没有积压时当场读；多个就排进积压，事件循环每转一圈读一个（`setImmediate`，`unref`）。返回 `pending`（还没读到的，读的人据此显示「还在读」，不能当成完整的空结果）与 `unavailable`（读失败的）。宿主启动什么都不调：第一次被读时才重建。主人停用、卸载时宿主调 `drop(match)`，原语连同积压一起忘掉它，积压不会把它读回来；索引里它的行由宿主清。
-- 在不在：`standing` 给三种答案。`current` 照读；`gone` 只在确知主人已不在时给，这时 `forget` 只清索引自己由它派生的东西；读不出来（目录读错、商店拒绝）一律 `unknown`，按失败处理、索引原样保留，绝不当成「已不在」去清。
-- 失败退避只放内存：读失败的主人 `retryAfterMs`（默认 30 秒）内读的人不再重试，直接列进 `unavailable`；主人再写或宿主调 `retry(match)`（重新启用等）立即可重试。进程重启即清零。不在库里记失败时间，也不为此升库版本：退避只是省读，重启后多读一次无害。
+派生索引的调度在 `derived-index.ts`（113 第 20 项 S2）：`derivedIndex(registration, options)` 是「从各主人库读出来、可以整个丢掉重建的索引」唯一的一套调度，现在只有系统概览（`search.db` 的 `overview_libraries` / `overview_rows`，[spec §6.1](../../specs/unified-partition-plugins/spec.md)）用它。主人提供 `key`、`stale`（索引里没有它的现行内容：从没读过，或之后被标脏）、`mark`、`derive`；原语只管什么时候调它们，从不自己查主人在不在。
+- 写：宿主在主人的写事务里调 `join(hooks, owner)`：`beforeCommit` 写脏标记、`afterCommit` 读一遍。标记在 `COMMIT` 之前落盘，锁顺序固定为主人库的写锁 → 索引库，反过来从不发生。已标脏、还没读过的不再重复标。标记写不进去（索引库忙、满、坏）不挡主人的写：这个主人在本进程里记成「可疑」，按陈旧对待直到读成功，期间它的写不再等索引库。同一事务里写多次只登记一份；退回的保存点连同登记一起退回。宿主拿不到库或服务没在运行时，不走 `join`，也在提交前把这个（分区, 安装）标脏（概览的 `markDirty`，服务没在运行就标整个分区），标不上记一条警告。所以「库已写、索引还说是现行的」只在标记本身失败时出现，见下面的双重故障。
+- 不标的写：插件库的日志表（事件、幂等记录）不含概览行，写它们不标；插件升级是装一个新 UUID 的新安装，索引里没有它，第一次读就按陈旧重建。
+- 读：`refresh(owners)` 只看陈旧的。只有一个、又没有积压时当场读；多个就排进积压，事件循环每转一圈读一个（`setImmediate`，`unref`）。返回 `pending`（还没读到的，读的人据此显示「还在读」，不能当成完整的空结果）与 `unavailable`（读失败的）。宿主启动什么都不调：第一次被读时才重建。
+- 在不在：交给调度的主人都算在（正在写，或调用方刚解析出来）。只有明确的停用、卸载、删分区才算不在：宿主调 `drop(match)`，原语连同积压一起忘掉它，积压不会把它读回来；索引里它的行与到期提醒由宿主清。解析不出这个分区有哪些安装（目录或 Manifest 读错）时宿主什么都不读、什么都不清，库保持标脏，下一次读再试，绝不当成「已不在」。
+- 失败退避只放内存：读失败的主人 `retryAfterMs`（默认 30 秒）内读的人不再重试，直接列进 `unavailable`；主人再写或宿主调 `retry(match)`（重新启用、同步写入等）立即可重试。进程重启即清零。不在库里记失败时间，也不为此升库版本：退避只是省读，重启后多读一次无害。`close()` 清掉全部内存状态。
 - 已知限制（双重故障）：标记没写进去、之后进程在读成功前崩溃，这个主人在索引里仍显示旧内容，直到它下一次写或被别处标脏。单独一项故障都不会这样：只有标记失败时本进程仍按陈旧读；只有崩溃时盘上的标记还在，重启后首次读就重建。
-回归：`tests/storage-partition-library.test.ts`（原语）、`tests/partition-platform-services.test.ts`（概览接线）。
+回归：`tests/storage-partition-library.test.ts`（原语与提交前效果）、`tests/partition-platform-services.test.ts`（概览接线、读不清不清、删分区不复活）、`tests/security-invariants-home-overview.test.ts`（S-49 标记先于提交、随回滚）。
 
 `inspectMemoryLedger` 只读当前完整账本与可信 actor 的 personal/project-default 偏好；缺文件只返回 absent，不授予 fresh 资格。源库及 WAL/SHM 不经 SQLite 打开，私有副本使用同一基线与 contracts 完整性规则，源字节/模式/侧车保持。`retainStorageOwner` 将 Catalog 寿命与 SDK 单 borrow 分开。
 

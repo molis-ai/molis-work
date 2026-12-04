@@ -28,7 +28,7 @@ export { HOME_BLOCKS, forgetHomeProject, homeDatabaseMismatch, openHomeDatabase,
   type HomeBlock, type HomeDatabaseResult, type HomeProjectForgetting, type HomeTables } from "./home-database.js";
 export { checkedOwnerFilesBase, ensureOwnerFilesBase, ensurePlatformOwnerFilesBase, isOwnerFilesSegment, OWNER_FILES_DIRECTORY, ownerFilesBase, removeOwnerFiles, stageOwnerFiles } from "./owner-files.js";
 export { isPathInsideRoot } from "./path-containment.js";
-export { derivedIndex, type DerivedIndex, type DerivedIndexOptions, type DerivedIndexRegistration, type DerivedResult, type DerivedStanding } from "./derived-index.js";
+export { derivedIndex, type DerivedIndex, type DerivedIndexOptions, type DerivedIndexRegistration, type DerivedResult } from "./derived-index.js";
 export { runLibraryTransaction, type AfterCommit, type LibraryCommitConnection, type LibraryTransactionHooks, type LibraryTransactionOptions, type LibraryTransactionResult } from "./library-commit.js";
 export {
   createLibraryPool,

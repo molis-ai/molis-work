@@ -8,6 +8,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import { LOCAL_PERSON_ACTOR_ID, RUN_MISSED_KEPT_MS, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_EVENT_WINDOW_DAYS, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, type PluginDatabaseDeclaration, type PluginDefinition, type PluginHostServices, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
@@ -388,6 +389,53 @@ test("B2R-07 rebuilding A and C leaves B visible under its current fields; disab
     assert.deepEqual(records.map(record => record.detail.refreshed).sort(), [1, 3]);
     assert.ok(records.every(record => record.detail.failed === 0 && record.outcome === "succeeded"));
   } finally { services.close(); observation.close(); }
+}));
+
+test("UPP-34 113 item 20 S2 a partition whose plugins cannot be told now keeps its rows and reminders and stays marked; one deleted while queued is not read back", async () => withHome(async home => {
+  const partitions = ["project-a", "project-b", "project-c"];
+  for (const partition of partitions) writeOverviewTasks(home, partition, [{ id: partition, title: partition, remind_at: "2026-12-01T08:00:00.000Z" }]);
+  const libraries = partitionOverviewLibraries(home, partitions.map(partition_id => ({ partition_id, plugins: [{ install_id: A.install_id, manifest: todoManifest }] })));
+  let catalogReadable = true;
+  const services = new PartitionPlatformServices({
+    home,
+    libraries: partitionId => {
+      if (!catalogReadable) throw new Error("the catalog cannot be read now");
+      return libraries.filter(library => library.partition_id === partitionId);
+    },
+    assembly: { acquire: async () => { throw new Error("never woken"); } },
+  });
+  const index = () => openOverviewIndex({ homeDirectory: home, partitionRoot });
+  try {
+    const read = (readable: readonly string[]) => () => services.readOverview(localPerson, libraries, () => ({ readable, grants: [] }));
+    assert.equal((await refreshedOverview(read(partitions))).rows.length, 3);
+    assert.equal(services.due.entries().length, 3);
+    // A sync lands in A while its installations cannot be told: that is not "gone". Nothing is cleared, and A stays marked for the next open.
+    writeOverviewTasks(home, "project-a", [{ id: "project-a", title: "改过", remind_at: "2026-12-01T09:00:00.000Z" }]);
+    catalogReadable = false;
+    services.partitionChanged("project-a");
+    assert.deepEqual(services.due.entries().map(entry => entry.partition_id).sort(), partitions, "every reminder is still there");
+    // A's rows are kept in the index, only hidden from a read while A is marked (the read-time rule as it stands).
+    const search = new DatabaseSync(homeSqlitePath(home, "search"), { readOnly: true });
+    try {
+      assert.deepEqual(search.prepare("SELECT partition_id FROM overview_rows ORDER BY partition_id").all().map(row => row.partition_id), partitions, "every overview row is still there");
+    } finally { search.close(); }
+    const kept = index();
+    try { assert.deepEqual(kept.state("project-a", A.install_id), { dirty: true }, "A is still marked"); } finally { kept.close(); }
+    catalogReadable = true;
+    // B and C are queued behind A; B's partition is deleted before its turn comes.
+    services.overview.markDirty("project-b");
+    services.overview.markDirty("project-c");
+    assert.deepEqual(read(partitions)().refreshing?.slice().sort(), partitions, "three stale libraries go to the backlog");
+    forgetPartitionPlatformRecords(home, "project-b");
+    const after = await refreshedOverview(read(["project-a", "project-c"]));
+    assert.deepEqual(after.rows.map(row => row.fields.title).sort(), ["project-c", "改过"]);
+    const cleared = index();
+    try {
+      assert.equal(cleared.state("project-b", A.install_id), null, "the deleted partition was not read back in by the backlog");
+      assert.deepEqual(cleared.rows({ partitions: ["project-b"], kinds: ["task"], limit: 10 }), []);
+    } finally { cleared.close(); }
+    assert.deepEqual(services.due.entries().map(entry => entry.partition_id).sort(), ["project-a", "project-c"], "nor its reminder");
+  } finally { services.close(); }
 }));
 
 test("UPP-34 overview index preserves rows on non-ENOENT read errors, clears only on ENOENT, and self-heals a corrupt search.db", async () => withHome(home => {

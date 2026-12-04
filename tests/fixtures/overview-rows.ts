@@ -1,4 +1,4 @@
-import { mainOverviewLibrary, openPluginProjectLibrary, pluginOverviewFor, runningPartitionPlatformServices, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { mainOverviewLibrary, openPluginProjectLibrary, overviewWriteJoiner, pluginOverviewFor, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import type { PluginInstanceRecord, PluginManifest, PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 
@@ -14,7 +14,7 @@ export async function writeMainOverviewRows(home: string, store: Pick<LocalProje
   const record = { install_id: installId, plugin_id: manifest.plugin_uuid, state: "running" } as PluginInstanceRecord;
   const context = { install_id: installId };
   const client = pluginOverviewFor(manifest, context, library, store.db, () => {}, () => record,
-    (id, hooks) => runningPartitionPlatformServices(home)?.joinOverview(hooks, mainOverviewLibrary(home, projectId, id, manifest)));
+    overviewWriteJoiner(home, projectId, installId, () => mainOverviewLibrary(home, projectId, installId, manifest)));
   if (!client) throw new Error(`${manifest.plugin_uuid} 没有声明主库总览`);
   await library.transaction(async () => {}, tx => client.join(tx, write));
 }

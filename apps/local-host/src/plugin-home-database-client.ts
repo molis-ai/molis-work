@@ -14,8 +14,7 @@ import type { ArtifactHomeLibrary } from "./plugin-artifact-row-library.js";
 import { artifactRowReplication } from "./plugin-artifact-row-sql.js";
 import { openHomePluginDatabaseConnection } from "./plugin-database.js";
 import { openPartitionPluginLibrary, type PartitionPluginScope } from "./partition-plugin-assembly.js";
-import { partitionOverviewLibraries, runningPartitionPlatformServices } from "./partition-platform-services.js";
-import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
+import { overviewWriteJoiner, partitionOverviewLibraries } from "./partition-platform-services.js";
 
 /** A plugin library the Host opened, with the services it gives: the client every call goes through, its sync and its pins, if any. */
 export interface OpenedPluginDatabase {
@@ -63,16 +62,9 @@ export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: s
   } catch (error) { connections.close(); throw error; }
   // A write of a plugin with an overview table, whatever made it (a command, a due handler, its own background work), joins the overview
   // index: the library is marked before the write commits and read again right after, read-only and waking nothing, so a reminder time it
-  // just wrote arms the timer.
-  let overview: OverviewLibrary | null | undefined;
-  const overviewChanged = manifest.overview_projection?.kinds.length ? (hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">) => {
-    const services = runningPartitionPlatformServices(realHome);
-    if (!services) return;
-    // Nothing here fails the plugin's write: a library that cannot be told now is marked by the next write, sync or restore.
-    try { overview ??= partitionOverviewLibraries(realHome, [{ partition_id: scope.partition_id, plugins: [{ install_id: scope.install_id, manifest }] }])[0] ?? null; }
-    catch { return; }
-    if (overview) services.joinOverview(hooks, overview);
-  } : undefined;
+  // just wrote arms the timer. Its writes through the project's journal (`events`, `idempotency_records`) touch no overview row and do not.
+  const overviewChanged = manifest.overview_projection?.kinds.length ? overviewWriteJoiner(realHome, scope.partition_id, scope.install_id,
+    () => partitionOverviewLibraries(realHome, [{ partition_id: scope.partition_id, plugins: [{ install_id: scope.install_id, manifest }] }])[0]) : undefined;
   return libraryServices({ home: realHome, declaration, business, writer: connections.writer, reader: connections.reader, root, path,
     partitionId: scope.partition_id, manifest, authorize, instance, close: connections.close, ...(overviewChanged ? { changed: overviewChanged } : {}) });
 }

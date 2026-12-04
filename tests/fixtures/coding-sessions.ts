@@ -1,4 +1,4 @@
-import { mainOverviewLibrary, openPluginProjectLibrary, pluginOverviewFor, runningPartitionPlatformServices, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { mainOverviewLibrary, openPluginProjectLibrary, overviewWriteJoiner, pluginOverviewFor, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { CodingSessionStore, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
@@ -25,6 +25,6 @@ export function codingSessions(store: Pick<LocalProjectDatabase, "db" | "path">,
   const record = { install_id: installId, plugin_id: codingManifest.plugin_uuid, state: "running" } as PluginInstanceRecord;
   const context = { install_id: installId };
   const client = pluginOverviewFor(codingManifest, context, library, store.db, () => {}, () => record,
-    (id, hooks) => runningPartitionPlatformServices(overview.home)?.joinOverview(hooks, mainOverviewLibrary(overview.home, overview.project_id, id, codingManifest)));
+    overviewWriteJoiner(overview.home, overview.project_id, installId, () => mainOverviewLibrary(overview.home, overview.project_id, installId, codingManifest)));
   return new CodingSessionStore(library, client);
 }

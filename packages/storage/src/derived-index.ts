@@ -1,14 +1,12 @@
 import type { LibraryTransactionHooks } from "./library-commit.js";
 
-/** Whether an owner still stands: `gone` only when that is known; a read that cannot tell is `unknown`. */
-export type DerivedStanding = "current" | "gone" | "unknown";
-
-/** What deriving one owner did: read and replaced, forgotten because it is gone, or failed (what the index held of it stays). */
-export type DerivedResult = "derived" | "forgotten" | "failed";
+/** What deriving one owner did: read and replaced, or failed (what the index held of it stays, and it stays stale). */
+export type DerivedResult = "derived" | "failed";
 
 /**
- * How one derived index reads its owners. The index is a cache of facts each owner keeps in its own library: it only ever reads them,
- * and what it clears is only what it derived itself.
+ * How one derived index reads its owners. The index is a cache of facts each owner keeps in its own library: it only ever reads them.
+ * Every owner handed to the scheduler is one its caller knows stands now (it is writing, or the caller just resolved it); one known to have
+ * left (disabled, uninstalled, its partition deleted) is the caller's to clear and to `drop`. The scheduler never looks either up itself.
  */
 export interface DerivedIndexRegistration<Owner> {
   key(owner: Owner): string;
@@ -16,11 +14,8 @@ export interface DerivedIndexRegistration<Owner> {
   stale(owner: Owner): boolean;
   /** Writes the owner's mark where the index keeps it; runs inside the owner's transaction, right before its `COMMIT`. */
   mark(owner: Owner): void;
-  standing(owner: Owner): DerivedStanding;
   /** Reads the owner and replaces what the index holds of it; false when it cannot be read now. */
   derive(owner: Owner): boolean;
-  /** Clears what the index derived of an owner that is gone, and nothing else. */
-  forget(owner: Owner): void;
 }
 
 export interface DerivedIndexOptions {
@@ -37,7 +32,7 @@ export interface DerivedIndex<Owner> {
    * the hooks keep one copy of each, and a rolled-back savepoint drops what it registered. Nothing here fails the owner's write.
    */
   join(hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">, owner: Owner): void;
-  /** Derives one owner now, after asking whether it still stands. */
+  /** Derives one owner now. */
   derive(owner: Owner): DerivedResult;
   /**
    * For a reader: the stale ones among `owners`. One, with no backlog, is derived now; more go to the backlog, derived one per turn of the
@@ -47,8 +42,8 @@ export interface DerivedIndex<Owner> {
   /** Forgets the failures of the owners `match` picks, so the next read tries them at once. */
   retry(match: (owner: Owner) => boolean): void;
   /**
-   * The owners `match` picks left (disabled, uninstalled): the scheduler forgets them, queued ones included, so a backlog does not read
-   * them back in. Clearing what the index holds of them is the caller's.
+   * The owners `match` picks left (disabled, uninstalled, their partition deleted): the scheduler forgets them, queued ones included, so a
+   * backlog does not read them back in. Clearing what the index holds of them is the caller's.
    */
   drop(match: (owner: Owner) => boolean): void;
   close(): void;
@@ -57,7 +52,8 @@ export interface DerivedIndex<Owner> {
 /**
  * A derived index's one scheduler (113 item 20): marks before the owner's commit, derives after it, and on a read derives what is stale,
  * one owner inline or a backlog one per turn. A mark that fails does not stop the owner's write; the owner is then read as stale by this
- * process. Lock order: the owner's write lock is held while the mark is written to the index, never the reverse.
+ * process, and its later writes do not wait on the index again until it is derived. Lock order: the owner's write lock is held while the
+ * mark is written to the index, never the reverse.
  */
 export function derivedIndex<Owner>(registration: DerivedIndexRegistration<Owner>, options: DerivedIndexOptions = {}): DerivedIndex<Owner> {
   const now = options.now ?? Date.now, retryAfter = options.retryAfterMs ?? 30_000;
@@ -76,22 +72,16 @@ export function derivedIndex<Owner>(registration: DerivedIndexRegistration<Owner
   };
   const derive = (owner: Owner): DerivedResult => {
     const key = registration.key(owner);
-    let standing: DerivedStanding;
-    try { standing = registration.standing(owner); } catch { standing = "unknown"; }
-    try {
-      if (standing === "gone") registration.forget(owner);
-      else if (standing === "unknown" || !registration.derive(owner)) {
-        failed.set(key, { owner, at: now() });
-        return "failed";
-      }
-    } catch {
+    let read = false;
+    try { read = registration.derive(owner); } catch { /* failed below */ }
+    if (!read) {
       failed.set(key, { owner, at: now() });
       return "failed";
     }
     failed.delete(key);
     suspect.delete(key);
     marked.delete(key);
-    return standing === "gone" ? "forgotten" : "derived";
+    return "derived";
   };
   const drainOne = () => {
     turn = setImmediate(() => {
@@ -125,7 +115,8 @@ export function derivedIndex<Owner>(registration: DerivedIndexRegistration<Owner
           owner,
           mark: () => {
             failed.delete(key);
-            if (marked.has(key)) return;
+            // Already marked, or known stale here after a mark that did not go in: the write does not wait on the index again.
+            if (marked.has(key) || suspect.has(key)) return;
             try {
               registration.mark(made.owner);
               marked.add(key);
@@ -168,12 +159,16 @@ export function derivedIndex<Owner>(registration: DerivedIndexRegistration<Owner
         backlog.delete(key);
         suspect.delete(key);
       }
-      for (const [key, { owner }] of joined) if (match(owner)) marked.delete(key);
+      for (const [key, { owner }] of joined) {
+        if (!match(owner)) continue;
+        marked.delete(key);
+        joined.delete(key);
+      }
     },
     close() {
       if (turn) clearImmediate(turn);
       turn = undefined;
-      backlog.clear();
+      for (const held of [backlog, failed, suspect, joined, marked]) held.clear();
     },
   };
 }

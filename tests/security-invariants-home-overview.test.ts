@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import { LocalProjectDatabase, openPluginProjectLibrary, pluginOverviewFor } from "@molis-ai/molis-work-app-local-host";
 import { defineBackgroundTasksAction, defineRunsOverviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -29,10 +30,14 @@ test("S-49 UPP-37 services.overview stamps the installation, writes only declare
   const changed: string[] = [];
   // As the overview index joins: one copy of its read per transaction, after the commit; a rolled-back savepoint drops what it registered.
   const read = () => changed.push(installId);
-  const overview = pluginOverviewFor(codingManifest, context, library, store.db, () => {}, record, (id, hooks) => {
-    assert.equal(id, installId);
-    hooks.afterCommit(read, true);
-  });
+  // Its mark goes in before the COMMIT: the write's own connection already sees the business row, another connection not yet.
+  const outside = new DatabaseSync(store.path, { readOnly: true });
+  t.after(() => outside.close());
+  const ownRows = (db: { prepare(sql: string): { get(...values: string[]): unknown } }) =>
+    (db.prepare("SELECT count(*) AS n FROM plugin_overview_rows WHERE install_id = ?").get(installId) as { n: number }).n;
+  const marks: Array<{ readonly inside: number; readonly outside: number }> = [];
+  const mark = () => { marks.push({ inside: ownRows(store.db), outside: ownRows(outside) }); };
+  const overview = pluginOverviewFor(codingManifest, context, library, store.db, () => {}, record, hooks => { hooks.beforeCommit(mark, true); hooks.afterCommit(read, true); });
   assert.ok(overview, "a plugin that keeps its data in the main database and declares overview kinds is given the client");
   const rows = () => store.db.prepare("SELECT install_id, kind, row_id, state FROM plugin_overview_rows ORDER BY install_id, row_id").all() as Array<{ install_id: string; kind: string; row_id: string; state: string }>;
   const write = (body: Parameters<NonNullable<typeof overview>["join"]>[1]) => library.transaction(async () => {}, tx => overview!.join(tx, body));
@@ -40,6 +45,22 @@ test("S-49 UPP-37 services.overview stamps the installation, writes only declare
   await write(rows => rows.upsert("background_task", ROW));
   assert.deepEqual(rows(), [{ install_id: installId, kind: "background_task", row_id: "s1", state: "running" }], "the platform stamps the installation; the plugin names none");
   assert.deepEqual(changed, [installId], "the overview is read again after the commit");
+  assert.deepEqual(marks, [{ inside: 1, outside: 0 }], "the mark was written before the COMMIT, inside the write's transaction");
+  // A savepoint rolled back takes the mark it registered with it: nothing else in the transaction changed a row, so nothing is marked.
+  await library.transaction(async () => {}, tx => overview!.join(tx, rows => {
+    tx.savepoint(() => { rows.upsert("background_task", { ...ROW, row_id: "undone" }); return { keep: false, value: undefined }; });
+  }));
+  assert.deepEqual(marks.length, 1, "the rolled-back savepoint's mark did not run");
+  // A business write that fails after its row is written takes the mark with it, as it takes the row.
+  await assert.rejects(library.transaction(async () => {}, tx => overview!.join(tx, rows => { rows.upsert("background_task", { ...ROW, row_id: "failed" }); throw new Error("refused"); })));
+  assert.deepEqual(marks.length, 1, "a rolled-back write marks nothing");
+  // The hooks are the Host's: the plugin's transaction handle carries neither, and a platform table the plugin's SQL tries to write is refused.
+  await library.transaction(async () => {}, tx => {
+    for (const hook of ["beforeCommit", "afterCommit"]) assert.ok(!(hook in tx), `the plugin's handle has no ${hook}`);
+  });
+  await assert.rejects(library.transaction(async () => {}, tx => { tx.run("DELETE FROM molis_storage_space"); }),
+    (error: Error) => { assert.doesNotMatch(error.message, /no such table/u, "the table is there: the refusal is the boundary's"); return true; }, "the plugin's SQL cannot write the platform's tables");
+  assert.deepEqual(marks.length, 1, "and a refused write marks nothing");
   // B2R-07: routine sweeps of absent rows never request a new read of the partition database.
   await write(rows => { rows.remove("background_task", "absent"); rows.removePrefix("background_task", "absent:"); });
   assert.deepEqual(changed, [installId]);

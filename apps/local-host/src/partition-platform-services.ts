@@ -8,10 +8,11 @@ import { PERSON_SETTINGS_STORE, openPersonSettings, type PersonSettingsInstallat
 import { OverviewService, overviewReach, type OverviewGrant, type OverviewLibrary } from "@molis-ai/molis-work-service-search";
 import {
   createEvidenceContentStore, createLazyFileSecretStore, derivedIndex, homeSqlitePath, openHomeSqliteFile, openOverviewIndex, runWithMolisWorkHome, TEXT_SEARCH_STORE,
-  type DerivedIndex, type DerivedStanding, type LibraryTransactionHooks,
+  type DerivedIndex, type LibraryTransactionHooks,
 } from "@molis-ai/molis-work-storage";
 import { attentionOverviewRows } from "@molis-ai/molis-work-module-attention-resumption";
 import { partitionPluginScope, type PartitionPluginLease } from "./partition-plugin-assembly.js";
+import { hostLog } from "./host-log.js";
 import { liveObservation } from "./observation-live.js";
 import { directoryForHome } from "./plugin-directory-service.js";
 import { forgetMainOverviewRows } from "./plugin-overview-service.js";
@@ -190,8 +191,8 @@ export interface PartitionPlatformServicesOptions {
   readonly deliverDue?: (lease: PartitionPluginLease, entry: DueEntryRecord) => Promise<void>;
   /**
    * The overview libraries that stand now in a partition (one installation's, when given), read-only, waking nothing: a changed partition's
-   * are read at once so synced reminder times arm the due timer (V11), and a library is read only while it is among them (C-09). Throws
-   * when that cannot be told now (the catalog cannot be read); an empty answer means none stands. Without it, every library handed in stands.
+   * are read at once so synced reminder times arm the due timer (V11). Throws when that cannot be told now (the catalog cannot be read): the
+   * partition then stays marked, and what the index holds of it stays. Without it, a change only marks.
    */
   readonly libraries?: (partitionId: string, installId?: string) => readonly OverviewLibrary[];
   readonly expired?: (entries: readonly DueExpiredRecord[]) => void;
@@ -252,18 +253,13 @@ export class PartitionPlatformServices {
       },
       readAttention: library => readAttentionLibrary(this.home, library),
     });
+    // A library handed to the scheduler stands: its plugin is writing it, or the caller just resolved it. One known to have left (disabled,
+    // uninstalled, its partition deleted) is cleared and dropped by `forget`; one that cannot be told now is neither read nor cleared.
     this.overviewIndex = derivedIndex<OverviewLibrary>({
       key: overviewKey,
       stale: library => this.overview.stale(library),
       mark: library => this.overview.markDirty(library.partition_id, library.install_id),
-      standing: library => this.overviewStanding(library),
       derive: library => this.overview.refresh(library) !== null,
-      // Only what the index derived: its rows, and the reminder times it read (`source = overview`); the plugin's own due entries stay.
-      forget: library => {
-        this.overview.removeInstall(library.install_id, library.partition_id);
-        this.due.replaceOverview({ install_id: library.install_id, plugin_id: library.plugin_id, partition_id: library.partition_id }, []);
-        this.timer.arm();
-      },
     }, {
       drained: (refreshed, failed) => {
         liveObservation(this.home)?.sink("home").bind({ kind: "background", entry: "background", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null })
@@ -285,16 +281,6 @@ export class PartitionPlatformServices {
     const removed = this.due.cancel(owner, entryKey);
     this.timer.arm();
     return removed;
-  }
-
-  /**
-   * Whether `library` stands now: among the libraries the Host resolves for its partition and installation (`current`), known not to be
-   * (`gone`: the partition was deleted, the plugin disabled or uninstalled there), or not known (`unknown`: the catalog cannot be read).
-   */
-  private overviewStanding(library: OverviewLibrary): DerivedStanding {
-    if (!this.resolveLibraries) return "current";
-    const standing = this.resolveLibraries(library.partition_id, library.install_id);
-    return standing.some(other => overviewKey(other) === overviewKey(library)) ? "current" : "gone";
   }
 
   /**
@@ -351,9 +337,24 @@ export class PartitionPlatformServices {
 
   /** The plugin was disabled in this partition: its due entries and overview rows there go now. */
   pluginDisabled(installId: string, partitionId: string): void {
-    this.due.clearInstall(installId, partitionId);
-    this.overviewIndex.drop(library => library.install_id === installId && library.partition_id === partitionId);
-    this.overview.removeInstall(installId, partitionId);
+    this.forget({ installId, partitionId });
+  }
+
+  /**
+   * An installation left one partition or every one (`partitionId` undefined), or a partition was deleted (`installId` undefined): its due
+   * entries and overview rows go now, and the scheduler forgets it, queued reads included, so nothing reads it back in.
+   */
+  forget(left: { readonly installId?: string; readonly partitionId?: string }): void {
+    const { installId, partitionId } = left;
+    this.overviewIndex.drop(library => (installId === undefined || library.install_id === installId)
+      && (partitionId === undefined || library.partition_id === partitionId));
+    if (installId === undefined) {
+      this.due.clearPartition(partitionId!);
+      this.overview.removePartition(partitionId!);
+    } else {
+      this.due.clearInstall(installId, partitionId);
+      this.overview.removeInstall(installId, partitionId);
+    }
     this.timer.arm();
   }
 
@@ -379,14 +380,18 @@ function ifStore(home: string, store: string, work: () => void): void {
  */
 export function forgetInstallationPlatformRecords(home: string, installId: string, partitionId: string | null | undefined, options: { readonly dataGoes: boolean; readonly installedElsewhere: boolean }): void {
   const partition = partitionId ?? undefined;
-  ifStore(home, DUE_REGISTRY_STORE, () => {
-    const due = openDueRegistry(home);
-    try { due.clearInstall(installId, partition); } finally { due.close(); }
-  });
-  ifStore(home, TEXT_SEARCH_STORE, () => {
-    const index = new OverviewService(openOverviewIndex({ homeDirectory: home, partitionRoot }));
-    try { index.removeInstall(installId, partition); } finally { index.close(); }
-  });
+  const services = runningPartitionPlatformServices(home);
+  if (services) services.forget({ installId, ...partition === undefined ? {} : { partitionId: partition } });
+  else {
+    ifStore(home, DUE_REGISTRY_STORE, () => {
+      const due = openDueRegistry(home);
+      try { due.clearInstall(installId, partition); } finally { due.close(); }
+    });
+    ifStore(home, TEXT_SEARCH_STORE, () => {
+      const index = new OverviewService(openOverviewIndex({ homeDirectory: home, partitionRoot }));
+      try { index.removeInstall(installId, partition); } finally { index.close(); }
+    });
+  }
   if (options.dataGoes) forgetRetainedPlatformRecords(home, installId, partition, options.installedElsewhere);
 }
 
@@ -407,6 +412,33 @@ export function forgetRetainedPlatformRecords(home: string, installId: string, p
   directoryForHome(home).forgetInstallation(installId, null);
 }
 
+/**
+ * The overview side of one plugin library's writes (113 item 20), made once per connection and told of every statement that changed rows:
+ * with the Host's services running and the library known, it joins the overview index (marked before the commit, read after). Otherwise the
+ * installation is still marked in the partition before the commit, and read on the next open: a write never commits unmarked because the
+ * library or the services could not be told. Nothing here fails the plugin's write; a mark that cannot go in either is the known double-fault
+ * limit (`packages/storage` README).
+ */
+export function overviewWriteJoiner(home: string, partitionId: string, installId: string, library: () => OverviewLibrary | undefined):
+  (hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">) => void {
+  let known: OverviewLibrary | undefined;
+  const markInstallation = () => {
+    try {
+      const services = runningPartitionPlatformServices(home);
+      if (services) services.overview.markDirty(partitionId, installId);
+      else markPartitionChanged(home, partitionId, installId);
+    } catch (error) { hostLog.warn("overview", "mark_failed", error, { partition_id: partitionId, install_id: installId }); }
+  };
+  return hooks => {
+    const services = runningPartitionPlatformServices(home);
+    if (services) {
+      try { known ??= library(); } catch { /* not told now: marked below */ }
+      if (known) return services.joinOverview(hooks, known);
+    }
+    hooks.beforeCommit(markInstallation, true);
+  };
+}
+
 /** A synchronized write or a restore reached a partition while no services run: mark its libraries dirty in the overview index, if there is one. */
 export function markPartitionChanged(home: string, partitionId: string, installId?: string): void {
   ifStore(home, TEXT_SEARCH_STORE, () => {
@@ -415,16 +447,23 @@ export function markPartitionChanged(home: string, partitionId: string, installI
   });
 }
 
-/** A partition was deleted: every due entry, overview row and evidence hold it had goes with it. */
+/**
+ * A partition was deleted: every due entry, overview row and evidence hold it had goes with it. When the Host's services run, they clear it
+ * and their scheduler forgets it, so a queued read does not write its rows back.
+ */
 export function forgetPartitionPlatformRecords(home: string, partitionId: string): void {
-  ifStore(home, DUE_REGISTRY_STORE, () => {
-    const due = openDueRegistry(home);
-    try { due.clearPartition(partitionId); } finally { due.close(); }
-  });
-  ifStore(home, TEXT_SEARCH_STORE, () => {
-    const index = new OverviewService(openOverviewIndex({ homeDirectory: home, partitionRoot }));
-    try { index.removePartition(partitionId); } finally { index.close(); }
-  });
+  const services = runningPartitionPlatformServices(home);
+  if (services) services.forget({ partitionId });
+  else {
+    ifStore(home, DUE_REGISTRY_STORE, () => {
+      const due = openDueRegistry(home);
+      try { due.clearPartition(partitionId); } finally { due.close(); }
+    });
+    ifStore(home, TEXT_SEARCH_STORE, () => {
+      const index = new OverviewService(openOverviewIndex({ homeDirectory: home, partitionRoot }));
+      try { index.removePartition(partitionId); } finally { index.close(); }
+    });
+  }
   ifStore(home, EVIDENCE_STORE, () => {
     const ledger = openEvidenceLedger(home);
     try { ledger.forgetAndCollect(evidenceContent(home), { partition_id: partitionId }); } finally { ledger.close(); }

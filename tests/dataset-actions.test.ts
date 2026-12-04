@@ -6,21 +6,24 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, toCsv } from "@molis-ai/molis-work-plugin-dataset";
+import { datasetContent } from "@molis-ai/molis-work-plugin-dataset/contract";
 import { openDatasetStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
-import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
+import type { HostCompleteText, MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
 
 import { openTestHome } from "./fixtures/test-home.js";
+
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null) {
   const { home, host, createProject } = await openTestHome(t, { host: { completeText }, catalogPolicy: true });
   const { reference: ref } = await createProject("Dataset actions", ["dataset"]);
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
-  return { home, host, ref, caller, client, bound };
+  const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => bound.invoke(actions[key] as never, args as never);
+  return { home, host, ref, caller, client, bound, invoke };
 }
 
 test("W5-01-DATASET-01: Dataset registers all business actions; snapshots, CSV and Artifact share original storage", async t => {
   const f = await fixture(t);
-  const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => f.bound.invoke(actions[key] as never, args as never);
+  const { invoke } = f;
   const catalog = await f.bound.discover();
   for (const action of Object.values(actions)) assert.ok(catalog.some(item => item.capability_id === action.capability_id));
   assert.equal(catalog.find(item => item.capability_id === actions.generateAi.capability_id)!.availability.available, false);
@@ -33,9 +36,7 @@ test("W5-01-DATASET-01: Dataset registers all business actions; snapshots, CSV a
   assert.equal((await invoke("get", { id: claimed.id })).dataset.id, claimed.id);
   await invoke("delete", { id: claimed.id });
   await assert.rejects(f.bound.invoke(actions.update, { id: dataset.id, columns: ["bad"] } as never), { code: "actions.input_invalid" });
-  await invoke("update", { id: dataset.id, title: "Edited", expected_version: dataset.version });
-  // The page's whole-table save still carries the version it read until saving merges what it has not seen.
-  await assert.rejects(f.bound.invoke(actions.update, { id: dataset.id, title: "Stale", expected_version: dataset.version }), { code: "dataset.conflict" });
+  await invoke("update", { id: dataset.id, title: "Edited", read_version: dataset.version });
   assert.equal((await invoke("get", { id: dataset.id })).dataset.title, "Edited");
   await invoke("generate", { id: dataset.id, prompt: "Local column" });
   const csv = '姓名,说明,日期\r\n一骏,"a,b\nline ""quoted""",2026-09-25\r\n小陈,"",2026-09-26';
@@ -56,7 +57,7 @@ test("W5-01-DATASET-01: Dataset registers all business actions; snapshots, CSV a
   await f.host.withProject(f.ref, runtime => {
     const artifact = runtime.artifacts.query.getArtifactVersion(f.ref.project_id, promoted.artifact)!;
     // A pinned dataset belongs to the Home's person; the actor who pinned it is its producer.
-    assert.equal(artifact.owner_actor_id, LOCAL_PERSON_ACTOR_ID); assert.equal(artifact.created_by, "owner"); assert.deepEqual((artifact.payload as any).rows, imported.rows);
+    assert.equal(artifact.owner_actor_id, LOCAL_PERSON_ACTOR_ID); assert.equal(artifact.created_by, "owner"); assert.deepEqual((artifact.payload as any).rows, datasetContent(imported).rows);
   });
   const store = openDatasetStore(f.home, f.ref.project_id), elsewhere = openDatasetStore(f.home, "b"); let foreign: string;
   try { foreign = elsewhere.create({ title: "Private" }).id; assert.equal(store.get(dataset.id).artifact_version, 1); } finally { store.close(); elsewhere.close(); }
@@ -66,6 +67,56 @@ test("W5-01-DATASET-01: Dataset registers all business actions; snapshots, CSV a
   await f.host.closeProject(f.ref);
   assert.equal((await invoke("versions", { id: dataset.id })).versions[0].id, snapshot.id);
   await invoke("delete", { id: dataset.id }); assert.deepEqual((await invoke("list")).datasets, []);
+});
+
+test("决定 70: a save that read an earlier version merges cell by cell: another writer's cells, rows and columns stay; a cell both changed is the person's", async t => {
+  const f = await fixture(t);
+  const { invoke } = f;
+  const { dataset: created } = await invoke("create", { title: "合并" });
+  const read = (await invoke("import", { id: created.id, csv: "名称,数量\r\n苹果,1\r\n梨,2" })).dataset;
+  const [name, count] = read.columns.map((column: { id: string }) => column.id), [apple, pear] = read.rows.map((row: { id: string }) => row.id);
+  // Another writer, after this page read: changes 苹果's count and 梨's name, adds a row and a column.
+  const other = (await invoke("update", {
+    id: read.id, read_version: read.version, edited: ["row-other", "col-other"],
+    edited_cells: [{ row_id: apple, column_id: count }, { row_id: pear, column_id: name }],
+    columns: [...read.columns, { id: "col-other", name: "产地", type: "text", order: 3 }],
+    rows: [{ id: apple, cells: { [name]: "苹果", [count]: "10", "col-other": "" } }, { id: pear, cells: { [name]: "香梨", [count]: "2", "col-other": "" } },
+      { id: "row-other", cells: { [name]: "桃", [count]: "3", "col-other": "山东" } }],
+  })).dataset;
+  assert.ok(other.version > read.version);
+  // This page, saving what it read with 苹果's name and count and 梨's count typed in: it has not seen the other writer's row or column.
+  const merged = (await invoke("update", {
+    id: read.id, read_version: read.version, edited: [],
+    edited_cells: [{ row_id: apple, column_id: name }, { row_id: apple, column_id: count }, { row_id: pear, column_id: count }],
+    columns: read.columns, rows: [{ id: apple, cells: { [name]: "红苹果", [count]: "5" } }, { id: pear, cells: { [name]: "梨", [count]: "20" } }],
+  })).dataset;
+  assert.deepEqual(merged.columns.map((column: { id: string; order: number }) => [column.id, column.order]), [[name, 1], [count, 2], ["col-other", 3]]);
+  assert.deepEqual(merged.rows.map((row: { id: string; cells: Record<string, string> }) => [row.id, row.cells[name], row.cells[count], row.cells["col-other"] ?? ""]), [
+    [apple, "红苹果", "5", ""], // both changed 苹果's count: the person's
+    [pear, "香梨", "20", ""], // the other writer's name, this page's count
+    ["row-other", "桃", "3", "山东"], // added elsewhere after the read: kept
+  ]);
+  // A save that did not say what it read takes the table as written.
+  const written = (await invoke("update", { id: read.id, columns: read.columns, rows: [{ id: apple, cells: { [name]: "只此一行", [count]: "1" } }] })).dataset;
+  assert.deepEqual(written.rows.map((row: { id: string }) => row.id), [apple]);
+  assert.deepEqual(written.columns.map((column: { id: string }) => column.id), [name, count]);
+  // A rollback is stamped like a save: a page that read before it and saves one cell keeps the rows the rollback put back.
+  const snapshot = (await invoke("snapshot", { id: read.id })).version;
+  const beforeRollback = (await invoke("update", { id: read.id, rows: [] })).dataset;
+  const rolledBack = (await invoke("rollback", { id: read.id, version_id: snapshot.id })).dataset;
+  assert.deepEqual(rolledBack.rows.map((row: { id: string }) => row.id), [apple]);
+  const late = (await invoke("update", { id: read.id, read_version: beforeRollback.version, edited: ["row-late"], columns: beforeRollback.columns,
+    rows: [{ id: "row-late", cells: { [name]: "新行", [count]: "7" } }] })).dataset;
+  assert.deepEqual(late.rows.map((row: { id: string; cells: Record<string, string> }) => [row.id, row.cells[name]]), [[apple, "只此一行"], ["row-late", "新行"]]);
+  // The stamps are the store's: an export, a snapshot and a pinned version hold the content only.
+  assert.ok(late.rows.every((row: { changed_at_version?: number }) => Number.isSafeInteger(row.changed_at_version)));
+  assert.deepEqual((await invoke("export", { id: read.id })).dataset, datasetContent(late));
+  assert.deepEqual((await invoke("versions", { id: read.id })).versions[0].snapshot.rows, datasetContent(written).rows);
+  const promoted = await invoke("promote", { id: read.id });
+  await f.host.withProject(f.ref, (runtime: MolisWorkProjectRuntime) => {
+    const payload = runtime.artifacts.query.getArtifactVersion(f.ref.project_id, promoted.artifact)!.payload as { rows: object[] };
+    assert.deepEqual(payload.rows, datasetContent(late).rows);
+  });
 });
 
 test("BSH-03 Dataset refuses the joined row write and the next pin uses the edited draft", async t => {

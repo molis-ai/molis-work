@@ -50,7 +50,7 @@ test('Host exposes and transfers all registered creative collections through the
     const flow=s.create({title:'跨设备流程',chain:{stations:[newStation('pages'),newStation('inbox')],links:[manualLink()]}});
     return {id:flow.workflow_id,instance:s.startInstance(flow,{plugin:'pages',item_id:'source',title:'资料'}).instance_id};
   }finally{s.close();}})();
-  const jelly=(()=>{const s=openJellyStore(f.homes[0],project.project_id);try{const now=new Date().toISOString();return s.write(store=>store.insert('note',{id:'sync-note',title:'跨设备笔记',body:'同步内容',day:null,revision:1,created_at:now,updated_at:now})).id;}finally{s.close();}})();
+  const jelly=(()=>{const s=openJellyStore(f.homes[0],project.project_id);try{const now=new Date().toISOString();return s.write(store=>store.insert('note',{id:'sync-note',title:'跨设备笔记',body:'同步内容',day:null,revision:1,created_at:now,updated_at:now,other_title:null,body_marks:[]})).id;}finally{s.close();}})();
   // Todo and Jelly keep a library in each partition since batch 108: these are the project's.
   const todo=(()=>{const s=openTodoStore(f.homes[0],undefined,project.project_id);try{return s.create({title:'跨设备待办'},{actor:'user',actorId:'alice'}).item.id;}finally{s.close();}})();
   const character=(()=>{const s=openCharacters(f.homes[0],LOCAL_PERSON_ACTOR_ID);try{

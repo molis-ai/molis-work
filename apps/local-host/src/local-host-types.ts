@@ -60,6 +60,8 @@ export interface LocalHostOptions<Runtime> {
   /** Synchronous lifecycle fence; does not grant project access. */
   assertProjectAvailable?(projectId: string): void;
   instanceId?: string;
+  /** Identities the platform's own providers register later (a project's platform, when it opens): plugins are refused them from the start (`CapabilityRegistry.reserve`). */
+  reservedSystemActions?: Iterable<{ readonly capability_id: string; readonly version: number }>;
   sceneAvailability?(context: ActionCallContext, scene: ActionSceneView): ActionAvailability | Promise<ActionAvailability>;
   actionAvailability?: ActionAvailabilityPolicy;
   /** Throws to refuse a provider before it is registered: nothing is registered or written for a refused one. */

@@ -29,21 +29,26 @@ export function installSlides(page: PptPage): void {
     const slides: Slide[] = [...(s.selected?.slides || [])];
     const index = slides.findIndex((slide) => slide.id === s.slideKey);
     if (index < 0) return slides;
-    slides[index] = {
-      ...slides[index]!,
+    const { copy_of: copyOf, ...stored } = slides[index]!;
+    const edited = {
+      ...stored,
       title: el.slideTitle.value,
       bullets: el.slideBullets.value.split("\n").map((line) => line.trim()).filter(Boolean),
       notes: el.slideNotes.value,
       order: index + 1,
     };
+    // A copy a save kept stays marked until the person edits it: then it is their slide.
+    const untouched = edited.title === stored.title && edited.notes === stored.notes && JSON.stringify(edited.bullets) === JSON.stringify(stored.bullets);
+    slides[index] = untouched && copyOf ? { ...edited, copy_of: copyOf } : edited;
     return slides;
   };
 
   const colorOf = (root: HTMLElement) => root.dataset.value || "";
   page.setColor = (root, value) => {
     if (!(root instanceof HTMLElement)) return;
-    root.dataset.value = value;
+    // Held as the store keeps it (lower case), so comparing it with what was read tells a real change from a swatch's spelling.
     const hex = value.toLowerCase();
+    root.dataset.value = hex;
     root.querySelectorAll<HTMLElement>("[data-ppt-swatch]").forEach((button) => {
       button.setAttribute("aria-checked", String(button.dataset.pptSwatch?.toLowerCase() === hex));
     });
@@ -104,6 +109,8 @@ export function installSlides(page: PptPage): void {
       button.type = "button";
       button.dataset.slideSelect = "true";
       button.append(textOf("span", "ppt-slide-index", String(index + 1)), textOf("span", "ppt-slide-title", slide.title || uiText.text("ppt.slide.untitled")));
+      // Kept because this slide was changed here and elsewhere at once: the other version, until the person edits or removes it.
+      if (slide.copy_of) button.append(textOf("span", "mw-badge mw-badge--warning ppt-slide-copy", uiText.text("ppt.slide.copy-of")));
       row.append(
         button,
         iconButton(uiText.text("ppt.slide.up"), "icon-chevron-up", { slideMove: "-1" }),
@@ -122,6 +129,7 @@ export function installSlides(page: PptPage): void {
     const label = button.querySelector(".ppt-slide-title");
     if (indexMark) indexMark.textContent = String(index + 1);
     if (label) label.textContent = el.slideTitle.value.trim() || uiText.text("ppt.slide.untitled");
+    if (!page.currentSlide()?.copy_of) button.querySelector(".ppt-slide-copy")?.remove();
   };
 
   page.fillSlideFields = (slide) => {

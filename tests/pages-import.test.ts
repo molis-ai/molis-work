@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import type { PagesBody, PagesRecord } from "@molis-ai/molis-work-plugin-pages/contract";
+import { pagesBodyContent, type PagesBody, type PagesRecord } from "@molis-ai/molis-work-plugin-pages/contract";
 import {
   pagesActions,
   type PagesStore,
@@ -51,7 +51,8 @@ test("Pages 导入预览只转换，选择的文档才落库并可重开编辑",
     assert.equal(prepared.documents.length, 2);
     assert.equal(store.list().length, 0);
     const chosen = prepared.documents[1];
-    const expectedBody = JSON.parse(JSON.stringify(chosen.body));
+    // Block ids are given when the document is stored (roadmap item 75); the content is the preview's.
+    const expectedBody = pagesBodyContent(JSON.parse(JSON.stringify(chosen.body)));
     assert.equal(store.list().length, 0);
     // A body the client writes beside the files is dropped (W1-b): the document is read from the file, never from the request.
     const result = await post(store, "/api/pages/import", {
@@ -63,13 +64,13 @@ test("Pages 导入预览只转换，选择的文档才落库并可重开编辑",
     assert.equal(documents.length, 1);
     assert.equal(documents[0].title, chosen.title);
     assert.equal(documents[0].folder_id, folder.id);
-    assert.deepEqual(documents[0].body, expectedBody);
+    assert.deepEqual(pagesBodyContent(documents[0].body), expectedBody);
     const other = openPagesStore(home, OTHER);
     try { assert.equal(other.list().length, 0, "the other project's library holds none of it"); } finally { other.close(); }
     const id = documents[0].id;
     store.close();
     const reopened = openPagesStore(home, PROJECT);
-    assert.deepEqual(reopened.get(id).body, expectedBody);
+    assert.deepEqual(pagesBodyContent(reopened.get(id).body), expectedBody);
     reopened.update(id, { body: bodyOf("用户继续编辑") });
     assert.match(JSON.stringify(reopened.get(id).body), /用户继续编辑/u);
     reopened.close();

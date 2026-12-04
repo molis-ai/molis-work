@@ -69,6 +69,7 @@ export function listen(page: TodoPage): void {
     // The title is one line however it arrives, and both writing areas are as tall as what they hold.
     if (name === "title" && /[\r\n]/.test(field.value)) field.value = field.value.replace(/\s*[\r\n]+\s*/g, " ");
     if (name === "title" || name === "notes") fitArea(field);
+    if (name === "notes") page.paintOtherEdits();
     if (name === "title" && field.value.trim()) {
       field.setAttribute("aria-invalid", "false");
       page.$("[data-todo-title-error]").hidden = true;
@@ -116,7 +117,7 @@ export function listen(page: TodoPage): void {
     if (typeof capability !== "string" || !capability.startsWith("todo.")) return;
     void page.load().then(async () => {
       if (!state.selected) return;
-      if (state.dirtyKeys.size || state.saving) { page.detailHint(uiText.text("todo.note.assistant-changed"), true); return; }
+      if (state.dirtyKeys.size || state.saving) { page.detailHint(uiText.text("todo.note.assistant-changed")); return; }
       await page.openDetail(state.selected.id).catch(() => page.closeDetail());
     }).catch(() => undefined);
   });

@@ -2,22 +2,25 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pptActions as actions, PPT_ACTION_PERMISSIONS, pptxFilename, slidesFromMarkdown } from "@molis-ai/molis-work-plugin-ppt";
+import { slideContent, type PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { openPptStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { pagesActions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
 import { openTestHome } from "./fixtures/test-home.js";
+import type { MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
 async function fixture(t: test.TestContext) {
   const { home, host, createProject } = await openTestHome(t);
   const { reference: ref } = await createProject("PPT actions", ["ppt", "pages"]);
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
-  return { home, host, ref, caller, client, bound };
+  const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => bound.invoke(actions[key] as never, args as never);
+  return { home, host, ref, caller, client, bound, invoke };
 }
 const slides = [{ id: "opening", title: "开场", bullets: ["一季度结果", "下一步"], notes: "讲者备注\n保留第二行", order: 1 },
   { id: "next", title: "后续计划", bullets: ["试用"], notes: "", order: 2 }];
 
 test("PPT actions share records, typed slides, colors and export", async t => {
   const f = await fixture(t);
-  const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => f.bound.invoke(actions[key] as never, args as never);
+  const { invoke } = f;
   const catalog = await f.bound.discover();
   for (const action of Object.values(actions)) assert.ok(catalog.some(item => item.capability_id === action.capability_id));
   let { presentation } = await invoke("create", { title: "季度演示" }); const id = presentation.id;
@@ -30,15 +33,15 @@ test("PPT actions share records, typed slides, colors and export", async t => {
   assert.equal((await invoke("get", { id: claimed.id })).presentation.id, claimed.id);
   await invoke("delete", { id: claimed.id });
   presentation = (await invoke("update", { id, slides, color_primary: "#B34D32", color_background: "#FCFCFB", color_text: "#292A2E" })).presentation;
-  assert.deepEqual(presentation.slides,slides); assert.equal(presentation.color_primary,"#b34d32");
+  assert.deepEqual(presentation.slides.map(slideContent),slides); assert.equal(presentation.color_primary,"#b34d32");
   const originalVersion=presentation.version;
   for (const patch of [{color_primary:"red"},{slides:[]},{slides:[{id:"same"},{id:"same"}]},{slides:[{bullets:[3]}]}]) {
     await assert.rejects(f.bound.invoke(actions.update,{id,...patch} as never));
     assert.equal((await invoke("get",{id})).presentation.version,originalVersion);
   }
-  await assert.rejects(f.bound.invoke(actions.update,{id,expected_version:1}),{code:"ppt.conflict"});
+  // The export holds the slides without the store's stamps.
   const exported=await f.bound.invoke(actions.export,{id});
-  assert.equal(exported.filename,'季度演示.json');assert.equal(exported.mime_type,'application/json');assert.deepEqual(JSON.parse(exported.content),presentation);
+  assert.equal(exported.filename,'季度演示.json');assert.equal(exported.mime_type,'application/json');assert.deepEqual(JSON.parse(exported.content),{...presentation,slides});
   const published=await invoke("promote",{id});
   await f.host.withProject(f.ref,runtime=>assert.deepEqual((runtime.artifacts.query.getArtifactVersion(f.ref.project_id,published.artifact)!.payload as any).slides,slides));
   const store=openPptStore(f.home, 'b');let foreign:string;
@@ -47,6 +50,32 @@ test("PPT actions share records, typed slides, colors and export", async t => {
   await f.host.closeProject(f.ref); assert.deepEqual((await invoke('get',{id})).presentation,published.presentation);
   await invoke('delete',{id}); assert.deepEqual((await invoke('list')).presentations,[]);
   const another=await fixture(t);assert.deepEqual((await another.bound.invoke(actions.list,{})).presentations,[]);
+});
+
+test("a slide list saved with the version it read keeps what another writer added or changed meanwhile (decision 70)", async t => {
+  const f = await fixture(t);
+  const { invoke } = f;
+  const id = (await invoke("create", { title: "合并" })).presentation.id;
+  const page = (title: string, slideId: string) => ({ id: slideId, title, bullets: [], notes: "" });
+  const read: PptRecord = (await invoke("update", { id, slides: [page("甲", "a"), page("乙", "b"), page("丙", "c")] })).presentation;
+  assert.deepEqual(read.slides.map(s => [s.id, s.added_at_version, s.changed_at_version]), [["a", 2, 2], ["b", 2, 2], ["c", 2, 2]]);
+  // Another writer, after the read: changes 甲 and 丙, adds 丁 after 乙, and changes the title.
+  const other: PptRecord = (await invoke("update", { id, title: "别处的标题", read_version: read.version, edited: ["a", "c", "d"],
+    slides: [page("甲（别处）", "a"), page("乙", "b"), page("丁", "d"), page("丙（别处）", "c")] })).presentation;
+  assert.equal(other.slides.find(s => s.id === "b")!.changed_at_version, 2, "an unchanged slide keeps its stamp");
+  // The page that read first changes 乙 and 丙 and sends its whole list, without 丁: no refusal, nothing of the other writer's lost.
+  const saved: PptRecord = (await invoke("update", { id, read_version: read.version, edited: ["b", "c"],
+    slides: [page("甲", "a"), page("乙（本人）", "b"), page("丙（本人）", "c")] })).presentation;
+  assert.equal(saved.title, "别处的标题");
+  assert.deepEqual(saved.slides.map(s => [s.title, s.copy_of ?? null, s.order]),
+    [["甲（别处）", null, 1], ["乙（本人）", null, 2], ["丁", null, 3], ["丙（本人）", null, 4], ["丙（别处）", "c", 5]]);
+  // A save without the read version is taken as written.
+  assert.deepEqual((await invoke("update", { id, slides: [page("只留这一页", "a")] })).presentation.slides.map((s: { title: string }) => s.title), ["只留这一页"]);
+  // A pinned version holds the slides without the store's stamps, and compares the same as the deck it came from.
+  const pinned = await invoke("promote", { id });
+  const artifact = await f.host.withProject(f.ref, (runtime: MolisWorkProjectRuntime) => runtime.artifacts.query.getArtifactVersion(f.ref.project_id, pinned.artifact)!);
+  assert.deepEqual(Object.keys((artifact.payload as { slides: object[] }).slides[0]!).sort(), ["bullets", "id", "notes", "order", "title"]);
+  assert.equal((await invoke("artifactCompare", { artifact })).state, "same");
 });
 
 test("PPT reads a stored presentation without rewriting slides, colors or artifact references",async t=>{
@@ -85,7 +114,7 @@ test("BSH-03 PPT refuses the joined row write and the next pin uses the edited d
   assert.equal(pinned.artifact.version, 1);
   assert.equal(pinned.presentation.title, "Later edit");
   assert.equal(pinned.presentation.publication_pending, undefined);
-  assert.deepEqual(pinned.presentation.slides, slides);
+  assert.deepEqual(pinned.presentation.slides.map(slideContent), slides);
   const first = await host.withProject(ref, ({ artifacts }) => artifacts.query.getArtifactVersion(ref.project_id, pinned.artifact));
   assert.equal(first?.title, "Later edit");
   assert.equal((await bound.invoke(actions.promote, { id })).artifact.version, 2);

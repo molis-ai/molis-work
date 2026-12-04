@@ -576,11 +576,37 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **动作：** 删 `connectors.cli.install` 与 `connectors.local.cleanup`；`connectors.cli.prepare` 只收 `service_id`、`display_name`（不再收版本、运行时版本与包源）；`connectors.local.prepare` 的 `source` 只收 `kind: "executable"`（本机已有的程序），别的来源在输入校验就被拒，调用方看到 `actions.input_invalid`、出错位置 `/source/kind`；授权读取结果里不再有 `installation_id`。`npx`、`uvx` 这类本机程序作为 `executable` 照旧放行，它们自己取包、跑不跑安装脚本归本人的工具配置（S-36）。
   - **对调用方：** 助理、MCP、工作流不再能让 Host 下载或安装客户端，动作说明会让模型请本人自己装；页面按 `state` 显示缺什么、官方安装入口或一行安装命令，并能「再检查」。Home 不再有 `runtime/connectors/`（原受管安装目录），旧的不读取、不迁移。
   - **快照：** `contracts/platform/integration-drivers`、`contracts/services/connector-host` 与动作目录重生成。
+- **2026-12-04 第 113 批 W1-f ①b：平台身份启动预置**（上一条「平台身份不与插件共用」的补口；开发前阶段，原地改、不留兼容）。
+  - **kernel：** `CapabilityRegistry` 新增 `reserve(identities)`：把一批 `capability_id@version` 记为平台身份，之后插件登记同名报 `kernel.capability_duplicate`（`SYSTEM_IDENTITY_REASON`），与平台提供方已经登记时同一口径；只预置、不登记，平台登记之前调用报 `actions.missing`，不落到任何插件上。
+  - **宿主：** `LocalHostOptions.reservedSystemActions` 由宿主在构造时交给 `reserve`；项目宿主传 `projectPlatformActions()`（`apps/local-host/src/project-platform-actions.ts`，由各平台提供方实际登记的定义常量拼成，不另写名单）。原来项目打开前（平台提供方还没懒登记）插件或 Home 实例可以先占同名身份、接走不点名的调用，现在拒绝。
+  - **对调用方：** 插件作者不受影响（本来就不该占平台身份）；平台新增项目级提供方时，把它登记用的定义常量加进 `projectPlatformActions()`。`tests/security-invariants-platform-identities.test.ts` 的守门用例打开项目并启动已装插件，按全部受众（user、agent、workflow、mcp、plugin）读出该项目由 system 提供方登记的身份，逐条核对已在宿主启动时预置；它不覆盖下面两类。
+  - **不预置的（如实登记，安全登记 [S-platform-identities](security-invariants/S-platform-identities.md)）：** ① 名字带安装号或运行期才出现的动态身份：外部连接的 MCP 工具、判断规则发布的函数、`sdk.artifacts.<install>.*`（`modules/artifacts/src/plugin-client.ts`），仍按「平台后到时撤下插件那份」处理，按名字空间预置另做设计；② Home 级平台动作：本条不预置，靠「宿主构造时同步登记，早于 Home 插件懒启动」的顺序保证（`apps/local-host/src/project-host.ts` 构造时登记 Home 提供方，Home 插件到 `ready()` 才起）。Home 级名单传同一个 `reservedSystemActions` 随 (B) 或另开小 PR 做，登记在批次页。
+  - **快照：** 无（kernel 与 local-host 不在快照范围）。
 - **第 113 批 U 线：每页一个读屏播报口 `window.molisAnnounce`**（#2524；`packages/plugin-sdk/src/page-globals.ts`，S-47）。
   - **新增类型与参数：** `AnnounceOptions = { urgent?: boolean }`；`molisAnnounce(text, options?)` 多一个可选参数，`urgent` 时立即读（assertive），否则礼貌地读一次。
   - **行为：** 页面的两块朗读区由共用反馈脚本建好，复制按钮、`molisToast` 等都经它读；提示条自身的字不再单独朗读。插件画面里的 `molisAnnounce` 转给宿主页读，只认已连接且可见的当前帧，空的不读。
   - **对调用方：** 原来只传一句话的写法不变；插件不必再自建隐藏的朗读区。
   - **快照：** `tooling/gates/api/plugin-sdk/page-globals.txt` 重生成。
+- **第 113 批 B2：表单、演示稿与数据表按读到的版本合并保存，SDK 加 `item-merge`**（决定 70；保存合并方案经统筹认可）：开发前阶段，原地改、不留兼容。
+  - **SDK 新增导出（`packages/plugin-sdk`，浏览器入口同出）：** `mergeUnseenItems({ server, body, readVersion, edited?, same, bothChanged, newId? })` 把读后别处加的、改的条目并进这次保存；`stampItems(previous, next, version, same)` 给每个条目记 `added_at_version` / `changed_at_version`；类型 `StampedItem`。纯函数，合并表逐行有单测。
+  - **三个插件的 `update`（页面路由、助理与外部工具同一个动作）：** 去掉 `expected_version` 与旧的版本不符即报 `<owner>.conflict`；改收可选 `read_version`（「先读后改时带上读到的版本」）与 `edited`（改过的条目 id）。数据表另收 `edited_cells: { row_id, column_id }[]`，按格合并：同一格两边都改以这次为准，读后别处加的列与行留下。表单题目与演示稿页两边都改时，另一处的版本作为相邻副本留下，副本带 `copy_of`（页面显示「另一处的修改」），不改标题。
+  - **条目上的戳：** 表单题目、演示稿页、数据表列与行加可选 `added_at_version` / `changed_at_version`，由存储写、调用方给的值被替换；导出、对比、固定版本与快照都不含戳，给模型的摘要输出也不含。回滚、整表替换与导入同样经 `stampItems`。同步校验接受这两个字段（演示稿与表单另接受 `copy_of`）。各插件 `./contract` 加去戳函数：`questionContent` / `formContent`、`slideContent` / `deckContent`、`datasetContent`。
+  - **对调用方：** 带 `expected_version` 的旧调用不再被拒，也不再起作用；要合并的先读后改调用改带 `read_version`。不带 `read_version` 的写按所写的整份保存。评测侧跟进（QRF-01）交 A 线。
+  - **快照：** `packages/plugin-sdk` 与三个插件 `./contract` 的 API 快照重生成。
+- **第 113 批 B2：保存不再被拒而是合并（路线书 75）：SDK 加 `line-merge`，Jelly 与 Todo 按行、Pages 按块**（决定 70；§6 方案经统筹认可）：开发前阶段，原地改、不留兼容。
+  - **SDK 新增导出（`packages/plugin-sdk`）：** `mergeLines({ base, mine, theirs })` 在 `text-diff` 之上做三方按行合并：只一边改的段取那一边；两边改成一样的取一次；两边改得不同（相邻也算）留这次的、紧跟着放另一处的，返回 `OtherEditMark { start（合并后的行号，从 0 起）, text }`；不给 `base` 时以两边共有的行为准，别处删掉的行可能回来；超出步数预算时整段两份都留并标 `coarse`。`mergeLine` 给单行字段：这次的留在字段里，另一处的作 `other` 返回。`liveMarks(text, marks)` 让标记跟着之后的编辑走（行挪了跟着挪，被改掉或删掉的去掉，套在里面的只留大的）；浏览器入口同出 `liveMarks` 与 `OtherEditMark`。纯函数，不拒绝也不抛错。
+  - **Jelly `category.save` / `note.save`：** 去掉 `expected_revision` 与版本不符即报 `jelly.conflict`；改收可选 `read_revision`，分类另收 `read_name`，随手记另收 `read_title` / `read_body`。带了 `read_revision` 且已落后时：名字与标题按 `mergeLine`，另一处的放进新字段 `other_name` / `other_title`（下次改名或改标题时清掉）；正文按 `mergeLines`，标记存进新字段 `body_marks`（每次保存经 `liveMarks` 更新）。不带 `read_revision` 视为有意整条替换，照写不合并；带了 `read_revision` 而对象已删除报 `jelly.not_found`。页面保存总是带 `read_revision`。`jelly.conflict` 只留给条件写入落空（C-12 出口）。
+  - **库结构与同步：** Jelly 库 `categories` 加 `other_name`，`notes` 加 `other_title`、`body_marks`；同步记录的键集合随之改变，仍是第 1 版。开发前阶段零迁移，旧库删掉重建。
+  - **对调用方：** 带 `expected_revision` 的旧调用在处理器前被丢掉，不再被拒，也不再起作用；要合并的先读后改调用改带 `read_*`。原先断言「落后即拒」的 Jelly 与 Todo 测试改为断言合并结果（见 PR 说明）。
+  - **Todo `todo.items.update`：** 输入去掉 `expected_revision`，标题与备注落后时不再报 `todo.conflict`；改收可选 `read_revision`、`read_title`、`read_notes`。带了且已落后：标题按 `mergeLine`，另一处的放进新字段 `other_title`（下次改标题清掉）；备注按 `mergeLines`，标记存进新字段 `notes_marks`（每次保存经 `liveMarks` 更新）。不带 `read_revision` 照给出的整段写。其他字段照旧照写；确认提醒仍核对 `remind_at`。`todo.conflict` 只留给条件写入落空（C-12）与撤销、整理等原有出口。Todo 库 `items` 加 `other_title`、`notes_marks`，同步记录仍是第 1 版，零迁移。
+  - **合并的行尾：** 最后一行没有换行时按有换行比较，另一边在它后面加行不算改了这一行（否则会和这边对它的改动相邻而写两份）；合并结果的结尾跟这次保存的一样。
+  - **快照：** `packages/plugin-sdk`、`plugins/native/jelly` 与 `plugins/native/todo` 的 API 快照重生成。
+  - **Pages `pages.update`：** 去掉 `expected_version` 与版本不符即报 `pages.conflict`；改收可选 `read_version` 与 `edited_blocks`（这次读后加了或改了的顶层块 id）。正文按顶层块合并：每个顶层块带 `attrs.id`（编辑器 schema 给每种块声明 `id`、`copy_of` 两个属性，只有顶层块有值，嵌套块的由编辑器与 `parsePagesBody` 清空；粘贴进来的块发新 id、不带 `copy_of`）。没带 id 或与前面重复的块（Markdown、助理）先按顺序对上库里这次没点名的块：内容相同的沿用其 id 与副本标记，同一段变动里按位置对上的沿用其 id，对不上的才发新 id；读后别处加的块不参与对位，所以整篇 Markdown 重写也不会把读后别处改的块当成「没发来」丢掉，何时加入、何时改过记在库 `pages` 新列 `block_stamps_json`，不进正文。带了 `read_version` 且已落后时：读后别处加的、改的块留下；这次改了而别处也改得不同的块留这次的，另一处的作副本紧跟其后（`attrs.copy_of` 指原块，编辑器标「别处的修改」，人一改它标记就去掉）；不带 `edited_blocks` 时与库里不同的块都算这次改的；没带 id 的块对不上库里的、或与对上的块内容不同，都算这次改的。标题不合并，照写这次的。不带 `read_version` 视为有意整份替换，照写不合并。条件写入落空仍报 `pages.conflict`（C-12）；移动、撤回、评论、发布的冲突出口不变。
+  - **页面：** 保存总是带 `read_version` 与 `edited_blocks`；排队的保存轮到时才取草稿，连续保存不会自己跟自己冲突。保存或发布返回的正文与这次发出的不同时，编辑器按块收进来（不进撤销历史，光标留在原块），发出之后又打的字留着。
+  - **委托：** `pages.update` 的 `control_fields` 由 `expected_version` 改为 `read_version`、`edited_blocks`（C 线安全不变量 APR-07/08 改为断言「旧读不覆盖之后的正文、未声明字段被丢掉」，见 PR 说明）。
+  - **`./contract` 新增 `pagesBodyContent(body)`：** 去掉块的 `id`、`copy_of`，只比内容时用。导出、固定版本与给模型的正文照旧带着块 id。
+  - **库结构与同步：** Pages 库 `pages` 加 `block_stamps_json`，同步写入时按块打戳；同步记录仍是第 1 版，零迁移，旧库删掉重建。
+  - **快照（Pages）：** `plugins/native/pages` 的 API 快照重生成。
 - **第 113 批 A 线：运行时适配器的会话生命周期多一个必填的 `removeProject(projectId)`**（#2573；`packages/contracts/src/services/agent-host-runtime.ts` 的 `AgentSessionLifecycleCapability`）。
   - **新增方法（必填）：** 项目被删时结束并永久删掉这个项目的全部对话，连同它们开的子任务与存下的命令回执、大段工具输出、审阅材料，再删项目板；重复调用无害；有读不出、又认不出属于别的项目的会话记录时报错、不当已清。凡提供 `sessionLifecycle` 的运行时适配器都要实现（仓内只有 Prologue 适配器一处）。
   - **不变的：** `remove(session)`（`agent.conversation.remove@1`）仍只结束对话、删它的任务板和项目板上那一格，不删对话本身与它存下的内容；动作目录、动作 id 与 schema 不变，插件与页面不经它，`removeProject` 不进动作目录。

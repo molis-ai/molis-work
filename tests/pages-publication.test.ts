@@ -3,7 +3,7 @@ import test, { type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pagesActions, pagesManifest, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
 import type { ProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
-import { PAGES_ARTIFACT_TYPE_ID, PAGES_ARTIFACT_SCHEMA_VERSION, type PagesRecord } from "@molis-ai/molis-work-plugin-pages/contract";
+import { PAGES_ARTIFACT_TYPE_ID, PAGES_ARTIFACT_SCHEMA_VERSION, pagesBodyContent, type PagesRecord } from "@molis-ai/molis-work-plugin-pages/contract";
 
 import { openTestHome } from "./fixtures/test-home.js";
 import { openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
@@ -47,11 +47,17 @@ for (const failure of ["artifact write", "root update"] as const) {
     assert.equal(result.document.artifact_version, 1);
     assert.equal(result.document.publication_pending, undefined);
     assert.equal(result.document.title, "New draft title");
-    assert.deepEqual(result.document.body, body("Later draft edits"));
+    assert.deepEqual(pagesBodyContent(result.document.body), body("Later draft edits"));
     assert.equal(result.document.goal_id, "later-goal");
-    assert.deepEqual((await versions())[0]?.payload, { title: "New draft title", page_id: original.id, goal_id: "later-goal", body: body("Later draft edits") });
+    assert.deepEqual(payloadContent((await versions())[0]?.payload), { title: "New draft title", page_id: original.id, goal_id: "later-goal", body: body("Later draft edits") });
     assert.equal((await versions()).length, 1);
   });
+}
+
+/** A version payload as content: its body without the blocks' ids (roadmap item 75). */
+function payloadContent(payload: unknown): unknown {
+  const value = payload as { body?: unknown } | undefined;
+  return value && typeof value === "object" ? { ...value, body: pagesBodyContent(value.body) } : value;
 }
 
 function seedUntrackedHead(artifacts: ProjectVersionStores["artifacts"], projectId: string, document: Pick<PagesRecord, "id" | "title" | "body">): void {
@@ -77,15 +83,15 @@ test("W1-18-PIN-CURRENT-01: an untracked Artifact head without a snapshot advanc
   const result = await f.bound.invoke(pagesActions.promote, { id: original.id });
   assert.equal(result.recovered, false); assert.equal(result.artifact.version, 2); assert.equal(result.document.goal_id, "new-goal");
   assert.equal(result.document.publication_pending, undefined);
-  assert.deepEqual(result.document.body, body("New unpublished work"));
+  assert.deepEqual(pagesBodyContent(result.document.body), body("New unpublished work"));
   await f.host.withProject(f.ref, runtime => {
     const versions = runtime.artifacts.query.listArtifactVersions(f.projectId, result.artifact.artifact_id);
     assert.equal(versions.length, 2);
     const first = versions.find(version => version.version === 1)!, next = versions.find(version => version.version === 2)!;
     assert.equal(first.created_by, "owner"); assert.equal(first.owner_actor_id, LOCAL_PERSON_ACTOR_ID);
-    assert.deepEqual(first.payload, { title: original.title, page_id: original.id, goal_id: "old-goal", body: body("Already published") });
+    assert.deepEqual(payloadContent(first.payload), { title: original.title, page_id: original.id, goal_id: "old-goal", body: body("Already published") });
     assert.equal(next.created_by, "owner"); assert.equal(next.owner_actor_id, LOCAL_PERSON_ACTOR_ID);
-    assert.deepEqual(next.payload, { title: original.title, page_id: original.id, goal_id: "new-goal", body: body("New unpublished work") });
+    assert.deepEqual(payloadContent(next.payload), { title: original.title, page_id: original.id, goal_id: "new-goal", body: body("New unpublished work") });
   });
 });
 
@@ -104,7 +110,7 @@ test("W1-18-PIN-CURRENT-01: another actor explicitly pins the next version when 
     assert.equal(next.created_by, "another-actor", "the explicit new pin records its own producer");
     for (const version of versions) {
       assert.equal(version.owner_actor_id, LOCAL_PERSON_ACTOR_ID, "both pinned versions belong to the person");
-      assert.deepEqual(version.payload, { title: original.title, page_id: original.id, goal_id: "old-goal", body: body("Already published") });
+      assert.deepEqual(payloadContent(version.payload), { title: original.title, page_id: original.id, goal_id: "old-goal", body: body("Already published") });
     }
   });
 });

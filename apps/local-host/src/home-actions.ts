@@ -131,6 +131,9 @@ export const HOME_SCENES: readonly ActionSceneDefinition[] = [homeDockScene];
 // The platform always names itself when it reaches its own scene (user decision 94 lets plugins offer same-named scenes).
 const homeDockRef = { scene_id: HOME_DOCK_SCENE_ID, version: homeDockScene.version, provider_id: HOME_PROVIDER_ID } as const;
 const isHomeDock = (value: { scene_id: string; scene_provider_id?: string }) => value.scene_id === HOME_DOCK_SCENE_ID && value.scene_provider_id === HOME_PROVIDER_ID;
+/** The Home Dock's usage row of one binding, the one way every Home Dock path reads it. */
+const homeDockUsage = async (scenes: ActionSceneClient, caller: ActionCallContext, bindingId: string) =>
+  (await scenes.usages(caller)).find(value => isHomeDock(value) && value.binding_id === bindingId);
 export const HOME_PROVIDER_DEFINITIONS: readonly ActionDefinition[] = [...Object.values(homeActions), ...Object.values(homePageActions), ...Object.values(draftReferenceActions),
   ...HOME_SCENES.flatMap(scene => Object.values(sceneConfigurationActions(scene)))];
 
@@ -177,7 +180,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
       result = { status: "needs_review", suggested_behavior_ids: [], error_code: "actions.recommendation_unavailable" };
     }
     const chosen = state.offers.filter(offer => result.status === "ok" && selected.includes(offer.recommendation_key!));
-    const usage = (await services.scenes.usages(caller)).find(current => current.binding_id === value.binding_id && isHomeDock(current));
+    const usage = await homeDockUsage(services.scenes, caller, value.binding_id);
     if (!usage?.availability.available) throw new ActionError("actions.binding_changed", "首页判断能力或绑定已不可用，请重新判断");
     const current = await resolve(state, caller).catch(error => {
       if (error instanceof ActionError && error.code === "actions.subject_unavailable") throw new ActionError("actions.subject_changed", "首页事项或原始内容已不可用，请重新载入");
@@ -245,7 +248,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
       bind(homeActions.readJudgment, async (_input, caller) => {
         const capabilities: ActionView[] = [];
         for (const action of (await services.actions.discover(caller)).filter(action => action.action.kind === "judgment")) {
-          if ((await services.scenes.discoverScenes(caller, action)).some(scene => scene.definition.scene_id === HOME_DOCK_SCENE_ID && scene.provider.provider_id === HOME_PROVIDER_ID && scene.compatible)) capabilities.push(action);
+          if ((await services.scenes.discoverScenes(caller, action)).some(scene => isHomeDock({ scene_id: scene.definition.scene_id, scene_provider_id: scene.provider.provider_id }) && scene.compatible)) capabilities.push(action);
         }
         const current = binding();
         return { function_key: current?.enabled ? publishedFunctionKey(current.function) : null, binding: current, capabilities,
@@ -271,7 +274,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
         return { judgments };
       }),
       bind(homeActions.recommendations, async (_input, caller) => {
-        const usage = (await services.scenes.usages(caller)).find(value => isHomeDock(value) && value.binding_id === homeDockBindingId(projectId));
+        const usage = await homeDockUsage(services.scenes, caller, homeDockBindingId(projectId));
         if (!usage?.enabled || !usage.availability.available) return { judgments: [] };
         if (!sameBinding(binding(), usage)) return { judgments: [] };
         const candidates = read(service => service.latestSceneJudgments(projectId, HOME_DOCK_SCENE_ID, null));
@@ -321,12 +324,12 @@ export function createHomeJudgmentTrigger(options: { scenes: ActionSceneClient; 
   return async (event: HomeSubject & { project_id: string }, explicitCaller?: ActionCallContext): Promise<void> => {
     if (event.project_id !== options.projectId) throw new ActionError("actions.scope_mismatch", "首页事件不属于当前项目");
     const caller = explicitCaller ?? options.context();
-    const usage = (await options.scenes.usages(caller)).find(value => isHomeDock(value) && value.binding_id === homeDockBindingId(caller.project_id!));
+    const usage = await homeDockUsage(options.scenes, caller, homeDockBindingId(caller.project_id!));
     if (!usage?.enabled || !usage.availability.available) return;
     try { await options.scenes.runScene(caller, homeDockRef, usage.binding_id, { kind: event.kind, id: event.id }); }
     catch (error) {
       if (error instanceof ActionError && ["actions.binding_changed", "actions.binding_missing", "actions.provider_changed", "actions.subject_changed", "actions.subject_unavailable", "actions.subject_incompatible"].includes(error.code)) return;
-      const current = (await options.scenes.usages(caller)).find(value => value.binding_id === usage.binding_id && isHomeDock(value));
+      const current = await homeDockUsage(options.scenes, caller, usage.binding_id);
       if (!current?.enabled || !current.availability.available) return;
       throw error;
     }

@@ -1135,7 +1135,7 @@ test("113 (B) an ambiguous scene names only the providers whose scene the caller
     "several scenes the caller may see none of read as no scene at all");
 });
 
-test("113 (B) a platform scene name is never a plugin's: reserved before, refused after, and an unreserved platform scene never takes over a plugin's", async () => {
+test("113 (B) a platform scene is only one the Host reserved: a plugin cannot take a reserved one, and an unreserved platform scene arriving after a plugin's is refused while the plugin's is kept", async () => {
   const reserved = new ActionService();
   reserved.reserveScenes([scene]);
   const plugin = (service: ActionService, provider_id = "plugin-a") => service.registerProvider({ provider: { provider_id, title: provider_id, kind: "plugin" }, definitions: [], handlers: [],

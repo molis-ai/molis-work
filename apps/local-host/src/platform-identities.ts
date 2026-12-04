@@ -23,8 +23,9 @@ type Identity = Pick<ActionDefinition, "capability_id" | "version">;
  * when the Home's computer use starts). The Host reserves them before any provider registers (`CapabilityRegistry.reserve`): a plugin of
  * either level, a Home instance or a partition woken before the platform cannot take one of these identities and receive the calls that
  * name no provider. Until the platform registers one, a call to it is `actions.missing`. One list holds both levels, as `reserve` binds
- * neither a provider nor a scope. Providers registered while the Host is constructed (the agent host, memory) need no entry: they are
- * registered before any plugin can start. Identities named at run time (external connections' MCP tools, judgment rules' published
+ * neither a provider nor a scope. Providers the Host registers while it is constructed (the agent host's tools and grants, memory, the
+ * Home's own) need no entry: a fresh Host's `status().capabilities` already lists them, before any plugin can start; whatever registers
+ * later must be here, which the guard test checks. Identities named at run time (external connections' MCP tools, judgment rules' published
  * functions, `sdk.artifacts.<install>.*`) are not listed.
  *
  * Read when the Host is constructed, not when this module loads: several providers' modules import back into `project-host`, so a
@@ -40,7 +41,8 @@ export const platformActions = (): readonly Identity[] => [
 
 /**
  * Every scene the platform's own providers register, reserved the same way (`ActionService.reserveScenes`): plugins' scenes of one id
- * coexist, each its own (user decision 94), but a plugin cannot register a scene of one of these identities. Read when the Host is
- * constructed, like the actions.
+ * coexist, each its own (user decision 94), but a plugin cannot register a scene of one of these identities. A platform scene is only
+ * ever one of these: one not listed that arrives after a plugin's of its id is refused (`actions.scene_duplicate`) and the plugin's is
+ * kept; a platform scene never takes a plugin's back. Read when the Host is constructed, like the actions.
  */
 export const platformScenes = (): readonly Pick<ActionSceneDefinition, "scene_id" | "version">[] => HOME_SCENES;

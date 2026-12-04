@@ -32,141 +32,71 @@ export interface LibraryTransactionOptions {
 export type LibraryTransactionResult<T> = T extends PromiseLike<unknown> ? never : T;
 
 /**
- * One open library transaction, as steps: the same transaction `runLibraryTransaction` runs in one synchronous turn, for a body that does not
- * run in the caller's own turn (the ExtensionHost's database bridge runs one blocking call each, the body living in the plugin's worker).
- * Every member is refused once the transaction committed or rolled back, except `rollback`, which then does nothing.
+ * The one place a library's write transaction begins, commits and rolls back: `BEGIN IMMEDIATE`, the synchronous `body`, `COMMIT`; on a throw or
+ * a body that returns a promise, `ROLLBACK`. Effects registered with `afterCommit` run only after `COMMIT` succeeded, in the order registered;
+ * a rollback drops them all and a rolled-back savepoint drops those registered inside it. Hooks used once the transaction is over are refused.
+ * The type refuses a body that returns a promise; one that gets through anyway is refused when it returns. An effect that throws stops
+ * the ones after it and reaches the caller as is, with the library already committed.
  */
-export interface LibraryTransactionSteps {
-  readonly hooks: LibraryTransactionHooks;
-  /** Opens a savepoint and returns its name (the primitive's own). */
-  savepointOpen(): string;
-  /** The innermost savepoint's body returned: `check`, keep its writes or undo them (with its effects), then release it. */
-  savepointClose(name: string, keep: boolean): void;
-  /** The innermost savepoint's body threw: undo its writes and effects and release it. */
-  savepointAbandon(name: string): void;
-  /** `check` once more and `COMMIT`, then `committed` and the after-commit effects; a refusal rolls back and is thrown. */
-  commit(): void;
-  /** `ROLLBACK`, dropping every effect. */
-  rollback(): void;
-}
-
-/**
- * The one place a library's write transaction begins, commits and rolls back. `BEGIN IMMEDIATE` runs here, before anything else: a connection
- * already in someone else's transaction refuses this one and is not rolled back for it. Effects registered with `afterCommit` run only after
- * `COMMIT` succeeded, in the order registered; a rollback drops them all and a rolled-back savepoint drops those registered inside it. An
- * effect that throws stops the ones after it and reaches the caller as is, with the library already committed.
- */
-export function openLibraryTransaction(connection: LibraryCommitConnection, options: LibraryTransactionOptions = {}): LibraryTransactionSteps {
-  connection.exec("BEGIN IMMEDIATE");
+export function runLibraryTransaction<T>(connection: LibraryCommitConnection, body: (hooks: LibraryTransactionHooks) => LibraryTransactionResult<T>,
+  options: LibraryTransactionOptions = {}): T {
   const effects: Array<() => void> = [];
-  /** The open savepoints, innermost last, and where the effects stood when each opened. */
-  const points: Array<{ readonly name: string; readonly effects: number }> = [];
   let open = true, savepoints = 0;
   const live = () => {
     if (!open) throw new ActionError("actions.forbidden", "事务已结束，不能继续访问");
   };
-  const innermost = (name: string) => {
-    live();
-    if (points.at(-1)?.name !== name) throw new ActionError("actions.forbidden", "只能结束最内层的保存点");
-    return points.at(-1)!;
+  const rollBack = (sql: string) => {
+    try { if (connection.inTransaction()) connection.exec(sql); }
+    catch (error) { options.rollbackFailed?.(error); }
   };
-  const undo = (point: { readonly name: string; readonly effects: number }) => {
-    effects.length = point.effects;
-    connection.exec(`ROLLBACK TO ${point.name}`);
-  };
-  const end = () => {
-    open = false;
-    options.ended?.();
-  };
-  const steps: LibraryTransactionSteps = {
-    hooks: Object.freeze({
-      afterCommit(effect: () => void, once?: boolean) {
-        live();
-        if (!once || !effects.includes(effect)) effects.push(effect);
-      },
-      savepoint<V>(body: () => { readonly keep: boolean; readonly value: V }): V {
-        const name = steps.savepointOpen();
-        let result: { readonly keep: boolean; readonly value: V };
-        try {
-          result = body();
-          requireSynchronous(result, "保存点必须同步完成，不能包含异步等待");
-        } catch (error) {
-          steps.savepointAbandon(name);
-          throw error;
-        }
-        steps.savepointClose(name, result.keep);
-        return result.value;
-      },
-    }),
-    savepointOpen() {
+  const hooks: LibraryTransactionHooks = Object.freeze({
+    afterCommit(effect: () => void, once?: boolean) {
+      live();
+      if (!once || !effects.includes(effect)) effects.push(effect);
+    },
+    savepoint<V>(savepointBody: () => { readonly keep: boolean; readonly value: V }): V {
       live();
       // The point's name is the primitive's: nothing a caller passes reaches the SQL text.
-      const point = { name: `library_savepoint_${++savepoints}`, effects: effects.length };
-      connection.exec(`SAVEPOINT ${point.name}`);
-      points.push(point);
-      return point.name;
-    },
-    savepointAbandon(name: string) {
-      const point = innermost(name);
-      points.pop();
+      const name = `library_savepoint_${++savepoints}`, mark = effects.length;
+      connection.exec(`SAVEPOINT ${name}`);
+      const undo = () => {
+        effects.length = mark;
+        connection.exec(`ROLLBACK TO ${name}`);
+      };
       try {
-        if (connection.inTransaction()) {
-          undo(point);
-          connection.exec(`RELEASE ${point.name}`);
-        }
-      } catch (rollbackError) { options.rollbackFailed?.(rollbackError); }
-    },
-    savepointClose(name: string, keep: boolean) {
-      const point = innermost(name);
-      try {
+        const result = savepointBody();
+        requireSynchronous(result, "保存点必须同步完成，不能包含异步等待");
         options.check?.();
-        if (!keep) undo(point);
-        connection.exec(`RELEASE ${point.name}`);
-        points.pop();
+        if (!result.keep) undo();
+        connection.exec(`RELEASE ${name}`);
+        return result.value;
       } catch (error) {
-        steps.savepointAbandon(name);
+        try {
+          if (connection.inTransaction()) {
+            undo();
+            connection.exec(`RELEASE ${name}`);
+          }
+        } catch (rollbackError) { options.rollbackFailed?.(rollbackError); }
         throw error;
       }
     },
-    commit() {
-      live();
-      try {
-        if (points.length > 0) throw new ActionError("actions.forbidden", "保存点未结束，不能提交事务");
-        options.check?.();
-        connection.exec("COMMIT");
-      } catch (error) {
-        steps.rollback();
-        throw error;
-      }
-      end();
-      options.committed?.();
-      for (const effect of effects) effect();
-    },
-    rollback() {
-      if (!open) return;
-      try { if (connection.inTransaction()) connection.exec("ROLLBACK"); }
-      catch (error) { options.rollbackFailed?.(error); }
-      finally { end(); }
-    },
-  };
-  return steps;
-}
-
-/**
- * `openLibraryTransaction` in one synchronous turn: `BEGIN IMMEDIATE`, the synchronous `body`, `COMMIT`; on a throw or a body that returns a
- * promise, `ROLLBACK`. The type refuses a body that returns a promise; one that gets through anyway is refused when it returns.
- */
-export function runLibraryTransaction<T>(connection: LibraryCommitConnection, body: (hooks: LibraryTransactionHooks) => LibraryTransactionResult<T>,
-  options: LibraryTransactionOptions = {}): T {
-  const steps = openLibraryTransaction(connection, options);
+  });
+  // Outside the `try`: a connection already in someone else's transaction refuses this one and is not rolled back for it.
+  connection.exec("BEGIN IMMEDIATE");
   let result: T;
   try {
-    result = body(steps.hooks) as T;
+    result = body(hooks) as T;
     requireSynchronous(result, "事务必须同步完成，不能包含异步等待");
+    options.check?.();
+    connection.exec("COMMIT");
   } catch (error) {
-    steps.rollback();
+    rollBack("ROLLBACK");
     throw error;
+  } finally {
+    open = false;
+    options.ended?.();
   }
-  steps.commit();
+  options.committed?.();
+  for (const effect of effects) effect();
   return result;
 }

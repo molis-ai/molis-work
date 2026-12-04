@@ -16,16 +16,14 @@ import { MessageChannel, Worker, type MessagePort } from "node:worker_threads";
 import { ACTION_ERROR_KIND_NAMES, ActionError, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { FromRelay, RelayStart } from "./host-relay.js";
-import { hostLog } from "../host-log.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "../ui-error-words.js";
-import { sendDatabaseBridges } from "./host-adapters.js";
+import { heldSince, sendDatabaseBridges } from "./host-adapters.js";
 import { Mailslot } from "./mailslot.js";
 import type { ExtensionHostLaunch } from "./launch.js";
 import { handleLifetime } from "./handle-lifetimes.js";
 import { isAsyncRef, receiveErrorsAs, refOf, sendLifetimesAs } from "./marshal.js";
 import { Peer, type CallScope } from "./peer.js";
-import { serving, type ServedCall } from "./served-call.js";
 import type { CallMessage, FromWorker, ToExtensionHost } from "./protocol.js";
 
 /**
@@ -66,29 +64,18 @@ export interface ExtensionHostPlugin {
 }
 
 /** A Host call a plugin is running in: the token the plugin carries back, and the Host context its calls run in. */
-class HostCall implements ServedCall {
+class HostCall {
   readonly token = randomBytes(16).toString("base64url");
   #context = AsyncLocalStorage.snapshot();
-  readonly #ends: Array<() => void> = [];
-  constructor(readonly plugin: string, readonly silenceMs: number, readonly notAnswering: () => void) {}
   /** The activation's context is the one of its latest lifecycle call. */
   renew(): void { this.#context = AsyncLocalStorage.snapshot(); }
   /** Run a call the plugin made back, in this call's Host context. */
-  run<T>(body: () => T): T { return this.#context(() => serving.run(this, body)); }
-  onEnd(end: () => void): void { this.#ends.push(end); }
-  /** The call is over, or its plugin stopped: what was left open in it is closed. */
-  close(): void {
-    for (const end of this.#ends.splice(0)) {
-      try { end(); } catch (error) { hostLog.error("extension_host", "call_end_failed", error); }
-    }
-  }
+  run<T>(body: () => T): T { return this.#context(body); }
 }
 
 interface PluginChannelHost {
   send(message: ToExtensionHost): void;
   next(plugin: string): CallMessage;
-  readonly silenceMs: number;
-  notAnswering(plugin: string): void;
 }
 
 class PluginChannel {
@@ -96,6 +83,8 @@ class PluginChannel {
   readonly activation: HostCall;
   readonly peer: Peer<HostCall>;
   loading?: { resolve(definition: PluginDefinition): void; reject(error: unknown): void };
+  /** Set when the Host gave up a transaction of this plugin's at its hold limit: the plugin must still say something within its silence. */
+  owesWord?: ReturnType<typeof setTimeout>;
 
   constructor(readonly plugin: string, readonly about: ExtensionHostPlugin, private readonly host: PluginChannelHost) {
     this.activation = this.#hostCall();
@@ -121,14 +110,14 @@ class PluginChannel {
       const kept = this.#hostCall();
       // Dropped a turn later: the promise the handle sent settles in the same turn, and what its settled value carries is bound to `kept`
       // as it is encoded; dropped first, a function in that value would be held until the plugin stops.
-      const end = () => setImmediate(() => { this.peer.table.drop(kept); kept.close(); });
+      const end = () => setImmediate(() => { this.peer.table.drop(kept); });
       Promise.resolve(until).then(end, end);
       return kept;
     };
   }
 
   /** A fresh call: its functions are dropped, and its token refused, once it is over. */
-  #hostCall(): HostCall { return new HostCall(this.plugin, this.host.silenceMs, () => this.host.notAnswering(this.plugin)); }
+  #hostCall(): HostCall { return new HostCall(); }
 
   #call(): CallScope<HostCall> {
     const call = this.#hostCall();
@@ -136,7 +125,6 @@ class PluginChannel {
     const end = () => {
       this.calls.delete(call.token);
       this.peer.table.drop(call);
-      call.close();
     };
     return { token: call.token, binding: call, end };
   }
@@ -162,6 +150,12 @@ export interface ExtensionHostOptions {
   /** A plugin's worker ended without the Host unloading it: it crashed, did not answer in time, or the process ended. */
   readonly onExit?: (plugin: string, error: Error) => void;
   readonly silenceMs?: number;
+  /**
+   * How long one database transaction of a plugin may hold the Host's turn (`host-adapters.ts`), its body's statements included; past it
+   * the transaction rolls back, refused with `extension_host.transaction_too_long`, and the plugin goes on, unless it then says nothing for
+   * the rest of its silence bound. `EXTENSION_HOST_SILENCE_MS` by default.
+   */
+  readonly holdMs?: number;
 }
 
 /** The running ExtensionHost process, as the Host sees it: its relay thread, the port to it, and the Host's mailslot. */
@@ -205,7 +199,7 @@ export class ExtensionHost {
     // Unloaded, or loaded again, while the process was starting.
     if (this.#instances.get(instance) !== worker) throw pluginStopped(about.plugin_uuid);
     const channel = new PluginChannel(worker, about, {
-      send: message => this.#send(message), next: id => this.#next(id), silenceMs: this.#silenceMs, notAnswering: id => this.#notAnswering(id),
+      send: message => this.#send(message), next: id => this.#next(id),
     });
     this.#plugins.set(worker, channel);
     const loaded = new Promise<PluginDefinition>((resolve, reject) => { channel.loading = { resolve, reject }; });
@@ -247,6 +241,34 @@ export class ExtensionHost {
     });
     if (this.#end(plugin, error)) this.options.onExit?.(instanceOf(plugin), error);
     return error;
+  }
+
+  /**
+   * The Host stopped waiting on a plugin at a transaction's hold limit, before its silence bound: a plugin that goes on saying nothing
+   * until that bound is stopped as one that does not answer; any word from it first (`#heard`) keeps it running.
+   */
+  #owesWord(plugin: string, silenceEnds: number): void {
+    const channel = this.#plugins.get(plugin);
+    if (!channel) return;
+    clearTimeout(channel.owesWord);
+    const timer = setTimeout(() => { if (channel.owesWord === timer) this.#notAnswering(plugin); }, Math.max(0, silenceEnds - Date.now()));
+    timer.unref();
+    channel.owesWord = timer;
+  }
+
+  #heard(plugin: string): void {
+    const channel = this.#plugins.get(plugin);
+    if (channel?.owesWord === undefined) return;
+    clearTimeout(channel.owesWord);
+    channel.owesWord = undefined;
+  }
+
+  /** A transaction of the plugin held the Host's turn past `holdMs`: it is rolled back (the error unwinds it) and the plugin goes on. */
+  #heldTooLong(plugin: string): Error {
+    const about = this.#plugins.get(plugin)?.about, text_key = "workbench.extension-host.transaction-too-long", text_args = { plugin: about?.name ?? plugin };
+    return new ActionError("extension_host.transaction_too_long", readWorkbenchText(text_key, null, textArgs(text_args)), {
+      kind: "timeout", details: { plugin_uuid: about?.plugin_uuid ?? plugin }, text_key, text_args,
+    });
   }
 
   #end(plugin: string, error: Error): boolean {
@@ -295,11 +317,19 @@ export class ExtensionHost {
     if (waiting >= 0) return (this.#deferred.splice(waiting, 1)[0] as Extract<FromRelay, { t: "from_worker" }>).message as CallMessage;
     const running = this.#process;
     if (!running) throw this.#stopped(plugin);
-    // Only a word from this plugin starts the wait over: another plugin's messages, set aside meanwhile, do not keep it going.
-    const deadline = Date.now() + this.#silenceMs;
+    // Only a word from this plugin starts the wait over: another plugin's messages, set aside meanwhile, do not keep it going. A
+    // transaction holding the Host's turn ends at its own limit however many words came (`heldSince`).
+    const held = heldSince();
+    const holdEnds = held === undefined ? Infinity : held + (this.options.holdMs ?? EXTENSION_HOST_SILENCE_MS);
+    const silenceEnds = Date.now() + this.#silenceMs;
     for (;;) {
-      const message = running.mailslot.take(deadline);
-      if (!message) throw this.#notAnswering(plugin);
+      const message = running.mailslot.take(Math.min(silenceEnds, holdEnds));
+      if (!message) {
+        if (silenceEnds <= holdEnds) throw this.#notAnswering(plugin);
+        this.#owesWord(plugin, silenceEnds);
+        throw this.#heldTooLong(plugin);
+      }
+      if (message.t === "from_worker" && message.plugin === plugin) this.#heard(plugin);
       if (message.t === "from_worker" && message.plugin === plugin && isCallMessage(message.message)) return message.message;
       if ((message.t === "exited" && message.plugin === plugin) || message.t === "process_exited") {
         const error = this.#stopped(plugin);
@@ -324,6 +354,7 @@ export class ExtensionHost {
       case "from_worker": {
         const channel = this.#plugins.get(message.plugin);
         if (!channel) return;
+        this.#heard(message.plugin);
         const sent = message.message as FromWorker;
         if (sent.t === "loaded") {
           channel.loading?.resolve(channel.definition(sent.definition));
@@ -363,10 +394,11 @@ export class ExtensionHost {
   }
 
   #fail(channel: PluginChannel, error: Error): void {
+    clearTimeout(channel.owesWord);
+    channel.owesWord = undefined;
     channel.loading?.reject(error);
     channel.loading = undefined;
     channel.peer.fail(error);
-    for (const call of channel.calls.values()) call.close();
     channel.calls.clear();
   }
 }

@@ -11,23 +11,17 @@ export interface ExtensionHostDatabaseBridge {
   readonly [member: string]: unknown;
   /** The checks before the plugin's own wait (`beforeEffect`). */
   readonly prepare: () => void;
-  /** The checks after it, and `BEGIN`: the open transaction on the plugin's own connection. */
-  readonly begin: () => ExtensionHostDatabaseSession;
+  /** The checks after it and the whole transaction, in one Host turn: the Host calls `body` back and commits when it returns. */
+  readonly write: (body: (transaction: ExtensionHostTransaction) => void) => void;
 }
 
-/** One open transaction. Every member is refused once it committed or rolled back. */
-export interface ExtensionHostDatabaseSession {
+/** One open transaction, as the plugin's body is handed it. Every member is refused once it committed or rolled back. */
+export interface ExtensionHostTransaction {
   readonly get: (sql: string, parameters?: readonly unknown[]) => Row | null;
   readonly all: (sql: string, parameters?: readonly unknown[]) => Row[];
   readonly run: (sql: string, parameters?: readonly unknown[]) => { changes: number | bigint };
   readonly journal?: unknown;
   readonly decision: () => unknown;
-  /** Opens a savepoint; the name is the Host's. */
-  readonly savepoint_open: () => string;
-  /** The body returned: keep its writes or undo them, then release the point. */
-  readonly savepoint_close: (point: string, keep: boolean) => void;
-  /** The body threw: undo its writes and release the point. */
-  readonly savepoint_abandon: (point: string) => void;
-  readonly commit: () => void;
-  readonly rollback: () => void;
+  /** A savepoint around `body`, which the Host calls back: it says whether to keep its writes. */
+  readonly savepoint: (body: () => boolean) => void;
 }

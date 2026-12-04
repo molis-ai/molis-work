@@ -43,11 +43,11 @@ type PluginFn = (...args: unknown[]) => unknown;
 
 /** Install a plugin's `index.mjs` under the Home's plugin packages, and load it. */
 
-async function load(source: string, plugin = `00000000-0000-4000-8000-${String(++plugins).padStart(12, "0")}`): Promise<{ plugin: string; definition: Record<string, PluginFn> }> {
+async function load(source: string, plugin = `00000000-0000-4000-8000-${String(++plugins).padStart(12, "0")}`, into = host): Promise<{ plugin: string; definition: Record<string, PluginFn> }> {
   const directory = join(home, "plugin-packages", plugin);
   await mkdir(directory, { recursive: true });
   await writeFile(join(directory, "index.mjs"), source);
-  const definition: Record<string, PluginFn> = Object.fromEntries(Object.entries(await host.load(plugin, join(directory, "index.mjs"), { plugin_uuid: plugin, name: `Plugin ${plugin.slice(-4)}` })));
+  const definition: Record<string, PluginFn> = Object.fromEntries(Object.entries(await into.load(plugin, join(directory, "index.mjs"), { plugin_uuid: plugin, name: `Plugin ${plugin.slice(-4)}` })));
   return { plugin, definition };
 }
 
@@ -378,13 +378,6 @@ test("a plugin's database transaction runs its synchronous body in the worker, o
     read(db) { return db.get("SELECT count(*) AS n FROM notes").n; },
     async throws(db) { return db.transaction(async () => {}, tx => { tx.run("INSERT INTO notes (body) VALUES ('x')"); throw new Error("body failed"); }); },
     async later(db) { return db.transaction(async () => {}, async tx => { tx.run("INSERT INTO notes (body) VALUES ('x')"); }); },
-    async slow(db) {
-      return db.transaction(async () => {}, tx => {
-        const until = Date.now() + 300;
-        while (Date.now() < until) {}
-        return tx.get("SELECT count(*) AS n FROM notes").n;
-      });
-    },
   };`);
   assert.deepEqual(await definition.write(client), { undone: "undone", inside: ["kept", "also kept"] });
   assert.equal(count(), 2);
@@ -394,13 +387,6 @@ test("a plugin's database transaction runs its synchronous body in the worker, o
   await assert.rejects(async () => definition.later(client), (error: unknown) => error instanceof ActionError && error.code === "actions.async_required");
   assert.equal(count(), 2);
   assert.equal(writer.isTransaction, false);
-  // The body runs in the worker while the Host goes on: a Host timer fires before the body is done.
-  let fired = false;
-  setTimeout(() => { fired = true; }, 20);
-  const slow = definition.slow(client);
-  await new Promise(resolve => setTimeout(resolve, 100));
-  assert.equal(fired, true);
-  assert.equal(await slow, 2);
 });
 
 test("SEC: C-09 a grant taken back during a plugin's transaction in the worker writes nothing", async () => {
@@ -419,7 +405,7 @@ test("SEC: C-09 a grant taken back during a plugin's transaction in the worker w
   assert.equal(writer.isTransaction, false);
 });
 
-test("SEC: a plugin's transaction handle kept past its commit is refused, and a session never outlives its call", async () => {
+test("SEC: a plugin's transaction handle kept past its commit is refused, and a worker ending inside its transaction rolls it back", async () => {
   const { client, writer, count } = await database();
   const { plugin, definition } = await load(`let kept; export default {
     async write(db) { await db.transaction(async () => {}, tx => { kept = tx; tx.run("INSERT INTO notes (body) VALUES ('one')"); }); },
@@ -469,4 +455,98 @@ test("SEC: C-09 a plugin whose transaction body never returns is stopped, its tr
   assert.equal(count(), 0);
   const other = await load(`export default { ok() { return "ok"; } };`);
   assert.equal(other.definition.ok(), "ok");
+});
+
+/** Busy-wait `ms` in the plugin's worker, as a body doing real work would: the Host is held, and hears nothing meanwhile. */
+const busy = (ms: number) => `{ const until = Date.now() + ${ms}; while (Date.now() < until) {} }`;
+
+test("SEC: C-12 the Host's own write waits for a plugin's open transaction, and is neither taken into it nor refused by it", async () => {
+  const { client, writer, count } = await database();
+  const { definition } = await load(`export default {
+    async write(db, opened) {
+      return db.transaction(async () => {}, tx => {
+        tx.run("INSERT INTO notes (body) VALUES ('plugin')");
+        opened();
+        ${busy(300)}
+        throw new Error("plugin undone");
+      });
+    },
+  };`);
+  const hostWrite: { inPluginTransaction?: boolean } = {};
+  // Queued from inside the plugin's open transaction: it runs once the transaction is over, on the same connection.
+  const opened = () => setImmediate(() => {
+    hostWrite.inPluginTransaction = writer.isTransaction;
+    writer.prepare("INSERT INTO notes (body) VALUES ('host')").run();
+  });
+  await assert.rejects(async () => definition.write(client, opened), /plugin undone/);
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(hostWrite.inPluginTransaction, false);
+  assert.deepEqual(writer.prepare("SELECT body FROM notes ORDER BY id").all().map(row => row.body), ["host"]);
+  assert.equal(count(), 1);
+});
+
+test("SEC: C-12 two plugins' transactions never interleave: one's statements never land in the other's open transaction", async () => {
+  const { client, writer } = await database();
+  const first = await load(`export default {
+    async write(db, opened) {
+      return db.transaction(async () => {}, tx => {
+        tx.run("INSERT INTO notes (body) VALUES ('first one')");
+        opened();
+        ${busy(300)}
+        tx.run("INSERT INTO notes (body) VALUES ('first two')");
+        throw new Error("first undone");
+      });
+    },
+  };`);
+  const second = await load(`export default {
+    async write(db) {
+      return db.transaction(async () => {}, tx => {
+        const seen = tx.all("SELECT body FROM notes ORDER BY id").map(row => row.body);
+        tx.run("INSERT INTO notes (body) VALUES ('second')");
+        return seen;
+      });
+    },
+  };`);
+  // The second plugin's transaction is asked for from inside the first's, while it is open.
+  let secondWrite!: Promise<unknown>;
+  await assert.rejects(async () => first.definition.write(client, () => { secondWrite = second.definition.write(client) as Promise<unknown>; }), /first undone/);
+  // The second ran after the first rolled back: it saw none of the first's rows, and its own row was not undone with them.
+  assert.deepEqual(await secondWrite, []);
+  assert.deepEqual(writer.prepare("SELECT body FROM notes ORDER BY id").all().map(row => row.body), ["second"]);
+  assert.equal(writer.isTransaction, false);
+});
+
+test("SEC: C-12 a transaction holding the Host past its bound is rolled back and refused, the lock is freed, and the plugin goes on", async () => {
+  const held: Array<{ plugin: string; code: string }> = [];
+  const bounded = new ExtensionHost({ launch, silenceMs: 2_000, holdMs: 400, onExit: (plugin, error) => held.push({ plugin, code: (error as ActionError).code }) });
+  try {
+    const { plugin, definition } = await load(`export default {
+      async talk(db) {
+        // Never silent: a statement every few milliseconds, for longer than the transaction may hold the Host.
+        return db.transaction(async () => {}, tx => {
+          tx.run("INSERT INTO notes (body) VALUES ('lost')");
+          const until = Date.now() + 1_500;
+          while (Date.now() < until) tx.get("SELECT count(*) AS n FROM notes");
+        });
+      },
+      ok() { return "ok"; },
+    };`, undefined, bounded);
+    const { client, writer, count } = await database();
+    const started = Date.now();
+    await assert.rejects(async () => definition.talk(client), (error: unknown) => error instanceof ActionError
+      && error.code === "extension_host.transaction_too_long" && error.text_key === "workbench.extension-host.transaction-too-long"
+      && error.text_args?.plugin === `Plugin ${plugin.slice(-4)}`);
+    assert.ok(Date.now() - started < 1_500, "refused at the hold bound, not when the body was done");
+    assert.equal(writer.isTransaction, false);
+    assert.equal(count(), 0);
+    // The write lock is free at once: the Host's own transaction goes through.
+    writer.exec("BEGIN IMMEDIATE; INSERT INTO notes (body) VALUES ('host'); COMMIT");
+    assert.equal(count(), 1);
+    // The plugin was not stopped: it answers its next call, past the silence bound.
+    await new Promise(resolve => setTimeout(resolve, 2_200));
+    assert.equal(definition.ok(), "ok");
+    assert.deepEqual(held, []);
+  } finally {
+    await bounded.stop();
+  }
 });

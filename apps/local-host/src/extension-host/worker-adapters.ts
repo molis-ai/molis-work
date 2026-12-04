@@ -1,13 +1,12 @@
 /**
  * The worker side of the services that do not cross as plain functions (their Host side is `host-adapters.ts`). Today that is the
- * plugin's database: `transaction(beforeEffect, write)` takes a synchronous body, and the Host cannot run a body that lives in another
- * thread inside its own synchronous call. So the transaction runs here, step by step, each step one blocking call into the Host on the
- * plugin's own connection (`ExtensionHostDatabaseSession`): the Host checks the call before the plugin's wait, then opens the
- * transaction, runs each statement and savepoint the body makes, and commits or rolls back. The rules are the Host's, unchanged.
+ * plugin's database: `transaction(beforeEffect, write)` awaits `beforeEffect` here, then hands the Host its synchronous body (`write`):
+ * the Host opens the transaction and calls the body back, every statement and savepoint the body makes is a call from inside that call,
+ * and the Host commits when the body returns or rolls back when it throws. The rules are the Host's, unchanged; the result stays here.
  *
  * Bundled into the worker: nothing but this directory.
  */
-import type { ExtensionHostDatabaseBridge, ExtensionHostDatabaseSession } from "./database-bridge-types.js";
+import type { ExtensionHostDatabaseBridge, ExtensionHostTransaction } from "./database-bridge-types.js";
 
 const thenable = (value: unknown): value is PromiseLike<unknown> => !!value && (typeof value === "object" || typeof value === "function")
   && typeof (value as { then?: unknown }).then === "function";
@@ -24,44 +23,53 @@ export function adaptFromHost(tag: string, bridged: Record<string, unknown>): un
 }
 
 function database(bridge: ExtensionHostDatabaseBridge) {
-  const { prepare, begin, ...reads } = bridge;
+  const { prepare, write, ...reads } = bridge;
   return Object.freeze({
     ...reads,
-    async transaction<T>(beforeEffect: () => Promise<void>, write: (transaction: unknown) => T): Promise<T> {
+    async transaction<T>(beforeEffect: () => Promise<void>, body: (transaction: unknown) => T): Promise<T> {
       prepare();
       await beforeEffect();
-      const session = begin();
-      let result: T;
-      try {
-        result = write(transactionHandle(session));
+      let result!: T;
+      ownErrors(call => write(transaction => call(() => {
+        result = body(transactionHandle(transaction));
         if (thenable(result)) throw asyncRequired(result, "插件数据库事务必须同步完成，不能包含异步等待");
-        session.commit();
-      } catch (error) {
-        session.rollback();
-        throw error;
-      }
+      })));
       return result;
     },
   });
 }
 
-function transactionHandle(session: ExtensionHostDatabaseSession) {
+/**
+ * Run a call into the Host that calls the plugin's code back (`call` wraps that code). When the plugin's code threw, the Host rolled back
+ * and passed the error on: the plugin gets back its own error, as in process, not the Host's copy of it. An error of the Host's own (the
+ * transaction held the Host too long, and the plugin's code then threw on the ended transaction) stays the Host's.
+ */
+function ownErrors(host: (call: <R>(code: () => R) => R) => void): void {
+  let thrown: { readonly error: unknown } | undefined;
+  try {
+    host(code => {
+      try { return code(); } catch (error) { thrown = { error }; throw error; }
+    });
+  } catch (error) {
+    const copy = thrown && (error as { message?: unknown })?.message === (thrown.error as { message?: unknown })?.message;
+    throw copy ? thrown!.error : error;
+  }
+}
+
+function transactionHandle(transaction: ExtensionHostTransaction) {
   return Object.freeze({
-    get: session.get, all: session.all, run: session.run,
-    ...(session.journal ? { journal: session.journal } : {}),
-    get decision() { return session.decision(); },
+    get: transaction.get, all: transaction.all, run: transaction.run,
+    ...(transaction.journal ? { journal: transaction.journal } : {}),
+    get decision() { return transaction.decision(); },
     savepoint<T>(body: () => { readonly keep: boolean; readonly value: T }): T {
-      const point = session.savepoint_open();
-      let result: { readonly keep: boolean; readonly value: T };
-      try {
-        result = body();
+      let value!: T;
+      ownErrors(call => transaction.savepoint(() => call(() => {
+        const result = body();
         if (thenable(result)) throw asyncRequired(result, "插件数据库保存点必须同步完成，不能包含异步等待");
-      } catch (error) {
-        session.savepoint_abandon(point);
-        throw error;
-      }
-      session.savepoint_close(point, result.keep);
-      return result.value;
+        value = result.value;
+        return result.keep === true;
+      })));
+      return value;
     },
   });
 }

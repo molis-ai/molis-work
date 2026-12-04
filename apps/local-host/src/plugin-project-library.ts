@@ -40,7 +40,7 @@ export interface ProjectLibrary {
  * statement cannot reach. It is asked the same questions as a statement, and the plugin needs `PROJECT_JOURNAL_PERMISSION` for it.
  *
  * Every plugin gets this same client, however it is installed: an installed package's code calls it from its worker in the ExtensionHost
- * (`pluginDatabaseSteps`), and its statements run here on the Host's connection like a built-in plugin's, with no time or memory limit of
+ * (`pluginDatabaseWrites`), and its statements run here on the Host's connection like a built-in plugin's, with no time or memory limit of
  * their own (user decision 2026-12-03 popup ①).
  */
 export function openPluginProjectLibrary(library: ProjectLibrary, manifest: PluginManifest, authorize: (permission: string) => void, instance: PluginInstance,

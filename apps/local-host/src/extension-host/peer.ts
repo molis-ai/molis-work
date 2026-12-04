@@ -52,6 +52,11 @@ export class Peer<Binding> {
   /** Outgoing calls this side is blocked on, innermost last. */
   readonly #waiting: number[] = [];
   readonly #deferred: CallMessage[] = [];
+  /**
+   * Answers to outgoing calls this side still waits on, that came while it served a call from inside one of them: the other side may answer
+   * a call before the code it called back returns (it gave up waiting on it). Taken once that code returns and the wait goes on.
+   */
+  readonly #early = new Map<number, Answer>();
   /** Calls answered `pending`, or (`answering`) made without waiting and not answered yet. */
   readonly #pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void; end?: () => void; answering?: boolean }>();
   #promises = 0;
@@ -157,6 +162,10 @@ export class Peer<Binding> {
         return;
       }
       case "answer": {
+        if (this.#waiting.includes(message.id)) {
+          this.#early.set(message.id, message.answer);
+          return;
+        }
         // The answer to a call made without waiting; any other is taken inside `#wait`, and a stray one names a call nobody waits for.
         const waiting = this.#pending.get(message.id);
         if (!waiting?.answering) return;
@@ -186,12 +195,18 @@ export class Peer<Binding> {
       awaited.reject(error);
     }
     this.#deferred.length = 0;
+    this.#early.clear();
   }
 
   #wait(id: number): Answer {
     this.#waiting.push(id);
     try {
       for (;;) {
+        const early = this.#early.get(id);
+        if (early) {
+          this.#early.delete(id);
+          return early;
+        }
         const message = this.side.next();
         if (message.t === "answer" && message.id === id) return message.answer;
         // A promise's outcome waits behind a call held back, which may be the call that carries the promise.

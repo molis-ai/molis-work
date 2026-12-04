@@ -1,7 +1,7 @@
 import { bindPluginTransaction } from "./plugin-transaction.js";
 import { hostLog } from "./host-log.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { openLibraryTransaction, readSqlStatementShape } from "@molis-ai/molis-work-storage";
+import { readSqlStatementShape, runLibraryTransaction } from "@molis-ai/molis-work-storage";
 import type {
   PluginDatabase, PluginDatabaseDeclaration, PluginDatabaseReader, PluginDatabaseTransaction, PluginProjectDatabase, PluginProjectDatabaseTransaction,
   PluginSqlRow, PluginSqlValue,
@@ -53,34 +53,22 @@ export interface PluginDatabaseConnections<Connection extends PluginDatabaseConn
   committed?(): void;
 }
 
-/** One open transaction of `PluginDatabaseSteps.begin`: every member is refused once it committed or rolled back. */
-export interface PluginDatabaseSession {
-  /** What the plugin's write body is given. */
-  readonly handle: PluginDatabaseTransaction | PluginProjectDatabaseTransaction;
-  /** Opens a savepoint and returns its name (the Host's). */
-  savepointOpen(): string;
-  /** The innermost savepoint's body returned: keep its writes or undo them, then release it. */
-  savepointClose(name: string, keep: boolean): void;
-  /** The innermost savepoint's body threw: undo its writes and release it. */
-  savepointAbandon(name: string): void;
-  /** Check once more and commit; a refusal rolls back. */
-  commit(): void;
-  /** Roll back; nothing once the transaction is over. */
-  rollback(): void;
-}
-
-/** A plugin database's transaction as steps, for a write body that does not run in the Host's own synchronous turn. */
-export interface PluginDatabaseSteps {
+/**
+ * A plugin database's write, for a caller whose wait between the checks and the write is not this client's own: the ExtensionHost's
+ * database bridge (`extension-host/host-adapters.ts`), whose plugin awaits its `beforeEffect` in its worker. The same two halves
+ * `transaction` runs, with nothing between them but that wait.
+ */
+export interface PluginDatabaseWrites {
   /** The checks before the plugin's own wait (`beforeEffect`). */
   prepare(): void;
-  /** The checks after it, and `BEGIN`. */
-  begin(): PluginDatabaseSession;
+  /** The checks after it, and the whole transaction around the synchronous `write`, in this one turn. */
+  writeNow<T>(write: (transaction: PluginProjectDatabaseTransaction) => T): T;
 }
 
-const databaseSteps = new WeakMap<object, PluginDatabaseSteps>();
+const databaseWrites = new WeakMap<object, PluginDatabaseWrites>();
 
-/** The steps of a client `pluginDatabaseClient` made; nothing for any other value. */
-export function pluginDatabaseSteps(value: object): PluginDatabaseSteps | undefined { return databaseSteps.get(value); }
+/** The write halves of a client `pluginDatabaseClient` made; nothing for any other value. */
+export function pluginDatabaseWrites(value: object): PluginDatabaseWrites | undefined { return databaseWrites.get(value); }
 
 /** How many compiled statements each connection of a client keeps (`prepared`). */
 const KEPT_STATEMENTS = 64;
@@ -145,54 +133,29 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
     ...(connections.approvalRules ? { approvalRules: connections.approvalRules } : {}),
     ...(connections.approvalHistory ? { approvalHistory: connections.approvalHistory } : {}),
     async transaction<T>(beforeEffect: () => Promise<void>, write: (transaction: PluginProjectDatabaseTransaction) => T): Promise<T> {
-      steps.prepare();
+      permitWrite();
       await beforeEffect();
-      const session = steps.begin();
-      let result: T;
-      try {
-        result = write(session.handle as PluginProjectDatabaseTransaction);
-        requireSynchronous(result, "插件数据库事务必须同步完成，不能包含异步等待");
-        session.commit();
-      } catch (error) {
-        session.rollback();
-        throw error;
-      }
-      return result;
+      return writeNow(write);
     },
   });
-  /**
-   * The transaction, step by step: the same steps `transaction` above runs in one synchronous turn, and the ExtensionHost's database
-   * bridge runs one blocking call each (`extension-host/host-adapters.ts`), its body living in the plugin's worker.
-   */
-  const steps: PluginDatabaseSteps = {
-    prepare: permitWrite,
-    begin() {
+  function writeNow<T>(write: (transaction: PluginProjectDatabaseTransaction) => T): T {
+    permitWrite();
+    const decision = projectReviewForWrite(connections.projectId, instance);
+    if (decision && !connections.joinProjectDecision) throw new ActionError("actions.forbidden", "本人决定需要项目库事务");
+    const decisionControl = decision && projectReviewCommitControl(instance);
+    let active = true;
+    const check = () => {
+      if (!active) throw new ActionError("actions.forbidden", "事务已结束，不能继续访问");
+      // SQLite rolls the whole transaction back by itself on some errors (SQLITE_FULL, IOERR, NOMEM); a statement after that would
+      // land in autocommit, half of the plugin's write.
+      if (!connections.inTransaction()) throw new ActionError("actions.forbidden", "事务已被数据库回滚，不能继续访问");
       permitWrite();
-      const decision = projectReviewForWrite(connections.projectId, instance);
-      if (decision && !connections.joinProjectDecision) throw new ActionError("actions.forbidden", "本人决定需要项目库事务");
-      const decisionControl = decision && projectReviewCommitControl(instance);
-      let active = true;
-      const check = () => {
-        if (!active) throw new ActionError("actions.forbidden", "事务已结束，不能继续访问");
-        // SQLite rolls the whole transaction back by itself on some errors (SQLITE_FULL, IOERR, NOMEM); a statement after that would
-        // land in autocommit, half of the plugin's write.
-        if (!connections.inTransaction()) throw new ActionError("actions.forbidden", "事务已被数据库回滚，不能继续访问");
-        permitWrite();
-      };
-      // A transaction that touched no row is no change to tell the pages about (Schedule reconciles every few seconds).
-      let wrote = false;
-      let record: ProjectTrustedDecision | undefined;
-      let binding: ReturnType<typeof bindPluginTransaction> | undefined;
-      // `BEGIN IMMEDIATE` comes first: a writer already in someone else's transaction refuses this one and is not rolled back for it.
-      const library = openLibraryTransaction({ exec: sql => writer.exec(sql), inTransaction: () => connections.inTransaction() }, {
-        check,
-        rollbackFailed: error => hostLog.error("plugin_database", "rollback_failed", error),
-        ended: () => { active = false; binding?.close(); },
-        committed: () => {
-          if (wrote || record) try { connections.committed?.(); } catch { /* the write is done */ }
-          decisionControl?.submit();
-        },
-      });
+    };
+    // A transaction that touched no row is no change to tell the pages about (Schedule reconciles every few seconds).
+    let wrote = false;
+    let record: ProjectTrustedDecision | undefined;
+    let binding: ReturnType<typeof bindPluginTransaction> | undefined;
+    return runLibraryTransaction({ exec: sql => writer.exec(sql), inTransaction: () => connections.inTransaction() }, hooks => {
       const handle: PluginDatabaseTransaction | PluginProjectDatabaseTransaction = Object.freeze({ ...reads(writer, check),
         ...(journal ? { journal: journal.writer(check) } : {}),
         get decision() { check(); return record === undefined ? undefined : structuredClone(record); },
@@ -206,33 +169,24 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
         },
         savepoint<V>(body: () => { readonly keep: boolean; readonly value: V }): V {
           check();
-          return library.hooks.savepoint(body);
+          return hooks.savepoint(body);
         },
       });
-      binding = bindPluginTransaction(handle, client, check, library.hooks.afterCommit);
-      try {
-        if (decision) record = connections.joinProjectDecision!(decision, check);
-      } catch (error) {
-        library.rollback();
-        throw error;
-      }
-      return {
-        handle, rollback: library.rollback,
-        savepointOpen: () => { check(); return library.savepointOpen(); },
-        savepointClose: library.savepointClose,
-        savepointAbandon: library.savepointAbandon,
-        commit() {
-          try {
-            if (record) connections.freezeProjectOutcome?.(record);
-          } catch (error) {
-            library.rollback();
-            throw error;
-          }
-          library.commit();
-        },
-      };
-    },
-  };
-  databaseSteps.set(client, steps);
+      binding = bindPluginTransaction(handle, client, check, hooks.afterCommit);
+      if (decision) record = connections.joinProjectDecision!(decision, check);
+      const value = requireSynchronous(write(handle as PluginProjectDatabaseTransaction), "插件数据库事务必须同步完成，不能包含异步等待");
+      if (record) connections.freezeProjectOutcome?.(record);
+      return value;
+    }, {
+      check,
+      rollbackFailed: error => hostLog.error("plugin_database", "rollback_failed", error),
+      ended: () => { active = false; binding?.close(); },
+      committed: () => {
+        if (wrote || record) try { connections.committed?.(); } catch { /* the write is done */ }
+        decisionControl?.submit();
+      },
+    }) as T;
+  }
+  databaseWrites.set(client, { prepare: permitWrite, writeNow });
   return client;
 }

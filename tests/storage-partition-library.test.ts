@@ -733,3 +733,40 @@ test("113 item 20 S1 C-09 a library transaction runs its after-commit effects on
   db.close();
 });
 
+test("113 X-2a C-12 a library transaction frees the write lock however it ends: a throw, a promise-returning body or a failed check rolls back and another connection writes at once; one asked for inside another on the same connection is refused and rolls back neither; its end is signalled before its effects run", t => {
+  const directory = mkdtempSync(join(tmpdir(), "library-commit-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const path = join(directory, "library.db");
+  const db = new DatabaseSync(path);
+  db.exec("PRAGMA journal_mode = WAL");
+  notes(db);
+  const other = new DatabaseSync(path, { timeout: 0 });
+  t.after(() => { other.close(); db.close(); });
+  const connection = { exec: (sql: string) => db.exec(sql), inTransaction: () => db.isTransaction };
+  // Another connection takes the write lock with no wait: it fails at once while a transaction holds it.
+  const otherWrites = (id: string) => other.exec(`BEGIN IMMEDIATE; INSERT INTO notes VALUES ('${id}', 'other'); COMMIT`);
+  runLibraryTransaction(connection, () => {
+    db.prepare("INSERT INTO notes VALUES ('held', 'x')").run();
+    assert.throws(() => otherWrites("while-held"), /locked|busy/i, "the lock is held while the transaction is open");
+  });
+  assert.throws(() => runLibraryTransaction(connection, () => { db.prepare("INSERT INTO notes VALUES ('thrown', 'x')").run(); throw new Error("boom"); }), /boom/);
+  otherWrites("after-throw");
+  // @ts-expect-error a promise-returning body is not a transaction body
+  assert.throws(() => runLibraryTransaction(connection, async () => { db.prepare("INSERT INTO notes VALUES ('awaited', 'x')").run(); }), { code: "actions.async_required" });
+  otherWrites("after-promise");
+  assert.throws(() => runLibraryTransaction(connection, () => { db.prepare("INSERT INTO notes VALUES ('checked', 'x')").run(); }, { check: () => { throw new Error("revoked"); } }), /revoked/);
+  otherWrites("after-check");
+  // A transaction inside another on the same connection is refused before it begins; the outer one goes on and commits.
+  runLibraryTransaction(connection, () => {
+    db.prepare("INSERT INTO notes VALUES ('outer', 'x')").run();
+    assert.throws(() => runLibraryTransaction(connection, () => { db.prepare("INSERT INTO notes VALUES ('inner', 'x')").run(); }), /transaction/i);
+    assert.equal(db.isTransaction, true, "the refused inner transaction did not roll back the outer");
+  });
+  const order: string[] = [];
+  runLibraryTransaction(connection, hooks => { hooks.afterCommit(() => order.push("effect")); },
+    { ended: () => order.push(`ended in transaction: ${db.isTransaction}`), committed: () => order.push("committed") });
+  assert.deepEqual(order, ["ended in transaction: false", "committed", "effect"]);
+  assert.equal(db.isTransaction, false);
+  assert.deepEqual(db.prepare("SELECT id FROM notes ORDER BY id").all().map(row => row.id), ["after-check", "after-promise", "after-throw", "held", "outer"]);
+});
+

@@ -245,7 +245,7 @@ test("FSS-35 QEA-168 typed text in a split pane asks once; going ahead reloads t
   await shelf.waitFor("document.documentElement?.lang.startsWith('ja') && document.readyState === 'complete'", 25_000);
 });
 
-test("FSS-35 typed text in a signed-in side view asks once in the language's words, shows no account notice, and declining keeps the text", { timeout: 120_000 }, async () => {
+test("FSS-35 typed text in a signed-in side view asks once in the language's words, shows no account notice, and declining keeps the text", { timeout: 120_000 }, async t => {
   // A same-origin side page (a carrier document) joins the top window's preparation (account-frame-cohort.ts), and a signed-in
   // page also has the account notice and confirm a language change must never show: sign in, open one, type in it, then choose another language.
   const home = mkdtempSync(join(tmpdir(), "molis-language-carrier-"));
@@ -256,7 +256,7 @@ test("FSS-35 typed text in a signed-in side view asks once in the language's wor
   const address = server.address(); assert.ok(address && typeof address === "object");
   const origin = "http://127.0.0.1:" + address.port;
   process.env.MOLIS_WORK_ACCOUNT_CONFIG = auth.configure(origin);
-  let cookie = "", browser: ChromeHarness | undefined;
+  let cookie = "", browser: ChromeHarness | null = null;
   const request = async (path: string, init: RequestInit = {}) => {
     const response = await fetch(origin + path, { ...init, headers: { Cookie: cookie, Origin: origin, "x-molis-work-control-token": "synthetic-language-carrier-control",
       "x-molis-work-idempotency-key": crypto.randomUUID(), "content-type": "application/json", ...init.headers } });
@@ -267,7 +267,8 @@ test("FSS-35 typed text in a signed-in side view asks once in the language's wor
     const login = await request("/api/personal/login?returnTo=%2F", { method: "POST", body: "{}" }); assert.equal(login.status, 200);
     const { loginUrl, loginAttempt } = await login.json(); assert.equal((await completeInstallationLogin(request, loginUrl)).status, 200);
     assert.ok((await (await request("/api/personal/status?attempt=" + loginAttempt)).json()).identity);
-    browser = await ChromeHarness.start(home); const page = await browser.page(); await page.command("Page.enable"); await page.viewport(1440, 900);
+    browser = await ChromeHarness.start(home); if (!browser) { t.skip("Chrome is required for the side view"); return; }
+    const page = await browser.page(); await page.command("Page.enable"); await page.viewport(1440, 900);
     const equals = cookie.indexOf("=");
     await page.command("Network.setCookie", { name: cookie.slice(0, equals), value: cookie.slice(equals + 1), url: origin, httpOnly: true, sameSite: "Lax" });
     await page.command("Page.navigate", { url: origin + "/locale?lang=zh&next=" + encodeURIComponent("/projects/personal/") });

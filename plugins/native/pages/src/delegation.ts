@@ -14,7 +14,7 @@ export const pagesDelegations = {
     { key: "edit", title_text: { key: "pages.delegation.edit" }, title: "编辑文档", fields: content, targets: ["document"], when: content },
     { key: "move", title_text: { key: "pages.delegation.move" }, title: "移动文档", fields: ["folder_id"], targets: ["document", "folder"], when: ["folder_id"] },
     { key: "associate", title_text: { key: "pages.delegation.associate" }, title: "关联目标", fields: ["goal_id"], targets: ["document", "goal"], when: ["goal_id"] },
-  ], control_fields: ["expected_version"] },
+  ], control_fields: ["read_version", "edited_blocks"] },
   promote: { targets: [document, goal], operations: [
     { key: "publish", title_text: { key: "pages.delegation.publish" }, title: "保存固定成果", fields: [], targets: ["document", "goal"], when: "always" },
     { key: "associate", title_text: { key: "pages.delegation.associate" }, title: "关联目标", fields: ["goal_id"], targets: ["document", "goal"], when: "always" },

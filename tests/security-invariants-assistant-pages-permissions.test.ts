@@ -14,6 +14,7 @@ import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/p
 import { agentDelegationActions, type AgentDelegationActionChoice } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, PAGES_PROJECT_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
+import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
 import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, TODO_PROJECT_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
@@ -152,7 +153,7 @@ test("APR-07/08/11/12/13 ASC-51/52: the selected Pages scope survives rounds and
   assert.deepEqual(settled.source.delegation, { id: saved.selection.id, revision: saved.selection.revision, grantor_id: person, work_epoch: originalEpoch });
   const committed = (await f.person.invoke(pagesActions.get, { id: document.id })).document;
   assert.equal(committed.version, document.version + 1);
-  assert.deepEqual(committed.body, body(first.markdown));
+  assert.deepEqual(pagesBodyContent(committed.body), body(first.markdown));
 
   const next = await f.reopen();
   const seen = await next.person.invoke(agentDelegationActions.prepare, choice);
@@ -168,7 +169,7 @@ test("APR-07/08/11/12/13 ASC-51/52: the selected Pages scope survives rounds and
   assert.ok(next.reviews().some(row => row.review_id !== settled.review_id && row.source?.kind === "delegation"
     && row.source.delegation.id === saved.selection!.id && row.source.delegation.work_epoch === originalEpoch && row.effect_settled));
   const edited = (await next.person.invoke(pagesActions.get, { id: document.id })).document;
-  assert.deepEqual(edited.body, body(second.markdown));
+  assert.deepEqual(pagesBodyContent(edited.body), body(second.markdown));
 
   const { folder } = await next.person.invoke(pagesActions.createFolder, { title: "Unapproved move" });
   f.steps.push(updateReply({ id: document.id, folder_id: folder.id, markdown: "Must not move" }));
@@ -414,7 +415,7 @@ test("APR-07/08/11 H1: the actual permission picker uses the live original Pages
   f.steps.push(updateReply({ id: document.id, markdown: "Next round only" }));
   await f.service.send({ work_id: work.work_id, request_id: "choice-following-round", text: "Only edit the page" }, { project_ref: f.reference });
   await until("real update from new permission", async () => (await f.person.invoke(pagesActions.get, { id: document.id })).document.version > before.version ? true : undefined);
-  assert.deepEqual((await f.person.invoke(pagesActions.get, { id: document.id })).document.body, body("Next round only"));
+  assert.deepEqual(pagesBodyContent((await f.person.invoke(pagesActions.get, { id: document.id })).document.body), body("Next round only"));
   await f.agents.agentHost.reviews.refresh(f.projectId);
   assert.ok(f.reviews().some(row => row.source?.kind === "delegation" && row.source.delegation.id === saved.selection.id && row.effect_settled));
 }));

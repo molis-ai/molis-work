@@ -121,7 +121,7 @@ Git QF-03 的独立与 Coding 内嵌入口已补真实仓库复现：提交说�
 | `packages/plugin-sdk` | production | 根入口及 13 个子路径，含 `./browser`、`./highlight`、`./rich-text` | state-machine、execution-lifetime、browser、sandbox-read-protocol：CAS 状态迁移、取消资源、请求方法差异和生成插件读协议。 |
 | `packages/storage` | production | `.` | `src/sqlite-owner-boundary.ts:19,59`：SQLite 实际 prepare/step 授权、finally 清理；升级/快照公开入口核对。第43/47批沿Home成员读取与升级入口复用结构比较，版本/归属逐次检查；QEA-108覆盖空间形式交错和绑定行消失，10文件154项通过，版本文件仍有旧Feed例外待批准。未执行用户存量迁移。 |
 | `packages/ui-host` | slice | `.` | `src/index.ts:76,107`、declared-mount-host：登记 surface、owner 与位置兑现；另追 Host surface-slot-http 与 surfaces/position 的受控 plugin-slot，以及 Inbox/Risk/Work Brief 的 UI contribution 声明和 surfaceSlot 消费者，不重建槽能力。 |
-| `packages/design-system` | production | `.`、`./produced-text`、`./capability-pack`、`./navigation`、`./work-records`、`./session-sources` | composer-rules 的草稿身份、输入法/发送规则、迟到代次；公开组件/语义样式入口。导入沿用现有组件，Kit 使用既有导航。 |
+| `packages/design-system` | production | `.`、`./capability-pack`、`./navigation`、`./work-records`、`./session-sources` | composer-rules 的草稿身份、输入法/发送规则、迟到代次；公开组件/语义样式入口。导入沿用现有组件，Kit 使用既有导航。 |
 | `packages/test-kit` | slice | `.`、`./browser`、`./local-host-http`、`./sqlite` | browser launch/close、隔离目录与 CDP；本轮实际使用独立浏览器、临时 Home、真实成果库。 |
 | `modules/projects` | production | `.` | project-service、project-deletion：创建/成员/目录事实，删除预检与阶段回执；Host 唯一删除服务保持。 |
 | `modules/context-ledger` | slice | `.` | `src/service.ts:28,60,77`：引用完整性、scope 授权、追加版本和 remove；不拥有 Feed/Session 业务状态。 |

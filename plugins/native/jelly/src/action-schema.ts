@@ -15,13 +15,15 @@ export const scope = { enum: ["onlyThis", "thisAndFuture", "all"], description: 
 
 const occurrenceFields = { title: text, kind, category_id: id, notes: text, start_date: date, end_date: date, start_time: minute, end_time: minute, reminder_minutes: reminder } as const;
 const entryFields = { id, ...occurrenceFields, time_zone: text, revision, created_at: text, updated_at: text } as const;
-export const category = object({ id, name: text, color: text, sort_index: revision, revision });
+export const category = object({ id, name: text, color: text, sort_index: revision, revision, other_name: nullable(text) });
+/** Lines another writer put in that the person had not seen: the line they start on in the body (from 0), and what they are. */
+const marks = array(object({ start: revision, text }));
 export const item = object({ ...entryFields, completed_at: nullable(text) });
 export const series = object({ ...entryFields, weekdays, until: nullable(date),
   exceptions: { type: "object", additionalProperties: object({ deleted: { const: true }, patch: object(occurrenceFields, []) }, []) },
   completions: { type: "object", additionalProperties: text } });
 export const occurrence = object({ ...entryFields, completed_at: nullable(text), series_id: nullable(id), original_date: nullable(date) });
-export const note = object({ id, title: text, body: text, day: nullable(date), revision, created_at: text, updated_at: text });
+export const note = object({ id, title: text, body: text, day: nullable(date), revision, created_at: text, updated_at: text, other_title: nullable(text), body_marks: marks });
 export const noteSummary = object({ id, title: text, day: nullable(date), revision, updated_at: text, excerpt: text });
 /** Rows taken back by `jelly.restore`, as the command that removed or moved them returned them. */
 const rowGroups = { categories: array(category), items: array(item), series: array(series), notes: array(note) };

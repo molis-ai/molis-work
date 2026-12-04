@@ -1,4 +1,4 @@
-import { attachStartedRound, createRoundState, createSessionMessages, endedOnPromise, watchRoundFacts, watchRoundLifecycle } from "@molis-ai/molis-work-service-agent-host/testing";
+import { attachStartedRound, createConversationBoards, createRoundState, createSessionMessages, endedOnPromise, watchRoundFacts, watchRoundLifecycle } from "@molis-ai/molis-work-service-agent-host/testing";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,6 +9,10 @@ import { fileURLToPath } from "node:url";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, languageServersFrom } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+
+/** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */
+const findProgram = (name: string): string | null => resolveLocalExecutable(name, process.env.PATH ?? "");
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
@@ -46,11 +50,11 @@ test("W4-06-01: refusing overlapping child directories leaves no durable plan or
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test("RT-1/2 the Node adapter releases each round once, including a terminal event replayed before setup completes", async () => {
+test("RT-1/2 C-09 the Node adapter releases each round once, including a terminal event replayed before setup completes; a withdrawn caller settles no letters", async () => {
   for (const [type, end, letterEnd] of [
     ["completed", "completed", "completed"], ["failed", "failed", "failed"], ["cancelled", "stopped", "delivered"],
     ["tripped", "stopped", "stopped"],
-  ] as const) for (const registration of ["registered", "begin-fails", "no-inbox"]) {
+  ] as const) for (const registration of ["registered", "begin-fails", "no-inbox", "withdrawn"]) {
     const projectDirectory = registration === "no-inbox" ? undefined : "/tmp/fixture";
     const state = createRoundState(), actionController = new AbortController();
     const runRef = { kind: "run", id: "round", revision: 1 } as const, session = { ref: { kind: "session", id: "holder", revision: 1 } as const };
@@ -74,11 +78,14 @@ test("RT-1/2 the Node adapter releases each round once, including a terminal eve
     const guard = { reader: "person" as const, writing: true, business: true, task: "", materials: [], runs: new Map([["round", { held: new Set<"announce">(["announce"]), announcedAt: 0 }]]) };
     state.stopGuards.set("holder", guard);
     watchRoundFacts(state, run, true);
-    const input = { session_id: "holder" };
+    // A caller withdrawn by the time its round ends: the round's own releases still happen, its letters are left as they were.
+    const input = { session_id: "holder", ...(registration === "withdrawn" ? { assertBeforeDispatch() { throw new Error("授权已撤回"); } } : {}) };
+    // Stopping and aborting are linked as in the adapter: once the round is aborted (a cancel or a trip), it is stopping.
+    let aborted = false;
     const at = { session, started: { run, control: { state: "running" } }, actionController, attemptIndex: 0, stepBoard: { ref: { id: "board" } },
-      projectDirectory, project: "project", hasActions: true, scopePaths: [], stopping: () => false,
+      projectDirectory, project: "project", hasActions: true, scopePaths: [], stopping: () => aborted,
       surface: { noteRun() {}, release: async (phase: string) => { releases.push(["surface", phase]); } },
-      actionReviews: { releaseRun: () => true }, codeIntelligence: { close: async () => { releases.push("lsp"); } }, onAborted() {} };
+      actionReviews: { releaseRun: () => true }, codeIntelligence: { close: async () => { releases.push("lsp"); } }, onAborted() { aborted = true; } };
     const lifecycle = watchRoundLifecycle(deps as never, input as never, at as never);
     assert.equal(lifecycle.isSettled(), false);
     // What the round published: a large tool output for its own work, a small result kept inline, and a stored command receipt.
@@ -89,7 +96,8 @@ test("RT-1/2 the Node adapter releases each round once, including a terminal eve
     emit();
     await attachStartedRound(deps as never, input as never, at as never);
     assert.equal(state.liveSessions.get("holder"), projectDirectory ? "round" : undefined);
-    // What the round covers goes on its conversation's scope; a failed save leaves the round running (a courtesy to the other conversations).
+    // What the round covers goes on its conversation's scope; a failed save leaves the round running (a courtesy to the other
+    // conversations). The scope carries the task's text, so a caller withdrawn by then writes none (C-09).
     assert.equal(begun, registration === "registered", registration);
     lifecycle.markReady(); emit(); lifecycle.dispose("cancelled");
     assert.equal(lifecycle.isSettled(), true);
@@ -103,12 +111,12 @@ test("RT-1/2 the Node adapter releases each round once, including a terminal eve
     assert.deepEqual([state.liveSessions.size, state.activeRuns.size, state.runRefs.size, state.actionControllers.size], [0, 0, 0, 0]);
     if (type === "completed") assert.equal(endedOnPromise(state, "round", "holder"), true, "the completed view consumes its final guard facts");
     assert.deepEqual([state.roundFacts.size, guard.runs.size], [0, 0]);
-    assert.equal(letterEvent, projectDirectory ? letterEnd : "delivered", registration);
+    assert.equal(letterEvent, projectDirectory && registration !== "withdrawn" ? letterEnd : "delivered", `${type} ${registration}`);
     // The round held its conversation's project cell. One that finished lets go of it once, so whoever queued behind can start;
     // one that was stopped leaves the cell as it was, so what it had in hand waits for the person's next step (S-18, C-09).
-    assert.equal(cellReleases, projectDirectory && (type === "completed" || type === "failed") ? 1 : 0, `${type} ${registration}`);
-    if (projectDirectory && type === "failed") assert.equal(note, "mail.recipient_failed");
-    if (projectDirectory && type === "tripped") assert.equal(note, "mail.recipient_tripped");
+    assert.equal(cellReleases, projectDirectory && registration !== "withdrawn" && (type === "completed" || type === "failed") ? 1 : 0, `${type} ${registration}`);
+    // A tripped round is aborted as it ends; its caller, asked first, is still current, so its waiting requests are ended.
+    assert.equal(note, !projectDirectory || registration === "withdrawn" ? "" : type === "failed" ? "mail.recipient_failed" : type === "tripped" ? "mail.recipient_tripped" : "", `${type} ${registration}`);
   }
 });
 
@@ -122,7 +130,7 @@ test("CORE-01 CORE-16: setup failure before startAgentRun cleans up code-intelli
     app,
     storageRoot,
     reviewQueue: new AgentReviewQueue(),
-    codeIntelligence: { servers: languageServersFrom({ servers: [{ extensions: [".go"], command: process.execPath, args: [fakeLsp], languageId: "go" }] }) },
+    codeIntelligence: { findProgram, servers: languageServersFrom({ servers: [{ extensions: [".go"], command: process.execPath, args: [fakeLsp], languageId: "go" }] }) },
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => { credentialCalls++; throw new Error("setup-credential-boom"); },
   });
@@ -138,4 +146,26 @@ test("CORE-01 CORE-16: setup failure before startAgentRun cleans up code-intelli
     assert.equal(credentialCalls, 1, "setup progressed past roundGateway and roundSurface before failing at credential exchange");
     assert.deepEqual((await adapter.readSession(session)).runs, [], "failed setup leaves no run and cleanly tears down round extensions");
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("C-09 a round's scope, carrying its task's text, is not written when its caller stops being current while it waits behind another save of its project", async () => {
+  const saves: Record<string, { task: string }>[] = [];
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const store = { load: async () => ({}), save: async (_project: string, scopes: Record<string, { task: string }>) => { saves.push(structuredClone(scopes)); if (saves.length === 1) await held; } };
+  const index = { read: async () => ({ owner: { project_id: "p" } }) };
+  // Past the scope only the project cell's sync follows; this Runtime has no boards, so a begin that got that far fails there.
+  const boards = createConversationBoards({ boards: { open: async () => { throw new Error("no boards here"); } } } as never, index as never, store, () => true);
+  const round = (task: string) => ({ run_id: `run-${task}`, task, directory: "/w", paths: [] });
+  const first = boards.project.begin("a", round("first"), () => undefined);
+  let current = true;
+  const second = boards.project.begin("b", round("把周报发给全组"), () => { if (!current) throw new Error("授权已撤回"); });
+  // The second waits behind the first save; its caller is withdrawn meanwhile.
+  await new Promise<void>(resolve => setImmediate(resolve));
+  current = false;
+  release();
+  await assert.rejects(first, /no boards here/);
+  await assert.rejects(second, /授权已撤回/);
+  assert.equal(saves.length, 1, "only the first round's scope was saved");
+  assert.ok(saves.every(scopes => !JSON.stringify(scopes).includes("把周报发给全组")), "the withdrawn round's task text is stored nowhere");
 });

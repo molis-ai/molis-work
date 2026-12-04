@@ -12,7 +12,7 @@ import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { chooseWithKeyboard, checkDiscardChoice, retainedSheetNotes, switchSettingsLanguage } from "./fixtures/install-sheet.js";
+import { chooseWithKeyboard, checkDiscardChoice, retainedSheetNotes } from "./fixtures/install-sheet.js";
 import { captureHostLog, molisWorkHostProjectReference, withConnectorConnections, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { fixture, mac } from "./fixtures/home-sandbox.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
@@ -101,29 +101,27 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
   const list = "[data-plugin-trust-list]", result = list + " .plugin-trust-result";
   const open = (name: string) => page.evaluate(`[...document.querySelectorAll('${list} details')].find(d => d.querySelector('summary').textContent.includes(${JSON.stringify(name)})).open = true`);
 
-  await open(kept.name);
-  // B47-K3: switch the same open Settings page across all three languages without replacing either row.
+  // B47-K3: the Settings page in each of the three languages; a language change loads it again (rule 93), and both rows stay one line of words.
   const { plugins } = await served.web.get<{ plugins: { install_id: string; plugin_id: string; trust: string; state: string }[] }>(`${trust}/overview`);
   const shipped = plugins.find(row => row.trust === "host" && (row.state === "running" || row.state === "installed"));
   const signed = plugins.find(row => row.plugin_id === "c1903a2b-8bf7-4fc1-bea1-d584042b9fe5");
   assert.ok(shipped && signed);
-  await page.evaluate(`window.projectStatus = document.getElementById(${JSON.stringify("plugin-trust-description-project-" + shipped.install_id)}).querySelector("span");
-    window.keptSummary = document.getElementById(${JSON.stringify("plugin-trust-description-project-" + signed.install_id)}).closest('summary'); window.keptSummary.focus();`);
+  const projectStatus = `document.getElementById(${JSON.stringify("plugin-trust-description-project-" + shipped.install_id)})?.querySelector("span")`;
+  const keptSummary = `document.getElementById(${JSON.stringify("plugin-trust-description-project-" + signed.install_id)})?.closest('summary')`;
   for (const [lang, host, running, installed] of [
     ["en", "Shipped with Molis Work", "Running", "Installed"],
     ["ja", "Molis Work同梱", "実行中", "インストール済み"],
     ["zh", "随 Molis Work 提供", "运行中", "已安装"],
   ] as const) {
-    await switchSettingsLanguage(page, lang);
+    await go(`/locale?lang=${lang}&next=${encodeURIComponent(settings)}`);
     const projectText = host + " · " + (shipped.state === "running" ? running : installed);
     // An installed package carries no trust level (decision 70): its row says only whether it runs.
     const signedText = running;
-    await page.wait(`document.documentElement.lang.startsWith(${JSON.stringify(lang)}) && window.projectStatus.isConnected &&
-      window.projectStatus.textContent === ${JSON.stringify(projectText)} &&
-      window.keptSummary.querySelector(".setting-copy > span").textContent === ${JSON.stringify(signedText)}`,
-      { describe: '[window.projectStatus?.textContent, window.keptSummary?.textContent, document.documentElement.lang]' });
-    assert.ok(await page.evaluate("document.activeElement === window.keptSummary && window.keptSummary.closest('details').open"));
+    await page.wait(`document.documentElement.lang.startsWith(${JSON.stringify(lang)}) && ${projectStatus}?.textContent === ${JSON.stringify(projectText)} &&
+      ${keptSummary}?.querySelector(".setting-copy > span").textContent === ${JSON.stringify(signedText)}`,
+      { describe: `[${projectStatus}?.textContent, ${keptSummary}?.textContent, document.documentElement.lang]` });
   }
+  await open(kept.name);
   // Taken off keeping its data: what was left is said in this project's list, and the rest is said to be kept, not deleted.
   let unreadable = holdersUnreadable();
   await press(list, "卸载并保留数据");
@@ -233,8 +231,9 @@ test("B47-K2 B47-K3 importing a signed package in Settings keeps or discards rea
     await browser.setViewport(width, 960);
     const { next, before, saved } = await rig.uninstallKeepingNote();
     // Open Settings after the fixture uninstalls, so its list shows the same state as a person importing the replacement.
-    await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + `/projects/${ref.project_id}/settings/plugins` }, browser.sessionId));
-    await browser.waitFor("document.querySelector('[data-plugin-trust-bound]')");
+    // The language is chosen as the page opens: a change loads the page again (rule 93), so it is not made under an open confirmation.
+    await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + `/locale?lang=${lang}&next=${encodeURIComponent(`/projects/${ref.project_id}/settings/plugins`)}` }, browser.sessionId));
+    await browser.waitFor(`document.documentElement.lang.startsWith(${JSON.stringify(lang)}) && document.querySelector('[data-plugin-trust-bound]')`);
     for (const proceed of [false, true]) {
       // Deliver the selected file to the same file input the system picker uses.
       await browser.evaluate(`(() => { const input = document.querySelector('[data-plugin-trust-pick]'), files = new DataTransfer();

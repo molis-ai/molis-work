@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { McpProcessGroupTransport, callMcpConnectionTool, connectLocalMcp, connectorLocalActions, connectorManagementActions, connectorProtocolSecrets, mcpSessionOwner, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration, type McpSessionOwner } from "@molis-ai/molis-work-app-local-host";
 import type { CallPrincipal, PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { hostChildEnvironment, inheritableEnvironment, startupCodeGroup } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import { newPublisher } from "./fixtures/plugin-publisher.js";
 import { signedContentPackage } from "./fixtures/content-package.js";
@@ -260,7 +261,12 @@ const STARTUP_CODE_VARIABLES = ["LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "DY
   "NPM_CONFIG_NODE_GYP", "SHELLOPTS", "PS4", "BASH_FUNC_LS", "JAVA_OPTS", "GRADLE_OPTS", "MAVEN_OPTS", "MAVEN_DEBUG_OPTS", "MAVEN_ARGS", "OPENSSL_CONF",
   "OPENSSL_MODULES", "OPENSSL_ENGINES", "PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "RUBYLIB", "PYTHONWARNINGS", "PYTHONPYCACHEPREFIX",
   "DOTNET_ROOT", "NODE_REPL_EXTERNAL_MODULE", "PNPM_CONFIG_SCRIPT_SHELL", "PNPM_CONFIG_NODE_OPTIONS", "PNPM_CONFIG_PNPMFILE", "PNPM_CONFIG_GLOBAL_PNPMFILE",
-  "PNPM_CONFIG_NPM_PATH"];
+  "PNPM_CONFIG_NPM_PATH",
+  // The redirect group (`@molis-ai/molis-work-contracts/platform/local-process`): an inherited one is the person's and is kept, but a launch
+  // may not declare one.
+  "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_PARAMETERS", "GIT_EXEC_PATH",
+  "RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_RUSTC_WRAPPER", "CARGO_HOME", "COREPACK_HOME", "COREPACK_NPM_REGISTRY",
+  "YARN_YARN_PATH", "YARN_RC_FILENAME", "GOFLAGS", "GOENV", "GOTOOLCHAIN", "GRADLE_USER_HOME", "PROMPT_COMMAND"];
 // A runtime family's other names (search paths and settings: JAVA_HOME, NODE_PATH, NPM_CONFIG_REGISTRY…) are not on C-06's list, but a
 // declaration is refused them by family, new names included (the person chose to keep the whole family refused, 2026-12-03). One or more per family.
 const RUNTIME_FAMILY_SETTINGS = ["CLASSPATH", "JAVA_HOME", "JDK_HOME", "PYTHONIOENCODING", "PERL5LIB", "RUBY_YJIT_ENABLE", "NODE_PATH",
@@ -271,7 +277,7 @@ const withVariable = (plan: ReturnType<typeof input>, name: string) => ({ ...pla
   environment: { ...plan.environment, [name]: "--no-warnings" } });
 /** The refusal names the variable, in its details and in what the person reads, and says why. */
 const refusedFor = (name: string) => (error: unknown) => error instanceof ActionError && error.code === "connector.mcp.configuration"
-  && error.details?.variable === name && error.message.includes(name) && /一启动就执行或加载/u.test(error.message);
+  && error.details?.variable === name && error.message.includes(name) && /执行别处的代码或读取别处的设置/u.test(error.message);
 
 test("C-06 S-36 a local launch declaring a name on C-06's list is refused by that name, on launch and on preparing, before any program starts", async t => {
   const home = await openTestHome(t), plan = input(home.home);
@@ -295,6 +301,28 @@ test("C-06 S-36 the official stdio start refuses a name on C-06's list by that n
     assert.equal(transport.pid, null, "no child was started");
     assert.equal(existsSync(marker), false);
   });
+});
+
+// What a started program inherits. A program whose command and arguments the platform fixes (a language server, the npm that installs
+// one, the browser, `open`) loses only the Host's own MOLIS_WORK_* settings and the *_SECRET values it holds; one whose command or added
+// variables a caller decides also loses C-06's launch group and relative PATH entries, and keeps the redirect group, the person's own.
+test("C-06 S-36 an inherited environment loses the Host's own settings and secrets; a caller-decided launch also loses the launch group and relative PATH entries, and keeps the redirect group", () => {
+  const grouped = STARTUP_CODE_VARIABLES.filter(name => startupCodeGroup(name) === null);
+  assert.deepEqual(grouped, [], "every name on the list is in a group");
+  const launch = STARTUP_CODE_VARIABLES.filter(name => startupCodeGroup(name) === "launch");
+  const redirect = STARTUP_CODE_VARIABLES.filter(name => startupCodeGroup(name) === "redirect");
+  assert.ok(launch.includes("NODE_OPTIONS") && redirect.includes("NPM_CONFIG_USERCONFIG") && redirect.includes("GIT_CONFIG_GLOBAL"));
+  const source: Record<string, string> = { HOME: "/person", PATH: "/usr/bin:bin:./tools:/opt/person/bin", MOLIS_WORK_HOME: "/home", molis_work_port: "1",
+    GITHUB_SECRET: "s", api_secret: "s" };
+  for (const name of STARTUP_CODE_VARIABLES) source[name] = `value-of-${name}`;
+  source.npm_config_userconfig = "/person/.npmrc";
+  const fixed = hostChildEnvironment(source);
+  for (const name of ["MOLIS_WORK_HOME", "molis_work_port", "GITHUB_SECRET", "api_secret"]) assert.equal(fixed[name], undefined, name);
+  for (const name of [...STARTUP_CODE_VARIABLES, "HOME", "PATH", "npm_config_userconfig"]) assert.equal(fixed[name], source[name], name);
+  const decided = inheritableEnvironment(source, { delimiter: ":" });
+  for (const name of ["MOLIS_WORK_HOME", "molis_work_port", "GITHUB_SECRET", "api_secret", ...launch]) assert.equal(decided[name], undefined, name);
+  for (const name of [...redirect, "HOME", "npm_config_userconfig"]) assert.equal(decided[name], source[name], name);
+  assert.equal(decided.PATH, "/usr/bin:/opt/person/bin");
 });
 
 test("S-36 a local launch declaring a runtime family's search path or setting is refused, on launch and on preparing, before any program starts", async t => {

@@ -11,7 +11,23 @@ export interface PptSlide {
   readonly bullets: readonly string[];
   readonly notes: string;
   readonly order: number;
+  /** The deck version whose save first held this slide, and the one that last changed it; the store's, a caller's values are replaced. */
+  readonly added_at_version?: number;
+  readonly changed_at_version?: number;
+  /** On a copy a save kept because the person and another writer both changed one slide: the id of the slide it copies. */
+  readonly copy_of?: string;
 }
+
+/** A slide without the store's stamps: what a pinned version and an export hold, and a comparison looks at. */
+export function slideContent({ added_at_version: _added, changed_at_version: _changed, ...slide }: PptSlide): PptSlide {
+  return slide;
+}
+
+/** The deck with its slides' stamps left out, for a comparison and the assistant's read. */
+export function deckContent<T extends { readonly slides: readonly PptSlide[] }>(deck: T): T {
+  return { ...deck, slides: deck.slides.map(slideContent) };
+}
+
 
 export type PptSlideInput = Partial<PptSlide>;
 

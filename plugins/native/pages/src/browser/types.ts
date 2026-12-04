@@ -35,13 +35,17 @@ export type PagesRequest = <T>(method: "GET" | "POST", tail: string, body?: Reco
 
 export interface Goal { readonly id: string; readonly title: string }
 
-/** What an edit is saved from: the open document's title and body at the editing revision it was taken at. */
+/**
+ * What an edit is saved from: the open document's title and body at the editing revision it was taken at, and the document
+ * as the page last read it (`server_version`, `base`), which the save merges against (roadmap item 75).
+ */
 export interface Draft {
   readonly id: string;
   readonly title: string;
   readonly body: unknown;
   readonly version: number;
   readonly server_version: number;
+  readonly base: unknown;
 }
 
 /** A document made blank by this page and the version it has while only the person's own typing has touched it. */

@@ -130,5 +130,10 @@ export async function openCoding(t: TestContext, before = "", prepareHome?: (hom
     return (await fetch(made+'/'+${JSON.stringify(encodeURIComponent(id))}+'?window=1')).json();})()`);
   /** Opens an item the way the workbench does: a session by its id, a fixed change as `coding-changeset:<session>:<run>`. */
   const openItem = (itemId: string) => evaluate(`document.querySelector('${coding}').dispatchEvent(new CustomEvent('molis-work:select-item',{detail:{itemId:${JSON.stringify(itemId)}}}))`);
-  return { ...browser, ...frame, frame, owner: browser, box, type, current, closed, trySend, sentWith, start, afterAStateRead, shut, press, offered, nextRound, saved, stored, openItem };
+  /** Puts the request hooks back into Coding's page after the page loaded again (a language change, rule 93): they start empty. */
+  const intercept = async () => {
+    await browser.waitFor(`document.querySelector('[data-work-surface="coding"]')?.dataset.uiClientState === 'ready'`, 30_000);
+    await evaluate(interceptRequests);
+  };
+  return { ...browser, ...frame, frame, owner: browser, box, type, current, closed, trySend, sentWith, start, afterAStateRead, shut, press, offered, nextRound, saved, stored, openItem, intercept };
 }

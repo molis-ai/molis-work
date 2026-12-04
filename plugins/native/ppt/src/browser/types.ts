@@ -71,6 +71,8 @@ export interface PptState {
   records: Ppt[];
   /** The deck open in the editor, as the Host last gave it, with what has been typed since drawn over it. */
   selected: Ppt | null;
+  /** The deck as the Host last returned it: a save says what changed since, and which version it read. */
+  read: Ppt | null;
   slideKey: string;
   saveTimer: ReturnType<typeof setTimeout> | undefined;
   /** Edits made, and the edits a save has taken: a deck is unsaved while the first is ahead of the second. */

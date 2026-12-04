@@ -37,9 +37,7 @@ for (const width of [1440, 390]) test(`Jelly ${width}px: quick add, a new event,
     form.elements.title.value = '团队复盘';
     form.elements.reminder_minutes.value = '5';
     form.elements.reminder_minutes.dispatchEvent(new Event('input', { bubbles: true }));
-    document.dispatchEvent(new Event('molis-work:language-changed'));
   })()`);
-  assert.equal(await evaluate("document.querySelector('[data-jelly-form] [name=reminder_minutes]').value"), "5");
   await evaluate("document.querySelector('[data-jelly-form]').requestSubmit()");
   await waitFor("!document.querySelector('[data-jelly-panel]')");
   assert.deepEqual(rows().items.map(item => item.title).sort(), ["买菜", "团队复盘"]);
@@ -85,7 +83,7 @@ for (const width of [1440, 390]) test(`Jelly ${width}px: quick add, a new event,
     try {
       store.write(s => {
         for (let i = 0; i < 500; i++) s.insert("note", { id: "recent-" + i, title: "", body: "Recent note",
-          day: null, revision: 1, created_at: stamp, updated_at: stamp });
+          day: null, revision: 1, created_at: stamp, updated_at: stamp, other_title: null, body_marks: [] });
       });
       assert.ok(!store.read(s => s.notes()).some(note => note.id === dayNote.id));
     } finally { store.close(); }
@@ -129,7 +127,10 @@ test("B112-01 editing a series from an exception only propagates fields changed 
     assert.deepEqual(items.map(item => item.title), ["all", scope, scope, scope]);
     assert.deepEqual(items.filter(item => item.completed_at).map(item => item.start_date), [completed]);
   }
-  await t.test("B112-12 external selection keeps a conflicting draft and its search until the person resolves it", async () => {
+  // #75 (was: the stale save was refused and the page showed a conflict card): the page's save always sends what it read, so a
+  // save on an older read merges the other writer's lines in and the page shows them; only a note deleted elsewhere still
+  // stops the save, keeping the draft and its search until the person resolves it (B112-12).
+  await t.test("B112-12 a page save on an older read merges by line; a note deleted elsewhere keeps the draft and its search", async () => {
     const write = async (selector: string, value: string) => frame.evaluate(`(() => {
       const field = document.querySelector(${JSON.stringify(selector)}); field.value = ${JSON.stringify(value)};
       field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -144,15 +145,26 @@ test("B112-01 editing a series from an exception only propagates fields changed 
     await frame.waitFor("document.querySelectorAll('[data-jelly-note]').length === 1");
     await frame.click('[data-jelly-note-mode="write"]');
     await frame.waitFor("!!document.querySelector('[data-jelly-notes-editor] textarea')");
-    await client.invoke(jellyActions.saveNote, { id: first.id, expected_revision: first.revision, body: "Original remote revision" });
+    await client.invoke(jellyActions.saveNote, { id: first.id, read_revision: first.revision, body: "Original remote revision" });
+    await write("[data-jelly-notes-editor] textarea", "Local draft");
+    // Saving now (the person types on): without the read the page sends, this save would write over the other line.
+    await frame.evaluate("document.querySelector('[data-jelly-notes-editor] textarea').dispatchEvent(new FocusEvent('focusout', { bubbles: true }))");
+    const merged = "Local draft\nOriginal remote revision";
+    await frame.waitFor(`document.querySelector('[data-jelly-notes-editor] textarea').value === ${JSON.stringify(merged)}`);
+    const stored = (await client.invoke(jellyActions.note, { id: first.id })).note;
+    assert.deepEqual([stored.body, stored.body_marks], [merged, [{ start: 1, text: "Original remote revision" }]]);
+    await frame.waitFor("document.querySelector('[data-jelly-notes-editor] [data-jelly-note-marks]')?.innerText.includes('Original remote revision')");
+    assert.equal(await frame.evaluate("!!document.querySelector('[data-jelly-notes-editor] [data-jelly-act=reload-note]')"), false);
+    // Deleted elsewhere: the save stops, the draft and the search stay until the person resolves it.
+    await client.invoke(jellyActions.deleteNote, { id: first.id });
     await write("[data-jelly-notes-editor] textarea", "Unsaved local draft");
     await select(target.id);
     await frame.waitFor("!!document.querySelector('[data-jelly-notes-editor] [data-jelly-act=reload-note]')");
     assert.equal(await frame.evaluate("document.querySelector('[data-jelly-notes-editor] textarea').value"), "Unsaved local draft");
     assert.equal(await frame.evaluate("document.querySelector('[data-jelly-tab=notes]').getAttribute('aria-selected')"), "true");
-    await frame.click('[data-jelly-act="reload-note"]');
-    await frame.waitFor("document.querySelector('[data-jelly-notes-editor]')?.innerText.includes('Original remote revision')");
     assert.equal(await frame.evaluate("document.querySelector('[data-jelly-note-search]').value"), "Original");
+    await frame.click('[data-jelly-act="reload-note"]');
+    await frame.waitFor("!document.querySelector('[data-jelly-notes-editor] [data-jelly-act=reload-note]')");
     await select(target.id);
     await frame.waitFor(`document.querySelector('[data-jelly-note="${target.id}"]')?.getAttribute('aria-current') === 'true'`);
     assert.equal(await frame.evaluate("document.querySelector('[data-jelly-note-search]').value"), "");

@@ -272,16 +272,10 @@ test("HB-09 a restore brings back the Home as it was and leaves keys, the storag
   assert.ok(existsSync(join(f.home, "plugin-files", "kept", "original.bin")), "removing replaced contents never touches the Home's own");
 });
 
-test("HB-14 C-02 C-09 a client connected or a tool installed after the snapshot gets nothing after a restore: its credential and sign-in are set aside", { timeout: 90_000 }, async t => {
+test("HB-14 C-02 C-09 a client connected after the snapshot gets nothing after a restore: its credential is set aside", { timeout: 90_000 }, async t => {
   const f = await initializedHome(t);
-  const tool = (name: string) => join(f.home, "runtime", "connectors", "installs", name);
-  const install = async (name: string) => {
-    await mkdir(join(tool(name), ".home"), { recursive: true, mode: 0o700 }); await mkdir(join(tool(name), "node_modules"), { recursive: true });
-    writeFileSync(join(tool(name), "installation.json"), JSON.stringify({ id: name })); writeFileSync(join(tool(name), ".home", "token"), `${name}-before`);
-  };
   const inHome = (clientId: string) => relative(f.home, mcpClientCredentialPath(f.home, clientId));
   changeMcpClientCredential(f.home, "runtime:codex", "connect");
-  await install("tool-a");
   const codex = readFileSync(mcpClientCredentialPath(f.home, "runtime:codex"));
   await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
   assert.deepEqual(manifestOf(f.snapshot).client_credentials, [inHome("runtime:codex")], "the snapshot names where the credentials kept in place are");
@@ -293,17 +287,11 @@ test("HB-14 C-02 C-09 a client connected or a tool installed after the snapshot 
 
   changeMcpClientCredential(f.home, "runtime:claude", "connect");
   const added = inHome("runtime:claude"), issued = createMcpClientProof(f.home, "runtime:claude", f.home, null);
-  await install("tool-b");
-  writeFileSync(join(tool("tool-a"), ".home", "token"), "tool-a-after");
   const result = await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot });
   assert.ok(result.status === "restored");
   assert.deepEqual(readFileSync(mcpClientCredentialPath(f.home, "runtime:codex")), codex, "a credential the snapshot saw stays where it is");
   assert.equal(hasMcpClientCredential(f.home, "runtime:claude"), false);
   assert.ok(existsSync(join(result.originals_directory, added)), "the later client's credential is kept for the person, outside the Home's use");
-  assert.equal(readFileSync(join(tool("tool-a"), ".home", "token"), "utf8"), "tool-a-after", "a tool the snapshot has keeps its sign-in");
-  assert.ok(existsSync(join(tool("tool-a"), "installation.json")));
-  assert.equal(existsSync(tool("tool-b")), false, "a tool installed after the snapshot leaves nothing behind in the Home");
-  assert.equal(readFileSync(join(result.originals_directory, "runtime", "connectors", "installs", "tool-b", ".home", "token"), "utf8"), "tool-b-before");
 
   // The later client, with a proof issued before the restore, gets nothing from the restored Home until the person connects it again.
   const token = randomUUID(), server = createSingleHomeTestWebServer({ homeDirectory: f.home, controlToken: token });

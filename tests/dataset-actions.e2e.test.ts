@@ -3,6 +3,7 @@ import test from "node:test";
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseCsv, toCsv } from "@molis-ai/molis-work-plugin-dataset";
+import { datasetContent } from "@molis-ai/molis-work-plugin-dataset/contract";
 import { openDatasetStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -91,22 +92,28 @@ for (const width of [1440, 390]) test(`W5-01-DATASET-03: Dataset ${width}px: edi
   // The download carries a byte-order mark so spreadsheet apps read the text as UTF-8.
   assert.deepEqual(parseCsv(await exportedFile('第二笔.csv', '\ufeff' + toCsv(read()[0]!))).rows.map(row => Object.values(row.cells)), read()[0]!.rows.map(row => Object.values(row.cells)));
   await moreClick('[data-dataset-export-json]'); await idle();
-  assert.deepEqual(JSON.parse(await exportedFile('第二笔.json', JSON.stringify(read()[0]!, null, 2))).rows, read()[0]!.rows);
-  // An external writer changes the version. A stale publish must retain input and do nothing.
+  assert.deepEqual(JSON.parse(await exportedFile('第二笔.json', JSON.stringify(datasetContent(read()[0]!), null, 2))).rows, datasetContent(read()[0]!).rows);
+  // 决定 70: another writer changes the description, a cell and adds a row after this page read the table; the page types a title and a
+  // cell of the same row. The save merges: the person's title and cell, the other writer's description, cell and row.
   const other = openDatasetStore(homeDirectory, projectId!);
-  try { other.update(id, { title: '另一客户端修改' }); } finally { other.close(); }
-  await input('[data-dataset-title]', '待保留输入'); await click('[data-dataset-artifact-bar]'); await idle();
-  await waitFor("document.querySelector('[data-dataset-editor-status]').textContent === '保存失败'");
+  const [nameColumn] = read()[0]!.columns.map(column => column.id), firstRow = read()[0]!.rows[0]!;
+  try {
+    const current = other.get(id);
+    other.update(id, { description: '另一客户端的说明', read_version: current.version, edited: ['row-other'], edited_cells: [{ row_id: firstRow.id, column_id: descriptionColumn }],
+      rows: [{ ...firstRow, cells: { ...firstRow.cells, [descriptionColumn]: '另一客户端改的格子' } }, ...current.rows.slice(1), { id: 'row-other', cells: { [nameColumn!]: '另一客户端加的行' } }] });
+  } finally { other.close(); }
+  await input('[data-dataset-title]', '待保留输入'); await input('[data-dataset-row] [data-cell]', '本页改的格子'); await saved();
+  const merged = read()[0]!;
+  assert.deepEqual([merged.title, merged.description, merged.rows[0]!.cells[nameColumn!], merged.rows[0]!.cells[descriptionColumn], merged.rows.at(-1)!.id],
+    ['待保留输入', '另一客户端的说明', '本页改的格子', '另一客户端改的格子', 'row-other']);
+  // What the save kept from elsewhere reaches the page: the description, the other writer's cell and row.
+  await waitFor("document.querySelector('[data-dataset-description]').value === '另一客户端的说明'");
+  assert.equal(await evaluate("document.querySelectorAll('[data-dataset-row]').length"), merged.rows.length);
+  assert.equal(await evaluate(`document.querySelector('[data-dataset-row] [data-cell][data-column-id="${descriptionColumn}"]').value`), '另一客户端改的格子');
   assert.equal(await evaluate("document.querySelector('[data-dataset-title]').value"), '待保留输入');
-  assert.equal(read()[0]!.title, '另一客户端修改'); assert.equal(read()[0]!.artifact_version, 0);
-  await click('[data-dataset-back]'); await idle();
-  assert.equal(await evaluate("document.querySelector('[data-dataset-stage-workspace]').hidden"), false);
   const output = reviewEvidenceUrl("action-service/"); await mkdir(output, { recursive: true });
   await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   await writeFile(new URL(`dataset-conflict-${width}.png`, output), Buffer.from((await command<{data:string}>('Page.captureScreenshot', {format:'png'}, sessionId)).data, 'base64'));
-  await moreClick('[data-dataset-reload]'); await waitFor("document.querySelector('[data-dataset-confirm]').open");
-  await click('[data-dataset-confirm] [data-confirm-ok]'); await idle();
-  assert.equal(await evaluate("document.querySelector('[data-dataset-title]').value"), '另一客户端修改');
   // An undeclared trigger is refused before publication. The page keeps the draft and offers an explicit new attempt.
   const db = openPartitionLibraryDatabase(homeDirectory, projectId!, 'dataset');
   try {
@@ -118,7 +125,7 @@ for (const width of [1440, 390]) test(`W5-01-DATASET-03: Dataset ${width}px: edi
   await moreClick('[data-dataset-reload]'); await idle();
   assert.equal(await evaluate("document.querySelector('[data-dataset-artifact-bar]').textContent"), '存为固定版本');
   await input('[data-dataset-description]', '发布中继续编辑'); await saved();
-  assert.equal(await evaluate("document.querySelector('[data-dataset-title]').value"), '另一客户端修改');
+  assert.equal(await evaluate("document.querySelector('[data-dataset-title]').value"), '待保留输入');
   assert.equal(await evaluate("document.querySelector('[data-dataset-description]').value"), '发布中继续编辑');
   await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   await writeFile(new URL(`dataset-recovery-${width}.png`, output), Buffer.from((await command<{data:string}>('Page.captureScreenshot', {format:'png'}, sessionId)).data, 'base64'));
@@ -135,7 +142,7 @@ for (const width of [1440, 390]) test(`W5-01-DATASET-03: Dataset ${width}px: edi
   // The dataset being edited comes back by itself (specs/archive/page-interaction-flow: a plugin's page reopens the record that was open in it after a reload).
   await reloadPage(); await open(); await waitFor("document.querySelector('[data-dataset-title]')?.getClientRects().length > 0");
   await idle(); assert.equal(read()[0]!.artifact_version, 1);
-  assert.equal(await evaluate("document.querySelectorAll('[data-dataset-row]').length"), 2);
+  assert.equal(await evaluate("document.querySelectorAll('[data-dataset-row]').length"), 3);
   assert.ok((await browser.evaluate('document.documentElement.scrollWidth <= window.innerWidth') && await evaluate('document.documentElement.scrollWidth <= window.innerWidth')));
   assert.ok(await evaluate("document.querySelector('.dataset-table-wrap').getBoundingClientRect().height > 100"), 'table rows must not collapse in the flex workspace');
   assert.ok(await evaluate("document.querySelector('[data-column-name]').getBoundingClientRect().width >= 100"), 'column names remain readable on narrow screens');

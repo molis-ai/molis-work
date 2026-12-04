@@ -8,6 +8,7 @@ import { openPptStore, openPartitionLibraryDatabase } from "./fixtures/plugin-ho
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { LocalProjectDatabase, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
+import { slideContent } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { residentMcpGrants } from "./fixtures/resident-mcp-grants.js";
 
 // RAC-105-A-16: every MCP client starts a forwarding process, which takes several seconds on a loaded Linux CI runner (30–45 s for the
@@ -37,10 +38,12 @@ test("PPT standard MCP shares exports, concurrent edits and fixed publication ac
     let {presentation}=await call(writer,'create',{title:'MCP 演示',project_id:'b'});const id=presentation.id;
     assert.deepEqual((await call(other,'list')).presentations,[]);
     for(const [client,name,args] of [[other,'get',{id}],[reader,'update',{id,title:'denied'}]] as const)assert.equal((await client.callTool({name:tool(name),arguments:args})).isError,true);
-    const edits=await Promise.all([writer,secondWriter].map((client,index)=>client.callTool({name:tool('update'),arguments:{id,title:`Writer ${index}`,expected_version:presentation.version}})));
-    assert.equal(edits.filter(result=>!result.isError).length,1);assert.equal(edits.filter(result=>result.isError).length,1);
-    presentation=(await call(reader,'get',{id})).presentation;assert.equal(presentation.version,2);
-    assert.deepEqual(JSON.parse((await call(reader,'export',{id})).content),presentation);
+    // Two writers that read the same version both land (decision 70): each save is one whole write, the later title stays.
+    const edits=await Promise.all([writer,secondWriter].map((client,index)=>client.callTool({name:tool('update'),arguments:{id,title:`Writer ${index}`,read_version:presentation.version}})));
+    assert.equal(edits.filter(result=>result.isError).length,0);
+    presentation=(await call(reader,'get',{id})).presentation;assert.equal(presentation.version,3);
+    assert.ok(['Writer 0','Writer 1'].includes(presentation.title));
+    assert.deepEqual(JSON.parse((await call(reader,'export',{id})).content),{...presentation,slides:presentation.slides.map(slideContent)});
     const db=openPartitionLibraryDatabase(home,projects.a.project_id,'ppt');
     try{
       const sentinel = (await call(writer, 'create', { title: 'Constraint fixture' })).presentation;
@@ -49,7 +52,7 @@ test("PPT standard MCP shares exports, concurrent edits and fixed publication ac
       assert.equal((await writer.callTool({name:tool('promote'),arguments:{id}})).isError,true);
       assert.deepEqual((await call(reader,'get',{id})).presentation,presentation);
       const current=(await call(reader,'get',{id})).presentation;
-      presentation=(await call(writer,'update',{id,expected_version:current.version,title:'Later edit',slides:[{id:'original-slide',title:'保留页',bullets:['真实内容'],notes:'两行\n备注'}]})).presentation;
+      presentation=(await call(writer,'update',{id,read_version:current.version,title:'Later edit',slides:[{id:'original-slide',title:'保留页',bullets:['真实内容'],notes:'两行\n备注'}]})).presentation;
       db.exec('DROP INDEX fail_ppt_mcp');
       await call(writer, 'delete', { id: fixedSentinel.id });
     }finally{db.close();}
@@ -61,7 +64,7 @@ test("PPT standard MCP shares exports, concurrent edits and fixed publication ac
       assert.equal(library.artifacts.query.getArtifactVersion(projects.a.project_id,{...recovered.artifact,version:2}),null);
     }finally{project.close();}
     const store=openPptStore(home, projects.a.project_id);try{assert.deepEqual(store.get(id),recovered.presentation);}finally{store.close();}
-    const exported=await call(reader,'export',{id});assert.deepEqual(JSON.parse(exported.content),recovered.presentation);
+    const exported=await call(reader,'export',{id});assert.deepEqual(JSON.parse(exported.content),{...recovered.presentation,slides:recovered.presentation.slides.map(slideContent)});
     await call(restarted,'delete',{id});assert.deepEqual((await call(reader,'list')).presentations,[]);
   }finally{await Promise.all(clients.map(client=>client.close()));}
 });

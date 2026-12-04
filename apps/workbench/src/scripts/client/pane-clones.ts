@@ -58,16 +58,16 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
       mountedHomeClones.get(node)?.sync?.();
     });
   };
-  const captureSurfaceTemplates = (refresh = false) => {
+  const captureSurfaceTemplates = () => {
     document.querySelectorAll("[data-work-surface]:not([data-pane-clone])").forEach((surface) => {
       if (surface.closest("[data-surface-host]")) return;
       const id = surface.dataset.workSurface;
       if (!id) return;
       const framed = surface.hasAttribute("data-deferred-surface") || surface.dataset.pluginClient || surface.dataset.installedPlugin || surface.querySelector("iframe[data-plugin-frame]");
       if (framed) {
-        if (!refresh && surfaceTemplates.has(id)) return;
+        if (surfaceTemplates.has(id)) return;
         surfaceTemplates.set(id, makeFramedTemplate(surface));
-      } else if ((refresh || !surfaceTemplates.has(id)) && (id === "home" || id === "artifacts" || id === "materials")) {
+      } else if (!surfaceTemplates.has(id) && (id === "home" || id === "artifacts" || id === "materials")) {
         surfaceTemplates.set(id, makeStaticTemplate(surface, id));
       }
     });
@@ -77,7 +77,7 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
       if (!own) return;
       Object.entries(own).forEach(([key, copy]) => {
         const id = "__page:" + page.surface + ":" + key;
-        if (!copy || (!refresh && surfaceTemplates.has(id))) return;
+        if (!copy || surfaceTemplates.has(id)) return;
         stripDuplicateIds(copy);
         RUNTIME_SURFACE_ATTRS.forEach((attr) => copy.removeAttribute(attr));
         copy.hidden = true;
@@ -86,13 +86,6 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
     });
   };
   captureSurfaceTemplates();
-  document.addEventListener("molis-work:language-changed", () => {
-    captureSurfaceTemplates(true);
-    syncHomeClones();
-    panesEl.querySelectorAll('[data-work-surface="materials"][data-pane-clone]').forEach((node) => {
-      mountedMaterialsClones.get(node)?.sync?.();
-    });
-  });
   const isFramedSurface = (plugin, canonical) => Boolean(
     plugin
     && plugin !== "home"

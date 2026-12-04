@@ -91,6 +91,8 @@ for (const scope of ["project", "partition"] as const) {
     const publisher = newPublisher();
     await install(home, project, packageAt(publisher, scope, "1.0.0"));
     assert.equal(await call(home, project, PACKAGE_ACTIONS.add, { text: "kept" }), true);
+    // AVC-6: listings warmed on the old edition keep nothing past the switch (the calls after it go through the new edition's listing).
+    for (let warm = 0; warm < 2; warm += 1) assert.deepEqual(await call(home, project, PACKAGE_ACTIONS.list, {}), [{ id: "1", text: "kept" }]);
     assert.equal((await install(home, project, packageAt(publisher, scope, "1.2.0", { from: "compatible" })) as { version: string }).version, "1.2.0");
     assert.equal(installRow(home)?.version, "1.2.0", "the Home's install table names the new edition");
     assert.deepEqual(await call(home, project, PACKAGE_ACTIONS.list, {}), [{ id: "1", text: "kept" }]);

@@ -865,8 +865,6 @@ export declare const providerTextOwner: (provider: {
     readonly text_prefix?: string;
 }) => TextOwner | null;
 
-export declare function redrawInPlace(target: Element, html: string): void;
-
 export declare function refuseLocaleProblems(problems: readonly LocaleSetProblem[]): void;
 
 export declare function refuseSharedTextPrefix(taken: string | null | undefined, owner: TextOwner): void;
@@ -1546,8 +1544,6 @@ export declare function stateRingGeometry(id: StateRingFamily, t: number, progre
 export declare function storedTextRefOf(value: unknown, owner: string): OwnedTextRef | null;
 
 export declare const t: UiTextTool;
-
-export declare function takeWordsInPlace(current: Element, next: Element): Element;
 
 export declare function textArgs(args: TextArgs): TextArg[];
 

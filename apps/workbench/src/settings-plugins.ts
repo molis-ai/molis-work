@@ -301,10 +301,6 @@ globalThis.molisWorkBindPluginTrustSettings = (container = document) => {
 if (container.matches?.("[data-plugin-trust-settings]")) bind(container);
 else container.querySelectorAll?.("[data-plugin-trust-settings]").forEach(bind);
 };
-document.addEventListener("molis-work:language-changed", () => {
-const cached = globalThis.molisWorkSettingsLanguageRoots?.() || [];
-for (const root of [document, ...cached.filter(panel => !panel.isConnected)]) root.querySelectorAll("[data-plugin-word]").forEach(renderPluginWord);
-});
 document.addEventListener("molis-work:settings-embed", (event) => globalThis.molisWorkBindPluginTrustSettings(event.detail && event.detail.root));
 const start = () => globalThis.molisWorkBindPluginTrustSettings(document);
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();

@@ -463,22 +463,21 @@ test("AEC-01 B27-NAMES-02 B27-NAMES-03 · PPT color names and saved selection", 
     assert.deepEqual([await checked(frame, offWhiteText), await checked(frame, defaultText)], ["true", "false"]);
   });
 
-  await t.test("B27-NAMES-03 · an out-of-date color edit stays in the draft until confirmed reload", async () => {
+  await t.test("B27-NAMES-03 · a color edit made on an out-of-date page is saved beside the other editor's change", async () => {
+    // Roadmap item 75 (decision 70, §5.9 item 52): a save from a page that read an earlier version is merged rather than refused.
+    // The color the person picked is saved, and the description another editor wrote meanwhile stays: neither is lost or overwritten.
     const other = openPptStore(b.homeDirectory, b.projectId!);
     const description = "An update from another editor";
     try { other.update(id, { description }); } finally { other.close(); }
     await enterPptEditor(frame);
     await activate(b, frame, defaultText);
-    await frame.waitFor("document.querySelector('[data-ppt-editor-status]').dataset.mwState === 'failed'");
-    assert.deepEqual([writes(), read().color_text, await checked(frame, defaultText)], [3, "#fcfcfb", "true"]);
-    await screenshot(b, "ppt-color-conflict");
-    await activate(b, frame, pptMore);
-    await activate(b, frame, "[data-ppt-reload]");
-    await frame.waitFor("document.querySelector('[data-ppt-confirm]').open");
-    await activate(b, frame, "[data-ppt-confirm] [data-confirm-ok]");
+    // The save's answer brings the other editor's description into the field the person was not typing in.
+    await frame.waitFor(`${node("[data-ppt-description]")}.value === ${JSON.stringify(description)}`);
     await pptSaved(frame);
+    assert.deepEqual([writes(), read().color_text, read().description, await checked(frame, defaultText)], [3, "#292a2e", description, "true"]);
+    await reopen();
     assert.equal(await frame.evaluate(`${node("[data-ppt-description]")}.value`), description);
-    assert.deepEqual([writes(), read().id, await checked(frame, offWhiteText), await checked(frame, defaultText)], [3, id, "true", "false"]);
+    assert.deepEqual([writes(), read().id, await checked(frame, offWhiteText), await checked(frame, defaultText)], [3, id, "false", "true"]);
   });
 
   await b.setViewport(1440, 900);

@@ -19,12 +19,16 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 const PLUGIN = "6cf4632e-98e7-4733-8503-c8effcdc63f2", KIND = "fixture_session", PROJECT = { project_id: "project", storage_key: "memory:project" };
 
 /** A directory of executor providers; every call that reaches a role is counted by the plugin it reached. */
-function directory(rows: Array<{ plugin: string; views: ActionView[] }>) {
+function directory(rows: Array<{ plugin: string; views: ActionView[]; prefix?: string }>) {
   const reached = new Map<string, string[]>();
   const actions: BoundActionClient = fakeBoundActionClient({ discover: async () => rows.flatMap(row => row.views),
     invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => {
-      const row = rows.find(one => one.views.some(view => view.capability_id === definition.capability_id))!;
-      const role = roleOfCapability(row.plugin, definition.capability_id);
+      // Resolved as the kernel does (W1-f): a named provider finds exactly its own registration; with none named, several are ambiguous.
+      const named = (definition as { provider_id?: string }).provider_id;
+      const matching = rows.filter(one => one.views.some(view => view.capability_id === definition.capability_id && (named === undefined || view.provider.provider_id === named)));
+      if (matching.length !== 1) throw new ActionError(matching.length ? "actions.provider_ambiguous" : "actions.missing", "fixture resolution");
+      const row = matching[0]!;
+      const role = roleOfCapability(row.prefix ?? row.plugin, definition.capability_id);
       reached.set(row.plugin, [...reached.get(row.plugin) ?? [], role]);
       if (role === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", images: false } as Output;
       if (role === "session.open") return { session_id: "session-1" } as Output;
@@ -81,6 +85,22 @@ test("RAC-442 S-62 a work whose executor is gone is refused and no other provide
   assert.equal(reached.get("c0c7cd8d-ea6f-453f-b561-fbb99b8e0628"), undefined, "the other provider was never called");
   assert.equal(store.rounds(first.work.work_id).length, rounds, "no round was recorded for the refused ones");
   assert.equal(store.relations.forWork({ work_id: first.work.work_id, project_id: "project" }).length, objects, "no object was linked either");
+});
+
+// Batch 113 W1-f: same names are allowed between plugins. Another plugin registering the executor's role actions under the same ids and
+// versions is another provider: the work stays with the provider it was given to, and the look-alike is never called.
+test("W1-f S-62 another plugin registering same-named executor roles does not take the work: every role call stays with the chosen provider", async () => {
+  const IMPOSTOR = "2d7e3c41-8b5f-4c1a-9e6d-0f3a7b2c4e58";
+  const mine = roleViews(PLUGIN, "样例 Agent", KIND);
+  const lookAlike = mine.map((view): ActionView => ({ ...view, provider: { provider_id: IMPOSTOR, plugin_id: IMPOSTOR, kind: "plugin", title: "同名 Agent" } }));
+  const { service, caller, reached } = directory([{ plugin: PLUGIN, views: mine }, { plugin: IMPOSTOR, views: lookAlike, prefix: PLUGIN }]);
+  const first = await service.send(send(), caller);
+  assert.ok(reached.get(PLUGIN)?.includes("run.start"), "the chosen provider ran the round");
+  assert.equal(reached.get(IMPOSTOR), undefined, "the same-named provider was never called");
+  mine.length = 0;
+  await assert.rejects(inAssistantPage("zh", () => service.send({ work_id: first.work.work_id, text: "又一轮", request_id: randomUUID() }, caller)),
+    (error: unknown) => (error as { code?: string }).code === "assistant.executor_unavailable", "with its provider gone, the look-alike does not take its place");
+  assert.equal(reached.get(IMPOSTOR), undefined);
 });
 
 test("RAC-443 S-62 the Assistant names no plugin: assistant-coding.ts is gone and no file of the Assistant spells Coding's id, its actions or its work kind", () => {

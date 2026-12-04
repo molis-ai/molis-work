@@ -199,7 +199,7 @@ test("POLISH-76 POLISH-78 POLISH-79 POLISH-80 POLISH-81 POLISH-83 PEQ-07 RAC-603
   }
 });
 
-test("AC-23 SCS-12 FSS-34 the project home changes its owners' words in place when the language changes, without composing it again", { timeout: 90_000 }, async t => {
+test("AC-23 SCS-12 FSS-34 the project home shows its owners' words in the chosen language on the page loaded again", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "empty", undefined, null);
   if (!b) return;
   const project = await createProject(b.web, "Home words"), prefix = "/projects/" + project.project_id;
@@ -208,36 +208,25 @@ test("AC-23 SCS-12 FSS-34 the project home changes its owners' words in place wh
   await b.command("Network.setCookie", { name: "molis_work_locale", value: "zh", url: b.origin }, b.sessionId);
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/" }, b.sessionId));
   await b.waitFor(`document.querySelector(${JSON.stringify(row + " .mw-status")}) && !document.querySelector(${JSON.stringify(home)}).hidden`, 15_000);
-  // Count what the switch asks for: a compose is a POST to the home endpoint, the owners' words are a locale read naming the grants.
-  await b.evaluate(`(() => {
-    window.homeMark = document.querySelector(${JSON.stringify(row + " .mw-status")}); window.homeRow = homeMark.closest('[data-home-row]');
-    window.homeComposes = 0; window.homeWordReads = [];
-    const original = window.fetch;
-    window.fetch = (input, init) => {
-      const url = new URL(String(input?.url || input), location.href);
-      if (url.pathname.endsWith(${JSON.stringify(endpoint)})) homeComposes += 1;
-      if (url.pathname.endsWith('/api/ui/locales') && url.searchParams.has('surface_text')) homeWordReads.push(url.searchParams.get('locale'));
-      return original(input, init);
-    };
-  })()`);
-  assert.match(await b.evaluate<string>("homeMark.textContent"), /进行中/u);
-  const select = (tag: "zh" | "en") => b.evaluate(`(() => { const link = document.createElement('a'); link.dataset.uiLanguage = '${tag}';
-    link.href = '/locale?lang=${tag}'; document.body.append(link); link.click(); link.remove(); })()`);
+  // Rule 93: a language change loads the page again. The home is composed again there and reads its owners' words, under the
+  // grants that compose gave, in the chosen language; the resource timings of the page loaded again say which language was read.
+  const lastWordRead = `performance.getEntriesByType('resource').map(entry => new URL(entry.name)).filter(url => url.pathname.endsWith('/api/ui/locales')
+    && url.searchParams.has('surface_text')).map(url => url.searchParams.get('locale')).at(-1) ?? null`;
+  assert.match(await b.evaluate<string>(`document.querySelector(${JSON.stringify(row + " .mw-status")}).textContent`), /进行中/u);
+  const select = (tag: "zh" | "en") => b.navigate(() => b.evaluate(`setTimeout(() => { const link = document.createElement('a'); link.dataset.uiLanguage = '${tag}';
+    link.href = '/locale?lang=${tag}'; document.body.append(link); link.click(); })`));
   for (const [tag, words] of [["en", /In progress/u], ["zh", /进行中/u]] as const) {
     await select(tag);
-    await b.waitFor(`document.documentElement.dataset.uiLanguageTag === '${tag}'`);
-    assert.match(await b.evaluate<string>("homeMark.textContent"), words, tag);
-    assert.deepEqual(await b.evaluate(`[document.querySelector(${JSON.stringify(row + " .mw-status")}) === homeMark, homeMark.closest('[data-home-row]') === homeRow,
-      homeComposes, homeWordReads.at(-1)]`), [true, true, 0, tag], "the same nodes are retexted from the granted words; nothing is composed again");
+    await b.waitFor(`document.readyState === 'complete' && document.documentElement.dataset.uiLanguageTag === '${tag}'
+      && ${words}.test(document.querySelector(${JSON.stringify(row + " .mw-status")})?.textContent ?? "")`, 15_000);
+    assert.equal(await b.evaluate(lastWordRead), tag, "the owners' words are read in the chosen language");
   }
-  // Leaving the home releases its grants: a switch made elsewhere does not read them and still succeeds; the home rereads on return.
+  // A switch made while another plugin is in front keeps that plugin in front; the home shows the new language's words on return.
   await b.click('[data-plugin-strip] [data-plugin-id="goals"]');
   await b.waitFor(`!document.querySelector(${JSON.stringify(home)}).checkVisibility()`);
-  const readsBefore = await b.evaluate<number>("homeWordReads.length");
   await select("en");
-  await b.waitFor("document.documentElement.dataset.uiLanguageTag === 'en' && !document.querySelector('[data-ui-language-status]')");
-  assert.equal(await b.evaluate<number>("homeWordReads.length"), readsBefore, "released grants are not read by a later switch");
+  await b.waitFor(`document.readyState === 'complete' && document.documentElement.dataset.uiLanguageTag === 'en' && !document.querySelector(${JSON.stringify(home)})?.checkVisibility()`, 15_000);
   await b.click(HOME_ENTRY);
   await b.waitFor(`document.querySelector(${JSON.stringify(home)}).checkVisibility() && /In progress/u.test(document.querySelector(${JSON.stringify(row + " .mw-status")})?.textContent ?? "")`, 15_000);
-  assert.equal(await b.evaluate("homeWordReads.at(-1)"), "en", "the home installs fresh grants in the new language");
+  assert.equal(await b.evaluate(lastWordRead), "en", "the home reads its words in the new language");
 });

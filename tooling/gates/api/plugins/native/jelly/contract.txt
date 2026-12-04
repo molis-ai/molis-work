@@ -12,6 +12,7 @@ export interface JellyCategory {
     color: string;
     sort_index: number;
     revision: number;
+    other_name: string | null;
 }
 
 export interface JellyItem extends JellySchedule {
@@ -34,6 +35,8 @@ export interface JellyNote {
     revision: number;
     created_at: string;
     updated_at: string;
+    other_title: string | null;
+    body_marks: OtherEditMark[];
 }
 
 export interface JellyOccurrence extends JellyItem {

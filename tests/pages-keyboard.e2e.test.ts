@@ -5,7 +5,8 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
 const paragraph = (text: string) => ({ type: "paragraph", ...(text ? { content: [{ type: "text", text }] } : {}) });
 const docOf = (...content: object[]) => ({ type: "doc", content });
-const original = docOf(...["Alpha", "Beta", "Gamma"].map(paragraph));
+// A document as the store hands it over: every top-level block has its id (roadmap item 75), the same on every load.
+const original = docOf(...["Alpha", "Beta", "Gamma"].map(text => ({ ...paragraph(text), attrs: { id: `block-${text}` } })));
 
 async function key(b: Browser, key: string, code: string, windowsVirtualKeyCode: number, modifiers = 0) {
   for (const type of ["keyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode, modifiers }, b.sessionId);
@@ -146,12 +147,28 @@ test("W5-10-PGK-02: Enter and deletion preserve specialized handlers, task/base 
   assert.deepEqual(await blocks(b), [["paragraph", "Before"], ["paragraph", "Title"]]);
   await key(b, "Backspace", "Backspace", 8);
   assert.deepEqual(await blocks(b), [["paragraph", "BeforeTitle"]]);
-  await reset(b, docOf(paragraph("")));
-  await b.command("Input.insertText", { text: "#" }, b.sessionId);
-  await b.command("Input.insertText", { text: " " }, b.sessionId);
-  await b.waitFor("keyEditor.view.state.doc.firstChild.type.name==='heading'");
-  await key(b, "Backspace", "Backspace", 8);
-  assert.deepEqual(await blocks(b), [["paragraph", "# "]]);
+  // The empty paragraph has no id, and the block a shortcut makes replaces it: the editor gives that block its id in a transaction of
+  // its own (roadmap item 75). That transaction carries the shortcut's undo state and is no undo step: Backspace still turns the
+  // shortcut back with the block keeping its id, and one undo takes the shortcut away instead of only the id.
+  const firstBlock = "({type:keyEditor.view.state.doc.firstChild.type.name,id:keyEditor.view.state.doc.firstChild.attrs.id})";
+  for (const [input, made] of [["# ", "heading"], ["> ", "blockquote"], ["[ ] ", "task_list"]] as const) {
+    for (const undoBy of ["Backspace", "history"] as const) {
+      await reset(b, docOf(paragraph("")));
+      for (const char of input) await b.command("Input.insertText", { text: char }, b.sessionId);
+      await b.waitFor(`keyEditor.view.state.doc.firstChild.type.name==='${made}'`);
+      const id: unknown = (await b.evaluate<{ id: unknown }>(firstBlock)).id;
+      assert.equal(typeof id, "string", `${input.trim()} block has its id`);
+      if (undoBy === "Backspace") {
+        await key(b, "Backspace", "Backspace", 8);
+        assert.deepEqual(await blocks(b), [["paragraph", input]]);
+        assert.deepEqual(await b.evaluate(firstBlock), { type: "paragraph", id }, "the block keeps its id when turned back");
+      } else {
+        await undo();
+        assert.equal(await b.evaluate("keyEditor.view.state.doc.childCount"), 1);
+        assert.equal((await b.evaluate<{ type: string }>(firstBlock)).type, "paragraph", "one undo takes the shortcut away, not only the id");
+      }
+    }
+  }
   await b.evaluate("window.MolisWorkPagesEditor.destroy(keyEditor)");
 });
 

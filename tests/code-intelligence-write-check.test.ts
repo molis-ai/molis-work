@@ -10,6 +10,10 @@ import { basename, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createCodeIntelligence, languageServersFrom, registerWriteChecks, writeCheckKey } from "@molis-ai/molis-work-service-agent-host";
+import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+
+/** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */
+const findProgram = (name: string): string | null => resolveLocalExecutable(name, process.env.PATH ?? "");
 
 const fake = join(fileURLToPath(new URL(".", import.meta.url)), "fixtures/fake-format-lsp-server.mjs");
 
@@ -22,7 +26,7 @@ function round(t: test.TestContext, env: Record<string, string> = {}) {
     { extensions: [".go"], command: process.execPath, args: [fake], languageId: "go" },
     { extensions: [".ts"], command: process.execPath, args: [fake], languageId: "typescript" },
   ] });
-  const intelligence = createCodeIntelligence({ servers, rootPath: root });
+  const intelligence = createCodeIntelligence({ findProgram, servers, rootPath: root });
   t.after(async () => {
     await intelligence.close(); rmSync(root, { recursive: true, force: true });
     for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }

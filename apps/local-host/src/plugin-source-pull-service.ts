@@ -1,3 +1,4 @@
+import path from "node:path";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
@@ -10,6 +11,7 @@ import { resolveConfiguredHome } from "./product-home.js";
 import { createSourcePullRuntime, type SourcePullRuntime } from "./source-pull-runtime.js";
 import type { PluginDatabaseConnection } from "./plugin-database-client.js";
 import { builtinRepositoryReader, type ResearchGit } from "./builtin-drivers.js";
+import { GIT, VCS_WRITE_TIMEOUT_MS, spawnVcsProcess, vcsEnvironment } from "./plugin-vcs-service.js";
 import { forgetIntelligenceOperations, type IntelligenceCollectResult } from "./search-intelligence-client.js";
 import { buildSourcePullIntent, sourcePullFingerprint } from "./source-pull-intent.js";
 import { createSourceVocabulary } from "./source-vocabulary.js";
@@ -155,12 +157,28 @@ export function createSourcePullPort(options: SourcePullPortOptions): PluginSour
     forget: operationIds => forgetIntelligenceOperations(options.db, operationIds),
     async readRepository(request, run) {
       run.current();
-      const result = await builtinRepositoryReader()(home, request, { signal: run.signal, ...(options.git ? { git: options.git } : {}) });
+      const result = await builtinRepositoryReader()(home, request, { signal: run.signal, git: options.git ?? hostRepositoryGit });
       run.current();
       return result;
     },
   };
 }
+
+/** One `git show` of a file in the snapshot may be this large: what the driver read with before the Host started its Git. */
+const REPOSITORY_OUTPUT_LIMIT = 16 * 1024 * 1024;
+
+/**
+ * The Git program a repository driver runs, started by the Host the way version control starts it (C-06): no shell, found on the absolute entries
+ * of `PATH`, the platform's environment (`vcsEnvironment`: the Host's own variables and the start-up code group gone, the person's
+ * `GIT_CONFIG_GLOBAL`/`SYSTEM` kept, no prompts), and discovery stopped at the cache folder. A driver never starts a program itself.
+ */
+const hostRepositoryGit: ResearchGit = async (directory, args) => {
+  const result = await spawnVcsProcess({ program: GIT, argv: ["-C", directory, ...args], cwd: directory, purpose: "probe",
+    env: vcsEnvironment(process.env, { ceiling: path.dirname(directory), configuration: [] }), timeout_ms: VCS_WRITE_TIMEOUT_MS,
+    output_limit: REPOSITORY_OUTPUT_LIMIT });
+  if (result.exit_code !== 0) throw new Error(`git ${args[0] ?? ""} failed (${result.exit_code}): ${result.stderr.trim()}`);
+  return result.stdout;
+};
 
 function sourcePullResult(result: IntelligenceCollectResult, runtime: SourcePullRuntime): SourcePullResult {
   return {

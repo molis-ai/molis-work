@@ -1429,7 +1429,6 @@ export interface UiTextProvider {
         readonly key?: string;
         readonly locale?: string;
     }): void;
-    produced?(output: string, ref: OwnedTextRef): void;
 }
 
 export interface UiTextTool {

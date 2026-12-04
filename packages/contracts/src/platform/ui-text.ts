@@ -133,6 +133,4 @@ export interface UiTextProvider {
   defaultLocale(owner: string): string | null;
   /** Records a word not found, a missing language or a bad date. */
   problem?(problem: { readonly code: string; readonly owner?: string; readonly key?: string; readonly locale?: string }): void;
-  /** Only a browser gives this: remembers which sentence a result is, for a change of language in place. */
-  produced?(output: string, ref: OwnedTextRef): void;
 }

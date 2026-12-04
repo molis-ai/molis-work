@@ -41,7 +41,7 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // references, never content.
   // Returning a round's large tool outputs to the runtime's resource pool after its window (batch 113 A line) makes no fact: it
   // only frees bytes the round already reported; a project's conversations are purged inside the project deletion service's own record.
-  { owner: "service:gateway", fact: "action.call",entries: ["workbench", "cli", "mcp", "agent", "workflow", "plugin", SCHEDULE_ENTRY, "host"], state: "complete" },
+  { owner: "service:gateway", fact: "action.call", entries: ["workbench", "cli", "mcp", "agent", "workflow", "plugin", SCHEDULE_ENTRY, "host"], state: "complete" },
   { owner: "service:gateway", fact: "action.call.page_read_result", entries: ["workbench", "cli"], state: "by_rule", reason: "page_read_result_digest_only" },
   // A command line with no Home runs in its own process and keeps nothing (design §9 D5); the desktop shell starts no work over IPC yet.
   { owner: "service:gateway", fact: "action.call.cli_without_home", entries: ["cli"], state: "not_applicable", reason: "no_home_no_records" },
@@ -105,6 +105,8 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // A pull from a bound account, classed by what it read (§5): first read without a cursor, catch-up on a rebuilt one. The provider's work
   // inside the Host is in the class's scope; a sandboxed provider's callbacks run outside the Host's async context and are not.
   { owner: "service:connections", fact: "connections.pull", entries: ["background"], state: "complete" },
+  // The person's "check this computer" for an official client (D5-04): the only call that runs the client to read its version or module.
+  { owner: "service:connections", fact: "connections.cli_check", entries: ["workbench"], state: "complete" },
   // Each run a plugin asks of the restricted version-control executor (`services.vcs`, batch 109-2): program, subcommand, mode, exit code
   // and refusal code only, never its arguments or output (S-git-plugin-command-scope).
   { owner: "service:vcs", fact: "vcs.run", entries: ["plugin", "background"], state: "complete" },

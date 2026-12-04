@@ -102,10 +102,6 @@ if (root) {
       delete holder.dataset.collabPreparingTimer;
       if (holder[STOP_KEY] === stop) delete holder[STOP_KEY];
     };
-    const paint = () => {
-      if (!line?.isConnected) { stop(); return; }
-      line.textContent = t(LINE_KEYS[at]!);
-    };
     timer = window.setInterval(() => {
       if (!line || !line.isConnected) { stop(); return; }
       at = (at + 1) % LINE_KEYS.length;
@@ -114,7 +110,6 @@ if (root) {
       line.replaceWith(next);
       line = next;
     }, 1800);
-    document.addEventListener("molis-work:language-changed", paint, { signal: controller.signal });
     window.addEventListener("pagehide", stop, { once: true, signal: controller.signal });
     holder.dataset.collabPreparingTimer = String(timer);
     holder[STOP_KEY] = stop;

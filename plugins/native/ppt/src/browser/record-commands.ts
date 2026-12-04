@@ -58,14 +58,20 @@ export async function pinFixed(page: PptPage, wanted: string): Promise<void> {
   } catch (error) {
     // Publication may have committed before the reply was lost: show what the deck holds now.
     const fresh = await page.request<Reply>("GET", urlOf(page, id)).catch(() => null);
-    if (fresh && s.selected?.id === id) page.remember(fresh.presentation, false);
+    if (fresh && s.selected?.id === id) {
+      s.read = fresh.presentation;
+      page.remember(fresh.presentation, false);
+    }
     await page.loadList().catch(() => {});
     throw error;
   }
   page.placed({ verb: "versioned", title: payload.presentation.title, object: { kind: "presentation", id: payload.presentation.id }, artifact: payload.artifact,
     note: uiText.text("ppt.fixed.done-note", { version: payload.artifact.version }) });
   await page.loadList();
-  if (payload.presentation && s.selected && s.selected.id === payload.presentation.id) page.remember(payload.presentation, false);
+  if (payload.presentation && s.selected && s.selected.id === payload.presentation.id) {
+    s.read = payload.presentation;
+    page.remember(payload.presentation, false);
+  }
 }
 
 /** Exports the deck: PowerPoint (the default), the print dialog for PDF, or the JSON data file. */

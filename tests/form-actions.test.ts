@@ -8,7 +8,7 @@ import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudien
 import type { FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
 import { formActions as actions, formContentActions, FORM_ACTION_PERMISSIONS, FORM_ANSWER_FORMAT } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
-import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
+import type { HostCompleteText, MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
 import { callerPlugin, projectPluginCaller, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null, plugin?: CallerPlugin) {
@@ -16,7 +16,8 @@ async function fixture(t: test.TestContext, completeText: HostCompleteText | nul
   const { reference: ref } = await createProject("Form actions", ["form"]);
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
-  return { home, host, ref, caller, client, bound };
+  const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => bound.invoke(actions[key] as never, args as never);
+  return { home, host, ref, caller, client, bound, invoke };
 }
 /** A plugin that holds every Form permission; its call carries the caller the Host issued its session (S-15). */
 async function withFormPlugin(t: test.TestContext) {
@@ -38,7 +39,7 @@ function answerFile(form: FormRecord, answerId: string, value: string) {
 
 test("Form actions share original data, six question types and snapshot-backed submissions", async t => {
   const f = await fixture(t);
-  const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => f.bound.invoke(actions[key] as never, args as never);
+  const { invoke } = f;
   const catalog = await f.bound.discover();
   for (const action of Object.values(actions)) assert.ok(catalog.some(item => item.capability_id === action.capability_id));
   let { form } = await invoke("create", { title: "原问卷" }); const id = form.id;
@@ -85,6 +86,30 @@ test("Form actions share original data, six question types and snapshot-backed s
   assert.equal((await invoke("get", { id })).form.share_id, published.share_id);
   await invoke("delete", { id }); assert.deepEqual((await invoke("list")).forms, []);
   const another = await fixture(t); assert.deepEqual((await another.bound.invoke(actions.list, {})).forms, []);
+});
+
+test("a question list saved with the version it read keeps what another writer added or changed meanwhile (decision 70)", async t => {
+  const f = await fixture(t);
+  const { invoke } = f;
+  const id = (await invoke("create", { title: "合并" })).form.id;
+  const read: FormRecord = (await invoke("update", { id, questions: [{ id: "a", title: "甲" }, { id: "b", title: "乙" }, { id: "c", title: "丙" }] })).form;
+  assert.deepEqual(read.questions.map(q => [q.id, q.added_at_version, q.changed_at_version]), [["a", 2, 2], ["b", 2, 2], ["c", 2, 2]]);
+  // Another writer, after the read: changes 甲 and 丙, adds 丁 after 乙.
+  const other = (await invoke("update", { id, read_version: read.version, edited: ["a", "c", "d"],
+    questions: [{ id: "a", title: "甲（别处）" }, { id: "b", title: "乙" }, { id: "d", title: "丁" }, { id: "c", title: "丙（别处）" }] })).form;
+  assert.equal(other.questions.find((q: { id: string }) => q.id === "b").changed_at_version, 2, "an unchanged question keeps its stamp");
+  // The page that read first changes 乙 and 丙 and sends its whole list, without 丁: no refusal, nothing of the other writer's lost.
+  const saved: FormRecord = (await invoke("update", { id, read_version: read.version, edited: ["b", "c"],
+    questions: [{ id: "a", title: "甲" }, { id: "b", title: "乙（本人）" }, { id: "c", title: "丙（本人）" }] })).form;
+  assert.deepEqual(saved.questions.map(q => [q.title, q.copy_of ?? null, q.order]),
+    [["甲（别处）", null, 1], ["乙（本人）", null, 2], ["丁", null, 3], ["丙（本人）", null, 4], ["丙（别处）", "c", 5]]);
+  // A save without the read version is taken as written.
+  assert.deepEqual((await invoke("update", { id, questions: [{ id: "a", title: "只留这一题" }] })).form.questions.map((q: { title: string }) => q.title), ["只留这一题"]);
+  // A pinned version holds the questions without the store's stamps, and compares the same as the form it came from.
+  const pinned = await invoke("promote", { id });
+  const artifact = await f.host.withProject(f.ref, (runtime: MolisWorkProjectRuntime) => runtime.artifacts.query.getArtifactVersion(f.ref.project_id, pinned.artifact)!);
+  assert.deepEqual(Object.keys((artifact.payload as { questions: object[] }).questions[0]!).sort(), ["id", "order", "required", "title", "type"]);
+  assert.equal((await invoke("artifactCompare", { artifact })).state, "same");
 });
 
 test("Form deletion rolls back earlier rows when an undeclared trigger refuses the final delete", async t => {

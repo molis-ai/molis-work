@@ -84,7 +84,7 @@ test("Form standard MCP preserves submissions and publications across tool proce
   const {submission} = firstSubmit;
   assert.deepEqual(retriedSubmit.submission,submission);
   assert.equal((await call(reader,"results",{id})).analysis.submission_count,1);
-  form = (await call(writer,"update",{id,questions:[],expected_version:form.version})).form;
+  form = (await call(writer,"update",{id,questions:[],read_version:form.version})).form;
   assert.equal((await call(reader,"results",{id})).submissions[0].questions[0].title,"原始题目");
   form = (await call(writer,"questions.draft",{id,prompt:"拟一道题"})).form;
   assert.equal(form.questions[0].title,"MCP 题目");
@@ -97,7 +97,7 @@ test("Form standard MCP preserves submissions and publications across tool proce
     db.exec("CREATE UNIQUE INDEX fail_form_mcp ON forms ((1)) WHERE artifact_version > 0");
     assert.equal((await answer(writer,"promote",{id})).isError,true);
     assert.deepEqual((await call(reader,"get",{id})).form, form);
-    form = (await call(writer,"update",{id,title:"Later edit",expected_version:form.version})).form;
+    form = (await call(writer,"update",{id,title:"Later edit",read_version:form.version})).form;
     db.exec("DROP INDEX fail_form_mcp");
     await call(writer, "delete", { id: fixedSentinel.id });
   } finally {db.close();}

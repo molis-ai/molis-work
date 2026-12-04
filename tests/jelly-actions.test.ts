@@ -135,11 +135,22 @@ test("deleting a category moves its entries, including a single date's change, t
   const f = fixture(t);
   const { category } = await f.bound.invoke(a.saveCategory, { name: "工作", color: "#3366CC" });
   await assert.rejects(f.bound.invoke(a.saveCategory, { name: " 工作 " }), { code: "jelly.invalid" });
-  await assert.rejects(f.bound.invoke(a.saveCategory, { id: "uncategorized", expected_revision: 0, name: "别的" }), { code: "jelly.invalid" });
-  const recolored = (await f.bound.invoke(a.saveCategory, { id: "uncategorized", expected_revision: 0, color: "#123456" })).category;
+  await assert.rejects(f.bound.invoke(a.saveCategory, { id: "uncategorized", read_revision: 0, name: "别的" }), { code: "jelly.invalid" });
+  const recolored = (await f.bound.invoke(a.saveCategory, { id: "uncategorized", read_revision: 0, color: "#123456" })).category;
   assert.equal(recolored.revision, 1);
-  await assert.rejects(f.bound.invoke(a.saveCategory, { id: category.id, expected_revision: 0, color: "#000000" }), { code: "jelly.conflict" });
-  await assert.rejects(f.bound.invoke(a.saveCategory, { id: category.id, color: "#000000" }), { code: "jelly.invalid" });
+  // #75 (was: refused as jelly.conflict / jelly.invalid): a save on an older read lands; a name both sides changed differently
+  // keeps the person's and puts the other beside it, colour and order are written as given.
+  await f.service.invoke({ ...f.caller, audience: "agent" }, a.saveCategory, { id: category.id, read_revision: 1, read_name: "工作", name: "公司" });
+  const merged = (await f.bound.invoke(a.saveCategory, { id: category.id, read_revision: 1, read_name: "工作", name: "工作室", color: "#000000" })).category;
+  assert.deepEqual([merged.name, merged.other_name, merged.color, merged.revision], ["工作室", "公司", "#000000", 3]);
+  assert.equal((await f.bound.invoke(a.saveCategory, { id: category.id, read_revision: 1, color: "#3366CC" })).category.other_name, "公司", "a save that leaves the name keeps the other one shown");
+  // No read revision is an intended whole replacement: written as given, and a name save clears what was shown.
+  const whole = (await f.bound.invoke(a.saveCategory, { id: category.id, name: "工作" })).category;
+  assert.deepEqual([whole.name, whole.other_name, whole.revision], ["工作", null, 5]);
+  // The person kept the name they read while it was renamed elsewhere: the other name is taken, nothing to show.
+  await f.service.invoke({ ...f.caller, audience: "agent" }, a.saveCategory, { id: category.id, name: "公司" });
+  const unchanged = (await f.bound.invoke(a.saveCategory, { id: category.id, read_revision: 5, read_name: "工作", name: "工作" })).category;
+  assert.deepEqual([unchanged.name, unchanged.other_name], ["公司", null]);
   const { item } = await f.bound.invoke(a.createItem, { item: { title: "评审", start_date: "2026-09-02", category_id: category.id } });
   const { series } = await f.bound.invoke(a.createSeries, { series: { title: "周会", start_date: "2026-09-07", weekdays: [1] } });
   await f.bound.invoke(a.updateSeries, { id: series.id, original_date: "2026-09-14", scope: "onlyThis", patch: { category_id: category.id } });
@@ -184,11 +195,11 @@ test("an occurrence moved before its series' first date still shows in the range
   assert.deepEqual((await f.month()).items.map(entry => [entry.id, entry.start_date, entry.end_date]), [[`${series.id}@2026-10-05`, "2026-09-25", "2026-09-25"]]);
 });
 
-test("notes keep plain text or Markdown, pin to a day, list by day or words, refuse a stale save and come back after delete", async t => {
+test("notes keep plain text or Markdown, pin to a day, list by day or words, merge a stale save by line and come back after delete", async t => {
   const f = fixture(t);
   const calendarBeforeNotes = await f.month();
   const { note } = await f.bound.invoke(a.saveNote, { title: "周一", body: "# 要点\n\n- 订会议室", day: "2026-09-07" });
-  await f.service.invoke({ ...f.caller, audience: "agent" }, a.saveNote, { expected_revision: 0, title: "随想", body: "没有日期" });
+  await f.service.invoke({ ...f.caller, audience: "agent" }, a.saveNote, { read_revision: 0, title: "随想", body: "没有日期" });
   assert.deepEqual((await f.bound.invoke(a.notes, { day: "2026-09-07" })).notes.map(row => row.id), [note.id]);
   assert.deepEqual((await f.bound.invoke(a.notes, { day: null })).notes.map(row => row.title), ["随想"]);
   assert.deepEqual((await f.bound.invoke(a.notes, { query: "会议室" })).notes.map(row => [row.id, row.excerpt]), [[note.id, "# 要点 - 订会议室"]]);
@@ -199,14 +210,32 @@ test("notes keep plain text or Markdown, pin to a day, list by day or words, ref
   assert.deepEqual(await f.bound.invoke(a.noteDays, { start: "2026-09-08", end: "2026-09-30" }), { days: [] });
   await assert.rejects(f.bound.invoke(a.noteDays, { start: "2026-09-08", end: "2026-09-07" }), { code: "jelly.invalid" });
   assert.equal((await f.bound.invoke(a.notes, { limit: 1 })).notes.length, 1);
-  const saved = (await f.bound.invoke(a.saveNote, { id: note.id, expected_revision: 1, body: "改过" })).note;
-  assert.deepEqual([saved.title, saved.body, saved.day, saved.revision], ["周一", "改过", "2026-09-07", 2]);
-  await assert.rejects(f.bound.invoke(a.saveNote, { id: note.id, expected_revision: 1, body: "旧稿" }), { code: "jelly.conflict" });
-  await assert.rejects(f.bound.invoke(a.saveNote, { id: note.id, body: "没带版本" }), { code: "jelly.invalid" });
+  const read = note.body;
+  const saved = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: 1, read_body: read, body: "# 要点\n\n- 订会议室\n- 带投影" })).note;
+  assert.deepEqual([saved.title, saved.body, saved.day, saved.revision, saved.body_marks], ["周一", "# 要点\n\n- 订会议室\n- 带投影", "2026-09-07", 2, []]);
+  // #75 (was: refused as jelly.conflict): a save on revision 1 lands on revision 2. A line only the other side changed takes
+  // theirs; the line both changed keeps the person's with the other's right after it, marked; nothing goes into the title.
+  const merged = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: 1, read_body: read, body: "# 要点（周一）\n\n- 订大会议室" })).note;
+  assert.equal(merged.body, "# 要点（周一）\n\n- 订大会议室\n- 订会议室\n- 带投影");
+  assert.deepEqual([merged.revision, merged.body_marks, merged.other_title], [3, [{ start: 3, text: "- 订会议室\n- 带投影" }], null]);
+  // Without the read text the lines both share stand in for it: nothing either side holds is lost.
+  const unread = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: 2, body: "# 要点（周一）\n\n- 另起一行" })).note;
+  assert.equal(unread.body, "# 要点（周一）\n\n- 另起一行\n- 订大会议室\n- 订会议室\n- 带投影");
+  // A title both sides changed differently keeps the person's and shows the other beside it until the next title save.
+  await f.service.invoke({ ...f.caller, audience: "agent" }, a.saveNote, { id: note.id, read_revision: 4, read_title: "周一", title: "周一例会" });
+  const titled = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: 4, read_title: "周一", title: "周一晨会" })).note;
+  assert.deepEqual([titled.title, titled.other_title, titled.body], ["周一晨会", "周一例会", unread.body]);
+  // Marks follow the text: lines the person later changes or deletes are no longer marked.
+  const edited = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: 6, read_body: titled.body, body: "前言\n" + titled.body.replace("- 订会议室\n", "") })).note;
+  assert.deepEqual(edited.body_marks, [], "the marked run lost a line, so it is no longer the other side's text");
+  assert.equal(edited.other_title, "周一例会", "a save that leaves the title keeps the other one shown");
+  // No read revision is an intended whole replacement: written as given, no merge.
+  const whole = (await f.bound.invoke(a.saveNote, { id: note.id, title: "周一", body: "改过" })).note;
+  assert.deepEqual([whole.title, whole.other_title, whole.body, whole.body_marks], ["周一", null, "改过", []]);
   const { restore } = await f.bound.invoke(a.deleteNote, { id: note.id });
   await assert.rejects(f.bound.invoke(a.note, { id: note.id }), { code: "jelly.not_found" });
   // A stale whole save of a note deleted elsewhere does not create it again.
-  await assert.rejects(f.bound.invoke(a.saveNote, { id: note.id, expected_revision: 2, body: "删了还写" }), { code: "jelly.not_found" });
+  await assert.rejects(f.bound.invoke(a.saveNote, { id: note.id, read_revision: 2, body: "删了还写" }), { code: "jelly.not_found" });
   await f.bound.invoke(a.restore, { rows: restore });
   assert.equal((await f.bound.invoke(a.note, { id: note.id })).note.body, "改过");
 });

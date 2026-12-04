@@ -65,13 +65,18 @@ test("T405-FULL17-D query delegation removes stage metadata before target availa
   }
 });
 
-for (const missing of ["caller-permission", "direct-ref", "nested-ref", "source-grant", "source-declaration", "consumes"] as const) {
+// Batch 113 W1-f ①b: each refusal names its reason. A target the nested caller may not see (the person's own permission, the run's allow-list,
+// the plugin's grant or declared permission) is not in its directory at all, so it is the missing dependency; one it sees but may not keep or
+// did not declare consuming is forbidden.
+const QUERY_REFUSALS = { "caller-permission": "actions.dependency_missing", "direct-ref": "actions.dependency_missing", "nested-ref": "actions.forbidden",
+  "source-grant": "actions.dependency_missing", "source-declaration": "actions.dependency_missing", consumes: "actions.forbidden" } as const;
+for (const missing of Object.keys(QUERY_REFUSALS) as Array<keyof typeof QUERY_REFUSALS>) {
   test(`AQD-01 ${missing} refuses query delegation without delivering or storing content`, async t => {
     const probe = queryProbe(`query-${missing}`, "project", missing !== "source-declaration", missing !== "consumes");
     const s = await setup(t, probe, missing !== "source-grant");
     const caller = { ...s.caller, permissions: missing === "caller-permission" ? ["storage:private"] : s.caller.permissions,
       allowed_actions: [{ ...probe.action, provider_id: probe.id }, ...(missing === "direct-ref" ? [] : [pagesContentActions.read]), ...(missing === "nested-ref" ? [] : [pagesActions.get])] };
-    await assert.rejects(s.read(caller));
+    await assert.rejects(s.read(caller), { code: QUERY_REFUSALS[missing] });
     assert.equal(probe.contexts.at(-1)!.services!.storage!.get("delivered"), null);
   });
 }

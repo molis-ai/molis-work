@@ -7,6 +7,5 @@ export function codingTranscriptBundle() {
 }
 
 export async function mountCodingTranscript(page: ChromePage) {
-  await page.evaluate(`globalThis.codingTranscript = (${codingTranscriptBundle()})({ readText: globalThis.t.text, turns: document.body,
-    lifetime: { listen: (target, event, listener) => target.addEventListener(event, listener) } }); true`);
+  await page.evaluate(`globalThis.codingTranscript = (${codingTranscriptBundle()})({ readText: globalThis.t.text }); true`);
 }

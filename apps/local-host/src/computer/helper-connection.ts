@@ -5,6 +5,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { computerErrors, helperFailure, markHelper } from "./computer-errors.js";
 import { eachListener } from "../host-log.js";
 
@@ -136,8 +137,9 @@ export class HelperConnection {
     });
     const args = ["--socket", this.socketPath, "--token", this.token];
     const launch = this.options.launch ?? ((appPath: string, launchArgs: readonly string[]) => {
-      // LaunchServices, not a child process: the helper must be its own responsible process (D09).
-      const child = spawn("/usr/bin/open", ["-n", "-g", appPath, "--args", ...launchArgs], { stdio: "ignore" });
+      // LaunchServices, not a child process: the helper must be its own responsible process (D09). `open` itself gets the person's
+      // environment without the Host's own variables (S-103).
+      const child = spawn("/usr/bin/open", ["-n", "-g", appPath, "--args", ...launchArgs], { stdio: "ignore", env: hostChildEnvironment(process.env) });
       child.on("error", () => undefined);
       child.unref();
     });

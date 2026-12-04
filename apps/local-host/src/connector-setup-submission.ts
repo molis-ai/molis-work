@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { assertConnectorAuthorizationPending, assertConnectorSetup, beginConnectorAuthorization, finishConnectorAuthorization, prepareInstalledCliAuthorization, type ConnectorSetupPlan } from "./connector-authorization-status.js";
+import { assertConnectorAuthorizationPending, assertConnectorSetup, beginConnectorAuthorization, finishConnectorAuthorization, type ConnectorSetupPlan } from "./connector-authorization-status.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
 import { submitConnectorActivation } from "./connector-authorization-commit.js";
 import type { ConnectorActivation } from "./connector-activation.js";
@@ -19,7 +19,6 @@ export function startConnectorSetupSubmission(home: string, requestId: string | 
   const state = randomBytes(32).toString("base64url");
   beginConnectorAuthorization(home, state, actual.connection_id ?? "", actual.service_id, Date.now(), requestId);
   return { assertCurrent: () => assertConnectorAuthorizationPending(home, state),
-    installed: () => prepareInstalledCliAuthorization(home, state),
     submit: (completion: ConnectorActivation) => submitConnectorActivation(home, state, completion),
     fail: () => finishConnectorAuthorization(home, state, "failed") };
 }

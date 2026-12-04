@@ -29,8 +29,10 @@ function base(r:SyncPortableRow){
 }
 function table(columns:unknown,rows:unknown){
   check(Array.isArray(columns)&&Array.isArray(rows));const ids=new Set<string>(),rowIds=new Set<string>();
-  columns.forEach((c,i)=>{check(c&&Object.keys(c).sort().join(',')==='id,name,order,type'&&typeof c.id==='string'&&c.id.trim().length>0&&!ids.has(c.id)&&typeof c.name==='string'&&c.name.trim().length>0&&c.order===i+1&&['text','number','date'].includes(c.type));ids.add(c.id);});
-  for(const r of rows){check(r&&Object.keys(r).sort().join(',')==='cells,id'&&typeof r.id==='string'&&r.id.trim().length>0&&!rowIds.has(r.id));rowIds.add(r.id);check(r.cells&&typeof r.cells==='object'&&!Array.isArray(r.cells)&&Object.keys(r.cells).length===ids.size&&Object.entries(r.cells).every(([k,v])=>ids.has(k)&&typeof v==='string'));}
+  // The merge stamps (packages/plugin-sdk item-merge) ride on every column and row.
+  const stamped=(item:Record<string,unknown>,keys:readonly string[])=>Object.keys(item).every(k=>[...keys,'added_at_version','changed_at_version'].includes(k))&&keys.every(k=>k in item)&&['added_at_version','changed_at_version'].every(k=>item[k]===undefined||(Number.isSafeInteger(item[k])&&Number(item[k])>=0));
+  columns.forEach((c,i)=>{check(c&&stamped(c,['id','name','order','type'])&&typeof c.id==='string'&&c.id.trim().length>0&&!ids.has(c.id)&&typeof c.name==='string'&&c.name.trim().length>0&&c.order===i+1&&['text','number','date'].includes(c.type));ids.add(c.id);});
+  for(const r of rows){check(r&&stamped(r,['cells','id'])&&typeof r.id==='string'&&r.id.trim().length>0&&!rowIds.has(r.id));rowIds.add(r.id);check(r.cells&&typeof r.cells==='object'&&!Array.isArray(r.cells)&&Object.keys(r.cells).length===ids.size&&Object.entries(r.cells).every(([k,v])=>ids.has(k)&&typeof v==='string'));}
 }
 function check(value:unknown):asserts value{if(!value)throw syncError("invalid",'数据表同步数据不合法');}
 

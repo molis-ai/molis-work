@@ -55,7 +55,7 @@ function seed(home: string, projectId: string): void {
 
   const forms = openFormStore(home, projectId);
   const form = forms.create({ title: "问卷" });
-  const question = forms.update(form.id, { questions: [{ type: "text", title: "你的手机号？" } as never], expected_version: form.version }).questions[0]!;
+  const question = forms.update(form.id, { questions: [{ type: "text", title: "你的手机号？" } as never], read_version: form.version }).questions[0]!;
   forms.publish(form.id);
   forms.submit(form.id, { [question.id]: `13800000${projectId.length}` }, { source: "fill" });
   forms.close();

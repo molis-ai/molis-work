@@ -142,6 +142,10 @@ export function riskCollection(projectId: string): PluginSyncCollectionDefinitio
   } };
 }
 
+/**
+ * Risk's only sync path: the passive one (`partitionSync`), which opens the library per operation. Its `start()` returns no `sync`
+ * on purpose, unlike Todo or Issues: Risk keeps no running replica of its own, so there is nothing for a live binding to add.
+ */
 export function riskSyncBindings(context: PartitionSyncContext): PluginSyncBinding[] {
   const scope = context.sync, service = context.services?.sync, projectId = context.project_id;
   if (!scope || !service || !projectId) return [];

@@ -133,7 +133,7 @@ server 库的表：`mw_server_identity`、`mw_members`、`mw_sessions`、`mw_pro
 当前个人版同步结构在主线平台／插件边界上维护空间归属与技术日志；业务字段仍归原 owner。开发前阶段项目库固定为干净第 1 版基线，改结构直接原地修改基线，零升级段。
 
 
-基线由各 owner 提供的建表语句组成（`apps/local-host/src/project-database-schema.ts` 的 `PROJECT_DATABASE_BASELINE`）；项目的身份是 `project_root` 的那一行，引用项目的外键指向它。平台可信决定与项目审批规则（`horizontal/permissions`，第 39 批）、项目指导（`modules/projects`，第 44 批）与要求认可（`modules/acceptance`，第 44 批）均在基线里；插件私有表（Goals、Feed、Coding、Inbox、Risk、Schedule）不在基线里，由各自插件的 Manifest `databases.project` 声明建（见下）：
+基线由各 owner 提供的建表语句组成（`apps/local-host/src/project-database-schema.ts` 的 `PROJECT_DATABASE_BASELINE`）；项目的身份是 `project_root` 的那一行，引用项目的外键指向它。平台可信决定与项目审批规则（`horizontal/permissions`，第 39 批）、项目指导（`modules/projects`，第 44 批）与要求认可（`modules/acceptance`，第 44 批）均在基线里；插件私有表（Goals、Feed、Coding、Inbox、Schedule）不在基线里，由各自插件的 Manifest `databases.project` 声明建（见下）：
 
 | owner | 段 | 表 |
 | --- | --- | --- |

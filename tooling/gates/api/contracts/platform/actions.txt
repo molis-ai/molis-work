@@ -6350,6 +6350,8 @@ export declare function isSearchEntriesSource(action: {
     output_type?: string;
 }): boolean;
 
+export declare const isSharedRefusalTextKey: (key: string) => boolean;
+
 export declare function isSubjectReader(action: Pick<ActionDefinition["action"], "input_type" | "output_type">): boolean;
 
 export declare const isWorkTerminalPromptAction: (action: {

@@ -246,6 +246,7 @@ test("IUI-22: a native route refusal that names the scene-mismatch words answers
   const server = await serveNativeHttp((request, response, url) => runWithLocale("en", () => handleFunctionsHttp(request, response, url, "/unused", { actions: refusing })));
   try {
     const refused = await server.post("/api/functions/f-1/configure", "{}");
+    assert.equal(refused.status, 400, "the refusal keeps the status of its kind");
     assert.equal(refused.body.code, "actions.binding_invalid");
     assert.equal(refused.body.text_key, "common.scene-mismatch.other_scene");
     assert.doesNotMatch(String(refused.body.error), /scene mismatch:/u, "the refusal reads the shared words");
@@ -285,6 +286,15 @@ test("a Runtime route answers a failure with the status of its kind: the platfor
     ["nor is a database driver's", Object.assign(new Error("disk I/O error"), { code: "ERR_SQLITE_ERROR" }), 500, "actions.execution_failed"],
   ];
   const id = "e5272148-2238-470f-849b-edffc3bc1e59";
+  // Batch 113: the words an in-process plugin's failure names leave its action door only when they are its own or the shared refusal words;
+  // any other key (the Host's `workbench.*`, a Host-only `common.error.*` sentence) is dropped there, so no Host exit can read it out.
+  const refused = (text_key: string) => new ActionError("failing.refused", "插件自己的拒绝", { kind: "invalid", text_key, text_args: { n: 1 } });
+  const words: Array<[string, ActionError, string | undefined]> = [
+    ["the Host's own words are not the plugin's to name", refused("workbench.mainline.error.item-missing"), undefined],
+    ["nor a Host-only common sentence", refused("common.error.account-session-expired"), undefined],
+    ["its own words pass", refused(`${id}.refused`), `${id}.refused`],
+    ["and so does a shared refusal word", refused("common.error.forbidden"), "common.error.forbidden"],
+  ];
   const fail: ActionDefinition<{ case: number }, never> = { capability_id: "failing.run", version: 1, operation: "command",
     action: { title: "失败", description: "按编号抛出一种失败", scope: "project", permissions: ["failing:write"], kind: "operation", effect: "local_write", audiences: ["user"], subject_kinds: [],
       input_schema: { type: "object", required: ["case"], properties: { case: { type: "integer" } } } } };
@@ -294,7 +304,7 @@ test("a Runtime route answers a failure with the status of its kind: the platfor
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [fail],
     routes: [{ route_id: "run", method: "POST", path: "/run", permission: "failing:write" }] },
     async start(context) {
-      return { kind: "app", actions: [{ ...fail, handle: (_caller, input) => { throw cases[input.case]![1]; } }],
+      return { kind: "app", actions: [{ ...fail, handle: (_caller, input) => { const n = (input as { case: number }).case; throw n < cases.length ? cases[n]![1] : words[n - cases.length]![1]; } }],
         routes: [bindPluginActionRoute(context, fail, request => request.body as { case: number }, "run")] };
     } };
   // The probe runs in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin), so its route is asked under that project's path.
@@ -305,6 +315,16 @@ test("a Runtime route answers a failure with the status of its kind: the platfor
     const body = await answer.json() as { code: string; error: unknown };
     assert.deepEqual([answer.status, body.code], [status, code], name);
     assert.equal(typeof body.error, "string", name);
+  }
+  const zh = JSON.parse(readFileSync(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8")) as { messages: Record<string, string> };
+  for (const [index, [name, , key]] of words.entries()) {
+    const answer = await request(`/api/plugins/${id}/run`, { method: "POST", body: { case: cases.length + index } });
+    const body = await answer.json() as { code: string; error: unknown; text_key?: string; text_args?: unknown };
+    assert.deepEqual([answer.status, body.code, body.text_key], [400, "failing.refused", key], name);
+    if (key === undefined) {
+      assert.equal(body.text_args, undefined, name);
+      for (const foreign of ["workbench.mainline.error.item-missing", "common.error.account-session-expired"]) assert.notEqual(body.error, zh.messages[foreign], name);
+    }
   }
 });
 
@@ -690,6 +710,8 @@ test("IUI-22: ActionError text_key and text_args localize across zh/en/ja at the
     assert.equal(unregistered.body.error, "Nope", "an unknown shared key reads as no key");
     const freeText = await routed({ error: "Nope", code: "actions.missing", text_key: "common.generated.formatted", text_args: { value: "Your account is locked, call 555-0100" } });
     assert.equal(freeText.body.error, "Nope", "a registered shared entry outside the refusal words carries free text, so it reads as no key");
+    const hostOnly = await routed({ error: "Nope", code: "actions.forbidden", text_key: "common.error.account-session-expired" });
+    assert.equal(hostOnly.body.error, "Nope", "a Host-only common error sentence is not a shared refusal word");
     const sharedWords = await routed({ error: "Nope", code: "actions.forbidden", text_key: "common.error.forbidden" });
     const padded = await routed({ error: "Nope", code: "actions.forbidden", text_key: " common.error.forbidden " });
     assert.notEqual(sharedWords.body.error, "Nope", "the shared error words are read");

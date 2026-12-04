@@ -471,6 +471,12 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **新子路径 `platform/credential-paths`：** `isCredentialPath(path)` 与 `CREDENTIAL_PATH_NAMES`，只回答「这个路径是不是凭据」，不带主体、不碰文件系统。名单与判法和 Prologue SDK 的 `hitsHardSensitive`（`packages/sdk/src/kernel/core/hard-sensitive.ts`）逐条一致，只有一份口径：同一个文件 AI 走 SDK 的文件工具和走 Work 动作得到同一个答案；要改先改 SDK。15 条：`.env`、`.p12`、`.pfx` 按结尾，`.pem` 按结尾且不是公开证书名、名字不含 `pub`，其余按整段（`.npmrc` `.netrc` `.git-credentials` `.pypirc` `.pgpass` `id_rsa` `id_ed25519` `id_ecdsa` `id_dsa` `.aws` `.ssh`）；`.env.example`/`.sample`/`.template` 除外。只看字面名：调用方传 `realpath` 之后的真实路径（与 `isPathInsideRoot` 同一份）。只对 AI、插件与外部工具生效，本人亲手选的照常可读；是否本人只按 `isDirectHuman(caller)`。
   - **对调用方：** 仓内只有 `tests/plugin-identity-permissions-contract.test.ts` 用到这些类型。统一权限服务（#2429）合入并同步 main 后按本合同接线；`ActionCallContext.principal` 与宿主内部调用选项上的签发主体都归 W1-e，本 PR 不加（插件看得见的 `HostCapabilityCallOptions` 不带它）。不新增错误码。
   - **快照：** `pnpm api:update` 重生 `contracts/platform/permissions.txt`，新增 `credential-paths.txt`。
+- **2026-12-04 第 113 批 C 批二：插件拒绝时能说的话收成「自己的 + 共用拒绝句」，宿主两条错误出口一个判据**（113 页「宿主两条错误出口合成一处」、#2610 增量评审两条建议）：只收窄，不新增放行。
+  - **`contracts/platform/actions`：** 新导出 `isSharedRefusalTextKey(key)`：共用拒绝句只有每类失败一句（`common.error.<kind>`，11 句，按 `ACTION_ERROR_KIND_NAMES`）与场景不匹配的话（`common.scene-mismatch.<code>`，按 `ACTION_SCENE_MISMATCHES`）。别的 `common.error.*`（账号、凭据、同步、升级、模型密钥等）只归宿主说。
+  - **`plugin-runtime`：** 插件动作与场景的门（`pluginActionProvider`、`pluginSceneHandler`）把插件抛出的失败与返回的不可用里、既不是自己前缀（`<text_prefix>.`）也不是共用拒绝句的 `text_key`/`text_args` 去掉（失败重建为同码、同类、同 details、同 message 的 `ActionError`）；新导出 `platformRefusal(error)`：宿主自己在插件调用外围报的失败（扩展进程「插件没有响应」）照原样过门。
+  - **`apps/local-host`：** 路由回答体的出口（`sharedRefusalWords`）改用 `isSharedRefusalTextKey`，删 `PLUGIN_BODY_TEXT_PREFIXES`；抛出的出口照旧读已登记的键——插件的键已在门上滤过，两条出口同一判据。
+  - **对调用方：** 插件借用宿主句子或别家键的拒绝改显示它自己的 message（按语言再兜底成按类的一句）；插件转抛宿主动作的失败时同样不再带宿主的话。仓内插件无此用法。不新增错误码。
+  - **快照：** `pnpm api:update` 重生 `contracts/platform/actions.txt`。
 - **2026-12-04 第 113 批 C7：来源的拉取拿到本人选的账号 `ConnectorCallControl.account`，安装确认单带回集成包的来源**（S-95、S-104；统筹 12-04 裁定账号放在每次调用的 `control` 上、自带与外装同一个对象）：只新增可选成员、恢复 X-2a 暂撤的告知，开发前阶段不留兼容。
   - **`contracts/services/connector-host`：** `ConnectorCallControl` 加可选 `account?: SourceAccountClient`；新接口 `SourceAccountClient { request(Omit<PluginConnectionRequest, "record_key" | "signal">), describe() }`。只在来源的拉取（`poll`）上给，来源检查（`health`）在 N9 才给。只许 GET、HEAD；没有槽名、记录键、连接 ID 与令牌，调用结束后函数不再可用。
   - **`contracts/platform/plugin-integrations`：** `connection_services[].origins` 的说明改为「已装集成包、平台请求表没有的服务」才算数，跟着安装记录走（不再写发布者）。形状不变。

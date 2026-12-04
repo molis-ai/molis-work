@@ -34,6 +34,16 @@ const webSearch = ({ id: connectorId, web_search }: CatalogConnectorSpec): WebSe
   failure: error => error instanceof CatalogLiveError ? error : null,
 };
 
+/** One package's services joined by name; the same name declared twice is a build mistake, as the Host's merge across packages treats it. */
+const disjoint = <T>(what: string, ...parts: readonly Readonly<Record<string, T>>[]): Readonly<Record<string, T>> => {
+  const result: Record<string, T> = {};
+  for (const part of parts) for (const [service, value] of Object.entries(part)) {
+    if (Object.hasOwn(result, service)) throw new Error(`the official integrations declare the ${what} of ${service} twice`);
+    result[service] = value;
+  }
+  return Object.freeze(result);
+};
+
 /** The documents' refusal of a credential, by its own code. */
 const DOCUMENT_REFUSED = externalDocumentErrors.needs_auth("").code;
 
@@ -59,12 +69,12 @@ export const drivers: IntegrationDrivers = Object.freeze({
     ...gmailDrivers.integrations(ports),
     ...catalogIntegrations(ports),
   ],
-  accounts: { ...githubDrivers.accounts, ...gmailDrivers.accounts, ...byService(account) },
+  accounts: disjoint<AccountDriver>("account", githubDrivers.accounts, gmailDrivers.accounts, byService(account)),
   documents: {
     read: ({ source, url }, ports) => readExternalDocument({ source: source as ExternalDocumentSource, url }, ports),
     refused: error => error instanceof ActionError && error.code === DOCUMENT_REFUSED,
   },
-  marks: { ...githubDrivers.marks, ...gmailDrivers.marks, ...CATALOG_MARKS, lark: CATALOG_MARKS.feishu! },
+  marks: disjoint<string>("mark", githubDrivers.marks, gmailDrivers.marks, CATALOG_MARKS, { lark: CATALOG_MARKS.feishu! }),
   web_search: byService(webSearch),
   cli: CATALOG_CLI_DRIVERS,
   local_mcp_servers: CATALOG_LOCAL_MCP_SERVERS,

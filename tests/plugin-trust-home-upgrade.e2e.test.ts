@@ -14,7 +14,7 @@ import { person, ref } from "./fixtures/home-sandbox.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-test("RAC-2619 real signed File previews of an integration package for initial installation and Home upgrade; cancel writes nothing; the confirmed upgrade's own origins take effect", { skip: process.platform !== "darwin", timeout: 150_000 }, async t => {
+test("RAC-2619 S-95 C7 real signed File previews show exact origins for initial installation and Home upgrade; cancel writes nothing; the confirmed upgrade's own origins take effect", { skip: process.platform !== "darwin", timeout: 150_000 }, async t => {
   const executable = requiredHeadlessTestBrowser();
   const directory = await mkdtemp(join(tmpdir(), "t141-browser-"));
   let browser: ChromeHarness | undefined;
@@ -27,7 +27,7 @@ test("RAC-2619 real signed File previews of an integration package for initial i
   await Promise.all([browser.event("Page.domContentEventFired"), page.command("Page.navigate", { url: f.origin + `/projects/${project.project_id}/settings/plugins` })]);
   await page.wait("!!document.querySelector('[data-plugin-trust-pick]')");
   const publisher = newPublisher(), first = integrationPackage(publisher), pluginId = first.payload.manifest.plugin_uuid;
-  const next = integrationPackage(publisher, { version: "1.1.0", origins: ["https://new.example.com", "https://second.example.com"],
+  const next = integrationPackage(publisher, { version: "1.1.0", title: "New feed <b>plain</b>", origins: ["https://new.example.com", "https://second.example.com"],
     code: integrationCode(pluginId, "1.1.0", "v2") });
   const select = async (bundle: typeof first, name: string) => {
     const file = join(directory, name + ".json"); await writeFile(file, JSON.stringify(bundle));
@@ -47,13 +47,16 @@ test("RAC-2619 real signed File previews of an integration package for initial i
   };
   const before = await written();
   await select(first, "first-cancel");
-  assert.match(await text(), /Feed probe/);
+  assert.match(await text(), /Feed probe/); assert.match(await text(), /Example feed/); assert.match(await text(), /example-feed/);
+  assert.ok((await text()).includes("https://api.example-feed.com"));
   await cancel(); assert.deepEqual(await written(), before);
   await select(first, "first-install"); await confirm();
   const installed = await written(); assert.equal(installed.record!.version, "1.0.0");
   await select(next, "upgrade-cancel");
   const shown = await text();
   assert.match(shown, /1\.0\.0/); assert.match(shown, /1\.1\.0/);
+  for (const value of ["New feed <b>plain</b>", "example-feed", "https://new.example.com", "https://second.example.com"]) assert.ok(shown.includes(value), value);
+  assert.equal(await page.evaluate("document.querySelectorAll('[data-plugin-trust-preview] b').length"), 0, "service titles are text, never markup");
   await cancel(); assert.deepEqual(await written(), installed);
   const screenshots = join(process.cwd(), ".impeccable/qa/review/t141"); if (shouldSaveReviewScreenshots()) await mkdir(screenshots, { recursive: true });
   for (const locale of ["zh", "en"] as const) {
@@ -61,6 +64,7 @@ test("RAC-2619 real signed File previews of an integration package for initial i
     await page.wait("document.querySelector('[data-plugin-trust-list]')?.innerText.includes('1.0.0')");
     await select(next, "upgrade-" + locale);
     assert.match(await text(), /1\.1\.0/);
+    assert.ok((await text()).includes(locale === "zh" ? "可访问的服务地址" : "Service addresses it may access"));
     for (const width of [1440, 1024, 390]) {
       await page.viewport(width, 1000, width === 390);
       for (const theme of ["light", "dark"]) {
@@ -92,5 +96,6 @@ test("RAC-2619 real signed File previews of an integration package for initial i
   await Promise.all([browser.event("Page.domContentEventFired"), page.command("Page.reload")]);
   await page.wait("document.querySelector('[data-plugin-trust-list]')?.innerText.includes('1.0.0')");
   await select(signedPackage(projectPublisher, (_files, manifest) => { manifest.upgrade_compatibility = { compatible_from_versions: ["1.0.0"] }; }, { version: "1.1.0" }), "project-upgrade");
-  assert.match(await text(), /1\.0\.0/); assert.match(await text(), /1\.1\.0/); await cancel();
+  assert.match(await text(), /1\.0\.0/); assert.match(await text(), /1\.1\.0/);
+  assert.ok(!(await text()).includes("Service addresses it may access"), "an app with no origins has no empty service group"); await cancel();
 });

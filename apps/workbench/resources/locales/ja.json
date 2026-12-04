@@ -6095,6 +6095,7 @@
     "workbench.settings-plugins.revoked-date": "{date}に取り消し済み",
     "workbench.settings-plugins.running": "実行中",
     "workbench.settings-plugins.memory-scene-after-restart": "このプラグインは独自の作業傾向を記憶します。インストール後、Molis Workを開き直すと記録が始まります。",
+    "workbench.settings-plugins.service-addresses-may-access": "アクセス可能なサービスアドレス",
     "workbench.settings-plugins.shipped-molis-work": "Molis Work同梱",
     "workbench.settings-plugins.signed-id": "署名者{id}",
     "workbench.settings-plugins.switch-plugin-off": "このプラグインを無効化しますか？",

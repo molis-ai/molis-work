@@ -32,7 +32,9 @@ import { RELEASE_PACKAGE_IDS } from './host-plugin-ids.js';
 import { assertUpgradeOf, upgradeRefusal } from './package-upgrade.js';
 import { isPendingUninstall } from './installed-plugin-lifecycle.js';
 import { installedPluginViews, jobViews, permissionViews, type InstalledPluginEntry } from './plugin-installed-view.js';
-import { assertConnectorText } from "./connector-words.js";
+import { assertConnectorText, connectorWords } from "./connector-words.js";
+import { CONNECTOR_REQUEST_SERVICES } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { validateInstalledHomeSchema } from './installed-plugin-libraries.js';
 import { assertSurfacePresentation, withSurfacePresentationCheck, type SurfaceInstallCatalog } from './surface-installation.js';
 import { bundledPackagesDirectory, readBundledPackages, releasePackageIds } from './bundled-packages.js';
@@ -129,6 +131,12 @@ export interface PluginInstallPreviewResult {
   requires?: PluginRequirementPreview[];
   /** The package declares a scene this running Molis Work does not list yet: its memories in that scene start after the next restart (BL-b44-coding-scene-enum). */
   memory_scene_after_restart?: true;
+  /**
+   * Only an integration package's: per service it declares that the platform's request table does not have, the exact origins its requests
+   * with the person's account may reach (S-95, C7). They are what the installation keeps: another set comes only with another package and
+   * its own preview. A service the table has is sent only by the table's definition, so it is not listed.
+   */
+  origins?: Array<{ service_id: string; title: string; origins: string[] }>;
 }
 
 /** One of a Manifest's `requires`, as the preview says it: an unmet required one makes its Skills unavailable, an unmet optional one only less. */
@@ -284,8 +292,11 @@ export class PluginInstallService {
     if (caller) await caller.beforeEffect();
     assertInstallAuthority(caller);
     const preview_id = randomUUID();
+    const word = connectorWords(pluginTextOwner(manifest), pkg.localePacks);
+    const origins = (manifest.connection_services ?? []).flatMap(service => service.origins?.length && !Object.hasOwn(CONNECTOR_REQUEST_SERVICES, service.service_id)
+      ? [{ service_id: service.service_id, title: word(service.title), origins: [...service.origins] }] : []);
     const view: PluginInstallPreviewResult = { preview_id, name, runtime_scope, kept_data_incompatible: Boolean(kept.home || kept.project), ...(skills.length ? { skills } : {}), ...(skill_scenes ? { skill_scenes } : {}), ...(requires.length ? { requires } : {}),
-      ...(this.ports.sceneAfterRestart?.(manifest.memory_scene) ? { memory_scene_after_restart: true as const } : {}),
+      ...(this.ports.sceneAfterRestart?.(manifest.memory_scene) ? { memory_scene_after_restart: true as const } : {}), ...(origins.length ? { origins } : {}),
       publisher: { publisher_id: manifest.publisher.publisher_id, key_id, ...(this.ports.localSigner?.keyId() === key_id ? { local: true as const } : {}) },
       preview: { plugin_id: manifest.plugin_uuid, version: manifest.version, trust: 'pinned', publisher_signature: manifest.publisher.signature, publisher_pinned: true,
         permissions: permissionViews(manifest, resolve), declarations: declarationsNeedingConsent(manifest, () => undefined), jobs: jobViews(manifest) } };

@@ -2,11 +2,11 @@ import { existsSync } from "node:fs";
 import { setTimeout as pause } from "node:timers/promises";
 import { ActionError, defineErrorCodes, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
-import type { PluginConnectionDescription, PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import { PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionDescription, type PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { CONNECTOR_REQUEST_SERVICES, type ConnectorRequestService } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { pluginBindingScope, type ConnectorConnectionStore } from "@molis-ai/molis-work-service-connector-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { currentPluginInvocation, type PluginConnectionDispatch, type PluginConnectionsPort, type PluginConnectionTarget } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginInvocation, type PluginConnectionDispatch, type PluginConnectionsPort, type PluginConnectionTarget, type SourceAccountPort } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveApiConnection } from "./connector-access.js";
 import { lastConnectorCheck, withConnectorConnections } from "./connector-connection-store.js";
 import { withConnectorRequest } from "./connector-lifecycle.js";
@@ -104,6 +104,57 @@ export function createPluginConnectionsPort(home: string, options: PluginConnect
     },
     release(target) {
       if (existsSync(homeSqlitePath(home, "connectors"))) withConnectorConnections(home, store => store.unbind(targetScope(target), target.plugin_id, target.slot_id));
+    },
+  };
+}
+
+/** One source call's account as the Host read it when the call began (`connector-source-pull.ts`), and the registry's scope for it. */
+export interface SourceAccountCall {
+  readonly connection_id: string;
+  readonly service_id: string;
+  /** The origins the integration's own package declared for the service; used only when the platform's request table has no such service. */
+  readonly origins?: readonly string[];
+  /** The installation the call runs as; a connection pinned to another is refused (T-134). */
+  readonly install_id: string | undefined;
+  granted(permission: string): boolean;
+}
+
+/**
+ * The Host's side of a source call's account (S-95, C7): the connection the person chose for the source, which the pull read when it
+ * began; nothing is looked up by slot and nothing is bound. The service is the platform's when its request table has it, whatever the
+ * package declared under the same name; otherwise the origins the integration's own package declared for it, sent with the account's
+ * token as a bearer and never refreshed. Everything else is a slot's rule (`createPluginConnectionsPort`): only those origins, only public
+ * addresses, redirects followed only where the request itself may go, and a connection that is gone, disabled, disconnected, of another
+ * service or pinned to another installation refused rather than sent without its credential. The integration's installation must hold
+ * `connections:use`, asked on every use.
+ */
+export function sourceAccountRequests(home: string, call: SourceAccountCall, options: PluginConnectionsPortOptions = {}): SourceAccountPort {
+  const service = Object.hasOwn(CONNECTOR_REQUEST_SERVICES, call.service_id) ? CONNECTOR_REQUEST_SERVICES[call.service_id]!
+    : call.origins?.length ? { origins: [...call.origins], credential: { token: "bearer" }, refresh: "none" } satisfies ConnectorRequestService : undefined;
+  const granted = () => {
+    if (!call.granted(PLUGIN_CONNECTIONS_PERMISSION)) throw new ActionError("actions.forbidden", "这个集成插件通过账号发请求的权限没有开启，可以在插件设置里打开",
+      { details: { permissions: [PLUGIN_CONNECTIONS_PERMISSION] } });
+  };
+  const install_id = call.install_id ?? "";
+  return {
+    async request(dispatch) {
+      granted();
+      if (!service) throw pluginRequestErrors.service_unknown(`服务 ${call.service_id} 既不在平台的请求表里，插件也没有写它的来源`);
+      const what = "来源的账号", origin = reachable(service, dispatch.url, what);
+      // A Home that has never saved an account has no connection to name; reading must not create its registry.
+      if (!existsSync(homeSqlitePath(home, "connectors"))) throw pluginRequestErrors.connection_unavailable("来源的账号已不可用，请在来源上重新选择");
+      const connection = withConnectorConnections(home, store => usableConnection(home, store, call.connection_id, call.service_id, service, origin, install_id));
+      return sendThrough(home, call.service_id, service, connection, dispatch, what, options);
+    },
+    describe() {
+      granted();
+      if (!existsSync(homeSqlitePath(home, "connectors"))) return { bound: true, state: "disconnected" };
+      return withConnectorConnections(home, store => {
+        const connection = store.get(call.connection_id);
+        if (!connection || pinnedToAnother(store, connection.connection_id, install_id)) return { bound: true, state: "disconnected" as const };
+        return { bound: true, display_name: connection.display_name,
+          state: connection.service_id === call.service_id ? shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) : "disconnected" };
+      }, true) ?? { bound: true, state: "disconnected" };
     },
   };
 }

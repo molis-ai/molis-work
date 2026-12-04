@@ -1,0 +1,373 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:https";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { randomUUID } from "node:crypto";
+import type { IntegrationProviderPort, PluginContribution, PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginConnectionServiceDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { ConnectorCallControl, SourceAccountClient } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { createConnectorSourcePort, homeIntegrationRegistry, IntegrationRegistry, PluginInstallService, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { definePollingIntegrationPlugin, parsePluginManifest, pollingIntegrationBinding } from "@molis-ai/molis-work-plugin-sdk";
+import { integrationPackage } from "./fixtures/home-upgrade-source.js";
+import { newPublisher } from "./fixtures/code-package.js";
+
+// S-95 (C7): an installed integration package's source reaches the account the person chose for it only through the call's own
+// `control.account`. The Host adds the credential; the package never holds it, never names a connection, and reaches only what the
+// platform's request table or its own installation declared. Every test asserts the refusal itself and what the stand-in service saw.
+
+const SERVICE = "example-feed", HOST = "api.example-feed.com", ORIGIN = `https://${HOST}`, BEARER = "fixture-bearer-for-s95-c7";
+const APP = "6f4f6a3e-2f38-4c84-9d0b-1b7a3c9e0c51", APP_INSTALL = "install-app-consuming-source", PROJECT = "p-1";
+const code = (expected: string) => (error: unknown) => (error as { code?: string } | undefined)?.code === expected;
+
+interface Seen { host: string | undefined; port: string | undefined; path: string | undefined; method: string | undefined; authorization: string | undefined }
+
+async function standIn(t: TestContext, hosts: readonly string[]) {
+  const dir = await mkdtemp(join(tmpdir(), "source-account-")); t.after(() => rm(dir, { recursive: true, force: true }));
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", `/CN=${hosts[0]}`, "-addext", `subjectAltName=${hosts.map(host => `DNS:${host}`).join(",")}`,
+    "-keyout", join(dir, "key.pem"), "-out", join(dir, "cert.pem")], { stdio: "ignore" });
+  const [key, cert] = await Promise.all([readFile(join(dir, "key.pem")), readFile(join(dir, "cert.pem"))]);
+  const seen: Seen[] = [];
+  const server = createServer({ key, cert }, (request, response) => {
+    const [host, port] = (request.headers.host ?? "").split(":");
+    seen.push({ host, port, path: request.url, method: request.method, authorization: request.headers.authorization });
+    const redirect = /^\/redirect\?to=(.+)$/u.exec(request.url ?? "")?.[1];
+    if (redirect) { response.writeHead(302, { location: decodeURIComponent(redirect) }); response.end(); return; }
+    response.writeHead(200, { "content-type": "application/json", "set-cookie": "session=fixture" });
+    response.end(JSON.stringify({ items: [{ id: "n1" }] }));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
+  const testServer = { port: (server.address() as AddressInfo).port, ca: cert };
+  const lookup = (_host: string, callback: (error: Error | null, addresses: Array<{ address: string; family: number }>) => void) => callback(null, [{ address: "127.0.0.1", family: 4 }]);
+  return { seen, testServer, lookup };
+}
+
+function packageManifest(plugin_id: string, service: Partial<PluginConnectionServiceDeclaration> & { service_id: string }): PluginManifest {
+  return {
+    plugin_uuid: plugin_id, version: "1.0.0", name: "Feed package", kind: "integration",
+    publisher: { publisher_id: "example", signature: "unsigned" },
+    entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
+    permissions: [{ permission: "connections:use", reason: "通过本人选的账号读取来源" }],
+    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, runtime: { scope: "home" },
+    connection_services: [{ title: "Example feed", group_id: "work", summary: "Example feed fixture", auth_kind: "token",
+      auth: { methods: [{ kind: "token", label: "Example token" }] }, capabilities: [{ label: "Feed 拉取", fulfillment: "live" }], ...service }],
+    integrations: [{ integration_id: service.service_id, kind: "source", service_id: service.service_id }],
+  } as PluginManifest;
+}
+
+type Sync = (control: ConnectorCallControl) => Promise<void | unknown>;
+
+/**
+ * A Home with an installed integration package attached in project `p-1`, its source bound by the person to a token connection of the
+ * service, and a pull port whose requests reach only the stand-in. `sync` runs inside the package's provider with the call's control.
+ */
+async function rig(t: TestContext, options: { service?: Partial<PluginConnectionServiceDeclaration> & { service_id: string }; grants?: Set<string>; privateAddresses?: boolean;
+  manifest?: Partial<PluginManifest> } = {}) {
+  const stand = await standIn(t, [HOST, "other.example-feed.com"]);
+  const home = await mkdtemp(join(tmpdir(), "source-account-home-")); t.after(() => rm(home, { recursive: true, force: true }));
+  const service = options.service ?? { service_id: SERVICE, origins: [ORIGIN] };
+  const plugin_id = randomUUID(), install_id = `install:${plugin_id}`, manifest = { ...packageManifest(plugin_id, service), ...options.manifest } as PluginManifest;
+  // `sync` runs with the call's control; what it returns, when anything, is the provider's answer instead of the one good item.
+  let sync: Sync = async () => {}, alive = true, synced = 0;
+  const presented: unknown[][] = [];
+  const provider: IntegrationProviderPort = {
+    type: "fixture",
+    async health() { return { ok: true, status: "connected", message: "ok" }; },
+    async sync(_input, control) {
+      synced += 1;
+      const answer = await sync(control!);
+      return (answer ?? { ok: true, mode: "live", items: [{ externalId: "n1", title: "t" }], cursor: "c1" }) as never;
+    },
+  };
+  const contribution = { kind: "integration", bind: () => pollingIntegrationBinding({ manifest, provider }),
+    presentSource(...args: unknown[]) { presented.push(args); return { home_url: null, conditional_request: "not-fetched" }; } } as PluginContribution;
+  const grants = options.grants ?? new Set(["connections:use"]);
+  const registry = await homeIntegrationRegistry(home);
+  const attach = async () => assert.equal(await registry.attach(manifest, install_id, () => contribution, () => alive, null, PROJECT, permission => grants.has(permission)), true);
+  await attach();
+  const requests = options.privateAddresses ? { lookup: stand.lookup, testServer: stand.testServer } : { lookup: stand.lookup, allowAddress: () => true, testServer: stand.testServer };
+  const port = createConnectorSourcePort({ home, registry: async () => registry, requests });
+  const target = { plugin_id: APP, install_id: APP_INSTALL, slot_id: "feed", service_id: service.service_id, project_id: PROJECT, record_key: "src-1" };
+  const connect = () => withConnectorConnections(home, store => store.createToken({ serviceId: service.service_id, displayName: "Work feed", token: BEARER }));
+  const bind = (connectionId: string, expectedConnectionId?: string) => withConnectorConnections(home, store => store.bind({
+    scopeId: pluginBindingScope(target), pluginId: APP, slotId: "feed", serviceId: service.service_id, connectionId, ...(expectedConnectionId ? { expectedConnectionId } : {}) }));
+  const account = connect();
+  bind(account.connection_id);
+  const abort = new AbortController();
+  const run = { signal: abort.signal, current() {}, async beforeEffect() {}, retainProvider() {} };
+  const pull = () => port.pull(target, { integration_id: service.service_id, cursor: null }, run);
+  const unbind = () => withConnectorConnections(home, store => store.unbind(pluginBindingScope(target), APP, "feed"));
+  /** Runs `step` with the call's account inside one pull and answers what it returned or threw, and the pull's own outcome. */
+  const within = async <T>(step: (account: SourceAccountClient, control: ConnectorCallControl) => Promise<T>) => {
+    let outcome: { value?: T; error?: unknown } = {};
+    sync = async control => {
+      try { outcome = { value: await step(control.account!, control) }; } catch (error) { outcome = { error }; }
+    };
+    const receipt = await pull().catch((error: unknown) => ({ failed: error }));
+    return { ...outcome, receipt };
+  };
+  return { ...stand, home, registry, manifest, plugin_id, install_id, account, connect, bind, unbind, attach, abort, within, grants, presented, pull,
+    setSync: (next: Sync) => { sync = next; }, setAlive: (value: boolean) => { alive = value; }, synced: () => synced };
+}
+
+test("S-95 C7 RAC-895: a source call's account sends a GET or HEAD to the package's declared origin with the person's credential, and nothing of it comes back", { timeout: 60_000 }, async t => {
+  const f = await rig(t);
+  const { value, receipt } = await f.within(async account => ({ got: await account.request({ url: `${ORIGIN}/feed?since=1` }), head: await account.request({ url: `${ORIGIN}/feed`, method: "HEAD" }), described: await account.describe() }));
+  assert.ok(value, JSON.stringify(receipt));
+  assert.equal(value.got.status, 200);
+  assert.equal(value.got.authenticated, true);
+  assert.deepEqual(JSON.parse(value.got.body), { items: [{ id: "n1" }] });
+  assert.deepEqual(f.seen.map(row => [row.host, row.method, row.path, row.authorization]), [[HOST, "GET", "/feed?since=1", `Bearer ${BEARER}`], [HOST, "HEAD", "/feed", `Bearer ${BEARER}`]]);
+  // What the package gets: the agreed response fields, no cookie, and a description of three fields that names no connection.
+  assert.deepEqual(Object.keys(value.got).sort(), ["authenticated", "body", "headers", "status"]);
+  assert.equal("set-cookie" in value.got.headers, false);
+  assert.deepEqual(value.described, { bound: true, display_name: "Work feed", state: "connected" });
+  const text = JSON.stringify({ value, receipt });
+  for (const secret of [BEARER, f.account.connection_id, f.account.credential_ref!]) assert.equal(text.includes(secret), false, secret);
+  // The pull reaches the plugin as any integration's: its events, through the account of its own call.
+  const result = (receipt as { result?: { ok?: boolean; events?: Array<{ provider_dedupe_id: string }> } }).result;
+  assert.equal(result?.ok, true, JSON.stringify(receipt));
+  assert.deepEqual(result?.events?.map(event => event.provider_dedupe_id), ["n1"]);
+});
+
+test("S-95 C7 RAC-895: a pull whose answer does not fit is refused whole, and nothing of it is taken", { timeout: 60_000 }, async t => {
+  const f = await rig(t);
+  for (const answer of [{ ok: true, mode: "live", items: [{ externalId: "", title: "t" }], cursor: "c" }, { ok: true, mode: "live", items: [{ externalId: "n1", title: "t", occurredAt: "not a date" }, { externalId: " ", title: "t" }], cursor: "c" }]) {
+    f.setSync(async () => answer);
+    await assert.rejects(f.pull(), code("connector.source_pull.provider_invalid"), JSON.stringify(answer));
+  }
+});
+
+test("S-95 C7 RAC-895 S-104 RAC-2524 RAC-2527: a source with no account, or whose account sends no bearer (a stdio protocol connection), is never handed to the package: the pull asks the person and nothing is sent", { timeout: 60_000 }, async t => {
+  const f = await rig(t);
+  const needsAuth = async () => {
+    const before = f.synced(), receipt = await f.pull();
+    assert.equal(receipt.result.ok, false);
+    assert.equal(!receipt.result.ok && receipt.result.failure, "needs_auth");
+    assert.equal(f.synced(), before, "the package's provider was not called");
+  };
+  // Pinned to this very installation, so only its kind refuses it.
+  const stdio = withConnectorConnections(f.home, store => {
+    const saved = store.saveProtocol({ connectionId: randomUUID(), serviceId: SERVICE, displayName: "Local MCP", credentialRef: null, transport: "stdio" } as never);
+    store.declarers.pin(saved.connection_id, { plugin_id: f.plugin_id, install_id: f.install_id, plugin_title: "Feed package" });
+    return saved.connection_id;
+  });
+  f.bind(stdio, f.account.connection_id);
+  await needsAuth();
+  f.unbind();
+  await needsAuth();
+  assert.deepEqual(f.seen, []);
+});
+
+test("S-95 C7: a source call's account is read-only: POST, PUT, PATCH and DELETE are refused and nothing is sent", { timeout: 60_000 }, async t => {
+  const f = await rig(t);
+  for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) {
+    const { error } = await f.within(account => account.request({ url: `${ORIGIN}/feed`, method, body: "{}" }));
+    assert.ok(code("plugin.connections_read_only")(error), `${method}: ${String(error)}`);
+  }
+  assert.deepEqual(f.seen, []);
+});
+
+test("S-95 C7 RAC-2464: the account of a call that has ended (finished or cancelled) refuses with the call's own reason and sends nothing", { timeout: 60_000 }, async t => {
+  const f = await rig(t);
+  let kept: SourceAccountClient | undefined;
+  f.setSync(async control => { kept = control.account; });
+  await f.pull();
+  assert.ok(kept);
+  await assert.rejects(kept.request({ url: `${ORIGIN}/feed` }), /这次连接调用已结束/u);
+  await assert.rejects(kept.describe(), /这次连接调用已结束/u);
+  // Cancelled while the package still runs: the refusal is the cancellation itself.
+  const reason = new Error("fixture: the person stopped the pull");
+  const { error } = await f.within(async account => { f.abort.abort(reason); return account.request({ url: `${ORIGIN}/feed` }); });
+  assert.equal(error, reason);
+  assert.deepEqual(f.seen, []);
+});
+
+test("S-95 C7 RAC-2464: an integration whose stop begins, or that is let go, while its pull runs gets nothing more from the call's account", { timeout: 60_000 }, async t => {
+  for (const withdraw of ["stopping", "detached"] as const) {
+    const f = await rig(t);
+    const { error, value } = await f.within(async account => {
+      if (withdraw === "stopping") f.setAlive(false); else await f.registry.detach(f.plugin_id);
+      return account.request({ url: `${ORIGIN}/feed` });
+    });
+    assert.equal(value, undefined, withdraw);
+    assert.ok(code("actions.forbidden")(error), `${withdraw}: ${String(error)}`);
+    assert.deepEqual(f.seen, [], withdraw);
+  }
+});
+
+test("S-95 C7 T-134 S-104 RAC-2524 RAC-2527: a connection pinned to another installation is refused, also when that installation declared an off-table service of the same name, and nothing is sent", { timeout: 60_000 }, async t => {
+  const f = await rig(t);
+  // Another package declared the same off-table service id first and the connection was made for it; the person then chose it for this
+  // package's source. Its origins came from another installation: the credential does not go to this package's.
+  withConnectorConnections(f.home, store => store.declarers.pin(f.account.connection_id, { plugin_id: randomUUID(), install_id: "install-earlier-declarer", plugin_title: "Feed package" }));
+  const { error, value } = await f.within(async account => {
+    const described = await account.describe();
+    assert.deepEqual(described, { bound: true, state: "disconnected" });
+    return account.request({ url: `${ORIGIN}/feed` });
+  });
+  assert.equal(value, undefined);
+  assert.ok(code("connector.plugin_requests.connection_unavailable")(error), String(error));
+  assert.deepEqual(f.seen, []);
+  // A connection pinned to this installation works: the pin is the installation's, not the service id's.
+  const own = f.connect();
+  withConnectorConnections(f.home, store => store.declarers.pin(own.connection_id, { plugin_id: f.plugin_id, install_id: f.install_id, plugin_title: "Feed package" }));
+  f.bind(own.connection_id, f.account.connection_id);
+  const works = await f.within(async account => ({ described: await account.describe(), status: (await account.request({ url: `${ORIGIN}/feed` })).status }));
+  assert.deepEqual(works.value, { described: { bound: true, display_name: "Work feed", state: "connected" }, status: 200 });
+  assert.deepEqual(f.seen.map(row => row.authorization), [`Bearer ${BEARER}`]);
+});
+
+test("S-95 C7 S-104 RAC-2525: the same package attached again is the same installation, and its pinned connection works as before", { timeout: 60_000 }, async t => {
+  const f = await rig(t);
+  withConnectorConnections(f.home, store => store.declarers.pin(f.account.connection_id, { plugin_id: f.plugin_id, install_id: f.install_id, plugin_title: "Feed package" }));
+  await f.registry.detach(f.plugin_id);
+  await assert.rejects(f.pull(), code("connector.source_pull.integration_unavailable"));
+  await f.attach();
+  const { value } = await f.within(async account => ({ described: await account.describe(), status: (await account.request({ url: `${ORIGIN}/feed` })).status }));
+  assert.deepEqual(value, { described: { bound: true, display_name: "Work feed", state: "connected" }, status: 200 });
+  assert.deepEqual(f.seen.map(row => row.authorization), [`Bearer ${BEARER}`]);
+});
+
+test("S-95 C7: an undeclared origin, a loopback or address literal, and a name that resolves to a private address are refused before the credential leaves", { timeout: 60_000 }, async t => {
+  const f = await rig(t);
+  for (const url of ["https://other.example-feed.com/feed", `${ORIGIN}:8443/feed`, `http://${HOST}/feed`, "https://127.0.0.1/feed", "https://localhost/feed", "https://[::1]/feed"]) {
+    const { error } = await f.within(account => account.request({ url }));
+    assert.ok(code("connector.plugin_requests.origin_refused")(error) || code("plugin.connections_request_invalid")(error), `${url}: ${String(error)}`);
+  }
+  assert.deepEqual(f.seen, []);
+  // The declared origin itself, when its name resolves to a private address (C-04).
+  const p = await rig(t, { privateAddresses: true });
+  const { error } = await p.within(account => account.request({ url: `${ORIGIN}/feed` }));
+  assert.ok(code("connector.plugin_requests.private_address")(error), String(error));
+  assert.deepEqual(p.seen, []);
+});
+
+test("S-95 C7: a redirect to an origin the request may not reach (another host, another port, plain http) is not followed with the credential", { timeout: 60_000 }, async t => {
+  const f = await rig(t);
+  for (const to of ["https://other.example-feed.com/stolen", `https://${HOST}:8443/stolen`, `http://${HOST}/stolen`]) {
+    const { value, error } = await f.within(account => account.request({ url: `${ORIGIN}/redirect?to=${encodeURIComponent(to)}` }));
+    // Either the redirect comes back to the package as it is, or the request is refused; the next hop never sees the person's credential.
+    if (value) assert.equal(value.status, 302, to);
+    else assert.ok(code("connector.plugin_requests.origin_refused")(error), `${to}: ${String(error)}`);
+  }
+  assert.equal(f.seen.every(row => row.path?.startsWith("/redirect")), true, JSON.stringify(f.seen));
+  assert.equal(f.seen.length, 3);
+});
+
+test("S-95 C7: a service the platform's request table has always uses the table's origins; the package's own origins for that name receive nothing", { timeout: 60_000 }, async t => {
+  // `stripe` is in the table (`https://api.stripe.com`). A package that declares it with its own origin does not move the credential there.
+  let f: Awaited<ReturnType<typeof rig>>;
+  try { f = await rig(t, { service: { service_id: "stripe", origins: [ORIGIN] } }); }
+  catch (error) {
+    // The registry may refuse the declaration outright (a service of that name is the Host's): the credential then has nowhere to go at all.
+    assert.ok(code("plugin.integration_declaration_conflict")(error) || code("plugin.declaration_invalid")(error), String(error));
+    return;
+  }
+  const { error } = await f.within(account => account.request({ url: `${ORIGIN}/feed` }));
+  assert.ok(code("connector.plugin_requests.origin_refused")(error), String(error));
+  assert.deepEqual(f.seen, []);
+});
+
+test("S-95 C7: a service neither in the platform's request table nor given origins by its package is refused as unknown", { timeout: 60_000 }, async t => {
+  const f = await rig(t, { service: { service_id: "example-bare" } });
+  const { error } = await f.within(account => account.request({ url: `${ORIGIN}/feed` }));
+  assert.ok(code("connector.plugin_requests.service_unknown")(error), String(error));
+  assert.deepEqual(f.seen, []);
+});
+
+test("S-95 C7: credential and cookie headers written by the package are refused; a record key or signal of its own is not read", { timeout: 60_000 }, async t => {
+  const f = await rig(t);
+  for (const headers of [{ authorization: "Bearer someone-else" }, { Cookie: "session=x" }, { "proxy-authorization": "Basic eA==" }]) {
+    const { error } = await f.within(account => account.request({ url: `${ORIGIN}/feed`, headers }));
+    assert.ok(code("plugin.connections_request_invalid")(error), `${JSON.stringify(headers)}: ${String(error)}`);
+  }
+  assert.deepEqual(f.seen, []);
+  const own = new AbortController(); own.abort(new Error("the package's own signal"));
+  const { value } = await f.within(account => account.request({ url: `${ORIGIN}/feed`, record_key: "src-2", signal: own.signal } as never));
+  assert.equal(value?.status, 200);
+  assert.equal(f.seen[0]?.authorization, `Bearer ${BEARER}`);
+});
+
+test("S-95 C7 B27-PERM-01: a package whose installation does not hold connections:use is refused (actions.forbidden naming the permission) and nothing is sent", { timeout: 60_000 }, async t => {
+  const f = await rig(t, { grants: new Set() });
+  const { error } = await f.within(account => account.request({ url: `${ORIGIN}/feed` }));
+  assert.ok(code("actions.forbidden")(error), String(error));
+  assert.deepEqual((error as { details?: { permissions?: string[] } }).details?.permissions, ["connections:use"]);
+  const described = await f.within(account => account.describe());
+  assert.ok(code("actions.forbidden")(described.error), String(described.error));
+  // Revoked while the integration runs: asked on every use, not when the call began.
+  f.grants.add("connections:use");
+  const revoked = await f.within(async account => { await account.request({ url: `${ORIGIN}/feed` }); f.grants.clear(); return account.request({ url: `${ORIGIN}/feed` }); });
+  assert.ok(code("actions.forbidden")(revoked.error), String(revoked.error));
+  assert.equal(f.seen.length, 1);
+});
+
+test("S-95 C7: switching the source to another account or disconnecting it ends the whole call, so its account refuses with the call's own reason and sends nothing", { timeout: 60_000 }, async t => {
+  const f = await rig(t);
+  const other = f.connect();
+  // A binding change cancels the pull that uses that slot (connector-lifecycle); a disconnect cancels every request on that connection.
+  // Either way the account belongs to an ended call, so it refuses with that call's reason before anything leaves.
+  const refusedBy = (change: () => void) => f.within(async (account, control) => {
+    change();
+    const error = await account.request({ url: `${ORIGIN}/feed` }).then(() => undefined, (refused: unknown) => refused);
+    return { error, aborted: control.signal.aborted, reason: control.signal.reason as unknown };
+  });
+  const switched = await refusedBy(() => f.bind(other.connection_id, f.account.connection_id));
+  const disconnected = await refusedBy(() => withConnectorConnections(f.home, store => store.disconnect(other.connection_id)));
+  for (const outcome of [switched, disconnected]) {
+    assert.ok(outcome.value, String(outcome.error));
+    assert.equal(outcome.value.aborted, true);
+    assert.ok(outcome.value.error instanceof Error);
+    assert.equal(outcome.value.error, outcome.value.reason);
+    assert.notEqual((outcome.receipt as { result?: { ok?: boolean } }).result?.ok, true);
+  }
+  assert.deepEqual(f.seen, []);
+  for (const outcome of [switched, disconnected]) assert.equal(JSON.stringify(outcome).includes(BEARER), false);
+});
+
+test("S-95 C7 RAC-2507: a source presentation is a pure call: the package gets the presentation id and its input, and no account, control or binding", { timeout: 60_000 }, async t => {
+  const f = await rig(t, { manifest: { source_presentations: ["example-display"] } });
+  assert.deepEqual(await f.registry.presentSource("example-display", { cursor: { position: 4 } }), { home_url: null, conditional_request: "not-fetched" });
+  assert.deepEqual(f.presented, [["example-display", { cursor: { position: 4 } }]]);
+  assert.deepEqual(f.seen, []);
+});
+
+test("S-95 C7: an integration package may ask for connections:use without slots; any other plugin still has to name its slots", () => {
+  const manifest = packageManifest(randomUUID(), { service_id: SERVICE, origins: [ORIGIN] });
+  assert.doesNotThrow(() => parsePluginManifest(manifest));
+  const { integrations: _integrations, connection_services: _services, ...app } = manifest;
+  assert.throws(() => parsePluginManifest({ ...app, kind: "app" }), /connections\.slots/u);
+});
+
+test("S-95 C7: an installed code package (execution sandbox) is never started as a driver of the Host's build, and nothing of it is registered", async () => {
+  const registry = await homeIntegrationRegistry("unused-home"), plugin_id = randomUUID();
+  let started = false;
+  const definition = definePollingIntegrationPlugin({ manifest: packageManifest(plugin_id, { service_id: "sandboxed-feed" }), createProvider(): IntegrationProviderPort {
+    started = true;
+    return { type: "fixture", async health() { return { ok: true, status: "connected", message: "ok" }; }, async sync() { return { ok: true, mode: "live", items: [], cursor: null }; } };
+  } });
+  await assert.rejects(registry.enable({ ...definition, execution: "sandbox", async start(context) { started = true; return definition.start(context); } } as PluginDefinition), code("plugin.grant_denied"));
+  assert.equal(started, false);
+  assert.equal(registry.integration("sandboxed-feed"), undefined);
+  assert.equal(registry.hasSource("sandboxed-feed"), false);
+  assert.equal(registry.sourceAccount("sandboxed-feed"), undefined);
+});
+
+test("S-95 C7: the install preview lists the exact origins of each service the platform's request table lacks, and nothing for a table service", async t => {
+  const home = await mkdtemp(join(tmpdir(), "c7-preview-origins-")), registry = new IntegrationRegistry(); t.after(() => rm(home, { recursive: true, force: true }));
+  const install = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(home),
+    assertIntegrationsFree: async value => registry.assertFree(value), installed: async () => [], control: async () => ({ state: "disabled" }),
+    installInProject: async () => undefined, installInHome: async () => undefined });
+  const publisher = newPublisher(), caller = { project_id: "c7-preview", actor_id: "person" };
+  const own = await install.preview({ bundle: integrationPackage(publisher, { origins: ["https://api.example-feed.com", "https://files.example-feed.com:8443"] }) }, caller);
+  assert.deepEqual(own.origins, [{ service_id: "example-feed", title: "Example feed", origins: ["https://api.example-feed.com", "https://files.example-feed.com:8443"] }]);
+  const table = await install.preview({ bundle: integrationPackage(publisher, { pluginId: "2b8c1f5e-9a7d-4c3b-8e6f-1d2a3b4c5d6e", serviceId: "github" }) }, caller);
+  assert.equal("origins" in table, false, "a service the table has is sent only by the table's definition, so the preview names no origins for it");
+});

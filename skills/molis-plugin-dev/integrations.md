@@ -35,6 +35,26 @@ Manifest 的 `connection_services` 写插件接触的服务和设置页上的卡
 
 现有：GitHub、Gmail、RSS（也读 YouTube 频道）、Catalog（按连接器 id 生成 Manifest）。
 
+### 来源用本人选的账号读服务（`control.account`）
+
+来源要以本人身份读服务时，不存令牌、不按服务查连接：`sync(input, control)` 的第二个参数 `control`（`ConnectorCallControl`）在拉取时带着 `account`，就是本人在这个来源上选的那条连接，只管这一次调用。
+
+```ts
+async sync({ cursor }, control) {
+  const response = await control!.account!.request({ url: "https://api.example-feed.com/items", method: "GET" });
+  if (response.status !== 200) return { ok: false, mode: "live", failure: "http", message: "…" };
+  const { origin, authenticated } = await control!.account!.describe();
+  // …
+}
+```
+
+- 只发 GET、HEAD（别的方法报 `plugin.connections_read_only`），凭据由宿主加，插件看不到令牌和连接 ID；不能自己写 `Authorization`、`Cookie` 一类的头，也不带自己的 `signal` 或 `record_key`。
+- 地址只能是这个服务的来源：平台请求表（`CONNECTOR_REQUEST_SERVICES`）里有的服务用表里的；表里没有的，在 `connection_services[].origins` 写精确的 `https://主机[:端口]`，安装确认单会逐个列给人看，跟着这次安装固定下来。跳转到别的来源不带凭据。
+- Manifest 声明 `connections:use`；写了 `integrations` 的集成包可以不写 `connections.slots`（账号在来源上选，不在槽里）。
+- 调用结束、被取消、集成停用或卸载，或本人给来源换了账号、断开时，整次调用随之结束，`account` 以这次调用自己的原因拒绝，不再发请求。
+- 现在只有拉取（`sync`）拿到 `account`；`health` 在 N9 拿到。自带集成的 `credential()` 同在 N9 删除，届时统一走 `account`。
+- 规则与测试见 `docs/system/security-invariants/S-95.md`。
+
 ## 权限
 
 - `network:<host>`：实际要访问的主机。RSS 读公开 Feed（含 YouTube 频道）可以只有 network。

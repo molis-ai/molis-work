@@ -6779,6 +6779,7 @@
     "workbench.settings-plugins.revoked-date": "Revoked on {date}",
     "workbench.settings-plugins.running": "Running",
     "workbench.settings-plugins.memory-scene-after-restart": "This plugin keeps its own memories of how you work in it. It starts after you reopen Molis Work.",
+    "workbench.settings-plugins.service-addresses-may-access": "Service addresses it may access",
     "workbench.settings-plugins.shipped-molis-work": "Shipped with Molis Work",
     "workbench.settings-plugins.signed-id": "Signed by {id}",
     "workbench.settings-plugins.switch-plugin-off": "Switch this plugin off?",

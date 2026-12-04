@@ -36,7 +36,29 @@ interface BuiltinDriver {
   readonly installation_generation: string;
   readonly publisher: PluginManifest["publisher"];
   readonly contribution: PluginIntegrationContribution;
+  /** Whether the driver holds `permission` while it is enabled: the permissions its Manifest declares (install means grant). */
+  granted(permission: string): boolean;
   end(): Promise<void>;
+}
+
+/** A package's instance in one partition: what it contributes, whether it still runs as the installation recorded, and what that installation holds. */
+interface PackageInstance {
+  contribution: () => PluginContribution | null;
+  live: () => boolean;
+  granted: (permission: string) => boolean;
+}
+
+/**
+ * What one source call's account may reach (S-95, C7), read from the Home's registry and never from anything the integration says: the
+ * service it pulls, the origins its package declared for it (used only when the platform's request table has no such service), the
+ * installation the call runs as (a connection pinned to another one is refused for it, T-134), and whether that installation holds a
+ * permission now.
+ */
+export interface SourceAccountScope {
+  readonly service_id: string;
+  readonly origins?: readonly string[];
+  readonly install_id: string | undefined;
+  granted(permission: string): boolean;
 }
 
 /** What answers for an integration now: the same contribution, whether the Host's build or an installed code package handed it over. */
@@ -48,7 +70,7 @@ interface IntegrationDriver {
    * Set for a package: the instance of the installation in each partition where it runs (user decision 2026-11-28, batch 109-3). Its sources
    * are the installation's, declared once; each partition's pulls go through that partition's own instance.
    */
-  readonly instances?: Map<string, { contribution: () => PluginContribution | null; live: () => boolean }>;
+  readonly instances?: Map<string, PackageInstance>;
   /** The declarations the package's instances were attached with: a release that declares otherwise replaces them. */
   readonly declared?: string;
   contribution(partitionId?: string): PluginContribution | null;
@@ -114,7 +136,7 @@ export class IntegrationRegistry {
    * instance (`bind`). `partitionId` names the partition the instance runs in.
    */
   attach(manifest: PluginManifest, installId: string, contribution: () => PluginContribution | null, live: () => boolean, reader: PluginLocaleReader | null = null,
-    partitionId = ""): Promise<boolean> {
+    partitionId = "", granted: (permission: string) => boolean = () => false): Promise<boolean> {
     const run = this.tail.then(() => {
       const parsed = parsePluginManifest(manifest);
       this.assertFree(parsed);
@@ -124,11 +146,11 @@ export class IntegrationRegistry {
       const held = this.drivers.get(parsed.plugin_uuid);
       const declared = JSON.stringify(parsed);
       if (held?.instances && held.declarer?.install_id === installId && held.declared === declared) {
-        held.instances.set(partitionId, { contribution, live });
+        held.instances.set(partitionId, { contribution, live, granted });
         return true;
       }
       // Validate the replacement before releasing anything the current installation holds. The queue keeps this change atomic.
-      const instances = new Map([[partitionId, { contribution, live }]]);
+      const instances = new Map<string, PackageInstance>([[partitionId, { contribution, live, granted }]]);
       const driver: IntegrationDriver = { declarer: { plugin_id: parsed.plugin_uuid, install_id: installId, plugin_title: parsed.name }, instances, declared,
         contribution: (partition?: string) => {
           const chosen = partition === undefined ? [...instances.values()].find(item => item.live()) : instances.get(partition);
@@ -203,6 +225,23 @@ export class IntegrationRegistry {
   connectionDeclarer(serviceId: string): ConnectorConnectionDeclarer | undefined {
     const service = this.declaredService(serviceId);
     return service && this.drivers.get(service.owner)?.declarer;
+  }
+
+  /**
+   * The account scope of one source call of `integrationId`, pulled through the partition `partitionId` names (as `bind` picks the
+   * instance), or nothing when no enabled integration answers for it. A package's grants are its instance's in that partition, asked on
+   * every use; a built-in driver's are its Manifest's while it is enabled.
+   */
+  sourceAccount(integrationId: string, partitionId?: string): SourceAccountScope | undefined {
+    const entry = this.declarations.integration(integrationId);
+    if (!entry) return undefined;
+    const service_id = entry.declaration.service_id, service = this.declaredService(service_id), driver = this.drivers.get(entry.plugin_id);
+    if (!driver) return undefined;
+    const instance = driver.instances && (partitionId !== undefined ? driver.instances.get(partitionId) : [...driver.instances.values()].find(item => item.live()));
+    const granted = (permission: string) => driver.builtin ? driver.builtin.granted(permission)
+      : instance !== undefined && this.drivers.get(entry.plugin_id) === driver && instance.live() && instance.granted(permission);
+    const origins = service?.owner === entry.plugin_id ? service.declaration.origins : undefined;
+    return { service_id, ...(origins ? { origins: [...origins] } : {}), install_id: driver.declarer?.install_id ?? driver.builtin?.install_id, granted };
   }
 
   private declaredService(serviceId: string): RegisteredConnectionService | undefined {
@@ -325,7 +364,7 @@ async function startBuiltinDriver(definition: PluginDefinition, manifest: Plugin
     const contribution = await definition.start(context);
     assertContributionMatchesManifest(manifest, contribution);
     if (contribution.kind !== "integration") throw pluginErrors.contribution_kind_invalid("Integration Plugin 必须返回 Integration contribution");
-    return { install_id, installation_generation, publisher: manifest.publisher, contribution, end };
+    return { install_id, installation_generation, publisher: manifest.publisher, contribution, end, granted: permission => live && grants.includes(permission) };
   } catch (error) {
     await end().catch(cleanup => hostLog.warn("connections", "builtin_driver_stop_failed", cleanup, { plugin_id: manifest.plugin_uuid }));
     throw error;

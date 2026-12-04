@@ -6260,6 +6260,7 @@
     "workbench.settings-plugins.revoked-date": "已于 {date} 撤回",
     "workbench.settings-plugins.running": "运行中",
     "workbench.settings-plugins.memory-scene-after-restart": "这个插件会另外记住在它里面做事的习惯。装好后重新打开 Molis Work，它才开始记。",
+    "workbench.settings-plugins.service-addresses-may-access": "可访问的服务地址",
     "workbench.settings-plugins.shipped-molis-work": "随 Molis Work 提供",
     "workbench.settings-plugins.signed-id": "签名者 {id}",
     "workbench.settings-plugins.switch-plugin-off": "停用这个插件？",

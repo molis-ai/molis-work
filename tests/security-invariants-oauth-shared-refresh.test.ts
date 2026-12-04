@@ -9,10 +9,10 @@ import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { completeApiOAuth, connectorProtocolSecrets, createPluginConnectionsPort, homeIntegrationRegistry, listConnectorConnectionViews, pluginPageRequest, pluginPagesFor,
-  pluginSlotScope, readConnectorAccount, startApiOAuth, startSharedRefresh, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration } from "@molis-ai/molis-work-app-local-host";
+  pluginSlotScope, readConnectorAccount, sourceAccountRequests, startApiOAuth, startSharedRefresh, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration } from "@molis-ai/molis-work-app-local-host";
 import { createCatalogIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { createPluginConnectionsClient, type PluginConnectionDispatch, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
+import { createPluginConnectionsClient, createSourceAccountClient, type PluginConnectionDispatch, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { connectionsProbe, grantConnections } from "./fixtures/connections-runtime.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
@@ -187,6 +187,25 @@ test("RAC-1085 RAC-2420 a call that lost its authority while its refresh was out
       assert.deepEqual(net.reads, []);
     } finally { net.releaseAll(); }
   });
+});
+
+// C7 (S-95): a source call's account sends through the same refresh as a slot's request. A pull stopped while its refresh is out (its
+// call no longer current, its signal not aborted) keeps nothing of the answer either: what the sandbox broker's RAC-2463 asserted, on the
+// path that replaced it.
+test("S-95 C7 RAC-2463: a source call's account whose pull is stopped while its refresh is out keeps nothing of the answer", { timeout: 30_000 }, async t => {
+  const { home, id, stored, protocol } = await connected(t), net = network(t);
+  const before = { stored: stored(), protocol: protocol() }, stopped = call();
+  const account = createSourceAccountClient(sourceAccountRequests(home, { connection_id: id, service_id: "asana", install_id: undefined, granted: () => true }), stopped.dispatch);
+  try {
+    const sent = net.next(), pending = account.request({ url: ASANA_ME });
+    await sent;
+    stopped.withdraw();
+    net.refreshes[0]!.release();
+    await assert.rejects(pending, /失去授权/u);
+    assert.deepEqual(stored(), before.stored, "no credential of the answer is written");
+    assert.equal(protocol(), before.protocol);
+    assert.deepEqual(net.reads, [], "the read never left");
+  } finally { net.releaseAll(); }
 });
 
 // The participants' checks are asked one after another, and a call that passed may lose its authority while a later one's check is out,

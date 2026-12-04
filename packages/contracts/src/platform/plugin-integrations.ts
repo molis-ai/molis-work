@@ -211,9 +211,10 @@ export interface PluginConnectionServiceDeclaration {
   readonly outbound_note?: PluginConnectionWord;
   readonly setup_links?: readonly PluginConnectionLink[];
   /**
-   * Only in a signed sandbox integration package, and only for a service the platform's request table (`CONNECTOR_REQUEST_SERVICES`)
-   * does not have: the exact `https://` origins its requests with the person's account may reach (S-95, user 2026-10-26). The person
-   * sees them before installing and they are kept with the publisher they trusted. A plugin the Host builds never writes them.
+   * Only in an installed integration package: the exact `https://` origins its source's requests with the person's account
+   * (`ConnectorCallControl.account`) may reach (S-95, C7). They count only for a service the platform's request table
+   * (`CONNECTOR_REQUEST_SERVICES`) does not have; a service the table has always uses the table's. The person sees them on the install
+   * form, and they stay with that installation. A plugin the Host builds never writes them.
    */
   readonly origins?: readonly string[];
   /**

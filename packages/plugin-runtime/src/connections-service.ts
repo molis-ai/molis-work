@@ -1,3 +1,4 @@
+import type { ConnectorCallControl, SourceAccountClient } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
@@ -141,6 +142,42 @@ export function createPluginConnectionsClient(manifest: PluginManifest, port: Pl
       if ("definition" in scope) await scope.caller.beforeEffect();
       current();
       port.release(target);
+    },
+  });
+}
+
+/** The Host's side of one source call's account: the connection the person chose for the source, its credential, the origins and the transport. */
+export interface SourceAccountPort {
+  request(request: PluginConnectionDispatch): Promise<PluginConnectionResponse>;
+  describe(): PluginConnectionDescription;
+}
+
+/**
+ * The account one source call hands its integration (`ConnectorCallControl.account`, S-95): read-only (GET and HEAD: a pull changes
+ * nothing at the service), checked as a slot's request is, and only while the call lasts. A call that has ended refuses with its own
+ * reason (the pull cancelled, the integration switched off or removed); the integration learns whether the source has an account, its
+ * name and how it stands, never which connection.
+ */
+export function createSourceAccountClient(port: SourceAccountPort, call: ConnectorCallControl): SourceAccountClient {
+  const current = () => { call.signal.throwIfAborted(); call.current(); call.signal.throwIfAborted(); };
+  const beforeEffect = async () => { current(); await call.beforeEffect(); current(); };
+  return Object.freeze({
+    async request(request: Omit<PluginConnectionRequest, "record_key" | "signal">): Promise<PluginConnectionResponse> {
+      current();
+      // Only the fields a source request has: a record key or a signal of the integration's own is not read.
+      const checked = connectionRequest({ url: request?.url, ...(request?.method === undefined ? {} : { method: request.method }),
+        ...(request?.headers === undefined ? {} : { headers: request.headers }), ...(request?.body === undefined ? {} : { body: request.body }) } as PluginConnectionRequest);
+      if (checked.method !== "GET" && checked.method !== "HEAD") throw errors.connections_read_only("来源拉取只能发 GET 或 HEAD 请求");
+      await beforeEffect();
+      const response = await port.request({ ...checked, signal: call.signal, beforeEffect, current });
+      await beforeEffect();
+      return response;
+    },
+    async describe(): Promise<PluginConnectionDescription> {
+      current();
+      // Rebuilt from the three fields, so nothing else the Host's side might carry reaches the integration.
+      const { bound, display_name, state } = port.describe();
+      return bound ? { bound, ...(display_name === undefined ? {} : { display_name }), ...(state === undefined ? {} : { state }) } : { bound };
     },
   });
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionClient, defineItemCreateAction, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionClient, defineItemCreateAction, type ActionCallContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAINLINE_ARRANGE_PERMISSION, MAINLINE_PLACE_PERMISSION, MAINLINE_READ_PERMISSION, WORK_ITEM_KIND, mainlineActions, mainlineItemActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
 
@@ -90,7 +90,8 @@ test("S-mainline-own-line a next step that starts another plugin's same-named ac
   t.after(stop);
   const own = host.inspectActionMetadata(person(a.project_id), a).find(row => row.capability_id === sameName.capability_id && row.provider.provider_id !== impostorId)!.provider.provider_id;
   const lineOf = async (provider_id?: string) => {
-    notes.state.next.set("n1", { text: "建一条", start: { action: { capability_id: sameName.capability_id, version: 1, ...(provider_id ? { provider_id } : {}) }, input: { name: "x" } } });
+    // A plugin can answer anything at run time; the no-provider case is deliberately outside the type.
+    notes.state.next.set("n1", { text: "建一条", start: { action: { capability_id: sameName.capability_id, version: 1, ...(provider_id ? { provider_id } : {}) } as ExactActionReference, input: { name: "x" } } });
     return me.invoke(mainlineActions.line, { ...WINDOW, item: item.item_id });
   };
   // A step naming no provider does not even pass the answer's shape: every next step names whose action it starts.

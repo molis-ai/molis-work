@@ -440,8 +440,8 @@ export { connectorCliActions } from "./connector-cli-actions.js";
 export { handleProjectRecycleHttp } from "./web-project-recycle.js";
 export { bindSavedHistory } from "./saved-history-host.js";
 
-export { directoryForHome, DIRECTORY_READ_PERMISSION, type DirectoryGrantService } from "./plugin-directory-service.js";
-export { HOST_SERVICE_PERMISSIONS } from "./plugin-service-permissions.js";
+export { directoryForHome, type DirectoryGrantService } from "./plugin-directory-service.js";
+export { DIRECTORY_READ_PERMISSION, HOST_SERVICE_PERMISSIONS } from "./plugin-service-permissions.js";
 export {
   createVcsInstall, createVcsReadClient, createVcsWriteClient, pluginVcsFor, pluginVcsInstall, spawnVcsProcess, vcsEnvironment,
   VCS_GIT_MINIMUM, VCS_OUTPUT_LIMIT, VCS_READ_TIMEOUT_MS, VCS_WRITE_TIMEOUT_MS,

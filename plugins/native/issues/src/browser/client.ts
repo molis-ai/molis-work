@@ -85,7 +85,7 @@ function listenToKeys(page: IssuesPage) {
 function listenToPage(page: IssuesPage) {
   const { el, state, scope } = page;
   scope.listen(window, "beforeunload", (event) => {
-    if (state.importing || page.drafts.state !== "ready" || state.pending.some((item) => item.state === "organizing")
+    if (state.importing || page.drafts.unsaved || state.pending.some((item) => item.state === "organizing")
       || (state.editing && !page.draft() && Object.keys(page.changed()).length)) { event.preventDefault(); (event as BeforeUnloadEvent).returnValue = ""; }
   });
   // The side panel focuses this frame when it is summoned: land in the composer, ready to type. A click into the
@@ -115,8 +115,6 @@ export function mountIssues(host: IssuesHost): void {
   scope.listen(el.root, "click", (event) => page.run(() => onClick(page, event)));
   scope.listen(el.root, "molis-work:select-item", (event) => onSelectItem(page, event));
   listenToPage(page);
-  // What was being written comes back with an input event, which fits the box and readies the button.
-  page.run(() => page.composerDraft.restore());
   page.ready();
   scope.whenVisible(() => {
     page.run(page.refresh);

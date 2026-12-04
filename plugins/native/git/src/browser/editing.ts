@@ -2,10 +2,10 @@ export interface ConflictDraft { readonly base: string; readonly text: string }
 export interface PreparedEdit {
   readonly operation_id: string;
   readonly action: string;
-  readonly fields: Readonly<Partial<Pick<FormDraft, "message" | "branchName" | "prTitle" | "prBody">>>;
+  readonly fields: Readonly<Partial<Pick<WorkspaceForm, "message" | "branchName" | "prTitle" | "prBody">>>;
   readonly conflict?: { readonly path: string; readonly key: string; readonly snapshot: ConflictDraft };
 }
-export interface FormDraft {
+export interface WorkspaceForm {
   message: string;
   branchName: string;
   checkout: boolean;
@@ -16,7 +16,7 @@ export interface FormDraft {
   suggestion: string;
   prepared: PreparedEdit[];
 }
-export const emptyForm = (): FormDraft => ({ message: "", branchName: "", checkout: true, prTitle: "", prBody: "", prBase: "", prDraft: false, suggestion: "", prepared: [] });
+export const emptyForm = (): WorkspaceForm => ({ message: "", branchName: "", checkout: true, prTitle: "", prBody: "", prBase: "", prDraft: false, suggestion: "", prepared: [] });
 export const formKey = (workspace: string): string => `git.edit.v1:${workspace}`;
 export async function conflictKey(workspace: string, path: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([workspace, path])));

@@ -1,6 +1,6 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiClientScope, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
+import type { DraftStore, FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { RiskEvent, RiskLevel, RiskLink, RiskRecord, RiskRow, RiskStatus } from "../model.js";
 import type { RiskReview } from "../review.js";
 
@@ -67,6 +67,8 @@ export interface RiskPage {
   /** The one-risk view in the side panel (design C) rather than the stage. */
   side: boolean;
   state: RiskPageState;
+  /** The page's drafts at the platform (`host.drafts`), one store for every form draft it keeps. */
+  drafts: DraftStore;
   /** The open risk's note, kept at the platform until it is added (`formDraft`): a reload or a language switch gives it back. */
   note: FormDraft | null;
   render(): void;

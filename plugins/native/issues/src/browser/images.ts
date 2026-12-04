@@ -55,13 +55,14 @@ export function installImages(page: IssuesPage): void {
   // Screenshots are the page's draft (`page.drafts`), kept locally within this installation; no business record is created.
   // `update` reads the kept draft once and applies each change to the latest value, so a later drop or removal builds on the
   // one before it while that write is still on its way; when another Issues view changed the pictures first, the change is made
-  // again on theirs, so the list is taken again once the write is done. A change that refuses (too many, too large) says why in
-  // its own words; only a draft that cannot be read or kept is a fault.
+  // again on theirs, so the list is taken again once the write is done. A write that is not made puts the list back as it was
+  // (`undoOnFailure`): the page shows only pictures the draft keeps, and the next change builds on those. A change that refuses
+  // (too many, too large) says why in its own words; only a draft that cannot be read or kept is a fault.
   page.pictures = async (change) => {
     try {
       let entry;
       try { entry = await page.drafts.read<IssueImage[]>(DRAFT_KEY); } catch { throw new Error(t.text("issues.shots.draft-unsaved")); }
-      if (change) entry = await page.drafts.update<IssueImage[]>(DRAFT_KEY, (items) => change(items ?? []));
+      if (change) entry = await page.drafts.update<IssueImage[]>(DRAFT_KEY, (items) => change(items ?? []), { undoOnFailure: true });
       state.images = entry.value ?? [];
       if (!change) return;
       try { await entry.saved; } catch { throw new Error(t.text("issues.shots.draft-unsaved")); } finally { state.images = entry.value ?? []; }
@@ -83,11 +84,11 @@ export function installImages(page: IssuesPage): void {
     page.ready();
   };
 
-  let restoredPictures: Promise<void> = Promise.resolve();
+  let restored: Promise<void> = Promise.resolve();
   // Files land where they were dropped or pasted: the record being edited, otherwise the composer.
   const attach = async (files: File[], form: HTMLFormElement) => {
     const into = form === editor, owner = state.current;
-    await restoredPictures;
+    await restored;
     const have = into ? state.edits : state.images;
     if (have.length + files.length > MAX_SHOTS) { tip(form, t.text("issues.shots.max-count"), true); return; }
     state.importing++;
@@ -142,7 +143,11 @@ export function installImages(page: IssuesPage): void {
       form?.querySelector<HTMLElement>("[data-issue-pick]")?.focus();
     }
   }));
-  restoredPictures = page.pictures().catch((error: unknown) => { if (scope.alive) tip(composer, messageOf(error), true); })
-    .finally(() => { state.restoring = false; page.ready(); });
+  // The composer's words and pictures come back together; sending waits for both (`state.restoring`). The words come back with an
+  // input event, which fits the box and readies the button; a draft that cannot be read leaves the composer as it is.
+  restored = Promise.all([
+    page.pictures().catch((error: unknown) => { if (scope.alive) tip(composer, messageOf(error), true); }),
+    page.composerDraft.restore(),
+  ]).then(() => {}).finally(() => { state.restoring = false; page.ready(); });
   installPreview(page);
 }

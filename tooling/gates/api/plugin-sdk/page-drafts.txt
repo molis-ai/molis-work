@@ -12,21 +12,28 @@ export type DraftSaveState = "ready" | "saving" | "failed";
 
 export declare class DraftStore {
     #private;
-    readonly storage: UiPageDrafts;
-    readonly changed: (state: DraftSaveState, reason: string) => void;
-    readonly reload: () => Promise<void>;
-    constructor(storage: UiPageDrafts, changed?: (state: DraftSaveState, reason: string) => void, reload?: () => Promise<void>);
+    constructor(storage: UiPageDrafts, options?: DraftStoreOptions);
     get state(): DraftSaveState;
+    get unsaved(): boolean;
     entry<T>(key: string): DraftEntry<T>;
-    read<T>(key: string, restored?: () => Promise<void>): Promise<DraftEntry<T>>;
-    write<T>(entry: DraftEntry<T>, value: T | null): Promise<void>;
-    update<T>(key: string, change: (value: T | null) => T | null): Promise<DraftEntry<T>>;
-    edit<T>(entry: DraftEntry<T>, value: T | null): void;
+    read<T>(key: string): Promise<DraftEntry<T>>;
+    write<T>(key: string, value: T | null): Promise<void>;
+    edit<T>(key: string, value: T | null): void;
+    update<T>(key: string, change: (value: T | null) => T | null, options?: DraftUpdateOptions): Promise<DraftEntry<T>>;
     retry(): Promise<void>;
+}
+
+export interface DraftStoreOptions {
+    readonly changed?: (state: DraftSaveState, reason: string) => void;
+}
+
+export interface DraftUpdateOptions {
+    readonly undoOnFailure?: boolean;
 }
 
 export interface FormDraft {
     restore(): Promise<boolean>;
+    readonly restoredAt: string | null;
     readonly note: string;
     save(): void;
     clear(): Promise<void>;
@@ -35,10 +42,9 @@ export interface FormDraft {
 
 export interface FormDraftOptions {
     readonly form?: string;
-    readonly store?: DraftStore;
     readonly status?: HTMLElement;
 }
 
-export declare function formDraft(drafts: UiPageDrafts | DraftStore, key: string, root: HTMLElement, options?: FormDraftOptions): FormDraft;
+export declare function formDraft(store: DraftStore, key: string, root: HTMLElement, options?: FormDraftOptions): FormDraft;
 
 export declare function keepDraft(fields: Iterable<Element>, yes: boolean): void;

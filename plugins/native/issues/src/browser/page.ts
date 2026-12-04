@@ -41,7 +41,8 @@ export function issuesPage(host: IssuesHost): IssuesPage | null {
     detailInput: required<HTMLTextAreaElement>(editor, 'textarea[name="description"]'),
   };
   const state = initialState();
-  // The words in the composer and its screenshots are the page's drafts: one store, so leaving asks only while one could not be kept.
+  // The words in the composer and its screenshots are the page's drafts: one store, so leaving asks only while a write is on its way
+  // or was not made (`drafts.unsaved`); a draft that could not be read back loses nothing.
   const drafts = new DraftStore(host.drafts), composerDraft = formDraft(drafts, "issue-draft", composer);
   scope.own(() => composerDraft.stop());
   const api = issuesRequest(host, scope);

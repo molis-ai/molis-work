@@ -178,7 +178,7 @@ Feed / Inbox：随迁到 Plugin Runtime（FI-6）后，列表、详情、来源�
 ## 文案与 i18n
 
 - 一句话一个稳定键，词包按主人和语言独立放（支持 `zh` / `en` / `ja` 及 N 语种扩展，禁写二元 `zh`/`en` 分支）；代码用 SDK 的 `t`、`say` 和 `format` / `dateTimeLocale` / `htmlLang`，参数含人名、链接和数字时写完整句，不裸拼接半句或写死中文顿号 `.join("、")`。HTML 用转义后的结果，DOM 文本和会转义的控件用 `.text`。文件和参数写法见 [文字与外观](text-and-appearance.md)。
-- 切语言时平台先存草稿、再整页重新加载，插件不监听语言变化；正文类输入（提交前要写的正文、标题、名称、回复、规则文字）接 `host.drafts`，重新加载后取回；已由插件自己逐字存下的字段，在它或容器上写 `data-draft-kept`。禁止在闭包里缓存译文标签。
+- 切语言时平台先存草稿、再整页重新加载，插件不监听语言变化；正文类输入（提交前要写的正文、标题、名称、回复、规则文字）接 `host.drafts`，重新加载后取回，一律经 SDK `/page-drafts`：每页一个 `new DraftStore(host.drafts)`，提交才存的表单用 `formDraft(store, key, root)`（写法、基线与两个视图同键的规则见 `ui.en.md`「Unsubmitted text survives a reload」）；离开页面只在 `store.unsaved` 时问。已由插件自己逐字存下的字段，在它或容器上写 `data-draft-kept`。禁止在闭包里缓存译文标签。
 - 需要稍后显示的状态、通知存 `OwnedTextRef`（键和参数）；业务失败抛结构化 `ActionError` 由平台出口统一转译。用户内容保留原文。不要按译好的字找按钮或决定状态。
 - 按钮说用户要做的事；空态说明下一步。
 

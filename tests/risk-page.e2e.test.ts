@@ -250,7 +250,7 @@ test("F-plugins-rest-w2-14 F-plugins-rest-w2-15: Risk preserves unsaved drafts a
   const noteInput = "form[data-rk-form=note] input[name=note]";
   await waitFor(`document.querySelector(${JSON.stringify(noteInput)})`);
   await set(noteInput, "等供应商回复");
-  const keptAt = `new URL("/.molis-draft/" + ${JSON.stringify(encodeURIComponent(`note:${ids["低影响风险"]}`))}, location.origin).href`;
+  const keptAt = `new URL("/.molis-draft/" + ${JSON.stringify(encodeURIComponent(`form-draft:note:${ids["低影响风险"]}`))}, location.origin).href`;
   await browser.evaluate(`(async () => {
     for (let tries = 0; tries < 600; tries++) {
       for (const name of await caches.keys()) if ((await (await (await caches.open(name)).match(${keptAt}))?.text())?.includes("等供应商回复")) return;
@@ -266,4 +266,16 @@ test("F-plugins-rest-w2-14 F-plugins-rest-w2-15: Risk preserves unsaved drafts a
   await reloaded.waitFor(`document.querySelector(${JSON.stringify(noteInput)})?.value === "等供应商回复"`);
   assert.match(await reloaded.evaluate<string>("document.querySelector('form[data-rk-form=note] + [role=status]')?.textContent ?? ''"), / · /,
     "one line says the note came back and when it was written");
+
+  // Adding the note takes its draft away: the words are not kept to come back as unwritten.
+  await reloaded.evaluate("document.querySelector('form[data-rk-form=note] button[type=submit]').click()");
+  await browser.evaluate(`(async () => {
+    for (let tries = 0; tries < 600; tries++) {
+      let kept = false;
+      for (const name of await caches.keys()) if ((await (await (await caches.open(name)).match(${keptAt}))?.text())?.includes("等供应商回复")) kept = true;
+      if (!kept) return;
+      await new Promise(resolve => setTimeout(resolve, 16));
+    }
+    throw new Error("the added note is still kept as a draft");
+  })()`);
 });

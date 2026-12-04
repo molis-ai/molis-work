@@ -88,7 +88,7 @@ function syncConflict(page: GitPage): void {
 function rememberConflict(page: GitPage): void {
   const current = page.conflictDraft;
   if (!current?.entry.value) return;
-  page.drafts!.edit(current.entry, { ...current.entry.value, text: page.conflictText.value });
+  page.drafts!.edit(current.entry.key, { ...current.entry.value, text: page.conflictText.value });
   syncConflict(page);
 }
 
@@ -111,9 +111,7 @@ export async function openConflict(page: GitPage, path: string, source: HTMLElem
     const file = await request<ConflictAnswer>(page, inFolder(`/conflict?path=${encodeURIComponent(path)}`, workspace));
     if (!current()) return selection;
     if (file.outcome !== "conflict-file") throw new Error(file.message ? (file.message) : uiText.text("git.conflict.unreadable"));
-    const key = await conflictKey(workspace, path), entry = await page.drafts!.read<ConflictDraft>(key, async () => {
-      if (current()) await openConflict(page, path);
-    });
+    const key = await conflictKey(workspace, path), entry = await page.drafts!.read<ConflictDraft>(key);
     if (!current()) return selection;
     entry.value ??= { base: file.text, text: file.text };
     page.conflictDraft = { path, entry, disk: file.text, revision: file.revision };
@@ -159,7 +157,7 @@ export function installConflicts(page: GitPage): void {
       const current = page.conflictDraft;
       if (!current?.entry.value) return;
       const text = keep ? conflictText.value : current.disk;
-      page.drafts!.edit(current.entry, { base: current.disk, text }); conflictText.value = text; syncConflict(page);
+      page.drafts!.edit(current.entry.key, { base: current.disk, text }); conflictText.value = text; syncConflict(page);
     });
   }
   lifetime.listen(q("[data-git-conflict-resolve]"), "click", (event) => {

@@ -18,13 +18,13 @@ export async function rememberOperation(page: GitPage, operationId: string, oper
     ...conflict?.entry.value ? { conflict: { path: conflict.path, key: conflict.entry.key,
       snapshot: { base: conflict.entry.value.base, text: String(operation.content) } } } : {} };
   await saved;
-  await page.drafts!.write(form.entry, { ...form.entry.value, prepared: [...form.entry.value.prepared, reference] });
+  await page.drafts!.write(form.entry.key, { ...form.entry.value, prepared: [...form.entry.value.prepared, reference] });
 }
 
 /** Only a known pre-review refusal (or an undispatched request) has no owner outcome to reconcile. Keep its actual edit. */
 export function forgetUnsentOperation(page: GitPage, form: GitPage["formDraft"], operationId: string): void {
   if (!form?.entry.value?.prepared.some(item => item.operation_id === operationId)) return;
-  page.drafts!.edit(form.entry, { ...form.entry.value, prepared: form.entry.value.prepared.filter(item => item.operation_id !== operationId) });
+  page.drafts!.edit(form.entry.key, { ...form.entry.value, prepared: form.entry.value.prepared.filter(item => item.operation_id !== operationId) });
 }
 
 /** A late receipt may remove its own submitted text, never text edited after it. Missing/unknown records keep the association. */
@@ -41,7 +41,7 @@ export async function reconcileEdits(page: GitPage, operations: readonly Operati
           // The owner has resolved this exact text. End this editor before deleting its cache so it cannot accept unsaved input.
           clearResultSelection(page);
         }
-        await page.drafts!.write(saved, null);
+        await page.drafts!.write(saved.key, null);
       }
     }
     // An awaited conflict write may have overlapped another edit or preparation of this workspace.
@@ -49,7 +49,7 @@ export async function reconcileEdits(page: GitPage, operations: readonly Operati
     if (record.outcome === "succeeded" && Object.entries(reference.fields).every(([key, text]) => value[key as keyof PreparedEdit["fields"]] === text)) {
       for (const key of Object.keys(reference.fields) as (keyof PreparedEdit["fields"])[]) value[key] = "";
     }
-    const saving = page.drafts!.write(form.entry, value);
+    const saving = page.drafts!.write(form.entry.key, value);
     if (page.formDraft === form && page.lifetime.alive) drawForm(page, value);
     await saving;
   }

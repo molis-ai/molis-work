@@ -130,7 +130,7 @@ export function installCapture(page: IssuesPage): void {
     state.pending.unshift(item);
     el.desc.value = "";
     state.images = [];
-    void page.composerDraft.clear().catch(() => {});
+    void page.composerDraft.clear();
     page.paint();
     page.fit(el.desc);
     el.desc.focus();

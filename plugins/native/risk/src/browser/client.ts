@@ -93,7 +93,7 @@ async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boo
     return;
   }
   page.render();
-  await keepNote(page, riskId, current);
+  keepNote(page, riskId, current);
   await loadReview(page, "review", epoch);
 }
 
@@ -271,12 +271,15 @@ function searchLinked(page: RiskPage, query: string): void {
   }), 200);
 }
 
-/** The note being written on this risk is kept until it is added; leaving the risk keeps it for next time. */
-async function keepNote(page: RiskPage, riskId: string, current: () => boolean): Promise<void> {
+/**
+ * The note being written on this risk is kept until it is added; leaving the risk keeps it for next time. Putting it back runs beside
+ * the rest of the record: a draft that cannot be read shows in the page's draft state and never holds up the review.
+ */
+function keepNote(page: RiskPage, riskId: string, current: () => boolean): void {
   leaveNote(page);
   if (page.state.record?.risk.status === "closed") return;
-  const note = page.note = formDraft(page.host.drafts, `note:${riskId}`, page.body, { form: 'form[data-rk-form="note"]' });
-  if (await note.restore() && current()) page.render();
+  const note = page.note = formDraft(page.drafts, `note:${riskId}`, page.body, { form: 'form[data-rk-form="note"]' });
+  void note.restore().then(back => { if (back && current() && page.note === note) page.render(); });
 }
 function leaveNote(page: RiskPage): void { page.note?.stop(); page.note = null; }
 
@@ -353,13 +356,14 @@ function onSubmit(page: RiskPage, event: SubmitEvent): void {
     const input = form.elements.namedItem("note") as HTMLInputElement;
     const note = input.value.trim();
     if (!note) return;
-    const epoch = page.state.recordEpoch;
+    const epoch = page.state.recordEpoch, draft = page.note;
     page.run(async () => {
       const answer = await write(page, "risk.notes.add", { risk_id: risk.risk_id, text: note });
+      // The note was added to this risk: its draft goes even if the page has moved on, or it would come back as unwritten.
+      if (answer) void draft?.clear();
       if (!page.scope.alive || page.state.recordEpoch !== epoch) return;
       if (answer) {
         page.state.noteDraft = "";
-        await page.note?.clear();
         await reread(page);
       } else {
         page.render();

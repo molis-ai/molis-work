@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
 import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, t as sdkText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
 
 // The SDK's form draft (`formDraft`), on the page drafts the platform keeps: what a submit-only form keeps across a reload.
 // A small stand-in for the fields it reads, so the behaviour is pinned without a browser; the page itself is covered in CI.
+// The drafts read their words from the page's `globalThis.t`, which the language entry installs before a client runs.
+Reflect.set(globalThis, "t", sdkText);
 
 type Listener = (event: { target: unknown; type: string }) => void;
 class Field {
@@ -63,13 +65,14 @@ const noteForm = () => new Form([new Field("INPUT", "text", "title"), new Field(
 
 test("formDraft puts a kept draft back only into fields still as the page drew them, and says so in one line", async (t) => {
   t.after(installTextForTest({ locale: "zh", packs: [shippedPack("apps/workbench/resources/locales/zh.json")] }));
-  const storage = drafts(), first = noteForm(), draft = formDraft(storage, "note:r1", asForm(first));
+  const storage = drafts(), first = noteForm(), draft = formDraft(new DraftStore(storage), "note:r1", asForm(first));
   first.type(first.fields[0]!, "标题草稿"); first.type(first.fields[1]!, "正文草稿");
   await settled();
 
   const second = noteForm(), status = { textContent: "", hidden: true };
-  second.fields[0]!.value = "已有的标题"; // typed before the draft came back
-  assert.equal(await formDraft(storage, "note:r1", asForm(second), { status: element(status) }).restore(), true);
+  const back = formDraft(new DraftStore(storage), "note:r1", asForm(second), { status: element(status) });
+  second.fields[0]!.value = "已有的标题"; // changed after the page drew the form, before the draft came back
+  assert.equal(await back.restore(), true);
   assert.equal(second.fields[0]!.value, "已有的标题", "what the person already typed is not overwritten");
   assert.equal(second.fields[1]!.value, "正文草稿");
   assert.equal(status.hidden, false);
@@ -78,18 +81,18 @@ test("formDraft puts a kept draft back only into fields still as the page drew t
 });
 
 test("formDraft drops the draft when the form is submitted or cancelled", async () => {
-  const storage = drafts(), form = noteForm(), draft = formDraft(storage, "note:r2", asForm(form));
+  const storage = drafts(), form = noteForm(), draft = formDraft(new DraftStore(storage), "note:r2", asForm(form));
   form.type(form.fields[0]!, "提交前");
   await settled();
-  assert.ok(storage.saved.has("note:r2"));
+  assert.ok(storage.saved.has("form-draft:note:r2"));
   await draft.clear();
-  assert.equal(storage.saved.has("note:r2"), false);
-  assert.equal(await formDraft(storage, "note:r2", asForm(noteForm())).restore(), false);
+  assert.equal(storage.saved.has("form-draft:note:r2"), false);
+  assert.equal(await formDraft(new DraftStore(storage), "note:r2", asForm(noteForm())).restore(), false);
 });
 
 test("formDraft takes the kept mark off while the latest save failed, and puts it back when one holds", async () => {
   const storage = drafts(), form = noteForm();
-  formDraft(storage, "note:r3", asForm(form));
+  formDraft(new DraftStore(storage), "note:r3", asForm(form));
   assert.equal(form.fields[0]!.kept, true);
   assert.equal(form.fields[2]!.kept, false, "a check box is not typed text");
   storage.refuse = true;
@@ -111,23 +114,23 @@ test("two forms' drafts do not mix: each key gets back only its own fields", asy
   focus.type(focus.fields[0]!, "重点");
   await settled();
   const noteAgain = noteForm(), focusAgain = new Form([new Field("TEXTAREA", "textarea", "focus")]);
-  await formDraft(storage, "note:r4", asForm(noteAgain)).restore();
-  await formDraft(storage, "focus:r4", asForm(focusAgain)).restore();
+  await formDraft(new DraftStore(storage), "note:r4", asForm(noteAgain)).restore();
+  await formDraft(new DraftStore(storage), "focus:r4", asForm(focusAgain)).restore();
   assert.equal(noteAgain.fields[1]!.value, "备注");
   assert.equal(focusAgain.fields[0]!.value, "重点");
-  assert.deepEqual([...storage.saved.keys()].sort(), ["focus:r4", "note:r4"]);
+  assert.deepEqual([...storage.saved.keys()].sort(), ["form-draft:focus:r4", "form-draft:note:r4"]);
 });
 
 test("formDraft keeps only typed text: nothing for a form put back as drawn, never a search box, password, check box or read-only field", async () => {
   const fixed = new Field("INPUT", "text", "id", "r5"); fixed.readOnly = true;
   const storage = drafts(), form = new Form([new Field("INPUT", "search", "q"), new Field("INPUT", "password", "secret"), new Field("INPUT", "checkbox", "urgent"), fixed, new Field("INPUT", "text", "name"), new Field("INPUT", "url", "link")]);
-  formDraft(storage, "login", asForm(form));
+  formDraft(new DraftStore(storage), "login", asForm(form));
   form.type(form.fields[0]!, "查询"); form.type(form.fields[1]!, "hunter2"); form.fields[2]!.checked = true; form.emit("input", form.fields[2]!); form.type(fixed, "r6");
   await settled();
   assert.equal(storage.saved.size, 0);
   form.type(form.fields[4]!, "名字"); form.type(form.fields[5]!, "https://example.com");
   await settled();
-  assert.deepEqual(Object.keys(JSON.parse(storage.saved.get("login")!).fields), ["name", "link"]);
+  assert.deepEqual(Object.keys(JSON.parse(storage.saved.get("form-draft:login")!).fields), ["name", "link"]);
   form.type(form.fields[4]!, ""); form.type(form.fields[5]!, "");
   await settled();
   assert.equal(storage.saved.size, 0, "a form back to how it was drawn has no draft");
@@ -137,7 +140,7 @@ test("a form the page draws again keeps its draft: fields are found afresh, put 
   t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
   const storage = drafts(), page = new Form(), note = () => new Form([new Field("INPUT", "text", "note")]);
   page.redraw(note());
-  const draft = formDraft(storage, "note:r6", asForm(page), { form: "form" });
+  const draft = formDraft(new DraftStore(storage), "note:r6", asForm(page), { form: "form" });
   page.redraw(note());
   page.type(page.inner!.fields[0]!, "Check the vendor");
   assert.equal(page.inner!.fields[0]!.kept, true, "a field drawn again is marked when typed in");
@@ -146,36 +149,36 @@ test("a form the page draws again keeps its draft: fields are found afresh, put 
   page.type(page.inner!.fields[0]!, "Check the vendor!");
   page.type(page.inner!.fields[0]!, "Check the vendor");
   await settled();
-  assert.ok(storage.saved.has("note:r6"));
+  assert.ok(storage.saved.has("form-draft:note:r6"));
   draft.stop();
 
   const again = new Form();
   again.redraw(note());
-  const back = formDraft(storage, "note:r6", asForm(again), { form: "form" });
+  const back = formDraft(new DraftStore(storage), "note:r6", asForm(again), { form: "form" });
   assert.equal(back.note, "");
   assert.equal(await back.restore(), true);
   assert.equal(again.inner!.fields[0]!.value, "Check the vendor");
   assert.deepEqual(again.heard, ["input:note"], "the page hears the value come back, as if typed");
-  assert.match(back.note, /^Put back what you were writing · /);
+  assert.match(back.note, /^Restored what you were writing · /);
   await back.clear();
   assert.equal(back.note, "");
-  assert.equal(storage.saved.has("note:r6"), false);
+  assert.equal(storage.saved.has("form-draft:note:r6"), false);
 });
 
 test("putting a draft back keeps when it was written, and never overwrites words typed while it was on its way", async (t) => {
   t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
   const storage = drafts(), written = "2026-01-01T00:00:00.000Z", note = () => new Form([new Field("INPUT", "text", "note")]);
-  storage.saved.set("note:r7", JSON.stringify({ at: written, fields: { note: "kept words" } }));
+  storage.saved.set("form-draft:note:r7", JSON.stringify({ at: written, fields: { note: "kept words" } }));
   const page = new Form();
   page.redraw(note());
-  assert.equal(await formDraft(storage, "note:r7", asForm(page), { form: "form" }).restore(), true);
+  assert.equal(await formDraft(new DraftStore(storage), "note:r7", asForm(page), { form: "form" }).restore(), true);
   await settled();
-  assert.equal(JSON.parse(storage.saved.get("note:r7")!).at, written, "a reload after putting it back still says when it was typed");
+  assert.equal(JSON.parse(storage.saved.get("form-draft:note:r7")!).at, written, "a reload after putting it back still says when it was typed");
 
   // A page that draws what was typed as the field's default, while the kept draft is still being read.
   const typing = new Form();
   typing.redraw(note());
-  const pending = formDraft(storage, "note:r7", asForm(typing), { form: "form" }).restore();
+  const pending = formDraft(new DraftStore(storage), "note:r7", asForm(typing), { form: "form" }).restore();
   typing.type(typing.inner!.fields[0]!, "new words");
   typing.redraw(new Form([new Field("INPUT", "text", "note", "new words")]));
   assert.equal(await pending, false);
@@ -194,12 +197,12 @@ test("two views of one page never write over each other unseen: a change of a li
 
   // Two forms on one key: the one that wrote first and writes again finds the other's words, and its mark comes off.
   const reasons: string[] = [], first = noteForm(), second = noteForm();
-  const firstStore = new DraftStore(storage, (_, reason) => reasons.push(reason));
+  const firstStore = new DraftStore(storage, { changed: (_, reason) => reasons.push(reason) });
   formDraft(firstStore, "note:r8", asForm(first));
   first.type(first.fields[1]!, "first view");
   await settled();
   assert.equal(first.fields[1]!.kept, true);
-  assert.equal(await formDraft(storage, "note:r8", asForm(second)).restore(), true);
+  assert.equal(await formDraft(new DraftStore(storage), "note:r8", asForm(second)).restore(), true);
   second.type(second.fields[1]!, "second view");
   await settled();
   first.type(first.fields[1]!, "first view, again");
@@ -208,12 +211,12 @@ test("two views of one page never write over each other unseen: a change of a li
   assert.match(reasons.at(-1)!, /another window just changed this draft/);
   first.type(first.fields[1]!, "first view, typed on");
   await settled();
-  assert.equal(JSON.parse(storage.saved.get("note:r8")!).fields.body, "second view", "typing on does not write over the other view");
+  assert.equal(JSON.parse(storage.saved.get("form-draft:note:r8")!).fields.body, "second view", "typing on does not write over the other view");
   assert.equal(first.fields[1]!.kept, false);
   // Only the person's retry writes this view's words over the other's.
   await firstStore.retry();
   await settled();
-  assert.equal(JSON.parse(storage.saved.get("note:r8")!).fields.body, "first view, typed on");
+  assert.equal(JSON.parse(storage.saved.get("form-draft:note:r8")!).fields.body, "first view, typed on");
   assert.equal(first.fields[1]!.kept, true);
   assert.equal(reasons.at(-1), "");
 });
@@ -223,7 +226,7 @@ test("a change made again on another view's value stops after three tries in a r
   let tries = 0;
   const storage = drafts();
   storage.compareAndSwap = async () => { tries += 1; storage.saved.set("shots", JSON.stringify([`other ${tries}`])); return false; };
-  const states: string[] = [], store = new DraftStore(storage, state => states.push(state));
+  const states: string[] = [], store = new DraftStore(storage, { changed: state => states.push(state) });
   const entry = await store.update<string[]>("shots", items => [...items ?? [], "mine.png"]);
   await assert.rejects(entry.saved!, /another window just changed this draft/);
   assert.equal(tries, 4, "the first write and three redos");
@@ -234,20 +237,135 @@ test("a change made again on another view's value stops after three tries in a r
 test("a draft left out when putting one back is not written over unseen, and taking a draft away leaves another view's", async (t) => {
   t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
   const storage = drafts();
-  storage.saved.set("note:r9", JSON.stringify({ at: "2026-01-01T00:00:00.000Z", fields: { title: "kept title", body: "kept body" } }));
+  storage.saved.set("form-draft:note:r9", JSON.stringify({ at: "2026-01-01T00:00:00.000Z", fields: { title: "kept title", body: "kept body" } }));
   const form = noteForm();
-  form.fields[0]!.value = "typed title"; // typed before the draft came back, so the kept title is left out
-  const draft = formDraft(storage, "note:r9", asForm(form));
+  const draft = formDraft(new DraftStore(storage), "note:r9", asForm(form));
+  form.fields[0]!.value = "typed title"; // changed after the page drew the form, so the kept title is left out
   assert.equal(await draft.restore(), true);
   await settled();
-  assert.equal(JSON.parse(storage.saved.get("note:r9")!).fields.title, "kept title");
+  assert.equal(JSON.parse(storage.saved.get("form-draft:note:r9")!).fields.title, "kept title");
   assert.equal(form.fields[0]!.kept, false);
 
   const other = noteForm(), store = new DraftStore(storage), mine = formDraft(store, "note:r10", asForm(other));
   other.type(other.fields[1]!, "this view");
   await settled();
-  storage.saved.set("note:r10", JSON.stringify({ at: "2026-01-01T00:00:00.000Z", fields: { body: "another view" } }));
+  storage.saved.set("form-draft:note:r10", JSON.stringify({ at: "2026-01-01T00:00:00.000Z", fields: { body: "another view" } }));
   await mine.clear();
-  assert.equal(JSON.parse(storage.saved.get("note:r10")!).fields.body, "another view", "clearing this view's draft leaves the other view's words");
+  assert.equal(JSON.parse(storage.saved.get("form-draft:note:r10")!).fields.body, "another view", "clearing this view's draft leaves the other view's words");
   assert.equal(store.state, "ready", "nothing of this view's was lost");
+});
+
+test("DraftStore: two changes of one key at once each build on the one before, and a write made while the key is read wins", async () => {
+  const storage = drafts(), store = new DraftStore(storage);
+  const add = (name: string) => (items: string[] | null) => [...items ?? [], name];
+  const [first, second] = await Promise.all([store.update<string[]>("shots", add("a.png")), store.update<string[]>("shots", add("b.png"))]);
+  await Promise.all([first.saved, second.saved]);
+  assert.deepEqual(JSON.parse(storage.saved.get("shots")!), ["a.png", "b.png"], "the second change was made on the first one's list");
+
+  let answer: (raw: string | null) => void = () => {};
+  storage.saved.set("slow", JSON.stringify("theirs"));
+  storage.read = () => new Promise(resolve => { answer = resolve; });
+  const reading = store.read<string>("slow");
+  store.edit("slow", "typed while reading");
+  answer(JSON.stringify("theirs"));
+  assert.equal((await reading).value, "typed while reading", "what was typed is not replaced by what the read brought back");
+});
+
+test("DraftStore: a read that failed is tried again by retry and never counts as unsaved; a failed write keeps its value for retry", async (t) => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
+  const storage = drafts(), read = storage.read, store = new DraftStore(storage);
+  storage.saved.set("k", JSON.stringify("kept"));
+  storage.read = async () => { throw new Error("Draft unreadable"); };
+  await assert.rejects(store.read("k"), /Draft unreadable/);
+  assert.equal(store.state, "failed");
+  assert.equal(store.unsaved, false, "a failed read loses nothing, so leaving is not held up");
+  storage.read = read;
+  await store.retry();
+  assert.equal(store.state, "ready");
+  assert.equal((await store.read<string>("k")).value, "kept");
+
+  storage.refuse = true;
+  await assert.rejects(store.write("k", "not saved"), /Draft refused/);
+  assert.equal(store.entry<string>("k").value, "not saved", "a plain write keeps its value, for retry");
+  assert.equal(store.state, "failed");
+  assert.equal(store.unsaved, true);
+  storage.refuse = false;
+  await store.retry();
+  assert.equal(JSON.parse(storage.saved.get("k")!), "not saved");
+  assert.equal(store.unsaved, false);
+});
+
+test("DraftStore: update can undo a change that was not saved, unless a later edit replaced it, and the next write builds on what is kept", async () => {
+  const storage = drafts(), store = new DraftStore(storage);
+  const add = (name: string) => (items: string[] | null) => [...items ?? [], name];
+  await (await store.update<string[]>("shots", add("a.png"))).saved;
+  storage.refuse = true;
+  const failed = await store.update<string[]>("shots", add("b.png"), { undoOnFailure: true });
+  await assert.rejects(failed.saved!, /Draft refused/);
+  assert.deepEqual(failed.value, ["a.png"], "what was not saved is not shown as kept");
+  storage.refuse = false;
+  await (await store.update<string[]>("shots", add("c.png"))).saved;
+  assert.deepEqual(JSON.parse(storage.saved.get("shots")!), ["a.png", "c.png"], "the next write is made over what the key holds");
+
+  storage.refuse = true;
+  const replaced = await store.update<string[]>("shots", add("d.png"), { undoOnFailure: true });
+  store.edit("shots", ["typed after"]);
+  await settled();
+  assert.deepEqual(replaced.value, ["typed after"], "a later edit is never undone");
+});
+
+test("DraftStore: a store that never read a key does not write over another store's value; its retry does", async (t) => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
+  const storage = drafts(), sidebar = new DraftStore(storage), tab = new DraftStore(storage);
+  await sidebar.write("k", "sidebar");
+  await assert.rejects(tab.write("k", "tab"), /another window just changed this draft/);
+  assert.equal(JSON.parse(storage.saved.get("k")!), "sidebar");
+  assert.equal(tab.state, "failed");
+  assert.equal(tab.unsaved, true);
+  await tab.retry();
+  assert.equal(JSON.parse(storage.saved.get("k")!), "tab");
+  assert.equal(tab.state, "ready");
+});
+
+test("formDraft for a record opened again keeps the first baseline, even drawn with the kept words as its default, until clear", async () => {
+  // Risk: leaving a risk and opening it again in the same page draws the note typed so far as the field's default.
+  const storage = drafts(), store = new DraftStore(storage), note = (value = "") => new Form([new Field("TEXTAREA", "textarea", "note", value)]);
+  const first = note();
+  const left = formDraft(store, "note:r11", asForm(first));
+  first.type(first.fields[0]!, "half a note");
+  await settled();
+  left.stop();
+  const again = note("half a note"), back = formDraft(store, "note:r11", asForm(again));
+  again.type(again.fields[0]!, "half a note!");
+  again.type(again.fields[0]!, "half a note");
+  await settled();
+  assert.equal(JSON.parse(storage.saved.get("form-draft:note:r11")!).fields.note, "half a note", "the words typed earlier are still the draft");
+  await back.clear();
+  assert.equal(storage.saved.has("form-draft:note:r11"), false);
+  // After clear the next formDraft takes what the page draws then as the baseline.
+  const fresh = note("drawn by the page");
+  formDraft(store, "note:r11", asForm(fresh));
+  fresh.type(fresh.fields[0]!, "drawn by the page");
+  await settled();
+  assert.equal(storage.saved.has("form-draft:note:r11"), false, "a form as the page drew it has no draft");
+});
+
+test("formDraft never rejects: an unreadable draft or one of another shape gives nothing back, a failed clear goes on", async () => {
+  const storage = drafts(), read = storage.read;
+  storage.read = async () => { throw new Error("Draft unreadable"); };
+  const store = new DraftStore(storage), form = noteForm(), draft = formDraft(store, "note:r12", asForm(form));
+  assert.equal(await draft.restore(), false);
+  assert.equal(store.state, "failed");
+  assert.equal(store.unsaved, false);
+  storage.read = read;
+  for (const raw of ["[1,2]", JSON.stringify({ at: 1, fields: {} }), JSON.stringify({ at: "x", fields: ["a"] }), "not json"]) {
+    storage.saved.set("form-draft:note:r13", raw);
+    assert.equal(await formDraft(new DraftStore(storage), "note:r13", asForm(noteForm())).restore(), false, raw);
+  }
+  form.type(form.fields[1]!, "words");
+  await settled();
+  storage.refuse = true;
+  await draft.clear();
+  assert.equal(draft.restoredAt, null);
+  assert.equal(store.unsaved, true, "the draft that could not be taken away still shows as not saved");
 });

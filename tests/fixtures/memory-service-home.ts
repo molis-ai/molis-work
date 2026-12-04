@@ -132,7 +132,23 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
     } finally { await runtime?.shutdown(); await host?.closeStorage(); seedOwner.release(); }
     return open();
   };
-  return { home, open, close, seedUnclassified, ledger: () => ledger!, adapter: () => adapter!, memory: () => adapter!.memory!, raw: (caller = person) => backend().withCaller(caller) };
+  /** Every stored row of one memory, its sealed body opened, read through the runtime's own store while the Service is closed. */
+  const storedBodies = async (rowId: string): Promise<string[]> => {
+    await close();
+    const requireSdk = createRequire(new URL("../../horizontal/agent-host/package.json", import.meta.url));
+    const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
+    const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
+    const readOwner = acquireStorageOwner(join(home, "agent-runtime"));
+    let host: ReturnType<typeof createNodeHost> | undefined;
+    let runtime: Awaited<ReturnType<typeof createRuntime>> | undefined;
+    try {
+      host = createNodeHost({ storageRoot: join(home, "agent-runtime") });
+      runtime = await createRuntime({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, host });
+      const rows = (await runtime.store.list({ kind: "memories" })).records.filter((record: { tombstoned?: boolean; metadata?: { rowId?: string } }) => !record.tombstoned && record.metadata?.rowId === rowId);
+      return await Promise.all(rows.map(async (record: { id: string }) => new TextDecoder().decode(await runtime!.store.readSecure({ kind: "memories", id: record.id }))));
+    } finally { await runtime?.shutdown(); await host?.closeStorage(); readOwner.release(); }
+  };
+  return { home, open, close, seedUnclassified, storedBodies, ledger: () => ledger!, adapter: () => adapter!, memory: () => adapter!.memory!, raw: (caller = person) => backend().withCaller(caller) };
 }
 
 /** Fault injection wraps the same bound backend the Service actually uses. It cannot replace caller authority. */

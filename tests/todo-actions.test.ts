@@ -60,27 +60,24 @@ test("each partition keeps its own todos: a list holds only its own, another par
   assert.deepEqual(titles(await f.agent.invoke(actions.list, {})), ["个人的事"]);
   assert.deepEqual(titles(await f.inA.invoke(actions.list, {})), ["A 项目的事"]);
   await assert.rejects(f.me.invoke(actions.get, { id: inA.id }), { code: "todo.not_found" });
-  await assert.rejects(f.agent.invoke(actions.update, { id: inA.id, expected_revision: inA.revision, title: "越界修改" }), { code: "todo.not_found" });
+  await assert.rejects(f.agent.invoke(actions.update, { id: inA.id, read_revision: inA.revision, title: "越界修改" }), { code: "todo.not_found" });
   const outside = bindActionClient(f.service, () => ({ actor_id: "web-user", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: TODO_ACTION_PERMISSIONS }));
   await assert.rejects(outside.invoke(actions.list, {}), { code: "actions.project_required" });
 });
 
-test("fields land on the todo as it is now, a title or notes rewrite from an older read is refused; the person's edits are recorded and the Assistant cannot set importance", async t => {
+test("fields land on the todo as it is now; the person's edits are recorded and the Assistant cannot set importance", async t => {
   const f = fixture(t);
   const created = await f.agent.invoke(actions.create, { title: "发送新版方案", due_date: "2026-10-02" });
   assert.equal(created.item.sources[0]!.kind, "assistant");
   assert.deepEqual(created.item.edited_fields, []);
-  // An Agent's write without the revision it read goes through (D-29, covered below); one it names is the one Todo holds it to.
-  const byAgent = await f.agent.invoke(actions.update, { id: created.item.id, expected_revision: 1, notes: "预算等小李确认" });
+  // An Agent's save names no version it must match (D-29): Todo merges what changed since instead of refusing (roadmap item 75).
+  const byAgent = await f.agent.invoke(actions.update, { id: created.item.id, notes: "预算等小李确认" });
   assert.deepEqual(byAgent.item.edited_fields, []);
-  // Title and notes are whole text: rewriting them from revision 1 would drop the notes written since, so it is refused.
-  await assert.rejects(f.me.invoke(actions.update, { id: created.item.id, expected_revision: 1, title: "旧版本上的修改" }), { code: "todo.conflict" });
-  await assert.rejects(f.me.invoke(actions.update, { id: created.item.id, expected_revision: 1, notes: "旧版本上的备注" }), { code: "todo.conflict" });
   // Other fields land on the todo as it is now, whatever revision was read.
-  const byMe = await f.me.invoke(actions.update, { id: created.item.id, expected_revision: 1, due_date: "2026-10-05", important: true });
+  const byMe = await f.me.invoke(actions.update, { id: created.item.id, read_revision: 1, due_date: "2026-10-05", important: true });
   assert.deepEqual([...byMe.item.edited_fields].sort(), ["due_date", "important"]);
   assert.equal(byMe.item.notes, "预算等小李确认");
-  await assert.rejects(f.agent.invoke(actions.update, { id: created.item.id, expected_revision: byMe.item.revision, important: false }), { code: "todo.forbidden" });
+  await assert.rejects(f.agent.invoke(actions.update, { id: created.item.id, read_revision: byMe.item.revision, important: false }), { code: "todo.forbidden" });
   const unchanged = await f.me.invoke(actions.update, { id: created.item.id, due_date: "2026-10-05" });
   assert.equal(unchanged.change_id, null);
   assert.equal(unchanged.item.revision, 3);
@@ -92,18 +89,54 @@ test("fields land on the todo as it is now, a title or notes rewrite from an old
   assert.deepEqual(history.history.map(change => [change.kind, change.actor]), [["update", "user"], ["update", "assistant"], ["create", "assistant"]]);
 });
 
-test("D-29 an Agent may change a todo without the revision it read; a revision it does give for title or notes is held to the current one by Todo", async t => {
+// Roadmap item 75 (保存合并): was "a title or notes rewrite from an older read is refused" (todo.conflict).
+test("保存合并: a title or notes written from an older read merges by line with what changed since, and both versions of the same part are kept and marked", async t => {
+  const f = fixture(t);
+  const { item } = await f.me.invoke(actions.create, { title: "发送新版方案", notes: "第一行\n第二行" });
+  const read = { read_revision: item.revision, read_title: item.title, read_notes: item.notes };
+  await f.agent.invoke(actions.update, { id: item.id, notes: "第一行\n第二行\n预算等小李确认" });
+  // A different line changed on each side: both land, nothing is marked.
+  const apart = await f.me.invoke(actions.update, { id: item.id, ...read, title: "发送新版方案给小李", notes: "第一行（改）\n第二行" });
+  assert.equal(apart.item.title, "发送新版方案给小李");
+  assert.equal(apart.item.notes, "第一行（改）\n第二行\n预算等小李确认");
+  assert.deepEqual(apart.item.notes_marks, []);
+  assert.equal(apart.item.other_title, null);
+  // The same line changed differently: mine stays, theirs follows it and is marked; the other title is kept beside mine.
+  const again = { read_revision: apart.item.revision, read_title: apart.item.title, read_notes: apart.item.notes };
+  await f.agent.invoke(actions.update, { id: item.id, title: "发送方案终版", notes: "第一行（改）\n第二行（助理）\n预算等小李确认" });
+  const both = await f.me.invoke(actions.update, { id: item.id, ...again, title: "发送方案给小李", notes: "第一行（改）\n第二行（我）\n预算等小李确认" });
+  assert.equal(both.item.title, "发送方案给小李");
+  assert.equal(both.item.other_title, "发送方案终版");
+  assert.equal(both.item.notes, "第一行（改）\n第二行（我）\n第二行（助理）\n预算等小李确认");
+  assert.deepEqual(both.item.notes_marks, [{ start: 2, text: "第二行（助理）\n" }]);
+  assert.deepEqual([...both.item.edited_fields].sort(), ["notes", "title"]);
+  // Editing the marked line away drops its mark; saving the title again from what is now there clears the other title.
+  const settled = await f.me.invoke(actions.update, { id: item.id, read_revision: both.item.revision, read_notes: both.item.notes,
+    notes: "第一行（改）\n第二行（我）\n预算等小李确认" });
+  assert.deepEqual(settled.item.notes_marks, []);
+  assert.equal(settled.item.other_title, "发送方案终版");
+  const retitled = await f.me.invoke(actions.update, { id: item.id, read_revision: settled.item.revision, read_title: settled.item.title, title: "发送方案给小李（定）" });
+  assert.equal(retitled.item.other_title, null);
+  // Without read_revision the text is a whole replacement, as given.
+  const whole = await f.agent.invoke(actions.update, { id: item.id, notes: "只剩这一行" });
+  assert.equal(whole.item.notes, "只剩这一行");
+});
+
+test("D-29 an Agent may change a todo without the revision it read; a revision it does give is merged over, not refused", async t => {
   const f = fixture(t);
   const { item } = await f.agent.invoke(actions.create, { title: "约设计评审" });
-  // The platform no longer requires a read version of anyone (D-29): Todo's own optional `expected_revision` is the whole rule.
+  // The platform no longer requires a read version of anyone (D-29), and Todo no longer refuses an older one (roadmap item 75).
   const unread = await f.agent.invoke(actions.update, { id: item.id, notes: "没带版本也能改" });
   assert.equal(unread.item.notes, "没带版本也能改");
-  // Status and batch land on the todo as it is (decision 70); a revision given for whole-text notes that is no longer current is Todo's conflict, and nothing is written.
-  await assert.rejects(f.agent.invoke(actions.update, { id: item.id, notes: "按旧版本改", expected_revision: item.revision }), { code: "todo.conflict" });
-  assert.equal((await f.me.invoke(actions.get, { id: item.id })).item.revision, unread.item.revision, "nothing was written");
-  // With the current revision the same write goes through; the person's page writes without one too.
-  const current = await f.agent.invoke(actions.update, { id: item.id, notes: "按当前版本改", expected_revision: unread.item.revision });
-  assert.equal(current.item.notes, "按当前版本改");
+  // Status and batch land on the todo as it is (decision 70).
+  const moved = await f.agent.invoke(actions.status, { id: item.id, status: "doing" });
+  const batched = await f.agent.invoke(actions.batch, { ids: [item.id], change: { status: "open" } });
+  assert.equal(batched.changed_count, 1);
+  // A save from the revision read before those writes lands, merged over the notes written since.
+  const stale = await f.agent.invoke(actions.update, { id: item.id, read_revision: item.revision, read_notes: item.notes, notes: "按旧版本改" });
+  assert.equal(stale.item.revision, moved.item.revision + 2);
+  assert.equal(stale.item.notes, "按旧版本改\n没带版本也能改");
+  assert.deepEqual(stale.item.notes_marks, [{ start: 1, text: "没带版本也能改" }]);
   const mine = await f.me.invoke(actions.update, { id: item.id, notes: "我自己改的" });
   assert.equal(mine.item.notes, "我自己改的");
 });

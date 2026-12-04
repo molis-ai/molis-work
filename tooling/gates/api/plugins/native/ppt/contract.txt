@@ -38,6 +38,15 @@ export interface PptSlide {
     readonly bullets: readonly string[];
     readonly notes: string;
     readonly order: number;
+    readonly added_at_version?: number;
+    readonly changed_at_version?: number;
+    readonly copy_of?: string;
 }
 
 export type PptSlideInput = Partial<PptSlide>;
+
+export declare function deckContent<T extends {
+    readonly slides: readonly PptSlide[];
+}>(deck: T): T;
+
+export declare function slideContent({ added_at_version: _added, changed_at_version: _changed, ...slide }: PptSlide): PptSlide;

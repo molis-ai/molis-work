@@ -118,6 +118,10 @@ export const TODO_STYLES = `
   .todo-detail .todo-editor textarea.todo-name { width: 100%; min-height: 0; margin: -4px -8px; padding: 4px 8px; border-radius: var(--r-control); font-size: 20px; font-weight: 600; line-height: 1.4; letter-spacing: -.02em; }
   .todo-detail .todo-editor textarea.todo-name[data-closed] { color: var(--ink-soft); }
   .todo-detail .todo-editor textarea.todo-notes { width: 100%; min-height: 52px; margin: -8px -12px; padding: 8px 12px; border-radius: var(--r-row); font-size: 15px; line-height: 1.7; }
+  /* What another writer changed that the person had not seen: kept beside the field, said in a quiet note per change. */
+  .todo-other:empty { display: none; }
+  .todo-other { display: grid; gap: 4px; margin-top: 8px; }
+  .todo-other > .mw-note > span { white-space: pre-line; overflow-wrap: anywhere; }
   .todo-name::placeholder, .todo-notes::placeholder { color: var(--faint); font-weight: 400; }
   .todo-detail .todo-editor textarea.todo-name:hover, .todo-detail .todo-editor textarea.todo-notes:hover { background: var(--nav-hover); }
   .todo-detail .todo-editor textarea.todo-name:focus, .todo-detail .todo-editor textarea.todo-notes:focus { background: transparent; }
@@ -296,7 +300,8 @@ export const TODO_STYLES = `
     .todo-alert { order: -1; margin: 0; }
     .todo-head { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "line" "acts"; row-gap: 10px; margin: 0; }
     .todo-now, .todo-works { order: 1; }
-    .todo-detail .todo-editor textarea.todo-notes { order: 2; width: auto; margin-block: -8px; }
+    .todo-detail .todo-editor textarea.todo-notes, .todo-notes-marks { order: 2; }
+    .todo-detail .todo-editor textarea.todo-notes { width: auto; margin-block: -8px; }
     .todo-rail { order: 3; grid-template-columns: minmax(0, 1fr); align-self: stretch; margin: 0; }
     .todo-section, .todo-hist { order: 4; }
     .todo-acts { margin-top: 6px; }

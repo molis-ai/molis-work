@@ -54,7 +54,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     // Content created through the owners' own actions. Nothing here opens a page or asks search to update.
     const page = (await call(refA, pagesActions.create, { title: "第四季度计划要点", body: doc("预算控制在50万以内，上线前完成法务审核。") })).document;
     const form = (await call(refA, formActions.create, { title: "客户满意度回访" })).form;
-    await call(refA, formActions.update, { id: form.id, expected_version: form.version, description: "回访季度OKR执行情况", questions: [{ id: "q1", type: "text", title: "你对交付速度满意吗", required: true, order: 0, options: [] }] });
+    await call(refA, formActions.update, { id: form.id, read_version: form.version, description: "回访季度OKR执行情况", questions: [{ id: "q1", type: "text", title: "你对交付速度满意吗", required: true, order: 0, options: [] }] });
     const spark = (await call(refA, lingguangActions.create, { title: "灵光：搜索用短词", body: "中文两字查询要可靠" })).spark;
     await call(refA, goalsActions.create, { title: "上线系统级搜索", outcome: "用户能搜到未打开页面的内容", why: "工作台搜索只看当前页面", idempotency_key: randomUUID() });
     await call(refB, pagesActions.create, { title: "乙项目的预算", body: doc("乙项目预算只在乙项目里") });

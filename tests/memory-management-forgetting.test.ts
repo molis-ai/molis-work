@@ -21,6 +21,13 @@ test("MEM-40: management pages hide accepted pending deletion before and after r
   await assert.rejects(deleting.change(caller("forget"), request), error => {
     assert.deepEqual((error as { details?: unknown }).details, { operation_id: "forget", forgetting: "accepted", cleanup: "pending" }); return true;
   });
+  // The one row left behind is the tombstone itself: its sealed body keeps no text, tags or meta of the forgotten entry.
+  const [body, ...more] = await f.storedBodies(forgotten.memory_id);
+  assert.deepEqual(more, [], "one row for the forgotten entry");
+  const stored = JSON.parse(body!) as { tombstoned?: unknown; text?: unknown; tags?: unknown; meta?: unknown };
+  assert.deepEqual([stored.tombstoned, stored.text, stored.tags, stored.meta], [true, "", [], {}], "the tombstone carries no body");
+  assert.equal(body!.includes(forgotten.text), false, "the forgotten text is nowhere in the stored row");
+  service = await f.open();
   for (let reopen = 0; reopen < 2; reopen++) {
     if (reopen) { await f.close(); service = await f.open(); }
     // Forgetting takes effect as a bodiless tombstone before the interrupted removal: real storage already lists only what is kept.

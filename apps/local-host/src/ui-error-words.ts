@@ -18,6 +18,8 @@ const COMMON_ERROR_KEYS = [
   "common.error.not-found",
   "common.error.conflict",
   "common.error.too-large",
+  "common.error.image-over-runtime-size",
+  "common.error.images-over-runtime-total",
   "common.error.rate-limited",
   "common.error.cancelled",
   "common.error.internal",
@@ -123,6 +125,9 @@ const CODE_KEYS: Readonly<Record<string, CommonErrorKey>> = {
   "vcs.uncertain": "common.error.outcome-unknown",
   "actions.execution_failed": "common.error.internal",
   "files.too_large": "common.error.too-large",
+  // Every page and plugin that passes on the model runtime's refusal of a picture says the same: its own words stay in `details.reason`.
+  "agent.image_over_runtime_size": "common.error.image-over-runtime-size",
+  "agent.images_over_runtime_total": "common.error.images-over-runtime-total",
   // Account & space codes (horizontal/account is upstream English — always localized at Host exit)
   "account.login_required": "common.error.account-session-expired",
   "account.invalid_configuration": "common.error.account-config-incomplete",
@@ -169,6 +174,8 @@ const ALWAYS_LOCALIZE_CODES = new Set<string>([
   "sandbox.storage_unavailable",
   "sandbox.storage_unsupported",
   "sandbox.storage_conflict",
+  "agent.image_over_runtime_size",
+  "agent.images_over_runtime_total",
 ]);
 
 function baseLanguageOf(locale: string | null | undefined): "zh" | "en" | "ja" {

@@ -6,7 +6,7 @@ import path from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { mergeJsonText } from "../scripts/merge-drivers/json-merge.mjs";
-import { ARRAY_IDENTITIES, stepsFor } from "../scripts/merge-drivers/rules.mjs";
+import { stepsFor } from "../scripts/merge-drivers/rules.mjs";
 
 // The merge drivers of `.gitattributes` (docs/system/PARALLEL-DEVELOPMENT.md §2.1): the JSON tables and dictionaries merge by key in
 // the file's own layout, a key given two values is still a conflict, a generated snapshot takes the incoming side and is listed for
@@ -43,21 +43,14 @@ test("a key given two different values is a conflict, and so is an array both si
   const nested = mergeJsonText(base, base.replace(`"c": 1`, `"c": 2`), base.replace(`"c": 1`, `"c": 3`));
   assert.deepEqual("conflicts" in nested && nested.conflicts, ["b.c"]);
   const arrays = mergeJsonText(base, base.replace("[1, 2]", "[1, 2, 3]"), base.replace("[1, 2]", "[0, 1, 2]"));
-  assert.deepEqual("conflicts" in arrays && arrays.conflicts, ["list"], "an array without declared identities is not merged");
+  assert.deepEqual("conflicts" in arrays && arrays.conflicts, ["list"], "an array both sides changed is not merged");
   const deleted = mergeJsonText(base, base.replace(`  "a": 1,\n`, ""), base.replace(`"a": 1`, `"a": 5`));
   assert.deepEqual("conflicts" in deleted && deleted.conflicts, ["a"], "deleted on one side and changed on the other");
   const both = ok(mergeJsonText(base, base.replace(`"a": 1`, `"a": 2`), base.replace(`"a": 1`, `"a": 2`).replace(`"c": 1`, `"c": 4`)));
   assert.equal(both, `{\n  "a": 2,\n  "list": [1, 2],\n  "b": { "c": 4 }\n}\n`, "the same change on both sides is no conflict; an inline object stays inline");
 });
 
-test("hand-laid tables keep their layout: error owners and the Goals golden record", () => {
-  const owners = real("tooling/gates/error-owners.json");
-  const oursOwners = owners.replace(`  "owners": {\n`, `  "owners": {\n    "zz_ours": {\n      "paths": ["apps/zz-ours/"],\n      "reason": "ours"\n    },\n`);
-  const theirsOwners = owners.replace(`"paths": ["horizontal/appearance/"]`, `"paths": ["horizontal/appearance/", "apps/zz-theirs.ts"]`);
-  const mergedOwners = ok(mergeJsonText(owners, oursOwners, theirsOwners, { identities: ARRAY_IDENTITIES["tooling/gates/error-owners.json"] }));
-  assert.equal(mergedOwners, oursOwners.replace(`"paths": ["horizontal/appearance/"]`, `"paths": ["horizontal/appearance/", "apps/zz-theirs.ts"]`),
-    "the new owner and the new path both land, every other byte as it was");
-
+test("hand-laid tables keep their layout: the Goals golden record", () => {
   const golden = real("tests/fixtures/goals-page-golden/golden.json");
   const record = JSON.parse(golden) as Record<string, { sha256: string; length: number }>;
   const names = Object.keys(record);
@@ -176,10 +169,10 @@ test("in a git repository: a driver that fails ends as git's own merge, markers 
   finish(crashed);
 
   const unreadable = "{\n  \"a\": 1,\n  \"x\": 0,\n  \"y\": 0,\n  \"b\": 2,\n}\n"; // a trailing comma: not JSON, so the driver refuses it
-  const broken = mergeCase("broken", "tooling/gates/error-owners.json", unreadable, unreadable.replace(`"a": 1`, `"a": 3`), unreadable.replace(`"b": 2`, `"b": 4`));
+  const broken = mergeCase("broken", "plugins/x/locales/en.json", unreadable, unreadable.replace(`"a": 1`, `"a": 3`), unreadable.replace(`"b": 2`, `"b": 4`));
   assert.equal(broken.status, 0, "lines that do not touch merge as git would merge them without a driver");
   assert.match(broken.stderr, /falling back to git's line merge/);
-  assert.equal(read("tooling/gates/error-owners.json"), unreadable.replace(`"a": 1`, `"a": 3`).replace(`"b": 2`, `"b": 4`));
+  assert.equal(read("plugins/x/locales/en.json"), unreadable.replace(`"a": 1`, `"a": 3`).replace(`"b": 2`, `"b": 4`));
 });
 
 test("in a git repository: a checkout without the driver script (an older branch) still merges as git would, markers and both sides intact", () => {

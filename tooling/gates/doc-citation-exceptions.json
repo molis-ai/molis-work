@@ -1,8 +1,0 @@
-{
-  "skills/molis-plugin-dev/elements.md": {
-    "modules/<id>.ts": "a path inside the plugin's own project (its modules/ folder), not this repository's modules/"
-  },
-  "skills/molis-plugin-dev/generated-code.md": {
-    "tests/operations/<序号>.ts": "a path inside a generated plugin's project (its tests/ folder), not this repository's tests/"
-  }
-}

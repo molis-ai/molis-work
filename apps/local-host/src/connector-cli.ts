@@ -6,7 +6,7 @@ import type { submitConnectorActivation } from "./connector-authorization-commit
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
-import { cliExecutable } from "./connector-tool-executable.js";
+import { inheritableEnvironment, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { promisify } from "node:util";
 import { withConnectorRequest } from "./connector-lifecycle.js";
 import { loadNodePty, type NodePty } from "@molis-ai/molis-work-service-runtime-host";
@@ -28,7 +28,7 @@ function definition(service: string): CliDriver {
 }
 export function cliAvailability(service: string) {
   const spec = definition(service);
-  return { installed: Boolean(cliExecutable(spec.binary)), binary: spec.binary, install_url: spec.install, setup_available: Boolean(spec.setup), environment_fields: spec.login_environment?.map(field => ({ ...field, label: t.text(field.label) })), note: spec.note === undefined ? undefined : t.text(spec.note) };
+  return { installed: Boolean(resolveLocalExecutable(spec.binary, process.env.PATH ?? "")), binary: spec.binary, install_url: spec.install, setup_available: Boolean(spec.setup), environment_fields: spec.login_environment?.map(field => ({ ...field, label: t.text(field.label) })), note: spec.note === undefined ? undefined : t.text(spec.note) };
 }
 function clean(raw: string): string {
   return raw.replace(/\x1b\[[0-?]*[ -/]*[@-~]/gu, "").replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/gu, "")
@@ -41,11 +41,16 @@ function safeValue(value: unknown): unknown {
   return typeof value === "string" ? clean(value) : value;
 }
 function parse(raw: string): unknown { try { return safeValue(JSON.parse(raw)); } catch { return clean(raw); } }
+/**
+ * A client on `PATH` gets the Host's environment without C-06's block list, inherited `*_SECRET` names, relative `PATH` entries or the
+ * Host's own `MOLIS_WORK_*` settings (its encryption key among them); a managed installation's launch brings its own environment.
+ */
 function cliEnvironment(service: string, launch?: ManagedCliLaunch): NodeJS.ProcessEnv {
-  return { ...(launch?.environment ?? process.env), NO_COLOR: "1", ...definition(service).environment };
+  const inherited = launch?.environment ?? Object.fromEntries(Object.entries(inheritableEnvironment(process.env)).filter(([name]) => !name.startsWith("MOLIS_WORK_")));
+  return { ...inherited, NO_COLOR: "1", ...definition(service).environment };
 }
 async function run(service: string, args: readonly string[], signal?: AbortSignal, launch?: ManagedCliLaunch): Promise<unknown> {
-  const spec = definition(service), binary = launch?.executable ?? cliExecutable(spec.binary);
+  const spec = definition(service), binary = launch?.executable ?? resolveLocalExecutable(spec.binary, process.env.PATH ?? "");
   if (!binary) throw new ConnectorCliError(`尚未安装 ${spec.binary}；请按官方安装入口完成安装后重试`);
   try {
     const result = await execute(binary, [...args], { timeout: 30_000, signal, maxBuffer: 512_000, cwd: launch?.cwd, env: cliEnvironment(service, launch) });
@@ -64,7 +69,7 @@ export function cliApiFetch(service: string, launch?: ManagedCliLaunch): typeof 
     if (url.origin !== api.origin || !api.paths.some(path => path.test(url.pathname)) || (init?.method && init.method !== "GET")) throw new ConnectorCliError(`${spec.binary} 只允许当前连接的只读接口`);
     let output: unknown;
     try {
-      const binary = launch?.executable ?? cliExecutable(spec.binary);
+      const binary = launch?.executable ?? resolveLocalExecutable(spec.binary, process.env.PATH ?? "");
       if (binary) output = JSON.parse((await execute(binary, api.args(url), { timeout: 30_000, signal: init?.signal ?? undefined, maxBuffer: 3 * 1024 * 1024, cwd: launch?.cwd, env: cliEnvironment(service, launch) })).stdout);
     } catch { init?.signal?.throwIfAborted(); }
     const { status, body } = api.response(output);
@@ -162,7 +167,7 @@ const jobs = new Map<string, LoginJob>();
 /** Only fixed, official login commands run in the terminal; no submitted shell or arguments. */
 export async function startCliLogin(home: string, service: string, installationId?: string, request?: { id?: string; configure?: boolean; environment?: Record<string, string>; beforeEffect(): void | Promise<void>; complete?(signal: AbortSignal): Promise<unknown> }) {
   const launch = installationId ? managedCliLaunch(home, installationId) : undefined;
-  const spec = definition(service), binary = launch?.executable ?? cliExecutable(spec.binary);
+  const spec = definition(service), binary = launch?.executable ?? resolveLocalExecutable(spec.binary, process.env.PATH ?? "");
   if (!binary) throw new ConnectorCliError(`请先安装 ${spec.binary}`);
   const args = request?.configure ? spec.setup : spec.login;
   if (!args) throw new ConnectorCliError("此客户端没有交互配置操作");

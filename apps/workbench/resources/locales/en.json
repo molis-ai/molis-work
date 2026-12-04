@@ -1187,14 +1187,7 @@
     "workbench.assistant-attachments.can-t-read-file": "Can’t read this file",
     "workbench.assistant-attachments.file-over-25-mb-bring-only-part-need": "The file is over 25 MB; bring only the part you need",
     "workbench.assistant-attachments.file-too-large-bring-only-part-need": "File too large; bring only the part you need",
-    "workbench.assistant-attachments.image-over-5-mb-compress-crop-part-need": "The image is over 5 MB; compress it or crop to the part you need",
-    "workbench.assistant-attachments.most-images-time": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "At most {count} image at a time",
-        "other": "At most {count} images at a time"
-      }
-    },
+    "workbench.assistant-attachments.image-still-over-5-mb": "This image is still over 5 MB after compressing; try cropping to the part you need",
     "workbench.assistant-attachments.most-materials-time": {
       "plural_arg": "count",
       "forms": {
@@ -1202,6 +1195,8 @@
         "other": "At most {count} items at a time"
       }
     },
+    "workbench.assistant-attachments.document-save-as-pdf-or-text": "This kind of file can’t be read yet. Save it as PDF or plain text first",
+    "workbench.assistant-attachments.sheet-save-as-csv-or-pdf": "Spreadsheet files can’t be read yet. Save the file as CSV or PDF first",
     "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can": "Only PNG, JPEG, GIF or WebP images can be added",
     "workbench.assistant-attachments.only-text-documents-images-can-be-read": "You can bring text, PDF, Word and images. Audio and video are not transcribed.",
     "workbench.assistant-attachments.text-over-total-bring-only-part-need": {
@@ -10072,6 +10067,8 @@
     "common.error.forbidden": "You don’t have permission for this action right now. Check your settings to update access.",
     "common.error.not-found": "Couldn’t find this item. It may have been deleted or moved.",
     "common.error.conflict": "This item just changed. Refresh to check the latest state and try again.",
+    "common.error.image-over-runtime-size": "One image is larger than the model can take in one piece, so nothing was sent. Try a smaller image.",
+    "common.error.images-over-runtime-total": "Everything this personal space is handling at once, not just images, has filled the shared room, so this round wasn’t sent. Try again after the work in progress finishes, or bring fewer images.",
     "common.error.too-large": "This content is over the size limit. Trim it down and try again.",
     "common.error.rate-limited": "Too many requests right now. Wait a moment and try again.",
     "common.error.cancelled": "Canceled. Unfinished changes weren’t applied.",

@@ -149,14 +149,14 @@ test("CIP-01 CIP-02 CIP-04 workflow skips only successful scoped work, retains h
   assert.match(gates, /node scripts\/check-health-gates.mjs --base "\$base"/);
   for (const [prefix, block, slice] of [
     ["name: Gate rules reject", gates, ""],
-    ["name: Build gate rules reject", built, "page-budgets"],
+    ["name: Build gate rules reject", built, "contracts"],
   ] as const) {
     const step = block.split("\n      - ").find(item => item.startsWith(prefix))!;
     const cond = /if: \$\{\{ (.*) \}\}/.exec(step)![1]!;
     assert.equal(evaluateExpression(cond, { ...scope("pull_request"), "matrix.slice": slice }), false, prefix);
     assert.equal(evaluateExpression(cond, { ...scope("schedule"), "matrix.slice": slice }), true, prefix);
   }
-  assert.match(built, /^        slice: \[contracts, page-budgets\]$/m);
+  assert.match(built, /^        slice: \[contracts\]$/m);
   const rules = jobBlock("gate-rules");
   assert.match(rules, /^        shard: \[1, 2\]$/m);
   assert.match(rules, /--gate-rule-group health --shard \$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}/);

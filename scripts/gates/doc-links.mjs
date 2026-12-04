@@ -4,8 +4,12 @@
 // (markdown.mjs: liveDocs). A link is broken when its target file or directory is not tracked, or when it points at a
 // heading anchor the target does not have.
 // External links (http:, mailto:, …) and anchors into non-Markdown files (a source line such as #L10) are not checked.
-// This gate has no baseline: it starts at zero and stays there.
+// Since batch 113-2 this is an on-demand tool, not a gate: `node scripts/gates/doc-links.mjs` lists the broken links of the working
+// tree and exits 1 when there are any.
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import path from "node:path";
+import { isMainScript } from "../script-paths.mjs";
 import { decode, fileIndex, headingAnchors, liveDocs, markdownLinks, readMarkdown } from "./markdown.mjs";
 
 const EXTERNAL = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
@@ -42,4 +46,14 @@ export function brokenLinks(snapshot) {
     }
   }
   return problems;
+}
+
+if (isMainScript(import.meta.url)) {
+  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
+  const files = execFileSync("git", ["-c", "core.quotepath=off", "ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 30 }).split("\0").filter(Boolean);
+  const read = (file) => { try { return readFileSync(path.join(root, file), "utf8"); } catch { return null; } };
+  const problems = brokenLinks({ files, read });
+  for (const problem of problems) console.log(problem);
+  console.log(problems.length ? `${problems.length} broken links` : "no broken links");
+  process.exitCode = problems.length ? 1 : 0;
 }

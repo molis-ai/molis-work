@@ -20,7 +20,7 @@ export const FRAMED_AREA_WIDE_FROM = 480;
  * it holds less, about two rows of a list), and the header, the foot and every control outside a scrolling part show whole.
  * Lower than that the area is `cramped`: it does not draw its controls, says the window is too small instead, and no press acts.
  */
-const FRAMED_AREA_BODY_LEAST = 80;
+export const FRAMED_AREA_BODY_LEAST = 80;
 /** How long the area must have stood still, and a control must have held the keyboard focus, before a press acts. */
 export const FRAMED_AREA_STEADY_MS = 500;
 

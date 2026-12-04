@@ -13,6 +13,7 @@ import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-ho
 import { mac } from "./fixtures/home-sandbox.js";
 import { SHEET_PLUGIN_ID, checkDiscardChoice, chooseWithKeyboard, retainedSheetNotes, sheetPackage } from "./fixtures/install-sheet.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { STEADY_MS } from "./fixtures/steady-press.js";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { newPublisher, signedPackage } from "./fixtures/code-package.js";
 
@@ -179,9 +180,10 @@ test("S-package-install-sheet PBU-47-7 the person's press installs once, with ev
   assert.equal(await browser.evaluate<boolean>(`${sheet}.inert`), true, "the sheet takes no press");
   assert.match(await browser.evaluate<string>(`${cramped}.textContent`), /窗口太小/u);
   const under = await p.centre(p.control("confirm"));
-  await p.settle(700);
+  // Past the steady time, so the press is refused for the window and not for the sheet having just changed.
+  await p.settle(STEADY_MS + 200);
   await p.press("", under);
-  await p.settle(300);
+  await p.settle(STEADY_MS * 0.6);
   assert.equal(await p.stage(), "review");
   assert.deepEqual(await p.confirms(), [], "a sheet the window cannot hold confirms nothing");
   assert.equal(await p.installed(), undefined, "nothing is installed");

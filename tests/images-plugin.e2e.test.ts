@@ -4,7 +4,7 @@ import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { httpsImageProvider, pickImageAccountOnCard } from "./fixtures/https-image-provider.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { STEADY_MS } from "./fixtures/steady-press.js";
+import { BODY_LEAST, STEADY_MS } from "./fixtures/steady-press.js";
 
 // The compose form is open over the whole Images page (36A-3: the history is the page behind it), so the services are
 // opened from its own bar; the history's own key is only there while no service is connected and nothing is open.
@@ -158,15 +158,25 @@ async function smallestWindowCard(t: TestContext, forge = false) {
     await browser.waitFor(`(document.querySelector('[data-connection-need-area]')?.getBoundingClientRect().height ?? 0) === ${place}`);
     return place;
   };
-  /** A real press at the centre of the card's control for `account`, whatever lies over it there. */
+  /**
+   * A real press at the centre of the card's control for `account`, whatever lies over it there. Says whether the card was not ready
+   * yet (`data-unready`) when the pointer went down.
+   */
   const pressAccount = async () => {
-    // Scrolled wholly into the card's list first, as a person would, so the press is judged on the card standing still or not.
-    const point = await browser.evaluate<{ x: number; y: number }>(`(() => { const control = document.querySelector('[data-connection-need-area] [data-framed-control="use:${account}"]');
-      control.scrollIntoView({ block: "nearest", inline: "nearest" }); const box = control.getBoundingClientRect();
+    // Scrolled wholly into the card's list first, as a person would. Only the card's own scrolling part moves, nothing of the shell
+    // around it, so the press is judged on the card standing still or not.
+    const point = await browser.evaluate<{ x: number; y: number }>(`(() => { const area = document.querySelector('[data-connection-need-area]');
+      const control = area.querySelector('[data-framed-control="use:${account}"]'), body = control.closest('[data-framed-scroll]');
+      if (body) { const inner = control.getBoundingClientRect(), outer = body.getBoundingClientRect();
+        if (inner.top < outer.top) body.scrollTop -= outer.top - inner.top; else if (inner.bottom > outer.bottom) body.scrollTop += inner.bottom - outer.bottom; }
+      window.__pressUnready = null;
+      addEventListener('pointerdown', () => { window.__pressUnready = area.hasAttribute('data-unready'); }, { capture: true, once: true });
+      const box = control.getBoundingClientRect();
       return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
     await command("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y }, sessionId);
     await command("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", clickCount: 1 }, sessionId);
     await command("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 }, sessionId);
+    return browser.evaluate<boolean | null>("window.__pressUnready");
   };
   return { browser, images, account, frame, settled, pressAccount };
 }
@@ -205,32 +215,66 @@ test("ASC-71 the room a page reports only lowers its connection card: more, zero
     await forge(nonsense);
     assert.equal(await card.settled(), measured, `a room of ${nonsense} is ignored`);
   }
+  // The card's floor, from what is drawn at this height: its header and foot whole, and its list showing the least it must
+  // (BODY_LEAST, or all it holds when that is less).
+  const parts = await browser.evaluate<{ fixed: number; least: number }>(`(() => { const area = document.querySelector('[data-connection-need-area]'), body = area.querySelector('[data-framed-scroll]');
+    return { fixed: area.getBoundingClientRect().height - body.clientHeight, least: Math.min(${BODY_LEAST}, body.scrollHeight) }; })()`);
+  const floor = parts.fixed + parts.least;
+  // Where the card can show, as the gate measures it (§3.3): the frame's box within the window, cut by every clipping box of the
+  // shell around the card.
+  const view = `(() => { const area = document.querySelector('[data-connection-need-area]'), holder = area.parentElement, frame = holder.parentElement.querySelector('iframe');
+    const cut = (room, box) => ({ left: Math.max(room.left, box.left), top: Math.max(room.top, box.top), right: Math.min(room.right, box.right), bottom: Math.min(room.bottom, box.bottom) });
+    let room = cut(frame.getBoundingClientRect(), { left: 0, top: 0, right: innerWidth, bottom: innerHeight });
+    for (let node = holder.parentElement; node && node !== document.documentElement; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.overflowX !== 'visible' || style.overflowY !== 'visible') room = cut(room, node.getBoundingClientRect());
+    }
+    const box = area.getBoundingClientRect();
+    return { hidden: holder.hidden, cramped: !holder.querySelector('[data-framed-area-cramped]').hidden, top: box.top, height: box.height,
+      whole: box.left >= room.left - .5 && box.top >= room.top - .5 && box.right <= room.right + .5 && box.bottom <= room.bottom + .5, below: room.bottom - box.top };
+  })()`;
+  // The page gets room below its element and scrolls it to the top of its own scrolling box, so its scrolling is not held at the
+  // bottom: there a flapping height would move the card's top every frame and keep its bottom on the frame's edge, and the press would
+  // be refused as not wholly shown instead. What lies between the card's top there and the bottom of where it can show is the
+  // tallest it can be and still show whole (the page's own bars above its scrolling box take part of the frame).
+  await images.evaluate("(() => { const element = document.querySelector('[data-images-connection-need]'); element.after(Object.assign(document.createElement('div'), { style: `height:${innerHeight}px` })); element.scrollIntoView({ block: 'start' }); })()");
+  await card.settled();
+  const space = Math.floor((await browser.evaluate<{ below: number }>(view)).below);
   // Zero: no card at all, so nothing to press.
   await forge("0");
   await browser.waitFor("document.querySelector('[data-connection-need-area]')?.parentElement.hidden === true");
-  // Flapping every frame, above the card's floor and with room to spare in the frame: the card never stands still for a press.
-  // The page gets room below its element first, so its scrolling is not held at the bottom: there a flapping height would move the
-  // card's top every frame and keep its bottom on the frame's edge, and the press would be refused as not wholly shown instead.
-  await images.evaluate("(() => { const element = document.querySelector('[data-images-connection-need]'); element.after(Object.assign(document.createElement('div'), { style: `height:${innerHeight}px` })); element.scrollIntoView({ block: 'start' }); })()");
-  await forge("frame => frame % 2 ? 264 : 268");
-  await images.waitFor("document.querySelector('[data-images-connection-need]').getBoundingClientRect().height >= 264");
-  // Wholly in view first, as the gate measures it (the frame, the window and every clipping box of the shell), with room for the
-  // taller of the two heights, and its top holding still: the press is then judged on the card moving, not on it being partly out of view.
-  const inView = `(() => { const area = document.querySelector('[data-connection-need-area]'), box = area.getBoundingClientRect();
-    if (area.parentElement.hidden) return null;
-    let top = Math.max(0, area.parentElement.parentElement.querySelector('iframe').getBoundingClientRect().top), bottom = Math.min(innerHeight, area.parentElement.parentElement.querySelector('iframe').getBoundingClientRect().bottom);
-    for (let node = area.parentElement.parentElement; node && node !== document.documentElement; node = node.parentElement) {
-      const style = getComputedStyle(node); if (style.overflowY === 'visible' && style.overflowX === 'visible') continue;
-      const clip = node.getBoundingClientRect(); top = Math.max(top, clip.top); bottom = Math.min(bottom, clip.bottom); }
-    return box.height >= 264 && box.top >= top && box.top + 268 <= bottom ? Math.round(box.top) : null; })()`;
-  await browser.waitFor(`(() => { const now = ${inView}; if (now === null || now !== window.__asc71Top) { window.__asc71Top = now; return false; } return true; })()`);
-  await card.pressAccount();
-  await browser.evaluate(`new Promise(resolve => setTimeout(resolve, ${STEADY_MS * 0.6}))`);
+  // Flapping every frame between two heights a little under the measure and the space, both above the floor: the card never stands
+  // still for a press.
+  const high = Math.min(measured, space) - 4, low = high - 4;
+  t.diagnostic(`measured ${measured}, space ${space}, floor ${floor}, flapping ${low}/${high}`);
+  assert.ok(low > floor, `both flapping heights are above the card's floor (${low} and ${high}, floor ${floor}, measured ${measured}, space ${space})`);
+  await forge(`frame => frame % 2 ? ${low} : ${high}`);
+  // Wholly in view first, as the gate measures it, for two frames in a row that show both heights with the card's top holding still,
+  // and not cramped: the press is then judged on the card moving, not on it being partly out of view or under its floor.
+  await browser.evaluate(`new Promise((resolve, reject) => {
+    const near = (a, b) => Math.abs(a - b) < .5;
+    let last = null, seen = [];
+    const deadline = setTimeout(() => reject(new Error('the flapping card was not wholly in view for two frames in a row: ' + seen.slice(-6).join(' '))), 10000);
+    const look = () => {
+      const now = ${view}, ok = !now.hidden && !now.cramped && now.whole;
+      seen.push(JSON.stringify(now));
+      if (ok && last && near(now.top, last.top) && [now.height, last.height].some(height => near(height, ${low})) && [now.height, last.height].some(height => near(height, ${high}))) {
+        clearTimeout(deadline); resolve(true); return;
+      }
+      last = ok ? now : null; requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  })`);
+  assert.equal(await browser.evaluate<boolean>("document.querySelector('[data-framed-area-cramped]').hidden"), true, "the card is above its floor: it does not say the window is too small");
+  assert.equal(await card.pressAccount(), true, "the card was not ready when the pointer went down");
+  await browser.waitFor("/刚移动过/.test(document.querySelector('[data-connection-need-area] [role=status]')?.textContent ?? '')");
   assert.equal(await browser.evaluate<string>("document.querySelector('[data-connection-need-area]').dataset.stage"), "choose", "a press on a card that keeps moving binds nothing");
   assert.equal(await images.evaluate<boolean>("document.querySelector('[data-images-connection-need]').hidden"), false);
-  assert.match(await browser.evaluate<string>("document.querySelector('[data-connection-need-area] [role=status]')?.textContent ?? ''"), /刚移动过/, "the press was refused as moved");
-  // Under the floor: the card's controls are not drawn and take no press; one line says the window is too small.
-  await forge("120");
+  // Under the floor: the card's controls are not drawn and take no press; one line says the window is too small. The list shows
+  // half the least it must.
+  const under = Math.floor(parts.fixed + parts.least / 2);
+  assert.ok(under > 0 && under < floor, `a room under the floor (${under}, floor ${floor})`);
+  await forge(String(under));
   await browser.waitFor("document.querySelector('[data-framed-area-cramped]')?.hidden === false");
   assert.equal(await browser.evaluate<boolean>("document.querySelector('[data-connection-need-area]').inert"), true);
   assert.match(await browser.evaluate<string>("document.querySelector('[data-framed-area-cramped]').textContent"), /窗口太小/);

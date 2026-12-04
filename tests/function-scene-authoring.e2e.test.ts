@@ -8,7 +8,7 @@ import { sceneConfigurationActions, ActionError, bindActionClient, type ActionDe
 import { LocalActionGatewayClient, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { withFunctionsService, type FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { functionContextActions, publishedFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
+import { functionContextActions, ruleFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { grantMcpActions, revokeMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
@@ -120,10 +120,25 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
     await writeFile(new URL("missing-scene.png", captures), Buffer.from(missing.data, "base64"));
     await runtime.start(install.install_id); await reloadPage();
     await waitFor(`document.querySelector('[data-functions-destination="${sceneId}"]')?.disabled === false`);
+    // Opened from a project, the trial and the samples go through that project too, as the saves do: the caller is in this project's
+    // partition, so its work record is this project's (user decision 12-04, #2600 follow-up 1).
+    const trialWrites: { method: string; path: string }[] = [];
+    t.after(browser.on("Network.requestWillBeSent", ({ request }, session) => {
+      const { url, method } = request as { url: string; method: string };
+      const path = new URL(url).pathname;
+      if (session === sessionId && method !== "GET" && /\/api\/functions\/[^/]+\/(samples|preview)/u.test(path)) trialWrites.push({ method, path });
+    }));
+    await command("Network.enable", {}, sessionId);
     await click('[data-functions-step="use"]');
     await fill('[data-functions-preview-input]', "真实插件待审笔记"); await click('[data-functions-preview]');
     // D-16: the saved rule is already in effect; the trial only shows what it would answer.
     await waitFor("document.querySelector('[data-functions-last-preview]')?.hidden === false");
+    await click("[data-functions-save-sample]"); await waitFor("!!document.querySelector('[data-sample-id] [data-sample-remove]')");
+    await click("[data-sample-id] [data-sample-remove]"); await waitFor("!document.querySelector('[data-sample-id]')");
+    const rulePath = `/projects/${projectId}/api/functions/${draft.id}`;
+    assert.deepEqual(trialWrites, [{ method: "POST", path: `${rulePath}/preview` }, { method: "POST", path: `${rulePath}/samples` },
+      { method: "POST", path: `${rulePath}/samples/delete` }], "the trial and the samples go through the project");
+    assert.deepEqual(record().samples, [], "the sample was added and removed in the Home's one rule store");
     const published = record(); assert.ok(published.last_preview);
     assert.equal(published.scene_version, 1); assert.equal(published.scene_provider_id, install.plugin_id);
     const enableButton = `[data-functions-scene-id="${sceneId}"][data-functions-scene-version="1"][data-functions-scene-bind="on"]`;
@@ -133,7 +148,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
     await click(enableButton);
     await waitFor(`!!document.querySelector('${disableButton}')`);
     const binding = current(scene)!;
-    assert.equal(binding.function.provider_id, "system.functions"); assert.equal(binding.function.version, publishedFunctionAction(published).version);
+    assert.equal(binding.function.provider_id, "system.functions"); assert.equal(binding.function.version, ruleFunctionAction(published).version);
     const scenes = localHost.sceneClient(reference);
     assert.deepEqual(await scenes.runScene(caller, scene, binding.binding_id, { note_id: "note-1" }), { content: "真实插件待审笔记", state: "ack" });
     assert.equal(note().state, "ack"); assert.equal(inputs.at(-1), "真实插件待审笔记");
@@ -162,7 +177,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
     const viewOf = (definition: ActionDefinition) => views.find(row => row.capability_id === definition.capability_id)!;
     // The MCP client is granted through the access settings, as a person grants it; the Host checks each grant against what the client can really use.
     await grantMcpActions(web, { clientId: mcpCaller.actor_id, projectId, actions: [functionContextActions.catalog, functionContextActions.usages, functionContextActions.targets,
-      functionContextActions.configure, ...Object.values(sceneConfigurationActions(scene)), publishedFunctionAction(published), read, write].map(viewOf) });
+      functionContextActions.configure, ...Object.values(sceneConfigurationActions(scene)), ruleFunctionAction(published), read, write].map(viewOf) });
     // The cross-process gateway an MCP client process uses; the Host rereads the grants on every call.
     changeMcpClientCredential(homeDirectory, mcpCaller.actor_id, "connect");
     const gateway = new LocalActionGatewayClient({ url: origin, homeDirectory, clientId: mcpCaller.actor_id, projectId, controlToken: browser.controlToken });
@@ -264,7 +279,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
     }
     const activated = current(scene)!;
     assert.equal(activated.enabled, true);
-    assert.equal(activated.function.capability_id, "functions.published.review_note_one_step");
+    assert.equal(activated.function.capability_id, "functions.rule.review_note_one_step");
     assert.equal(activated.function.version, 1);
     assert.deepEqual(record(), earlier, "the rule the binding had before is left as it was");
     assert.deepEqual(await scenes.runScene(caller, scene, activated.binding_id, { note_id: "note-1" }), { content: "真实插件待审笔记", state: "ack" });
@@ -300,7 +315,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
     // The panel is redrawn from the saved rule: back in this scene, the use can be switched on again.
     await waitFor(`document.querySelector('${enableButton}')?.disabled === false`);
     await click(enableButton); await waitFor(`!!document.querySelector('${disableButton}')`);
-    assert.equal(current(scene)?.enabled, true); assert.equal(current(scene)?.function.capability_id, "functions.published.review_note_one_step");
+    assert.equal(current(scene)?.enabled, true); assert.equal(current(scene)?.function.capability_id, "functions.rule.review_note_one_step");
 
     // Opened from a project, the page creates, saves and deletes through that project: the scene is found among the project's own, which
     // the Home's rules page cannot see.
@@ -362,7 +377,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
       assert.equal(chosen.scene_provider_id, twinInstall.plugin_id, "the rule keeps the plugin the person picked");
       assert.equal(await evaluate("document.querySelector('[data-functions-destination].is-current')?.dataset.sceneProvider"), twinInstall.plugin_id);
       // The capability page lists the same scenes and tells them apart the same way.
-      await navigate(() => command("Page.navigate", { url: origin + "/capabilities/library?action=functions.published.review_note_one_step&version=1&project=" + projectId }, sessionId));
+      await navigate(() => command("Page.navigate", { url: origin + "/capabilities/library?action=functions.rule.review_note_one_step&version=1&project=" + projectId }, sessionId));
       await waitFor(`[...document.querySelectorAll('.capability-scene-from')].some(n => n.textContent.includes('团队审核'))`);
       const listed = await evaluate<string[]>(`[...document.querySelectorAll('.capability-uses li')].filter(li => /审核/.test(li.querySelector('strong')?.textContent ?? ''))
         .map(li => li.querySelector('strong').textContent + ' | ' + (li.querySelector('.capability-scene-from')?.textContent ?? '-'))`);

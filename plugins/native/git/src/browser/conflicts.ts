@@ -1,5 +1,5 @@
 import { clearResultSelection, currentResult, selectResult, type ResultSelection } from "./result-selection.js";
-import { conflictKey, type ConflictDraft } from "./editing.js";
+import { conflictKey, conflictValue, type ConflictDraft } from "./editing.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { inFolder, request } from "./page.js";
 import type { GitPage } from "./page.js";
@@ -77,7 +77,7 @@ function syncConflict(page: GitPage): void {
     }
     picks.append(row);
   });
-  const stale = page.conflictDraft?.entry.value?.base !== page.conflictDraft?.disk;
+  const stale = page.conflictDraft !== null && conflictValue(page.conflictDraft).base !== page.conflictDraft.disk;
   q("[data-git-conflict-current]").hidden = !stale;
   q<HTMLTextAreaElement>("[data-git-conflict-disk]").value = stale ? page.conflictDraft!.disk : "";
   q("[data-git-conflict-changed]").hidden = !stale;
@@ -87,8 +87,8 @@ function syncConflict(page: GitPage): void {
 
 function rememberConflict(page: GitPage): void {
   const current = page.conflictDraft;
-  if (!current?.entry.value) return;
-  page.drafts!.edit(current.entry.key, { ...current.entry.value, text: page.conflictText.value });
+  if (!current) return;
+  page.drafts!.edit(current.entry.key, { ...conflictValue(current), text: page.conflictText.value });
   syncConflict(page);
 }
 
@@ -113,12 +113,11 @@ export async function openConflict(page: GitPage, path: string, source: HTMLElem
     if (file.outcome !== "conflict-file") throw new Error(file.message ? (file.message) : uiText.text("git.conflict.unreadable"));
     const key = await conflictKey(workspace, path), entry = await page.drafts!.read<ConflictDraft>(key);
     if (!current()) return selection;
-    entry.value ??= { base: file.text, text: file.text };
     page.conflictDraft = { path, entry, disk: file.text, revision: file.revision };
     page.conflictSides = { ours: file.ours, theirs: file.theirs };
     page.conflictCount = file.conflicts;
     paintConflictHeader(page);
-    conflictText.value = entry.value.text;
+    conflictText.value = conflictValue(page.conflictDraft).text;
     conflictText.disabled = false;
     syncConflict(page);
     conflictText.focus();
@@ -155,14 +154,14 @@ export function installConflicts(page: GitPage): void {
   for (const [selector, keep] of [["[data-git-conflict-keep-edit]", true], ["[data-git-conflict-use-disk]", false]] as const) {
     lifetime.listen(q(selector), "click", () => {
       const current = page.conflictDraft;
-      if (!current?.entry.value) return;
+      if (!current) return;
       const text = keep ? conflictText.value : current.disk;
       page.drafts!.edit(current.entry.key, { base: current.disk, text }); conflictText.value = text; syncConflict(page);
     });
   }
   lifetime.listen(q("[data-git-conflict-resolve]"), "click", (event) => {
     const current = page.conflictDraft;
-    if (!current?.entry.value || current.entry.value.base !== current.disk || conflictText.value.split("\n").some(isMark)) return;
+    if (!current || conflictValue(current).base !== current.disk || conflictText.value.split("\n").some(isMark)) return;
     void prepare(page, { action: "resolve", path: current.path, content: conflictText.value }, uiText.text("git.op.resolve-file", { path: current.path }), event.currentTarget as HTMLElement, current.revision);
   });
   lifetime.listen(s("[data-git-merge-abort]"), "click", (event) => void prepare(page, { action: "merge-abort" }, operationLabel(readText, "merge-abort") ?? "", event.currentTarget as HTMLElement));

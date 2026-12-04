@@ -10,7 +10,10 @@ import type { UiPageDrafts, UiTextTool } from "@molis-ai/molis-work-contracts/pl
  */
 
 export type DraftSaveState = "ready" | "saving" | "failed";
-export interface DraftEntry<T> { readonly key: string; value: T | null; saved: Promise<void> | null }
+/** A key's draft as the page reads it: `value` is what was read or last written (`null` before either), `saved` the latest write. */
+export interface DraftEntry<T> { readonly key: string; readonly value: T | null; readonly saved: Promise<void> | null }
+/** The store's own copy of an entry, which only the store changes. */
+interface Slot<T> { readonly key: string; value: T | null; saved: Promise<void> | null }
 
 export interface DraftStoreOptions {
   /** Hears every change of the saving state, with the reason of a failure (in the page's language) while one stands. */
@@ -42,6 +45,12 @@ class DraftChanged extends Error {
 const STALE = Symbol("stale");
 type Base = string | null | typeof STALE;
 /**
+ * How one write settled. `elsewhere`: the key held text this store did not build on. `failed`: the write was not made for a reason of
+ * its own (or of the write it built on), and the key holds `back` — `undefined` when that is not known, so the next write reads first.
+ */
+type Outcome = { readonly kind: "made" } | { readonly kind: "elsewhere" } | { readonly kind: "failed"; readonly error: unknown; readonly back: Base | undefined };
+const MADE: Outcome = { kind: "made" }, ELSEWHERE: Outcome = { kind: "elsewhere" };
+/**
  * What the module's own `formDraft` needs of a store besides its public face: each key's base, who hears a key's save settle, and each
  * form key's baseline (what its fields held when the page drew them, see `formDraft`).
  */
@@ -72,13 +81,16 @@ function parsed<T>(raw: string | null): T | null {
 export class DraftStore {
   readonly #storage: UiPageDrafts;
   readonly #changed: (state: DraftSaveState, reason: string) => void;
-  readonly #entries = new Map<string, DraftEntry<unknown>>();
+  readonly #entries = new Map<string, Slot<unknown>>();
   readonly #reads = new Map<string, Promise<DraftEntry<unknown>>>();
   readonly #writing = new Set<Promise<void>>();
   readonly #failures = new Map<string, { reason: string; write: boolean; retry(): Promise<unknown> }>();
   readonly #inside: Inside = { bases: new Map(), settled: new Map(), baselines: new Map() };
-  /** Each key's latest write: what it wrote and whether the key took it, so a write built on one that was not made can say why. */
-  readonly #latest = new Map<string, { raw: string | null; swapping: Promise<boolean> }>();
+  /** Each key's latest write: what it wrote and how it settled, so a write built on one that was not made can say why. */
+  readonly #latest = new Map<string, { raw: string | null; outcome: Promise<Outcome> }>();
+  /** Keys this store has asked the platform for, and the reads on their way that writes made before them build on. */
+  readonly #asked = new Set<string>();
+  readonly #bringing = new Map<string, Promise<string | null>>();
   constructor(storage: UiPageDrafts, options: DraftStoreOptions = {}) {
     this.#storage = storage;
     this.#changed = options.changed ?? (() => {});
@@ -93,10 +105,20 @@ export class DraftStore {
   get unsaved(): boolean { return this.#writing.size > 0 || [...this.#failures.values()].some(failure => failure.write); }
   #draw(): void { this.#changed(this.state, this.#failures.values().next().value?.reason ?? ""); }
   /** The entry of a key, at once: its value is what was read or last written, `null` before either. */
-  entry<T>(key: string): DraftEntry<T> {
-    let entry = this.#entries.get(key);
-    if (!entry) { entry = { key, value: null, saved: null }; this.#entries.set(key, entry); }
-    return entry as DraftEntry<T>;
+  entry<T>(key: string): DraftEntry<T> { return this.#slot<T>(key); }
+  #slot<T>(key: string): Slot<T> {
+    let slot = this.#entries.get(key);
+    if (!slot) { slot = { key, value: null, saved: null }; this.#entries.set(key, slot); }
+    return slot as Slot<T>;
+  }
+  /** Ask the platform what a key holds, when this store does not know: writes made until the answer comes build on it. */
+  #bring(key: string): Promise<string | null> {
+    this.#asked.add(key);
+    const fetched = this.#storage.read(key);
+    this.#bringing.set(key, fetched);
+    const done = () => { if (this.#bringing.get(key) === fetched) this.#bringing.delete(key); };
+    fetched.then(done, done);
+    return fetched;
   }
   /**
    * Read a key once; later calls give the same entry. A write made while the read was on its way wins over what it read. A failed read
@@ -105,9 +127,10 @@ export class DraftStore {
   read<T>(key: string): Promise<DraftEntry<T>> {
     const existing = this.#reads.get(key);
     if (existing) return existing as Promise<DraftEntry<T>>;
-    const entry = this.entry<T>(key);
-    const reading = this.#storage.read(key).then(raw => {
-      if (entry.saved === null) { entry.value = parsed<T>(raw); this.#inside.bases.set(key, raw); this.#latest.delete(key); }
+    const entry = this.#slot<T>(key), bases = this.#inside.bases;
+    const fetched = bases.has(key) ? this.#storage.read(key) : this.#bringing.get(key) ?? this.#bring(key);
+    const reading = fetched.then(raw => {
+      if (entry.saved === null) { entry.value = parsed<T>(raw); bases.set(key, raw); this.#latest.delete(key); }
       if (!this.#failures.get(key)?.write) this.#failures.delete(key);
       this.#draw();
       return entry;
@@ -121,29 +144,48 @@ export class DraftStore {
   }
   /**
    * Write `value` over the text the entry was built on; the next write builds on this one. Handed to UiPageDrafts at once: its flush
-   * must see every edit, including edits made while another save waits. A key never read is taken to hold nothing.
+   * must see every edit, including edits made while another save waits. While this store's read of the key is on its way, writes wait
+   * for it and build on what it found, in the order they were made; a key this store never asked for is taken to hold nothing.
    */
-  #put<T>(entry: DraftEntry<T>, value: T | null): Promise<void> {
-    const raw = value === null ? null : JSON.stringify(value), expected = this.#inside.bases.get(entry.key) ?? null;
-    entry.value = value; this.#inside.bases.set(entry.key, raw);
-    const earlier = this.#latest.get(entry.key);
-    const swapping = expected === STALE ? Promise.resolve(false) : this.#storage.compareAndSwap(entry.key, expected, raw);
-    this.#latest.set(entry.key, { raw, swapping });
-    return swapping.then(async swapped => {
-      if (swapped) return;
+  #put<T>(slot: Slot<T>, value: T | null): Promise<void> {
+    const { key } = slot, bases = this.#inside.bases, raw = value === null ? null : JSON.stringify(value);
+    const known = bases.has(key), earlier = this.#latest.get(key);
+    // After a read that failed, or a write that failed in a way that left the key unknown, the key is read again first.
+    const gate = this.#bringing.get(key) ?? (!known && this.#asked.has(key) ? this.#bring(key) : undefined);
+    let expected: Base = known ? bases.get(key)! : null;
+    slot.value = value; bases.set(key, raw);
+    const settle = async (): Promise<Outcome> => {
+      if (gate) {
+        try { const found = await gate; if (!known) expected = found; }
+        catch (error) { return { kind: "failed", error, back: undefined }; }
+      }
+      let error: unknown, swapped = false;
+      try { swapped = expected !== STALE && await this.#storage.compareAndSwap(key, expected, raw); }
+      catch (thrown) { error = thrown ?? new Error(String(thrown)); }
+      if (swapped) return MADE;
+      // Built on a write sent before this one that was not made for a reason of its own: the key did not change elsewhere, that
+      // write's reason stands, and the key holds what it found.
+      const before = earlier && earlier.raw === expected ? await earlier.outcome : MADE;
+      if (before.kind === "failed") return before;
+      if (error !== undefined) return { kind: "failed", error, back: expected };
+      return ELSEWHERE;
+    };
+    const outcome = settle();
+    this.#latest.set(key, { raw, outcome });
+    return outcome.then(result => {
+      if (result.kind === "made") return;
+      const latest = bases.get(key) === raw;
+      if (result.kind === "failed") {
+        // The write was not made: the next one builds on what the key holds, as it would have without this one.
+        if (latest) { if (result.back === undefined) bases.delete(key); else bases.set(key, result.back); }
+        throw result.error;
+      }
       // Taking a draft away leaves another view's text where it is: nothing of this view's is lost, and nothing is known to build on.
-      if (value === null) { this.#inside.bases.set(entry.key, STALE); return; }
-      // Built on a write sent before this one and not made: the key did not change elsewhere, that write failed, and its reason stands.
-      const missed = earlier?.raw === expected ? await earlier.swapping.then(() => undefined, (error: unknown) => error ?? new Error(String(error))) : undefined;
-      if (missed !== undefined) throw missed;
+      if (value === null) { if (latest) bases.set(key, STALE); return; }
       throw new DraftChanged();
-    }, (error: unknown) => {
-      // The write was not made: the next one builds on what the key held before it, as it would have without this one.
-      if (this.#inside.bases.get(entry.key) === raw) this.#inside.bases.set(entry.key, expected);
-      throw error;
     });
   }
-  #track(entry: DraftEntry<unknown>, writing: Promise<void>): Promise<void> {
+  #track(entry: Slot<unknown>, writing: Promise<void>): Promise<void> {
     entry.saved = writing; this.#writing.add(writing); this.#draw();
     const settle = (kept: boolean) => { for (const heard of this.#inside.settled.get(entry.key) ?? []) heard(kept); };
     void writing.then(() => {
@@ -162,8 +204,8 @@ export class DraftStore {
   }
   /** Write a key's value (`null` takes the draft away). The entry holds `value` at once, whether or not the write is made. */
   write<T>(key: string, value: T | null): Promise<void> {
-    const entry = this.entry<T>(key);
-    return this.#track(entry, this.#put(entry, value));
+    const slot = this.#slot<T>(key);
+    return this.#track(slot, this.#put(slot, value));
   }
   /** `write` for input handlers, which show a failure through `state` (`changed`); a caller that needs the write done awaits `write`. */
   edit<T>(key: string, value: T | null): void { void this.write(key, value).catch(() => {}); }
@@ -173,8 +215,8 @@ export class DraftStore {
    * the entry; its `saved` is the write, redos included. A `change` that throws writes nothing.
    */
   async update<T>(key: string, change: (value: T | null) => T | null, options: DraftUpdateOptions = {}): Promise<DraftEntry<T>> {
-    const entry = await this.read<T>(key);
-    const bases = this.#inside.bases;
+    await this.read<T>(key);
+    const entry = this.#slot<T>(key), bases = this.#inside.bases;
     let before = entry.value, beforeBase = bases.get(key) ?? null;
     const redo = async (attempt: Promise<void>, redone: number): Promise<void> => {
       try { await attempt; } catch (error) {

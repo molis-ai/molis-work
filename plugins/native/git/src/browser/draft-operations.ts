@@ -1,13 +1,13 @@
 import { clearResultSelection } from "./result-selection.js";
 import { drawForm } from "./form-drafts.js";
-import type { ConflictDraft, PreparedEdit } from "./editing.js";
+import { conflictValue, emptyForm, type ConflictDraft, type PreparedEdit } from "./editing.js";
 import type { GitPage } from "./page.js";
 import type { OperationRecord } from "./types.js";
 
 /** Store only the original edit and operation identity, before preparing. Outcomes always come from Host operations. */
 export async function rememberOperation(page: GitPage, operationId: string, operation: { action: string } & Record<string, unknown>): Promise<void> {
   const form = page.formDraft;
-  if (!form?.entry.value || form.workspace !== page.scWorkspace) throw new Error(globalThis.t.text("git.draft.not-ready"));
+  if (!form || form.workspace !== page.scWorkspace) throw new Error(globalThis.t.text("git.draft.not-ready"));
   const fields: PreparedEdit["fields"] = operation.action === "commit" ? { message: String(operation.message) }
     : operation.action === "branch-create" ? { branchName: String(operation.name) }
     : operation.action === "pr-create" ? { prTitle: String(operation.title), prBody: String(operation.body) } : {};
@@ -15,10 +15,11 @@ export async function rememberOperation(page: GitPage, operationId: string, oper
   if (!Object.keys(fields).length && !conflict) return;
   const saved = conflict?.entry.saved;
   const reference: PreparedEdit = { operation_id: operationId, action: operation.action, fields,
-    ...conflict?.entry.value ? { conflict: { path: conflict.path, key: conflict.entry.key,
-      snapshot: { base: conflict.entry.value.base, text: String(operation.content) } } } : {} };
+    ...conflict ? { conflict: { path: conflict.path, key: conflict.entry.key,
+      snapshot: { base: conflictValue(conflict).base, text: String(operation.content) } } } : {} };
   await saved;
-  await page.drafts!.write(form.entry.key, { ...form.entry.value, prepared: [...form.entry.value.prepared, reference] });
+  const value = form.entry.value ?? emptyForm();
+  await page.drafts!.write(form.entry.key, { ...value, prepared: [...value.prepared, reference] });
 }
 
 /** Only a known pre-review refusal (or an undispatched request) has no owner outcome to reconcile. Keep its actual edit. */

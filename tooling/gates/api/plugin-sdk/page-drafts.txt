@@ -4,8 +4,8 @@
 
 export interface DraftEntry<T> {
     readonly key: string;
-    value: T | null;
-    saved: Promise<void> | null;
+    readonly value: T | null;
+    readonly saved: Promise<void> | null;
 }
 
 export type DraftSaveState = "ready" | "saving" | "failed";

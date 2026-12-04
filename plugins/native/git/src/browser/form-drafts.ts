@@ -16,11 +16,11 @@ export function drawForm(page: GitPage, value: WorkspaceForm): void {
   page.s("[data-git-pr-base]").dataset.chosen = String(Boolean(value.prBase));
 }
 
-/** Remember every real or programmatic edit at its owner, before handing the write to the platform. */
-export function rememberForm(page: GitPage): void {
+/** Remember every real or programmatic edit at its owner, before handing the write to the platform; `changes` are not on the page. */
+export function rememberForm(page: GitPage, changes: Partial<WorkspaceForm> = {}): void {
   const current = page.formDraft;
-  if (!current || current.workspace !== page.scWorkspace || !current.entry.value) return;
-  const value = { ...current.entry.value };
+  if (!current || current.workspace !== page.scWorkspace) return;
+  const value = { ...current.entry.value ?? emptyForm(), ...changes };
   for (const [key, selector] of Object.entries(textFields)) value[key as keyof typeof textFields] = page.s<HTMLInputElement>(`[data-git-${selector}]`).value;
   for (const [key, selector] of Object.entries(checks)) value[key as keyof typeof checks] = page.s<HTMLInputElement>(`[data-git-${selector}]`).checked;
   page.drafts!.edit(current.entry.key, value);
@@ -38,8 +38,7 @@ export async function loadForm(page: GitPage, workspace: string, epoch: number):
   for (const selector of [...Object.values(textFields), ...Object.values(checks)]) page.s<HTMLInputElement>(`[data-git-${selector}]`).disabled = true;
   const entry = await page.drafts!.read<WorkspaceForm>(formKey(workspace));
   if (!active(page, epoch) || page.scWorkspace !== workspace) return false;
-  entry.value ??= emptyForm();
-  page.formDraft = { workspace, entry }; drawForm(page, entry.value);
+  page.formDraft = { workspace, entry }; drawForm(page, entry.value ?? emptyForm());
   for (const selector of [...Object.values(textFields), ...Object.values(checks)]) page.s<HTMLInputElement>(`[data-git-${selector}]`).disabled = false;
   return true;
 }

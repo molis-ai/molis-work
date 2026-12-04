@@ -314,7 +314,46 @@ test("DraftStore: update can undo a change that was not saved, unless a later ed
   assert.deepEqual(replaced.value, ["typed after"], "a later edit is never undone");
 });
 
-test("DraftStore: a store that never read a key does not write over another store's value; its retry does", async (t) => {
+test("DraftStore: typing while the kept draft is still being read builds on what the read finds: saved, no change elsewhere", async (t) => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
+  const storage = drafts(), read = storage.read.bind(storage);
+  storage.saved.set("k", JSON.stringify("kept"));
+  let answer: () => void = () => {};
+  storage.read = key => new Promise(resolve => { answer = () => resolve(read(key)); });
+  const store = new DraftStore(storage), reading = store.read<string>("k");
+  const first = store.write("k", "t"), second = store.write("k", "ty"), third = store.write("k", "typ");
+  answer();
+  await Promise.all([reading, first, second, third]);
+  assert.equal(JSON.parse(storage.saved.get("k")!), "typ", "every keystroke made while the read was on its way is saved, in order");
+  assert.equal(store.state, "ready");
+  assert.equal(store.unsaved, false);
+  storage.read = read;
+  await store.write("k", "typed on");
+  assert.equal(JSON.parse(storage.saved.get("k")!), "typed on");
+
+  // A read that failed leaves the key unknown: the next write reads it again before writing, rather than taking it to hold nothing.
+  const again = new DraftStore(storage);
+  storage.read = async () => { throw new Error("Draft unreadable"); };
+  await assert.rejects(again.read("k"), /Draft unreadable/);
+  storage.read = read;
+  await again.write("k", "after a failed read");
+  assert.equal(JSON.parse(storage.saved.get("k")!), "after a failed read");
+});
+
+test("DraftStore: two stores on one key, each changing it twice in a row, keep all four changes", async (t) => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
+  const storage = drafts(), sidebar = new DraftStore(storage), tab = new DraftStore(storage);
+  const add = (name: string) => (items: string[] | null) => [...items ?? [], name];
+  const entries = await Promise.all([
+    sidebar.update<string[]>("shots", add("a1")), sidebar.update<string[]>("shots", add("a2")),
+    tab.update<string[]>("shots", add("b1")), tab.update<string[]>("shots", add("b2")),
+  ]);
+  await Promise.all(entries.map(entry => entry.saved));
+  assert.deepEqual(JSON.parse(storage.saved.get("shots")!).sort(), ["a1", "a2", "b1", "b2"]);
+  assert.equal(sidebar.state, "ready"); assert.equal(tab.state, "ready");
+});
+
+test("DraftStore: a store that never asked for a key takes it to hold nothing, so it does not write over another store's value; its retry does", async (t) => {
   t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
   const storage = drafts(), sidebar = new DraftStore(storage), tab = new DraftStore(storage);
   await sidebar.write("k", "sidebar");
@@ -337,13 +376,15 @@ test("DraftStore: a write built on an earlier one that failed gives that failure
     return swap(key, expected, value);
   };
   const store = new DraftStore(storage, { changed: (_state, why) => { reason = why; } });
-  const first = store.write("k", "one"), second = store.write("k", "one two");
+  const first = store.write("k", "one"), second = store.write("k", "one two"), third = store.write("k", "one two three");
   await assert.rejects(first, /Draft too large/);
   await assert.rejects(second, /Draft too large/, "the key never changed elsewhere: the write it built on was not made");
+  await assert.rejects(third, /Draft too large/, "nor for a write built on that one");
   assert.equal(reason, "Draft too large");
   assert.equal(storage.saved.has("k"), false);
-  await store.retry();
-  assert.equal(JSON.parse(storage.saved.get("k")!), "one two");
+  await store.write("k", "typed on");
+  assert.equal(JSON.parse(storage.saved.get("k")!), "typed on", "the next keystroke builds on what the key holds, not on what was not made");
+  assert.equal(store.state, "ready");
 });
 
 test("page drafts without the page's words (outside Workbench) give the key instead of throwing", async () => {

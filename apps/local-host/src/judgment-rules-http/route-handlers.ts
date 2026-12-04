@@ -15,11 +15,7 @@ export function createFunctionsRouteHandlers(
     "functions.catalog": call(functionContextActions.catalog, () => ({})),
     "functions.published": call(functionsActions.list, () => ({})),
     "functions.get": call(functionAuthoringActions.get, ({ params }) => ({ id: params.id })),
-    "functions.update": call(functionAuthoringActions.update, ({ params, request }) => {
-      // Undoing a delete saves the whole rule back under its id (`definition`); every other save is a patch.
-      const { definition, ...patch } = request.body;
-      return definition === undefined ? { id: params.id, patch } : { id: params.id, definition };
-    }),
+    "functions.update": call(functionAuthoringActions.update, ({ params, request }) => ({ id: params.id, patch: request.body })),
     "functions.preview": call(functionAuthoringActions.preview, revision),
     "functions.delete": call(functionAuthoringActions.delete, revision),
     "functions.sample.add": call(functionAuthoringActions.addSample, revision),

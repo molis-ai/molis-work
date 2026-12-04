@@ -3,13 +3,12 @@
  * A rule is live once saved (D-16), so there is no publish step, and deleting is undone from the list rather than confirmed first.
  */
 export const FUNCTIONS_CLIENT_EVENTS_PART = `  const getRule = async (id) => (await req("GET", "/api/functions/" + encodeURIComponent(id))).function;
-  /** What the undo saves back under the deleted id: the rule as the delete returned it. */
-  const restoreBody = (rec) => ({ definition: {
+  /** What the undo creates again under the deleted rule's key: its full content as the delete returned it, so whatever used the key picks it up. */
+  const recreateBody = (rec) => ({ definition: {
     name: rec.name, function_key: rec.function_key, primitive: rec.primitive || "choice", model: rec.model, instructions: rec.instructions,
     criteria: rec.criteria, scene_id: rec.scene_id ?? null, scene_version: rec.scene_version ?? null, scene_provider_id: rec.scene_provider_id ?? null,
-    subject_kinds: rec.subject_kinds || [], scene_map: rec.scene_map || {}, action_map: rec.action_map || {}, created_at: rec.created_at,
-    samples: (rec.samples || []).map((sample) => ({ id: sample.id, label: sample.label, input: sample.input })),
-  } });
+    subject_kinds: rec.subject_kinds || [], scene_map: rec.scene_map || {}, action_map: rec.action_map || {},
+  }, samples: (rec.samples || []).map((sample) => ({ id: sample.id, label: sample.label, input: sample.input })) });
   const offerUndo = (deleted) => {
     const alert = bench.querySelector("template[data-functions-undo-alert]").content.firstElementChild.cloneNode(true);
     const body = alert.querySelector("p");
@@ -18,7 +17,7 @@ export const FUNCTIONS_CLIENT_EVENTS_PART = `  const getRule = async (id) => (aw
     undo.addEventListener("click", async () => {
       undo.disabled = true;
       try {
-        const payload = await req("POST", "/api/functions/" + encodeURIComponent(deleted.id), restoreBody(deleted));
+        const payload = await req("POST", "/api/functions", recreateBody(deleted));
         undoEl.replaceChildren();
         await loadList();
         remember(payload.function);

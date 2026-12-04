@@ -4,7 +4,6 @@ import type { ActionExecutionContext, ActionDefinition, ActionHandlerBinding, Ac
 import type { JudgmentRecord, JudgmentRuleDraftPatch, JudgmentRuleRecord, JudgmentRulePrimitive, JudgmentRuleAuthoringCatalog } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { FunctionsActionPorts } from "./actions.js";
 import { functionsErrors } from "./errors.js";
-import type { RuleCaller } from "./store.js";
 
 const text = { type: "string" };
 const id = { type: "string", minLength: 1 };
@@ -29,16 +28,15 @@ const recordSchema = { type: "object", properties: {
 }, required: ["id", "name", "function_key", "instructions", "criteria", "scene_id", "subject_kinds", "scene_map", "primitive", "model", "config_hash", "last_preview", "samples", "created_at", "updated_at"] };
 const recordResult = { type: "object", properties: { function: recordSchema }, required: ["function"] };
 /**
- * A deleted rule saved back (undo): its definition as the delete returned it, and optionally its samples. Only the caller who deleted it,
- * in the same project, while the id is free; checked field by field like any save.
+ * A rule's full content, as a delete returns it: creating from it saves the rule again under exactly that key (undo of a delete), checked
+ * field by field like any save. The id, times and trial are new.
  */
-const definitionSchema = { type: "object", properties: {
-  ...patchSchema.properties, primitive, model: text, created_at: text,
-  samples: { type: "array", items: { type: "object", properties: { id, label: text, input: text }, required: ["id", "label", "input"] } },
-}, required: ["name", "function_key", "primitive", "model", "instructions", "criteria", "scene_id", "scene_version", "scene_provider_id", "subject_kinds", "scene_map", "action_map", "created_at"] };
+const definitionSchema = { type: "object", properties: { ...patchSchema.properties, primitive, model: text },
+  required: ["name", "function_key", "primitive", "model", "instructions", "criteria", "scene_id", "scene_version", "scene_provider_id", "subject_kinds", "scene_map", "action_map"] };
+const samplesSchema = { type: "array", items: { type: "object", properties: { id, label: text, input: text }, required: ["id", "label", "input"] } };
 type RuleId = { id: string };
 type RecordResult = { function: JudgmentRuleRecord };
-type Update = RuleId & ({ patch: JudgmentRuleDraftPatch; definition?: never } | { definition: Record<string, unknown> & { samples?: unknown }; patch?: never });
+type Create = { primitive?: JudgmentRulePrimitive; name?: string; function_key?: string; definition?: Record<string, unknown>; samples?: unknown };
 
 function define<I, O>(suffix: string, version: number, title: string, description: string, input_schema: ActionSchema, output_schema: ActionSchema, shape: ActionShape = "query", preview = false, plugin = false): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(`functions.authoring.${suffix}`, shape, {
@@ -51,12 +49,10 @@ function define<I, O>(suffix: string, version: number, title: string, descriptio
 export const functionAuthoringActions = {
   list: define<Record<string, never>, { functions: JudgmentRuleRecord[] }>("list", 1, "管理判断规则", "读取已保存的判断规则；需要规则管理权限。", objectSchema({}, []), { type: "object", properties: { functions: { type: "array", items: recordSchema } }, required: ["functions"] }, "query", false, true),
   get: define<{ id: string }, RecordResult>("get", 1, "读取判断定义", "按稳定记录 ID 读取判断定义、样本和最后试跑。", objectSchema({ id }, ["id"]), recordResult, "query", false, true),
-  create: define<{ primitive?: JudgmentRulePrimitive; name?: string; function_key?: string }, RecordResult>("create", 1, "新建判断规则", "创建一条判断规则，保存即生效；不会自动绑定到任何用途。", objectSchema({ primitive, name: text, function_key: text }, []), recordResult, "local_write", false, true),
-  update: define<Update, RecordResult>("update", 1, "保存判断规则", "修改判断规则，保存即生效，后保存的为准。带 definition 而不带 patch 时，把本人刚在本项目删除的那条规则按原 ID 存回（撤销删除）。", {
-    type: "object", properties: { id, patch: patchSchema, definition: definitionSchema }, required: ["id"],
-  }, recordResult, "local_write", false, true),
+  create: define<Create, RecordResult>("create", 1, "新建判断规则", "创建一条判断规则，保存即生效；不会自动绑定到任何用途。带 definition（可加 samples）时按其中的完整内容和 key 新建，用来撤销删除：用到这个 key 的位置随之接上；key 已被占用时拒绝。", objectSchema({ primitive, name: text, function_key: text, definition: definitionSchema, samples: samplesSchema }, []), recordResult, "local_write", false, true),
+  update: define<RuleId & { patch: JudgmentRuleDraftPatch }, RecordResult>("update", 1, "保存判断规则", "修改判断规则，保存即生效，后保存的为准。", objectSchema({ id, patch: patchSchema }, ["id", "patch"]), recordResult, "local_write", false, true),
   preview: define<RuleId & { input: string }, RecordResult>("preview", 1, "试跑判断", "使用判断服务执行输入，结果对得上当前规则时留在规则上；不执行建议的业务操作。试跑可选，不是生效的前提。", objectSchema({ id, input: { type: "string", minLength: 1, maxLength: 8000 } }, ["id", "input"]), recordResult, "local_write", true, true),
-  delete: define<RuleId, RecordResult>("delete", 1, "删除判断规则", "删除判断规则并返回它的完整内容，本人可在本项目用保存动作按原 ID 存回；用到它的位置会显示这条规则已删除。", objectSchema({ id }, ["id"]), recordResult, "destructive"),
+  delete: define<RuleId, RecordResult>("delete", 1, "删除判断规则", "删除判断规则并返回它的完整内容，可用新建动作带这份内容按原 key 再存；在那之前，用到它的位置会显示这条规则已删除。", objectSchema({ id }, ["id"]), recordResult, "destructive"),
   addSample: define<RuleId & { input: string; label?: string }, RecordResult>("sample.add", 1, "添加试跑样本", "将输入保存到规则的样本列表。", objectSchema({ id, input: text, label: text }, ["id", "input"]), recordResult, "local_write"),
   // Removes one trial sample from the rule; another can be added again.
   removeSample: define<RuleId & { sample_id: string }, RecordResult>("sample.remove", 1, "移除试跑样本", "从判断规则的试跑样本里移除指定的一条，之后可以再添加。", objectSchema({ id, sample_id: id }, ["id", "sample_id"]), recordResult, "destructive"),
@@ -79,9 +75,6 @@ export const functionContextActions = {
   }),
 } as const;
 
-/** Who is deleting or saving back, from the call itself (never the input): the person or client, and the project it runs in. */
-const ruleCaller = (caller: ActionExecutionContext): RuleCaller => ({ actor_id: caller.actor_id, project_id: caller.project_id ?? null });
-
 export function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHandlerBinding[] {
   const bind = <I, O>(definition: ActionDefinition<I, O>, run: (input: I, caller: ActionExecutionContext) => O | Promise<O>, availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding => ({
     ...definition, handle: (caller, value) => run(value as I, caller), ...(availability ? { availability } : {}),
@@ -89,16 +82,18 @@ export function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHa
   return [
     bind(functionAuthoringActions.list, () => ports.read(service => ({ functions: service.list() }))),
     bind(functionAuthoringActions.get, args => ports.read(service => ({ function: service.get(args.id) }))),
-    bind(functionAuthoringActions.create, args => ports.read(service => ({ function: service.create(args) }))),
-    bind(functionAuthoringActions.update, (args, caller) => ports.read(service => {
-      if (!args.definition === !args.patch) throw functionsErrors.invalid("保存时带 patch；撤销删除时只带 definition");
-      if (!args.definition) return { function: service.update(args.id, args.patch) };
-      const { samples, ...definition } = args.definition;
-      return { function: service.restore(args.id, { definition, samples }, ruleCaller(caller)) };
+    bind(functionAuthoringActions.create, ({ definition, samples, ...fresh }) => ports.read(service => {
+      if (definition === undefined) {
+        if (samples !== undefined) throw functionsErrors.invalid("samples 只随 definition 一起带");
+        return { function: service.create(fresh) };
+      }
+      if (Object.keys(fresh).length) throw functionsErrors.invalid("带 definition 时，名称、key 和类型都写在 definition 里");
+      return { function: service.createFrom({ definition, samples }) };
     })),
+    bind(functionAuthoringActions.update, args => ports.read(service => ({ function: service.update(args.id, args.patch) }))),
     bind(functionAuthoringActions.preview, (args, caller) => ports.run(async service => ({ function: await service.preview(args.id, args.input, caller.signal, caller.beforeEffect) })),
       () => ports.credentialAvailable() ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先连接判断服务" }),
-    bind(functionAuthoringActions.delete, (args, caller) => ports.read(service => ({ function: service.delete(args.id, ruleCaller(caller)) }))),
+    bind(functionAuthoringActions.delete, args => ports.read(service => ({ function: service.delete(args.id) }))),
     bind(functionAuthoringActions.addSample, args => ports.read(service => ({ function: service.addSample(args.id, { input: args.input, label: args.label }) }))),
     bind(functionAuthoringActions.removeSample, args => ports.read(service => ({ function: service.removeSample(args.id, args.sample_id) }))),
   ];

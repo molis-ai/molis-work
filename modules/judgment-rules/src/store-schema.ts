@@ -6,8 +6,8 @@ import { judgmentConfigJournal } from './replication.js';
  * version and column order for existing stores.
  * Current schema (PG-032 P2, S-90): `function_judgments.install_id` names the plugin installation that recorded a judgment through
  * `services.judgments` and is empty for a judgment the Host recorded itself; a plugin reads and loses only its own.
- * A rule is one row, live once saved (batch 113 A, D-16). `function_deletions` keeps who deleted which rule id where, never its content: only
- * that caller, in that project, may save the same id back (undo); a caller's next deletion there replaces the row.
+ * A rule is one row, live once saved (batch 113 A, D-16). Bindings and judgments name a rule by its key, so a deleted rule saved again under
+ * the same key picks them up; nothing is kept about the deletion.
  */
 export const FUNCTIONS_STORE_BASELINE: SqliteBaseline = { version: 1, schema: `
   CREATE TABLE functions (
@@ -56,14 +56,6 @@ export const FUNCTIONS_STORE_BASELINE: SqliteBaseline = { version: 1, schema: `
     updated_at TEXT NOT NULL,
     PRIMARY KEY (scene_id, project_id)
   );
-  CREATE TABLE function_deletions (
-    id TEXT PRIMARY KEY,
-    function_key TEXT NOT NULL,
-    actor_id TEXT NOT NULL,
-    project_id TEXT NOT NULL,
-    deleted_at TEXT NOT NULL
-  );
-  CREATE INDEX function_deletions_actor_idx ON function_deletions(actor_id, project_id);
 ` + judgmentConfigJournal.schema };
 
 export const FUNCTIONS_HOME_STORE: HomeStoreDeclaration = { path: "functions", library: { baseline: FUNCTIONS_STORE_BASELINE } };

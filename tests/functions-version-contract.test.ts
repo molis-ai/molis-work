@@ -93,11 +93,10 @@ test("D-16 every caller saves without a version and the last save wins; a stray 
   assert.equal(trials(), 0);
 });
 
-test("D-16 update takes exactly one of patch and definition, and null or empty fields are refused with nothing changed", async t => {
+test("D-16 update takes a patch, and null or empty fields are refused with nothing changed", async t => {
   const { rules, invoke, rule } = await fixture(t, "shape");
   const record = rule(), before = rules.get(record.id);
-  for (const input of [{ id: record.id }, { id: record.id, patch: { name: "x" }, definition: { ...record } }])
-    await assert.rejects(invoke(authoring.update, input), { code: "functions.invalid" }, JSON.stringify(Object.keys(input)));
+  await assert.rejects(invoke(authoring.update, { id: record.id }), { code: "actions.input_invalid" });
   for (const audience of [...AI, "user"] as const) for (const [action, input] of editingActions(record)) {
     await assert.rejects(invoke(action, { ...input, id: "" }, audience), { code: "actions.input_invalid" }, `${action.capability_id} ${audience}`);
     await assert.rejects(invoke(action, { ...input, id: null }, audience), { code: "actions.input_invalid" }, `${action.capability_id} ${audience}`);
@@ -115,34 +114,31 @@ test("D-16 a workflow does not reach delete or sample removal; a rule that is go
     await assert.rejects(invoke(action, input), { code: "functions.not_found" }, action.capability_id);
 });
 
-// Coordinator ruling 3: saving back by id only restores an id that is not there now and was last deleted by the same caller in the same
-// project. Who the caller is comes from the call, never the input.
-test("D-16 undo saves a deleted rule back under its id only for whoever deleted it, in that project, while the id is free", async t => {
+// Coordinator ruling on undo (2026-12-04): actions and scene bindings find a rule by its key, so undoing a delete is saving the same
+// content again under the same key. Create takes no id from outside; judgment history links by key and content hash, not by rule id.
+test("D-16 undo is create with the deleted rule's content: same key, new id, samples kept, no trial; a key in use is refused", async t => {
   const { rules, invoke, rule } = await fixture(t, "undo");
   const record = rules.addSample(rule().id, { input: "Kept" });
-  const gone = await invoke(authoring.delete, { id: record.id }, "user", "owner", "project-1");
+  const gone = await invoke(authoring.delete, { id: record.id });
   assert.deepEqual(gone, record, "the delete returns the whole rule");
-  const { id: _id, config_hash: _hash, last_preview: _trial, updated_at: _at, ...definition } = gone;
-  const back = { id: gone.id, definition };
-  // Another person, the same person in another project, or a claim of identity in the input: none of them can save it back.
-  await assert.rejects(invoke(authoring.update, back, "user", "someone-else", "project-1"), { code: "functions.not_found" });
-  await assert.rejects(invoke(authoring.update, back, "user", "owner", "project-2"), { code: "functions.not_found" });
-  await assert.rejects(invoke(authoring.update, { ...back, definition: { ...definition, actor_id: "owner" } }, "agent", "someone-else", "project-1"), { code: "functions.not_found" });
-  // Never-deleted ids are not a way in.
-  await assert.rejects(invoke(authoring.update, { ...back, id: "never-deleted" }, "user", "owner", "project-1"), { code: "functions.not_found" });
+  const { id: _id, config_hash: _hash, last_preview: _trial, updated_at: _at, created_at: _created, samples, ...definition } = gone;
+  for (const audience of [...AI, "user"] as const) {
+    const again = await invoke(authoring.create, { definition, samples }, audience);
+    assert.equal(again.function_key, record.function_key);
+    assert.notEqual(again.id, record.id);
+    assert.equal(again.config_hash, record.config_hash, "the same content is the same rule to whatever judged with it");
+    assert.deepEqual(again.samples, record.samples);
+    assert.equal(again.last_preview, null);
+    // While the key is in use, saving it again is refused and the rule stays as it is.
+    const kept = rules.get(again.id);
+    await assert.rejects(invoke(authoring.create, { definition, samples }, audience), { code: "functions.key_conflict" });
+    assert.deepEqual(rules.get(again.id), kept);
+    rules.delete(again.id);
+  }
+  // A definition carries its own name, key and kind; samples come only with one.
+  await assert.rejects(invoke(authoring.create, { definition, name: "Other" }), { code: "functions.invalid" });
+  await assert.rejects(invoke(authoring.create, { samples }), { code: "functions.invalid" });
   assert.equal(rules.list().length, 0);
-  const restored = await invoke(authoring.update, back, "user", "owner", "project-1");
-  assert.equal(restored.id, record.id);
-  assert.deepEqual(restored.samples, record.samples);
-  assert.equal(restored.last_preview, null);
-  // An id that is there now cannot be overwritten through undo, by anyone.
-  const edited = rules.update(record.id, { name: "Edited after undo" });
-  await assert.rejects(invoke(authoring.update, back, "user", "owner", "project-1"), (error: unknown) => {
-    assert.ok(error instanceof ActionError); assert.equal(error.code, "functions.invalid"); assert.deepEqual(error.details, { id: record.id }); return true;
-  });
-  const other = rule("Other");
-  await assert.rejects(invoke(authoring.update, { id: other.id, definition }, "user", "owner", "project-1"), { code: "functions.invalid" });
-  assert.deepEqual(rules.get(record.id), edited);
 });
 
 test("D-16 a trial is optional, and an edit during the model call means its result is returned but not kept on the rule", async t => {

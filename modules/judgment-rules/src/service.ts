@@ -22,7 +22,7 @@ import { functionsErrors } from "./errors.js";
 import type { DeclaredRuleSubject, DeclaredSceneRule } from "./declared-rules.js";
 import type { RecordJudgmentInput } from "./judgments.js";
 import { assertReadyToEvaluate, isReadyToEvaluate } from "./record-rules.js";
-import { FunctionsStore, openFunctionsStore, type RuleCaller, type RuleRestore } from "./store.js";
+import { FunctionsStore, openFunctionsStore, type RuleContent } from "./store.js";
 
 export type { TypeSafeProvider, TypeSafeEvaluateResult };
 
@@ -102,6 +102,11 @@ export class FunctionsService {
     return this.store.create(input);
   }
 
+  /** A rule from its full content under the key it names, such as one just deleted and saved again. */
+  createFrom(input: RuleContent): JudgmentRuleRecord {
+    return this.store.createFrom(input);
+  }
+
   createChoice(input?: { name?: string; function_key?: string }): JudgmentRuleRecord {
     return this.store.createChoice(input);
   }
@@ -118,12 +123,8 @@ export class FunctionsService {
     return this.store.removeSample(id, sampleId);
   }
 
-  delete(id: string, caller: RuleCaller): JudgmentRuleRecord {
-    return this.store.delete(id, caller);
-  }
-
-  restore(id: string, input: RuleRestore, caller: RuleCaller): JudgmentRuleRecord {
-    return this.store.restore(id, input, caller);
+  delete(id: string): JudgmentRuleRecord {
+    return this.store.delete(id);
   }
 
   settingsStatus(): JudgmentRuleSettingsStatus {

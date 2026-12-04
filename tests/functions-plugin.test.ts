@@ -644,7 +644,7 @@ test("samples do not change config_hash, and any rule can be deleted, tried or n
     const withSample = functions.addSample(updated.id, { label: "清楚", input: "完全对题" });
     assert.equal(withSample.samples.length, 1);
     assert.equal(withSample.config_hash, hash);
-    functions.delete(updated.id, { actor_id: "owner", project_id: null });
+    functions.delete(updated.id);
     assert.throws(() => functions.get(updated.id), (error: unknown) => error instanceof ActionError && error.code === "functions.not_found");
     const again = functions.createChoice({ name: "可发布" });
     functions.update(again.id, {
@@ -652,7 +652,7 @@ test("samples do not change config_hash, and any rule can be deleted, tried or n
       criteria: [{ key: "yes", description: "急" }, { key: "no", description: "不急" }],
     });
     await functions.preview(again.id, "三天没人回");
-    functions.delete(again.id, { actor_id: "owner", project_id: null });
+    functions.delete(again.id);
     assert.throws(() => functions.get(again.id), (error: unknown) => error instanceof ActionError && error.code === "functions.not_found");
   });
 });

@@ -1,7 +1,7 @@
 // A rule is live once saved (D-16): there is no draft, publish or version check, and the last save wins. `updated_at` still moves forward
 // only when the definition changes, even within one millisecond, so the list order and the trial's "tried as written" stay honest.
-// Deleting returns the rule whole and leaves a content-free record of who deleted which id where; only that caller, in that project, can
-// save it back under its id (undo), and never over a rule that is there now (AIC-09).
+// Deleting returns the rule whole and keeps nothing; undo saves that content again under the same key, which is how bindings and
+// judgment history find a rule (AIC-09).
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,7 +14,6 @@ import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 const criteria = [{ key: "save", description: "Save the note" }, { key: "skip", description: "No change" }];
 const provider: TypeSafeProvider = { async evaluate() { return { primitive: "choice", choice: "save", noul: null, score: null, legend: null,
   probabilities: { save: 1 }, confidence: 1, model: "fixture" }; } };
-const me = { actor_id: "person-1", project_id: "project-1" };
 
 async function fixture(t: TestContext, name: string) {
   const home = await mkdtemp(join(tmpdir(), `functions-versions-${name}-`));
@@ -25,8 +24,7 @@ async function fixture(t: TestContext, name: string) {
 
 const definitionOf = (rec: JudgmentRuleRecord) => ({ name: rec.name, function_key: rec.function_key, primitive: rec.primitive, model: rec.model,
   instructions: rec.instructions, criteria: rec.criteria, scene_id: rec.scene_id, scene_version: rec.scene_version ?? null,
-  scene_provider_id: rec.scene_provider_id ?? null, subject_kinds: rec.subject_kinds, scene_map: rec.scene_map, action_map: rec.action_map ?? {},
-  created_at: rec.created_at });
+  scene_provider_id: rec.scene_provider_id ?? null, subject_kinds: rec.subject_kinds, scene_map: rec.scene_map, action_map: rec.action_map ?? {} });
 
 test("AIC-09: two saves in the same millisecond both land, the last one wins, and the version still moves", async (t) => {
   const { store } = await fixture(t, "same-millisecond");
@@ -86,51 +84,33 @@ test("AIC-09: the list keeps its order through trials and samples; a definition 
   assert.deepEqual(names(), ["Newer again", "Older"], "a trial or a sample does not bring a rule to the front");
 });
 
-test("AIC-09: undo saves a deleted rule back under its id, with its samples, only for the caller and project that deleted it", async (t) => {
+test("AIC-09: undo saves a deleted rule's content again under its key, with its samples and without its trial", async (t) => {
   const { store } = await fixture(t, "undo");
   const rule = store.update(store.create({ primitive: "choice", name: "Keep" }).id, { instructions: "Decide", criteria });
+  await store.preview(rule.id, "Example");
   store.addSample(rule.id, { input: "Example" });
-  const deleted = store.delete(rule.id, me);
+  const deleted = store.delete(rule.id);
   assert.equal(deleted.samples.length, 1, "delete returns the rule whole, so the page can offer it back");
+  assert.ok(deleted.last_preview);
   assert.throws(() => store.get(rule.id), { code: "functions.not_found" });
 
-  const body = { definition: definitionOf(deleted), samples: deleted.samples };
-  assert.throws(() => store.restore(rule.id, body, { actor_id: "person-2", project_id: "project-1" }), { code: "functions.not_found" }, "another person");
-  assert.throws(() => store.restore(rule.id, body, { actor_id: "person-1", project_id: "project-2" }), { code: "functions.not_found" }, "another project");
-  assert.throws(() => store.restore("never-deleted", body, me), { code: "functions.not_found" }, "an id nobody deleted");
-
-  const back = store.restore(rule.id, body, me);
-  assert.equal(back.id, rule.id);
+  const back = store.createFrom({ definition: definitionOf(deleted), samples: deleted.samples });
+  assert.equal(back.function_key, deleted.function_key);
   assert.equal(back.instructions, "Decide");
-  assert.equal(back.samples.length, 1);
-  assert.equal(back.last_preview, null);
-  assert.throws(() => store.restore(rule.id, body, me), { code: "functions.invalid" }, "an id that is there now cannot be overwritten through undo");
+  assert.equal(back.config_hash, deleted.config_hash);
+  assert.deepEqual(back.samples, deleted.samples);
+  assert.equal(back.last_preview, null, "a trial is not carried over; the rule has not been tried since");
+  assert.deepEqual(store.getByKey(deleted.function_key), back);
 });
 
-test("AIC-09: undo cannot take a key another rule took meanwhile, and only the caller's last deletion in a project can be undone", async (t) => {
+test("AIC-09: undo cannot take a key another rule took meanwhile", async (t) => {
   const { store } = await fixture(t, "undo-key");
   const first = store.create({ primitive: "choice", name: "First", function_key: "first_rule" });
-  const second = store.create({ primitive: "choice", name: "Second" });
-  const gone = store.delete(first.id, me);
+  const gone = store.delete(first.id);
   const taker = store.create({ primitive: "choice", name: "Taker", function_key: "first_rule" });
-  assert.throws(() => store.restore(first.id, { definition: definitionOf(gone) }, me), { code: "functions.key_conflict" });
-  assert.equal(store.get(taker.id).name, "Taker");
-
-  store.delete(taker.id, me);
-  const later = store.delete(second.id, me);
-  assert.throws(() => store.restore(taker.id, { definition: definitionOf(taker) }, me), { code: "functions.not_found" }, "replaced by the later deletion");
-  assert.equal(store.restore(second.id, { definition: definitionOf(later) }, me).name, "Second");
-});
-
-test("AIC-09: a deletion keeps no content of the rule", async (t) => {
-  const { store, home } = await fixture(t, "tombstone");
-  const rule = store.update(store.create({ primitive: "choice", name: "Secret name" }).id, { instructions: "Private instructions", criteria });
-  store.delete(rule.id, me);
-  const db = new DatabaseSync(homeSqlitePath(home, FUNCTIONS_HOME_STORE.path));
-  t.after(() => db.close());
-  const rows = db.prepare("SELECT * FROM function_deletions").all() as Record<string, unknown>[];
-  assert.deepEqual(Object.keys(rows[0]!).sort(), ["actor_id", "deleted_at", "function_key", "id", "project_id"]);
-  assert.equal(JSON.stringify(rows).includes("Private instructions"), false);
+  assert.throws(() => store.createFrom({ definition: definitionOf(gone) }), { code: "functions.key_conflict" });
+  assert.deepEqual(store.get(taker.id), taker);
+  assert.equal(store.list().length, 1);
 });
 
 test("F-modules-server-05 judgmentConfigReplica round-trips a rule, applies remote edits and deletes, rejects score+UI scene, and reports key_conflict", async (t) => {

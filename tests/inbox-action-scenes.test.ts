@@ -187,6 +187,16 @@ test("FI-1 RAC-482 binding a saved rule goes through the plugin's own scene and 
     assert.deepEqual((await read()).binding, binding);
     const state = await read();
     assert.deepEqual(state.functions.filter(rule => rule.function_key.startsWith("fi1_")).map(rule => rule.function_key).sort(), ["fi1_target", "fi1_unrelated"]);
+    // D-16 undo: the binding names the rule by its key, so saving the deleted rule's content again under that key reconnects it unchanged.
+    const trigger = async () => (await actions.discover(caller)).find(action => action.capability_id === inboxActions.evaluateJudgment.capability_id)!.availability;
+    const bound = await trigger();
+    const { id: _id, config_hash: _hash, last_preview: _trial, updated_at: _at, created_at: _created, samples, ...definition } = service.delete(target.id);
+    assert.equal((await trigger() as { code?: string }).code, "actions.judgment_missing");
+    assert.deepEqual((await read()).binding, binding, "deleting the rule leaves the binding as it was");
+    const again = service.createFrom({ definition, samples });
+    assert.notEqual(again.id, target.id);
+    assert.deepEqual(await trigger(), bound, "the same key under a new id is the same rule to the binding");
+    assert.deepEqual((await read()).binding, binding);
   } finally {
     service.close();
     await host.close();

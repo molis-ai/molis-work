@@ -70,14 +70,14 @@ export function insert(db: DatabaseSync, record: JudgmentRuleRecord): void {
   );
 }
 
-/** The fields that define a rule, as a synced copy carries them and as an undo saves a deleted rule back: no id, hash, trial or samples. */
+/** The fields that define a rule, as a synced copy carries them and as a rule is created from its full content: no id, hash, trial or samples. */
 export const RULE_DEFINITION_FIELDS = ["name", "function_key", "primitive", "model", "instructions", "criteria", "scene_id", "scene_version",
   "scene_provider_id", "subject_kinds", "scene_map", "action_map", "created_at"] as const;
 
 const date = (value: unknown): value is string => typeof value === "string" && value.length <= 32 && Number.isFinite(Date.parse(value));
 
 /**
- * A rule definition read from outside the store (a synced copy, a deleted rule saved back), checked field by field with the same rules a
+ * A rule definition read from outside the store (a synced copy, a rule created from its full content), checked field by field with the same rules a
  * save applies; anything else, or a value a save would have written differently, is refused.
  */
 export function readRuleDefinition(input: unknown) {

@@ -29,14 +29,8 @@ import {
 import { buildRecord, fromRow, insert, readRuleDefinition, type FunctionRow } from "./record-rows.js";
 import { FUNCTIONS_HOME_STORE, FUNCTIONS_STORE_BASELINE } from "./store-schema.js";
 
-/** Who deletes a rule, and where: taken from the call, never from its input. Only the same caller in the same project may save it back. */
-export interface RuleCaller {
-  readonly actor_id: string;
-  readonly project_id: string | null;
-}
-
-/** A deleted rule saved back as it was (undo): its definition and samples; the id, hash and time are the store's. */
-export interface RuleRestore {
+/** A rule created from its full content (undoing a delete saves it again this way): its definition and samples; the id, hash and times are the store's. */
+export interface RuleContent {
   readonly definition: unknown;
   readonly samples?: unknown;
 }
@@ -100,6 +94,23 @@ export class FunctionsStore {
     });
     insert(this.db, record);
     return record;
+  }
+
+  /**
+   * Creates a rule from its full content under exactly the key it names (a new id; no trial yet). A key in use is refused as on any save,
+   * never given a suffix: the bindings that name that key are what this reconnects.
+   */
+  createFrom(input: RuleContent): JudgmentRuleRecord {
+    return this.immediate(() => {
+      const now = new Date().toISOString();
+      const given = input.definition;
+      const definition = readRuleDefinition(given && typeof given === "object" && !Array.isArray(given) ? { ...given, created_at: now } : given);
+      const samples = readSamples(input.samples);
+      if (this.getByKey(definition.function_key)) throw functionsErrors.key_conflict("函数 key 已被占用");
+      const record = buildRecord({ ...definition, id: crypto.randomUUID(), updated_at: now, last_preview: null, samples });
+      insert(this.db, record);
+      return record;
+    });
   }
 
   createChoice(input: { name?: string; function_key?: string } = {}): JudgmentRuleRecord {
@@ -203,40 +214,14 @@ export class FunctionsStore {
   }
 
   /**
-   * Deletes a rule and returns it whole, so the page can offer to save it back. The store keeps only who deleted which id where, never the
-   * content; that caller's next deletion in the same project replaces it. Scene bindings that named the rule stay and say it was deleted.
+   * Deletes a rule and returns it whole, so the page can offer to save it again under the same key (`createFrom`). Scene bindings and
+   * actions find a rule by its key, so they say it was deleted until a rule under that key is saved again.
    */
-  delete(id: string, caller: RuleCaller): JudgmentRuleRecord {
+  delete(id: string): JudgmentRuleRecord {
     return this.immediate(() => {
       const current = this.require(id);
-      const projectId = caller.project_id ?? "";
       this.db.prepare("DELETE FROM functions WHERE id = ?").run(id);
-      this.db.prepare("DELETE FROM function_deletions WHERE (actor_id = ? AND project_id = ?) OR id = ?").run(caller.actor_id, projectId, id);
-      this.db.prepare("INSERT INTO function_deletions (id, function_key, actor_id, project_id, deleted_at) VALUES (?, ?, ?, ?, ?)")
-        .run(id, current.function_key, caller.actor_id, projectId, new Date().toISOString());
       return current;
-    });
-  }
-
-  /**
-   * Saves a deleted rule back under its own id (undo). Only an id that is not there now and was last deleted by the same caller in the same
-   * project; a key taken since is refused as on any save. Nothing else can be written through it.
-   */
-  restore(id: string, input: RuleRestore, caller: RuleCaller): JudgmentRuleRecord {
-    return this.immediate(() => {
-      const definition = readRuleDefinition(input.definition);
-      const samples = restoredSamples(input.samples);
-      if (this.get(id)) throw functionsErrors.invalid("这条规则还在，不能用撤销覆盖它", { id });
-      const deletion = this.db.prepare("SELECT actor_id, project_id FROM function_deletions WHERE id = ?").get(id) as
-        { actor_id: string; project_id: string } | undefined;
-      if (!deletion || deletion.actor_id !== caller.actor_id || deletion.project_id !== (caller.project_id ?? "")) {
-        throw functionsErrors.not_found("函数不存在");
-      }
-      if (this.getByKey(definition.function_key)) throw functionsErrors.key_conflict("函数 key 已被占用");
-      const record = buildRecord({ ...definition, id, updated_at: laterThan(definition.created_at), last_preview: null, samples });
-      insert(this.db, record);
-      this.db.prepare("DELETE FROM function_deletions WHERE id = ?").run(id);
-      return record;
     });
   }
 
@@ -305,7 +290,7 @@ export class FunctionsStore {
   }
 }
 
-function restoredSamples(value: unknown): JudgmentRuleSample[] {
+function readSamples(value: unknown): JudgmentRuleSample[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > FUNCTIONS_MAX_SAMPLES) throw functionsErrors.invalid("样例无效");
   return value.map((item, index) => {

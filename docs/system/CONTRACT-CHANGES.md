@@ -361,11 +361,11 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
 
 - **第 113 批 A 线（D-16）：判断规则一条一份、保存即生效**（[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70)，总规范 §5.3 ①「试跑可选，不再是生效前置」）：
   - **删掉的动作**：`functions.authoring.publish`。`create`、`update` 保存即生效；规则内容齐全（`isReadyToEvaluate`）才登记为 `functions.published.<key>`（动作名本 PR 不改，紧跟一个纯机械改名 PR 改成 `functions.rule.<key>`）。
-  - **改了的输入**：`functions.authoring.update` 的 `patch` 直接写、后保存的为准；可改为带 `definition`（不带 `patch`）按原 ID 存回本人刚在本项目删掉的规则（撤销删除），只接受当前不存在、且上次属于同一调用者与同一项目的 ID，身份从调用上下文来。`update`、`preview`、`delete`、`sample.add`、`sample.remove` 不再要 `expected_updated_at`，多带的忽略不拒（取代 AIC-01～09、16 的判断规则部分）。`delete` 返回被删规则的完整内容。
+  - **改了的输入**：`functions.authoring.update` 只收 `id` 与 `patch`，直接写、后保存的为准。`functions.authoring.create` 可带 `definition`（可加 `samples`）按其中的完整内容与 key 新建，用来撤销删除：动作、场景绑定与判断记录都按 key 找规则，再存后自然接上；新建得新 ID，不收外来 ID，key 已被占用时得 `functions.key_conflict`。`update`、`preview`、`delete`、`sample.add`、`sample.remove` 不再要 `expected_updated_at`，多带的忽略不拒（取代 AIC-01～09、16 的判断规则部分）。`delete` 返回被删规则的完整内容。
   - **改了的输出**：`JudgmentRuleRecord` 删 `status`、`version`、`published_at`（类型 `JudgmentRuleStatus` 删掉）；判断结果与 `functions.invoke` 的输出删 `version`；判断记录的 `function_version` 改为 `function_config_hash`（当时规则的 `config_hash`，不是规则判断的为 `null`）。
   - **删掉的错误码**：`functions.draft_stale`、`functions.published_immutable`、`functions.preview_required`、`functions.stale_preview`、`actions.function_unpublished`。**新增**：`actions.judgment_missing`（场景绑定指向已删规则，界面经 `common.error.judgment-missing` 如实说「这条规则已删除」）。
   - **由拒变放**：推荐目标的存在与兼容（`actions.recommendation_missing`／`actions.recommendation_incompatible`）从发布时改到调用时核对，场景兼容在绑定时核对；没试跑过也能生效。今天存草稿与发布的调用方集合、权限完全相同，去双轨不改变「谁能让一条规则生效」：AI 助理轮次仍看不到这组动作，未授予 `functions:manage` 的受托、工作流、MCP 与插件仍得 `actions.forbidden`（`tests/functions-version-contract.test.ts`）。
-  - **库结构**：判断库 `functions` 表删 `status`、`version`、`published_at`；`function_judgments` 表 `function_version` 改为 `function_config_hash`；新表 `function_deletions`（删除者、项目、规则 ID，不存内容）。开发前阶段干净 v1 基线，不写迁移。
+  - **库结构**：判断库 `functions` 表删 `status`、`version`、`published_at`；`function_judgments` 表 `function_version` 改为 `function_config_hash`；不加新表。开发前阶段干净 v1 基线，不写迁移。
   - 快照：API 快照（`pnpm api:update`）、动作快照与库结构快照（`pnpm schemas:update`）随本批刷新。
 
 ### 8.1 近期阶段一合同变更记录（从文首及正文归拢）

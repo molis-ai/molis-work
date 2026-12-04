@@ -34,7 +34,7 @@ export const FEED_PERMISSIONS: PluginPermissionDeclaration[] = [
   { permission: "scenes:use", reason: "绑定并运行捕捉规则的判断场景", reason_text: { key: "feed.permission.scenes-use.reason" } },
   { permission: "judgments:read", reason: "读取捕捉规则的判断记录", reason_text: { key: "feed.permission.judgments-read.reason" } },
   { permission: "judgments:write", reason: "保存捕捉规则的判断结果", reason_text: { key: "feed.permission.judgments-write.reason" } },
-  { permission: "functions:manage", reason: "可选：在来源规则里新建、修改、试跑、删除判断规则，包括你自己写的，改动保存后立即生效；不想让它改，可以停用这个插件", reason_text: { key: "feed.permission.functions-manage.reason" } },
+  { permission: "functions:manage", reason: "可选：在来源规则里新建、修改判断规则，包括你在别处建的；改动保存后立即生效。不想让它改，可以停用这个插件", reason_text: { key: "feed.permission.functions-manage.reason" } },
   { permission: "functions:invoke", reason: "按你的权限，为新进入 Inbox 的 Feed 消息运行下一步判断规则", reason_text: { key: "feed.permission.functions-invoke.reason" } },
   { permission: "actions:delegate", reason: "按你的权限请 Inbox 和首页判断下一步，并读取判断规则", reason_text: { key: "feed.permission.actions-delegate.reason" } },
   { permission: "connections:use", reason: "检查你为账号来源选好的账号当前是否可用", reason_text: { key: "feed.permission.connections-use.reason" } },

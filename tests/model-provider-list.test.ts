@@ -49,7 +49,7 @@ test("ASC-56 每种格式按自己的地址和头要列表，读出去重、排�
   }
 });
 
-test("ASC-56 设置页取模型：填的密钥、已存的连接都能取；已存密钥只去它绑定的地址；什么都不写", async () => {
+test("ASC-56 设置页取模型：填的密钥、已存的连接都能取；已存密钥去它绑定的地址或本人在表单上改的地址，别处在用就拒；什么都不写", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "molis-model-list-"));
   const controlToken = "model-list-control-token-0123456789abcdef";
   const seen: Array<{ origin: string; url: string; headers: IncomingHttpHeaders }> = [];
@@ -121,13 +121,27 @@ test("ASC-56 设置页取模型：填的密钥、已存的连接都能取；已�
     assert.equal(seen.length, before + 1);
     assert.equal(seen.at(-1)?.headers["x-api-key"], secret);
 
-    // ...and never to another one: refused before the key is read, nothing reaches service B.
+    // ...and to the address the person typed on the form, since saving would take the key there (user decision 108). Read-only.
+    response = await ask({ base_url: serviceB, api_format: "anthropic-messages" });
+    assert.equal(response.status, 200);
+    assert.equal(seen.at(-1)?.origin, serviceB);
+    assert.equal(seen.at(-1)?.headers["x-api-key"], secret);
+    assert.equal(await connections(), pinned);
+
+    // Once another provider uses the same key, it is refused before it is read: nothing more reaches service B.
+    const [{ connection_id }] = (await (await fetch(`${origin}/api/settings/connectors/connections`)).json() as { connections: { connection_id: string }[] }).connections;
+    const twin = await fetch(`${origin}/api/settings/models/twin`, { method: "POST", headers: headers(), body: JSON.stringify({
+      display_name: "同一把密钥", base_url: serviceA, api_format: "anthropic-messages", enabled: true, prompt_cache: "off",
+      models: [{ model_id: "model-a", enabled: true }], connection_id,
+    }) });
+    assert.equal(twin.status, 200);
+    const reachedB = seen.filter((row) => row.origin === serviceB).length;
     response = await ask({ base_url: serviceB, api_format: "anthropic-messages" });
     assert.equal(response.status, 400);
     const refused = await response.text();
-    assert.match(refused, /已绑定/u);
+    assert.match(refused, /别处还在用/u);
     assert.equal(refused.includes(secret), false);
-    assert.equal(seen.filter((row) => row.origin === serviceB).length, 0);
+    assert.equal(seen.filter((row) => row.origin === serviceB).length, reachedB);
     assert.equal(await connections(), pinned);
 
     // A typed key and a chosen connection together are refused. A short key is the service's to judge, not ours (113 asset ⑧).

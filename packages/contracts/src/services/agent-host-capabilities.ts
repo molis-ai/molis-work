@@ -344,10 +344,10 @@ export const agentHostCapabilities = {
     action: { title: "结束一段对话手上的事", description: "停下这段对话正在跑的一轮，取消它任务板上还没做完的格；之后再打开它照常继续。", kind: "operation", effect: "local_write", ...pluginOnly,
       input_schema: { type: "array", minItems: 1, maxItems: 1, items: [sessionRef], additionalItems: false }, output_schema: conversationEndedOutput },
   } as ActionDefinition<[session: AgentSessionRef], AgentConversationEnded>,
-  /** The conversation is deleted for good: it ends, its task board goes, then the conversation with what it stored. */
+  /** The conversation is deleted: it ends, and its task board goes. */
   removeConversation: {
     capability_id: "agent.conversation.remove", version: 1, operation: "command",
-    action: { title: "删掉一段对话", description: "先结束这段对话手上的事，删掉它的任务板和它在项目板上的那一格，再删掉对话本身、它开的子任务和它存下的命令结果、大段输出与审阅材料。", kind: "operation", effect: "destructive", ...pluginOnly,
+    action: { title: "删掉一段对话的任务板", description: "先结束这段对话手上的事，再删掉它的任务板和它在项目板上的那一格。", kind: "operation", effect: "destructive", ...pluginOnly,
       input_schema: { type: "array", minItems: 1, maxItems: 1, items: [sessionRef], additionalItems: false }, output_schema: conversationEndedOutput },
   } as ActionDefinition<[session: AgentSessionRef], AgentConversationEnded>,
   readSession: {

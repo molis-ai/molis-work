@@ -22,6 +22,7 @@ export function createRoundResourceExpiry(runtime: Pick<Runtime, "resources" | "
   let latest = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
+  let retried = false;
   const arm = (delayMs: number) => {
     timer = setTimeout(collect, Math.max(0, delayMs));
     timer.unref?.();
@@ -29,11 +30,23 @@ export function createRoundResourceExpiry(runtime: Pick<Runtime, "resources" | "
   const collect = () => {
     timer = undefined;
     void (async () => {
-      // A collection that fails leaves the windows set; the next round's collection returns them.
-      await runtime.collectResources().catch(() => undefined);
-      if (closed) return;
+      const failed = await runtime.collectResources().then(
+        () => false,
+        () => true,
+      );
+      if (closed || timer) return;
+      // A collection that fails leaves the windows set and gets one more try a window later. If that one fails too,
+      // nothing is armed until the next round ends (its expire arms again), so a broken store never keeps a timer going.
+      if (failed) {
+        if (!retried) {
+          retried = true;
+          arm(ROUND_RESOURCE_WINDOW_MS);
+        }
+        return;
+      }
+      retried = false;
       const now = (await runtime.readClock()).wallTimeMs;
-      if (latest > now && !timer) arm(latest - now);
+      if (latest > now) arm(latest - now);
     })().catch(() => undefined);
   };
   return {
@@ -50,6 +63,7 @@ export function createRoundResourceExpiry(runtime: Pick<Runtime, "resources" | "
         }
       }
       latest = Math.max(latest, at);
+      retried = false;
       if (!timer) arm(at - now);
     },
     close() {

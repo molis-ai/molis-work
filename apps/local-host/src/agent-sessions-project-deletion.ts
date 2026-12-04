@@ -25,14 +25,21 @@ export function registerAgentSessionsProjectDeletion(ports: {
       throw error;
     }
   };
+  // The runtime is here and holds conversations: without its lifecycle nothing can clear them, and the step must not pass.
+  const lifecycle = async () => {
+    await ports.ready();
+    const found = ports.agentHost.adapter("prologue").sessionLifecycle;
+    if (!found) throw new Error("Agent 执行服务没有提供删对话的入口，这个项目的对话还在；这一步留着");
+    return found;
+  };
   return projectDeletedHooksFor(ports.homeDirectory).register({ ...AGENT_SESSIONS_OWNER, alive: ports.alive,
-    check: () => executes() ? (runtimeExists() ? whileRuntimeIsOurs(() => ports.ready()) : undefined) : elsewhere.check?.(),
+    check: async () => {
+      if (!executes()) return elsewhere.check?.();
+      if (runtimeExists()) await whileRuntimeIsOurs(lifecycle);
+    },
     clear: async projectId => {
       if (!executes()) return elsewhere.clear(projectId);
       if (!runtimeExists()) return;
-      await whileRuntimeIsOurs(async () => {
-        await ports.ready();
-        await ports.agentHost.adapter("prologue").sessionLifecycle?.removeProject?.(projectId);
-      });
+      await whileRuntimeIsOurs(async () => (await lifecycle()).removeProject(projectId));
     } });
 }

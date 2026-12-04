@@ -4,9 +4,8 @@ import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.j
 type PurgeDeps = { readonly runtime: Pick<Runtime, "sessions" | "effects" | "resources">; readonly index: Pick<SessionIndexStore, "remove"> };
 
 /**
- * A conversation is deleted for good (its owner removed it, or its project went). The SDK session goes with its runs and
- * the sub-tasks it opened, and so does what the conversation stored for reading later, which the session's own purge
- * leaves in the pool: its command receipts, the large tool outputs its rounds published and the review documents of its
+ * A conversation is deleted for good (its project went). The SDK session goes with its runs and the sub-tasks it opened,
+ * and so does what the conversation stored for reading later, which the session's own purge leaves in the pool: its command receipts, the large tool outputs its rounds published and the review documents of its
  * effects. Those are returned first, while the session can still name them; the session goes next and its Host index
  * last, so a purge cut short anywhere is found and finished by the next one.
  */
@@ -28,8 +27,9 @@ export async function purgeConversation(deps: PurgeDeps, index: SessionIndex): P
     for (const effect of (await deps.runtime.effects.readRecovery()).effects) {
       if (effect.proposal.reviewRef && ids.has(effect.proposal.origin?.session ?? "")) keep(effect.proposal.reviewRef);
     }
-    // One already returned (its window passed, or a purge cut short got to it) has nothing left to return.
-    for (const ref of stored.values()) await deps.runtime.resources.revoke(ref).catch(() => undefined);
+    // Revoking one already returned (its window passed, or a purge cut short got to it) does nothing, so any failure here
+    // is real (storage could not destroy it): it stops the purge before the session goes, which still names it for the next.
+    for (const ref of stored.values()) await deps.runtime.resources.revoke(ref);
     await session.purge(await session.previewPurge());
   }
   await deps.index.remove(index.ref.id);

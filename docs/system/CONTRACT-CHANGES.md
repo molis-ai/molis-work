@@ -559,3 +559,8 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **行为：** 页面的两块朗读区由共用反馈脚本建好，复制按钮、`molisToast` 等都经它读；提示条自身的字不再单独朗读。插件画面里的 `molisAnnounce` 转给宿主页读，只认已连接且可见的当前帧，空的不读。
   - **对调用方：** 原来只传一句话的写法不变；插件不必再自建隐藏的朗读区。
   - **快照：** `tooling/gates/api/plugin-sdk/page-globals.txt` 重生成。
+- **第 113 批 A 线：运行时适配器的会话生命周期多一个必填的 `removeProject(projectId)`**（#2573；`packages/contracts/src/services/agent-host-runtime.ts` 的 `AgentSessionLifecycleCapability`）。
+  - **新增方法（必填）：** 项目被删时结束并永久删掉这个项目的全部对话，连同它们开的子任务与存下的命令回执、大段工具输出、审阅材料，再删项目板；重复调用无害；有读不出、又认不出属于别的项目的会话记录时报错、不当已清。凡提供 `sessionLifecycle` 的运行时适配器都要实现（仓内只有 Prologue 适配器一处）。
+  - **不变的：** `remove(session)`（`agent.conversation.remove@1`）仍只结束对话、删它的任务板和项目板上那一格，不删对话本身与它存下的内容；动作目录、动作 id 与 schema 不变，插件与页面不经它，`removeProject` 不进动作目录。
+  - **对调用方：** 唯一调用方是 Host 的项目删除步骤 `agent-sessions`（`apps/local-host/src/agent-sessions-project-deletion.ts`），项目 id 由 Host 删除服务给；宿主执行运行时却拿不到删除入口时这一步报错留着，不再算已清。自己实现这个接口的测试替身要补这个方法。
+  - **快照：** `tooling/gates/api/contracts/services/agent-host.txt` 重生成。

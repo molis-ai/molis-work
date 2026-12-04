@@ -16,7 +16,7 @@ const response = (text: string) => {
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 };
 
-test("removing a conversation, or every conversation of a deleted project, purges it for good and leaves other projects' conversations alone", { timeout: 60_000 }, async t => {
+test("deleting a project purges its conversations for good and leaves other projects' alone; taking one off its board keeps it until its project goes", { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-conversation-removal-"));
   const modelEndpoint = await loopbackModel(t, async () => response("看过了。"));
   const queue = new AgentReviewQueue();
@@ -37,20 +37,22 @@ test("removing a conversation, or every conversation of a deleted project, purge
     const ref = (session: { session_id: string }) => ({ runtime_id: "prologue", session_id: session.session_id });
 
     // The project goes: both of its conversations go for good, whether a round ran in them or not.
-    await lifecycle.removeProject!("gone");
+    await lifecycle.removeProject("gone");
     for (const session of [ran, idle]) {
       await assert.rejects(lifecycle.read(ref(session)), { code: "agent.session_unknown" });
       assert.equal(await lifecycle.readOwner!(ref(session)), undefined, "its Host index went with it");
     }
     assert.deepEqual((await adapter.projectBoard!.read("gone")).items, []);
     // Running it again (a deletion picked up by the next Host) finds nothing left to do.
-    await lifecycle.removeProject!("gone");
+    await lifecycle.removeProject("gone");
 
-    // The other project's conversations are untouched; one removed on its own goes the same way.
+    // The other project's conversations are untouched. Taking one off its board (remove@1) ends it there and nothing more:
+    // what it stored stays under its project, which purges it when the project itself is deleted.
     assert.equal((await lifecycle.read(ref(kept))).view.state, "active");
     await lifecycle.remove(ref(removed));
-    await assert.rejects(lifecycle.read(ref(removed)), { code: "agent.session_unknown" });
-    assert.equal(await lifecycle.readOwner!(ref(removed)), undefined);
+    assert.deepEqual(await lifecycle.readOwner!(ref(removed)), owner("kept"), "a conversation taken off its board is not purged");
     assert.equal((await lifecycle.read(ref(kept))).view.state, "active");
+    await lifecycle.removeProject("kept");
+    for (const session of [kept, removed]) assert.equal(await lifecycle.readOwner!(ref(session)), undefined, "its project's deletion takes it along");
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });

@@ -11,7 +11,7 @@ import test, { type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryActions, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { DEMO_PROJECT_ID, MolisWorkLocalHost, ensureSystemAgentService, molisWorkHostProjectReference, projectDeletedHooksFor, type ProjectDeletedOwner } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, MolisWorkLocalHost, ensureSystemAgentService, molisWorkHostProjectReference, projectDeletedHooksFor, registerAgentSessionsProjectDeletion, type ProjectDeletedOwner } from "@molis-ai/molis-work-app-local-host";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
 import { openMemoryLedger, openTextSearchIndex } from "@molis-ai/molis-work-storage";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
@@ -495,4 +495,21 @@ test("ARF-1/MR21-06 a stage with no receipt is never claimed: deleting a project
     assert.deepEqual(catalog.listProjectDeletions(), []);
     assert.equal(existsSync(join(stage, basename(project.database_path))), true);
   });
+});
+
+test("the process that runs the Agent runtime does not count a deleted project's conversations cleared when the runtime gives it no way to remove them", async t => {
+  const { home } = await scratchHome(t);
+  await ranBefore(home);
+  const ports = { homeDirectory: home, alive: () => true, executes: () => true, ready: async () => undefined };
+  const without = registerAgentSessionsProjectDeletion({ ...ports, agentHost: { adapter: () => ({}) } as never });
+  try {
+    await assert.rejects(projectDeletedHooksFor(home).ready(), /没有提供删对话的入口/);
+    await assert.rejects(projectDeletedHooksFor(home).clear("agent-sessions", "gone"), /没有提供删对话的入口/, "the step stays pending instead of passing as cleared");
+  } finally { without(); }
+  const removed: string[] = [];
+  const withLifecycle = registerAgentSessionsProjectDeletion({ ...ports, agentHost: { adapter: () => ({ sessionLifecycle: { removeProject: async (id: string) => { removed.push(id); } } }) } as never });
+  try {
+    assert.equal(await projectDeletedHooksFor(home).clear("agent-sessions", "gone"), true);
+    assert.deepEqual(removed, ["gone"]);
+  } finally { withLifecycle(); }
 });

@@ -313,7 +313,6 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
       async remove(ref) {
         const ended = await end(ref);
         await deps.conversationBoards.remove(ref.session_id);
-        await purge(ref.session_id);
         return ended;
       },
       async removeProject(projectId) {

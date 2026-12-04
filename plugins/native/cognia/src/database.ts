@@ -2,7 +2,7 @@ import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-co
 
 /**
  * The Cognia store's one current schema (repository-anti-corruption §4.1): new stores are created from it, existing ones
- * must already be at its version. Each partition it is enabled in keeps its own copy (`<partition>/libraries/cognia.db`,
+ * must already be at its version. Each partition it is enabled in keeps its own copy (`<partition>/libraries/<plugin_uuid>.db`,
  * specs/unified-partition-plugins §4.2, batch 108); deleting a project takes the whole file.
  */
 export const COGNIA_DATABASE: PartitionPluginDatabaseDeclaration = { read_permission: "cognia:read", write_permission: "cognia:write", version: 1, schema: `

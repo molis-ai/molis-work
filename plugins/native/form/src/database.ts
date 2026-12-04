@@ -1,7 +1,7 @@
 import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 /**
- * The Form baseline. Each partition (the personal space or a project) has its own copy of this library (`<partition>/libraries/form.db`),
+ * The Form baseline. Each partition (the personal space or a project) has its own copy of this library (`<partition>/libraries/<plugin_uuid>.db`),
  * read with `form:read` and written with `form:write` via `services.database`; no row names its project, and deleting a project takes its
  * whole library with every answer in it. A pinned version is recorded on the form it came from.
  */

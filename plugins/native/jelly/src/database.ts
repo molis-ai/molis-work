@@ -3,7 +3,7 @@ import { OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration } from "@mo
 /**
  * The Jelly store's one current schema (repository-anti-corruption §4.1): one row per category, entry, repeating series and note, each with
  * its own revision, so a note and an entry are saved without touching each other. An entry's open state, dates, times, all-day (no times)
- * and time zone are plain columns. Each partition it is enabled in keeps its own copy (`<partition>/libraries/jelly.db`, specs/unified-partition-plugins
+ * and time zone are plain columns. Each partition it is enabled in keeps its own copy (`<partition>/libraries/<plugin_uuid>.db`, specs/unified-partition-plugins
  * §4.2, batch 108), with the platform's overview table beside it (`overview.ts`); deleting a project takes the whole file.
  */
 export const JELLY_DATABASE: PartitionPluginDatabaseDeclaration = { version: 1, read_permission: "jelly:read", write_permission: "jelly:write", schema: `

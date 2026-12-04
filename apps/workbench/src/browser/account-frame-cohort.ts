@@ -19,7 +19,7 @@ export function accountFrameCohort(prepare: (signal: AbortSignal) => Promise<boo
     const attach = () => window.parent.molisWorkAccountTransition!.page(frame as HTMLElement, async purpose => {
       // The window loads again in the same account (a language change): this carrier saves its views' drafts and tells the top
       // window what typed text it would lose; the top window asks once, and nothing here speaks of an account.
-      if (purpose === 'reload') return await transition.prepare('reload') || editedInputs(document) || declaredUnsaved(document);
+      if (purpose === 'reload') return Boolean(await transition.prepare('reload')) || editedInputs(document) || declaredUnsaved(document);
       if (!await prepare(controller.signal)) throw new Error(globalThis.t.text('workbench.personal-account.cancelled'));
     }, () => { closed = true; unwatch?.(); controller.abort(); return transition.invalidate(); }, () => { controller.abort(); controller = new AbortController(); transition.resume(); });
     detach = attach();

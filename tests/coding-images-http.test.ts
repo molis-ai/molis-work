@@ -123,18 +123,19 @@ test("BLIND-20 when the model's runtime will not take a round's pictures, Coding
   const words = (language: string) => (JSON.parse(readFileSync(new URL(`../apps/workbench/resources/locales/${language}.json`, import.meta.url), "utf8")) as { messages: Record<string, string> }).messages;
   try {
     const one = (id: string) => ({ material_id: id, title: id, media_type: "image/png", attachment: { subject: { kind: "conversation-attachment", id }, pin: { mode: "current", read_revision: "r" } } });
+    const full = "Publishing this batch would pass the total resource capacity limit.", large = "A single resource may not exceed 33554432 bytes.";
     const refusals = [
-      { error: runtime.images_over_runtime_total("模型运行时收下的图片合计已满：Publishing this batch would pass the total resource capacity limit.", { reason: "Publishing this batch would pass the total resource capacity limit.", image: "a" }), key: "common.error.images-over-runtime-total" },
-      { error: runtime.image_over_runtime_size("模型运行时不收这张图片：Publishing this batch would pass the total resource capacity limit.", { reason: "Publishing this batch would pass the total resource capacity limit.", image: "a" }), key: "common.error.image-over-runtime-size" },
+      { error: runtime.images_over_runtime_total(`模型运行时收下的图片合计已满：${full}`, { reason: full, image: "a" }), key: "common.error.images-over-runtime-total", reason: full },
+      { error: runtime.image_over_runtime_size(`模型运行时不收这张图片：${large}`, { reason: large, image: "a" }), key: "common.error.image-over-runtime-size", reason: large },
     ];
-    for (const { error, key } of refusals) {
+    for (const { error, key, reason } of refusals) {
       f.next.refusal = error;
       for (const language of ["zh", "en", "ja"]) {
         const refused = await f.request("/runs", "POST", { task: "看图", intent: "edit", workspace_id: "work", provider_id: "p", model_id: "m", images: [one("a")] }, language);
         assert.equal(refused.status, 413, `${key} in ${language}`);
         assert.equal(refused.body.code, error.code, "the code stays as the Agent Host gave it");
         assert.equal(refused.body.error, words(language)[key], `${language}: the same words the assistant's page shows, not the runtime's own`);
-        assert.equal((refused.body.details as { reason?: string }).reason, "Publishing this batch would pass the total resource capacity limit.", "the runtime's own words stay in the details");
+        assert.equal((refused.body.details as { reason?: string }).reason, reason, "the runtime's own words stay in the details");
       }
     }
   } finally { await f.close(); }

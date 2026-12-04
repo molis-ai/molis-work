@@ -373,7 +373,6 @@ INSERT INTO plugin_project_databases VALUES('41df8c2c-f1c7-4cd6-8f20-e59848760bc
 INSERT INTO plugin_project_databases VALUES('4bf2ba62-9fbf-4992-afb8-a439d8224336','official-schedule-binding',1,'["schedule_conversation_tasks","schedule_conversation_tasks_enabled_idx","schedule_conversation_turns","schedule_conversation_turns_task_idx","schedule_missed_runs","schedule_operation_occurrences","schedule_operations","schedule_plugin_reminders","schedule_plugin_reminders_owner","sync_25a8ae761df2139b5bf49065902f_aggregate_editor_versions","sync_25a8ae761df2139b5bf49065902f_context","sync_25a8ae761df2139b5bf49065902f_replica_changes","sync_25a8ae761df2139b5bf49065902f_replica_changes_key","sync_25a8ae761df2139b5bf49065902f_replica_conflicts","sync_25a8ae761df2139b5bf49065902f_replica_heads","sync_25a8ae761df2139b5bf49065902f_replica_outbox","sync_25a8ae761df2139b5bf49065902f_replica_resolutions","sync_25a8ae761df2139b5bf49065902f_replica_state","sync_25a8ae761df2139b5bf49065902f_track_0_delete","sync_25a8ae761df2139b5bf49065902f_track_0_insert","sync_25a8ae761df2139b5bf49065902f_track_0_update","sync_25a8ae761df2139b5bf49065902f_track_1_delete","sync_25a8ae761df2139b5bf49065902f_track_1_insert","sync_25a8ae761df2139b5bf49065902f_track_1_update"]','2026-11-03T17:48:08.342Z');
 INSERT INTO plugin_project_databases VALUES('04e96c4f-993a-405f-8b01-d65d1b47ef51','official-feed-binding',1,'["feed_item_events","feed_item_events_project_item_idx","feed_items","feed_items_project_signal_idx","feed_items_project_source_external_idx","feed_items_project_updated_idx","feed_materials","feed_materials_project_item_idx","feed_missed_pulls","feed_out_rules","feed_out_rules_project_enabled_idx","feed_source_runs","feed_source_runs_project_source_idx","feed_sources","feed_sources_project_updated_idx","listener_deliveries","listener_deliveries_recovery_idx","listener_instances","signal_events","signal_events_project_source_idx","signal_revisions","signals","signals_project_source_observed_idx","source_events","source_events_project_source_idx","sync_8443e8fac51a4437697f7ff8576e_aggregate_editor_versions","sync_8443e8fac51a4437697f7ff8576e_context","sync_8443e8fac51a4437697f7ff8576e_replica_changes","sync_8443e8fac51a4437697f7ff8576e_replica_changes_key","sync_8443e8fac51a4437697f7ff8576e_replica_conflicts","sync_8443e8fac51a4437697f7ff8576e_replica_heads","sync_8443e8fac51a4437697f7ff8576e_replica_outbox","sync_8443e8fac51a4437697f7ff8576e_replica_resolutions","sync_8443e8fac51a4437697f7ff8576e_replica_state","sync_8443e8fac51a4437697f7ff8576e_track_0_delete","sync_8443e8fac51a4437697f7ff8576e_track_0_insert","sync_8443e8fac51a4437697f7ff8576e_track_0_update","sync_a497a71345c377679586e3a78983_aggregate_editor_versions","sync_a497a71345c377679586e3a78983_context","sync_a497a71345c377679586e3a78983_replica_changes","sync_a497a71345c377679586e3a78983_replica_changes_key","sync_a497a71345c377679586e3a78983_replica_conflicts","sync_a497a71345c377679586e3a78983_replica_heads","sync_a497a71345c377679586e3a78983_replica_outbox","sync_a497a71345c377679586e3a78983_replica_resolutions","sync_a497a71345c377679586e3a78983_replica_state","sync_a497a71345c377679586e3a78983_track_0_delete","sync_a497a71345c377679586e3a78983_track_0_insert","sync_a497a71345c377679586e3a78983_track_0_update","sync_a497a71345c377679586e3a78983_track_1_delete","sync_a497a71345c377679586e3a78983_track_1_insert","sync_a497a71345c377679586e3a78983_track_1_update","sync_deb6de91d94caad3d5d8deb22632_aggregate_editor_versions","sync_deb6de91d94caad3d5d8deb22632_context","sync_deb6de91d94caad3d5d8deb22632_replica_changes","sync_deb6de91d94caad3d5d8deb22632_replica_changes_key","sync_deb6de91d94caad3d5d8deb22632_replica_conflicts","sync_deb6de91d94caad3d5d8deb22632_replica_heads","sync_deb6de91d94caad3d5d8deb22632_replica_outbox","sync_deb6de91d94caad3d5d8deb22632_replica_resolutions","sync_deb6de91d94caad3d5d8deb22632_replica_state","sync_deb6de91d94caad3d5d8deb22632_track_0_delete","sync_deb6de91d94caad3d5d8deb22632_track_0_insert","sync_deb6de91d94caad3d5d8deb22632_track_0_update","sync_deb6de91d94caad3d5d8deb22632_track_1_delete","sync_deb6de91d94caad3d5d8deb22632_track_1_insert","sync_deb6de91d94caad3d5d8deb22632_track_1_update","sync_deb6de91d94caad3d5d8deb22632_track_2_delete","sync_deb6de91d94caad3d5d8deb22632_track_2_insert","sync_deb6de91d94caad3d5d8deb22632_track_2_update","sync_deb6de91d94caad3d5d8deb22632_track_3_delete","sync_deb6de91d94caad3d5d8deb22632_track_3_insert","sync_deb6de91d94caad3d5d8deb22632_track_3_update","sync_deb6de91d94caad3d5d8deb22632_track_4_delete","sync_deb6de91d94caad3d5d8deb22632_track_4_insert","sync_deb6de91d94caad3d5d8deb22632_track_4_update","sync_deb6de91d94caad3d5d8deb22632_track_5_delete","sync_deb6de91d94caad3d5d8deb22632_track_5_insert","sync_deb6de91d94caad3d5d8deb22632_track_5_update"]','2026-11-03T17:48:08.342Z');
 INSERT INTO plugin_project_databases VALUES('4195638c-0ef3-4d89-9f95-e97baad5e8c8','official-coding-binding',1,'["coding_input_versions","coding_inputs","coding_plan_drafts","coding_plan_versions","coding_saved_history","coding_sessions","coding_sessions_updated_idx","sync_fe960bdda7f1f02f1c6e05d1fbbf_aggregate_editor_versions","sync_fe960bdda7f1f02f1c6e05d1fbbf_context","sync_fe960bdda7f1f02f1c6e05d1fbbf_replica_changes","sync_fe960bdda7f1f02f1c6e05d1fbbf_replica_changes_key","sync_fe960bdda7f1f02f1c6e05d1fbbf_replica_conflicts","sync_fe960bdda7f1f02f1c6e05d1fbbf_replica_heads","sync_fe960bdda7f1f02f1c6e05d1fbbf_replica_outbox","sync_fe960bdda7f1f02f1c6e05d1fbbf_replica_resolutions","sync_fe960bdda7f1f02f1c6e05d1fbbf_replica_state","sync_fe960bdda7f1f02f1c6e05d1fbbf_track_0_delete","sync_fe960bdda7f1f02f1c6e05d1fbbf_track_0_insert","sync_fe960bdda7f1f02f1c6e05d1fbbf_track_0_update","sync_fe960bdda7f1f02f1c6e05d1fbbf_track_1_delete","sync_fe960bdda7f1f02f1c6e05d1fbbf_track_1_insert","sync_fe960bdda7f1f02f1c6e05d1fbbf_track_1_update","sync_fe960bdda7f1f02f1c6e05d1fbbf_track_2_delete","sync_fe960bdda7f1f02f1c6e05d1fbbf_track_2_insert","sync_fe960bdda7f1f02f1c6e05d1fbbf_track_2_update","sync_fe960bdda7f1f02f1c6e05d1fbbf_track_3_delete","sync_fe960bdda7f1f02f1c6e05d1fbbf_track_3_insert","sync_fe960bdda7f1f02f1c6e05d1fbbf_track_3_update"]','2026-11-03T17:48:08.342Z');
-INSERT INTO plugin_project_databases VALUES('a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe','official-risk-binding',1,'["risk_editor_versions","risk_events","risk_events_risk_idx","risk_items","risk_items_status_idx","risk_links","risk_links_subject_idx","sync_47ab0a2905b410a4f9874864f8e8_aggregate_editor_versions","sync_47ab0a2905b410a4f9874864f8e8_context","sync_47ab0a2905b410a4f9874864f8e8_replica_changes","sync_47ab0a2905b410a4f9874864f8e8_replica_changes_key","sync_47ab0a2905b410a4f9874864f8e8_replica_conflicts","sync_47ab0a2905b410a4f9874864f8e8_replica_heads","sync_47ab0a2905b410a4f9874864f8e8_replica_outbox","sync_47ab0a2905b410a4f9874864f8e8_replica_resolutions","sync_47ab0a2905b410a4f9874864f8e8_replica_state","sync_47ab0a2905b410a4f9874864f8e8_track_0_delete","sync_47ab0a2905b410a4f9874864f8e8_track_0_insert","sync_47ab0a2905b410a4f9874864f8e8_track_0_update"]','2026-11-03T17:48:08.342Z');
 CREATE TABLE schedule_jobs (
       job_id TEXT PRIMARY KEY,
       plugin_id TEXT NOT NULL,
@@ -799,22 +798,6 @@ CREATE TABLE sync_fe960bdda7f1f02f1c6e05d1fbbf_replica_resolutions (id INTEGER P
 CREATE TABLE sync_fe960bdda7f1f02f1c6e05d1fbbf_aggregate_editor_versions (key TEXT PRIMARY KEY, version INTEGER NOT NULL);
 CREATE TABLE sync_fe960bdda7f1f02f1c6e05d1fbbf_context (id INTEGER PRIMARY KEY CHECK(id=1), project_id TEXT);
 INSERT INTO sync_fe960bdda7f1f02f1c6e05d1fbbf_context VALUES(1,NULL);
-CREATE TABLE risk_links (
-      risk_id TEXT NOT NULL REFERENCES risk_items(risk_id) ON DELETE CASCADE,
-      subject_kind TEXT NOT NULL,
-      subject_id TEXT NOT NULL,
-      added_by TEXT NOT NULL,
-      added_at TEXT NOT NULL,
-      PRIMARY KEY (risk_id, subject_kind, subject_id)
-    );
-CREATE TABLE risk_events (
-      event_id TEXT PRIMARY KEY,
-      risk_id TEXT NOT NULL REFERENCES risk_items(risk_id) ON DELETE CASCADE,
-      kind TEXT NOT NULL CHECK (kind IN ('created', 'updated', 'status', 'note', 'linked', 'unlinked')),
-      detail_json TEXT NOT NULL,
-      actor_id TEXT NOT NULL,
-      at TEXT NOT NULL
-    );
 CREATE TABLE surface_corrections_replica_state (id INTEGER PRIMARY KEY CHECK(id=1), device TEXT NOT NULL, cursor INTEGER NOT NULL DEFAULT 0, applying INTEGER NOT NULL DEFAULT 0);
 INSERT INTO surface_corrections_replica_state VALUES(1,'3c41829c8156d535f31fc3bf9267dcd2',0,0);
 CREATE TABLE surface_corrections_replica_changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL);
@@ -829,17 +812,6 @@ CREATE TABLE attention_replica_heads (key TEXT PRIMARY KEY, revision INTEGER NOT
 CREATE TABLE attention_replica_outbox (key TEXT PRIMARY KEY, through_seq INTEGER NOT NULL, operation TEXT NOT NULL);
 CREATE TABLE attention_replica_conflicts (key TEXT PRIMARY KEY, event TEXT NOT NULL, reason TEXT NOT NULL, waiting INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE attention_replica_resolutions (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, choice TEXT NOT NULL, local_json TEXT NOT NULL, remote_json TEXT NOT NULL);
-CREATE TABLE risk_editor_versions (risk_id TEXT PRIMARY KEY, revision INTEGER NOT NULL);
-CREATE TABLE sync_47ab0a2905b410a4f9874864f8e8_aggregate_editor_versions (key TEXT PRIMARY KEY, version INTEGER NOT NULL);
-CREATE TABLE sync_47ab0a2905b410a4f9874864f8e8_context (id INTEGER PRIMARY KEY CHECK(id=1), project_id TEXT);
-INSERT INTO sync_47ab0a2905b410a4f9874864f8e8_context VALUES(1,'molis-work-v1-demo');
-CREATE TABLE sync_47ab0a2905b410a4f9874864f8e8_replica_changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL);
-CREATE TABLE sync_47ab0a2905b410a4f9874864f8e8_replica_conflicts (key TEXT PRIMARY KEY, event TEXT NOT NULL, reason TEXT NOT NULL, waiting INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE sync_47ab0a2905b410a4f9874864f8e8_replica_heads (key TEXT PRIMARY KEY, revision INTEGER NOT NULL);
-CREATE TABLE sync_47ab0a2905b410a4f9874864f8e8_replica_outbox (key TEXT PRIMARY KEY, through_seq INTEGER NOT NULL, operation TEXT NOT NULL);
-CREATE TABLE sync_47ab0a2905b410a4f9874864f8e8_replica_resolutions (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, choice TEXT NOT NULL, local_json TEXT NOT NULL, remote_json TEXT NOT NULL);
-CREATE TABLE sync_47ab0a2905b410a4f9874864f8e8_replica_state (id INTEGER PRIMARY KEY CHECK(id=1), device TEXT NOT NULL, cursor INTEGER NOT NULL DEFAULT 0, applying INTEGER NOT NULL DEFAULT 0);
-INSERT INTO sync_47ab0a2905b410a4f9874864f8e8_replica_state VALUES(1,'e6bfa7703906c01a7160905510905f00',0,0);
 CREATE TABLE boards (
           id INTEGER PRIMARY KEY CHECK (id = 1),
           active_goal_id TEXT,
@@ -1496,21 +1468,6 @@ CREATE TABLE coding_input_versions (
 CREATE TABLE coding_saved_history (
  session_id TEXT NOT NULL REFERENCES coding_sessions(session_id) ON DELETE CASCADE,source_id TEXT NOT NULL,archive_json TEXT NOT NULL,
  PRIMARY KEY(session_id,source_id));
-CREATE TABLE risk_items (
-      risk_id TEXT PRIMARY KEY,
-      title TEXT NOT NULL,
-      statement TEXT NOT NULL,
-      impact TEXT NOT NULL CHECK (impact IN ('high', 'medium', 'low')),
-      likelihood TEXT NOT NULL CHECK (likelihood IN ('high', 'medium', 'low')),
-      treatment TEXT NOT NULL,
-      owner_name TEXT,
-      status TEXT NOT NULL CHECK (status IN ('open', 'mitigating', 'accepted', 'closed')),
-      revision INTEGER NOT NULL,
-      created_by TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      closed_at TEXT
-    );
 INSERT INTO sqlite_sequence VALUES('events',57);
 INSERT INTO sqlite_sequence VALUES('events',57);
 INSERT INTO sqlite_sequence VALUES('sync_10e5df2f041716900b0b9f1d7dab_replica_changes',0);
@@ -1685,9 +1642,6 @@ CREATE TRIGGER "sync_fe960bdda7f1f02f1c6e05d1fbbf_track_3_delete" AFTER DELETE O
 CREATE TRIGGER "sync_fe960bdda7f1f02f1c6e05d1fbbf_track_2_insert" AFTER INSERT ON "coding_saved_history" BEGIN INSERT INTO sync_fe960bdda7f1f02f1c6e05d1fbbf_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "sync_fe960bdda7f1f02f1c6e05d1fbbf_context" WHERE id=1),'coding_content',(SELECT project_id FROM "sync_fe960bdda7f1f02f1c6e05d1fbbf_context" WHERE id=1)) AS key WHERE 1=1) WHERE (SELECT applying FROM sync_fe960bdda7f1f02f1c6e05d1fbbf_replica_state WHERE id=1)=0; END;
 CREATE TRIGGER "sync_fe960bdda7f1f02f1c6e05d1fbbf_track_2_update" AFTER UPDATE ON "coding_saved_history" BEGIN INSERT INTO sync_fe960bdda7f1f02f1c6e05d1fbbf_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "sync_fe960bdda7f1f02f1c6e05d1fbbf_context" WHERE id=1),'coding_content',(SELECT project_id FROM "sync_fe960bdda7f1f02f1c6e05d1fbbf_context" WHERE id=1)) AS key WHERE 1=1) WHERE (SELECT applying FROM sync_fe960bdda7f1f02f1c6e05d1fbbf_replica_state WHERE id=1)=0;INSERT INTO sync_fe960bdda7f1f02f1c6e05d1fbbf_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "sync_fe960bdda7f1f02f1c6e05d1fbbf_context" WHERE id=1),'coding_content',(SELECT project_id FROM "sync_fe960bdda7f1f02f1c6e05d1fbbf_context" WHERE id=1)) AS key WHERE 1=1 EXCEPT SELECT json_array((SELECT project_id FROM "sync_fe960bdda7f1f02f1c6e05d1fbbf_context" WHERE id=1),'coding_content',(SELECT project_id FROM "sync_fe960bdda7f1f02f1c6e05d1fbbf_context" WHERE id=1)) AS key WHERE 1=1) WHERE (SELECT applying FROM sync_fe960bdda7f1f02f1c6e05d1fbbf_replica_state WHERE id=1)=0; END;
 CREATE TRIGGER "sync_fe960bdda7f1f02f1c6e05d1fbbf_track_2_delete" AFTER DELETE ON "coding_saved_history" BEGIN INSERT INTO sync_fe960bdda7f1f02f1c6e05d1fbbf_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "sync_fe960bdda7f1f02f1c6e05d1fbbf_context" WHERE id=1),'coding_content',(SELECT project_id FROM "sync_fe960bdda7f1f02f1c6e05d1fbbf_context" WHERE id=1)) AS key WHERE 1=1) WHERE (SELECT applying FROM sync_fe960bdda7f1f02f1c6e05d1fbbf_replica_state WHERE id=1)=0; END;
-CREATE TRIGGER "sync_47ab0a2905b410a4f9874864f8e8_track_0_insert" AFTER INSERT ON "risk_items" BEGIN INSERT INTO sync_47ab0a2905b410a4f9874864f8e8_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "sync_47ab0a2905b410a4f9874864f8e8_context" WHERE id=1),'risk',NEW."risk_id") AS key WHERE 1=1) WHERE (SELECT applying FROM sync_47ab0a2905b410a4f9874864f8e8_replica_state WHERE id=1)=0;INSERT INTO "risk_editor_versions" ("risk_id","revision") SELECT NEW."risk_id",NEW."revision" WHERE 1=1 ON CONFLICT ("risk_id") DO UPDATE SET "revision"=MAX("revision",excluded."revision"); END;
-CREATE TRIGGER "sync_47ab0a2905b410a4f9874864f8e8_track_0_update" AFTER UPDATE ON "risk_items" BEGIN INSERT INTO sync_47ab0a2905b410a4f9874864f8e8_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "sync_47ab0a2905b410a4f9874864f8e8_context" WHERE id=1),'risk',NEW."risk_id") AS key WHERE 1=1) WHERE (SELECT applying FROM sync_47ab0a2905b410a4f9874864f8e8_replica_state WHERE id=1)=0;INSERT INTO sync_47ab0a2905b410a4f9874864f8e8_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "sync_47ab0a2905b410a4f9874864f8e8_context" WHERE id=1),'risk',OLD."risk_id") AS key WHERE 1=1 EXCEPT SELECT json_array((SELECT project_id FROM "sync_47ab0a2905b410a4f9874864f8e8_context" WHERE id=1),'risk',NEW."risk_id") AS key WHERE 1=1) WHERE (SELECT applying FROM sync_47ab0a2905b410a4f9874864f8e8_replica_state WHERE id=1)=0;INSERT INTO "risk_editor_versions" ("risk_id","revision") SELECT NEW."risk_id",NEW."revision" WHERE 1=1 ON CONFLICT ("risk_id") DO UPDATE SET "revision"=MAX("revision",excluded."revision"); END;
-CREATE TRIGGER "sync_47ab0a2905b410a4f9874864f8e8_track_0_delete" AFTER DELETE ON "risk_items" BEGIN INSERT INTO sync_47ab0a2905b410a4f9874864f8e8_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "sync_47ab0a2905b410a4f9874864f8e8_context" WHERE id=1),'risk',OLD."risk_id") AS key WHERE 1=1) WHERE (SELECT applying FROM sync_47ab0a2905b410a4f9874864f8e8_replica_state WHERE id=1)=0; END;
 CREATE TRIGGER "sync_10e5df2f041716900b0b9f1d7dab_track_2_insert" AFTER INSERT ON "acceptance_criteria" BEGIN INSERT INTO sync_10e5df2f041716900b0b9f1d7dab_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "sync_10e5df2f041716900b0b9f1d7dab_context" WHERE id=1),'project_goals',(SELECT project_id FROM "sync_10e5df2f041716900b0b9f1d7dab_context" WHERE id=1)) AS key WHERE 1=1) WHERE (SELECT applying FROM sync_10e5df2f041716900b0b9f1d7dab_replica_state WHERE id=1)=0; END;
 CREATE TRIGGER "sync_10e5df2f041716900b0b9f1d7dab_track_2_update" AFTER UPDATE ON "acceptance_criteria" BEGIN INSERT INTO sync_10e5df2f041716900b0b9f1d7dab_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "sync_10e5df2f041716900b0b9f1d7dab_context" WHERE id=1),'project_goals',(SELECT project_id FROM "sync_10e5df2f041716900b0b9f1d7dab_context" WHERE id=1)) AS key WHERE 1=1) WHERE (SELECT applying FROM sync_10e5df2f041716900b0b9f1d7dab_replica_state WHERE id=1)=0;INSERT INTO sync_10e5df2f041716900b0b9f1d7dab_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "sync_10e5df2f041716900b0b9f1d7dab_context" WHERE id=1),'project_goals',(SELECT project_id FROM "sync_10e5df2f041716900b0b9f1d7dab_context" WHERE id=1)) AS key WHERE 1=1 EXCEPT SELECT json_array((SELECT project_id FROM "sync_10e5df2f041716900b0b9f1d7dab_context" WHERE id=1),'project_goals',(SELECT project_id FROM "sync_10e5df2f041716900b0b9f1d7dab_context" WHERE id=1)) AS key WHERE 1=1) WHERE (SELECT applying FROM sync_10e5df2f041716900b0b9f1d7dab_replica_state WHERE id=1)=0; END;
 CREATE TRIGGER "sync_10e5df2f041716900b0b9f1d7dab_track_2_delete" AFTER DELETE ON "acceptance_criteria" BEGIN INSERT INTO sync_10e5df2f041716900b0b9f1d7dab_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "sync_10e5df2f041716900b0b9f1d7dab_context" WHERE id=1),'project_goals',(SELECT project_id FROM "sync_10e5df2f041716900b0b9f1d7dab_context" WHERE id=1)) AS key WHERE 1=1) WHERE (SELECT applying FROM sync_10e5df2f041716900b0b9f1d7dab_replica_state WHERE id=1)=0; END;
@@ -1750,11 +1704,8 @@ CREATE INDEX sync_8443e8fac51a4437697f7ff8576e_replica_changes_key ON sync_8443e
 CREATE INDEX sync_a497a71345c377679586e3a78983_replica_changes_key ON sync_a497a71345c377679586e3a78983_replica_changes(key);
 CREATE INDEX sync_deb6de91d94caad3d5d8deb22632_replica_changes_key ON sync_deb6de91d94caad3d5d8deb22632_replica_changes(key);
 CREATE INDEX sync_fe960bdda7f1f02f1c6e05d1fbbf_replica_changes_key ON sync_fe960bdda7f1f02f1c6e05d1fbbf_replica_changes(key);
-CREATE INDEX risk_links_subject_idx ON risk_links(subject_kind, subject_id);
-CREATE INDEX risk_events_risk_idx ON risk_events(risk_id, at);
 CREATE INDEX surface_corrections_replica_changes_key ON surface_corrections_replica_changes(key);
 CREATE INDEX attention_replica_changes_key ON attention_replica_changes(key);
-CREATE INDEX sync_47ab0a2905b410a4f9874864f8e8_replica_changes_key ON sync_47ab0a2905b410a4f9874864f8e8_replica_changes(key);
 CREATE INDEX goals_ready_idx ON goals(definition_state, decomposition_state, validity_state, fulfillment_state);
 CREATE INDEX goals_trash_idx ON goals(trashed_at);
 CREATE INDEX goals_archive_idx ON goals(archived_at);
@@ -1816,6 +1767,5 @@ CREATE INDEX feed_source_runs_project_source_idx
       ON feed_source_runs(source_id, started_at DESC);
 CREATE INDEX coding_sessions_updated_idx
       ON coding_sessions(updated_at DESC, session_id);
-CREATE INDEX risk_items_status_idx ON risk_items(status, updated_at);
 PRAGMA user_version=1;
 COMMIT;

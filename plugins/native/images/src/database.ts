@@ -2,7 +2,7 @@ import { OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration } from "@mo
 
 /**
  * The images store's one current schema (repository-anti-corruption §4.1): new stores are created from it, existing ones must already be at
- * its version. Each partition Images is enabled in keeps its own (`<partition>/libraries/images.db`, specs/unified-partition-plugins §4.2,
+ * its version. Each partition Images is enabled in keeps its own (`<partition>/libraries/<plugin_uuid>.db`, specs/unified-partition-plugins §4.2,
  * batch 108), and its pictures in that partition's plugin files; deleting a project takes both. The image services are the person's and
  * live in `person_settings` (`connections.ts`). A job carries no project of its own: the library is the partition's, and the synced and
  * copied record names the partition from its key (`[partition, "image", id]`).

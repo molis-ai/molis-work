@@ -10,7 +10,7 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| [src/plugin.ts](src/plugin.ts) | `createRiskPlugin()`：项目库、动作目录接到动作处理器上 |
+| [src/plugin.ts](src/plugin.ts) | `createRiskPlugin()`：分区库 `<partition>/libraries/<plugin_uuid>.db`（`services.database`）、动作目录接到动作处理器上；同步经 `partitionSync` |
 | [src/actions.ts](src/actions.ts) | 动作合同（输入类型由 schema 推出）与处理器 |
 | [src/store.ts](src/store.ts) | 三张表的读写；每次写与它的进展行在同一个事务里提交 |
 | [src/search.ts](src/search.ts) | 系统搜索来源与对象读取器 `risk.subject.read` |
@@ -24,7 +24,7 @@
 - 公开入口：`@molis-ai/molis-work-plugin-risk`（`src/index.ts`，经 `dist` 导出）；合同 `@molis-ai/molis-work-contracts/platform/plugin`。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`。不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
-  - 只读写自己的三张表（`risk_items`、`risk_links`、`risk_events`）；别的对象经它主人的读取器、以调用者身份读（`actions:delegate`）。
+  - 只读写自己分区库里的四张表（`risk_items`、`risk_links`、`risk_events`，以及同步用的 `risk_editor_versions`）；别的对象经它主人的读取器、以调用者身份读（`actions:delegate`）。
   - 本机写以最后一次保存为准，不比对 `revision`（多端冲突由同步层的冲突出口处理）；已关闭的风险改字段或关联报 `risk.closed`。
   - 进展只存取值、字段名和人写的原话，不存译好的句子。
   - 失败都是 `ActionError`，码是 `risk.<原因>`（`riskErrors`）。

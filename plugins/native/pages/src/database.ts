@@ -32,7 +32,7 @@ const PAGES_SCHEMA = `
   CREATE TABLE page_imports (request_id TEXT PRIMARY KEY, request_hash TEXT NOT NULL, document_ids_json TEXT NOT NULL, created_at TEXT NOT NULL);
 `;
 /**
- * Pages' library in each partition it is enabled in (`databases.partition`, U2): `<partition root>/libraries/pages.db`, given to that
+ * Pages' library in each partition it is enabled in (`databases.partition`, U2): `<partition root>/libraries/<plugin_uuid>.db`, given to that
  * partition's instance as `services.database`. Deleting the partition deletes the file. A document's pinned 成果 version is recorded on its
  * row in the same commit as the 成果 itself (`pinned_rows`).
  */

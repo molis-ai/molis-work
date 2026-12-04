@@ -23,7 +23,7 @@ import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-file
 // RAC-350 to RAC-359 are this slice's.
 
 type Step = Record<string, unknown> & { op: "mkdir" | "write" | "replace_atomic" | "copy" | "remove" | "set_access" };
-type Request = { method: "stat" | "read" | "list" | "rootPath" | "members" | "leak"; path?: unknown } | { method: "write"; steps: Step[] };
+type Request = { method: "stat" | "read" | "list" | "rootPath" | "members" | "leak" | "escape" | "use_escaped"; path?: unknown } | { method: "write"; steps: Step[] };
 type Outcome = { ok: unknown } | { error: string };
 
 // The plugin's code: one action that does what the test asks with `services.ownerFiles` and answers as data (an error by its code).
@@ -51,10 +51,25 @@ const CODE = servicesCode({ files: `
       case "members": return { ok: Object.keys(files).sort() };
       case "write": return { ok: await files.write(async writer => { for (const step of input.steps) await apply(writer, step); return "written"; }) };
       case "leak": { let kept; await files.write(writer => { kept = writer; return null; }); await kept.mkdir("documents/late"); return { ok: "leaked" }; }
+      case "escape": {
+        // A write this action does not wait for, whose callback never settles; what the callback leaves waiting keeps its call's context.
+        let begun; const started = new Promise(resolve => { begun = resolve; });
+        void files.write(async writer => {
+          let release; const later = new Promise(resolve => { release = resolve; });
+          escaped = { writer, release, later: later.then(() => writer.mkdir("documents/later")).then(() => "written", error => error?.code ?? String(error)) };
+          begun(); await new Promise(() => {});
+        });
+        await started; return { ok: "escaped" };
+      }
+      case "use_escaped": {
+        escaped.release();
+        const direct = await Promise.resolve().then(() => escaped.writer.mkdir("documents/direct")).then(() => "written", error => error?.code ?? String(error));
+        return { ok: { later: await escaped.later, direct } };
+      }
     }
     return { error: "unknown method" };
   } catch (error) { return { error: typeof error?.code === "string" ? error.code : String(error?.name ?? error) }; }
-` });
+` }, "let escaped;");
 
 /** An installation of the probe in a project's platform (the folder is the project's) or the Home Runtime (the folder is the Home's). */
 async function platformFor(t: test.TestContext, home: string, scope: "project" | "home", withoutPrivateCleanup = false) {
@@ -116,7 +131,7 @@ async function rig(t: test.TestContext, options: { name?: string; granted?: stri
   };
   /** One request, run by the plugin's code inside the real action `action` of the installation (so the Host's client sees a real scope). */
   async function call(request: Request, settings: CallSettings = {}): Promise<Outcome> {
-    const action = settings.action ?? (request.method === "write" || request.method === "leak" ? probe.writeAction : probe.readAction);
+    const action = settings.action ?? (["write", "leak", "escape", "use_escaped"].includes(request.method) ? probe.writeAction : probe.readAction);
     const worker = await code();
     let outcome: Outcome = { error: "never ran" };
     const run = async () => { outcome = await worker.call("files", request, { outside: true }) as Outcome; return null; };
@@ -280,6 +295,12 @@ test("S-64 RAC-355 a call that is cancelled, or that the person's invocation no 
   // A writer kept past its callback is refused: it ends when the callback settles, and the ExtensionHost no longer holds its functions.
   clear();
   await r.refused("a writer used after its callback", "extension_host.call_refused", { method: "leak" });
+  assert.deepEqual(r.tree(), []);
+  // A callback that never settles, from a write its action did not wait for: the writer's functions stay held, but the action is over. What the
+  // callback left waiting runs in that call's Host context, and the original caller's own check refuses it (actions.expired); a later action
+  // is not that writer's call (actions.forbidden). Nothing is written.
+  assert.equal(await r.ok({ method: "escape" }), "escaped");
+  assert.deepEqual(await r.ok({ method: "use_escaped" }), { later: "actions.expired", direct: "actions.forbidden" });
   assert.deepEqual(r.tree(), []);
 });
 

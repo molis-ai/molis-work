@@ -10,6 +10,7 @@ import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/p
 import { LINGGUANG_DATABASE, LingguangStore } from "@molis-ai/molis-work-plugin-lingguang";
 import { PAGES_DATABASE, PagesStore, type PagesSql } from "@molis-ai/molis-work-plugin-pages";
 import { PPT_DATABASE, PptStore } from "@molis-ai/molis-work-plugin-ppt";
+import { RISK_PLUGIN_ID } from "@molis-ai/molis-work-plugin-risk";
 import { TODO_DATABASE, TodoStore } from "@molis-ai/molis-work-plugin-todo";
 import { WORKFLOWS_DATABASE, WorkflowsStore } from "@molis-ai/molis-work-plugin-workflows";
 
@@ -33,6 +34,12 @@ const atomically = (db: DatabaseSync) => <T>(run: () => T): T => {
  * instance — the partition root checked, the complete baseline (with the platform's sync tables) applied, the Home's storage space bound.
  * `declaration` is the plugin's own exported declaration (the shipped Manifest that declares it is found by it).
  */
+/** The partition library a shipped plugin's Manifest declares, found by its UUID. */
+function declaredPartitionLibrary(pluginUuid: string): object {
+  const declaration = PLATFORM_PLUGIN_REGISTRATIONS.find(row => row.manifest.plugin_uuid === pluginUuid)?.manifest.databases?.partition;
+  if (!declaration) throw new Error("这个内置插件没有申报分区库");
+  return declaration;
+}
 function openPartition(home: string, partition: string, declaration: object): { db: DatabaseSync; file: string } {
   const manifest = PLATFORM_PLUGIN_REGISTRATIONS.map(row => row.manifest).find(row => row.databases?.partition === declaration);
   if (!manifest?.databases?.partition) throw new Error("没有申报这个分区库的内置插件");
@@ -74,6 +81,10 @@ export function openImagesDatabase(home: string, partition: string): DatabaseSyn
 /** Where a plugin's library in one partition lives (`<partition root>/libraries/<plugin_uuid>.db`), for tests that look at the file itself. */
 export const partitionLibraryFile = (home: string, partition: string, pluginUuid: string) =>
   partitionPluginScope(home, partition, pluginUuid, `${pluginUuid}-test`).libraryPath();
+/** Risk's library in one project's partition (batch 113), opened by the Host's path with its baseline; rows go in as plain SQL. */
+export function openRiskDatabase(home: string, partition: string): DatabaseSync {
+  return openPartition(home, partition, declaredPartitionLibrary(RISK_PLUGIN_ID)).db;
+}
 /** A test's own connection to the library a plugin keeps in one partition (U2); the plugin must have made it already. */
 export const openPartitionLibraryDatabase = (home: string, partition: string, pluginUuid: string) =>
   openSqliteConnection(partitionLibraryFile(home, partition, pluginUuid), { fileMustExist: true });

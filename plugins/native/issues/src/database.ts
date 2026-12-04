@@ -1,6 +1,6 @@
 import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 
-/** One partition's issue records (`<partition>/libraries/issues.db`): deleting a project takes its whole library. */
+/** One partition's issue records (`<partition>/libraries/<plugin_uuid>.db`): deleting a project takes its whole library. */
 export const ISSUES_DATABASE: PartitionPluginDatabaseDeclaration = {
   version: 1, read_permission: "issues:read", write_permission: "issues:write",
   schema: `CREATE TABLE issues (

@@ -29,6 +29,9 @@ test("FSS-35 an open Form response and a question kept from elsewhere are shown 
   // An open form is its own page and the list sits behind it, so another form is reached through back (read once the reloaded
   // client is connected); a row's form is open once the editor stands and the row is marked, and only then do its tabs belong to it.
   const bench = "document.querySelector('[data-form=workbench]')";
+  const opened = (id: string) => `${bench}.dataset.expanded === 'true'
+      && document.querySelector(${JSON.stringify(`[data-form-id=${JSON.stringify(id)}]`)})?.getAttribute('aria-selected') === 'true'`;
+  let reopens = "";
   const open = async (id: string) => {
     await child.clientReady();
     if (await child.evaluate<boolean>(`${bench}.dataset.expanded === 'true'`)) {
@@ -36,8 +39,8 @@ test("FSS-35 an open Form response and a question kept from elsewhere are shown 
       await child.waitFor(`${bench}.dataset.expanded === 'false'`);
     }
     await child.click(`[data-form-id=${JSON.stringify(id)}]`);
-    await child.waitFor(`${bench}.dataset.expanded === 'true'
-      && document.querySelector(${JSON.stringify(`[data-form-id=${JSON.stringify(id)}]`)})?.getAttribute('aria-selected') === 'true'`);
+    await child.waitFor(opened(id));
+    reopens = id;
   };
   // Opens the response and returns its heading and its question and answer as drawn.
   const response = async () => {
@@ -63,6 +66,9 @@ test("FSS-35 an open Form response and a question kept from elsewhere are shown 
     await browser.navigate(() => browser.evaluate(`(() => { const link = document.createElement('a'); link.dataset.uiLanguage = '${tag}';
       link.href = '/locale?lang=${tag}'; document.body.append(link); link.click(); link.remove(); })()`));
     await child.waitFor(`document.documentElement.lang === '${locale}'`);
+    // The reloaded workbench reopens the form that was open, quietly and a moment later, by choosing its row (tab-workspace-plugins.ts
+    // reopenRecord); a form chosen before that lands would be swapped for it, so the reopened form is awaited first.
+    await child.waitFor(opened(reopens));
     const [heading, shown] = await response();
     if (tag === "en") assert.equal(heading, english);
     else assert.match(heading, new RegExp(`^答卷 1 · .*:\\d\\d:${seconds}`, "u"));

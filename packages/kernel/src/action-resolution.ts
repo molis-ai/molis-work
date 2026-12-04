@@ -67,10 +67,15 @@ export function resolveAction(registry: ActionResolutionSource, context: { reado
   if (visible.length === 1) return { kind: "found", descriptor: visible[0]! };
   // A registration only another project can see is, for this caller, not there: the same code, text and path as one that
   // exists nowhere, so no answer tells a caller what another project has registered.
-  if (!visible.length) return { kind: "refused", code: "actions.missing", reason: "能力未注册或版本已失效" };
-  return { kind: "ambiguous", candidates: sortedCandidates((seen ? visible.filter(seen) : visible)
-    .map(descriptor => actionCandidate(descriptor.action_provider, descriptor.action?.description))) };
+  if (!visible.length) return MISSING;
+  const shown = seen ? visible.filter(seen) : visible;
+  // Several providers, none of which this caller may see: to the caller there is nothing there, the same answer as a capability that
+  // exists nowhere, so an ambiguity with no one to name never tells a caller that hidden providers registered this identity.
+  if (!shown.length) return MISSING;
+  return { kind: "ambiguous", candidates: sortedCandidates(shown.map(descriptor => actionCandidate(descriptor.action_provider, descriptor.action?.description))) };
 }
+
+const MISSING = Object.freeze({ kind: "refused" as const, code: "actions.missing" as const, reason: "能力未注册或版本已失效" });
 
 /** One provider as a candidate: its identity, plugin and name, and what its action says it does. */
 export function actionCandidate(provider: Pick<ActionProvider, "provider_id" | "plugin_id" | "title"> | undefined, summary?: string): ActionCandidate {

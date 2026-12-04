@@ -551,9 +551,9 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **快照：** `contracts/platform/actions`、`contracts/platform/plugin` 重生成。
 - **2026-12-03 第 113 批 W1-f：同名动作按提供方确定解析，不再撞名**（[动作架构](../../specs/action-architecture/spec.md) §3；开发前阶段，原地改、不留兼容）。
   - **kernel：** 新增唯一解析入口 `resolveAction`（`packages/kernel/src/action-resolution.ts`），结果三种：`found`；`ambiguous`（全部候选，只按 `provider_id` 排序，`official` 不影响先后）；`refused`（一律 `actions.missing`：只在别的项目登记的能力，对调用方与哪里都没有的同码、同文案、同路径，不分辨「别的项目有」）。`CapabilityRegistry` 的键改为 `[provider_id, capability_id, version, project_id]`，只有同一提供方的同一版本才算重复（`kernel.capability_duplicate`）；目录、元数据、依赖检查与调用一律经 `resolveAction`，没指明提供方而有多个时报可见的 `actions.provider_ambiguous`（`details.candidates`），从不替调用方挑一个。依赖环的键带上提供方；场景键带上提供方。
-  - **平台身份不与插件共用：** `kind: "system"` 的提供方持有的身份（如 `memory.change@1`、`acceptance.report@1`、`artifacts.read@1`、`shelf.items.admit@1`、`agent.evidence.check@1`），插件登记同名一律 `kernel.capability_duplicate`；插件先到、平台后到时，插件那份撤下（再按它点名调用报 `actions.missing`，诊断写明原因）。「允许同名」只在插件之间。
+  - **平台身份不与插件共用：** `kind: "system"` 的提供方持有的身份（如 `memory.change@1`、`acceptance.report@1`、`artifacts.read@1`、`agent.evidence.check@1`），插件登记同名一律 `kernel.capability_duplicate`；插件先到、平台后到时，插件那份撤下（再按它点名调用报 `actions.missing`，诊断写明原因）。「允许同名」只在插件之间。置物架（`system.shelf`）是 `kind: "plugin"` 的宿主面，不在这条保留里：插件可以登记同名的 `shelf.items.admit@1`，平台的调用点（「放到置物架」、演示样例、本机 Web 资源）一律钉提供方 `system.shelf` 来守。
   - **`allowed_actions`：** 不写 `provider_id` 的条目只放行 `kind: "system"` 的提供方；插件的动作只有点名它的条目才放行（原来等于同名的任何提供方都放行）。
-  - **歧义候选：** `actions.provider_ambiguous` 的 `details.candidates` 只列调用方本来看得见的提供方（按 audience、权限、`allowed_actions` 过滤）；是否歧义仍按项目内全部登记判定，从不改道。
+  - **歧义候选：** `actions.provider_ambiguous` 的 `details.candidates` 只列调用方本来看得见的提供方（按 audience、权限、`allowed_actions` 过滤）；是否歧义仍按项目内全部登记判定，从不改道。过滤后一个可见候选都没有时，报 `actions.missing`，错误码、文案与 details 都与哪里都没有的完全相同，不报歧义。
   - **`platform/actions`：** 新增 `pinProvider(actions, provider_id)`：主人的合同常量不带提供方，调用方用主人的 `*_PROVIDER_ID` 补上（登记是提供方唯一的来源）。删除错误码 `actions.mcp_name_conflict`；`actionViewFor` 遇到多个提供方时与注册表同口径，带全部候选报 `actions.provider_ambiguous`。
   - **plugin-runtime：** `resolveActionProviderId` 对 Host 构建与沙箱插件都返回裸 `plugin_id`（插件 UUID），删 `sandboxProviderId`。
   - **MCP：** `tools/list` 不再因撞名失败；只有同名相撞的工具改用带提供方的限定名（`<provider_id>.<capability_id>`），说明里写上提供方名称；调用按所列工具自己的提供方走。新增导出 `actionMcpToolNames`、`ActionMcpToolName`。工具名是否一律带提供方，在 W3 去掉 `__vN` 时一次定。

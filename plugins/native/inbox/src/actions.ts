@@ -3,9 +3,8 @@ import { DOCUMENT_GENERATION_PROTOCOL, retainActionAuthority, ActionError, defin
 import { ATTENTION_NAME_PATTERN, type AttentionEntryRecord, type AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { INBOX_NEXT_SCENE_ID } from "./scene-options.js";
-
-/** Feed's plugin_uuid: required Feed actions name their provider, so a same-named action of another plugin is never allowed in its place. */
-const FEED_PLUGIN_ID = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
+/** Required Feed actions name Feed as their provider, so a same-named action of another plugin is never allowed in its place. */
+import { FEED_PLUGIN_ID } from "./identity.js";
 import type { InboxPagesDocument, InboxPagesGeneration } from "./pages-shapes.js";
 import type { InboxBriefs } from "./content-actions.js";
 import type { InboxJudgmentState, InboxJudgmentSummary } from "./route-handlers.js";

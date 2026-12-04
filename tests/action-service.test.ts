@@ -996,6 +996,41 @@ test("W1-f an ambiguity names only the candidates the caller may see, never a hi
   assert.deepEqual(ran, []);
 });
 
+// Batch 113 W1-f (#2563 ruling 2): when several providers share an identity and the caller may see none of them, the caller is told
+// what it would be told of an identity that exists nowhere: `actions.missing` with the same message and details, never an ambiguity
+// with no one to name, which would still say that hidden providers registered it.
+test("W1-f several providers the caller may see none of give the same code, message and details as a capability that exists nowhere", async () => {
+  const base: ActionDefinition = { capability_id: "shared.guarded", version: 1, operation: "query", action: { title: "Echo", description: "Say who answered",
+    kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: ["secret:read"], subject_kinds: [],
+    input_schema: { type: "object" }, output_schema: { type: "object" } } };
+  const service = new ActionService(), ran: string[] = [];
+  for (const provider_id of ["guarded-a", "guarded-b"]) {
+    service.registerProvider({ provider: { provider_id, title: `Title ${provider_id}`, kind: "plugin" }, definitions: [base],
+      handlers: [{ ...base, handle: () => { ran.push(provider_id); return {}; } }] });
+  }
+  const shared = { capability_id: base.capability_id, version: 1 }, nowhere = { capability_id: "nowhere.at.all", version: 1 };
+  const answer = (error: ActionError) => ({ code: error.code, message: error.message, details: error.details });
+  const answers = async (caller: ActionCallContext, reference: typeof shared) => {
+    let invoked: unknown, lookedUp: unknown;
+    await assert.rejects(service.invoke(caller, reference, {}), (error: ActionError) => { invoked = answer(error); return true; });
+    // A lookup of a dependency answers nothing, or refuses, exactly as it does for an identity that exists nowhere.
+    try { lookedUp = service.discoverOne(caller, reference) ?? "nothing"; } catch (error) { lookedUp = answer(error as ActionError); }
+    return { invoked, lookedUp };
+  };
+  const callers: [string, ActionCallContext][] = [
+    ["without the permission both providers require", context],
+    ["whose allow-list names another identity", { ...context, permissions: [...context.permissions, "secret:read"], allowed_actions: [nowhere] }],
+  ];
+  for (const [label, caller] of callers) {
+    const hidden = await answers(caller, shared), absent = await answers(caller, nowhere);
+    assert.equal((hidden.invoked as { code: string }).code, "actions.missing", label);
+    assert.deepEqual(hidden, absent, `a caller ${label} cannot tell the hidden providers from nothing`);
+  }
+  assert.deepEqual(ran, []);
+  await assert.rejects(service.invoke({ ...context, permissions: [...context.permissions, "secret:read"] }, shared, {}), { code: "actions.provider_ambiguous" },
+    "a caller that may see them is still told the call is ambiguous");
+});
+
 // Batch 113 W1-f (#2563 must-fix 1b): an allow-list entry that names no provider admits only the platform's own action of that identity,
 // which is unique in its scope (a plugin cannot share it). A plugin's action is admitted only by an entry naming that plugin, so once a
 // second plugin registers the same identity a pinned call still reaches the one it meant, and the squatter is neither reached nor in the way.

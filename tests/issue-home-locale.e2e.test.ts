@@ -45,8 +45,11 @@ test("W2-18-HOME-LOCALE-01: Home and project Issue controls follow locale while 
 });
 
 // Printed only when a focus check here fails: each document's focus and blur, focusin, when the Issue frame came and went or got
-// ready, and the side frame's loads, on one clock. Linux CI fails where no local run does; this is what tells the two apart.
+// ready, and the side frame's loads, on one clock. Linux CI fails where no local run does; this is what tells the two apart. The top and the
+// side document get it from DevTools; the Issue frame, which CI runs in its own process, gets it served before its bridge.
 const FOCUS_TRACE = `(() => {
+  if (globalThis.__focusTraced) return;
+  globalThis.__focusTraced = true;
   const name = location.href === 'about:srcdoc' ? 'child' : window === top ? 'top' : location.pathname.includes('/side/') ? 'side' : 'other:' + location.pathname;
   let log; try { log = (top.__focusTrace ??= []); } catch { log = (globalThis.__focusTrace ??= []); }
   const tag = el => !el ? null : el.tagName.toLowerCase() + (el.hasAttribute('data-side-frame') ? '[side]' : el.hasAttribute('data-plugin-frame') ? '[plugin]' : el.dataset.sideTab ? '[tab]' : el.name ? '[' + el.name + ']' : '');
@@ -81,6 +84,7 @@ test("issue-home-locale side focus: a remounted Issue frame takes the focus back
   const reloadSide = async () => { await b.evaluate(`(${side}.contentWindow.__before = true, ${side}.contentWindow.location.reload(), true)`); await b.waitFor(remounted, 20_000); };
   const issueFocused = () => v.ask<boolean>("d.hasFocus() && d.activeElement === $('[data-issue-composer] [name=description]')");
   await b.command("Page.addScriptToEvaluateOnNewDocument", { source: FOCUS_TRACE }, b.sessionId);
+  b.setFrameInitScript(FOCUS_TRACE);
   const trace = async () => JSON.stringify({ trace: await b.evaluate("window.__focusTrace ?? []"), child: await v.ask("globalThis.__focusTrace ?? []").catch(String) });
   const composerFocused = async (step: string) => {
     try { await v.composerFocused(); }
@@ -108,7 +112,7 @@ test("issue-home-locale side focus: a remounted Issue frame takes the focus back
 
 // The child hands the focus to its page one frame after the handoff arrives. In the Issue frame, count each handoff as it arrives and, while
 // armed, hold that frame's callbacks until the test lets them run, so the order is fixed: handoff received, then (or not) the person moves on,
-// then the frame.
+// then the frame. It is served before the Issue frame's bridge, so it is in place in that frame whichever process runs it.
 const HANDOFF_HOLD = `(() => {
   if (location.href !== 'about:srcdoc') return;
   globalThis.__handoffs = 0;
@@ -128,7 +132,7 @@ test("issue-home-locale side focus: a handoff the person moved away from before 
   const b = await openGoalBrowser(t, "user", undefined, null); if (!b) return;
   const v = await issueView(t, b, "issue-home-locale");
   const side = `document.querySelector(${JSON.stringify(ISSUE_FRAME)})`;
-  await b.command("Page.addScriptToEvaluateOnNewDocument", { source: HANDOFF_HOLD }, b.sessionId);
+  b.setFrameInitScript(HANDOFF_HOLD);
   await v.viewport(1440); await v.go(`/projects/${b.projectId}/?desktop=1`);
   await b.click(issueGlyph); await b.waitFor(sideOpen); await v.composerFocused();
   // The side document hands the focus over; the Issue frame counts it on arrival and its frame is held.

@@ -25,7 +25,7 @@ const PAGE_PERMISSIONS = ["storage:private", "delegate:read"];
 interface Directive { op: "discover" | "invoke" | "query"; reference?: ActionReference; input?: unknown }
 
 /** A plugin (in each partition, batch 109-3) whose one action does what the directive says through `services.actions.directory`, then stores what it got. */
-function delegateProbe(name: string, options: { declare?: boolean; consumes?: readonly string[]; permissions?: readonly string[] } = {}) {
+function delegateProbe(name: string, options: { declare?: boolean; permissions?: readonly string[] } = {}) {
   const id = testPluginUuid(`com.example.${name}`), contexts: PluginStartContext[] = [], seen: ActionExecutionContext[] = [];
   const action: ActionDefinition<Directive, unknown> = { capability_id: `${name}.run`, version: 1, operation: "command", action: {
     title: "Use the action directory", description: "Reach another action as the original caller", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
@@ -38,7 +38,7 @@ function delegateProbe(name: string, options: { declare?: boolean; consumes?: re
     permissions: [{ permission: "storage:private", reason: "Keep what the delegated call returned" },
       ...(options.declare === false ? [] : [{ permission: DELEGATE, reason: "Call other actions as the person who asked" }]),
       ...(options.permissions ?? []).map(permission => ({ permission, reason: "Use what the target needs" }))],
-    capabilities: { provides: [], consumes: [...(options.consumes ?? [])] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
   }, async start(context) {
     contexts.push(context);
     return { kind: "app", actions: [{ ...action, async handle(caller, raw) {
@@ -114,7 +114,7 @@ test("W5-01-DELEGATE-01 S-43 a declared but not granted permission refuses disco
 
 test("W5-01-DELEGATE-01 S-43 without actions:delegate a guard retained as workflow reaches nothing: the plugin's own call to a workflow-only target is refused and the target never runs", async t => {
   // The plugin holds the target's own permission, so what refuses it is the audience alone.
-  const plain = delegateProbe("plain", { declare: false, consumes: [NO_AGENT.capability_id], permissions: ["delegate:read"] });
+  const plain = delegateProbe("plain", { declare: false, permissions: ["delegate:read"] });
   const s = await setup(t, [plain], ["storage:private", "delegate:read"]); s.offer([NO_AGENT]);
   plain.behavior.handle = async (context, caller) => {
     // The kernel admits the target into a guard as workflow sees it; a guard checks and grants nothing.
@@ -164,7 +164,7 @@ const MCP_PROVIDERS = ["system.connectors#mcp:3b2f0c1e-6a0d-4c55-9a8e-2f1d7c9e4b
 test("W5-01-DELEGATE-02 S-43 a provider id the platform makes for an external MCP server (#mcp:) passes the reference check: check, invoke and a query delegation reach the target pinned to it", async t => {
   const command = target("delegate.mcp_tool", ["user", "workflow"], ["delegate:read"]), held = target("delegate.mcp_read", ["user", "workflow"], ["delegate:read"]);
   const query: ActionDefinition = { ...held, operation: "query", action: { ...held.action, kind: "query" } };
-  const probe = delegateProbe("mcpshaped", { consumes: [query.capability_id], permissions: ["delegate:read"] });
+  const probe = delegateProbe("mcpshaped", { permissions: ["delegate:read"] });
   const s = await setup(t, [probe], [...GRANTED, "delegate:read"]);
   // Only the provider's id is under test: each target is offered under one of the two shapes, by a provider of its own.
   for (const [provider_id, definition] of [[MCP_PROVIDERS[0], command], [MCP_PROVIDERS[1], query]] as const) {
@@ -180,13 +180,13 @@ test("W5-01-DELEGATE-02 S-43 a provider id the platform makes for an external MC
   assert.deepEqual(s.ran, [command.capability_id, query.capability_id]);
 });
 
-test("W5-01-DELEGATE-03 PW-6 PW-4 S-43 a plugin's own call (plugin audience) stays its own call: it reaches a target in its space as itself, whatever its Manifest consumes, and the person's deny of that plugin refuses it and the target never runs", async t => {
-  const delegator = delegateProbe("widened", { permissions: ["delegate:read"] }), caller = delegateProbe("widener", { consumes: ["widened.run"], permissions: ["delegate:read"] });
+test("W5-01-DELEGATE-03 PW-6 PW-4 S-43 a plugin's own call (plugin audience) stays its own call: it reaches a target in its space as itself, whatever its Manifest declares, and the person's deny of that plugin refuses it and the target never runs", async t => {
+  const delegator = delegateProbe("widened", { permissions: ["delegate:read"] }), caller = delegateProbe("widener", { permissions: ["delegate:read"] });
   const s = await setup(t, [delegator, caller], [...GRANTED, "delegate:read"]);
   await s.regrant(caller, [...GRANTED, "delegate:read"]);
   s.offer([OPEN]);
   caller.behavior.handle = (context, execution) => context.services!.actions!.invoke(delegator.action, { op: "invoke", reference: ref(OPEN) }, execution);
-  // PW-6: what the calling plugin's Manifest consumes no longer decides; the nested call is that plugin's own new call to the target, which the
+  // PW-6: what the calling plugin's Manifest declares no longer decides; the nested call is that plugin's own new call to the target, which the
   // permission service lets through by its in-space default. It is made as the calling plugin, with the delegating plugin named beside it.
   assert.equal(await s.run({ op: "invoke", reference: ref(OPEN) }, s.caller, caller), "done");
   assert.equal(delegator.seen.at(-1)!.audience, "plugin");
@@ -205,7 +205,7 @@ test("W5-01-DELEGATE-03 PW-6 PW-4 S-43 a plugin's own call (plugin audience) sta
 });
 
 test("W5-01-DELEGATE-03 PW-6 PW-4 S-43 a plugin's own call is not amplified by the plugin that delegates: the target sees the calling plugin's identity and grants, not the delegating plugin's, and the person's deny of the calling plugin refuses it", async t => {
-  const delegator = delegateProbe("amplified", { permissions: ["delegate:read"] }), caller = delegateProbe("amplifier", { consumes: ["amplified.run", OPEN.capability_id], permissions: ["delegate:read"] });
+  const delegator = delegateProbe("amplified", { permissions: ["delegate:read"] }), caller = delegateProbe("amplifier", { permissions: ["delegate:read"] });
   const s = await setup(t, [delegator, caller], [...GRANTED, "delegate:read"]);
   s.offer([OPEN]);
   // The calling plugin was not granted `delegate:read`, which the delegating plugin holds; PW-6: the strings the target lists no longer decide a
@@ -426,7 +426,7 @@ const PERSON_HOLDS_PROVIDER = "system.project-workspaces";
  * A project plugin whose page route runs its action as the person on the page, the production path: `web-request.ts` gives the route the
  * person's caller, `projectRouteControl` carries it and `bindPluginActionRoute` passes it on. The action then delegates through the directory.
  */
-function routeProbe(name: string, consumes: readonly string[] = []) {
+function routeProbe(name: string) {
   const id = testPluginUuid(`com.example.${name}`), contexts: PluginStartContext[] = [];
   const action: ActionDefinition<Directive, unknown> = { capability_id: `${name}.run`, version: 1, operation: "command", action: {
     title: "Use the action directory from a page", description: "Reach another action as the person on the page", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
@@ -437,7 +437,7 @@ function routeProbe(name: string, consumes: readonly string[] = []) {
     publisher: { publisher_id: "example", signature: `delegate-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "Keep what the delegated call returned" },
       { permission: DELEGATE, reason: "Call other actions as the person who asked" }],
-    capabilities: { provides: [], consumes: [...consumes] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
     routes: [{ route_id: "run", method: "POST", path: "/run", permission: "storage:private" }],
   }, async start(context) {
     contexts.push(context);
@@ -489,7 +489,7 @@ test("W5-01-DELEGATE-08 S-43 from the page, a project plugin's route reaches a t
 test("W5-01-DELEGATE-08 S-43 from the page, a plugin holding actions:delegate still has its query delegation narrowed to its own grants: invokeQuery cannot reach a query needing a permission only the person holds, which the directory reaches", async t => {
   const held = target("delegate.person_query", ["user", "workflow"], [PERSON_HOLDS]);
   const query: ActionDefinition = { ...held, operation: "query", action: { ...held.action, kind: "query" } };
-  const probe = routeProbe("routedquery", [query.capability_id]);
+  const probe = routeProbe("routedquery");
   const s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
   const project = await s.createProject("Route query delegation", []);
   const ran: string[] = [];
@@ -512,7 +512,7 @@ test("W5-01-DELEGATE-08 S-43 from the page, a plugin holding actions:delegate st
  * page of an installation that holds `actions:delegate` calls that installation's own action as the person. An installation without it
  * keeps what it had: its own grants, and nothing the person holds.
  */
-function pageProbe(name: string, delegate: boolean, consumes: readonly string[] = []) {
+function pageProbe(name: string, delegate: boolean) {
   const id = testPluginUuid(`com.example.${name}`), contexts: PluginStartContext[] = [];
   const action: ActionDefinition<Directive, unknown> = { capability_id: `${name}.run`, version: 1, operation: "command", action: {
     title: "Use the action directory from a page", description: "Reach another action from the page's own action", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
@@ -523,7 +523,7 @@ function pageProbe(name: string, delegate: boolean, consumes: readonly string[] 
     publisher: { publisher_id: "example", signature: `delegate-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "Keep what the call returned" },
       ...(delegate ? [{ permission: DELEGATE, reason: "Call other actions as the person who asked" }] : [])],
-    capabilities: { provides: [], consumes: [...consumes] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
   }, async start(context) {
     contexts.push(context);
     return { kind: "app", actions: [{ ...action, async handle(caller, raw) {
@@ -573,7 +573,7 @@ test("WBR-06 PW-6 S-43 from the page's action gateway, an installation holding a
 
 test("WBR-06 PW-6 PW-4 S-43 from the page's action gateway, an installation without actions:delegate gets nothing of the person's: a target offered to plugins is reached as the plugin, with its own grants, and the person's deny of the plugin refuses it and it never runs", async t => {
   const held = target("delegate.page_plain_target", ["user", "workflow", "plugin"], [PERSON_HOLDS]);
-  const probe = pageProbe("pagedplain", false, [held.capability_id]);
+  const probe = pageProbe("pagedplain", false);
   const s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
   const project = await s.createProject("Page without delegation", []);
   const ran: ActionExecutionContext[] = [];
@@ -697,7 +697,7 @@ test("F-hc2-10 delegated directory invokes and plugin query calls strip hop-scop
       output_schema: { type: "string" },
     },
   };
-  const probe = delegateProbe("stripcheck", { consumes: [queryTarget.capability_id], permissions: ["delegate:read"] });
+  const probe = delegateProbe("stripcheck", { permissions: ["delegate:read"] });
   const s = await setup(t, [probe], [...GRANTED, "delegate:read"]);
   s.offer([OPEN, queryTarget]);
 

@@ -130,7 +130,7 @@ test("S-git-plugin-command-scope ① an installed package declaring vcs and a ca
   const manifest: PluginManifest = { plugin_uuid: "6a9860a3-0147-470a-b12d-2e70e7902a7a", version: "1.0.0", name: "probe", kind: "app",
     publisher: { publisher_id: "example", signature: "probe" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "vcs:run", reason: "probe" }], vcs: { programs: ["git"] },
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
   // A package, whoever made it: refused at the install preview, before anything of the install is written.
   assert.throws(() => readKeptPackage({ manifest: manifest as never, files: [] }), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid" && /vcs/u.test((error as Error).message));
   const context = { install_id: "i", plugin_id: manifest.plugin_uuid, installation_generation: "1", grants: ["vcs:run"], requireGrant: () => {} } as Partial<PluginStartContext> as PluginStartContext;

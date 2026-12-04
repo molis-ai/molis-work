@@ -28,7 +28,7 @@ async function scheduleSdk(t: Parameters<typeof openTestHome>[0], home: TestHome
   const definition: PluginDefinition = { manifest: { plugin_uuid: "133dbe5c-6e23-4645-85f1-2a500d1ac090", version: "1.0.0", name: "Schedule consumer", kind: "app",
     publisher: { publisher_id: "fixture", signature: "schedule-sdk" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "schedule:read", reason: "Read the original task" }, { permission: "schedule:write", reason: "Save the authorized task" }],
-    capabilities: { provides: [], consumes: [subject.create.capability_id, subject.archive.capability_id, subject.list.capability_id] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
     async start(context) { sdk = context.services?.actions; return { kind: "app" }; } };
   runsOutsideSupervisors(home.host, project.project_id, runtime);
   const install = runtime.install({ definition, deployment: "local", grants: ["schedule:read", "schedule:write"] }).install;
@@ -119,7 +119,7 @@ test("W3-09-1-01 T4: the Agent service records refusals, requires its original p
   const definition: PluginDefinition = {
     manifest: { plugin_uuid: "dadb60f5-d9b1-46dd-b6d8-b54f3bfaa100", version: "1.0.0", name: "Typed service fixture", kind: "app",
       publisher: { publisher_id: "fixture", signature: "typed-service-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-      permissions: [], capabilities: { provides: [], consumes: [service.createSession.capability_id, service.listRuntimes.capability_id] },
+      permissions: [], capabilities: { provides: [] },
       artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
     async start(context) { actions = context.services?.actions; return { kind: "app", views: [], actions: [] }; }, async stop() {},
   };

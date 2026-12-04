@@ -51,7 +51,7 @@ export interface UiPageView<Element = unknown> {
 
 export interface UiPageActions {
   invokeAction<Output = unknown>(reference: ActionReference, input: unknown): Promise<Output>;
-  /** Metadata under this page's actual caller, consumes, grants and provider; no action is executed. */
+  /** Metadata under this page's actual caller, grants and provider; no action is executed. */
   actionAvailability(reference: ActionReference): Promise<ActionAvailability>;
 }
 

@@ -37,7 +37,7 @@ export const shelfManifest: PluginManifest = {
     { permission: "actions:invoke", reason: "调用已授权的成果与资料能力", reason_text: { key: "shelf.permission.actions-invoke.reason" } },
     { permission: "model:read", reason: "读取当前可用模型", reason_text: { key: "shelf.permission.model-read.reason" } },
   ],
-  capabilities: { provides: [], consumes: [] },
+  capabilities: { provides: [] },
   // One instance, in the Home: a project's results are read for the project each call is for (`services.artifacts`).
   runtime: { scope: "home" },
   owner_files: SHELF_OWNER_FILES,

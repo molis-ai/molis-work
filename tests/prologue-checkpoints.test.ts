@@ -10,6 +10,7 @@ import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { createPrologueCheckpoints } from "../horizontal/agent-host/dist/adapters/prologue-checkpoints.js";
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 const requireSdk = createRequire(new URL('../horizontal/agent-host/package.json', import.meta.url));
 const { createRuntime } = await import(requireSdk.resolve('@prologue/sdk'));
 const { createNodeHost } = await import(requireSdk.resolve('@prologue/sdk/node'));
@@ -241,7 +242,7 @@ test("F-TEST-08 F-cf-08: real ActionService validates agent.checkpoints.prepare-
   try {
     const checkpointId = await f.edit("a.ts", "rewind-target\n");
     // the Host's permission service as it answers inside one space (113 P 0a PW-6)
-    const service = new ActionService(undefined, { pluginPermits: () => true });
+    const service = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
     service.registerProvider({
       provider: { provider_id: "system.agent-host", title: "Agent Host", kind: "system", project_id: "board" },
       definitions: [agentHostCapabilities.prepareRewind],

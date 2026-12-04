@@ -29,7 +29,7 @@ export function createPersonalNotesSample(version = '1.0.0') {
     manifest: { plugin_uuid: '8d799bc6-28ff-4709-879d-e8b8f6207a51', version,
       name: '个人同步笔记样例', kind: 'app', publisher: { publisher_id: 'sample-author', signature: 'sample-author-binding' },
       entrypoints: [{ deployment: 'local', entrypoint: './plugin.js' }], permissions: [{ permission: 'storage:private', reason: '保存笔记和原子同步日志' }],
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions:[readAction,changeAction],
       sync: { protocol_version: 1, collections: [{ id: 'notes', title: '笔记与附件', schema_version: 1, requires: [] }] } },
     async start(context: PluginStartContext) {

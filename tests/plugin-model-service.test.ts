@@ -77,7 +77,7 @@ function probe(options: ProbeOptions = {}) {
   const manifest: PluginManifest = { plugin_uuid: pluginId, version, name: pluginId, kind: "app",
     publisher: { publisher_id: "molis", signature: options.signature ?? `probe-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: declares ? (options.permissions ?? [{ permission: MODEL_INVOKE }]).map(item => ({ ...item, reason: "让模型把材料压成一句话" })) : [],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ask, serial, plain],
     upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
   const definition: PluginDefinition = { manifest, ...(execution ? { execution } : {}), ...(instructions.length ? { instructions } : {}),

@@ -281,9 +281,8 @@ export interface ActionExecutionContext extends ActionCallContext, ActionPersonE
   /** Capture existing registrations while this handler is active. A background owner must recheck the returned guard before each new action; this grants no new permissions and does not extend beforeEffect.
    * `audience: "workflow"` admits each target as the workflow audience sees it instead of this caller's own audience, for the Host when it calls
    * the targets under that audience on this caller's behalf (the plugin action directory, S-43). Every other check is the same, and the guard still grants nothing.
-   * `own_call: true`, only for a plugin calling as itself, admits each target as that plugin's own new call to it: pinned to the target, not to the
-   * action this call was made for, and decided by the Host's permission service as the plugin's direct call is (batch 113 P 0a). */
-  readonly retainAuthority?: (references: readonly ActionReference[], options?: { readonly audience?: "workflow"; readonly own_call?: true }) => RetainedActionAuthority;
+   * A plugin calling as itself retains each target as its own new call to it, decided by the Host's permission service as its direct call is (batch 113 P 0a). */
+  readonly retainAuthority?: (references: readonly ActionReference[], options?: { readonly audience?: "workflow" }) => RetainedActionAuthority;
   /** Capture this command's registration and original authority while active, for explicitly accepted background work.
    * Additional permissions must already belong to this caller and remain revocable. Entry-owned transport may detach;
    * absent a separate authority, the original cancellation boundary remains. */

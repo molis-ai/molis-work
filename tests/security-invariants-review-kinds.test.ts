@@ -44,7 +44,7 @@ const denyAction = (host: MolisWorkLocalHost, projectId: string, plugin_uuid: st
 function kindManifest(name: string, permissions: PluginManifest["permissions"], declare = true): PluginManifest {
   return { plugin_uuid: pluginId(name), version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions, capabilities: { provides: [], consumes: [gitActions.writersPrepare.capability_id] },
+    permissions, capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...(declare ? declaredReviews(name, permissions) : {}) };
 }
 
@@ -58,8 +58,8 @@ async function openHost(t: TestContext) {
   return {
     runtime: plugins.runtime, projectId, workspaceId,
     reviews: composition.agentHost.reviews,
-    start(name: string, permissions: PluginManifest["permissions"], grants: string[], consumes: readonly string[] = [gitActions.writersPrepare.capability_id], provided?: ProvidedActions) {
-      return plugins.start(pluginId(name), permissions, grants, consumes, provided);
+    start(name: string, permissions: PluginManifest["permissions"], grants: string[], provided?: ProvidedActions) {
+      return plugins.start(pluginId(name), permissions, grants, provided);
     },
     /** The person calling a plugin's own command in the project, as the workbench does. */
     asPerson: <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input, permissions: readonly string[]): Promise<Output> => host.actionClient(reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID,
@@ -133,11 +133,10 @@ test("S-50 PG-009 W5-01-CODING-46 the integration entry refuses a session anothe
   // Git's integration actions (read and prepare) read a finished run of the calling plugin's session (`{ source_run }`): the platform answers
   // whose session it is from the call, before it reads any run, so no repository or child task is needed. It is the plugin and the
   // installation the Host recorded as the session's owner that may integrate it, never a plugin's name, and never Git's own installation.
-  const consumes = [gitActions.integrationRead.capability_id, gitActions.integrationPrepare.capability_id];
   const host = await openHost(t);
   try {
-    const install_id = await host.start("integrator", reader, [READ], consumes);
-    await host.start("neighbour", reader, [READ], consumes);
+    const install_id = await host.start("integrator", reader, [READ]);
+    await host.start("neighbour", reader, [READ]);
     const owner = { project_id: host.projectId, plugin_id: pluginId("integrator"), actor_id: "user" };
     const mine = await host.session({ ...owner, install_id });
     const another = await host.session({ ...owner, install_id: "another-installation-of-integrator" });
@@ -210,7 +209,7 @@ test("S-50 PG-009 a review whose installation stopped while it was asked, or sto
   try {
     const executed: string[] = [];
     const own = askerActions("holder", executed, host.workspaceId);
-    const holder = await host.start("holder", asker("holder", "holder-op"), ["holder:ask", "review:holder-op"], [], own);
+    const holder = await host.start("holder", asker("holder", "holder-op"), ["holder:ask", "review:holder-op"], own);
     const ask = (operation_id: string) => host.asPerson(own.ask, { kind: "holder-op", operation_id }, ["holder:ask"]);
     const respond = (review_id: string, decision: "approve" | "reject") =>
       host.reviews.respond({ review_id, version: host.reviews.get(review_id)!.reference.version, decision, actor_id: "web-user" });
@@ -254,7 +253,7 @@ const writerActions = [gitActions.writersList, gitActions.writersPrepare, gitAct
 /**
  * Git's actions as a caller such as Coding reaches them (batch 109-2): a Host with Git on in a project whose output is one repository (with
  * a changed file unless `clean`, since a writer's worktree forks only a clean one), and plugins started on the Host's action gateway, each
- * calling through its SDK with the caller the Host issued it. Each consumes Git's review-starting actions, the writers' actions and the
+ * calling through its SDK with the caller the Host issued it. Each calls Git's review-starting actions, the writers' actions and the
  * repository read, declares what they need as optional, and is granted what the test says.
  */
 async function openGitHost(t: TestContext, clean = false) {
@@ -271,9 +270,8 @@ async function openGitHost(t: TestContext, clean = false) {
     stage: (revision: string, operation_id: string) => ({ workspace_id: workspaceId, path: ["README.md"], action: "stage" as const, revision, operation_id }),
     branch: (revision: string, operation_id: string) => ({ workspace_id: workspaceId, operation_id, revision, operation: { action: "branch-create" as const, name: "fixture-branch", checkout: false } }),
     worktree: (operation_id: string) => ({ workspace_id: workspaceId, operation_id }),
-    async start(name: string, grants: readonly string[], consumes: readonly string[] = []) {
-      const plugin = callerPlugin(name, "project", { "artifact:read": false, "artifact:write": false, [READ]: false },
-        [...[...gitReviewActions, ...writerActions].map(action => action.capability_id), gitActions.inspect.capability_id, ...consumes]);
+    async start(name: string, grants: readonly string[]) {
+      const plugin = callerPlugin(name, { "artifact:read": false, "artifact:write": false, [READ]: false });
       const started = await startPlugin(host, reference, store, plugin, { grants, dependencies: host.client(reference) });
       return { ...started, plugin, actions: plugin.actions(projectId), services: plugin.context(projectId).services! };
     },
@@ -406,18 +404,17 @@ test("S-35 S-50 PG035-GIT-04 a staging review whose call is withdrawn, or whose 
   assert.equal(h.git("show", ":README.md"), "fixture\n");
 });
 
-test("PG035-GIT-05 PG035-WRITER-05 a plugin's dependency check asks whether an action it consumes is there and ready, not whether it may call it", { timeout: 60_000 }, async t => {
+test("PG035-GIT-05 PG035-WRITER-05 a plugin's dependency check asks whether an action it calls is there and ready, not whether it may call it", { timeout: 60_000 }, async t => {
   // A caller lists Git's actions as what its own depend on; a page shows them unavailable while Git is not there. Whether the installation
   // may call one is the call's question: the dependency check answers the same for the two plugins.
   const h = await openGitHost(t);
-  const consumes = [workspaceReadActions.file.capability_id, projectSettingsCapabilities.selectRuntime.capability_id];
-  const holder = await h.start("holder", [...GIT_ACTION_GRANTS, READ], consumes), lacking = await h.start("lacking", [], consumes);
+  const holder = await h.start("holder", [...GIT_ACTION_GRANTS, READ]), lacking = await h.start("lacking", []);
   for (const action of [...gitReviewActions, ...writerActions]) {
     assert.deepEqual(holder.actions.availability(action), lacking.actions.availability(action), action.capability_id);
   }
   for (const action of writerActions) assert.deepEqual(holder.actions.availability(action), { available: true }, action.capability_id);
   for (const plugin of [holder, lacking]) {
-    // A read one consumes reads as before; one offered to the person only is still not offered.
+    // A read it calls reads as before; one offered to the person only is still not offered.
     assert.deepEqual(plugin.actions.availability(workspaceReadActions.file), { available: true });
     assert.equal(plugin.actions.availability(projectSettingsCapabilities.selectRuntime).available, false);
   }
@@ -557,8 +554,8 @@ test("S-50 PG-009 services.reviews refuses a kind its own Manifest does not decl
   try {
     const executed: string[] = [];
     const own = askerActions("asker", executed, host.workspaceId), other = askerActions("other", [], host.workspaceId);
-    await host.start("other", asker("other", "other-op"), ["other:ask", "review:other-op"], [], other);
-    const holder = await host.start("asker", asker("asker", "asker-op"), ["asker:ask", "review:asker-op"], [], own);
+    await host.start("other", asker("other", "other-op"), ["other:ask", "review:other-op"], other);
+    const holder = await host.start("asker", asker("asker", "asker-op"), ["asker:ask", "review:asker-op"], own);
     // Another plugin's declared kind, and a kind nobody declares: never this installation's to ask for.
     await assert.rejects(host.asPerson(own.ask, { kind: "other-op", operation_id: "operation-foreign" }, ["asker:ask"]), refused);
     await assert.rejects(host.asPerson(own.ask, { kind: "nobody-op", operation_id: "operation-nobody" }, ["asker:ask"]), refused);
@@ -586,8 +583,8 @@ test("S-50 PG-009 another installation's review is not approved or run as this o
   try {
     const first: string[] = [], second: string[] = [];
     const a = askerActions("alpha", first, host.workspaceId), b = askerActions("beta", second, host.workspaceId);
-    const alpha = await host.start("alpha", asker("alpha", "shared-op"), ["alpha:ask", "review:shared-op"], [], a);
-    await host.start("beta", asker("beta", "shared-op"), ["beta:ask", "review:shared-op"], [], b);
+    const alpha = await host.start("alpha", asker("alpha", "shared-op"), ["alpha:ask", "review:shared-op"], a);
+    await host.start("beta", asker("beta", "shared-op"), ["beta:ask", "review:shared-op"], b);
     const asked = await host.asPerson(a.ask, { kind: "shared-op", operation_id: "operation-alpha" }, ["alpha:ask"]);
     const review = host.reviews.get(asked.review_id)!;
     // Beta declares and holds the same kind; Alpha's review is still Alpha's activation's, and Beta does not see it.
@@ -605,8 +602,8 @@ test("S-50 PG-009 Coding cannot read Git's reviews through services.reviews", { 
   const host = await openHost(t);
   try {
     const gitActions = askerActions("git", [], host.workspaceId), coding = askerActions("coding", [], host.workspaceId);
-    await host.start("git", asker("git", "git-index"), ["git:ask", "review:git-index"], [], gitActions);
-    await host.start("coding", asker("coding", "git-worktree"), ["coding:ask", "review:git-worktree"], [], coding);
+    await host.start("git", asker("git", "git-index"), ["git:ask", "review:git-index"], gitActions);
+    await host.start("coding", asker("coding", "git-worktree"), ["coding:ask", "review:git-worktree"], coding);
     const asked = await host.asPerson(gitActions.ask, { kind: "git-index", operation_id: "operation-git" }, ["git:ask"]);
     assert.deepEqual(await host.asPerson(gitActions.list, {}, ["git:ask"]), [{ review_id: asked.review_id, kind: "git-index" }]);
     assert.deepEqual(await host.asPerson(coding.list, {}, ["coding:ask"]), [], "Coding reads only its own installation's reviews");
@@ -620,7 +617,7 @@ test("S-50 PG-009 Coding cannot read the reviews Git starts for it", { timeout: 
   const host = await openHost(t);
   try {
     const coding = askerActions("coding", [], host.workspaceId);
-    await host.start("coding", [...asker("coding", "coding-op"), ...reader], ["coding:ask", "review:coding-op", READ], [gitActions.writersPrepare.capability_id], coding);
+    await host.start("coding", [...asker("coding", "coding-op"), ...reader], ["coding:ask", "review:coding-op", READ], coding);
     const prepared = await host.prepare("coding", "operation-for-coding");
     assert.equal(host.reviews.get(prepared.review_id)?.plugin_id, GIT, "the review is there, as Git's");
     assert.deepEqual(await host.asPerson(coding.list, {}, ["coding:ask"]), [], "Coding reads only its own installation's reviews");

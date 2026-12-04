@@ -34,7 +34,7 @@ export function localToolsProbe(name = "toolsprobe", declaration: PluginLocalToo
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `local-tools-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Look for tools" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [find, check, refresh],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [find, check, refresh],
     ...(declaration ? { local_tools: declaration } : {}) },
     async start(context) {
       contexts.push(context);

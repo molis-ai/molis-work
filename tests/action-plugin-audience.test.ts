@@ -4,6 +4,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { actionReachesAudience, type ActionCallContext, type ActionDefinition, type EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 const input = { type: "object", properties: {} };
 const action = (capability_id: string, effect: EffectClass, extra: Partial<ActionDefinition["action"]> = {}, audiences: ActionDefinition["action"]["audiences"] = ["user", "agent", "mcp"]): ActionDefinition => ({
   capability_id, version: 1, operation: effect === "read" ? "query" : "command",
@@ -23,7 +24,7 @@ const user: ActionCallContext = { actor_id: "alice", project_id: "p", audience: 
 const plugin: ActionCallContext = { actor_id: "plugin:studio.x", project_id: "p", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, permissions: [] };
 
 test("generated plugins reach what agents reach, except what cannot be undone or opts out; others see no change", async () => {
-  const service = new ActionService(undefined, { pluginPermits: /* the Host's permission service as it answers inside one space (113 P 0a PW-6) */ () => true });
+  const service = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
   service.registerProvider({ provider: { provider_id: "goals", title: "Goals", kind: "plugin", plugin_id: "goals" }, definitions,
     handlers: definitions.map(definition => ({ capability_id: definition.capability_id, version: 1, handle: () => ({ ok: definition.capability_id }) })) });
   assert.deepEqual(service.discover(plugin).map(view => view.capability_id).sort(), ["goals.list", "goals.note", "lingguang.capture"],

@@ -37,7 +37,7 @@ async function seed(home: TestHome, project: TestProject) {
 
 /** A plugin installed in the project through the real executor, with the declaration and grants given, and the action client the platform bound for it. */
 async function consumer(t: Parameters<typeof openTestHome>[0], home: TestHome, project: TestProject,
-  declared: { name: string; consumes: readonly string[]; permissions: typeof shelfPermission; grants: readonly string[] }): Promise<PluginActionClient> {
+  declared: { name: string; permissions: typeof shelfPermission; grants: readonly string[] }): Promise<PluginActionClient> {
   let client: PluginActionClient | undefined;
   const actions = { registry: home.host.actionRegistry(project.reference), client: home.host.actionClient(project.reference), project_id: project.project_id };
   const runtime = await home.host.withProject(project.reference, owner => new PluginRuntime(undefined, new PluginHostExecutor({ actions,
@@ -45,7 +45,7 @@ async function consumer(t: Parameters<typeof openTestHome>[0], home: TestHome, p
     ui: new UiHost(), privateStorageFor: () => { throw new Error("This consumer declares no private storage"); } }), { owners: ISOLATED_OWNERS, actions }));
   const definition: PluginDefinition = { manifest: { plugin_uuid: testPluginUuid(`com.example.fixture.${declared.name}`), version: "1.0.0", name: declared.name, kind: "app",
     publisher: { publisher_id: "fixture", signature: declared.name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [...declared.permissions], capabilities: { provides: [], consumes: [...declared.consumes] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
+    permissions: [...declared.permissions], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
     async start(context) { client = context.services?.actions; return { kind: "app" }; } };
   runsOutsideSupervisors(home.host, project.project_id, runtime);
   const install = runtime.install({ definition, deployment: "local", grants: [...declared.grants] }).install;
@@ -58,7 +58,7 @@ async function consumer(t: Parameters<typeof openTestHome>[0], home: TestHome, p
 test("W5-01-CODING-13 a plugin that declares what Shelf declares and holds the grant gets Coding's own Markdown on the real host, and Coding's own refusals", { timeout: 90_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Coding text", ["coding"]);
   await seed(home, project);
-  const shelfLike = await consumer(t, home, project, { name: "shelf-like", consumes: [codingResultDocument.capability_id], permissions: shelfPermission, grants: ["artifact:read"] });
+  const shelfLike = await consumer(t, home, project, { name: "shelf-like", permissions: shelfPermission, grants: ["artifact:read"] });
   const document = await shelfLike.invoke(codingResultDocument, { reference: REPORT });
   assert.deepEqual([document.reference, document.title, document.markdown], [REPORT, "已固定的原报告", BODY]);
   assert.equal(typeof document.saved_at, "string");
@@ -67,14 +67,14 @@ test("W5-01-CODING-13 a plugin that declares what Shelf declares and holds the g
   await assert.rejects(shelfLike.invoke(codingResultDocument, { reference: { ...REPORT, version: 2 } }), refused("coding.shelf_material_invalid"));
 });
 
-test("113 P 0a PW-6 PW-4 W5-01-CODING-14 a plugin in the project reads the text whatever it lists or holds, until the person denies it; without Coding in the project, or as a person or an MCP client, the text is not reachable", { timeout: 90_000 }, async t => {
+test("113 P 0a PW-6 PW-4 W5-01-CODING-14 a plugin in the project reads the text whatever it holds, until the person denies it; without Coding in the project, or as a person or an MCP client, the text is not reachable", { timeout: 90_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Coding text refused", ["coding"]), without = await home.createProject("No Coding", ["schedule"]);
   await seed(home, project);
   const input = { reference: REPORT };
-  // PW-6: a read in its own space passes by the permission service's default, whether or not the Manifest lists it or the install holds artifact:read.
-  const undeclared = await consumer(t, home, project, { name: "undeclared", consumes: ["coding.artifacts.preview"], permissions: shelfPermission, grants: ["artifact:read"] });
+  // PW-6: a read in its own space passes by the permission service's default, whether or not the install holds artifact:read.
+  const undeclared = await consumer(t, home, project, { name: "undeclared", permissions: shelfPermission, grants: ["artifact:read"] });
   assert.equal((await undeclared.invoke(codingResultDocument, input)).markdown, BODY);
-  const ungranted = await consumer(t, home, project, { name: "ungranted", consumes: [codingResultDocument.capability_id], permissions: shelfPermission.map(row => ({ ...row })), grants: [] });
+  const ungranted = await consumer(t, home, project, { name: "ungranted", permissions: shelfPermission.map(row => ({ ...row })), grants: [] });
   assert.equal((await ungranted.invoke(codingResultDocument, input)).markdown, BODY);
   // PW-4: the person denies one plugin the text; it is refused, the other is not.
   await home.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: project.project_id },
@@ -82,7 +82,7 @@ test("113 P 0a PW-6 PW-4 W5-01-CODING-14 a plugin in the project reads the text 
       capability: capability.action(codingResultDocument.capability_id), origin: "explicit_grant", effect: "deny" });
   await assert.rejects(ungranted.invoke(codingResultDocument, input), refused("actions.plugin_permission"));
   assert.equal((await undeclared.invoke(codingResultDocument, input)).markdown, BODY);
-  const elsewhere = await consumer(t, home, without, { name: "elsewhere", consumes: [codingResultDocument.capability_id], permissions: shelfPermission, grants: ["artifact:read"] });
+  const elsewhere = await consumer(t, home, without, { name: "elsewhere", permissions: shelfPermission, grants: ["artifact:read"] });
   await assert.rejects(elsewhere.invoke(codingResultDocument, input), refused("actions.dependency_missing"), "a project that has not installed Coding does not offer its text");
   // Not an action a person, an Agent, a workflow or an MCP client can pick.
   const views = await home.inspect("runtime:coding-text", project.project_id);

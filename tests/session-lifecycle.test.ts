@@ -207,7 +207,7 @@ test("MEM-V0-A4-L lifecycle actions keep current issued plugin/actor/project/ins
   const store = new LocalProjectDatabase(join(home, "plugins.db"));
   t.after(async () => { await composition.dispose(); store.close(); await host.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const definitions = [agent.readSessionLifecycle, agent.archiveSession, agent.unarchiveSession];
-  const plugin = callerPlugin("lifecycle", "project", {}, definitions.map(value => value.capability_id));
+  const plugin = callerPlugin("lifecycle", {});
   const installed = await startPlugin(host, reference, store, plugin);
   const owner = { project_id: projectId, actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: plugin.id, install_id: installed.install_id };
   const own = await adapter.createSession({ ...owner, workspace: "none", title: "Own" }), actions = plugin.actions(projectId);

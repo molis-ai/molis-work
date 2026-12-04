@@ -12,6 +12,7 @@ import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 /*
  * PG-035: a Host capability is an action, with one seam on the Host (`registerAction`); there is no typed seam or typed client.
  * The model draft is one of the Host's actions: offered to plugins only, reached through the plugin's action client like every action,
@@ -23,18 +24,15 @@ const INPUT: AgentDraftTextRequest = { purpose: "起草提交说明", prompt: "f
 const ANSWER: AgentDraftTextResult = { text: "补上归档", usage: { input: 10, output: 2 } };
 
 /**
- * A bare Host with the draft registered on its action seam and three plugins. The Host's permission service is stood in for as it answers
- * inside one space (113 P 0a): it passes a plugin's call by scope default (PW-6), except the draft for the one the person denied it
- * (`muted`, PW-4).
+ * A bare Host with the draft registered on its action seam and three plugins, and the Home-less Host's own permission service (113 P 0a):
+ * it passes an enabled plugin's call by scope default (PW-6), except the draft for the one the person denied it (`muted`, PW-4).
  */
 async function draftSetup(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "host-action-registration-")), file = join(root, "project.sqlite");
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file);
-  const denied = new Set<string>();
-  const host = new LocalHost<object>({ runtimeFactory: { open: () => ({}), close: () => {} },
-    pluginPermits: (caller, definition) => caller.principal.kind === "plugin"
-      && !(denied.has(caller.principal.plugin_uuid) && definition.capability_id === draft.capability_id) });
+  const permits = hostPluginPermits();
+  const host = new LocalHost<object>({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits: permits.pluginPermits });
   const reference = { project_id: DEMO_PROJECT_ID, storage_key: `memory:${DEMO_PROJECT_ID}` };
   const seen = { calls: [] as Array<{ plugin_id: string | undefined; input: AgentDraftTextRequest }>, model: 0, hold: undefined as { reached(): void; release: Promise<void> } | undefined };
   host.registerAction(draft, async (_runtime, input, invocation) => {
@@ -46,17 +44,18 @@ async function draftSetup(t: TestContext) {
     return ANSWER;
   });
   const probe = registerProbe(host.actionRegistry(reference), "project");
-  const drafter = callerPlugin("drafter", "project", { "model:invoke": false }, [draft.capability_id]);
-  const muted = callerPlugin("muted", "project", { "model:invoke": false }, [draft.capability_id]);
-  denied.add(muted.id);
-  const silent = callerPlugin("silent", "project", { "model:invoke": false });
+  const drafter = callerPlugin("drafter", { "model:invoke": false });
+  const muted = callerPlugin("muted", { "model:invoke": false });
+  const silent = callerPlugin("silent", { "model:invoke": false });
+  permits.enable(drafter.id, muted.id, silent.id);
+  await permits.deny(muted.id, DEMO_PROJECT_ID, draft.capability_id);
   const typed = host.client(reference);
   const started = {
     drafter: await startPlugin(host, reference, store, drafter, { grants: ["model:invoke"], dependencies: typed }),
     muted: await startPlugin(host, reference, store, muted, { dependencies: typed }),
     silent: await startPlugin(host, reference, store, silent, { grants: ["model:invoke"], dependencies: typed }),
   };
-  t.after(async () => { await host.close(); store.close(); rmSync(root, { recursive: true, force: true }); });
+  t.after(async () => { await host.close(); permits.close(); store.close(); rmSync(root, { recursive: true, force: true }); });
   return { host, reference, seen, probe, drafter, muted, silent, started };
 }
 

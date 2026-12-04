@@ -79,7 +79,7 @@ export function reviewAuthority(caller: HostPluginCaller | undefined, kind: stri
 }
 
 /**
- * Who a dependency check asks as (PG-035). A plugin asks whether a Host action it consumes is registered and ready, not whether it
+ * Who a dependency check asks as (PG-035). A plugin asks whether a Host action it calls is registered and ready, not whether it
  * may call it: who calls and what it holds are checked on the call (S-15). So an action offered to plugins is asked as the plugin
  * audience holding what the action needs; an action not offered to plugins is asked as the person.
  */

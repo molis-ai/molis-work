@@ -156,7 +156,8 @@ test("RAC-2501 RAC-2502 RAC-2503 the page and its redraw take Schedule's stage f
 });
 
 // T402 accepted internal-read mode preserves the external single entrance and gives its handler only the same person's
-// precise owner/consumes references, with effect execution refused. The unchanged default binder is checked in local-web-actions.
+// precise owner references and the other providers' reads the permission service lets the owner reach (batch 113 P 0b), with effect
+// execution refused. The unchanged default binder is checked in local-web-actions.
 test("RAC-2505 the page and redraw keep the person, owner references, read-only effects and current authority checks", { timeout: 60_000 }, async t => {
   const { host, scheduled, actions, base } = await servedHome(t);
   await actions.invoke(scheduleActions.createTask, { title: "Morning digest", instructions: "Read the news", time: "08:00" });
@@ -180,9 +181,9 @@ test("RAC-2505 the page and redraw keep the person, owner references, read-only 
     assert.equal(caller!.read_only_effects, true, `${path}: an internal read cannot execute writes or paid queries`);
     assert.equal(caller!.query_only, undefined, `${path}: promotion metadata may remain visible`);
     const own = new Set(scheduleManifest.actions!.map(action => `${action.capability_id}@${action.version}`));
-    assert.ok(caller!.allowed_actions!.every(reference => own.has(`${reference.capability_id}@${reference.version}`)
-      || scheduleManifest.capabilities.consumes.includes(reference.capability_id)), `${path}: no unrelated authority`);
     const provider = caller!.allowed_actions!.find(reference => reference.capability_id === scheduleActions.list.capability_id)!.provider_id;
+    assert.ok(caller!.allowed_actions!.every(reference => own.has(`${reference.capability_id}@${reference.version}`) || reference.provider_id !== provider),
+      `${path}: another provider's read is the permission service's to let through, never Schedule's own under another name`);
     assert.ok(provider && caller!.allowed_actions!.filter(reference => own.has(`${reference.capability_id}@${reference.version}`)).every(reference => reference.provider_id === provider), `${path}: own references stay on the selected provider`);
     assert.equal(typeof caller!.validate_authority, "function", `${path}: the installation's grant is still checked per call`);
   }

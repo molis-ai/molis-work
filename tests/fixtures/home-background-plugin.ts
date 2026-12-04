@@ -56,7 +56,7 @@ export function backgroundPlugin(answer: (projectId: string) => unknown, { reade
     publisher: { publisher_id: "example", signature: "home-background" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: READ, reason: "读自己的后台任务" },
       ...(relay ? [{ permission: ACCEPTANCE_REPORT_PERMISSION, reason: "把要求交给平台" }] : [])],
-    capabilities: { provides: [], consumes: relay ? [acceptanceActions.set.capability_id] : [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: []}, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: [declared, stop, answering, events, ...relation, ...(reader ? [read] : []), ...(relay ? [relaySet] : [])] },
   async start(context: PluginStartContext) {
     return { kind: "app", views: [], actions: [{ ...declared, async handle(caller: ActionExecutionContext) {

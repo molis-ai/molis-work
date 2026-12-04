@@ -7,6 +7,8 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalHost, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
+import { hostPluginPermits } from "./fixtures/plugin-permits.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 const caller: ActionCallContext = { actor_id: "owner", project_id: "project", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, permissions: ["data:write"] };
@@ -15,7 +17,7 @@ const definition: ActionDefinition = { capability_id: "fixture.sync", version: 1
     permissions: ["data:write"], subject_kinds: [], input_schema: { type: "integer", minimum: 1 }, output_schema: { type: "integer", minimum: 1 } } };
 const provider = { provider_id: "data", kind: "system" as const, title: "Data", project_id: "project" };
 /**
- * The permission port these dispatch tests stand in for: same-space calls pass, as the Host's `check()` lets them (113 P 0a PW-6), except a
+ * The permission port the kernel dispatch tests stand in for: same-space calls pass, as the Host's `check()` lets them (113 P 0a PW-6), except a
  * plugin the person denied (PW-4).
  */
 const DENIED_PLUGIN = "00000000-0000-4000-8000-00000000d0e1";
@@ -23,9 +25,11 @@ const pluginPermits = (context: ActionCallContext) => !(context.principal?.kind 
 const deniedCaller: ActionCallContext = { ...caller, principal: { kind: "plugin", plugin_uuid: DENIED_PLUGIN } };
 const errorCode = (code: string) => (error: unknown) => error instanceof ActionError && error.code === code;
 
+/** The plugin `pluginCaller` starts; a Host test's permission service counts it enabled. */
+const SYNC_PLUGIN = testPluginUuid("com.example.sync");
 /** A plugin that holds `data:write`, started in the bare Host's project: the call context it presents is one the Host issued it. */
 async function pluginCaller(host: LocalHost, reference: { project_id: string; storage_key: string }, store: LocalProjectDatabase): Promise<ActionCallContext> {
-  const probe = registerProbe(host.actionRegistry(reference), "project"), plugin = callerPlugin("sync", "project", { "data:write": true });
+  const probe = registerProbe(host.actionRegistry(reference), "project"), plugin = callerPlugin("sync", { "data:write": true });
   await startPlugin(host, reference, store, plugin);
   return callAs(await issuedCaller(probe, plugin, reference.project_id), ["data:write"]);
 }
@@ -89,7 +93,8 @@ test("unmarked handlers never start synchronously; declared synchronous output i
 
 test("Host sync dispatch cannot bypass policy, cancellation or project lifetime", async () => {
   let writes = 0, policy: ActionAvailability | Promise<ActionAvailability> = { available: true };
-  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits, actionAvailability: () => policy });
+  const permits = hostPluginPermits(SYNC_PLUGIN);
+  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits: permits.pluginPermits, actionAvailability: () => policy });
   const reference = { project_id: "project", storage_key: "memory:sync" };
   const directory = mkdtempSync(join(tmpdir(), "molis-action-sync-")), store = new LocalProjectDatabase(join(directory, "project.db"));
   await host.withRuntime(reference, () => {});
@@ -112,7 +117,7 @@ test("Host sync dispatch cannot bypass policy, cancellation or project lifetime"
     host.actionRegistry(reference).registerProvider({ provider, definitions: [definition], handlers: [{ ...definition, execution: "sync", handle: () => ++writes }] });
     assert.throws(() => client.invokeSync(caller, definition, 1), /同步能力需要已打开/);
     assert.equal(host.syncActionClient(reference).invokeSync(caller, definition, 1), 2);
-  } finally { await host.close(); store.close(); rmSync(directory, { recursive: true, force: true }); }
+  } finally { await host.close(); permits.close(); store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
 test("sync SDK dispatch cannot enter public actions or skip an asynchronous dependency policy", async () => {
@@ -120,7 +125,8 @@ test("sync SDK dispatch cannot enter public actions or skip an asynchronous depe
   const dependency: ActionDefinition = { ...definition, capability_id: "fixture.dependency" };
   const root: ActionDefinition = { ...definition, action: { ...definition.action, required_actions: [dependency] } };
   const shared: ActionDefinition = { ...definition, capability_id: "fixture.public", action: { ...definition.action, audiences: ["plugin", "user"] } };
-  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits, actionAvailability: (_context, view) =>
+  const permits = hostPluginPermits(SYNC_PLUGIN);
+  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits: permits.pluginPermits, actionAvailability: (_context, view) =>
     view.capability_id === dependency.capability_id ? Promise.resolve({ available: true as const }) : { available: true as const } });
   const reference = { project_id: "project", storage_key: "memory:dependencies" };
   const directory = mkdtempSync(join(tmpdir(), "molis-action-sync-")), store = new LocalProjectDatabase(join(directory, "project.db"));
@@ -136,7 +142,7 @@ test("sync SDK dispatch cannot enter public actions or skip an asynchronous depe
     // would speak for the plugin on an audience it was not checked for, and the gateway refuses it (PG110-12).
     const { host_plugin: _plugin, plugin_install_id: _install, ...person } = caller;
     assert.equal(await host.actionClient(reference).invoke({ ...person, audience: "user" }, shared, 1), 1);
-  } finally { await host.close(); store.close(); rmSync(directory, { recursive: true, force: true }); }
+  } finally { await host.close(); permits.close(); store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
 test("a refused synchronous call is settled once, as not executed, with the call's id", () => {

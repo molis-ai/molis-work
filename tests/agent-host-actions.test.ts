@@ -62,8 +62,8 @@ async function lettersSetup(t: TestContext) {
   const runtime = lettersRuntime(seen, session_id => owner.of[session_id] ?? owner.current);
   composition.agentHost.register(runtime);
   const store = new LocalProjectDatabase(join(directory, "plugins.sqlite"));
-  const consumer = callerPlugin("letters", "project", {}, SEVEN.map(definition => definition.capability_id));
-  const bystander = callerPlugin("bystander", "project");
+  const consumer = callerPlugin("letters", {});
+  const bystander = callerPlugin("bystander");
   await startPlugin(localHost, reference, store, consumer);
   await startPlugin(localHost, reference, store, bystander);
   owner.current = { project_id: PROJECT, plugin_id: consumer.id, install_id: consumer.context(PROJECT).install_id, actor_id: LOCAL_PERSON_ACTOR_ID };
@@ -94,17 +94,18 @@ test("RAC-188 the seven are plugin-only actions needing no permission, and a con
   assert.deepEqual(seen.find(([name]) => name === "send")![1][1], sent, "the letter reached the Runtime as sent");
 });
 
-test("RAC-189 a plugin that does not consume them, the person, the Agent, workflows and MCP clients neither see nor call them", async t => {
+test("RAC-189 113 P 0b PW-6 another plugin reaches none of the first plugin's sessions, and the person, the Agent, workflows and MCP clients neither see nor call them", async t => {
   const { localHost, reference, seen, bystander } = await lettersSetup(t);
-  await assert.rejects(bystander.actions(PROJECT).invoke(agent.readMessages, [RUNTIME, "s1"]), { code: "actions.forbidden" });
-  await assert.rejects(bystander.actions(PROJECT).invoke(agent.stopBackground, [RUNTIME, "t1"]), { code: "actions.forbidden" });
+  // Flip (113 P 0b PW-6): no Manifest list gates another same-space plugin; it reaches the action and the Agent Host's own-session check answers.
+  await assert.rejects(bystander.actions(PROJECT).invoke(agent.readMessages, [RUNTIME, "s1"]), { code: "agent.session_unknown" });
+  await assert.rejects(bystander.actions(PROJECT).invoke(agent.stopBackground, [RUNTIME, "t1"]), { code: "agent.session_unknown" });
   const client = localHost.actionClient(reference);
   for (const audience of ["user", "agent", "workflow", "mcp"] as const) {
     const listed = await client.discover(person(audience));
     for (const definition of SEVEN) assert.ok(!listed.some(row => row.capability_id === definition.capability_id), `${audience} does not see ${definition.capability_id}`);
     await assert.rejects(client.invoke(person(audience), agent.cancelMessage, [RUNTIME, "m1"]), { code: "actions.forbidden" }, audience);
   }
-  assert.deepEqual(seen, [], "no refused call reached the Runtime");
+  assert.deepEqual(seen.map(([name]) => name), ["background"], "no refused call reached the Runtime beyond the stop's ownership lookup: nothing was read or stopped");
 });
 
 test("RAC-190 an input the schemas refuse never reaches the Runtime; the limits themselves are accepted", async t => {
@@ -202,15 +203,15 @@ async function projectWorkSetup(t: TestContext) {
       queue: answer("queue", () => ({ ...conversation("s1", "wait-1"), waits_for: ["s2"] })), release: answer("release", () => undefined) },
   } as AgentRuntimeAdapter);
   const store = new LocalProjectDatabase(join(directory, "plugins.sqlite"));
-  const consumer = callerPlugin("project-work", "project", {}, FOUR.map(definition => definition.capability_id));
-  const bystander = callerPlugin("project-work-bystander", "project");
+  const consumer = callerPlugin("project-work", {});
+  const bystander = callerPlugin("project-work-bystander");
   await startPlugin(localHost, reference, store, consumer, { actorId: "web-user" });
   await startPlugin(localHost, reference, store, bystander, { actorId: "web-user" });
   t.after(async () => { composition.dispose(); store.close(); await localHost.closeProject(reference); await localHost.close(); await rm(directory, { recursive: true, force: true }); });
   return { localHost, reference, seen, owner, consumer, bystander };
 }
 
-test("RAC-197 the project's work and the sessions' standing are plugin-only actions, on the plugin's own sessions only", async t => {
+test("RAC-197 113 P 0b PW-6 the project's work and the sessions' standing are plugin-only actions, on the plugin's own sessions only", async t => {
   for (const definition of FOUR as ActionDefinition[]) assert.deepEqual([definition.action.scope, definition.action.audiences, definition.action.permissions], ["project", ["plugin"], []], definition.capability_id);
   const { localHost, reference, seen, owner, consumer, bystander } = await projectWorkSetup(t), actions = consumer.actions(PROJECT);
   const mine = { project_id: PROJECT, plugin_id: consumer.id, install_id: consumer.context(PROJECT).install_id, actor_id: "web-user" };
@@ -258,12 +259,14 @@ test("RAC-197 the project's work and the sessions' standing are plugin-only acti
   // Nothing but a consuming plugin calls them, and the schemas refuse what the handlers never see.
   const before = seen.length;
   await assert.rejects(actions.invoke(agent.queueProjectRound, ["another-runtime", round]), { code: "agent.session_unknown" }, "the session is on the runtime the round is queued on");
-  await assert.rejects(bystander.actions(PROJECT).invoke(agent.readProjectBoard, [RUNTIME]), { code: "actions.forbidden" });
   for (const audience of ["user", "agent", "workflow", "mcp"] as const)
     await assert.rejects(localHost.actionClient(reference).invoke(person(audience), agent.releaseProjectRound, [RUNTIME, "wait-2", "x"]), { code: "actions.forbidden" }, audience);
   await assert.rejects(actions.invoke(agent.readSessionStatuses, [RUNTIME, [""]]), { code: "actions.input_invalid" });
   await assert.rejects(actions.invoke(agent.releaseProjectRound, [RUNTIME, "wait-2"] as never), { code: "actions.input_invalid" });
   assert.equal(seen.length, before, "no refused call reached the Runtime");
+  // Flip (113 P 0b PW-6): no Manifest list gates another same-space plugin; it reaches the action and the Agent Host's own-session check answers.
+  const theirs = await bystander.actions(PROJECT).invoke(agent.readProjectBoard, [RUNTIME]);
+  assert.deepEqual([theirs.items.map(item => item.session_id), theirs.overlaps.map(overlap => overlap.conversation.session_id)], [["s3"], ["s3"]], "another plugin sees its own conversation, none of the first plugin's");
   // An identity named in the round is dropped before the Runtime: it queues the declared round only.
   await actions.invoke(agent.queueProjectRound, [RUNTIME, { ...round, actor_id: "someone-else" } as never]);
   assert.ok(seen.length > before);
@@ -317,8 +320,8 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
   composition.agentHost.register(adapter);
 
   const store = new LocalProjectDatabase(join(root, "plugins.sqlite"));
-  const pluginA = callerPlugin("messages-owner-a", "project", {}, SEVEN.map(definition => definition.capability_id));
-  const pluginB = callerPlugin("messages-attacker-b", "project", {}, SEVEN.map(definition => definition.capability_id));
+  const pluginA = callerPlugin("messages-owner-a", {});
+  const pluginB = callerPlugin("messages-attacker-b", {});
   await startPlugin(localHost, reference, store, pluginA, { actorId: "web-user" });
   await startPlugin(localHost, reference, store, pluginB, { actorId: "web-user" });
 
@@ -464,7 +467,7 @@ const SESSION_CONTROLS_AND_RECEIPTS = [agent.controlRun, agent.readCommandOutput
 const READS = [agent.readSession, agent.readRun, agent.readRunReviews, agent.listSubagents, agent.prepareRewind];
 const recovery = { session_id: "s1", blockers: [], runs: [{ run_id: "r1", version: 1, live: false, waiting: 0, can_close: true, blockers: [], operations: [] }] };
 
-async function roundsSetup(t: TestContext, home = false, additionalConsumedIds: readonly string[] = [], optionalPermissions: readonly string[] = []) {
+async function roundsSetup(t: TestContext, home = false, optionalPermissions: readonly string[] = []) {
   const directory = await mkdtemp(join(tmpdir(), "agent-host-rounds-"));
   // With a Home the Host keeps its call log, which RAC-181 reads.
   const localHost = home ? new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }) : new MolisWorkLocalHost();
@@ -491,9 +494,8 @@ async function roundsSetup(t: TestContext, home = false, additionalConsumedIds: 
     subagents: { list: answer("subagents", () => []), command: answer("child-command", () => ({ state: "applied", run: { session_id: "child-session", run_id: "child-run" } })) },
   } as AgentRuntimeAdapter);
   const store = new LocalProjectDatabase(join(directory, "plugins.sqlite"));
-  const consumer = withReaderRole(callerPlugin("rounds", "project", Object.fromEntries(optionalPermissions.map(permission => [permission, false])),
-    [...[...SESSION_CONTROLS_AND_RECEIPTS, ...READS, agent.waitRun, agent.startRun].map(definition => definition.capability_id), ...additionalConsumedIds]));
-  const bystander = callerPlugin("rounds-bystander", "project");
+  const consumer = withReaderRole(callerPlugin("rounds", Object.fromEntries(optionalPermissions.map(permission => [permission, false]))));
+  const bystander = callerPlugin("rounds-bystander");
   const consumerRuntime = await startPlugin(localHost, reference, store, consumer, { actorId: "web-user", grants: optionalPermissions });
   await startPlugin(localHost, reference, store, bystander, { actorId: "web-user" });
   t.after(async () => { if (!home) composition.dispose(); store.close(); await localHost.closeProject(reference); await localHost.close(); await rm(directory, { recursive: true, force: true }); });
@@ -510,7 +512,7 @@ const ROUND_VIEW = { ref: { session_id: "s1", run_id: "r1" }, phase: "running", 
   started_at: "2026-10-23T00:00:00.000Z", ended_at: null };
 
 test("merged original-input Action shapes reject prior fixed versions through the real plugin dispatcher", async t => {
-  const { consumer, seen, owner } = await roundsSetup(t, false, ["agent.session.read.v1", "agent.run.read.v1", "agent.run.wait.v1", "agent.run.start.v1"]), actions = consumer.actions(PROJECT);
+  const { consumer, seen, owner } = await roundsSetup(t, false), actions = consumer.actions(PROJECT);
   owner.current = { project_id: PROJECT, plugin_id: consumer.id, install_id: consumer.context(PROJECT).install_id, actor_id: "web-user" };
   const session = { runtime_id: RUNTIME, session_id: "s1" }, run = { session_id: "s1", run_id: "r1" };
   const calls = [
@@ -554,7 +556,7 @@ test("current original-input Actions carry protected Coding words and same-sessi
   assert.deepEqual(live.body.runs[0]?.original_input, first.original_input, "the production waitRun Action also retains the canonical original");
 });
 
-test("RAC-199 a round's controls, receipts, recovery, checkpoints and subtasks are plugin-only actions on the caller's own session", async t => {
+test("RAC-199 113 P 0b PW-6 a round's controls, receipts, recovery, checkpoints and subtasks are plugin-only actions on the caller's own session", async t => {
   for (const definition of SESSION_CONTROLS_AND_RECEIPTS as ActionDefinition[]) assert.deepEqual([definition.action.scope, definition.action.audiences, definition.action.permissions], ["project", ["plugin"], []], definition.capability_id);
   const { localHost, reference, seen, owner, consumer, bystander } = await roundsSetup(t), actions = consumer.actions(PROJECT);
   const session = { runtime_id: RUNTIME, session_id: "s1" }, run = { session_id: "s1", run_id: "r1" };
@@ -596,7 +598,8 @@ test("RAC-199 a round's controls, receipts, recovery, checkpoints and subtasks a
   await assert.rejects(actions.invoke(agent.commandSubagent, [session, { session_id: "s1", run_id: "elsewhere" }, "child", CHILD_STOP]), { code: "agent.run_unknown" });
   await assert.rejects(actions.invoke(agent.controlRun, [session, { session_id: "s2", run_id: "r1" }, { kind: "stop" }]), { code: "agent.run_unknown" });
   // Nothing but a consuming plugin calls them, and the schemas refuse arguments and controls the Runtime has none of.
-  await assert.rejects(bystander.actions(PROJECT).invoke(agent.commandSubagent, [session, run, "child", CHILD_STOP]), { code: "actions.forbidden" });
+  // Flip (113 P 0b PW-6): no Manifest list gates another same-space plugin; it reaches the action and the Agent Host's own-session check answers.
+  await assert.rejects(bystander.actions(PROJECT).invoke(agent.commandSubagent, [session, run, "child", CHILD_STOP]), { code: "agent.session_unknown" });
   for (const audience of ["user", "agent", "workflow", "mcp"] as const)
     await assert.rejects(localHost.actionClient(reference).invoke(person(audience), agent.commandSubagent, [session, run, "child", CHILD_STOP]), { code: "actions.forbidden" }, audience);
   await assert.rejects(actions.invoke(agent.commandSubagent, [session, run, "child", "someone-else"] as never), { code: "actions.input_invalid" });
@@ -614,7 +617,7 @@ test("RAC-199 a round's controls, receipts, recovery, checkpoints and subtasks a
  * R8 batch 3, second part (RAC-180): reading a session, a round, its reviews and subtasks, and preparing a rewind are plugin-only
  * actions on the calling plugin's own session; who the session is for is the call's, never an input.
  */
-test("RAC-180 reading a session, its rounds, reviews and subtasks, and preparing a rewind are plugin-only actions on the caller's own session", async t => {
+test("RAC-180 113 P 0b PW-6 reading a session, its rounds, reviews and subtasks, and preparing a rewind are plugin-only actions on the caller's own session", async t => {
   for (const definition of READS as ActionDefinition[]) assert.deepEqual([definition.action.scope, definition.action.audiences, definition.action.permissions], ["project", ["plugin"], []], definition.capability_id);
   const { localHost, reference, seen, owner, consumer, bystander } = await roundsSetup(t), actions = consumer.actions(PROJECT);
   const session = { runtime_id: RUNTIME, session_id: "s1" }, run = { session_id: "s1", run_id: "r1" };
@@ -647,7 +650,8 @@ test("RAC-180 reading a session, its rounds, reviews and subtasks, and preparing
   for (const definition of [agent.readRun, agent.readRunReviews, agent.listSubagents] as ActionDefinition[])
     await assert.rejects(actions.invoke(definition, [session, { session_id: "s1", run_id: "elsewhere" }] as never), { code: "agent.run_unknown" }, definition.capability_id);
   // Nothing but a consuming plugin calls them, and the schemas refuse arguments they do not take.
-  await assert.rejects(bystander.actions(PROJECT).invoke(agent.readSession, [session]), { code: "actions.forbidden" });
+  // Flip (113 P 0b PW-6): no Manifest list gates another same-space plugin; it reaches the action and the Agent Host's own-session check answers.
+  await assert.rejects(bystander.actions(PROJECT).invoke(agent.readSession, [session]), { code: "agent.session_unknown" });
   for (const audience of ["user", "agent", "workflow", "mcp"] as const)
     await assert.rejects(localHost.actionClient(reference).invoke(person(audience), agent.readRun, [session, run]), { code: "actions.forbidden" }, audience);
   await assert.rejects(actions.invoke(agent.readRun, [session, run, "someone-else"] as never), { code: "actions.input_invalid" });
@@ -663,7 +667,7 @@ test("RAC-180 reading a session, its rounds, reviews and subtasks, and preparing
  * that reaches its time answers the round as it is, a success that leaves no row in the call log; only a caller that cancels its own
  * wait leaves the code-only row every cancelled call leaves. Each installation holds at most 8 waits at a time.
  */
-test("RAC-181 following a round is a concurrent plugin-only query on the caller's own session, held to 8 waits per installation", async t => {
+test("RAC-181 113 P 0b PW-6 following a round is a concurrent plugin-only query on the caller's own session, held to 8 waits per installation", async t => {
   const definition = agent.waitRun as ActionDefinition;
   assert.deepEqual([definition.operation, definition.action.scope, definition.action.audiences, definition.action.permissions, definition.action.scheduling, definition.action.execution],
     ["query", "project", ["plugin"], [], "concurrent", { timeout_ms: 30_000 }]);
@@ -714,7 +718,8 @@ test("RAC-181 following a round is a concurrent plugin-only query on the caller'
   }
   owner.current = mine;
   await assert.rejects(actions.invoke(agent.waitRun, [session, { session_id: "s1", run_id: "elsewhere" }, null, 0]), { code: "agent.run_unknown" });
-  await assert.rejects(bystander.actions(PROJECT).invoke(agent.waitRun, [session, run, null, 0]), { code: "actions.forbidden" });
+  // Flip (113 P 0b PW-6): no Manifest list gates another same-space plugin; it reaches the action and the Agent Host's own-session check answers.
+  await assert.rejects(bystander.actions(PROJECT).invoke(agent.waitRun, [session, run, null, 0]), { code: "agent.session_unknown" });
   for (const audience of ["user", "agent", "workflow", "mcp"] as const)
     await assert.rejects(localHost.actionClient(reference).invoke(person(audience), agent.waitRun, [session, run, null, 0]), { code: "actions.forbidden" }, audience);
   for (const timeoutMs of [25_001, -1, 1.5])
@@ -729,7 +734,7 @@ test("RAC-181 following a round is a concurrent plugin-only query on the caller'
  * and the wait lets go of the round. The order is held by what can be seen (the round followed), not by a timer.
  */
 test("RAC-181 a wait under way when the person revokes a permission is refused once the round changes, and lets go of the round", async t => {
-  const { localHost, consumer, owner, observers, consumerRuntime } = await roundsSetup(t, true, [], [CALLERS_WRITE]);
+  const { localHost, consumer, owner, observers, consumerRuntime } = await roundsSetup(t, true, [CALLERS_WRITE]);
   const session = { runtime_id: RUNTIME, session_id: "s1" }, run = { session_id: "s1", run_id: "r1" };
   owner.current = { project_id: PROJECT, plugin_id: consumer.id, install_id: consumer.context(PROJECT).install_id, actor_id: "web-user" };
   const rows = () => localHost.callLog!.list(PROJECT).filter(row => row.capability_id === agent.waitRun.capability_id);
@@ -812,8 +817,7 @@ async function librarySetup(t: TestContext, home = false) {
     },
   } as AgentRuntimeAdapter);
   const store = new LocalProjectDatabase(join(directory, "plugins.sqlite"));
-  const consumes = [...DIRECTORY, ...MCP, agent.waitRun, collaboration.read, collaboration.control].map(definition => definition.capability_id);
-  const consumer = callerPlugin("library", "project", {}, consumes), other = callerPlugin("library-other", "project", {}, consumes), bystander = callerPlugin("library-bystander", "project");
+  const consumer = callerPlugin("library", {}), other = callerPlugin("library-other", {}), bystander = callerPlugin("library-bystander");
   consumer.definition.manifest.agent = READER;
   consumer.definition.agent_prompts = [{ prompt_id: "reader", version: 1, body: "Answer from the supplied context only.", layer: "role" }];
   other.definition.manifest.agent = { ...READER, roles: [{ ...READER.roles[0]!, role_id: "drafter" }] };
@@ -837,7 +841,7 @@ async function stoppedMidway(gate: { current?: Promise<void> }, call: (signal: A
   await assert.rejects(pending, { code: "actions.cancelled" });
 }
 
-test("RAC-182 the runtime directory, roles and actions are plugin-only reads that answer for the caller's own declarations", async t => {
+test("RAC-182 113 P 0b PW-6 the runtime directory, roles and actions are plugin-only reads that answer for the caller's own declarations", async t => {
   for (const definition of [...DIRECTORY, ...MCP] as ActionDefinition[]) {
     assert.deepEqual([definition.action.scope, definition.action.audiences, definition.action.permissions], ["project", ["plugin"], []], definition.capability_id);
   }
@@ -852,12 +856,13 @@ test("RAC-182 the runtime directory, roles and actions are plugin-only reads tha
     await assert.rejects(actions.invoke(definition as ActionDefinition, [LIBRARY, other.id]), { code: "actions.input_invalid" }, definition.capability_id);
   await assert.rejects(actions.invoke(agent.listRuntimes as ActionDefinition, [LIBRARY]), { code: "actions.input_invalid" });
   for (const definition of [...DIRECTORY, ...MCP] as ActionDefinition[]) {
-    await assert.rejects(bystander.actions(PROJECT).invoke(definition, [LIBRARY]), { code: "actions.forbidden" }, definition.capability_id);
     for (const audience of ["user", "agent", "workflow", "mcp"] as const)
       await assert.rejects(localHost.actionClient(reference).invoke(person(audience), definition, [LIBRARY]), { code: "actions.forbidden" }, `${definition.capability_id} ${audience}`);
   }
   await assert.rejects(localHost.actionClient(reference).invoke(hostOwnCall(reference), agent.listRuntimes, []), { code: "actions.forbidden" }, "nor the Host's own client");
   assert.equal(seen.length, before, "no refused call reached the Runtime");
+  // Flip (113 P 0b PW-6): no Manifest list gates another same-space plugin; it reaches the action and the Agent Host's caller-scoped answer answers.
+  assert.deepEqual(await bystander.actions(PROJECT).invoke(agent.availableRoles, [LIBRARY]), [], "another plugin's roles are its own: it declared none");
 });
 
 test("RAC-184 MCP servers are the caller's own; a list republishes the caller's own tools, idempotently, and a stopped call writes nothing", async t => {
@@ -909,7 +914,7 @@ test("RAC-184 MCP servers are the caller's own; a list republishes the caller's 
   assert.deepEqual(mcpRegistrations.slice(registrations), [`${other.id}#mcp:s1`]);
 });
 
-test("RAC-185 the waits a plugin reads or controls are its own sessions' alone: another's are not listed, and naming one is refused", async t => {
+test("RAC-185 113 P 0b PW-6 the waits a plugin reads or controls are its own sessions' alone: another's are not listed, and naming one is refused", async t => {
   const { localHost, reference, controlled, consumer, other, bystander } = await librarySetup(t), actions = consumer.actions(PROJECT);
   // Without a session the answer is the caller's own sessions only, though the Runtime answered the whole project.
   assert.deepEqual((await actions.invoke(collaboration.read, { runtime_id: LIBRARY })).sessions.map(view => view.session_id), ["mine"]);
@@ -923,7 +928,8 @@ test("RAC-185 the waits a plugin reads or controls are its own sessions' alone: 
   for (const kind of ["cancel-wait", "continue-now"] as const) for (const wait_id of ["wait-theirs", "wait-nowhere"])
     await assert.rejects(actions.invoke(collaboration.control, { runtime_id: LIBRARY, kind, wait_id }), { code: "agent.collaboration_unknown" }, `${kind} ${wait_id}`);
   assert.deepEqual(controlled, ["wait-mine"], "no refused control reached the Runtime");
-  await assert.rejects(bystander.actions(PROJECT).invoke(collaboration.read, { runtime_id: LIBRARY }), { code: "actions.forbidden" });
+  // Flip (113 P 0b PW-6): no Manifest list gates another same-space plugin; it reaches the action and the Agent Host's caller-scoped answer answers.
+  assert.deepEqual((await bystander.actions(PROJECT).invoke(collaboration.read, { runtime_id: LIBRARY })).sessions, [], "another plugin lists none of the others' waits");
   for (const audience of ["user", "agent", "workflow", "mcp"] as const)
     await assert.rejects(localHost.actionClient(reference).invoke(person(audience), collaboration.read, { runtime_id: LIBRARY }), { code: "actions.forbidden" }, audience);
 });

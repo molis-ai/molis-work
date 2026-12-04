@@ -45,7 +45,7 @@ export function integrationPackage(publisher = newPublisher(), options: { plugin
     publisher: { publisher_id: "example", signature: publisher.identity },
     entrypoints: [{ deployment: "local", entrypoint: "./" + PLUGIN_PACKAGE_FILES.entry }],
     permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     // A signed code package runs in each partition it is installed in (batch 109-3): it declares no runtime scope.
     // A service of the platform's request table takes the table's origins; any other declares its own.
     connection_services: [{ service_id: serviceId, title: options.title ?? "Example feed", group_id: "work", summary: "Example feed fixture", auth_kind: "token",

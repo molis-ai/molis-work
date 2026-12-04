@@ -20,7 +20,7 @@ const versionReference: ActionSchema = {
 
 /**
  * `coding.results.document`, defined once: Coding declares and answers it, and a plugin that takes a copy of one of Coding's fixed
- * results (Shelf's 接收项目成果) names its `capability_id` in its Manifest `capabilities.consumes` and invokes it through
+ * results (Shelf's 接收项目成果) invokes it by its `capability_id` through
  * `services.actions`, never reaching Coding's implementation. Open to the plugin audience only, so it is neither an MCP tool nor a
  * step an agent or a workflow can pick; the caller needs `artifact:read`. Coding refuses a result that is not its own fixed report
  * or change set of this project, or is no longer current, with `coding.shelf_material_invalid`.

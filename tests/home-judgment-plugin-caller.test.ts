@@ -65,7 +65,7 @@ async function fixture(t: import("node:test").TestContext) {
     const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",
       publisher: { publisher_id: "example", signature: "fixture-" + name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: permissions.map(permission => ({ permission, reason: "Run the Home dock's judgment" })),
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command] },
       async start(value) { directory = value.services!.actions!.dependencies; return { kind: "app", actions: [{ ...command, handle: (caller) => { last = caller; return work(directory!); } }] }; } };
     const report = await platform.start([{ definition: registerHostCode(definition) }]); assert.deepEqual(report.failed, []);
     return { directory: () => directory!, run: (body: typeof work) => { work = body; return client.invoke({ ...user, actor_id: "person-with-extra-rights", permissions: ["unrelated:admin"] }, command, {}); } };

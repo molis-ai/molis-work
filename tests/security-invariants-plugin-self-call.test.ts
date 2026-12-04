@@ -37,7 +37,7 @@ function selfCallProbe(name: string, options: { consumes?: readonly string[]; de
     permissions: [{ permission: "storage:private", reason: "Keep what a call returned" },
       ...(options.delegate ? [{ permission: DELEGATE, reason: "Call other actions as the person who asked" },
         { permission: "self_call:read", reason: "Hold what the delegated target needs" }] : [])],
-    capabilities: { provides: [], consumes: [...(options.consumes ?? [])] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions),
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions),
   }, async start(context) {
     contexts.push(context);
     options.atStart?.(context, { actions, started });

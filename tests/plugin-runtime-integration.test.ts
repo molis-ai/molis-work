@@ -287,7 +287,7 @@ function probeManifest(pluginId: string, extra: Partial<PluginManifest> = {}): P
     publisher: { publisher_id: "molis", signature: `${pluginId}-binding` },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: PROBE_PERMISSION, reason: "探针" }],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     ui: {
       contributions: [`${pluginId}.main`],

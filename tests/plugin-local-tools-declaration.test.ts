@@ -11,7 +11,7 @@ const manifest = (local_tools: unknown, permissions = ["storage:private", "local
   plugin_uuid: "7666c891-51ca-4799-b220-61b7d8c30921", version: "0.1.0", name: "Tools", kind: "native",
   publisher: { publisher_id: "example", signature: "publisher-a" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: permissions.map(permission => ({ permission, reason: "找工具" })),
-  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+  capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   ...(local_tools === undefined ? {} : { local_tools }),
 });
 

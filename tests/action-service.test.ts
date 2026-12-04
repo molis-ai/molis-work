@@ -12,6 +12,7 @@ import { KIT_MANAGE_LINK_SCHEMA } from "@molis-ai/molis-work-contracts/platform/
 import { memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 
 const context: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] };
 const provider = { provider_id: "system-judgments", title: "判断规则", kind: "system" as const };
@@ -51,7 +52,7 @@ test("unknown SDK plugin registers a real write and read through Runtime; stoppi
   }, c => db.prepare("SELECT id, body FROM notes WHERE project = ? ORDER BY id").all(c.project_id));
   const plugin = definePlugin({ manifest: { plugin_uuid: id, version: "1.0.0", name: "测试笔记",
     kind: "app", publisher: { publisher_id: "example", signature: "example-binding" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "notes:write", reason: "保存笔记" }], capabilities: { provides: [], consumes: [] },
+    permissions: [{ permission: "notes:write", reason: "保存笔记" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [write.definition, read.definition] },
     async start() { return { kind: "app", actions: [write.handler, read.handler] }; },
   });
@@ -405,7 +406,7 @@ test("unknown Runtime scene exposes actual configuration targets and preserves o
   const configurable = { ...scene, configuration_permissions: ["notes:write"] };
   const plugin = definePlugin({ manifest: { plugin_uuid: "dcf24956-c6d5-4e8f-8357-72dfa6477de4", version: "1.0.0", name: "配置位置插件",
     kind: "app", publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: ["notes:write", "notes:activate"].map(permission => ({ permission, reason: "配置原业务规则" })), capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    permissions: ["notes:write", "notes:activate"].map(permission => ({ permission, reason: "配置原业务规则" })), capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] }, actions: [], action_scenes: [configurable] }, async start() { return { kind: "app", action_scenes: [{ ...configurable,
       targets: () => [{ binding_id: "real-slot", title: "实际客户反馈规则", href: "/real-settings", revision: current()?.revision ?? null, activation_permissions: needsActivation ? ["notes:activate"] : [] }],
       bindings: () => { const value = current(); return value ? [value] : []; },
@@ -762,7 +763,7 @@ test("kernel fix C4 a role is filled when any of a provider's actions of that sh
 // owner's schema, leaving it out is an input mistake for everyone.
 test("D-29 no caller is made to send a read version: left out it goes through, given and stale the owner refuses it, required by the owner's schema it is an input mistake for all", async () => {
   // The plugin audience calls as a plugin; this Host's permission service lets it through, so only the version question is asked.
-  const service = new ActionService(undefined, { pluginPermits: () => true });
+  const service = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
   let current = 3;
   const saved: string[] = [];
   const save = (field: string, required = false): ActionDefinition => ({ capability_id: `fixture.version.${field}${required ? ".required" : ""}`, version: 1, operation: "command",

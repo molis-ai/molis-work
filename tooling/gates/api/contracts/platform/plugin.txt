@@ -556,7 +556,6 @@ export interface ActionExecutionContext extends ActionCallContext, ActionPersonE
     readonly parent_action?: ExactActionReference;
     readonly retainAuthority?: (references: readonly ActionReference[], options?: {
         readonly audience?: "workflow";
-        readonly own_call?: true;
     }) => RetainedActionAuthority;
     readonly retainBackgroundAuthority?: (additionalPermissions?: readonly string[]) => RetainedActionAuthority;
 }
@@ -5143,7 +5142,6 @@ export interface PluginManifest {
     permissions: PluginPermissionDeclaration[];
     capabilities: {
         provides: string[];
-        consumes: string[];
     };
     artifacts: {
         produces: Array<{

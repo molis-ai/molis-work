@@ -20,6 +20,7 @@ import {
 } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
 import { observationBlock } from "./fixtures/observation-block.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 
 function memorySecrets() {
   const values = new Map<string, string>();
@@ -53,11 +54,11 @@ function createFixture(
 
   let layer: ObservationLayer | undefined;
   // the Host's permission service as it answers inside one space (113 P 0a PW-6)
-  let service = new ActionService(undefined, { pluginPermits: () => true, observed: (caller, action, value) => layer?.observed(caller, action, value) });
+  let service = new ActionService(undefined, { pluginPermits: permitsInOneSpace, observed: (caller, action, value) => layer?.observed(caller, action, value) });
   const mount = () => {
     layer = new ObservationLayer({ home, env, keys: has => observationKeys(secrets, has), flushDelayMs: options.flushDelayMs ?? 5 });
     const bound = layer.actions(() => {});
-    service = new ActionService(undefined, { pluginPermits: () => true, observed: (caller, action, value) => layer?.observed(caller, action, value) });
+    service = new ActionService(undefined, { pluginPermits: permitsInOneSpace, observed: (caller, action, value) => layer?.observed(caller, action, value) });
     service.registerProvider({
       provider: { provider_id: "system.observation", title: "工作记录", kind: "system" },
       definitions: bound.definitions,

@@ -27,7 +27,7 @@ test("formal unknown plugins supply namespaced events and checked navigation thr
   let events = [original]; let duringRead: (() => void) | undefined;
   const plugin = definePlugin({ manifest: { plugin_uuid: "d845e593-6878-4c40-86ea-a4ea1a0d4882", version: "1.0.0", name: "Notes", kind: "app",
     publisher: { publisher_id: "example", signature: "events" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "notes:read", reason: "读取原笔记" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [query] },
+    permissions: [{ permission: "notes:read", reason: "读取原笔记" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [query] },
     async start() { return { kind: "app", actions: [{ ...query, handle: async () => { await Promise.resolve(); duringRead?.(); return { source: { surface: "notes", title: "我的笔记", icon: "note" }, events }; } }] }; } });
   const repository = new MemoryPluginRuntimeRepository();
   const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS, actions: { registry: service, project_id: caller.project_id! } });

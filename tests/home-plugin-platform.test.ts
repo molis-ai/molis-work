@@ -53,7 +53,7 @@ test("W3-06-F-02 a plugin consumes Host actions with its real identity in its ow
     capability_id: "fixture.host.identity", version: 1, operation: "query", action: { title: "Host identity", description: "Reads the Host-bound caller",
       kind: "query", effect: "read", scope: "project", audiences: ["plugin"], permissions: [probe.permissions[1]!], subject_kinds: [], input_schema: { type: "object" } },
   };
-  probe.definition.manifest = { ...probe.definition.manifest, capabilities: { provides: [], consumes: [identity.capability_id] } };
+  probe.definition.manifest = { ...probe.definition.manifest, capabilities: { provides: [] } };
   const { host, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
   const one = await project("Identity"), two = await project("Elsewhere");
   let captured: HostPluginCaller | undefined, calls = 0;

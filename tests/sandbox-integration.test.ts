@@ -25,7 +25,7 @@ function manifest(extra: Partial<PluginManifest> = {}): PluginManifest {
     publisher: { publisher_id: "io.example", signature: "example-signature-v1" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     connection_services: [SERVICE], integrations: [{ integration_id: "example-feed", kind: "source", service_id: "example-feed" }],
     ...extra,
   };

@@ -13,7 +13,7 @@ function manifest(extra: Partial<PluginManifest> = {}): PluginManifest {
   return {
     plugin_uuid: "926d014c-f0b6-4b0a-94dd-69424f8ff463", version: "1.0.0", name: "Owner fixture", kind: "app",
     publisher: { publisher_id: "someone", signature: "owner-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     ...extra,
   };
 }

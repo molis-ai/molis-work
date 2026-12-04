@@ -16,7 +16,6 @@ import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineInstructionPrompt, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginManifest, PluginModelClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingSdkRuntime } from "./fixtures/coding-sdk-runtime.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -42,7 +41,7 @@ function modelReader() {
   let client: PluginModelClient | undefined;
   const manifest: PluginManifest = { plugin_uuid: "a6614b03-0703-43bb-8337-eeb48f950815", version: "1.0.0", name: "modelreader", kind: "app",
     publisher: { publisher_id: "example", signature: "example-modelreader" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "model:read", reason: "Lists the models" }], capabilities: { provides: [], consumes: [] },
+    permissions: [{ permission: "model:read", reason: "Lists the models" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], routes: [] };
   const definition: PluginDefinition = { manifest, async start(context) { client = context.services?.model; return { kind: "app", views: [], actions: [], routes: [] }; } };
   return { definition, model: () => client ?? assert.fail("the plugin was given no services.model") };
@@ -59,18 +58,12 @@ function directoryHtml(platform: { supervisor: { contribution(pluginId: string):
 const until = async (done: () => boolean, ms = 5_000) => { for (const end = Date.now() + ms; !done() && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50)); assert.ok(done(), "the awaited step happened"); };
 const registration = (service: Pick<ActionService, "registerProvider" | "invoke" | "discover">) => ({ registry: service, client: service, project_id: DEMO_PROJECT_ID });
 
-test("W5-01-CODING-23 PG035-07 Coding declares model:read, model:invoke only as optional for its two explicit drafts, and lists the draft, Goals and Characters actions it reads through under consumes", () => {
+test("W5-01-CODING-23 PG035-07 Coding declares model:read, model:invoke only as optional for its two explicit drafts", () => {
   const modelPermissions = codingManifest.permissions.filter(declared => declared.permission.startsWith("model:"));
   assert.deepEqual(modelPermissions.map(({ permission }) => ({ permission })), [{ permission: "model:read" }, { permission: "model:invoke" }]);
   // model:invoke is for the platform's draft action alone (the commit message, the digest of earlier rounds); no action of Coding's
   // asks the model for text itself: a call to complete() needs an own action that declares model:invoke.
   for (const action of codingManifest.actions) assert.equal(action.action.permissions.includes("model:invoke"), false, `${action.capability_id} does not declare model:invoke`);
-  const consumed = codingManifest.capabilities.consumes;
-  assert.ok(consumed.includes(agent.draftText.capability_id), "Coding lists the draft action under consumes");
-  for (const definition of [goalPluginActions.list, goalPluginActions.contract, characterRoleActions.list, characterRoleActions.resolve]) {
-    assert.ok(consumed.includes(definition.capability_id), `Coding lists ${definition.capability_id} under consumes`);
-  }
-  assert.equal(consumed.includes(charactersActions.execution.capability_id), false, "Coding does not ask for how a Character is launched");
   assert.ok(characterRoleActions.list.action.audiences.includes("plugin") && characterRoleActions.resolve.action.audiences.includes("plugin"), "a plugin reads the roles and the role a new task gets");
   assert.deepEqual(charactersActions.execution.action.audiences, ["user"], "the local program and folders stay the person's");
 });
@@ -207,14 +200,14 @@ async function consumers() {
   const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions, project_id: DEMO_PROJECT_ID, actor_id: "owner", artifacts, processItems,
     ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest) }), { owners: ISOLATED_OWNERS, actions });
   const contexts = new Map<string, PluginStartContext>();
-  const plugin = (name: string, consumes: string[]): PluginDefinition => ({
+  const plugin = (name: string): PluginDefinition => ({
     manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), version: "1.0.0", name, kind: "app",
       publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [{ permission: "artifact:read", reason: "Reads the Characters it is shown" }], capabilities: { provides: [], consumes },
+      permissions: [{ permission: "artifact:read", reason: "Reads the Characters it is shown" }], capabilities: { provides: [] },
       artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], routes: [] },
     async start(context) { contexts.set(name, context); return { kind: "app", actions: [], routes: [] }; } });
-  const start = async (name: string, consumes: string[], grants: string[]) => {
-    const installed = runtime.install({ definition: plugin(name, consumes), deployment: "local", grants }).install;
+  const start = async (name: string, grants: string[]) => {
+    const installed = runtime.install({ definition: plugin(name), deployment: "local", grants }).install;
     await runtime.start(installed.install_id);
     return installed;
   };
@@ -226,14 +219,14 @@ const reference = { artifact_id: "c-ok", version: 1 };
 const EMPTY_CATALOG: CharacterRoleCatalog = { in_project: false, originals: [], members: [], defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" } };
 const RESOLVED = { effective: EMPTY_CATALOG.effective, selection: { kind: "assistant" as const } };
 
-test("113 P 0a PW-6 PW-4 S-15 W5-01-CODING-29 in one space a plugin reads characters.roles.list and resolve whether or not it lists them, until the person denies it; the person's characters.execution and every version's full text stay out of a plugin's reach, listed or not", { timeout: 60_000 }, async () => {
+test("113 P 0a PW-6 PW-4 S-15 W5-01-CODING-29 in one space a plugin reads characters.roles.list and resolve with nothing listed, until the person denies it; the person's characters.execution and every version's full text stay out of a plugin's reach", { timeout: 60_000 }, async () => {
   const item = await consumers();
   try {
-    await item.start("lists-both", [characterRoleActions.list.capability_id, characterRoleActions.resolve.capability_id], ["artifact:read"]);
-    await item.start("lists-none", [goalPluginActions.list.capability_id], ["artifact:read"]);
-    await item.start("lists-execution", [charactersActions.execution.capability_id], ["artifact:read"]);
-    await item.start("lists-versions", [characterRoleActions.versions.capability_id, characterRoleActions.memberSave.capability_id], ["artifact:read"]);
-    // PW-6: same space, read effect: what the plugin lists does not matter.
+    await item.start("lists-both", ["artifact:read"]);
+    await item.start("lists-none", ["artifact:read"]);
+    await item.start("lists-execution", ["artifact:read"]);
+    await item.start("lists-versions", ["artifact:read"]);
+    // PW-6: same space, read effect: the permission service's scope default lets it through.
     assert.deepEqual(await item.client("lists-both").invoke(characterRoleActions.resolve, {}), RESOLVED);
     assert.deepEqual(await item.client("lists-both").invoke(characterRoleActions.list, {}), EMPTY_CATALOG);
     assert.deepEqual(await item.client("lists-none").invoke(characterRoleActions.resolve, {}), RESOLVED);
@@ -246,7 +239,7 @@ test("113 P 0a PW-6 PW-4 S-15 W5-01-CODING-29 in one space a plugin reads charac
     // The launch details are the person's: the action is not offered to plugins, so for this plugin it does not exist in the project
     // (it is not told the action is there and refused).
     await assert.rejects(item.client("lists-execution").invoke(charactersActions.execution, { reference }), { code: "actions.dependency_missing" });
-    // So is every version's full text and imported files: listed or not, a plugin reads roles through list and resolve only.
+    // So is every version's full text and imported files: a plugin reads roles through list and resolve only.
     await assert.rejects(item.client("lists-versions").invoke(characterRoleActions.versions, { role: { kind: "personal", character_id: "c" } }), { code: "actions.dependency_missing" });
     await assert.rejects(item.client("lists-versions").invoke(characterRoleActions.memberSave, { member_id: "m", expected_revision: "1", expected_original_version: 1 }), { code: "actions.dependency_missing" });
     assert.deepEqual(item.reached, ["resolve", "list", "resolve", "list", "resolve"], "the refused calls never reached Characters");
@@ -256,8 +249,7 @@ test("113 P 0a PW-6 PW-4 S-15 W5-01-CODING-29 in one space a plugin reads charac
 test("113 P 0a PW-6 PW-4 S-15 W5-01-CODING-30 role reads take no install grant (role-service-design §5: the roles are the person's own, kept by Characters' owner check): withdrawing a plugin's grants does not open or close them; the person's deny does", { timeout: 60_000 }, async () => {
   const item = await consumers();
   try {
-    const consumes = [characterRoleActions.list.capability_id, characterRoleActions.resolve.capability_id];
-    const installed = await item.start("revoked", consumes, ["artifact:read"]);
+    const installed = await item.start("revoked", ["artifact:read"]);
     assert.deepEqual(await item.client("revoked").invoke(characterRoleActions.resolve, {}), RESOLVED);
     // The running plugin's grants do not change under it: the person stops it, withdraws the grant, and it starts again without it.
     await item.runtime.stop(installed.install_id);
@@ -265,10 +257,10 @@ test("113 P 0a PW-6 PW-4 S-15 W5-01-CODING-30 role reads take no install grant (
     await item.runtime.start(installed.install_id);
     assert.deepEqual(await item.client("revoked").invoke(characterRoleActions.resolve, {}), RESOLVED);
     assert.deepEqual(await item.client("revoked").invoke(characterRoleActions.list, {}), EMPTY_CATALOG);
-    // A plugin never given a grant reads them too, listed or not (PW-6).
-    await item.start("never", consumes, []);
+    // A plugin never given a grant reads them too (PW-6).
+    await item.start("never", []);
     assert.deepEqual(await item.client("never").invoke(characterRoleActions.resolve, {}), RESOLVED);
-    await item.start("other", [goalPluginActions.list.capability_id], []);
+    await item.start("other", []);
     assert.deepEqual(await item.client("other").invoke(characterRoleActions.resolve, {}), RESOLVED);
     // PW-4: what closes them is the person's deny, not the grants.
     item.deny("other", characterRoleActions.resolve.capability_id);

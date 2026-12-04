@@ -70,7 +70,7 @@ test("PW-6 PW-4 a Runtime plugin reaches another provider's action as the Host's
       required_actions: [{ capability_id: readFile.capability_id, version: readFile.version }] } };
     return { manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), version: "1.0.0", name, kind: "app",
         publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-        permissions: [{ permission: "workspace:read", reason: "Reads the linked folder" }], capabilities: { provides: [], consumes: [] },
+        permissions: [{ permission: "workspace:read", reason: "Reads the linked folder" }], capabilities: { provides: [] },
         artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: ownAction ? [own] : [], routes: [] },
       async start(context) { contexts.set(name, context); return { kind: "app", actions: ownAction ? [{ ...own, handle: () => ({}) }] : [], routes: [] }; } };
   };
@@ -151,7 +151,7 @@ test("one read action serves everyone: the whole file is for plugins, and a call
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId });
   const person = (permissions: readonly string[], audience: ActionCallContext["audience"] = "user"): ActionCallContext => ({ actor_id: "web-user", project_id: projectId, audience, principal: simulatedPrincipal(audience, "web-user"), permissions });
   const everything = ["artifact:read", "artifact:write", "storage:private", "workspace:read"];
-  const reader = callerPlugin("workspacereader", "project", { "workspace:read": true });
+  const reader = callerPlugin("workspacereader", { "workspace:read": true });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, workspacesFor: async id => run({ homeDirectory: home }, item => item.listWorkspaceDirectory(id)), pluginFixtures: { project: [reader.definition] } });
   // The Host holds the Home, so its folders are read through the catalog runner it hands back, as the web server does.
   const run = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
@@ -205,9 +205,7 @@ test("one read action serves everyone: the whole file is for plugins, and a call
       assert.ok(definition.action.required_actions?.some(item => item.capability_id === readFile.capability_id && item.version === readFile.version), definition.capability_id);
       assert.ok(definition.action.permissions.includes("workspace:read"), definition.capability_id);
     }
-    // The plugin that calls the file read lists it; the repository read is the Git plugin's own action, not one it consumes. Both hold the permission.
-    assert.ok(codingManifest.capabilities.consumes.includes(readFile.capability_id), `${codingManifest.plugin_uuid} consumes ${readFile.capability_id}`);
-    assert.ok(!gitManifest.capabilities.consumes.includes(readGit.capability_id), `${gitManifest.plugin_uuid} provides ${readGit.capability_id} itself`);
+    // The repository read is the Git plugin's own action; Coding calls the file read. Both hold the permission.
     assert.ok(gitManifest.actions?.some(action => action.capability_id === readGit.capability_id), `${gitManifest.plugin_uuid} declares ${readGit.capability_id}`);
     for (const manifest of [gitManifest, codingManifest]) {
       assert.ok(manifest.permissions.some(item => item.permission === "workspace:read"), `${manifest.plugin_uuid} holds workspace:read`);
@@ -313,7 +311,7 @@ test("a Home that installed Git and Coding before the read permission existed fo
         const { required_actions: _required, ...kept } = action;
         return { ...rest, action: { ...kept, permissions: action.permissions.filter(permission => permission !== "workspace:read") } };
       }),
-      capabilities: { ...manifest.capabilities, consumes: manifest.capabilities.consumes.filter(id => id !== readFile.capability_id && id !== readGit.capability_id) } };
+      capabilities: { ...manifest.capabilities} };
     // The Home outlives the process: the same records, read by the next start of the Host.
     const records = new MemoryPluginRuntimeRepository();
     // Coding declares presentations (batch 15); a real Host checks them against its action directory, which is not what this test is about.

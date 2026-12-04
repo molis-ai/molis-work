@@ -45,13 +45,13 @@ export function reviewPlugins(host: MolisWorkLocalHost, reference: LocalHostProj
   const started = new Map<string, PluginStartContext>(), installs: string[] = [];
   return {
     runtime,
-    /** Installs and starts `plugin_id`, declaring `permissions`, consuming `consumes` and granted `grants`; returns its installation. */
-    async start(plugin_id: string, permissions: PluginManifest["permissions"], grants: readonly string[], consumes: readonly string[], provided?: ProvidedActions): Promise<string> {
+    /** Installs and starts `plugin_id`, declaring `permissions` and granted `grants`; returns its installation. */
+    async start(plugin_id: string, permissions: PluginManifest["permissions"], grants: readonly string[], provided?: ProvidedActions): Promise<string> {
       const name = plugin_id.split(".").at(-1)!;
       const { install } = runtime.install({ deployment: "local", grants: [...grants], definition: {
         manifest: { plugin_uuid: plugin_id, version: "1.0.0", name, kind: "app",
           publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-          permissions, capabilities: { provides: [], consumes: [...consumes] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...declaredReviews(name, permissions),
+          permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...declaredReviews(name, permissions),
           ...(provided ? { actions: [...provided.definitions] } : {}) },
         async start(context) { started.set(plugin_id, context); return provided ? { kind: "app", actions: [...provided.handlers(context)] } : { kind: "app" }; } } });
       installs.push(install.install_id);

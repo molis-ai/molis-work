@@ -9,7 +9,7 @@ import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ArtifactsModule, ProcessItemsModule, createPluginArtifactClient } from "@molis-ai/molis-work-module-artifacts";
 import { assertPluginActionCurrent } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred, grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { CALLERS_READ as READ, CALLERS_WRITE as WRITE, callAs, callerPlugin, issuedCaller, probeActions, registerProbe, startProjectPlugins, type CallerPlugin, type CallerScope } from "./fixtures/plugin-callers.js";
+import { CALLERS_READ as READ, CALLERS_WRITE as WRITE, callAs, callerPlugin, issuedCaller, probeActions, registerProbe, startProjectPlugins, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 /*
@@ -19,15 +19,15 @@ import { openTestHome } from "./fixtures/test-home.js";
  */
 
 /** A probe consumer. `write` is how its Manifest lists the write permission; a fixture is granted only what it requires. */
-const consumer = (name: string, scope: CallerScope, write: "required" | "optional" | "undeclared", extra: readonly string[] = []) =>
-  callerPlugin(name, scope, { ...Object.fromEntries(extra.map(id => [id, true])), ...(write === "undeclared" ? {} : { [WRITE]: write === "required" }) });
+const consumer = (name: string, write: "required" | "optional" | "undeclared", extra: readonly string[] = []) =>
+  callerPlugin(name, { ...Object.fromEntries(extra.map(id => [id, true])), ...(write === "undeclared" ? {} : { [WRITE]: write === "required" }) });
 
 /**
  * A Home consumer with an action of its own, `relay`, offered to people: its handler records through the probe's note with its SDK
  * and passes no control, so the consumed action learns of the person's call only through the Host. `nested` holds each such call.
  */
 function relaying(name: string) {
-  const base = consumer(name, "project", "required"), { note } = probeActions("project"), nested: Promise<unknown>[] = [];
+  const base = consumer(name, "required"), { note } = probeActions("project"), nested: Promise<unknown>[] = [];
   const relay: ActionDefinition<{ text: string }, string> = { capability_id: `${base.id}.relay`, version: 1, operation: "command",
     action: { title: "转记", description: "经探针记下一段内容", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [READ], subject_kinds: [],
       input_schema: { type: "object", required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } };
@@ -48,7 +48,7 @@ function relaying(name: string) {
  * a refusal at its last check is kept in `state.refusals`. `nested` holds each such call.
  */
 function selfRelaying(name: string) {
-  const base = consumer(name, "project", "required"), nested: Promise<unknown>[] = [];
+  const base = consumer(name, "required"), nested: Promise<unknown>[] = [];
   const state = { stored: null as string | null, refusals: [] as unknown[], hold: undefined as { reached(): void; release: Promise<void> } | undefined };
   const own = (verb: string, title: string, permission: string): ActionDefinition<{ text: string }, string> => ({ capability_id: `${base.id}.${verb}`, version: 1, operation: "command",
     action: { title, description: title + "一段内容", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [permission], subject_kinds: [],
@@ -104,7 +104,7 @@ async function projectSetup(t: TestContext, consumers: readonly CallerPlugin[]) 
 }
 
 test("PG110-01 S-15 the gateway refuses a plugin call without a caller the Host issued: none, a copy, a forged one, or one a person's call carries", async t => {
-  const reader = consumer("callerreader", "project", "required");
+  const reader = consumer("callerreader", "required");
   const { probe, space, client } = await homeSetup(t, [reader]);
   const issued = await issuedCaller(probe, reader, space.project_id), reached = probe.state.callers.length;
   const forged: HostPluginCaller = { plugin_id: issued.plugin_id, install_id: issued.install_id, actor_id: issued.actor_id, project_id: issued.project_id,
@@ -122,7 +122,7 @@ test("PG110-01 S-15 the gateway refuses a plugin call without a caller the Host 
 });
 
 test("PG110-02 S-15 the gateway refuses an issued Home caller presented for another person, installation or project", async t => {
-  const one = consumer("callerone", "project", "required"), two = consumer("callertwo", "project", "required");
+  const one = consumer("callerone", "required"), two = consumer("callertwo", "required");
   const { host, probe, project, space, client } = await homeSetup(t, [one, two]);
   const first = await issuedCaller(probe, one, space.project_id), second = await issuedCaller(probe, two, space.project_id), elsewhere = await project("Elsewhere");
   assert.notEqual(first.install_id, second.install_id);
@@ -136,7 +136,7 @@ test("PG110-02 S-15 the gateway refuses an issued Home caller presented for anot
 });
 
 test("PG110-02 S-15 a project session's caller is refused in another project, even naming that project's installation", async t => {
-  const reader = consumer("callerproject", "project", "required");
+  const reader = consumer("callerproject", "required");
   const { host, open } = await projectSetup(t, [reader]);
   const one = await open("One"), two = await open("Two");
   const first = await issuedCaller(one.probe, reader, one.project_id), second = await issuedCaller(two.probe, reader, two.project_id);
@@ -151,8 +151,8 @@ test("PG110-02 S-15 a project session's caller is refused in another project, ev
 });
 
 test("PW-6 PW-4 PG110-05 S-15 an enabled plugin reaches another provider's action in its own space by the permission service's default, whatever it declares or holds; the person's explicit deny refuses it", async t => {
-  const undeclared = consumer("callerundeclared", "project", "undeclared"), optional = consumer("calleroptional", "project", "optional");
-  const granted = consumer("callergranted", "project", "required");
+  const undeclared = consumer("callerundeclared", "undeclared"), optional = consumer("calleroptional", "optional");
+  const granted = consumer("callergranted", "required");
   const { host, probe, space, client, installation } = await homeSetup(t, [undeclared, optional, granted]);
   assert.equal(installation(optional.id).grants.includes(WRITE), false, "the fixture gave its installation only what it holds (a product install holds all it declares, batch 109-3)");
   const claimed = [READ, WRITE];
@@ -178,7 +178,7 @@ test("PW-6 PW-4 PG110-05 S-15 an enabled plugin reaches another provider's actio
 });
 
 test("PG110-06 S-15 disabling a Home plugin withdraws its caller; enabling it again issues a new one", async t => {
-  const reader = consumer("callerdisabled", "project", "required");
+  const reader = consumer("callerdisabled", "required");
   const { probe, platform, space, client } = await homeSetup(t, [reader]);
   const old = await issuedCaller(probe, reader, space.project_id);
   // A Host fixture has no person's switch in a project (that door is a signed package's): switched off as that door does it.
@@ -191,7 +191,7 @@ test("PG110-06 S-15 disabling a Home plugin withdraws its caller; enabling it ag
 });
 
 test("PG110-06 PW-6 S-15 withdrawing a grant withdraws the caller that held it; the next session is a new caller", async t => {
-  const writer = consumer("callerregranted", "project", "optional");
+  const writer = consumer("callerregranted", "optional");
   const { probe, platform, space, client, installation } = await homeSetup(t, [writer]);
   const install = () => installation(writer.id).install_id;
   await platform.runtime.stop(install());
@@ -211,7 +211,7 @@ test("PG110-06 PW-6 S-15 withdrawing a grant withdraws the caller that held it; 
 });
 
 test("PG110-06 S-15 uninstalling a Home plugin withdraws its caller", async t => {
-  const reader = consumer("calleruninstalled", "project", "required");
+  const reader = consumer("calleruninstalled", "required");
   const { probe, platform, space, client } = await homeSetup(t, [reader]);
   const old = await issuedCaller(probe, reader, space.project_id);
   await platform.runtime.uninstall(old.install_id, { retain_private_data: true });
@@ -219,7 +219,7 @@ test("PG110-06 S-15 uninstalling a Home plugin withdraws its caller", async t =>
 });
 
 test("PG110-06 S-15 a caller from before a Host restart is refused by the restarted Host", async t => {
-  const reader = consumer("callerrestarted", "project", "required");
+  const reader = consumer("callerrestarted", "required");
   const { host, home, probe, space } = await homeSetup(t, [reader]);
   const old = await issuedCaller(probe, reader, space.project_id);
   await host.close();
@@ -236,7 +236,7 @@ test("PG110-06 S-15 a caller from before a Host restart is refused by the restar
 });
 
 test("PG110-06 S-15 closing a project withdraws its plugin sessions' callers", async t => {
-  const reader = consumer("callerclosed", "project", "required");
+  const reader = consumer("callerclosed", "required");
   const { host, open } = await projectSetup(t, [reader]);
   const one = await open("Closing");
   const old = await issuedCaller(one.probe, reader, one.project_id);
@@ -245,7 +245,7 @@ test("PG110-06 S-15 closing a project withdraws its plugin sessions' callers", a
 });
 
 test("PG110-07 S-15 S-35 a call whose plugin loses its grant while the call runs writes nothing", async t => {
-  const writer = consumer("callerinflight", "project", "required");
+  const writer = consumer("callerinflight", "required");
   const { probe, platform, space, installation } = await homeSetup(t, [writer]);
   const install = installation(writer.id).install_id, reached = deferred(), release = deferred();
   probe.state.hold = { reached: reached.resolve, release: release.promise };
@@ -262,7 +262,7 @@ test("PG110-07 S-15 S-35 a call whose plugin loses its grant while the call runs
 });
 
 test("PG110-08 S-15 the artifacts SDK runs only under its own session's live caller", async t => {
-  const reader = consumer("callerartifacts", "project", "required", ["artifact:read"]);
+  const reader = consumer("callerartifacts", "required", ["artifact:read"]);
   const { host, open } = await projectSetup(t, [reader]);
   const one = await open("Withdrawn"), two = await open("Borrowing");
   assert.deepEqual(reader.context(two.project_id).services!.artifacts!.listConsumable(), [], "a session's own client runs under its own caller");
@@ -287,7 +287,7 @@ test("PG110-08 S-15 the artifacts SDK runs only under its own session's live cal
   }
 });
 
-test("PG110-11 S-15 S-18 a plugin's call to an action it consumes answers to the original caller of the action it runs in: revoked or cancelled while that action waits, nothing is written", async t => {
+test("PG110-11 S-15 S-18 a plugin's call to another provider's action answers to the original caller of the action it runs in: revoked or cancelled while that action waits, nothing is written", async t => {
   const plugin = relaying("callerrelay");
   const { probe, space, client } = await homeSetup(t, [plugin]);
   for (const failure of ["revoke", "cancel"] as const) {
@@ -320,7 +320,7 @@ test("PG110-11 S-15 S-18 a plugin's call to an action it consumes answers to the
 });
 
 test("PG110-12 S-15 an issued caller speaks only for a plugin-audience call: a person's, an Agent's or a workflow's call carrying it is refused", async t => {
-  const reader = consumer("calleraudience", "project", "required");
+  const reader = consumer("calleraudience", "required");
   const { probe, space, client } = await homeSetup(t, [reader]);
   const issued = await issuedCaller(probe, reader, space.project_id), reached = probe.state.callers.length;
   for (const audience of ["user", "agent", "workflow"] as const) {
@@ -332,7 +332,7 @@ test("PG110-12 S-15 an issued caller speaks only for a plugin-audience call: a p
 });
 
 test("113 W1-e C-05 S-15 an issued caller speaks only as its own plugin: a call carrying it under another principal is refused before the provider runs", async t => {
-  const one = consumer("principalone", "project", "required"), two = consumer("principaltwo", "project", "required");
+  const one = consumer("principalone", "required"), two = consumer("principaltwo", "required");
   const { probe, space, client } = await homeSetup(t, [one, two]);
   const issued = await issuedCaller(probe, one, space.project_id), other = await issuedCaller(probe, two, space.project_id), reached = probe.state.callers.length;
   for (const [label, principal] of [
@@ -346,7 +346,7 @@ test("113 W1-e C-05 S-15 an issued caller speaks only as its own plugin: a call 
 });
 
 test("PG110-13 S-15 S-35 a caller captured while its call waits is refused once its session stops: presented directly, and by the waiting call's own write", async t => {
-  const writer = consumer("callerstopped", "project", "required");
+  const writer = consumer("callerstopped", "required");
   const { probe, platform, space, client, installation } = await homeSetup(t, [writer]);
   const install = installation(writer.id).install_id, reached = deferred(), release = deferred();
   probe.state.hold = { reached: reached.resolve, release: release.promise };
@@ -401,10 +401,10 @@ test("PG110-16 S-15 S-18 a plugin's call to an action of its own answers to the 
 
 
 test("PG110-17 S-15 plugin callbacks cannot acquire an upstream Host-issued caller, and their own SDK still works", async t => {
-  const receiver = consumer("callerreceiver", "project", "required"), { peek } = probeActions("project"), seen = new Set<string>();
+  const receiver = consumer("callerreceiver", "required"), { peek } = probeActions("project"), seen = new Set<string>();
   const accept: ActionDefinition<Record<string, never>, string | null> = { ...peek, capability_id: `${receiver.id}.accept`, operation: "command",
     action: { ...peek.action, title: "接受调用", kind: "operation", effect: "local_write", scheduling: "concurrent" } };
-  const sender = callerPlugin("callersender", "project", { [WRITE]: true }, [accept.capability_id]);
+  const sender = callerPlugin("callersender", { [WRITE]: true });
   const scene: ActionSceneDefinition = { scene_id: `${receiver.id}.scene`, version: 1, title: "身份场景", description: "检查各回调的身份视图", trigger: "manual",
     scope: "project", subject_kinds: [], input_schema: { type: "object" }, result_schema: { type: "boolean" }, event_schema: { type: "object" },
     permissions: [READ], configuration_permissions: [READ] };
@@ -498,7 +498,7 @@ test("PG110-17 S-15 plugin callbacks cannot acquire an upstream Host-issued call
 });
 
 test("PG110-18 S-15 a plugin's handler is told which plugin called it by the Host, never by the call: a person's call carrying one is not told", async t => {
-  const receiver = consumer("whoreceiver", "project", "required"), sender = callerPlugin("whosender", "project", {}, [`${receiver.id}.who`]);
+  const receiver = consumer("whoreceiver", "required"), sender = callerPlugin("whosender", {});
   const who: ActionDefinition<Record<string, never>, string | null> = { capability_id: `${receiver.id}.who`, version: 1, operation: "query",
     action: { title: "谁在调用", description: "回答调用它的插件", kind: "query", effect: "read", scope: "project", audiences: ["plugin", "user"], permissions: [READ], subject_kinds: [],
       input_schema: { type: "object" } } };

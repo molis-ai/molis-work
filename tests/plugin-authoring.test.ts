@@ -14,7 +14,7 @@ function manifest() {
     publisher: { publisher_id: "local-developer", signature: "local-development-identity" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:write", reason: "分享用户选择的笔记" }],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     // This plugin shares a process item. It does not publish a pinned artifact.
     artifacts: { produces: [], consumes: [] },
     process_items: { produces: [{ artifact_type_id: "example.note", schema_version: 1 }], consumes: [] },
@@ -58,7 +58,7 @@ test("Manifest upgrade declarations use exact older source versions with one dis
 
 test("wire Manifest rejects missing shapes, invalid permissions and incompatible Artifact declarations", () => {
   for (const input of [null, [], { ...manifest(), publisher: null },
-    { ...manifest(), capabilities: { provides: [false], consumes: [] } },
+    { ...manifest(), capabilities: { provides: [false] } },
     { ...manifest(), artifacts: { produces: [{ artifact_type_id: "example.note", schema_version: 0 }], consumes: [] } },
     { ...manifest(), ui: { contributions: [null] } }]) {
     assert.throws(() => parsePluginManifest(input), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid"));

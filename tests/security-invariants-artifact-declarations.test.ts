@@ -33,7 +33,7 @@ function plugin(id: string, version: string, types: string[], kinds: string[] = 
   const previews = types.map(type => defineArtifactPreviewAction(`${type}.preview`, 1, "笔记", []));
   return { manifest: { plugin_uuid: id, version, name: id, kind: "app",
     publisher: { publisher_id: "example", signature: `sig-${id}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, ui: { contributions: [], views: [] }, actions: previews,
+    permissions: [], capabilities: { provides: [] }, ui: { contributions: [], views: [] }, actions: previews,
     artifacts: { produces: types.map(type => ({ artifact_type_id: type, schema_version: 1, title: type, preview: { capability_id: `${type}.preview`, version: 1 } })), consumes: [],
       ...kinds.length ? { links: kinds.map(kind => ({ kind, role: "output" as const })) } : {} },
     ...version === "2.0.0" ? { upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } } : {} },

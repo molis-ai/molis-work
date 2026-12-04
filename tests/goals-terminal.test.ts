@@ -469,7 +469,7 @@ test("PEQ-17 work terminals refuse mid-flight regrant revocation, kill live proc
         { permission: "storage:private", reason: "private storage" },
         { permission: "probe:prompt", reason: "optional work prompt permission" },
       ],
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [projectPromptAction],
       work_terminals: [{ subject_kind: "probe_item", prompt_action: projectPromptAction.capability_id }],
     },

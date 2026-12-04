@@ -78,7 +78,7 @@ function keptFixture(home: string, publisher: ReturnType<typeof newPublisher>, p
     const upgradesFrom = options.upgradesFrom ?? Array.from({ length: version - 1 }, (_, index) => index + 1);
     return { ...manifest,
       permissions: [{ permission: 'storage:private', reason: 'Keep the value' }, { permission: 'capabilities:call', reason: 'Schedule its own save' }],
-      capabilities: { provides: [], consumes: ['schedules.add', ...(options.lookup ? ['fixture.lookup'] : [])] },
+      capabilities: { provides: [] },
       ...(upgradesFrom.length > 0 ? { upgrade_compatibility: { compatible_from_versions: upgradesFrom.map(from => from + '.0.0'), migratable_from_versions: [] } } : {}),
       actions: Object.entries(actions).map(([capability_id, action]) => ({ capability_id, version: 1, operation: action.operation, action: {
         title: capability_id, description: 'Fixture', scope: 'project', audiences: ['user', 'agent', 'workflow', 'mcp', 'plugin'], permissions: [], subject_kinds: [],
@@ -136,7 +136,7 @@ test('Host discovery and invocation keep the installed identity across an upgrad
   const home = await mkdtemp(join(tmpdir(), 'installed-public-policy-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project', true);
-  const reader = callerPlugin('costreader', 'project');
+  const reader = callerPlugin('costreader');
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", pluginFixtures: { project: [reader.definition] } }), client = host.actionClient(fixture.ref);
   let dispose = () => {}, calls = 0;
   const register = () => {

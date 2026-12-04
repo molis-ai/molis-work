@@ -56,7 +56,6 @@ function manifestFor(input: {
   outputs?: string[];
   publishes?: boolean;
   subscribes?: boolean;
-  consumes?: string[];
 }): PluginManifest {
   const events = input.publishes === true || input.subscribes === true
     ? {
@@ -84,7 +83,7 @@ function manifestFor(input: {
         ? [{ permission: "artifact:read", reason: "读取输入" }]
         : []),
     ],
-    capabilities: { provides: [], consumes: input.consumes ?? [] },
+    capabilities: { provides: []},
     artifacts: { produces: [], consumes: [] },
     // Port values are process items: exchange data kept out of the 成果库 (artifact-positioning A2).
     process_items: {
@@ -241,7 +240,6 @@ test("a Plugin receives exactly the services its Manifest declared", async () =>
       id: PRODUCER,
       outputs: ["payload"],
       publishes: true,
-      consumes: ["demo.read.v1"],
     });
     const consumer = manifestFor({ id: CONSUMER, inputs: ["payload"], subscribes: true });
     await rig.supervisor.start([
@@ -270,7 +268,7 @@ test("113 P 0a PW-6 PW-4 an action the Manifest never listed reaches the Host in
   const rig = harness(() => []);
   try {
     await rig.supervisor.start([{
-      definition: definitionFor(rig, manifestFor({ id: PRODUCER, consumes: ["demo.read.v1"] })),
+      definition: definitionFor(rig, manifestFor({ id: PRODUCER })),
     }]);
     const actions = rig.services[PRODUCER]?.actions;
     assert.ok(actions);

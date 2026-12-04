@@ -14,6 +14,7 @@ import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceDescriptio
 import { DECLARATION_PLUGIN_ID, DECLARATION_TEXT_OWNER, DECLARATION_TEXT_PREFIX, DECLARATION_UI, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 // specs/shared-sources-and-surfaces §5–§7 (C-2, C-3): the contracts and the SDK's shared checks. Nothing registers these actions in the
 // product yet, so the providers here are stand-ins answering what each test gives them; the refusals are the Kernel's schema checks and
 // the SDK's own. Proven here: SSC-06 (a wrong declaration is refused at install, saying which item), SSC-10 (the assistant's choice is held
@@ -28,7 +29,7 @@ const reference = (definition: ActionDefinition) => ({ capability_id: definition
 
 function serving(providerId: string, definitions: ActionDefinition[], handlers: ActionHandlerBinding[]) {
   // the Host's permission service as it answers inside one space (113 P 0a PW-6)
-  const service = new ActionService(undefined, { pluginPermits: () => true });
+  const service = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
   service.registerProvider({ provider: { provider_id: providerId, title: "替身", kind: "system", project_id: "p" }, definitions, handlers });
   return service;
 }

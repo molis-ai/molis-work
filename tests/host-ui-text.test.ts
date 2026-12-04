@@ -127,7 +127,7 @@ function viewsProbe(title = "My own words", zhTitle = "我自己的词", oldWord
   const waiting = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), tail = Promise.withResolvers<string>();
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "Views probe", kind: "app",
     publisher: { publisher_id: "example", signature: "views-probe" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: [],
-    capabilities: { provides: [read.capability_id], consumes: [] }, actions: [read], routes: [{ route_id: "words", method: "GET", path: "/words" }], artifacts: { produces: [], consumes: [] },
+    capabilities: { provides: [read.capability_id] }, actions: [read], routes: [{ route_id: "words", method: "GET", path: "/words" }], artifacts: { produces: [], consumes: [] },
     ui: { contributions: [contribution_id], views: [{ view_id: "main", slot: "stage", title: "Probe", contribution_id }], locales: { default: "en", available: ["en", "zh"], text_prefix: "views-probe" } } },
   async start() {
     return { kind: "app", views: [view], actions: [{ ...read, handle: () => later(() => t.text("views-probe.main.title")) }],
@@ -256,7 +256,7 @@ test("FSS-69 nested SDK actions inherit the verified language and a settled chil
   const outer = createActionDefinition(`${probe.definition.manifest.plugin_uuid}.outer`, "query", { ...probe.read.action,
     output_schema: { type: "array", items: { type: "string" } } }, 1);
   const definition: PluginDefinition = { ...probe.definition,
-    manifest: { ...probe.definition.manifest, actions: [probe.read, outer], capabilities: { provides: [probe.read.capability_id, outer.capability_id], consumes: [] } },
+    manifest: { ...probe.definition.manifest, actions: [probe.read, outer], capabilities: { provides: [probe.read.capability_id, outer.capability_id] } },
     async start(context) {
       const contribution = await probe.definition.start(context);
       assert.equal(contribution.kind, "app");

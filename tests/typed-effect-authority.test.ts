@@ -14,6 +14,7 @@ import { recordedCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { openTestHome } from "./fixtures/test-home.js";
 import { managementGoals } from "./goal-management-caller.js";
 import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
+import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 
 const origin: ActionDefinition = { capability_id: "fixture.typed.progress", version: 1, operation: "command", action: {
   title: "Record through the declared Host capability", description: "A real installed consumer of the existing Goal note action",
@@ -47,7 +48,7 @@ test("W2-18-CODING-EFFECT-01 / W3-09-AUTH-03: a real MCP origin cannot borrow it
     plugin_uuid: "2bc5c8f1-606d-407e-8c01-94ccdc97aea9", version: "1.0.0", name: "Typed consumer", kind: "app",
     publisher: { publisher_id: "example", signature: "typed-authority-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "goals:write", reason: "Record authorized progress" }],
-    capabilities: { provides: [], consumes: [goalsActions.note.capability_id] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [origin, peer],
   }, async start(context) {
     assert.ok(context.services?.actions);
@@ -119,7 +120,8 @@ for (const change of ["origin", "cancel", "provider", "closing", "async-checker"
     };
     let held = true, allowed = true, returnsPromise = false, effects = 0;
     let captured: HostCapabilityInvocation | undefined;
-    const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits: /* the Host's permission service as it answers inside one space (113 P 0a PW-6) */ () => true });
+    const permits = hostPluginPermits("4c1a2f75-2929-4e0e-9dd5-f93f4388bd59");
+    const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits: permits.pluginPermits });
     const handler = async (_runtime: object, _input: Record<string, never>, invocation: HostCapabilityInvocation) => {
       captured = invocation;
       await invocation.beforeEffect();
@@ -139,7 +141,7 @@ for (const change of ["origin", "cancel", "provider", "closing", "async-checker"
     let capturedSdk: PluginActionClient | undefined;
     const definition: PluginDefinition = { manifest: { plugin_uuid: "4c1a2f75-2929-4e0e-9dd5-f93f4388bd59", version: "1.0.0", name: "Tail consumer", kind: "app",
       publisher: { publisher_id: "fixture", signature: "tail" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
-      capabilities: { provides: [], consumes: [descriptor.capability_id] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
       async start(context) { capturedSdk = context.services?.actions; return { kind: "app" }; } };
     const install = runtime.install({ definition, deployment: "local", grants: [] }).install;
     t.after(async () => { await runtime.stop(install.install_id); store.close(); });
@@ -153,7 +155,7 @@ for (const change of ["origin", "cancel", "provider", "closing", "async-checker"
     };
     t.signal.addEventListener("abort", () => release.resolve(), { once: true });
     let closing: Promise<void> | undefined;
-    t.after(async () => { held = false; release.resolve(); remove(); await (closing ?? host.close()); });
+    t.after(async () => { held = false; release.resolve(); remove(); await (closing ?? host.close()); permits.close(); });
     const pending = sdk.invoke(descriptor, {}, { signal: controller.signal, beforeEffect: async () => {}, assert_authority_current: current });
     const expected = {
       cancel: { name: "AbortError" }, origin: { code: "fixture.origin_revoked" },

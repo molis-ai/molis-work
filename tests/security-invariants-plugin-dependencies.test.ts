@@ -27,7 +27,7 @@ function dependent(name: string, declare = true, write = true) {
   const definition: PluginDefinition = registerHostCode({ manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",
     publisher: { publisher_id: "example", signature: "fixture-" + name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: grants.map(permission => ({ permission, reason: "Call a public dependency" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command, read] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command, read] },
     async start(value) {
       contexts.set(value.project_id!, value);
       return { kind: "app", actions: [command, read].map(action => ({ ...action,

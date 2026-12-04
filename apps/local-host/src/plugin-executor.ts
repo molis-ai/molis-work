@@ -107,7 +107,7 @@ export interface PluginHostExecutorOptions {
   /** What the Host itself tells one installation (X-6). Never handed to a Plugin: only `stop` reaches it. */
   hostEvents?: PluginHostEvents;
   wiring?: PluginInputGraph;
-  /** Whether an action a plugin consumes is registered and ready in this project: what `services.actions.availability` asks. */
+  /** Whether an action a plugin calls is registered and ready in this project: what `services.actions.availability` asks. */
   dependencyCheck?: PluginDependencyCheck;
   /**
    * Opaque scope key stamped on this Plugin's outputs, so the Host can tell two

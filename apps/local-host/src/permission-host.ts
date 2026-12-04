@@ -5,6 +5,7 @@ import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinitio
 import { capability, permissionSubjectOf, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PERSONAL_OWNER } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createPermissionService, PERMISSIONS_HOME_TABLES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
+import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { currentProjectPluginPlatforms } from "./project-plugins.js";
 import type { LocalProjectDatabase } from "./project-database.js";
@@ -51,15 +52,17 @@ export function hostEnabledPlugins(sources: HostPluginSources): HostEnabledPlugi
  * A process that runs no supervisors (the CLI, a forwarding entry) finds no plugin enabled and refuses every plugin: that is intended, and
  * there is no fallback to another process's state or to stored records.
  */
-export function hostPermissionAnswers(enabled: HostEnabledPlugins, departed: (partitionId: string, pluginUuid: string) => boolean = () => false): PermissionHost {
+export function hostPermissionAnswers(enabled: HostEnabledPlugins): PermissionHost {
   const holds = (sets: readonly (EnabledPlugins | undefined)[], pluginUuid: string) => sets.some(set => set?.enabledPluginIds().includes(pluginUuid));
-  // A Home-level plugin taken out of a partition is still in the Home supervisor's set; the partition no longer counts it.
-  const inPartition = (partitionId: string, pluginUuid: string) =>
-    holds(enabled.partition(partitionId), pluginUuid) || (!departed(partitionId, pluginUuid) && holds([enabled.home()], pluginUuid));
+  // The Home supervisor runs only the platform's own surfaces (plugin studio, shelf), which no partition lists in `partition_plugins`; a
+  // partition member taken out stops there and leaves that partition's supervisor's set, so the next question refuses it (C-09).
+  const inPartition = (partitionId: string, pluginUuid: string) => holds([...enabled.partition(partitionId), enabled.home()], pluginUuid);
   return {
     enabled: (subject: PermissionSubject, scope: PermissionScope) => {
       switch (subject.kind) {
-        case "plugin": return scope.kind === "partition" ? inPartition(scope.partitionId, subject.pluginUuid) : holds([enabled.home()], subject.pluginUuid);
+        // The same for every row of a directory pass, so read once in it; outside a pass (a call's gate, a check before an effect) every time.
+        case "plugin": return rememberInDirectoryPass(enabled, `${scope.kind === "partition" ? scope.partitionId : ""}\0${subject.pluginUuid}`,
+          () => scope.kind === "partition" ? inPartition(scope.partitionId, subject.pluginUuid) : holds([enabled.home()], subject.pluginUuid));
         case "mcp": case "mcp_client": return false;
         default: return true;
       }
@@ -88,13 +91,6 @@ function isPlainRealPath(path: string): boolean {
 /** The Host's one permission service, on `permission_grants` in home.db; the index is read again after a Home restore releases the file. */
 export interface HostPermissions {
   readonly service: UnifiedPermissionService;
-  /**
-   * A Home-level plugin was taken out of this partition (`partition_plugins`) while the Home supervisor still runs it: from now on it is not
-   * enabled there, so its next check and the recheck before each effect of a call in flight refuse (C-09). The Host's plugin assembly calls it.
-   */
-  notePluginLeftPartition(partitionId: string, pluginUuid: string): void;
-  /** The same plugin was added to the partition again: the Home supervisor's word counts there again. */
-  notePluginJoinedPartition(partitionId: string, pluginUuid: string): void;
   /** Stops hearing Home releases; the Host calls it when it closes. */
   close(): void;
 }
@@ -106,12 +102,11 @@ export interface HostPermissions {
  */
 export function createHostPermissions(home: string | undefined, enabled: HostEnabledPlugins): HostPermissions {
   let stop: (() => void) | undefined;
-  const departures = new Map<string, Set<string>>();
   const memory = home ? undefined : new DatabaseSync(":memory:");
   memory?.exec(PERMISSIONS_HOME_TABLES.schema);
   const service = createPermissionService({
     database: memory ? work => work(memory) : work => withHomeDatabase(home!, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
-    host: hostPermissionAnswers(enabled, (partitionId, pluginUuid) => departures.get(partitionId)?.has(pluginUuid) === true),
+    host: hostPermissionAnswers(enabled),
     ...home ? { invalidations: (stale: () => void) => {
       stop = onHeldHomeSqliteReleased(covers => { if (covers(home)) stale(); });
       return stop;
@@ -122,14 +117,7 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
     stop = undefined;
     memory?.close();
   };
-  const notePluginLeftPartition = (partitionId: string, pluginUuid: string) => {
-    departures.set(partitionId, (departures.get(partitionId) ?? new Set<string>()).add(pluginUuid));
-  };
-  const notePluginJoinedPartition = (partitionId: string, pluginUuid: string) => {
-    const left = departures.get(partitionId);
-    if (left?.delete(pluginUuid) && left.size === 0) departures.delete(partitionId);
-  };
-  return { service, notePluginLeftPartition, notePluginJoinedPartition, close };
+  return { service, close };
 }
 
 /** The Assistant's personal work is owned by `home`; as a space it is the personal space, so the personal-space switch governs it (C-11). */
@@ -141,25 +129,31 @@ export const spaceOf = (projectId: string) => projectId === ASSISTANT_PERSONAL_O
  * grants. Any other provider's action is the permission service's `action:<capability_id>` under the action's effect, in the space the
  * caller works in (its partition, or the Home when it works in none), so an enabled plugin reaches another in its own space by default and
  * a disabled, removed or revoked one does not (C-09). Only `allow` lets it through; a prompt, a refusal, or a Host without a permission
- * service is a refusal.
+ * service is a refusal. A Home action also needs the plugin to hold the permissions it names (transitional, see below).
  */
-/** The two things of an action the question needs: which action, and its effect. */
-type ActionAsked = Pick<ActionDefinition, "capability_id"> & { readonly action: Pick<ActionDefinition["action"], "effect"> };
+/** What of an action the question needs: which action, its effect, and for a Home action its scope and the permissions it names. */
+type ActionAsked = Pick<ActionDefinition, "capability_id"> & { readonly action: Pick<ActionDefinition["action"], "effect" | "scope" | "permissions"> };
 
 export function actionPermission(service: () => UnifiedPermissionService | undefined): (caller: ActionCallContext, definition: ActionAsked, provider: ActionProvider) => boolean {
   return (caller, definition, provider) => {
     const principal = caller.principal;
     if (principal?.kind !== "plugin") return false;
     if (provider.plugin_id === principal.plugin_uuid) return true;
+    // Transitional until P3 asks the service in the target's own space: a Home action (the person's connected accounts and their settings,
+    // web search on the person's key) is reached only while the plugin holds every permission it names, declared in its Manifest and
+    // granted at install, as before 0a. The person's connected accounts are not a partition's to share by default.
+    if (definition.action.scope === "home" && !definition.action.permissions.every(permission => caller.permissions.includes(permission))) return false;
     const permissions = service();
     if (!permissions) return false;
     const space = caller.project_id ? spaceOf(caller.project_id) : null;
-    return permissions.check({
-      scope: space ? { kind: "partition", partitionId: space } : { kind: "home" },
-      subject: permissionSubjectOf(principal),
-      caller: { principal, project_id: space, call_id: caller.call_id },
-      capability: capability.action(definition.capability_id),
-      effect: definition.action.effect,
-    }).verdict === "allow";
+    // A directory asks every row: within one pass the same question is answered once. A check before an effect runs outside any pass and asks afresh.
+    return rememberInDirectoryPass(permissions, `action\0${principal.plugin_uuid}\0${space ?? ""}\0${definition.capability_id}\0${definition.action.effect}\0${caller.call_id ?? ""}`,
+      () => permissions.check({
+        scope: space ? { kind: "partition", partitionId: space } : { kind: "home" },
+        subject: permissionSubjectOf(principal),
+        caller: { principal, project_id: space, call_id: caller.call_id },
+        capability: capability.action(definition.capability_id),
+        effect: definition.action.effect,
+      }).verdict === "allow");
   };
 }

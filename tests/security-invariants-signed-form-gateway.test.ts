@@ -64,7 +64,7 @@ async function signedPage(t: TestContext) {
     files[PLUGIN_PACKAGE_FILES.entry] = HOLDING_CODE;
     // Only the hold is consumed: the Manifest is the whole account of what the plugin reaches.
     // Its page is its stage: the Manifest declares the stage view the code draws.
-    return { ...manifest, capabilities: { ...manifest.capabilities, consumes: [holdAction.capability_id] },
+    return { ...manifest, capabilities: { ...manifest.capabilities },
       ui: { ...manifest.ui, contributions: [`${manifest.plugin_uuid}.notes`], views: [{ view_id: "notes", slot: "stage", title: "Notes" }] } as typeof manifest.ui };
   });
   const client = f.host.actionClient(project.reference), caller = person(project.project_id);

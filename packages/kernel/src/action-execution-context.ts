@@ -32,18 +32,19 @@ export function actionExecutionContext(context: ActionCallContext, reference: Ex
   // A reference to the running action that names no provider is this registration's own, not whichever provider the directory finds first.
   const ownProvider = (source: ActionReference): ActionReference => !source.provider_id && source.capability_id === reference.capability_id
     && source.version === reference.version ? { ...source, provider_id: reference.provider_id } : { ...source };
-  const retain = (references: readonly ActionReference[], background = false, additionalPermissions: readonly string[] = [], audience?: "workflow", ownCall = false): RetainedActionAuthority => {
+  const retain = (references: readonly ActionReference[], background = false, additionalPermissions: readonly string[] = [], audience?: "workflow"): RetainedActionAuthority => {
     assertCurrent();
-    if (ownCall && (audience || !pluginPrincipalCall(context))) throw new ActionError("actions.forbidden", "只有插件自己的调用能把目标当作它的新调用保留");
     const required = Object.freeze([...new Set(additionalPermissions)]);
     if (!required.every(permission => context.permissions.includes(permission))) throw new ActionError("actions.forbidden", "不能保留调用者没有的权限");
     const inherited = background ? context.retain_background_authority?.(references, required) : undefined;
     const retainedContext = inherited ? { ...context, signal: undefined, assert_authority_current: inherited.assertCurrent,
       validate_authority: () => inherited() } : context;
     // `audience` changes only how a target is seen (visibility and availability); the authority checks stay with the original caller.
-    // `ownCall`: a plugin calling as itself reaches each target as a new call of its own (batch 113 P 0a), pinned to that target alone, as its
-    // direct call is; the call's own pin names the action it was made for, not the targets. The Host's permission service still decides each.
-    const viewed = audience ? { ...retainedContext, audience } : ownCall ? { ...retainedContext, allowed_actions: Object.freeze(references.map(ownProvider)) } : retainedContext;
+    // A plugin calling as itself (`pluginPrincipalCall`) reaches each target as a new call of its own (batch 113 P 0a), pinned to that target
+    // alone, as its direct call is; the call's own pin names the action it was made for, not the targets. The Host's permission service
+    // still decides each, here and before every effect. Every other caller keeps its call's pin.
+    const viewed = audience ? { ...retainedContext, audience }
+      : pluginPrincipalCall(context) ? { ...retainedContext, allowed_actions: Object.freeze(references.map(ownProvider)) } : retainedContext;
     const snapshots = references.map(source => captureActionRegistration(registry, resolve, ownProvider(source), viewed, required));
     const check = () => {
         if (inherited) requireSynchronous(inherited.assertCurrent(), "最终后台授权检查必须同步完成");
@@ -70,7 +71,7 @@ export function actionExecutionContext(context: ActionCallContext, reference: Ex
   return { ...context, retain_background_authority: undefined, current_action: Object.freeze({ capability_id: reference.capability_id, version: reference.version, provider_id: reference.provider_id }),
     ...(parent ? { parent_action: parent } : {}),
     ...effectGuard(context, reference, permissions, assertCurrent, effect),
-    retainAuthority: (references, options) => retain(references, false, [], options?.audience, options?.own_call === true), retainBackgroundAuthority: additionalPermissions => retain([reference], true, additionalPermissions) };
+    retainAuthority: (references, options) => retain(references, false, [], options?.audience), retainBackgroundAuthority: additionalPermissions => retain([reference], true, additionalPermissions) };
 }
 
 /** The registrations this caller may see, for naming candidates (`resolveAction`): the same test as the directory's. */
@@ -91,14 +92,15 @@ export function visibleAction(d: ActionDefinition, provider: ActionProvider, c: 
 }
 
 /**
- * Whether a plugin is calling as itself (batch 113 P 0a): the plugin audience with the plugin as principal. Whether it may call an action is
+ * Whether a plugin is calling as itself (batch 113 P 0a): the plugin audience with the plugin as principal, not on a generated home page. Whether it may call an action is
  * then the Host's one permission service's answer (`ActionService`'s `pluginPermits`, asked by the registration's availability on admission
  * and before every effect), not the permission strings it holds; a plugin sees what is offered to plugins. Every other caller is still
  * judged by the strings it holds, until its own source is moved to the service: the person's and a generated home page's in P3a, the
  * Agent's in P3f, an outside MCP client's in P3c. This is the one place the two are told apart.
  */
 export function pluginPrincipalCall(c: ActionCallContext): boolean {
-  return c.audience === "plugin" && c.principal?.kind === "plugin";
+  // A generated home page's list is what the person approved on that page version, never a pin a target may replace, whoever it names.
+  return c.audience === "plugin" && c.principal?.kind === "plugin" && !c.home_page;
 }
 
 type AllowedIndexState = { first: string; provider: string; index: Map<string, { any: boolean; providers: Set<string> }> | undefined };

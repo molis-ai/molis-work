@@ -52,13 +52,12 @@ export function registerProbe(registry: ActionRegistryPort, scope: CallerScope) 
 export type CallerProbe = ReturnType<typeof registerProbe>;
 
 /**
- * A plugin fixture that consumes the probe and `consumes`. `permissions` maps each permission its Manifest declares to whether the fixture's
+ * A plugin fixture that calls the probe. `permissions` maps each permission its Manifest declares to whether the fixture's
  * installation starts holding it (`held`): a product install holds every declared permission, and a fixture that leaves one out checks what
  * a plugin without it is refused. It always declares and holds its private storage and reading the probe.
  */
-export function callerPlugin(name: string, scope: CallerScope, permissions: Readonly<Record<string, boolean>> = {}, consumes: readonly string[] = [],
+export function callerPlugin(name: string, permissions: Readonly<Record<string, boolean>> = {},
   agent?: Pick<PluginDefinition, "agent_prompts" | "agent_skills"> & { block: NonNullable<PluginDefinition["manifest"]["agent"]> }) {
-  const { peek, note } = probeActions(scope);
   const contexts: PluginStartContext[] = [];
   const declared = { "storage:private": true, [CALLERS_READ]: true, ...permissions };
   const manifestPermissions = Object.keys(declared).map(permission => ({ permission, reason: "动作网关探针" }));
@@ -66,7 +65,7 @@ export function callerPlugin(name: string, scope: CallerScope, permissions: Read
   const definition: PluginDefinition = { manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `callers-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: manifestPermissions, ...declaredReviews(name, manifestPermissions),
-    capabilities: { provides: [], consumes: [peek.capability_id, note.capability_id, ...consumes] }, artifacts: { produces: [], consumes: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] }, routes: [], ...(agent ? { agent: agent.block } : {}) },
     ...(agent?.agent_prompts ? { agent_prompts: agent.agent_prompts } : {}), ...(agent?.agent_skills ? { agent_skills: agent.agent_skills } : {}),
   async start(context) { contexts.push(context); return { kind: "app" }; } };

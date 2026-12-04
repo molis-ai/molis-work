@@ -1,5 +1,6 @@
 import { ActionError, requireSynchronous, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
 import { currentPluginAction, inPluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActionProvider } from "./plugin-action-provider.js";
 import { activeLocale } from "./web-locale.js";
@@ -73,7 +74,7 @@ export async function invokePluginQuery<Output>(context: PluginStartContext, man
   const original = scope.caller, declared = new Set(manifest.permissions.map(item => item.permission));
   // A plugin calling as itself makes the query as a new call of its own (113 P 0a): to the exact provider pinned below and decided by the Host's
   // permission service, as its direct call is, not by the outer call's list or the permission strings the target lists.
-  const own = original.audience === "plugin" && original.principal?.kind === "plugin" && !original.home_page;
+  const own = pluginPrincipalCall(original);
   // Include permissions of every dispatched child in the final source-grant check, even when that query never calls beforeEffect.
   const used = new Set<string>();
   const source = (permissions: readonly string[] = []) => {
@@ -101,7 +102,7 @@ export async function invokePluginQuery<Output>(context: PluginStartContext, man
   await check();
   const pinned = { ...ref, provider_id: await pluginActionProvider(options.client, caller, ref) };
   await check();
-  const retained = original.retainAuthority!([pinned], own ? { own_call: true } : undefined);
+  const retained = original.retainAuthority!([pinned]);
   await retained(); source();
   const result = await options.client.invoke(caller, pinned, input);
   await retained(); await check(); retained.assertCurrent(); source();

@@ -95,7 +95,7 @@ import { workTerminalActionProvider } from "./work-terminal-service.js";
 import { pluginDataActionProvider } from "./plugin-data-export.js";
 import { stateMachineRegistryProvider } from "./state-machine-registry.js";
 import { registerProjectCapabilities, type PrepareProjectDirectory } from "./project-capabilities.js";
-import { actionPermission, createHostPermissions, hostEnabledPlugins, type EnabledPlugins, type HostPermissions } from "./permission-host.js";
+import { actionPermission, createHostPermissions, hostEnabledPlugins, spaceOf, type EnabledPlugins, type HostPermissions } from "./permission-host.js";
 import { currentProjectPluginPlatforms, declarePartitionPlugins, projectPluginsActiveWorkCount, projectPluginsHaveWork, refreshRunningProjectPlugins, releaseProjectPlugins, startPartitionPluginInstance } from "./project-plugins.js";
 import { projectMaterialsProvider } from "./system-materials-actions.js";
 import type { LocalHostProjectClient, LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -627,8 +627,12 @@ export class MolisWorkLocalHost {
    * Plugins run in a partition beside its supervisors (the developer entry's trial run), which the permission service counts as enabled
    * there (C-09) exactly as it counts a supervisor's, and under every other rule the same. Returns the release; once released, or once the
    * set no longer lists a plugin, it is not enabled there any more.
+   * Only the developer entry calls it (`local-plugin-development.ts`, `bindInstallation`): its trial run is not assembled through the
+   * supervisors. Once that entry is assembled through them, this method and `HostPluginSources.beside` are deleted.
    */
-  runsPluginsBeside(partitionId: string, plugins: EnabledPlugins): () => void {
+  runsPluginsBeside(projectId: string, plugins: EnabledPlugins): () => void {
+    // Kept under the space the permission service asks about (`spaceOf`), so a run registered for the Assistant's personal work counts there.
+    const partitionId = spaceOf(projectId);
     const sets = this.besidePartitions.get(partitionId) ?? new Set();
     sets.add(plugins);
     this.besidePartitions.set(partitionId, sets);

@@ -124,7 +124,7 @@ async function installFileSource(browser: AuditBrowser, admitted: Set<PluginDefi
   const definition = definePlugin({ manifest: { plugin_uuid: testPluginUuid("2a837882-7939-4720-ad73-dba700dfa11c." + key), version: "1.0.0", name: title,
     kind: "app", publisher: { publisher_id: "audit", signature: "audit-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "audit:read", reason: "Read fixture files" }], actions: [entries, content],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { kind: "app", actions: [
       { ...entries, ...bindFileEntriesHandler(entries, () => [{ subject, revision: "1", title, folder: [], media_type: "text/plain", size: null, updated_at: null, open: { surface: "pages", id: openId } }]) },
       { ...content, handle: () => fileContentOf({ subject, revision: "1", title, media_type: "text/plain", text: read() }) },

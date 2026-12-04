@@ -10,6 +10,7 @@ import { personalPromptCommandsCapability, projectPromptCommandsCapability, PROM
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 // S-prompt-commands (docs/system/security-invariants/S-prompt-commands.md): the person's own commands are only the plain `.md`
 // files in two folders of their home directory; a link is never followed, and only a plugin holding `commands:read` gets them.
 
@@ -28,14 +29,8 @@ async function home(t: test.TestContext) {
 }
 
 const texts = (found: readonly PromptCommandFile[]) => JSON.stringify(found);
-/**
- * A bare LocalHost has no permission service (batch 113 P 0a): this stands in for it, letting a plugin's call in its own space through as
- * the service's scope default does (PW-6), unless the person denied plugins the action (PW-4).
- */
-const permissionService = () => {
-  const denied = new Set<string>();
-  return { denied, pluginPermits: (_caller: ActionCallContext, definition: { readonly capability_id: string }) => !denied.has(definition.capability_id) };
-};
+/** Coding, the plugin these calls speak for: enabled in its space for the Home-less Host's own permission service (batch 113 P 0a). */
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 test("S-prompt-commands: a link is listed as unreadable and never followed", async t => {
   const { root, molis, outside } = await home(t);
@@ -82,22 +77,23 @@ test("S-prompt-commands: PW-4 PW-6 a plugin the person denied the read, a person
   await writeFile(join(molis, "tests.md"), "Add tests");
   const prior = process.env.HOME; process.env.HOME = root;
   t.after(() => { if (prior === undefined) delete process.env.HOME; else process.env.HOME = prior; });
-  const permissions = permissionService();
+  const permissions = hostPluginPermits(CODING);
+  t.after(() => permissions.close());
   const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => undefined }, pluginPermits: permissions.pluginPermits });
   registerProjectCapabilities(host as never, { workspacesFor: async () => [] });
   const client = host.actionClient({ project_id: "project-a", storage_key: join(root, "project.db") });
   // A plugin the Host issued an identity holding these permissions, as every plugin call carries (S-15).
   const plugin = (permissions: string[]): ActionCallContext => {
-    const host_plugin: HostPluginCaller = { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: `install-${permissions.length}`, actor_id: "owner", project_id: "project-a",
+    const host_plugin: HostPluginCaller = { plugin_id: CODING, install_id: `install-${permissions.length}`, actor_id: "owner", project_id: "project-a",
       declaration: { manifest: codingManifest }, assertActive: () => undefined };
     t.after(issuePluginCaller(host_plugin, permissions));
     return { actor_id: "owner", project_id: "project-a", audience: "plugin", principal: { kind: "plugin", plugin_uuid: host_plugin.plugin_id }, permissions: [PROMPT_COMMANDS_READ_PERMISSION], plugin_install_id: host_plugin.install_id, host_plugin };
   };
   const holding = plugin([PROMPT_COMMANDS_READ_PERMISSION]), bare = plugin([]);
   // PW-4: the person denied plugins this read, so holding commands:read lets none through.
-  permissions.denied.add(personalPromptCommandsCapability.capability_id);
+  const withdraw = await permissions.deny(CODING, "project-a", personalPromptCommandsCapability.capability_id);
   await assert.rejects(client.invoke(holding, personalPromptCommandsCapability, {}), { code: "actions.plugin_permission" }, "a deny outweighs the permission held");
-  permissions.denied.clear();
+  await withdraw();
   for (const audience of ["user", "agent"] as const) {
     await assert.rejects(client.invoke({ actor_id: "owner", project_id: "project-a", audience, principal: simulatedPrincipal(audience, "owner"), permissions: [PROMPT_COMMANDS_READ_PERMISSION] }, personalPromptCommandsCapability, {}),
       { code: "actions.forbidden" }, `${audience}: only plugins are offered the person's own commands`);
@@ -129,23 +125,24 @@ test("S-prompt-commands: PW-4 PW-6 a project's commands go only to a plugin the 
   const folder = join(root, "repo");
   await mkdir(join(folder, ".molis", "commands"), { recursive: true });
   await writeFile(join(folder, ".molis", "commands", "tests.md"), "Add tests");
-  const permissions = permissionService();
+  const permissions = hostPluginPermits(CODING);
+  t.after(() => permissions.close());
   const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => undefined }, pluginPermits: permissions.pluginPermits });
   const [provider] = registerProjectCapabilities(host as never, { workspacesFor: async () => [{ workspace_id: "work", canonical_path: folder, realpath_verified: true, display_name: "repo" }] });
   // The Host lists these with its other platform providers; here they stand alone, beside the Host's own registered actions.
   host.actionRegistry().registerProvider({ ...provider!, provider: { ...provider!.provider, provider_id: "host-workspace-reads" } });
   const client = host.actionClient({ project_id: "project-a", storage_key: join(root, "project.db") });
   const plugin = (permissions: string[]): ActionCallContext => {
-    const host_plugin: HostPluginCaller = { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: `install-project-${permissions.length}`, actor_id: "owner", project_id: "project-a",
+    const host_plugin: HostPluginCaller = { plugin_id: CODING, install_id: `install-project-${permissions.length}`, actor_id: "owner", project_id: "project-a",
       declaration: { manifest: codingManifest }, assertActive: () => undefined };
     t.after(issuePluginCaller(host_plugin, permissions));
     return { actor_id: "owner", project_id: "project-a", audience: "plugin", principal: { kind: "plugin", plugin_uuid: host_plugin.plugin_id }, permissions: ["workspace:read"], plugin_install_id: host_plugin.install_id, host_plugin };
   };
   const holding = plugin(["workspace:read"]), bare = plugin([]);
   // PW-4: the person denied plugins this read, so holding workspace:read lets none through.
-  permissions.denied.add(projectPromptCommandsCapability.capability_id);
+  const withdraw = await permissions.deny(CODING, "project-a", projectPromptCommandsCapability.capability_id);
   await assert.rejects(client.invoke(holding, projectPromptCommandsCapability, { workspace_id: "work" }), { code: "actions.plugin_permission" }, "a deny outweighs the permission held");
-  permissions.denied.clear();
+  await withdraw();
   for (const audience of ["user", "agent"] as const) {
     await assert.rejects(client.invoke({ actor_id: "owner", project_id: "project-a", audience, principal: simulatedPrincipal(audience, "owner"), permissions: ["workspace:read"] }, projectPromptCommandsCapability, { workspace_id: "work" }),
       { code: "actions.forbidden" }, `${audience}: only plugins are offered a project's commands`);

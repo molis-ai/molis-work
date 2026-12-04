@@ -11,6 +11,8 @@ import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
 
 import { hostOwnCall } from "./fixtures/principals.js";
+import { hostPluginPermits } from "./fixtures/plugin-permits.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 const counter: ActionDefinition<{ amount: number }, number> = { capability_id: "host.counter.add", version: 1, operation: "command",
   action: { title: "累计", description: "累计项目值", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "mcp"],
     permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { amount: { type: "integer" } }, required: ["amount"] },
@@ -332,16 +334,19 @@ const broken: ActionDefinition<Record<string, never>, string> = { capability_id:
 const syncCounter: ActionDefinition<number, number> = { capability_id: "host.counter.sync", version: 1, operation: "command",
   action: { ...counter.action, title: "同步累计", audiences: ["plugin"], input_schema: { type: "integer" } } };
 /** A plugin started in a bare Host's project, acting for alice: its synchronous calls present the caller the Host issued it. */
+/** The plugin `pluginCaller` starts. */
+const SYNC_PLUGIN = testPluginUuid("com.example.sync");
 async function pluginCaller(host: Parameters<typeof startPlugin>[0], project: ReturnType<typeof ref>, store: LocalProjectDatabase): Promise<ActionCallContext> {
-  const probe = registerProbe(host.actionRegistry(project), "project"), plugin = callerPlugin("sync", "project");
+  const probe = registerProbe(host.actionRegistry(project), "project"), plugin = callerPlugin("sync");
   await startPlugin(host, project, store, plugin, { actorId: "alice" });
   return callAs(await issuedCaller(probe, plugin, project.project_id), []);
 }
 
 test("every route into an action is settled exactly once, each operation with its own id", async () => {
   const { rows, actionSettled } = settlements();
-  // A bare Host has no permission service: it stands in one that lets the plugin's calls through (batch 113 P 0a).
-  const host = new LocalHost({ runtimeFactory: { open: () => ({ total: 0 }), close: () => {} }, actionSettled, pluginPermits: () => true });
+  // A Home-less Host's own permission chain (batch 113 P 0a): the plugin `pluginCaller` starts is enabled in its space.
+  const permits = hostPluginPermits(SYNC_PLUGIN);
+  const host = new LocalHost({ runtimeFactory: { open: () => ({ total: 0 }), close: () => {} }, actionSettled, pluginPermits: permits.pluginPermits });
   const project = ref("routes"), caller = context("routes"), noted: Array<string | undefined> = [];
   const directory = await mkdtemp(join(tmpdir(), "host-actions-")), store = new LocalProjectDatabase(join(directory, "project.db"));
   const homeRead = { ...counter, capability_id: "host.home.read", action: { ...counter.action, title: "首页读取", scope: "home" as const } };
@@ -385,7 +390,7 @@ test("every route into an action is settled exactly once, each operation with it
     await assert.rejects(host.actionClient(project).invoke(hostOwnCall(project), lookalike, {}), error => error === ownerFailure);
     assert.deepEqual([rows.at(-1)!.code, rows.at(-1)!.refused], ["kernel.capability_missing", undefined]);
     assert.equal(new Set(rows.map(row => row.call_id)).size, rows.length, "operations do not share ids");
-  } finally { await host.close(); store.close(); await rm(directory, { recursive: true, force: true }); }
+  } finally { await host.close(); permits.close(); store.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
 test("a project-client call made while an action is handled belongs to the same operation", async () => {
@@ -408,7 +413,8 @@ test("a project-client call made while an action is handled belongs to the same 
 test("the host's availability policy refuses before dispatch on every route into an action, and each refusal is settled", async () => {
   const { rows, actionSettled } = settlements();
   let policy: ActionAvailability = { available: true }, ran = 0;
-  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, actionAvailability: () => policy, actionSettled, pluginPermits: () => true });
+  const permits = hostPluginPermits(SYNC_PLUGIN);
+  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, actionAvailability: () => policy, actionSettled, pluginPermits: permits.pluginPermits });
   const project = ref("policy"), homeRead = { ...counter, capability_id: "host.home.policy", action: { ...counter.action, scope: "home" as const } };
   const directory = await mkdtemp(join(tmpdir(), "host-actions-")), store = new LocalProjectDatabase(join(directory, "project.db"));
   host.registerAction(counter, () => ++ran);
@@ -426,7 +432,7 @@ test("the host's availability policy refuses before dispatch on every route into
     assert.equal(ran, 0, "no handler was entered");
     assert.deepEqual(rows.slice(setup).map(row => [row.title, row.ok, row.code, row.refused, row.actor_id]), [["累计", false, "actions.plugin_disabled", true, "alice"],
       ["累计", false, "actions.plugin_disabled", true, "local-host"], ["累计", false, "actions.plugin_disabled", true, "alice"], ["同步累计", false, "actions.plugin_disabled", true, "alice"]]);
-  } finally { await host.close(); store.close(); await rm(directory, { recursive: true, force: true }); }
+  } finally { await host.close(); permits.close(); store.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
 test("an id registered only for another project is refused as missing and described by the caller's reference alone", async () => {

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ActionError, requireSynchronous, withControlChecks, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginExecutionControl, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { assertActionInput } from "@molis-ai/molis-work-kernel";
+import { assertActionInput, pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
 import { assertCapturedPluginActionCurrent, currentPluginAction, inPluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActionProvider, pluginActionView } from "./plugin-action-provider.js";
 import { checkedReference, stripPluginDelegatedFields } from "./plugin-action-query.js";
@@ -45,7 +45,7 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
     const { plugin_install_id, host_plugin, ...rawInherited } = original;
     const { allowed_actions: _outerPin, ...unpinned } = rawInherited;
     // A generated home page's list is what it was approved for, not a pin: it stays.
-    const own = plugin && original.principal?.kind === "plugin" && !original.home_page;
+    const own = pluginPrincipalCall(original);
     const inherited = stripPluginDelegatedFields(own ? unpinned : rawInherited);
     const source = () => { grant(); assertCapturedPluginActionCurrent(scope, context); };
     const check = async () => { source(); await original.beforeEffect(); source(); };
@@ -63,7 +63,7 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
       delegated_by: manifest.plugin_uuid, delegated_audience: original.audience, ...(scope.source ? { delegated_action: scope.source } : {}),
       ...(signal ? { signal } : {}), ...(control?.query_only ? { query_only: true as const } : {}), ...withControlChecks(checks, fence),
       validate_permissions: async permissions => { source(); await original.validate_permissions?.(permissions); source(); } };
-    return { caller, check, source, retain: own ? { own_call: true as const } : plugin ? undefined : { audience: "workflow" as const } };
+    return { caller, check, source, retain: plugin ? undefined : { audience: "workflow" as const } };
   };
   return {
     discover: async () => {

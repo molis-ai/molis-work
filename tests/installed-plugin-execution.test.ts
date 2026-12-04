@@ -57,14 +57,14 @@ async function hostWith(t: TestContext, projects: string[]) {
 
 interface PackageAction { body: string; operation?: 'query' | 'command'; permissions?: string[]; input_schema?: Record<string, unknown>; scheduling?: 'concurrent' }
 
-/** A signed code package `pluginId` whose actions are `actions` (capability id → handler body, see `servicesCode`), consuming `consumes`. */
-function codePackage(pluginId: string, options: { permissions: string[]; consumes: string[]; actions: Record<string, PackageAction>; databases?: PluginManifest['databases']; overview?: PluginManifest['overview_projection']; scope?: 'home'; code?: string }) {
+/** A signed code package `pluginId` whose actions are `actions` (capability id → handler body, see `servicesCode`) */
+function codePackage(pluginId: string, options: { permissions: string[]; actions: Record<string, PackageAction>; databases?: PluginManifest['databases']; overview?: PluginManifest['overview_projection']; scope?: 'home'; code?: string }) {
   return signedPackage(newPublisher(), (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = servicesCode(Object.fromEntries(Object.entries(options.actions).map(([id, action]) => [id, action.body])), options.code);
     const common = { scope: 'project', audiences: ['user', 'agent', 'workflow', 'mcp'], subject_kinds: [] } as const;
     return { ...manifest, name: pluginId.slice(0, 8),
       permissions: options.permissions.map(permission => ({ permission, reason: 'fixture' })),
-      capabilities: { provides: [], consumes: options.consumes },
+      capabilities: { provides: [] },
       ...(options.databases ? { databases: options.databases } : {}),
       ...(options.overview ? { overview_projection: options.overview } : {}),
       ...(options.scope ? { runtime: { scope: options.scope } } : {}),
@@ -111,7 +111,7 @@ for (const mode of ['cancelled', 'revoked', 'disabled'] as const) test(`installe
   const { host, refs: [reference], install, rows } = await hostWith(t, [DEMO_PROJECT_ID]);
   const wait = waitProvider(host, reference!);
   t.signal.addEventListener('abort', () => { wait.release.resolve(); }, { once: true });
-  await install(codePackage(CONTROL_ID, { permissions: ['storage:private'], consumes: ['fixture.wait'], actions: {
+  await install(codePackage(CONTROL_ID, { permissions: ['storage:private'], actions: {
     // It waits on another action, so it declares itself concurrent: a switch-off is not queued behind it.
     'control.notes.save': { scheduling: 'concurrent', body: `const out = await services.actions.invoke(${WAIT}, input.text);
       const saved = JSON.parse(services.storage.get("saved") ?? "[]"); saved.push(out); services.storage.set("saved", JSON.stringify(saved)); return out;` },
@@ -153,7 +153,7 @@ for (const mode of ['cancelled', 'revoked'] as const) test(`PLIB-10 S-18 an inst
   const wait = waitProvider(host, reference!);
   t.signal.addEventListener('abort', () => { wait.release.resolve(); }, { once: true });
   // A plugin that ignores a refused wait and writes anyway, with a wait of its own that checks nothing: the write is refused on its own.
-  await install(codePackage(TABLES_ID, { permissions: ['storage:private', TABLES.read_permission, TABLES.write_permission], consumes: ['fixture.wait'], databases: { project: TABLES }, actions: {
+  await install(codePackage(TABLES_ID, { permissions: ['storage:private', TABLES.read_permission, TABLES.write_permission], databases: { project: TABLES }, actions: {
     'tables.notes.save': { permissions: [TABLES.write_permission, TABLES.read_permission], body: `await services.actions.invoke(${WAIT}, input.text).catch(() => null);
       await services.project_database.transaction(async () => {}, tx => { tx.run("INSERT INTO sbxtables_notes (text) VALUES (?)", [input.text]); });
       return services.project_database.get("SELECT text FROM sbxtables_notes WHERE text = ?", [input.text]).text;` },
@@ -194,7 +194,7 @@ test('W3-07-8-02 PG-006 an installed code package reaches the Goal actions only 
   host.actionRegistry(reference!).registerProvider({ provider: { provider_id: 'fixture-probe', title: 'Fixture', kind: 'system', project_id: DEMO_PROJECT_ID }, definitions: [probe],
     handlers: [{ ...probe, handle: async (context, input) => { probed.push({ actor_id: context.actor_id, principal: context.principal, input }); return {}; } }] });
   const forged = { plugin_id: '4195638c-0ef3-4d89-9f95-e97baad5e8c8', actor_id: 'person', install_id: 'builtin' };
-  await install(codePackage(SCOPE_ID, { permissions: ['storage:private', 'goals:read', 'goals:write'], consumes: [goalPluginActions.list.capability_id, ...ids, probe.capability_id], actions: {
+  await install(codePackage(SCOPE_ID, { permissions: ['storage:private', 'goals:read', 'goals:write'], actions: {
     'goalscope.goals.run': { input_schema: { type: 'object', properties: { goal_id: { type: 'string' }, cursor: { type: 'integer', minimum: 0 } }, required: ['goal_id', 'cursor'] }, body: `
       const forged = ${JSON.stringify(forged)}, call = (id, value) => services.actions.invoke({ capability_id: id, version: 1 }, value);
       const listed = await call("goals.list", { limit: 100 }); const calls = []; let forgedActor = null;
@@ -226,7 +226,7 @@ test('W3-07-8-02 PG-006 an installed code package reaches the Goal actions only 
 
 const GRANTS_ID = '341f9f8c-c2a6-422e-bf8a-236c7634b4b2', UNDECLARED_ID = 'c0d5a3b8-6f0e-4c56-9d7a-1b2e3f405162';
 
-test('PG006-01 PG006-03 PG006-05 PW-6 PW-4 S-15 an installed code package reaches a Goal action in its own space as the Host permission service decides, whatever its Manifest consumes or declares; refused once the person denies it, when the action is not open to plugins, or presented as another installation or in another project, and no refusal writes', mac, async t => {
+test('PG006-01 PG006-03 PG006-05 PW-6 PW-4 S-15 an installed code package reaches a Goal action in its own space as the Host permission service decides, whatever its Manifest declares; refused once the person denies it, when the action is not open to plugins, or presented as another installation or in another project, and no refusal writes', mac, async t => {
   const { host, refs: [reference, otherRef], install } = await hostWith(t, [DEMO_PROJECT_ID, 'other-project']);
   const goal_id = 'GRANTED-GOAL', progress = goalPluginActions.progress;
   for (const [projectRef, projectId] of [[reference!, DEMO_PROJECT_ID], [otherRef!, 'other-project']] as const) {
@@ -256,10 +256,10 @@ test('PG006-01 PG006-03 PG006-05 PW-6 PW-4 S-15 an installed code package reache
         return { actor: out?.progress_summary?.actor_id ?? "" }; } catch (error) { return { refused: error.code, message: String(error.message) }; }` },
     [`${prefix}.goals.peek`]: { operation: 'query', body: `await services.actions.invoke(${JSON.stringify({ capability_id: peek.capability_id, version: 1 })}, {}); return true;` },
   });
-  // The first declares and consumes the Goal write; the second consumes it but does not declare goals:write. Neither consumes the Goal
-  // read: what a Manifest consumes or declares no longer decides a call to another provider, the Host's permission service does (113 P 0a).
-  await install(codePackage(GRANTS_ID, { permissions: ['storage:private', 'goals:read', 'goals:write'], consumes: [progress.capability_id, peek.capability_id, agentsOnly.capability_id], actions: actions('goalgrants') }));
-  await install(codePackage(UNDECLARED_ID, { permissions: ['storage:private', 'goals:read'], consumes: [progress.capability_id], actions: actions('goalundeclared') }));
+  // The first declares goals:write; the second does not. What a Manifest declares no longer decides a call to another provider,
+  // the Host's permission service does (113 P 0a; 0b deleted the consumes list).
+  await install(codePackage(GRANTS_ID, { permissions: ['storage:private', 'goals:read', 'goals:write'], actions: actions('goalgrants') }));
+  await install(codePackage(UNDECLARED_ID, { permissions: ['storage:private', 'goals:read'], actions: actions('goalundeclared') }));
   const client = host.actionClient(reference!), caller = revocableCaller(['storage:private']).caller;
   const granted = await operationsOf(client, caller, GRANTS_ID), undeclared = await operationsOf(client, caller, UNDECLARED_ID);
   const initial = await cursors();
@@ -351,12 +351,12 @@ test('X-2a S-extension-host-isolation what the Host hands an installed plugin is
   const partition = { store_name: 'surfacepart', version: 1, read_permission: 'surfacepart:read', write_permission: 'surfacepart:write', schema: 'CREATE TABLE notes (id INTEGER PRIMARY KEY);' };
   const permissions = ['storage:private', project.read_permission, project.write_permission, partition.read_permission, partition.write_permission];
   const walk = { 'surface.notes.walk': { operation: 'query' as const, permissions: [], body: 'return { ...surface({ context, services, caller, input }), services: Object.keys(services) };' } };
-  await install(codePackage(SURFACE_ID, { permissions, consumes: [], code: SURFACE_WALK, databases: { project, partition }, actions: walk }));
+  await install(codePackage(SURFACE_ID, { permissions, code: SURFACE_WALK, databases: { project, partition }, actions: walk }));
   const client = host.actionClient(reference!), caller = { ...person(), permissions };
   const report = await operate(client, caller, await operationsOf(client, caller, SURFACE_ID), 'notes.walk', {}) as { found: string[]; values: number; services: string[] };
   assert.deepEqual(report.found, [], 'no connection or statement in what the plugin was handed');
   for (const library of ['project_database', 'database']) assert.ok(report.services.includes(library), `the walk reached ${library} (${report.services.join(', ')})`);
-  await assert.rejects(install(codePackage(HOME_SURFACE_ID, { permissions, consumes: [], code: SURFACE_WALK, scope: 'home', actions: walk })),
+  await assert.rejects(install(codePackage(HOME_SURFACE_ID, { permissions, code: SURFACE_WALK, scope: 'home', actions: walk })),
     (error: Error) => error instanceof ActionError, 'a package asking for the Home is not installed, so no Home executor hands it anything');
 });
 
@@ -370,7 +370,7 @@ test('UPP-34 113 item 20 S1 an installed code package\'s write through the Exten
   const partition = { store_name: 'ovwpart', version: 1, read_permission: 'ovwpart:read', write_permission: 'ovwpart:write', schema: OVERVIEW_TABLE_SQL };
   const permissions = ['storage:private', partition.read_permission, partition.write_permission];
   const insert = `tx.run("INSERT INTO ${OVERVIEW_TABLE} (kind, row_id, title, status, updated_at) VALUES ('task', ?, ?, 'open', '2026-12-04T09:00:00.000Z')", [input.text, input.text])`;
-  await install(codePackage(OVERVIEW_ID, { permissions, consumes: [], databases: { partition }, overview: { kinds: ['task'] }, actions: {
+  await install(codePackage(OVERVIEW_ID, { permissions, databases: { partition }, overview: { kinds: ['task'] }, actions: {
     'ovw.tasks.add': { permissions, body: `await services.database.transaction(async () => {}, tx => { ${insert}; }); return true;` },
     'ovw.tasks.fail': { permissions, body: `await services.database.transaction(async () => {}, tx => { ${insert}; throw new Error("the body fails after its insert"); });` },
   } }));

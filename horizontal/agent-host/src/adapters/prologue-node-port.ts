@@ -324,7 +324,7 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
       },
       async removeProject(projectId) {
         const owned = parentsFirst(await deps.index.ownedBy(projectId));
-        // Every conversation still open ends and loses its board first; the purges after take the sub-tasks along.
+        // Every conversation still open ends and loses its board first; then each is purged by its own index, parents first.
         for (const index of owned) {
           const ref = { runtime_id: PROLOGUE_RUNTIME_ID, session_id: index.ref.id };
           const session = await deps.runtime.sessions.open(index.ref);

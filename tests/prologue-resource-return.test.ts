@@ -1,4 +1,5 @@
-// 资源池第一步（第 113 批 A 线）：一轮卸出的大输出在窗口过后归还、删项目时对话存下的内容按字节归还。
+// 资源池（第 113 批 A 线）：一轮卸出的大输出在窗口过后归还内存池；存盘内容另计、不占池（用户第 91 条）。
+// 删项目时每条对话按自己的索引交给 SDK 清除，清除决定先存进索引，半途停下的下次照同一份决定清完；按字节撤回由上游 DOP-05/06 守。
 // 用真实的 Prologue 资源存储量字节；时间用 SDK 的假时钟与 node:test 的假定时器推进，不睡。
 
 import assert from "node:assert/strict";
@@ -7,7 +8,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createRoundResourceExpiry, createSessionIndexStore, purgeConversation, ROUND_RESOURCE_WINDOW_MS, type SessionIndex } from "@molis-ai/molis-work-service-agent-host/testing";
+import { createRoundResourceExpiry, createSessionIndexStore, parentsFirst, purgeConversation, ROUND_RESOURCE_WINDOW_MS, type SessionIndex } from "@molis-ai/molis-work-service-agent-host/testing";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
@@ -18,10 +19,10 @@ const app = { appId: "06b0e933-6612-422f-8634-67800f8e9abb", appVersion: "1.0.0"
 interface ResourceRef { kind: "resource"; id: string }
 interface Resources {
   readonly publishedBytes: number;
+  readonly storedBytes: number;
   stage(input: { mediaKind: "text"; byteLength: number; label: string }): { ref: ResourceRef; write(bytes: Uint8Array): void; publish(): unknown; publishDurable(): Promise<unknown> };
   read(ref: ResourceRef, offset: number): unknown;
   readChunk(ref: ResourceRef, offset: number, length: number): Promise<{ bytes: Uint8Array }>;
-  inspect(ref: ResourceRef): unknown;
   revoke(ref: ResourceRef): Promise<unknown>;
 }
 interface TestRuntime { resources: Resources; collectResources(): Promise<unknown>; readClock(): Promise<{ wallTimeMs: number }>; shutdown(): Promise<void> }
@@ -41,7 +42,7 @@ test("a round's large output stays readable through the window, then one collect
   const host = createMemoryHost({ startWallTimeMs: 1_000_000 });
   const runtime: TestRuntime = await createRuntime({ app, host, preset: "local-agent" });
   try {
-    const base = runtime.resources.publishedBytes;
+    const base = runtime.resources.publishedBytes, storedBase = runtime.resources.storedBytes;
     const output = inMemory(runtime, 1000), receipt = await stored(runtime, 500);
     let collecting: Promise<unknown> | undefined;
     const expiry = createRoundResourceExpiry({ resources: runtime.resources, readClock: () => runtime.readClock(), collectResources: () => (collecting = runtime.collectResources()) } as never);
@@ -51,12 +52,14 @@ test("a round's large output stays readable through the window, then one collect
 
     await pass(ROUND_RESOURCE_WINDOW_MS / 2);
     assert.equal(collecting, undefined, "nothing is collected while the window is open");
-    assert.equal(runtime.resources.publishedBytes, base + 1500);
+    assert.equal(runtime.resources.publishedBytes, base + 1000, "the pool counts what is held in memory");
+    assert.equal(runtime.resources.storedBytes, storedBase + 500, "stored content is counted apart and takes no room in the pool");
     assert.ok(runtime.resources.read(output, 0), "someone opening the large output right after the round can still read it");
 
     await pass(ROUND_RESOURCE_WINDOW_MS / 2 + 1);
     assert.ok(collecting, "one collection follows the window");
-    assert.equal(runtime.resources.publishedBytes, base + 500, "the output's bytes went back to the pool");
+    assert.equal(runtime.resources.publishedBytes, base, "the output's bytes went back to the pool");
+    assert.equal(runtime.resources.storedBytes, storedBase + 500);
     assert.throws(() => runtime.resources.read(output, 0), { code: "RESOURCE_NOT_PUBLISHED" });
     assert.equal((await runtime.resources.readChunk(receipt, 0, 10)).bytes.length, 10, "the stored receipt is still there after the window");
     expiry.close();
@@ -85,54 +88,52 @@ test("a collection that fails is tried once more a window later, then nothing st
   expiry.close();
 });
 
-/** A conversation as the purge sees it: one finished run whose events name what it stored. */
-const session = (id: string, events: unknown[], purge: () => Promise<void>) => {
-  const value = { ref: { kind: "session", id }, state: "active", terminalRuns: async () => [{ kind: "run", id: `${id}-run` }], replay: async () => events,
-    previewPurge: async () => ({ session: id }), purge: async () => { await purge(); value.state = "purged"; } };
-  return value;
-};
-
-test("deleting a project's conversation returns what it and its sub-task stored, byte for byte, finishes after a crash and leaves another project's alone", async () => {
+test("deleting a project purges each conversation by its own index, parents first, keeps the purge decision so a purge cut short is finished, and leaves another project's alone", async () => {
   const storageRoot = await mkdtemp(join(tmpdir(), "molis-resource-return-"));
-  let runtime: TestRuntime = await createRuntime({ app, host: createNodeHost({ storageRoot }), preset: "local-agent" });
+  const host = createNodeHost({ storageRoot });
+  const runtime = await createRuntime({ app, host, preset: "local-agent" });
   try {
-    const base = runtime.resources.publishedBytes;
-    const parentReceipt = await stored(runtime, 700), parentOutput = await stored(runtime, 300), childReceipt = await stored(runtime, 200), review = await stored(runtime, 100);
-    // Another project's conversation (a fork's copy would be the same: it is a different session with its own refs).
-    const otherReceipt = await stored(runtime, 60), otherReview = await stored(runtime, 40);
-    assert.equal(runtime.resources.publishedBytes, base + 1400);
+    const store = createSessionIndexStore(host, app.appId);
+    const owner = (project_id: string) => ({ project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" });
+    const [parent, child, other] = [await runtime.sessions.create(), await runtime.sessions.create(), await runtime.sessions.create()];
+    const index = (ref: { kind: "session"; id: string }, project: string, children: Array<{ kind: "session"; id: string }> = []): SessionIndex =>
+      ({ schema: 1, ref, title: "t", owner: owner(project), attempts: [{ task: "t", child_openings: children.map(session => ({ session })) }] }) as never;
+    // The sub-task's index is listed first: the order comes from who opened whom, not from the list.
+    for (const value of [index(child.ref, "gone"), index(parent.ref, "gone", [child.ref]), index(other.ref, "kept")]) await store.save(value);
+    const owned = parentsFirst(await store.ownedBy("gone"));
+    assert.deepEqual(owned.map(one => one.ref.id), [parent.ref.id, child.ref.id]);
 
-    let crash = true;
-    const sessions = new Map(Object.entries({
-      parent: session("parent", [{ type: "command-receipt", receiptRef: parentReceipt }, { type: "tool-result", resourceRef: parentOutput }, { type: "tool-result" }],
-        async () => { if (crash) { crash = false; throw new Error("the host stopped here"); } }),
-      child: session("child", [{ type: "command-receipt", receiptRef: childReceipt }], async () => {}),
-      other: session("other", [{ type: "command-receipt", receiptRef: otherReceipt }], async () => {}),
-    }));
-    const removed: string[] = [];
-    const deps = () => ({ index: { remove: async (id: string) => { removed.push(id); } }, runtime: {
-      resources: runtime.resources, sessions: { open: async (ref: { id: string }) => sessions.get(ref.id) },
-      effects: { readRecovery: async () => ({ effects: [{ proposal: { reviewRef: review, origin: { session: "child" } } }, { proposal: { reviewRef: otherReview, origin: { session: "other" } } }] }) },
-    } }) as never;
-    const index: SessionIndex = { ref: { kind: "session", id: "parent" }, attempts: [{ child_openings: [{ session: { kind: "session", id: "child" } }] }] } as never;
+    // The SDK takes the decision and the Host stops before the purge returns: the session is purged, its index is still there
+    // with the decision it was given, and the next deletion hands the same one back.
+    const given: unknown[] = [];
+    let stop: "before" | "after" | undefined = "after";
+    const sessions = { open: (ref: never) => runtime.sessions.open(ref), purge: async (preview: never) => {
+      given.push(preview);
+      if (stop === "before") { stop = undefined; throw new Error("the host stopped before the purge"); }
+      const receipt = await runtime.sessions.purge(preview);
+      if (stop === "after") { stop = undefined; throw new Error("the host stopped after the purge"); }
+      return receipt;
+    } };
+    const deps = { runtime: { sessions }, index: store } as never;
+    await assert.rejects(purgeConversation(deps, owned[0]!), /stopped after the purge/);
+    const kept = await store.read(parent.ref.id);
+    assert.deepEqual(kept?.purge_preview, given[0], "the decision is in the index before the SDK has it");
+    assert.equal(await runtime.sessions.open(parent.ref), undefined, "the session itself is purged");
+    assert.ok(await runtime.sessions.open(child.ref), "a parent's purge does not take its sub-task along");
+    await purgeConversation(deps, kept!);
+    assert.deepEqual(given[1], given[0], "the purge is finished with the same decision");
+    assert.equal(await store.read(parent.ref.id), undefined, "the index goes last");
 
-    // The Host stops after the bytes went back but before the session was purged: its index stays, so the next deletion finds it.
-    await assert.rejects(purgeConversation(deps(), index), /the host stopped here/);
-    assert.equal(runtime.resources.publishedBytes, base + 100, "the conversation's receipt and output, its sub-task's receipt and its review are returned");
-    assert.deepEqual(removed, []);
-    // The next deletion finishes it; refs already returned are not counted twice.
-    await purgeConversation(deps(), index);
-    assert.equal(runtime.resources.publishedBytes, base + 100);
-    assert.equal(sessions.get("parent")?.state, "purged");
-    assert.deepEqual(removed, ["parent"]);
-    for (const ref of [otherReceipt, otherReview]) assert.ok(runtime.resources.inspect(ref), "another project's conversation keeps what it stored");
+    // A purge refused before the SDK took it leaves the session as it was; the next deletion asks for a fresh decision.
+    stop = "before";
+    await assert.rejects(purgeConversation(deps, owned[1]!), /stopped before the purge/);
+    assert.ok(await runtime.sessions.open(child.ref));
+    await purgeConversation(deps, (await store.read(child.ref.id))!);
+    assert.equal(await runtime.sessions.open(child.ref), undefined);
+    assert.equal(await store.read(child.ref.id), undefined);
 
-    // After a restart the store counts only what is still there.
-    await runtime.shutdown();
-    runtime = await createRuntime({ app, host: createNodeHost({ storageRoot }), preset: "local-agent" });
-    assert.equal(runtime.resources.publishedBytes, base + 100);
-    for (const ref of [parentReceipt, parentOutput, childReceipt, review]) assert.equal(runtime.resources.inspect(ref), undefined);
-    assert.equal((await runtime.resources.readChunk(otherReceipt, 0, 10)).bytes.length, 10);
+    assert.equal((await runtime.sessions.open(other.ref))?.state, "active", "another project's conversation is untouched");
+    assert.ok(await store.read(other.ref.id));
   } finally { await runtime.shutdown(); await rm(storageRoot, { recursive: true, force: true }); }
 });
 

@@ -39,8 +39,13 @@ const STATUS = {
   cancelled: 499, internal: 500, upstream: 502, unavailable: 503, timeout: 504,
 } as const satisfies Record<ActionErrorKind, number>;
 
-/** The runtime's other size limits under the pool's code (`@prologue/sdk` resources, intake, materials, model response). */
+/**
+ * The runtime's other size limits (`@prologue/sdk` resources, intake, materials, model response), and the pool's earlier words
+ * under the earlier code: only RESOURCE_CAPACITY_FULL reads as the pool being full.
+ */
 const POOL_FULL_LOOKALIKES = [
+  "RESOURCE_LIMIT_EXCEEDED: Publishing these resources would pass the total capacity limit.",
+  "RESOURCE_LIMIT_EXCEEDED: Publishing this batch would pass the total resource capacity limit.",
   "RESOURCE_LIMIT_EXCEEDED: A single resource may not exceed 1048576 bytes.",
   "RESOURCE_LIMIT_EXCEEDED: Only 64 staged resources may be open at once.",
   "RESOURCE_LIMIT_EXCEEDED: An intake batch may hold at most 50 items.",
@@ -445,7 +450,7 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
     ["/reconcile", 500, { error: "EFFECT_RECONCILE_REQUIRED: The MODEL_TIMEOUT write timed out", code: "actions.execution_failed" }, "common.error.outcome-unknown"],
     ["/protected", 500, { error: "ROOT_PATH_PROTECTED: That path is read-only on this authorized root.", code: "actions.execution_failed" }, "common.error.path-protected"],
     ["/lease", 500, { error: "STORAGE_UNAVAILABLE: The lease store could not be written.", code: "actions.execution_failed" }, "common.error.storage-unavailable"],
-    ["/pool-full", 500, { error: "RESOURCE_LIMIT_EXCEEDED: Publishing these resources would pass the total capacity limit.", code: "actions.execution_failed" }, "common.error.runtime-room-full"],
+    ["/pool-full", 500, { error: "RESOURCE_CAPACITY_FULL: Publishing these resources would pass the total capacity limit.", code: "actions.execution_failed" }, "common.error.runtime-room-full"],
   ];
   const lookalikes = POOL_FULL_LOOKALIKES.map((error, at) => [`/size-${at}`, { error, code: "actions.execution_failed" }] as const);
   const server = await serveNativeHttp(async (_request, response, url) => {
@@ -499,15 +504,16 @@ test("classifyPrologueStopReason is the single canonical stop-category classifie
     ["EFFECT_RECONCILE_REQUIRED: The write timed out; its outcome is unknown.", "outcome-unknown"],
     ["ROOT_PATH_PROTECTED: That path resolves to a credential file and is not reachable through the workspace.", "path-protected"],
     ["STORAGE_UNAVAILABLE: The lease store could not be read.", "storage-unavailable"],
-    // What the Home handles at once filled the pool: only the pool's own messages name the total capacity.
-    ["RESOURCE_LIMIT_EXCEEDED: Publishing this resource would pass the total capacity limit.", "room-full"],
-    ["RESOURCE_LIMIT_EXCEEDED: Publishing this batch would pass the total resource capacity limit.", "room-full"],
+    // What the Home handles at once filled the pool, in memory or on disk: the runtime's own code.
+    ["RESOURCE_CAPACITY_FULL: Publishing this resource would pass the total capacity limit.", "room-full"],
+    ["RESOURCE_CAPACITY_FULL: Publishing this batch would pass the total resource capacity limit.", "room-full"],
+    ["RESOURCE_CAPACITY_FULL: Publishing this resource would pass the stored capacity limit.", "room-full"],
     ["ordinary domain message", null],
   ];
   for (const [reason, expected] of cases) {
     assert.equal(classifyPrologueStopReason(reason), expected, reason);
   }
-  // The runtime's other size limits share the code and keep their earlier words.
+  // The runtime's other size limits, and the pool's earlier words under the earlier code, are not the pool being full.
   for (const reason of POOL_FULL_LOOKALIKES) assert.notEqual(classifyPrologueStopReason(reason), "room-full", reason);
 });
 

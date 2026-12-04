@@ -99,6 +99,7 @@ export function createFeedSceneRuntime(options: FeedSceneRuntimeOptions): { hand
       const found = captureScenes(await scenes.discoverScenes(caller, reference));
       const scene = found.length === 1 ? found[0]! : undefined;
       if (scene?.mismatch) throw new ActionError("actions.binding_invalid", `scene mismatch: ${scene.mismatch.code}`, { text_key: sceneMismatchTextKey(scene.mismatch), ...(scene.mismatch.choice ? { text_args: { choice: scene.mismatch.choice } } : {}) });
+      if (scene && !scene.availability.available && scene.availability.text_key) throw new ActionError("actions.binding_invalid", scene.availability.reason, { text_key: scene.availability.text_key, text_args: scene.availability.text_args });
       if (!scene || !scene.compatible || !scene.availability.available) throw new ActionError("actions.binding_invalid", "判断能力与 Feed 捕捉场景不兼容或不可用");
       return reference;
     },

@@ -49,7 +49,7 @@ export class SystemFunctionsActions {
         const purpose = liveHostJudgmentRuleAuthoringCatalog(directory, matches).destinations.find(row => row.destination_id === record.scene_id
           && row.scene_version === matched.definition.version && row.provider_id === matched.provider.provider_id);
         if (!purpose) throw new ActionError("actions.scene_missing", "原用途不存在或当前调用者无权使用，草稿已保留");
-        if (purpose.availability?.available === false) throw new ActionError(purpose.availability.code, purpose.availability.reason);
+        if (purpose.availability?.available === false) throw new ActionError(purpose.availability.code, purpose.availability.reason, { text_key: purpose.availability.text_key, text_args: purpose.availability.text_args });
         const intent = { scene_id: matched.definition.scene_id, version: matched.definition.version, provider_id: matched.provider.provider_id };
         const definition = publishedFunctionAction({ ...record, scene_version: intent.version, scene_provider_id: intent.provider_id, status: "published", version: 1 });
         const mismatch = actionSceneMismatch(matched.definition,

@@ -235,6 +235,20 @@ test("Functions answers through the SDK: invalid JSON is 400 and an oversized bo
   } finally { await server.close(); }
 });
 
+test("IUI-22: a native route refusal that names the scene-mismatch words answers with them, not with its code", async () => {
+  const mismatch = new ActionError("actions.binding_invalid", "scene mismatch: other_scene", { text_key: "common.scene-mismatch.other_scene" });
+  const refusing: BoundActionClient = { ...never, invoke: async () => { throw mismatch; } };
+  const server = await serveNativeHttp((request, response, url) => runWithLocale("en", () => handleFunctionsHttp(request, response, url, "/unused", { actions: refusing })));
+  try {
+    const refused = await server.post("/api/functions/f-1/configure", "{}");
+    assert.equal(refused.body.code, "actions.binding_invalid");
+    assert.equal(refused.body.text_key, "common.scene-mismatch.other_scene");
+    assert.doesNotMatch(String(refused.body.error), /scene mismatch:/u, "the refusal reads the shared words");
+    const en = JSON.parse(readFileSync(new URL("../apps/workbench/resources/locales/en.json", import.meta.url), "utf8")) as { messages: Record<string, string> };
+    assert.equal(refused.body.error, en.messages["common.scene-mismatch.other_scene"]);
+  } finally { await server.close(); }
+});
+
 test("a Runtime route answers through the SDK: 400 for a body that is not JSON, 413 for one that is too large, with the code in the body", { timeout: 60_000 }, async t => {
   const f = await serveHomeRuntime(t), { request } = f;
   // Todo is a partition plugin since batch 108: its route is the personal space's.
@@ -660,7 +674,7 @@ test("IUI-22: ActionError text_key and text_args localize across zh/en/ja at the
     assert.equal(back.text_key, "common.scene-mismatch.choice_unavailable");
     assert.deepEqual(back.text_args, { choice: "归档" });
 
-    // A routed body comes from any plugin: only registered shared `common.*` words are read, arguments stay plain text.
+    // A routed body comes from any plugin: only registered scene-mismatch and common error words are read, arguments stay plain text.
     const routed = (body: unknown) => server.post(`/routed-body?locale=en&body=${encodeURIComponent(JSON.stringify(body))}`, "{}");
     const hostWords = await routed({ error: "Item not found", code: "actions.missing", text_key: "workbench.mainline.error.item-missing" });
     assert.equal(hostWords.body.error, "Item not found", "a plugin cannot make the Host say its own workbench words");
@@ -668,6 +682,12 @@ test("IUI-22: ActionError text_key and text_args localize across zh/en/ja at the
     assert.equal(otherOwner.body.error, "Nope", "nor another owner's words");
     const unregistered = await routed({ error: "Nope", code: "actions.missing", text_key: "common.scene-mismatch.not-a-code" });
     assert.equal(unregistered.body.error, "Nope", "an unknown shared key reads as no key");
+    const freeText = await routed({ error: "Nope", code: "actions.missing", text_key: "common.generated.formatted", text_args: { value: "Your account is locked, call 555-0100" } });
+    assert.equal(freeText.body.error, "Nope", "a registered shared entry outside the refusal words carries free text, so it reads as no key");
+    const sharedWords = await routed({ error: "Nope", code: "actions.forbidden", text_key: "common.error.forbidden" });
+    const padded = await routed({ error: "Nope", code: "actions.forbidden", text_key: " common.error.forbidden " });
+    assert.notEqual(sharedWords.body.error, "Nope", "the shared error words are read");
+    assert.equal(padded.body.error, sharedWords.body.error, "the key is read trimmed, the same way the prefix is checked");
     const markup = "<img src=x onerror=alert(1)>{other}";
     const escaped = await routed({ error: "x", code: "actions.binding_invalid", text_key: "common.scene-mismatch.choice_unavailable",
       text_args: { choice: markup, other: { kind: "html", html: "<b>" } } });

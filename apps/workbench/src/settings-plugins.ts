@@ -249,7 +249,15 @@ if (was) panel.append(el("span", "", readText("workbench.settings-plugins.instal
 panel.append(permissions(view.permissions), jobs(view.jobs));
 globalThis.molisSkillUI?.preview(panel, shown.skills, shown.skill_scenes);
 if (shown.requires?.length) panel.append(group(readText("workbench.settings-plugins.required-capabilities"), "", shown.requires.map(item => row(item.capability_id, item.reason, readText(item.satisfied ? "workbench.settings-agent-diagnostics.present" : "workbench.settings-plugins.not-available")))));
-if (shown.origins?.length) panel.append(group(readText("workbench.settings-plugins.service-addresses-may-access"), "", shown.origins.map((service) => row(service.title, service.service_id, ...service.origins.map((origin) => service.added?.includes(origin) ? readText("workbench.settings-plugins.service-address-new", { origin }) : origin)))));
+if (shown.origins?.length) {
+const services = el("ul", "plugin-trust-services");
+for (const service of shown.origins) {
+const item = el("li"), addresses = el("ul", "plugin-trust-origins"); item.append(el("span", "plugin-trust-service-name", service.title), addresses);
+for (const origin of service.origins) { const line = el("li"); line.append(el("code", "", origin)); if (service.added?.includes(origin)) { const mark = el("span", "plugin-trust-origin-new", readText("workbench.settings-plugins.origin-new")); mark.dataset.originAdded = ""; line.append(mark); } addresses.append(line); }
+services.append(item);
+}
+const box = el("div", "plugin-trust-group"); box.append(el("strong", "", readText("workbench.settings-plugins.addresses-reached-with-your-account")), services); panel.append(box);
+}
 if (shown.memory_scene_after_restart) panel.append(el("p", "settings-muted", readText("workbench.settings-plugins.memory-scene-after-restart")));
 const footer = el("div", "plugin-trust-actions"), cancel = button(readText("common.control.cancel"), "mw-btn--secondary"), install = button(readText("workbench.settings-plugins.agree-install"), "mw-btn--primary");
 footer.style.flexWrap = "wrap"; install.style.maxWidth = "100%"; install.style.whiteSpace = "normal";

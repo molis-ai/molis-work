@@ -476,7 +476,7 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **`plugin-runtime`：** 新导出 `createSourceAccountClient(port, call)` 与类型 `SourceAccountPort`，每个请求前跑这次调用的 `current()`、`beforeEffect()`。
   - **`plugin-sdk` 的 `connectionDeclarationProblems`：** 加第四个参数 `integrates`（默认 `false`）：声明了 `integrations` 的 Manifest 可以只写 `connections:use` 不写槽；别的插件照旧要写槽。
   - **`apps/local-host`：** 新导出 `sourceAccountRequests` 与类型 `SourceAccountCall`（宿主内部与测试用）。
-  - **安装预览：** 安装预览恢复 `origins` 字段（每项 `service_id`、`title`、`origins`，只列平台请求表没有的服务；X-2a 暂撤），设置页确认单加回一行与三语词条 `workbench.settings-plugins.service-addresses-may-access`。换版时每项多一个可选 `added`：相对已装版本新增的来源，确认单在这些来源后标「新增」（三语词条 `workbench.settings-plugins.service-address-new`）；本人确认前它们收不到请求。
+  - **安装预览：** 安装预览恢复 `origins` 字段（每项 `service_id`、`title`、`origins`，只列平台请求表没有的服务；X-2a 暂撤），设置页确认单加回一组「会带着你连接的账号访问这些地址」（三语词条 `workbench.settings-plugins.addresses-reached-with-your-account`），每个服务一个有边界的容器：服务名一行、每个来源等宽各占一行，不显示服务 ID。换版时每项多一个可选 `added`：相对已装版本新增的来源，确认单在这些来源后标「新增」（三语词条 `workbench.settings-plugins.origin-new`）；本人确认前它们收不到请求。
   - **对调用方：** 仓内调用方同批改完；插件作者写 `control.account?.request(...)` 即可，不写的不受影响。自带驱动的 `ConnectorSourceAccount.credential()` 留到 N9 删。不新增错误码。
   - **快照：** `pnpm api:update` 重生 `tooling/gates/api/contracts/services/connector-host.txt`。
 - **2026-12-04 第 113 批 U 线（#2577）：切换界面语言改为整页重新加载，删原地重绘的合同**（[瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) §5.9 第 93 条）

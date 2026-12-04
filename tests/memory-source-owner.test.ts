@@ -149,7 +149,9 @@ test("MEM-35: a canonical original stays one source across continuation/restart 
   assert.equal(pending[0]!.candidate_id, firstLearning.learned[0]!.candidate_id);
   assert.notEqual(pending[0]!.candidate_id, candidate.candidate_id);
   assert.equal(pending[0]!.basis, "explicit");
-  const rawCandidates = () => f.adapter.memory!.withCaller({ ...f.caller, consumer: "ui", person: true }).candidates.list("user", actor);
+  // list promises no order: within one process it follows creation, after reopen rows load by id; compare whole records by id.
+  const rawCandidates = async () => [...await f.adapter.memory!.withCaller({ ...f.caller, consumer: "ui", person: true }).candidates.list("user", actor)]
+    .sort((a, b) => a.candidate_id < b.candidate_id ? -1 : a.candidate_id > b.candidate_id ? 1 : 0);
   const before = await rawCandidates(); assert.equal(before.length, 2);
   assert.deepEqual(before.find(entry => entry.candidate_id === pending[0]!.candidate_id)!.sources, candidate.sources);
   const unchanged = async (operation_id: string) => {

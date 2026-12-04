@@ -8,7 +8,7 @@ const caller = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON
   current_scene: "common", purpose: "management", operation_id });
 const where = { scope: "personal" as const, owner: LOCAL_PERSON_ACTOR_ID };
 
-test("MEM-40: management pages hide accepted pending deletion before and after reopen, and do not report a physical total as exact", async t => {
+test("MEM-40: management pages hide accepted pending deletion before and after reopen, and their total never counts it", async t => {
   const f = await memoryServiceHome(t, { projects: [] });
   let service = await f.open();
   const forgotten = (await service.write(caller("forgotten"), { scope: "personal", text: "不能再出现的管理页正文", kind: "preference" })).memory!;
@@ -23,10 +23,12 @@ test("MEM-40: management pages hide accepted pending deletion before and after r
   });
   for (let reopen = 0; reopen < 2; reopen++) {
     if (reopen) { await f.close(); service = await f.open(); }
-    assert.equal((await f.raw().list(where.scope, where.owner)).length, 2, "real encrypted storage still contains the pending body");
+    // Forgetting takes effect as a bodiless tombstone before the interrupted removal: real storage already lists only what is kept.
+    assert.deepEqual((await f.raw().list(where.scope, where.owner)).map(entry => entry.memory_id), [retained.memory_id], "the pending body is already gone from storage");
     const page = await service.page(caller("read"), { scope: "personal" });
     assert.deepEqual(page.items.map(item => item.memory_id), [retained.memory_id]);
-    assert.deepEqual(page.total, { kind: "unknown" });
+    // The tombstone is not a kept entry, so the one scope read whole is an exact total of what is kept, never the physical count.
+    assert.deepEqual(page.total, { kind: "exact", value: 1 });
     assert.equal(JSON.stringify(page).includes(forgotten.text), false);
     assert.equal(page.exhausted, true);
   }

@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, StatementSync } from "node:sqlite";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
-import { memoryServiceHome, observeMemoryBackend, originalMemorySources, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
+import { memoryServiceHome, observeMemoryBackend, originalMemorySources, purgeCandidate, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
 
 const caller = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui", person: true,
   current_scene: "common", purpose: "management", operation_id });
@@ -22,8 +22,10 @@ test(`A4-M core: ${selection_mode} keeps its own candidate association semantics
   const kept = await service.accept(caller("accept"), suggested.candidate_id);
   assert.ok(kept.memory);
   const note = f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(one => one.candidate_id === suggested.candidate_id)!;
-  const candidate = (await f.raw().candidates.list(where.scope, where.owner)).find(one => one.candidate_id === suggested.candidate_id)!;
-  assert.equal(candidate.meta.classification?.lifecycle, "long-term");
+  // One table: accepting turns the suggestion itself into the memory; only the App's management note keeps the association.
+  assert.equal(kept.memory.memory_id, suggested.candidate_id);
+  assert.equal((await f.raw().candidates.list(where.scope, where.owner)).some(one => one.candidate_id === suggested.candidate_id), false);
+  const candidate = { candidate_id: note.candidate_id, version: note.version };
   assert.equal(note.memory_id, kept.memory.memory_id);
   const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
     install_id: "coding", workspace: "none", role_id: "coding", title: "Only the formal memory moves to Session" });
@@ -31,7 +33,7 @@ test(`A4-M core: ${selection_mode} keeps its own candidate association semantics
   const raw = f.raw(who), original = (await raw.list(where.scope, where.owner)).find(one => one.memory_id === kept.memory!.memory_id)!;
   const formal = await raw.setMeta({ ...where, memory_id: original.memory_id, expected_version: original.version, operation_id: "classify-formal",
     meta: { ...original.meta, classification: { scenes: ["coding"], lifecycle: "session" }, session_ref: { kind: "session", id: session.session_id, revision: 1 } } });
-  assert.equal((await f.raw().candidates.list(where.scope, where.owner)).find(one => one.candidate_id === candidate.candidate_id)!.meta.classification?.lifecycle, "long-term");
+  assert.equal((await f.raw().candidates.list(where.scope, where.owner)).some(one => one.candidate_id === candidate.candidate_id), false);
   assert.ok(f.ledger().revisions(formal.memory_id).length);
   const use = { memory_id: formal.memory_id, receipt_id: "observed-before-forgetting", at: new Date().toISOString(), consumer: "coding" as const,
     title: "Original dispatch", work_id: null, state: "response-observed" as const };
@@ -72,7 +74,7 @@ test(`A4-M core: ${selection_mode} keeps its own candidate association semantics
     } finally { persisted.close(); }
     assert.ok(f.ledger().changesOf(formal.memory_id).every(one => one.text === "" && one.reason === null && !one.undoable));
     assert.throws(() => f.ledger().addRevision(formal.memory_id, { ...f.ledger().revisions(formal.memory_id)[0]!, version: 99 }), { code: "memory.conflict" });
-    assert.deepEqual((await f.raw().candidates.list(where.scope, where.owner)).find(one => one.candidate_id === candidate.candidate_id), candidate);
+    assert.equal((await f.raw().candidates.list(where.scope, where.owner)).some(one => one.candidate_id === candidate.candidate_id), false);
     assert.deepEqual(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(one => one.candidate_id === candidate.candidate_id), note);
     assert.equal((await service.candidates(caller("management-after-exact"))).some(one => one.candidate_id === candidate.candidate_id), false,
       "accepted candidate history stays retained without becoming a pending suggestion again");
@@ -102,7 +104,7 @@ test("A4-M core: an exact candidate-only decision does not expand through supers
   const fixed = { selection_mode: "exact-identities" as const, ...where, actor_id: LOCAL_PERSON_ACTOR_ID,
     operation_id: "candidate-only", memories: [], candidates: [{ candidate_id: selected.candidate_id, version: selected.version }], source_event_ids: [] };
   const decision = f.ledger().forgetting.accept(fixed);
-  await f.raw().candidates.purge({ ...where, candidate_id: selected.candidate_id, expected_version: selected.version, operation_id: "candidate-physical" });
+  await purgeCandidate(f.raw(), { ...where, candidate_id: selected.candidate_id, expected_version: selected.version, operation_id: "candidate-physical" });
   f.ledger().dropCandidate(selected.candidate_id);
   assert.throws(() => f.ledger().saveCandidate(notes.find(one => one.candidate_id === selected.candidate_id)!), { code: "memory.conflict" });
   await f.close(); await f.open();
@@ -121,18 +123,19 @@ test("A4-M core: SDK acceptance before ledger settlement cannot first record a r
   const addRevision = t.mock.method(f.ledger(), "addRevision", () => { throw new Error("SDK accepted; original ledger transaction interrupted"); });
   await assert.rejects(service.accept(caller("accept"), suggested.candidate_id), /ledger transaction interrupted/);
   addRevision.mock.restore();
-  const candidate = (await f.raw().candidates.list(where.scope, where.owner)).find(one => one.candidate_id === suggested.candidate_id)!;
-  assert.equal(candidate.state, "accepted"); assert.ok(candidate.memory_id);
-  const formal = (await f.raw().list(where.scope, where.owner)).find(one => one.memory_id === candidate.memory_id)!;
+  assert.equal((await f.raw().candidates.list(where.scope, where.owner)).some(one => one.candidate_id === suggested.candidate_id), false,
+    "the SDK accepted: the suggestion is now the formal entry, under the same id");
+  const formal = (await f.raw().list(where.scope, where.owner)).find(one => one.memory_id === suggested.candidate_id)!;
+  assert.ok(formal);
   assert.deepEqual(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(one => one.candidate_id === suggested.candidate_id), pending);
   const accepted = f.ledger().forgetting.accept({ selection_mode: "exact-identities", ...where, actor_id: LOCAL_PERSON_ACTOR_ID,
     operation_id: "exact-before-late-ledger", memories: [{ memory_id: formal.memory_id, version: formal.version }], candidates: [], source_event_ids: [] });
   await f.raw().remove({ ...where, memory_id: formal.memory_id, expected_version: formal.version, operation_id: "physical-exact" });
   f.ledger().forget(formal.memory_id, accepted.selection_mode);
-  assert.throws(() => f.ledger().saveCandidate({ ...pending, version: candidate.version, state: "accepted", memory_id: formal.memory_id }), { code: "memory.conflict" });
+  assert.throws(() => f.ledger().saveCandidate({ ...pending, version: formal.version, state: "accepted", memory_id: formal.memory_id }), { code: "memory.conflict" });
   await assert.rejects(service.accept(caller("accept"), suggested.candidate_id));
   assert.deepEqual(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(one => one.candidate_id === suggested.candidate_id), pending);
-  assert.deepEqual((await f.raw().candidates.list(where.scope, where.owner)).find(one => one.candidate_id === candidate.candidate_id), candidate);
+  assert.equal((await f.raw().candidates.list(where.scope, where.owner)).some(one => one.candidate_id === suggested.candidate_id), false);
   assert.equal((await f.raw().list(where.scope, where.owner)).some(one => one.memory_id === formal.memory_id), false);
 });
 
@@ -174,7 +177,11 @@ test("MEM-40: accepted pending cleanup hides formal and candidate bodies from pu
     why: "候选仍在等待本人决定", from: "gate", supersedes: saved.memory!.memory_id });
   let attempted = 0;
   const deleting = new MemoryService({ ledger: f.ledger(), backend: observeMemoryBackend(f.raw(), bound => ({ ...bound,
-    candidates: { ...bound.candidates, purge: async () => { attempted++; throw new Error("physical cleanup interrupted before SDK effect"); } },
+    // One table: a waiting suggestion is cleaned like an entry, tombstone first; fail there, before any SDK effect.
+    tombstone: async input => {
+      if (input.memory_id !== candidate.candidate_id) return bound.tombstone(input);
+      attempted++; throw new Error("physical cleanup interrupted before SDK effect");
+    },
   })) });
   const request = { action: "remove" as const, memory_id: saved.memory!.memory_id, expected_version: saved.memory!.version };
   await assert.rejects(deleting.change(caller("forget"), request), error => {
@@ -225,9 +232,8 @@ test("MEM-40: a linked candidate changing while the final formal read waits must
   const pending = deleting.change(caller("forget"), request).then(() => ({ outcome: "completed" }), error => ({
     outcome: "rejected", code: error.code, details: error.details }));
   await entered;
-  const changed = await f.raw().candidates.discard({ ...where, candidate_id: candidate.candidate_id,
+  await f.raw().candidates.close({ ...where, candidate_id: candidate.candidate_id,
     expected_version: candidate.version, operation_id: "discard" });
-  assert.equal(changed.version, candidate.version + 1);
   release();
   const first = await pending;
   const retry = await service.change(caller("forget"), request).then(() => ({ outcome: "completed" }), error => ({
@@ -235,7 +241,7 @@ test("MEM-40: a linked candidate changing while the final formal read waits must
   const persisted = f.ledger().forgetting.read().decisions;
   const retained = (await f.raw().candidates.list(where.scope, where.owner)).find(one => one.candidate_id === candidate.candidate_id);
   t.diagnostic(JSON.stringify({ first, retry, decisions: persisted.length, selectedVersion: persisted[0]?.candidates[0]?.version,
-    currentVersion: retained?.version, currentState: retained?.state }));
+    currentVersion: retained?.version }));
   assert.deepEqual(persisted, [], "a stale fixed candidate version must not become a durable deletion decision");
 });
 
@@ -244,20 +250,13 @@ test("MEM-40: the same owner observes an actual in-flight Memory write, settles 
   const saved = await service.write(caller("write"), { scope: "personal", text: "原来版本", kind: "preference" });
   const memory = f.memory().withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui", person: true,
     current_scene: "common", purpose: "management" });
-  const old = await memory.observeWrites(), prepare = DatabaseSync.prototype.prepare;
-  const database = fs.realpathSync(join(f.home, "agent-runtime", "records.sqlite"));
-  const atSelectedWrite = (effect: () => void) => t.mock.method(DatabaseSync.prototype, "prepare", function(this: DatabaseSync, sql: string) {
-    const statement = prepare.call(this, sql);
-    if (sql === "INSERT INTO records(kind,id,envelope) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET envelope=excluded.envelope"
-      && prepare.call(this, "PRAGMA database_list").all().find(row => row.name === "main")?.file === database) {
-      const run = statement.run;
-      t.mock.method(statement, "run", function(this: typeof statement, ...values: Parameters<typeof run>) {
-        if (values[0] === "io.molis.work~memories" && values[2] instanceof Uint8Array
-          && JSON.parse(Buffer.from(values[2]).toString("utf8")).metadata?.rowId === saved.memory!.memory_id) effect();
-        return run.apply(this, values);
-      });
-    }
-    return statement;
+  const old = await memory.observeWrites(), run = StatementSync.prototype.run;
+  // The SDK prepares its statements when the store opens; the probe sits on the selected row's actual UPSERT run.
+  const atSelectedWrite = (effect: () => void) => t.mock.method(StatementSync.prototype, "run", function(this: StatementSync, ...values: Parameters<typeof run>) {
+    if (this.sourceSQL === "INSERT INTO records(kind,id,envelope) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET envelope=excluded.envelope"
+      && values[0] === "io.molis.work~memories" && values[2] instanceof Uint8Array
+      && JSON.parse(Buffer.from(values[2]).toString("utf8")).metadata?.rowId === saved.memory!.memory_id) effect();
+    return run.apply(this, values);
   });
   let during: Promise<unknown> | undefined, visited = 0;
   const fault = atSelectedWrite(() => {
@@ -434,7 +433,7 @@ test("MEM-40: first selection includes a real cleared SDK candidate whose source
   const saved = await service.write(caller("write"), { scope: "personal", text: source.text, kind: "preference" }, { originals: [source.text], sources: refs });
   const candidate = await service.propose({ ...caller("candidate"), source_use: "explicit" }, { scope: "personal", text: "仅有来源关联的旧候选正文", kind: "preference",
     basis: "inferred", why: "来源投影等待补清理", from: "gate" }, { sources: refs });
-  await f.raw().candidates.purge({ ...where, candidate_id: candidate.candidate_id, expected_version: candidate.version, operation_id: "sdk-cleared" });
+  await purgeCandidate(f.raw(), { ...where, candidate_id: candidate.candidate_id, expected_version: candidate.version, operation_id: "sdk-cleared" });
   assert.equal((await f.raw().candidates.list(where.scope, where.owner)).some(one => one.candidate_id === candidate.candidate_id), false);
   assert.equal(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(one => one.candidate_id === candidate.candidate_id)?.text, "仅有来源关联的旧候选正文");
   assert.equal((await service.change(caller("forget"), { action: "remove", memory_id: saved.memory!.memory_id, expected_version: saved.memory!.version })).memory, null);

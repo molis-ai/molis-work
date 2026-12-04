@@ -56,7 +56,7 @@ test("A4-M protected Coding and Assistant manage only their canonical Session an
   const { codingProductHost } = await import("./fixtures/coding-product-host.js");
   const { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
   const { untilSetup } = await import("./fixtures/connector-assistant-model.js");
-  const f = await codingProductHost(t, () => cogniaModelResponse("已完成。"), { loopbackProvider: true });
+  const f = await codingProductHost(t, () => cogniaModelResponse("已完成。"));
   const prefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8", project = f.project.project_id;
   const created = await f.call<{ session: { session_id: string } }>(project, prefix + "/sessions", { title: "Original business Session" });
   assert.equal(created.status, 200, JSON.stringify(created.body));
@@ -118,7 +118,7 @@ test("A4-M protected Coding and Assistant manage only their canonical Session an
 
 test("A4-M global selected-remove and scope-clear retain their existing person selection and related-decision chain", { timeout: 60_000 }, async t => {
   const { codingProductHost } = await import("./fixtures/coding-product-host.js"), { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
-  const f = await codingProductHost(t, () => cogniaModelResponse("已完成。"), { loopbackProvider: true }), project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  const f = await codingProductHost(t, () => cogniaModelResponse("已完成。")), project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const created = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", { title: "Existing global deletion scope" });
   const id = created.body.session.session_id, base = `/api/memory/sessions/coding/4195638c-0ef3-4d89-9f95-e97baad5e8c8/${id}`;
   const run = await f.call<{ run: { ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef } }>(project, coding + `/sessions/${id}/runs`, {
@@ -181,7 +181,7 @@ test("A4-M global selected-remove and scope-clear retain their existing person s
 
 test("bound single remove replays the same complete HTTP body and refuses other Session, new operation and changed version", { timeout: 60_000 }, async t => {
   const { codingProductHost } = await import("./fixtures/coding-product-host.js"), { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
-  const f = await codingProductHost(t, () => cogniaModelResponse("已完成。"), { loopbackProvider: true }), project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  const f = await codingProductHost(t, () => cogniaModelResponse("已完成。")), project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const open = async (title: string) => {
     const record = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", { title });
     const id = record.body.session.session_id, started = await f.call<{ run: { ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef } }>(project, coding + `/sessions/${id}/runs`, {
@@ -237,7 +237,7 @@ test("accepted bound removal is discoverable on its bound page and the reopened 
   const { ensureSystemAgentService, MolisWorkLocalHost, workspaceRefFor } = await import("@molis-ai/molis-work-app-local-host");
   const { withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop"), { createSingleHomeTestWebServer } = await import("./fixtures/local-web-core.js");
   const { inspectMemoryForgetting } = await import("@molis-ai/molis-work-storage"), { LocalHostHttpClient } = await import("@molis-ai/molis-work-test-kit/local-host-http");
-  const f = await codingProductHost(t, () => cogniaModelResponse("已完成。"), { loopbackProvider: true }), project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  const f = await codingProductHost(t, () => cogniaModelResponse("已完成。")), project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const created = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", { title: "Discover original removal after reopening" });
   const id = created.body.session.session_id, base = `/api/memory/sessions/coding/4195638c-0ef3-4d89-9f95-e97baad5e8c8/${id}`;
   const run = await f.call<{ run: { ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef } }>(project, coding + `/sessions/${id}/runs`, {
@@ -318,7 +318,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
         evidence: data.sources.map(source => ({ source_id: source.id, quote: source.text })),
       }],
     }));
-  }, { loopbackProvider: true, pluginFixtures: { project: [alt.definition] } });
+  }, { pluginFixtures: { project: [alt.definition] } });
 
   const project = f.project.project_id;
   const projectRef = { project_id: project, storage_key: f.project.database_path };
@@ -448,7 +448,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   });
   assert.equal(altMem.status, 200, JSON.stringify(altMem.body));
 
-  // Verify authorizePurgeInspection refuses cross-plugin owner even when both share `memory_scene: "coding"`.
+  // Verify the Session deletion's authorization refuses a cross-plugin owner even when both share `memory_scene: "coding"`.
   const policyOwner: import("@molis-ai/molis-work-app-local-host").MemoryRuntimePolicyOwner = {
     alive: () => true,
     projectExists: async () => true,
@@ -468,17 +468,17 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
       target: { kind: "coding", id: sharedBusinessId, project_id: project, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
     },
   };
-  const purgeReq: Parameters<NonNullable<typeof runtimePolicy.authorizePurgeInspection>>[1] = {
-    appId: "io.molis.work",
-    purpose: "session-preview",
-    kind: "memory",
+  // A Session deletion is one delete operation naming the Session; the owner comes from the Session index, never the request.
+  const purgeReq = {
+    appId: "io.molis.work", action: "write", operation: "delete", origin: "app",
     context: { consumer: "ui", currentScene: "coding", purpose: "management", sessionRef: { kind: "session", id: codingRun.body.run.ref.session_id, revision: 1 } },
-    selection: { kind: "session", sessionRef: { kind: "session", id: codingRun.body.run.ref.session_id, revision: 1 }, operationId: "op-1" },
-  };
-  assert.equal(await runtimePolicy.authorizePurgeInspection!(codingCaller, purgeReq,
-    { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding-install" }), true);
-  assert.equal(await runtimePolicy.authorizePurgeInspection!(codingCaller, purgeReq,
-    { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, plugin_id: ALT_CODER_PLUGIN_ID, install_id: altInstallId }), false,
+    scopes: [{ scope: "project", owner: project }],
+    purgeSelection: { kind: "session", sessionRef: { kind: "session", id: codingRun.body.run.ref.session_id, revision: 1 }, operationId: "op-1" },
+  } as Parameters<typeof runtimePolicy.authorize>[1];
+  assert.equal((await runtimePolicy.authorize(codingCaller, purgeReq, { owner:
+    { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding-install" } })).allowed, true);
+  assert.equal((await runtimePolicy.authorize(codingCaller, purgeReq, { owner:
+    { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, plugin_id: ALT_CODER_PLUGIN_ID, install_id: altInstallId } })).allowed, false,
     "purge inspection cannot cross into another plugin declaring the same scene");
 
   // Clear Alt Coder session memories: Coding's session memory survives untouched.

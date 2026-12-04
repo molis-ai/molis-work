@@ -40,8 +40,16 @@ export const MEMORY_FORMAL_KINDS: readonly MemoryFormalKind[] = ["preference", "
 export type MemorySource = "said" | "accepted" | "auto" | "imported" | "manual" | "plugin";
 /** What it rests on: the person said so; they said so in two different works; or it was only inferred. */
 export type MemoryBasis = "explicit" | "repeated" | "inferred";
-/** Active; switched off (kept, never recalled); paused because what it rests on is gone. Deleted ones do not exist. */
-export type MemoryState = "active" | "disabled" | "paused";
+/** Active, or switched off (kept, never recalled). Deleted ones do not exist. */
+export type MemoryState = "active" | "disabled";
+/**
+ * Why a memory is switched off, stored as the runtime's `disabled.reason`: the person; the Assistant at their request; its expiry;
+ * 90 days unused; or what it rests on is gone. Only `basis-gone` comes back on by itself when its basis is readable again.
+ */
+export const MEMORY_DISABLED_REASONS = ["person", "assistant", "expired", "unused", "basis-gone"] as const;
+export type MemoryDisabledReason = (typeof MEMORY_DISABLED_REASONS)[number];
+export const isMemoryDisabledReason = (value: unknown): value is MemoryDisabledReason =>
+  typeof value === "string" && (MEMORY_DISABLED_REASONS as readonly string[]).includes(value);
 /** Who reads memories. Taken from the trusted call context, never from input. */
 export type MemoryConsumer = "assistant" | "agent" | "ui" | "plugin" | "mcp";
 
@@ -112,8 +120,8 @@ export interface MemoryItem {
   evidence: MemoryEvidence[];
   applies: MemoryApplies;
   state: MemoryState;
-  /** Why it is paused or was switched off automatically; null otherwise. */
-  state_reason: string | null;
+  /** Why it is switched off; null while active. */
+  state_reason: MemoryDisabledReason | null;
   expires_at: string | null;
   approved_by: MemoryApproval | null;
   /** A plugin's own memory: only that plugin writes it. Null for the person's and the project's shared memories. */
@@ -168,7 +176,7 @@ export interface MemoryCandidate {
 }
 
 export type MemoryChangeKind = "kept" | "auto_kept" | "replaced" | "auto_replaced" | "merged" | "edited" | "restored" | "moved"
-  | "disabled" | "auto_disabled" | "enabled" | "paused" | "resumed" | "removed" | "accepted" | "imported" | "cleared";
+  | "disabled" | "auto_disabled" | "enabled" | "resumed" | "removed" | "accepted" | "imported" | "cleared";
 
 /** One change to the memories, for 最近变动. Undoing an automatic write deletes it; the text of deleted ones is not kept. */
 export interface MemoryChange {
@@ -289,7 +297,7 @@ export interface MemoryWriteRequest {
   applies?: MemoryApplies;
   /** The person's own words asking for it. Required when an agent writes, but only a pointer: the Host holds no message of the person's for an Agent that calls this action, so what it writes is a suggestion for them to accept, never “you said”. (The Assistant's own tool is judged against the messages the Host saved, and what is then kept is that saved message.) */
   said?: string;
-  /** An object it rests on: when that object is deleted or no longer readable, the memory pauses (spec §6.4). */
+  /** An object it rests on: when that object is deleted or no longer readable, the memory is switched off as `basis-gone` and comes back on by itself when it is readable again (spec §6.4). */
   rests_on?: { kind: string; id: string };
   expires_at?: string | null;
   /** A memory this one corrects: the old version stays in its history. */
@@ -351,7 +359,8 @@ export interface MemoryUpkeepReport {
   expired: number;
   unused: number;
   merged: number;
-  paused: number;
+  /** Switched off because what they rest on is gone. */
+  basis_gone: number;
   resumed: number;
   pairs: number;
   /** Whether the model was asked to find duplicates and conflicts this pass (only when a scope changed). */
@@ -454,7 +463,7 @@ export interface MemoryExportPackage {
   entries: Array<{ text: string; kind: MemoryFormalKind; source: MemorySource; basis: MemoryBasis | null; applies: MemoryApplies; origin: string; expires_at: string | null;
     classification?: import("./agent-host-memory.js").AgentMemoryMeta["classification"];
     session_ref?: import("./agent-host-memory.js").AgentMemoryMeta["session_ref"]; namespace?: string;
-    state?: { disabled?: { reason?: string; at: string | null }; paused?: { reason?: string; at: string | null } } }>;
+    state?: { disabled?: { reason: MemoryDisabledReason; at: string | null } } }>;
   /** What was taken out, by kind and count (never the text taken out). */
   redactions: Array<{ kind: string; count: number }>;
 }
@@ -471,7 +480,7 @@ const classificationSchema = { type: "object", properties: { scenes: { type: "ar
 const kindSchema = { enum: [...MEMORY_KINDS] };
 const sourceSchema = { enum: [...MEMORY_SOURCES] };
 const consumerSchema = { enum: [...MEMORY_CONSUMERS] };
-const stateSchema = { enum: ["active", "disabled", "paused"] };
+const stateSchema = { enum: ["active", "disabled"] };
 const idList = { type: "array", maxItems: 20, items: { type: "string", minLength: 1, maxLength: 200 } };
 const associatedObjectSchema = { type: "object", properties: { plugin_id: { type: "string", minLength: 1, maxLength: 200 },
   kind: { type: "string", minLength: 1, maxLength: 200 }, id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["plugin_id", "kind", "id"] };
@@ -489,7 +498,7 @@ const approvalSchema = { anyOf: [
 const itemSchema = { type: "object", properties: {
   memory_id: text, version: { type: "integer", minimum: 1 }, scope: scopeSchema, project_id: nullableText, character_id: nullableText, character_title: nullableText, kind: formalKindSchema, text, source: sourceSchema,
   basis: { enum: ["explicit", "repeated", "inferred", null] }, origin: text, evidence: { type: "array", items: evidenceSchema }, applies: appliesSchema, state: stateSchema,
-  state_reason: nullableText, expires_at: nullableText, approved_by: { anyOf: [{ type: "null" }, approvalSchema] }, plugin_id: nullableText, created_at: nullableText, updated_at: nullableText,
+  state_reason: { enum: [...MEMORY_DISABLED_REASONS, null] }, expires_at: nullableText, approved_by: { anyOf: [{ type: "null" }, approvalSchema] }, plugin_id: nullableText, created_at: nullableText, updated_at: nullableText,
   last_used: { anyOf: [{ type: "null" }, useSchema] } },
   required: ["memory_id", "version", "scope", "project_id", "character_id", "character_title", "kind", "text", "source", "basis", "origin", "evidence", "applies", "state", "state_reason", "expires_at", "approved_by", "plugin_id", "created_at", "updated_at", "last_used"],
   };
@@ -639,10 +648,10 @@ export const memoryActions = {
     input_schema: { type: "object", properties: { pair_id: memoryId, keep: { enum: ["a", "b", "both"] } }, required: ["pair_id", "keep"] },
     output_schema: { type: "object", properties: { resolved: { type: "boolean" } }, required: ["resolved"] } } } as ActionDefinition<{ pair_id: string; keep: "a" | "b" | "both" }, { resolved: boolean }>,
   upkeep: { capability_id: "memory.upkeep.run", version: 1, operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
-    title: "现在整理记忆", description: "立即做一次整理：到期和长期没用的停用，重复的自动记忆合并，依据不在的暂停，可能重复或冲突的交给你选。结果都进最近变动，可以撤销。",
+    title: "现在整理记忆", description: "立即做一次整理：到期和长期没用的停用，重复的自动记忆合并，依据不在的停用（依据回来后自动恢复），可能重复或冲突的交给你选。结果都进最近变动，可以撤销。",
     input_schema: { type: "object", properties: {} },
-    output_schema: { type: "object", properties: { at: text, expired: { type: "integer" }, unused: { type: "integer" }, merged: { type: "integer" }, paused: { type: "integer" },
-      resumed: { type: "integer" }, pairs: { type: "integer" }, tidied: { type: "boolean" } }, required: ["at", "expired", "unused", "merged", "paused", "resumed", "pairs", "tidied"] } } } as ActionDefinition<Record<string, never>, MemoryUpkeepReport>,
+    output_schema: { type: "object", properties: { at: text, expired: { type: "integer" }, unused: { type: "integer" }, merged: { type: "integer" }, basis_gone: { type: "integer" },
+      resumed: { type: "integer" }, pairs: { type: "integer" }, tidied: { type: "boolean" } }, required: ["at", "expired", "unused", "merged", "basis_gone", "resumed", "pairs", "tidied"] } } } as ActionDefinition<Record<string, never>, MemoryUpkeepReport>,
   batchPreview: { capability_id: "memory.batch.preview", version: 1, operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
     title: "预览选中记忆的批量操作", description: "固定选中条目的当前版本，不包括后来新增的记忆。",
     input_schema: { type: "object", properties: { scope: scopeSchema, action: { enum: ["disable", "remove"] },
@@ -715,7 +724,7 @@ export interface MemoryMetaRecord {
   evidence: MemoryEvidence[];
   applies: MemoryApplies;
   state: MemoryState;
-  state_reason: string | null;
+  state_reason: MemoryDisabledReason | null;
   expires_at: string | null;
   approved_by: MemoryApproval | null;
   plugin_id: string | null;
@@ -724,8 +733,8 @@ export interface MemoryMetaRecord {
 }
 
 /** How a change is taken back: delete what was written, go back to a version, switch back on (and forget an expiry), or bring back one merged away. */
-export type MemoryUndoPlan = { action: "remove" } | { action: "restore"; version: number } | { action: "enable"; clear_expiry?: boolean } | { action: "disable" }
-  | { action: "pause"; change_id: string }
+export type MemoryUndoPlan = { action: "remove" } | { action: "restore"; version: number } | { action: "enable"; clear_expiry?: boolean }
+  | { action: "disable"; reason?: MemoryDisabledReason }
   | { action: "recreate"; text: string; kind: MemoryFormalKind; source: MemorySource; basis: MemoryBasis | null; applies: MemoryApplies;
     snapshot?: { origin: string; meta: import("./agent-host-memory.js").AgentMemoryMeta }; source_refs?: readonly { event_id: string; version: string }[] };
 

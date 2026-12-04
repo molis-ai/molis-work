@@ -28,7 +28,7 @@ export const formationView = (result: MemoryFormationResult): AgentMemoryFormati
 
 /** A per-call ALS snapshot accompanies the extractor without entering the SDK's sources or persistent storage. */
 export function prologueMemoryExtractor(extractor: AgentMemoryExtractor,
-  current: () => { caller: AgentMemoryCaller; formation?: AgentMemoryFormationContext; validateContext?: () => Promise<void> } | undefined,
+  current: () => { caller: AgentMemoryCaller; formation?: AgentMemoryFormationContext; validateContext?: () => Promise<void>; answered?: boolean } | undefined,
   effects: Pick<PrologueEffects, "beforeEffect" | "assertCurrent">): MemoryExtractor {
   const extract = extractor.extract.bind(extractor);
   return { async extract(input) {
@@ -46,6 +46,8 @@ export function prologueMemoryExtractor(extractor: AgentMemoryExtractor,
       ...(bound.formation ? { context: structuredClone(bound.formation) } : {}), signal: input.signal, before_dispatch: beforeDispatch,
       limits: { max_sources: input.limits.maxSources, max_slots: input.limits.maxSlots, max_drafts: input.limits.maxDrafts,
         max_source_chars: input.limits.maxSourceChars, max_draft_chars: input.limits.maxDraftChars, timeout_ms: input.limits.timeoutMs } });
+    // From here on the SDK asks for proposals; each one rechecks the planned context at its own commit.
+    bound.answered = true;
     // Return reported use before the SDK's source/grant and Host commit guards decide whether drafts may be saved.
     return { drafts: result.drafts.map(draft => ({ slotId: draft.slot_id, text: draft.text,
       ...(draft.applies_when ? { appliesWhen: { task: draft.applies_when.task } } : {}),

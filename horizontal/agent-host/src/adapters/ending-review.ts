@@ -56,6 +56,8 @@ export async function reviewEnding(runtime: Runtime, model: ReviewModel, round: 
           ...(model.promptCache ? { promptCache: model.promptCache } : {}),
           params: { maxOutputTokens: 1024 } });
         const result = await collectRun(run, { signal, maxTextChars: 8000, maxEvents: 10_000 });
+        // A review longer than its bounds is not read: the run is stopped and the ending goes through unreviewed.
+        if (result.truncated) await run.cancel();
         return result.state === "completed" ? result.text : "";
       } finally { await session.archive(); }
     });

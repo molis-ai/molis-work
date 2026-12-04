@@ -4,6 +4,8 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, access } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AgentReviewQueue, createPrologueNodeAdapter } from '@molis-ai/molis-work-service-agent-host';
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const until = async <T>(read: () => T | Promise<T>): Promise<NonNullable<T>> => {
   for (let i=0;i<200;i++) { const result=await read(); if(result)return result as NonNullable<T>; await new Promise(r=>setTimeout(r,25)); }
@@ -14,7 +16,7 @@ const until = async <T>(read: () => T | Promise<T>): Promise<NonNullable<T>> => 
 test('AC-11: packed SDK: rejected review feedback reaches the next model request before a revised proposal and survives restart', {timeout:30_000}, async t=>{
   const root=await mkdtemp(join(tmpdir(),'molis-review-feedback-')), project=join(root,'project');await mkdir(project);await writeFile(join(project,'a.ts'),'original\n');
   const requests:any[]=[];
-  t.mock.method(globalThis,'fetch',async(_url:unknown,init:RequestInit)=>{
+  const modelEndpoint = await loopbackModel(t, async(_url:unknown,init:RequestInit)=>{
     const body=typeof init.body==='string'?init.body:new TextDecoder().decode(init.body as Uint8Array);requests.push(JSON.parse(body));
     const round=requests.length, events:string[]=[];
     const emit=(type:string,value:unknown)=>events.push(`event: ${type}\ndata: ${JSON.stringify({type,...value as object})}\n\n`);
@@ -30,8 +32,8 @@ test('AC-11: packed SDK: rejected review feedback reaches the next model request
     return new Response(events.join(''),{headers:{'content-type':'text/event-stream'}});
   });
   let queue=new AgentReviewQueue();
-  const make=()=>createPrologueNodeAdapter({app:{appId:'molis.review-feedback.test',appVersion:'1.0.0'},storageRoot:join(root,'sdk'),reviewQueue:queue,
-    modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:'https://1.1.1.1/v1/messages',model:'fixture',credential_ref:'test'}),resolveCredential:()=> 'test-only'});
+  const make=()=>createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'molis.review-feedback.test',appVersion:'1.0.0'},storageRoot:join(root,'sdk'),reviewQueue:queue,
+    modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'test'}),resolveCredential:()=> 'test-only'});
   let adapter=await make();
   try{
     const owner={project_id:'board',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'installed',actor_id:'user'},directory={canonical_path:project,realpath_verified:true};
@@ -64,7 +66,7 @@ test('AC-11: packed SDK: rejected review feedback reaches the next model request
 test('AC-11: packed SDK: a refused command carries its reason, naming the command, into the next model request', {timeout:30_000}, async t=>{
   const root=await mkdtemp(join(tmpdir(),'molis-review-command-')), project=join(root,'project');await mkdir(project);
   const requests:any[]=[];
-  t.mock.method(globalThis,'fetch',async(_url:unknown,init:RequestInit)=>{
+  const modelEndpoint = await loopbackModel(t, async(_url:unknown,init:RequestInit)=>{
     const body=typeof init.body==='string'?init.body:new TextDecoder().decode(init.body as Uint8Array);requests.push(JSON.parse(body));
     const round=requests.length, events:string[]=[];
     const emit=(type:string,value:unknown)=>events.push(`event: ${type}\ndata: ${JSON.stringify({type,...value as object})}\n\n`);
@@ -80,8 +82,8 @@ test('AC-11: packed SDK: a refused command carries its reason, naming the comman
     return new Response(events.join(''),{headers:{'content-type':'text/event-stream'}});
   });
   const queue=new AgentReviewQueue();
-  const adapter=await createPrologueNodeAdapter({app:{appId:'molis.review-command.test',appVersion:'1.0.0'},storageRoot:join(root,'sdk'),reviewQueue:queue,
-    modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:'https://1.1.1.1/v1/messages',model:'fixture',credential_ref:'test'}),resolveCredential:()=> 'test-only'});
+  const adapter=await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'molis.review-command.test',appVersion:'1.0.0'},storageRoot:join(root,'sdk'),reviewQueue:queue,
+    modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'test'}),resolveCredential:()=> 'test-only'});
   try{
     const owner={project_id:'board',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'installed',actor_id:'user'},directory={canonical_path:project,realpath_verified:true};
     const session=await adapter.createSession({...owner,directory,title:'command feedback'});

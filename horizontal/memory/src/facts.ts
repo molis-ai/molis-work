@@ -1,12 +1,12 @@
 import type { AgentMemoryMeta } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isDeepStrictEqual } from "node:util";
-import type { MemoryApplies, MemoryEvidence, MemoryFormalKind, MemoryMetaRecord, MemoryScope, MemorySource, MemoryState } from "@molis-ai/molis-work-contracts/services/memory";
+import { isMemoryDisabledReason, type MemoryApplies, type MemoryDisabledReason, type MemoryEvidence, type MemoryFormalKind, type MemoryMetaRecord, type MemoryScope, type MemorySource, type MemoryState } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryErrors } from "./errors.js";
 
 /**
  * The platform's facts about an entry, kept on the Prologue entry itself (spec §8.2 S3): kind, source, basis,
- * evidence, when it applies, expiry, who approved it and a plugin's namespace in `meta`; switched off and paused as
- * the entry's own state with a reason. Nothing here is a second copy of the text.
+ * evidence, when it applies, expiry, who approved it and a plugin's namespace in `meta`; switched off as the
+ * entry's own state with one reason from `MEMORY_DISABLED_REASONS`. Nothing here is a second copy of the text.
  */
 const iso = (ms: number | undefined): string | null => ms !== undefined && Number.isFinite(ms) && Math.abs(ms) <= 8.64e15 ? new Date(ms).toISOString() : null;
 
@@ -40,9 +40,9 @@ export function restoredEntryFacts(snapshot: { origin: string; meta: AgentMemory
     expires_at: snapshot.meta.expires_at_ms === undefined ? null : new Date(snapshot.meta.expires_at_ms).toISOString() };
 }
 
-function stateOf(paused: { reason: string } | undefined, disabled: { reason: string } | undefined): { state: MemoryState; state_reason: string | null } {
-  if (disabled) return { state: "disabled", state_reason: disabled.reason };
-  if (paused) return { state: "paused", state_reason: paused.reason };
+/** A reason outside the closed set (one the runtime carried without Work writing it) reads as switched off with no reason, so it never resumes by itself. */
+function stateOf(disabled: { reason?: string } | undefined): { state: MemoryState; state_reason: MemoryDisabledReason | null } {
+  if (disabled) return { state: "disabled", state_reason: isMemoryDisabledReason(disabled.reason) ? disabled.reason : null };
   return { state: "active", state_reason: null };
 }
 
@@ -84,11 +84,11 @@ export function fromAppliesWhen(when: AgentMemoryMeta["applies_when"] = {}): Mem
 }
 
 /** The facts an entry carries, when the platform wrote them (`source` is always there then); null for older entries. */
-export function fromEntryMeta(input: { memory_id: string; scope: MemoryScope; owner: string; meta: AgentMemoryMeta; paused?: { reason: string }; disabled?: { reason: string }; created_at_ms: number; updated_at_ms: number }): MemoryMetaRecord | null {
+export function fromEntryMeta(input: { memory_id: string; scope: MemoryScope; owner: string; meta: AgentMemoryMeta; disabled?: { reason?: string }; created_at_ms: number; updated_at_ms: number }): MemoryMetaRecord | null {
   const meta = input.meta;
   if (!meta || typeof meta.source !== "string" || typeof meta.kind !== "string") return null;
   const applies = fromAppliesWhen(meta.applies_when);
-  const { state, state_reason } = stateOf(input.paused, input.disabled);
+  const { state, state_reason } = stateOf(input.disabled);
   return {
     memory_id: input.memory_id, scope: input.scope, owner: input.owner, kind: meta.kind as MemoryFormalKind, source: meta.source as MemorySource,
     ...provenance(meta), applies, state, state_reason, expires_at: iso(meta.expires_at_ms), plugin_id: meta.namespace ?? null,

@@ -8,7 +8,7 @@ import { mcpConnectionId } from "./prologue-mcp.js";
 import type { PrologueSurfaces } from "./prologue-surfaces.js";
 import { presentReview, presentToolReview, reviewField, reviewText, type ReviewWord } from "../review-presentation.js";
 import { createSurfaceReview, type SurfaceReview } from "./prologue-surface-review.js";
-import type { createProjectWork } from "./prologue-project-work.js";
+import type { ConversationBoards } from "./prologue-conversation-board.js";
 import { readResource, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
 import { prologueReviewReference } from "./prologue-review-decisions.js";
@@ -29,7 +29,7 @@ interface ReviewDeps {
   readonly index: SessionIndexStore;
   readonly options: PrologueNodeAdapterOptions;
   readonly surfaces: () => PrologueSurfaces | undefined;
-  readonly projectWork: ReturnType<typeof createProjectWork>;
+  readonly conversationBoards: ConversationBoards;
   readonly decisions: ReviewDecisionStore;
 }
 
@@ -46,41 +46,6 @@ const jsonObject = (input: string, message: string) => {
   if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error(message);
   return args;
 };
-
-/** Dispatching or steering a subagent: who is sent, to do what, with which tools and where, with the exact arguments. */
-async function subagentCard(deps: ReviewDeps, pending: Pending, subject: { name: string; input?: unknown }): Promise<Card> {
-  const { attempt } = await attemptOf(deps, pending);
-  if (!attempt?.frozen.host_tools.includes(subject.name) || typeof subject.input !== "string") throw new Error("子任务操作不属于本轮固定工具");
-  const args = jsonObject(subject.input, "子任务操作参数无效");
-  const roleKey = typeof args.character === "string" ? args.character.split("@")[0] : "";
-  const role = attempt.subagent_roles?.find(([key]) => key === roleKey)?.[1];
-  const root = typeof args.workspace === "string" ? attempt.subagent_roots?.find(entry => entry.id === args.workspace) : undefined;
-  const dispatch = subject.name === "dispatch-subagent", separate = Boolean(attempt.subagent_roots?.length);
-  const readable = [
-    ...(role ? [reviewField("子任务角色", role.name, "subtask-role")] : []),
-    ...(typeof args.instruction === "string" ? [reviewField(dispatch ? "分工" : "补充要求", args.instruction, dispatch ? "assignment" : "additional-instructions")]
-      : typeof args.text === "string" ? [reviewField("补充要求", args.text, "additional-instructions")] : []),
-    ...(Array.isArray(args.tools) ? [reviewField("可用工具", args.tools.join("、"), "available-tools")] : []),
-    ...(root ? [reviewField("工作目录", root.path, "working-directory")] : []),
-  ];
-  return presentToolReview({ kind: "tool-operation", tool: subject.name, summary: dispatch ? (separate ? "分派独立目录子任务；修改仍需审查，结果仍需核对" : "分派只读子任务；结果仍需核对") : "向原子任务补充要求" },
-    [...readable, reviewField("本次完整参数", JSON.stringify(args, null, 2), "exact-arguments")],
-    [reviewText(dispatch ? (separate ? "dispatch-separate" : "dispatch-read-only") : "steer-subtask")]);
-}
-
-/** Stopping a background command has no review resource of its own: the card names the command it stops. */
-function commandStopCard(deps: ReviewDeps, subject: { name: string; input?: unknown }): Card {
-  if (typeof subject.input !== "string") throw new Error("停止命令的参数不可读，不能批准");
-  const args = JSON.parse(subject.input);
-  const handle = args && typeof args === "object" && typeof args.handle === "string" ? args.handle : "";
-  const task = handle ? deps.runtime.background.get(handle) : undefined;
-  return presentToolReview({ kind: "tool-operation", tool: subject.name, summary: task ? "停止一条后台命令" : "停止一条命令" }, [
-    reviewField("命令", task?.summary ?? handle, "command", { format: "sh" }),
-    ...(task ? [reviewField("现在", task.state === "running" ? "还在运行" : task.state, "current-state",
-      task.state === "running" ? { value: [reviewText("value.still-running")] } : {})] : []),
-    reviewField("本次完整参数", JSON.stringify(args, null, 2), "exact-arguments"),
-  ], [reviewText(task ? "stop-background" : "stop-command")]);
-}
 
 /** A change through the business gateway, a catalog action, or an MCP call: the card from the round's frozen tools. */
 async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, subject: { name: string; input?: unknown }): Promise<Card | undefined> {
@@ -162,16 +127,19 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
   }
   if (review.kind !== "workspace-patch" || review.version !== 1 || typeof review.path !== "string"
     || typeof review.baseExists !== "boolean" || typeof review.baseText !== "string" || typeof review.nextText !== "string") throw new Error("这类操作的完整审查尚未接通，不能批准");
-  // A file this round writes joins its work's scope; other work under way that covers it is named on the card.
-  const work = pending.origin?.run && deps.state.activeRuns.get(pending.origin.run)?.live() ? deps.state.runWork.get(pending.origin.run) : undefined;
+  // A file a conversation's main round writes joins its scope; other conversations under way that cover it are named on the card.
+  const origin = pending.origin, sessionId = origin?.run && origin.session && deps.state.liveSessions.get(origin.session) === origin.run ? origin.session : undefined;
   let concurrent: string[] = [];
   const concurrencyWords: ReviewWord[] = [];
-  if (work) {
-    void deps.projectWork.touch(work.project, work.id, review.path).catch(() => undefined);
+  if (sessionId) {
+    const boards = deps.conversationBoards;
+    void boards.project.touch(sessionId, review.path).catch(() => undefined);
     try {
-      const seen = await deps.projectWork.read(work.project, { session_id: work.session.id, directory: work.directory, paths: [review.path] });
-      concurrent = seen.overlaps.map(({ work }) => {
-        const title = work.title.slice(0, 40), running = work.state === "running";
+      const project = (await deps.index.read(sessionId))?.owner.project_id;
+      const mine = project === undefined ? undefined : (await boards.project.read(project)).items.find(item => item.session_id === sessionId);
+      const seen = project === undefined || !mine ? { overlaps: [] } : await boards.project.read(project, { session_id: sessionId, directory: mine.directory, paths: [review.path] });
+      concurrent = seen.overlaps.map(({ conversation }) => {
+        const title = conversation.title.slice(0, 40), running = conversation.state === "running";
         if (concurrencyWords.length) concurrencyWords.push({ owner: "workbench", key: "common.list.separator" });
         concurrencyWords.push(reviewText(running ? "overlap-running" : "overlap-waiting", { title }));
         return `会话「${title}」（${running ? "进行中" : "等待开始"}）`;
@@ -196,11 +164,11 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       if (!pending) return undefined;
       const clock = await host.readClock();
       let expiresAtWallMs = state.deadlines.get(ref.id);
-      if (expiresAtWallMs === undefined) {
+      if (expiresAtWallMs === undefined && pending.expiresAtMs !== undefined) {
         expiresAtWallMs = clock.wallTimeMs + Math.max(0, pending.expiresAtMs - clock.monotonicMs);
         state.deadlines.set(ref.id, expiresAtWallMs);
       }
-      return { ...pending, expiresAtWallMs };
+      return { ...pending, ...(expiresAtWallMs === undefined ? {} : { expiresAtWallMs }) };
     },
     canAnswer(ref) {
       // EffectChain.whenSettled and ordinary Pending waits have different
@@ -242,7 +210,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const selected = subject?.what === "surface" ? surfaceReview!.control : action?.control ?? mcp;
       if (changesAction && !selected) throw new Error("原能力审查授权不可读取");
       const app = effect && subject?.what === "surface" && subject.surface === "desktop" && !["app", "upload", "download"].includes(subject.action) && !run.workSelection
-        && (effect.proposal.kind === "mutate-local" || effect.proposal.kind === "user-visible") && pending.origin?.session && pending.origin.run
+        && effect.proposal.kind === "external_send" && pending.origin?.session && pending.origin.run
         ? await attemptOf(deps, pending).then(({ index }) => index && options.reviewQueue?.permissions.app(index.owner.project_id,
           { session_id: pending.origin!.session!, run_id: pending.origin!.run! }, subject.scope)) : undefined;
       const mcpInput = mcp && reusableInput(mcp.args), mcpIdentity = mcp?.transport.identity;
@@ -291,12 +259,10 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       if (!effect || effect.proposal.origin?.session !== pending.origin?.session
         || effect.proposal.origin?.run !== pending.origin?.run) throw new Error("原始审查或执行归属不可用，不能批准");
       const subject = effect.proposal.subject;
-      if (subject.what === "tool" && ["dispatch-subagent", "steer-subagent"].includes(subject.name)) return subagentCard(deps, pending, subject);
       if (subject.what === "surface") {
         const review = await createSurfaceReview(runtime, state, deps.surfaces(), pending, effect, subject);
         surfaceReviews.set(pending, review); return review.document;
       }
-      if (subject.what === "tool" && subject.name === "command-stop") return commandStopCard(deps, subject);
       const action = subject.what === "tool" ? await actionCard(deps, pending, effect, subject) : undefined;
       if (action) return action;
       if (!ref) throw new Error("原始审查资源不可用，不能批准");
@@ -340,7 +306,7 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort,
       const effect = pending.effectRef && deps.runtime.effects.get(pending.effectRef), original = effect?.proposal.subject, document = request.document;
       if (!runId || !run || !run.live() || !run.stop || run.workSelection || document.kind !== "tool-operation" || !document.round_allow
         || original?.what !== "surface" || original.surface !== "desktop" || ["app", "upload", "download"].includes(original.action) || original.scope !== document.round_allow.app
-        || effect?.proposal.kind !== "mutate-local" && effect?.proposal.kind !== "user-visible" || receipt.source?.kind !== "person" || !receipt.decided_at) {
+        || effect?.proposal.kind !== "external_send" || receipt.source?.kind !== "person" || !receipt.decided_at) {
         throw new Error("原轮次或桌面应用许可不再有效");
       }
       queue.permissions.rememberApp(request, { id: original.scope, label: document.round_allow.label }, receipt.source.actor_id, receipt.decided_at,

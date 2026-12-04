@@ -11,6 +11,7 @@ import { createProloguePluginOperations as createPrologueGitReviews, PLUGIN_OPER
 // Batch 109-2: the Host's hard-coded Git review adapter became the generic plugin-operation adapter. Git's reviews are now its declared kinds
 // (`reviews.kinds`: git-index, git-operation, git-worktree, git-integration) in the platform's two document shapes; the guarantees below are the same.
 import { gitAuthority, gitIntent, gitWords } from "./fixtures/plugin-operation-intents.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
@@ -444,7 +445,7 @@ test("APR-13: passive Git refresh leaves unknown history readable and cannot tak
 
 test("worktree creation with a missing dispatch receipt remains unknown after restart and cannot be retried as an index operation", async () => {
   const root=await mkdtemp(path.join(tmpdir(),"worktree-uncertain-"));let queue=new AgentReviewQueue(),calls=0;
-  const make=()=>createPrologueNodeAdapter({app:{appId:"molis.worktree.unknown",appVersion:"1.0.0"},storageRoot:path.join(root,"sdk"),reviewQueue:queue,modelConfiguration:async()=>{throw new Error("no model for directory preparation");}});
+  const make=()=>createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:"molis.worktree.unknown",appVersion:"1.0.0"},storageRoot:path.join(root,"sdk"),reviewQueue:queue,modelConfiguration:async()=>{throw new Error("no model for directory preparation");}});
   let adapter=await make();
   const intent=gitIntent({project_id:"b",workspace_id:"w",operation_id:"worktree-unknown",proposal_fingerprint:reviewProposalVersion({directory:root}),kind:"git-worktree",summary:root});
   const execution={authority:heldFor("git-worktree"),check:async()=>{},execute:async()=>{calls++;await writeFile(path.join(root,"created"),"created once");throw Object.assign(new Error("lost receipt"),{code:"EFFECT_RECONCILE_REQUIRED"});}};
@@ -465,7 +466,7 @@ test("Git uses the SDK's durable effect receipt and blocks redispatch after an u
   let queue: AgentReviewQueue, adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, calls = 0;
   const start = async () => {
     queue = new AgentReviewQueue();
-    adapter = await createPrologueNodeAdapter({ app: { appId: "molis.git.test", appVersion: "1.0.0" }, storageRoot: path.join(root, "sdk"), reviewQueue: queue,
+    adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.git.test", appVersion: "1.0.0" }, storageRoot: path.join(root, "sdk"), reviewQueue: queue,
       modelConfiguration: async () => { throw new Error("manual Git operations must not request a model"); } });
   };
   const intent = gitIntent({ project_id: "board", workspace_id: "workspace", operation_id: "operation-uncertain", proposal_fingerprint: reviewProposalVersion({ path: "note", before: "before", after: "after" }) });
@@ -491,7 +492,7 @@ test("Git uses the SDK's durable effect receipt and blocks redispatch after an u
 test("integration with an uncertain write retains its original review and blocks replay after restart", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "integration-uncertain-"));
   let queue = new AgentReviewQueue(), calls = 0;
-  const make = () => createPrologueNodeAdapter({ app: { appId: "molis.integration.unknown", appVersion: "1.0.0" }, storageRoot: path.join(root, "sdk"), reviewQueue: queue, modelConfiguration: async () => { throw new Error("manual operation"); } });
+  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.integration.unknown", appVersion: "1.0.0" }, storageRoot: path.join(root, "sdk"), reviewQueue: queue, modelConfiguration: async () => { throw new Error("manual operation"); } });
   let adapter = await make();
   const base = gitIntent({ project_id: "b", workspace_id: "w", operation_id: "integration-original", proposal_fingerprint: reviewProposalVersion({ root, path: "created", after: "once", base: "base" }), kind: "git-integration",
     files: [{ path: "created", before_text: null, after_text: "once", before_mode: null, after_mode: "100644" }] });
@@ -514,7 +515,7 @@ test("after a restart, review refreshes bring earlier Git operations back once a
   const fs = (await import("node:fs")).default, { syncBuiltinESMExports } = await import("node:module");
   const root = await mkdtemp(path.join(tmpdir(), "git-refresh-once-"));
   let queue = new AgentReviewQueue();
-  const make = () => createPrologueNodeAdapter({ app: { appId: "molis.git.refresh", appVersion: "1.0.0" }, storageRoot: path.join(root, "sdk"), reviewQueue: queue,
+  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.git.refresh", appVersion: "1.0.0" }, storageRoot: path.join(root, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => { throw new Error("manual Git operations must not request a model"); } });
   let adapter = await make();
   const original = fs.readFileSync;
@@ -540,7 +541,7 @@ test("after a restart, review refreshes bring earlier Git operations back once a
 test("BL-360: a real persisted Git wait restored after adapter shutdown offers neither decision and never dispatches", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "git-decisions-restart-"));
   let queue = new AgentReviewQueue(), executions = 0;
-  const make = () => createPrologueNodeAdapter({ app: { appId: "molis.git.decisions", appVersion: "1.0.0" }, storageRoot: path.join(root, "sdk"), reviewQueue: queue,
+  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.git.decisions", appVersion: "1.0.0" }, storageRoot: path.join(root, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => { throw new Error("this operation needs no model"); } });
   let adapter = await make();
   try {

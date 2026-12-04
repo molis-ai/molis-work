@@ -11,6 +11,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "frozen-policy", consumer: "agent", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", current_scene: "coding" } as const;
 const person = { ...caller, consumer: "ui", person: true, purpose: "management" } as const;
@@ -36,15 +37,10 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
   const policy = memoryRuntimePolicy(() => ({ alive: () => alive, forgettingPhase: () => service.forgettingPhase(), prefsFor: (scope, project) => service.prefsFor(caller.actor_id, scope, project),
     owners: project => ledger.owners(project), candidateOwners: project => ledger.candidateOwners(project),
     projectExists: async project => project === caller.project_id, deletingProject: () => undefined }));
-  const open = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
     memory: { ...policy, promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
-      decide: (caller, request) => service.promotion.decide(caller, request),
-      undo: { prepare: (caller, request) => service.promotion.undo.prepare(caller, request),
-        record: (caller, request) => service.promotion.undo.record(caller, request) } },
-      callerForSession: async (owner, id) => { await beforeCaller(); return transformCaller(await policy.callerForSession(owner, id)); }, authorize: async (trusted, requests) => { authorized.push(structuredClone(trusted)); return policy.authorize(trusted, requests); },
-      // Read pages reach the App through authorizeEach (BL-1072): record those callers too.
-      authorizeEach: async (trusted, requests) => { authorized.push(structuredClone(trusted)); return policy.authorizeEach!(trusted, requests); },
-      authorizeRecall: async (trusted, request) => { authorized.push(structuredClone(trusted)); return policy.authorizeRecall(trusted, request); } },
+      decide: (caller, request) => service.promotion.decide(caller, request) },
+      callerForSession: async (owner, id) => { await beforeCaller(); return transformCaller(await policy.callerForSession(owner, id)); }, authorize: async (trusted, request, owner) => { authorized.push(structuredClone(trusted)); return policy.authorize(trusted, request, owner); } },
     modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   let adapter: Awaited<ReturnType<typeof open>>;

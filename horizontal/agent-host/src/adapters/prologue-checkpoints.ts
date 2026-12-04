@@ -282,7 +282,8 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
               if (closed) { await runtime.effects.cancel(effect.ref); throw new Error("应用正在关闭，回退已撤回"); }
               if (!effect.pending || effect.state !== "awaiting-approval") throw new Error("回退没有活动审查等待");
               const clock = await runtime.readClock();
-              const expires = new Date(clock.wallTimeMs + Math.max(0, effect.pending.expiresAtMs - clock.monotonicMs)).toISOString();
+              const deadline = effect.pending.expiresAtMs;
+              const expires = deadline === undefined ? null : new Date(clock.wallTimeMs + Math.max(0, deadline - clock.monotonicMs)).toISOString();
               const request = await requestOf(session.session_id, effect, intent, expires);
               reviewId = request.review_id;
               queue.request(request);

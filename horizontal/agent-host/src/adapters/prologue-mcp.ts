@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentMcpSourceRef, AgentMcpLibrary, AgentMcpServerInput, AgentMcpServerView, AgentMcpToolDescriptor, AgentMcpToolRef, AgentSkillOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import type { DispatchControl } from "./prologue-node-kit.js";
@@ -18,6 +19,14 @@ export type SaveMcpConnection = (input: { label: string; endpoint: string; secre
 const KIND = "molis-mcp";
 /** Each configuration has a distinct SDK connection identity; old calls cannot target a replacement. */
 export const mcpConnectionId = (ref: AgentMcpSourceRef) => `${ref.server}@${ref.configuration_version}`;
+/**
+ * A tool's shape as chosen, so a tool whose shape changed is chosen again. The earlier package's fingerprint covered the
+ * tool's input shape alone (after its own annotation normalization; the tool's name was matched beside it); this one covers
+ * the name and the input shape as the service declares it now (the package keeps it verbatim), with keys sorted so their
+ * order never counts.
+ */
+export const mcpToolVersion = (tool: { readonly name: string; readonly inputShape: unknown }) =>
+  createHash("sha256").update(canonicalJsonText({ name: tool.name, input: tool.inputShape }, "null")).digest("hex");
 interface Saved extends Omit<AgentMcpServerInput, "auth" | "expected_version">, AgentSkillOwner {
   id: string; credential_ref?: ExactRef<"credential">; auth_connection_id?: string; removed?: boolean;
 }
@@ -123,7 +132,7 @@ async function closeConnections(state: Pick<McpState, "runtime" | "transports" |
 
 function serverView(runtime: Runtime, saved: Saved, version: number, busy: ReadonlyMap<string, { action: string }>, errors: ReadonlyMap<string, string>): AgentMcpServerView {
   const conn = findConnection(runtime, mcpConnectionId({ server: saved.id, configuration_version: version }));
-  const tools = conn?.health === "connected" ? runtime.mcp.snapshotOf(conn.ref).tools.map(tool => ({ server: saved.id, tool: tool.name, version: tool.shapeFingerprint, configuration_version: version, description: tool.description })) : [];
+  const tools = conn?.health === "connected" ? runtime.mcp.snapshotOf(conn.ref).tools.map(tool => ({ server: saved.id, tool: tool.name, version: mcpToolVersion(tool), configuration_version: version, description: tool.description })) : [];
   return { id: saved.id, version, label: saved.label, enabled: saved.enabled, transport: saved.transport, timeout_ms: saved.timeout_ms,
     ...(saved.transport === "stdio" ? { directory: saved.directory, executable: saved.executable, argv: saved.argv } : { endpoint: saved.endpoint }),
     credential: saved.credential_ref || saved.auth_connection_id ? "present" : "none",
@@ -253,7 +262,7 @@ async function holdMcpTool(state: McpState, owner: AgentSkillOwner, ref: AgentMc
   const assertCurrent = () => {
     const conn = findConnection(state.runtime, transport.connection);
     if (state.transports.get(transport.connection) !== transport || conn?.health !== "connected"
-      || !state.runtime.mcp.snapshotOf(conn.ref).tools.some(tool => tool.name === ref.tool && tool.shapeFingerprint === ref.version)) {
+      || !state.runtime.mcp.snapshotOf(conn.ref).tools.some(tool => tool.name === ref.tool && mcpToolVersion(tool) === ref.version)) {
       throw new Error("原 MCP 工具或连接已改变，请重新选择");
     }
     transport.control.assertCurrent();
@@ -286,9 +295,9 @@ async function validateMcpTools(state: McpState, owner: AgentSkillOwner, selecte
     await state.refreshSelected(saved);
     const refreshed = findConnection(runtime, mcpConnectionId(ref));
     if (!refreshed || refreshed.health !== "connected") throw new Error("MCP 连接已改变，请重新连接");
-    const tool = runtime.mcp.snapshotOf(refreshed.ref).tools.find(tool => tool.name === ref.tool && tool.shapeFingerprint === ref.version);
+    const tool = runtime.mcp.snapshotOf(refreshed.ref).tools.find(tool => tool.name === ref.tool && mcpToolVersion(tool) === ref.version);
     if (!ref.version || !tool) throw new Error("MCP 工具形状版本已经变化，请查看新参数并重新选择");
-    resolved.push({ server: saved.id, tool: tool.name, version: tool.shapeFingerprint, configuration_version: version, server_label: saved.label });
+    resolved.push({ server: saved.id, tool: tool.name, version: mcpToolVersion(tool), configuration_version: version, server_label: saved.label });
   }
   return resolved;
 }
@@ -299,7 +308,7 @@ function connectedTools(runtime: Runtime, servers: readonly AgentMcpServerView[]
     const conn = server.health === "connected" ? findConnection(runtime, mcpConnectionId({ server: server.id, configuration_version: server.version })) : undefined;
     if (!conn || !server.enabled) continue;
     for (const tool of runtime.mcp.snapshotOf(conn.ref).tools) rows.push({ server: server.id, server_label: server.label, configuration_version: server.version,
-      tool: tool.name, version: tool.shapeFingerprint, description: tool.description ?? "", input_schema: structuredClone(tool.inputShape as Record<string, unknown>) });
+      tool: tool.name, version: mcpToolVersion(tool), description: tool.description ?? "", input_schema: structuredClone(tool.inputShape as Record<string, unknown>) });
   }
   return rows;
 }
@@ -455,7 +464,7 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
     async tools(owner) { return connectedTools(runtime, await library.list(owner)); },
     live(ref) {
       const conn = connection(mcpConnectionId(ref));
-      return conn?.health === "connected" && runtime.mcp.snapshotOf(conn.ref).tools.some(tool => tool.name === ref.tool && tool.shapeFingerprint === ref.version);
+      return conn?.health === "connected" && runtime.mcp.snapshotOf(conn.ref).tools.some(tool => tool.name === ref.tool && mcpToolVersion(tool) === ref.version);
     },
     call: (...args) => callMcpTool(state, library, prepare, ...args),
     validate: (owner, selected) => validateMcpTools(state, owner, selected),
@@ -516,7 +525,7 @@ async function callMcpTool(state: McpState, library: AgentMcpLibrary,
     assertSourceCurrent?.();
     const run = runtime.createSystemToolRunner(root.ref);
     const observation = await runtime.createToolInvoker().invoke({
-      request: { name, version: checked!.version!, args: { ...args } },
+      request: { name, args: { ...args } },
       run: async request => {
         await beforeDispatch();
         try {

@@ -12,7 +12,7 @@ interface OperationIdentity {
   memory_id?: string;
   candidate_id?: string;
   expected_version?: number;
-  original_state?: "active" | "paused" | "disabled";
+  original_state?: "active" | "disabled";
   candidate_expected_version?: number;
   /** Number of evidence additions in a fixed duplicate adoption; never their contents. */
   evidence_count?: number;
@@ -347,6 +347,29 @@ export class MemoryOperations {
       this.committed(caller, commit, result);
     });
     return held;
+  }
+
+  /**
+   * Forgetting takes effect as a bodiless tombstone before the permanent removal, so no unnamed read (a list, a Run's
+   * recall) sees the entry while that removal is pending or retried. Returns the removal's condition on the tombstone.
+   */
+  async tombstoneFirst<C extends { expected_version: number; operation_id: string; signal?: AbortSignal }>(caller: MemoryCaller,
+    where: { scope: MemoryScope; owner: string }, id: string, condition: C,
+    tombstone: (at: { expected_version: number; operation_id: string; signal?: AbortSignal }) => Promise<{ version: number }>): Promise<C> {
+    // Like the purge mark, a tombstone mark closed by the completed forget stays a valid receipt for the original retry.
+    const closed = this.find(caller, `tombstone:${id}`);
+    if (closed?.phase === "closed" && closed.kind === "tombstone" && closed.memory_id === id && closed.scope === where.scope && closed.owner === where.owner)
+      return { ...condition, expected_version: closed.result?.version ?? condition.expected_version };
+    const mark = this.begin(caller, `tombstone:${id}`, { kind: "tombstone", ...where, memory_id: id, expected_version: condition.expected_version });
+    if (mark.phase === "committed" && mark.result?.version !== undefined) return { ...condition, expected_version: mark.result.version };
+    const done = await tombstone({ expected_version: mark.expected_version!, operation_id: mark.operation_id, ...(condition.signal ? { signal: condition.signal } : {}) });
+    this.committed(caller, mark, { memory_id: id, version: done.version });
+    return { ...condition, expected_version: done.version };
+  }
+
+  /** Whether the forgetting operation's own tombstone for this entry is committed (see `tombstoneFirst`). */
+  tombstoned(actorId: string, operationId: string, id: string): boolean {
+    return (this.ledger.marker(actorId, `${PREFIX}${operationId}:tombstone:${id}`)?.body as OperationMark | undefined)?.phase === "committed";
   }
 
   committed(caller: MemoryCaller, mark: OperationMark, result: OperationMark["result"]): void {

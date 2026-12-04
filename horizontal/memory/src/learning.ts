@@ -1,6 +1,6 @@
 import type { AgentMemoryFormationResult, AgentMemorySourceRef, AgentMemorySourceSnapshot } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_KINDS, type MemoryEvidenceInput, type MemoryKind, type MemoryLedgerPort, type MemoryScope, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
-import type { MemoryBackendPort } from "./backend.js";
+import { refusedAsNothing, type MemoryBackendPort } from "./backend.js";
 import type { MemoryCaller, MemoryService } from "./service.js";
 import type { MemoryOperations } from "./operations.js";
 import type { MemoryScopeCommands } from "./scope-commands.js";
@@ -61,7 +61,7 @@ export class MemoryLearning {
       const access = consumerAccess(prefs, caller.consumer, caller.plugin_id, "explicit");
       const plugin = caller.plugin_id ? consumerAccess(prefs, "plugin", caller.plugin_id, "explicit") : undefined;
       const kinds = MEMORY_KINDS.filter(kind => (!access.kinds || access.kinds.includes(kind)) && (!plugin?.kinds || plugin.kinds.includes(kind))
-        && callerClassAllowed(prefs, caller, where.scope, { kind, classification: newMemoryClassification(caller, null).classification }, "form"));
+        && callerClassAllowed(prefs, caller, where.scope, { kind, classification: newMemoryClassification(caller, null).classification }, "formation"));
       return prefs.enabled && formationAllowed(this.ports.scopes.prefsAt(caller.actor_id, { scope: "personal", owner: caller.actor_id }), prefs) && prefs.learn_from_work && access.allowed && (!plugin || plugin.allowed) && kinds.length
         ? [{ ...where, auto: prefs.auto, kinds }] : [];
     });
@@ -74,19 +74,19 @@ export class MemoryLearning {
       const prefs = this.ports.scopes.prefsAt(caller.actor_id, where);
       if (consumerAccess(prefs, caller.consumer, caller.plugin_id, "task").allowed
         && callerClassReadPossible(prefs, caller, where.scope, "task"))
-        snapshot.existing.push(...await this.ports.scopes.located({ ...caller, purpose: "task" }, where.scope, where.owner));
+        snapshot.existing.push(...await refusedAsNothing(this.ports.scopes.located({ ...caller, purpose: "task" }, where.scope, where.owner)));
       const canonical = consumerAccess(prefs, caller.consumer, caller.plugin_id, "task").allowed
         && callerClassReadPossible(prefs, caller, where.scope, "task")
-        ? await this.ports.backend.withCaller({ ...caller, purpose: "management", source_use: undefined }).candidates.list(where.scope, where.owner) : [];
+        ? await refusedAsNothing(this.ports.backend.withCaller({ ...caller, purpose: "management", source_use: undefined }).candidates.list(where.scope, where.owner)) : [];
       for (const note of this.ports.ledger.candidates(caller.actor_id).filter(item => item.scope === where.scope && item.owner === where.owner)) {
         const entry = canonical.find(item => item.candidate_id === note.candidate_id);
         if (entry && entry.version === note.version && formationPending(caller, entry)
-          && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, where), caller, where.scope, entry.meta, "form")
+          && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, where), caller, where.scope, entry.meta, "formation")
           && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, where), caller, where.scope, entry.meta, "task")) snapshot.pending.push({ note, entry });
       }
     }
     snapshot.existing = snapshot.existing.filter(row => !this.ports.isForgotten(row.scope, row.owner, "memory", row.entry.memory_id) && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row), caller, row.scope, row.entry.meta, "task")).slice(-30);
-    snapshot.pending = snapshot.pending.filter(row => !this.ports.isForgotten(row.note.scope, row.note.owner, "memory-candidate", row.entry.candidate_id) && formationPending(caller, row.entry) && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller, row.note.scope, row.entry.meta, "form")
+    snapshot.pending = snapshot.pending.filter(row => !this.ports.isForgotten(row.note.scope, row.note.owner, "memory-candidate", row.entry.candidate_id) && formationPending(caller, row.entry) && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller, row.note.scope, row.entry.meta, "formation")
       && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller, row.note.scope, row.entry.meta, "task")).slice(-20);
     return snapshot;
   }
@@ -107,7 +107,7 @@ export class MemoryLearning {
       if (pending.length) {
         const current = await this.ports.backend.withCaller({ ...caller, purpose: "management", source_use: undefined }).candidates.list(where.scope, where.owner);
         if (pending.some(row => !current.some(next => next.candidate_id === row.entry.candidate_id && next.version === row.entry.version && formationPending(caller, next)
-          && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, where), caller, where.scope, next.meta, "form")
+          && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, where), caller, where.scope, next.meta, "formation")
           && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, where), caller, where.scope, next.meta, "task")))) {
           throw memoryErrors.conflict("提炼所参考的候选已改变或不再允许读取");
         }
@@ -118,7 +118,7 @@ export class MemoryLearning {
       const prefs = this.ports.scopes.prefsAt(caller.actor_id, row);
       return !consumerAccess(prefs, caller.consumer, caller.plugin_id, "task").allowed
         || !callerClassAllowed(prefs, caller, row.scope, row.entry.meta, "task");
-    }) || snapshot.pending.some(row => !callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller, row.note.scope, row.entry.meta, "form")
+    }) || snapshot.pending.some(row => !callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller, row.note.scope, row.entry.meta, "formation")
       || !callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller, row.note.scope, row.entry.meta, "task")
       || !consumerAccess(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller.consumer, caller.plugin_id, "task").allowed
       || !formationPending(caller, row.entry)))
@@ -146,8 +146,8 @@ export class MemoryLearning {
     const slots = formationSlots(caller, snapshot, mark.at).filter(slot => {
       const prefs = this.ports.scopes.prefsAt(caller.actor_id, { ...slot, project: caller.project_id });
       const before = slot.replacement && snapshot.existing.find(row => row.entry.memory_id === slot.replacement!.memory_id);
-      return callerClassAllowed(prefs, caller, slot.scope, slot.meta, "form")
-        && (!before || callerClassAllowed(prefs, caller, before.scope, before.entry.meta, "form"));
+      return callerClassAllowed(prefs, caller, slot.scope, slot.meta, "formation")
+        && (!before || callerClassAllowed(prefs, caller, before.scope, before.entry.meta, "formation"));
     });
     if (!slots.length) return skipped();
     const formation = await backend.candidates.form({ operation_id: mark.operation_id, trigger: "run-end", sources: sources.refs,
@@ -165,23 +165,38 @@ export class MemoryLearning {
         const receiptBackend = this.ports.backend.withCaller(receiptCaller);
         const lookup = { scope: slot.scope, owner: slot.owner, candidate_id: item.candidate.candidate_id, ...(caller.signal ? { signal: caller.signal } : {}) };
         const entry = await receiptBackend.candidates.get(lookup);
+        const saved = this.ports.ledger.candidates(caller.actor_id).find(note => note.candidate_id === lookup.candidate_id);
+        const formed = this.ports.operations.child(receiptCaller, `formed:${lookup.candidate_id}`);
+        if (!entry && saved?.state === "pending" && !saved.memory_id && this.ports.operations.find(formed, `promote:${saved.candidate_id}`)) {
+          // One table, one step: this learning's own promotion already turned the suggestion into the memory and its record did
+          // not complete. The original operation finishes that record; nothing is promoted again.
+          const result = await this.ports.offer(formed, { scope: slot.scope, text: saved.text, kind: saved.kind, applies: saved.applies, basis: saved.basis,
+            why: saved.why, evidence: [], from: "extraction", supersedes: saved.supersedes, candidate_id: saved.candidate_id, candidate_version: saved.version });
+          learned.push({ text: saved.text, outcome: result.outcome, reason: result.reason, candidate_id: saved.candidate_id, memory_id: result.memory?.memory_id ?? null });
+          continue;
+        }
+        if (!entry && saved) {
+          // A replay after the decision: the SDK no longer lists it as a suggestion, the ledger says what happened.
+          learned.push({ text: saved.text, outcome: saved.memory_id ? "duplicate" : "skipped", reason: "这份候选已有决定",
+            candidate_id: saved.candidate_id, memory_id: saved.memory_id ?? null });
+          continue;
+        }
         if (entry?.sources?.some(source => !sources.refs.some(ref => ref.event_id === source.event_id && ref.version === source.version)))
           throw memoryErrors.conflict("形成回执含本次实际来源之外的引用");
         if (!entry || entry.version !== item.candidate.version) throw memoryErrors.conflict("形成候选已改变，不能登记另一版本");
         if (this.ports.beforeEffect) {
           await this.ports.beforeEffect();
           const current = await receiptBackend.candidates.get(lookup);
-          if (!current || current.version !== entry.version || current.state !== entry.state)
+          if (!current || current.version !== entry.version)
             throw memoryErrors.conflict("来源核验期间候选已改变，不能登记旧版本");
         }
         caller.signal?.throwIfAborted();
         if (!this.places(caller).some(place => place.scope === slot.scope && place.owner === slot.owner)
-          || !callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, { ...slot, project: caller.project_id }), caller, slot.scope, entry.meta, "form")) throw memoryErrors.off("登记期间记忆形成已关闭");
-        const saved = this.ports.ledger.candidates(caller.actor_id).find(note => note.candidate_id === entry.candidate_id);
-        if (saved && saved.version !== entry.version && entry.state === "pending") throw memoryErrors.conflict("原候选版本已改变，不能追随新版本晋升");
+          || !callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, { ...slot, project: caller.project_id }), caller, slot.scope, entry.meta, "formation")) throw memoryErrors.off("登记期间记忆形成已关闭");
+        if (saved && saved.version !== entry.version) throw memoryErrors.conflict("原候选版本已改变，不能追随新版本晋升");
         const record = saved ?? formedRecord(caller, slot, entry, snapshot, sources, input.said);
         // Another work already suggested the same thing and it is still waiting: unless this one adds an independent original (repeated), one suggestion is enough.
-        const twin = !saved && entry.state === "pending" && record.basis !== "repeated" ? this.ports.ledger.candidates(caller.actor_id).find(note => note.scope === slot.scope && note.owner === slot.owner
+        const twin = !saved && record.basis !== "repeated" ? this.ports.ledger.candidates(caller.actor_id).find(note => note.scope === slot.scope && note.owner === slot.owner
           && note.state === "pending" && note.kind === record.kind && sameText(note.text, entry.text) && Date.parse(note.created_at) > Date.now() - CANDIDATE_TTL_MS
           && !this.ports.isForgotten(note.scope, note.owner, "memory-candidate", note.candidate_id)) : undefined;
         if (twin) {
@@ -190,11 +205,6 @@ export class MemoryLearning {
           continue;
         }
         if (!saved) this.ports.ledger.saveCandidate(record);
-        if (entry.state !== "pending") {
-          learned.push({ text: entry.text, outcome: entry.memory_id ? "duplicate" : "skipped", reason: "这份候选已有决定",
-            candidate_id: entry.candidate_id, memory_id: entry.memory_id ?? null });
-          continue;
-        }
         // Preserve every confirmed candidate even when the same extraction later stopped; do not add a new write after cancellation/unknown.
         if (formation.outcome !== "completed" || record.basis !== "repeated") {
           learned.push({ text: entry.text, outcome: "candidate", reason: record.hold_reason ?? "等你认可", candidate_id: entry.candidate_id, memory_id: null });
@@ -202,7 +212,7 @@ export class MemoryLearning {
         }
         const evidence: MemoryEvidenceInput[] = (entry.sources ?? []).map(source => ({ kind: "said", ref: { kind: "memory-source", id: source.event_id, revision: source.version },
           at: new Date(source.occurred_at_ms).toISOString() }));
-        const result = await this.ports.offer(this.ports.operations.child(receiptCaller, `formed:${entry.candidate_id}`), {
+        const result = await this.ports.offer(formed, {
           scope: slot.scope, text: entry.text, kind: record.kind, applies: record.applies, basis: record.basis, why: record.why,
           evidence, from: "extraction", supersedes: record.supersedes, candidate_id: entry.candidate_id, candidate_version: record.version });
         learned.push({ text: entry.text, outcome: result.outcome, reason: result.reason, candidate_id: entry.candidate_id, memory_id: result.memory?.memory_id ?? null });

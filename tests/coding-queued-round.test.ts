@@ -21,7 +21,9 @@ test("a round told to wait for another session's work waits on it, starts on its
   const sessions = codingSessions(store), at = new Date().toISOString();
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "a", title: "改标签格式", runtime_id: "prologue", at });
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "b", title: "标签加前缀", runtime_id: "prologue", at });
-  const work: any[] = [{ work_id: "wa", session_id: "sdk-a", run_id: "ra", title: "改标签格式", task: "改 src/label.ts 的格式", state: "running", directory: root, paths: ["src/label.ts"], updated_at_ms: 1 }];
+  // The project's board as the Host reports it: one entry a conversation (runtime session), A's round running now.
+  const work: any[] = [{ session_id: "sdk-a", title: "改标签格式", doing: "改 src/label.ts 的格式", state: "running", directory: root, paths: ["src/label.ts"], updated_at_ms: 1 }];
+  let queuedCount = 0;
   // The Host's side, as the plugin sees it: each session's wait and its step's continuation (the task graph's, not the plugin's).
   const waits: Array<Required<Pick<AgentCollaborationSessionView, "wait" | "continuation">> & { session_id: string }> = [], calls: Array<[string, unknown]> = [];
   const fire = (id: string, outcome: "done" | "not-done") => { const one = waits.find(item => item.wait.wait_id === id)!;
@@ -48,32 +50,32 @@ test("a round told to wait for another session's work waits on it, starts on its
     const id = definition.capability_id, input = args as unknown as any[];
     calls.push([id, args]);
     if (id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: root }] as Output;
-    if (id === agent.readProjectWork.capability_id) {
+    if (id === agent.readProjectBoard.capability_id) {
       const probe = input[1];
-      const overlaps = probe ? work.filter(item => item.session_id !== probe.session_id && ["running", "waiting"].includes(item.state) && probe.text.includes("src/label.ts"))
-        .map(item => ({ work: item, paths: ["src/label.ts"] })) : [];
+      const overlaps = probe ? work.filter(item => item.session_id !== probe.session_id && ["running", "waiting-conversation"].includes(item.state) && probe.text.includes("src/label.ts"))
+        .map(item => ({ conversation: item, paths: ["src/label.ts"] })) : [];
       return { items: work, overlaps } as Output;
     }
     if (id === agent.queueProjectRound.capability_id) {
-      // The Host makes the session's step wait on the work's step; it keeps nothing of the send.
-      const workId = `wb${work.filter(entry => entry.session_id === "sdk-b").length || ""}`, waitId = `w-${workId}`, now = new Date().toISOString();
-      const item = { work_id: workId, session_id: "sdk-b", title: "标签加前缀", task: input[1].task, state: "waiting", directory: root, paths: ["src/label.ts"], waits_for: [input[1].after], updated_at_ms: 2, wait_id: waitId };
-      work.push(item);
+      // The Host makes a cell on the conversation's board wait on the other conversation; it keeps nothing of the send.
+      const waitId = `w-b${queuedCount++ || ""}`, now = new Date().toISOString();
+      const item = { session_id: input[1].session.session_id, title: "标签加前缀", doing: input[1].task, state: "waiting-conversation", directory: root, paths: ["src/label.ts"], waits_for: [input[1].after], updated_at_ms: 2, wait_id: waitId };
+      work.splice(0, work.length, ...work.filter(entry => entry.session_id !== item.session_id), item);
       waits.push({ session_id: "sdk-b",
-        wait: { wait_id: waitId, session_id: "sdk-b", graph_id: "board-b", node_id: "session", by: "app", reason: "等「改标签格式」那一轮完成后再开始", mode: "all", until: "success", on_failure: "block",
+        wait: { wait_id: waitId, session_id: "sdk-b", taskboard_id: "board-b", node_id: "session", by: "app", reason: "等「改标签格式」那一轮完成后再开始", mode: "all", until: "success", on_failure: "block",
           deadline_at: now, conditions: [{ kind: "node", ref: `p/${input[1].after}`, label: "「改标签格式」那一步", last: { status: "pending", at: now } }], state: "waiting", created_at: now },
-        continuation: { graph_id: "board-b", node_id: "session", session_id: "sdk-b", request_key: `board-b.${waitId}`, state: "armed", auto: true } });
+        continuation: { taskboard_id: "board-b", node_id: "session", session_id: "sdk-b", request_key: `board-b.${waitId}`, state: "armed", auto: true } });
       return item as Output;
     }
-    if (id === agent.releaseProjectRound.capability_id) { work.find(item => item.work_id === input[1])!.state = "stopped"; return undefined as Output; }
+    if (id === agent.releaseProjectRound.capability_id) { const mine = work.find(item => item.wait_id === input[1])!; mine.state = "idle"; delete mine.wait_id; return undefined as Output; }
     if (id === agent.readBackground.capability_id) return [] as Output;
     if (id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }] as Output;
     if (id === agent.listActions.capability_id) return [] as Output;
     if (id === agent.readSession.capability_id) return { runs: [] } as Output;
     if (id === agent.startRun.capability_id) {
       if (refusal) throw refusal;
-      const mine = work.find(item => item.work_id === input[1].queued_work_id);
-      if (mine) { mine.state = "running"; mine.run_id = "rb"; }
+      const mine = work.find(item => item.wait_id !== undefined && item.wait_id === input[1].queued_wait_id);
+      if (mine) { mine.state = "running"; delete mine.wait_id; }
       // The round the Host starts on that session takes up its step's continuation that may go on.
       for (const one of waits) if (one.session_id === "sdk-b" && one.continuation.state === "eligible") Object.assign(one.continuation, { state: "started", run_id: "rb" });
       return { ref: { session_id: "sdk-b", run_id: "rb" }, frozen: {} } as Output;
@@ -111,9 +113,9 @@ test("a round told to wait for another session's work waits on it, starts on its
     assert.equal(check.status, 200, JSON.stringify(check.body));
     assert.deepEqual(check.body.overlaps.map((overlap: any) => [overlap.session_id, overlap.title, overlap.paths]), [["a", "改标签格式", ["src/label.ts"]]]);
     // The person chooses to wait: nothing starts; the session's step waits on A's work, and the send is kept by the plugin.
-    const queued = await call("/sessions/b/runs", { ...send, wait_for: "wa" });
+    const queued = await call("/sessions/b/runs", { ...send, wait_for: "sdk-a" });
     assert.equal(queued.status, 200, JSON.stringify(queued.body));
-    assert.deepEqual([queued.body.queued.work_id, queued.body.queued.wait_id], ["wb", "w-wb"]);
+    assert.deepEqual([queued.body.queued.wait_id, queued.body.queued.after.runtime_session_id, queued.body.queued.after.session_id], ["w-b", "sdk-a", "a"]);
     assert.equal((calls.find(([id]) => id === agent.queueProjectRound.capability_id)![1] as [string, { data?: unknown }])[1].data, undefined, "the Host is not given the send");
     assert.equal(sessions.get(DEMO_PROJECT_ID, "b").state, "queued");
     assert.equal(started().length, 0, "nothing ran while it waits");
@@ -122,20 +124,20 @@ test("a round told to wait for another session's work waits on it, starts on its
     assert.equal(secondSend.status, 409, "a second send is refused while one waits");
     assert.equal(secondSend.body.code, "coding.waiting");
     assert.equal(started().length, 0, "the refused send starts no round");
-    assert.equal(calls.filter(([id]) => id === agent.queueProjectRound.capability_id).length, 1, "the refused send queues no second work");
+    assert.equal(calls.filter(([id]) => id === agent.queueProjectRound.capability_id).length, 1, "the refused send queues no second round");
     assert.equal(sessions.get(DEMO_PROJECT_ID, "b").state, "queued");
 
     assert.deepEqual((await call("/sessions/b")).body.session.queued.after_title, "「改标签格式」那一步");
     // A's work is done: B starts on its own, taking over the item it waited as.
-    fire("w-wb", "done");
+    fire("w-b", "done");
     await until("B started", () => started().length === 1);
-    assert.deepEqual([started()[0].queued_work_id, started()[0].task], ["wb", "给 src/label.ts 加前缀"]);
+    assert.deepEqual([started()[0].queued_wait_id, started()[0].task], ["w-b", "给 src/label.ts 加前缀"]);
     await until("the continuation is taken up", () => waits[0]!.continuation.state === "started");
     await until("B's round ends", () => sessions.get(DEMO_PROJECT_ID, "b").state === "done");
     // A second wait whose work does not finish: nothing starts; the person is told.
-    const again = await call("/sessions/b/runs", { ...send, wait_for: "wa" });
-    assert.equal(again.body.queued.work_id, "wb1");
-    fire("w-wb1", "not-done");
+    const again = await call("/sessions/b/runs", { ...send, wait_for: "sdk-a" });
+    assert.equal(again.body.queued.wait_id, "w-b1");
+    fire("w-b1", "not-done");
     for (const deadline = Date.now() + 5_000; !(await call("/sessions/b")).body.session.queued?.note;) {
       if (Date.now() > deadline) throw new Error("no note for the person"); await new Promise(resolve => setTimeout(resolve, 50));
     }
@@ -144,33 +146,33 @@ test("a round told to wait for another session's work waits on it, starts on its
     // Given up: the item is released; the wait is over already (it failed), and its step, held for the person, is given back.
     const cancelled = await call("/sessions/b/queued", { action: "cancel" });
     assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
-    assert.ok(calls.some(([id, args]) => id === agent.releaseProjectRound.capability_id && (args as any[])[1] === "wb1"));
-    assert.deepEqual(calls.filter(([id]) => id === collaboration.control.capability_id).map(([, args]) => { const { kind, wait_id } = args as { kind: string; wait_id: string }; return [kind, wait_id]; }), [["cancel-wait", "w-wb1"]]);
+    assert.ok(calls.some(([id, args]) => id === agent.releaseProjectRound.capability_id && (args as any[])[1] === "w-b1"));
+    assert.deepEqual(calls.filter(([id]) => id === collaboration.control.capability_id).map(([, args]) => { const { kind, wait_id } = args as { kind: string; wait_id: string }; return [kind, wait_id]; }), [["cancel-wait", "w-b1"]]);
     assert.equal(sessions.get(DEMO_PROJECT_ID, "b").state, "done");
     assert.equal((await call("/sessions/b")).body.session.queued, null);
     // The start is refused once the wait is over: a refused call writes nothing (AGENTS) — no note for the person, the
     // send kept, the continuation left where it was — and this activation does not ask again.
-    const refusedLeavesNothing = async (workId: string, error: Error) => {
+    const refusedLeavesNothing = async (waitId: string, error: Error) => {
       refusal = error;
-      assert.equal((await call("/sessions/b/runs", { ...send, wait_for: "wa" })).body.queued.work_id, workId);
+      assert.equal((await call("/sessions/b/runs", { ...send, wait_for: "sdk-a" })).body.queued.wait_id, waitId);
       const tried = started().length;
-      fire(`w-${workId}`, "done");
-      await until(`${workId}: the start was asked for`, () => started().length === tried + 1);
+      fire(waitId, "done");
+      await until(`${waitId}: the start was asked for`, () => started().length === tried + 1);
       await new Promise(resolve => setTimeout(resolve, 800));
       assert.equal(started().length, tried + 1, "not asked again by this activation");
       // The session's own state first: reading the session projects it from the fixture's rounds.
       const state = sessions.get(DEMO_PROJECT_ID, "b").state, queuedView = (await call("/sessions/b")).body.session.queued;
-      assert.deepEqual([state, queuedView?.wait_id, queuedView?.note], ["queued", `w-${workId}`, undefined]);
-      assert.equal(waits.find(one => one.wait.wait_id === `w-${workId}`)!.continuation.state, "eligible");
+      assert.deepEqual([state, queuedView?.wait_id, queuedView?.note], ["queued", waitId, undefined]);
+      assert.equal(waits.find(one => one.wait.wait_id === waitId)!.continuation.state, "eligible");
       refusal = undefined;
     };
-    await refusedLeavesNothing("wb2", Object.assign(new Error("插件的权限已撤回"), { code: "actions.plugin_permission" }));
+    await refusedLeavesNothing("w-b2", Object.assign(new Error("插件的权限已撤回"), { code: "actions.plugin_permission" }));
     // The send was kept: the person starts it now, and that round takes the continuation up.
     const now = await call("/sessions/b/queued", { action: "start" });
     assert.equal(now.status, 200, JSON.stringify(now.body));
-    assert.deepEqual([started().at(-1).queued_work_id, started().at(-1).task], ["wb2", "给 src/label.ts 加前缀"]);
-    assert.equal(waits.find(one => one.wait.wait_id === "w-wb2")!.continuation.state, "started");
+    assert.deepEqual([started().at(-1).queued_wait_id, started().at(-1).task], ["w-b2", "给 src/label.ts 加前缀"]);
+    assert.equal(waits.find(one => one.wait.wait_id === "w-b2")!.continuation.state, "started");
     await until("the round the person started ends", () => sessions.get(DEMO_PROJECT_ID, "b").state === "done");
-    await refusedLeavesNothing("wb3", Object.assign(new Error("调用已取消"), { name: "AbortError" }));
+    await refusedLeavesNothing("w-b3", Object.assign(new Error("调用已取消"), { name: "AbortError" }));
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });

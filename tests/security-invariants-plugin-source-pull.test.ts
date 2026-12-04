@@ -3,7 +3,7 @@ import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createPluginPlatform, IntegrationRegistry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { definePollingIntegrationPlugin } from "@molis-ai/molis-work-plugin-sdk";
@@ -339,14 +339,27 @@ test("S-97 RAC-1019: repository.read returns a research library's entries and no
 
 // C-06: the GitHub integration's repository read runs in the Host's process; the git it needs is the one the Host starts (the version
 // control service's environment, no shell, absolute PATH entries only), passed to the driver. The integration itself starts no program.
+// The GitHub service lives in the one official integrations package (D5-07), so what it can reach is its own folder and the package's
+// shared files it imports: every file of the folder and, following relative imports, every package file they reach is read.
 test("C-06 S-97 the GitHub integration imports no child_process: the git a repository read runs is the Host's", () => {
-  const directory = join(import.meta.dirname, "..", "plugins", "official-integrations", "github", "src");
-  const files = readdirSync(directory, { recursive: true, encoding: "utf8" }).filter(file => /\.[cm]?[jt]sx?$/u.test(file));
-  assert.ok(files.includes("repository-read.ts"), "the repository reader is among the files read");
-  for (const file of files) {
-    const imports = extractImportSpecifiers(readFileSync(join(directory, file), "utf8"));
-    assert.deepEqual(imports.filter(specifier => specifier.replace(/^node:/u, "") === "child_process"), [], file);
+  const source = join(import.meta.dirname, "..", "plugins", "official-integrations", "catalog", "src"), service = join(source, "services", "github");
+  const pending = readdirSync(service, { recursive: true, encoding: "utf8" }).filter(file => /\.[cm]?[jt]sx?$/u.test(file)).map(file => join(service, file));
+  const read = new Set<string>();
+  while (pending.length > 0) {
+    const file = pending.pop()!;
+    if (read.has(file)) continue;
+    read.add(file);
+    const imports = extractImportSpecifiers(readFileSync(file, "utf8"));
+    assert.deepEqual(imports.filter(specifier => specifier.replace(/^node:/u, "") === "child_process"), [], relative(source, file));
+    for (const specifier of imports.filter(specifier => specifier.startsWith("."))) {
+      const target = resolve(dirname(file), specifier.replace(/\.js$/u, ".ts"));
+      assert.ok(target.startsWith(source + sep), `${relative(source, file)} reaches ${specifier}, outside the package's source`);
+      pending.push(target);
+    }
   }
+  const names = [...read].map(file => relative(source, file).split(sep).join("/"));
+  assert.ok(names.includes("services/github/repository-read.ts"), "the repository reader is among the files read");
+  assert.ok(names.includes("provider-locale.ts"), "the package's shared files the service imports are read too");
 });
 
 test("S-97 RAC-1019: repository.read refuses what is not a repository and a source, a call it is not offered to, an unpublished or edited library, and a cancelled call", { timeout: 120_000 }, async t => {

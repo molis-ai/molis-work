@@ -6,7 +6,7 @@ import { createProjectGuidance } from "@molis-ai/molis-work-module-projects";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalSqliteJournal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 
-/** What this project platform provider registers, reserved from the Host's start (`projectPlatformActions()`). */
+/** What this project platform provider registers, reserved from the Host's start (`platformActions()`). */
 export const PROJECT_GUIDANCE_DEFINITIONS: readonly ActionDefinition[] = Object.values(a);
 
 /**

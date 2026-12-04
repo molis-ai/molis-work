@@ -59,7 +59,7 @@ async function surfacePlugins(ports: SurfaceHostPorts, current: () => void): Pro
   return [...projectEntries, ...homeEntries];
 }
 
-/** What the project's surface provider registers, reserved from the Host's start (`projectPlatformActions()`). */
+/** What the project's surface provider registers, reserved from the Host's start (`platformActions()`). */
 export const SURFACE_ACTION_DEFINITIONS: readonly ActionDefinition[] = Object.values(surfaceCompositionActions);
 
 export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRegistration {

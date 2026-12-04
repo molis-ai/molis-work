@@ -730,6 +730,7 @@ export interface ActionSceneBinding {
     readonly binding_id: string;
     readonly scene_id: string;
     readonly scene_version: number;
+    readonly scene_provider_id?: string;
     readonly project_id: string | null;
     readonly function: ActionReference;
     readonly enabled: boolean;
@@ -747,6 +748,7 @@ export interface ActionSceneClient {
     runScene(context: ActionCallContext, scene: {
         scene_id: string;
         version: number;
+        provider_id?: string;
     }, bindingId: string, event: unknown): Promise<unknown>;
 }
 
@@ -3034,20 +3036,20 @@ export declare const IMAGE_GENERATION_ROLES: readonly ["services.list", "generat
 
 export declare const IMAGE_GENERATION_SCHEMAS: {
     readonly "services.list": {
-        readonly input: JsonSchema;
-        readonly output: JsonSchema;
+        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
     };
     readonly generate: {
-        readonly input: JsonSchema;
-        readonly output: JsonSchema;
+        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
     };
     readonly "generations.get": {
-        readonly input: JsonSchema;
-        readonly output: JsonSchema;
+        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
     };
     readonly "image.read": {
-        readonly input: JsonSchema;
-        readonly output: JsonSchema;
+        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
     };
 };
 

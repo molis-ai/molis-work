@@ -1,4 +1,3 @@
-import { existsSync, readFileSync } from "node:fs";
 import type {
   IntegrationProviderPort,
   PluginDefinition,
@@ -19,8 +18,9 @@ import { catalogMcpMethod } from "./mcp-methods.js";
 import { catalogAccountPresentation } from "./provider.js";
 import { officialMethodsFor, type OfficialConnectorMethod } from "./methods.js";
 import { catalogPluginUuid } from "./plugin-uuids.js";
+import { providerLocale } from "./provider-locale.js";
 
-/** The version of the two types every catalog connector provides. The catalog's own manifest.json moves with the same two entries. */
+/** The version of the two types every catalog connector provides. */
 const CONNECTOR_DRIVER_VERSION = 1;
 const SIGNAL_ADAPTER_VERSION = 1;
 
@@ -151,10 +151,7 @@ export function createCatalogIntegrationPlugin(input: {
     presentAccount: (cursor, label) => catalogAccountPresentation(cursor, label),
     now: input.now,
   });
-  const connectionText = { readLocale(path: string) {
-    const url = new URL(`../providers/${spec.id}/${path}`, import.meta.url);
-    return existsSync(url) ? readFileSync(url, "utf8") : null;
-  }, guides: { [spec.id]: officialMethodsFor(spec.id) } };
+  const connectionText = { readLocale: (path: string) => providerLocale(spec.id, path), guides: { [spec.id]: officialMethodsFor(spec.id) } };
   return { ...definition, connectionText };
 }
 
@@ -170,3 +167,9 @@ export { searchCatalogWeb } from "./web-search-read.js";
 export type { CatalogWebResult } from "./types.js";
 export type { ExternalDocument, ExternalDocumentSource, ExternalDocumentImportErrorCode } from "./document-import.js";
 export { CATALOG_LOCAL_MCP_SERVERS } from "./mcp-methods.js";
+
+// The services that came into the catalog's package (D5-07): GitHub, Gmail with its search scopes, and RSS.
+export * from "./services/github/index.js";
+export * from "./services/gmail/index.js";
+export { GMAIL_DEFAULT_SCOPE, GMAIL_SCOPE_PRESETS, gmailScopeMatchesLabels, normalizeGmailScope, parseGmailScope, type GmailScope } from "./services/gmail/scope.js";
+export * from "./services/rss/index.js";

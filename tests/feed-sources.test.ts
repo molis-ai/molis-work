@@ -12,7 +12,7 @@ import { accountSourceRecord } from "./fixtures/feed-account-source.js";
 
 const gmailSource = (db: LocalProjectDatabase["db"], project_id = DEMO_PROJECT_ID) => createLocalFeedApplication(db).sources.upsert(accountSourceRecord("gmail", { project_id }));
 
-import { readRssHttpState } from "@molis-ai/molis-work-integration-rss";
+import { readRssHttpState } from "@molis-ai/molis-work-integration-catalog";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";

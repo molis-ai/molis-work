@@ -70,7 +70,8 @@ test("44B G1 definition: a plugin's UUID, read from its Manifest, counts whereve
     "plugins/native/goals/src/identity.ts": `export const GOALS_PLUGIN_ID = "${goals}";`,
     "plugins/native/goals/src/manifest.ts": `import { GOALS_PLUGIN_ID } from "./identity.js";\nexport const manifest = { plugin_uuid: GOALS_PLUGIN_ID, name: "Goals" };`,
     "plugins/content/pack/pack-content.json": JSON.stringify({ plugin_uuid: pack }),
-    "plugins/official-integrations/github/manifest.json": JSON.stringify({ plugin_uuid: github }),
+    // A service's Manifest in the one integrations package, beside the catalog's own.
+    "plugins/official-integrations/catalog/src/services/github/index.ts": `export const githubIntegrationManifest = { plugin_uuid: "${github}", name: "GitHub" };`,
     // A Manifest built per connector by a function: each UUID the table it reads holds counts.
     "plugins/official-integrations/catalog/src/plugin-uuids.ts": `export const UUIDS = { adobe: "${adobe}", box: "${box}" };\nexport function uuidOf(id) { return UUIDS[id]; }`,
     "plugins/official-integrations/catalog/src/index.ts": `import { uuidOf } from "./plugin-uuids.js";\nexport const manifestOf = (id) => ({ plugin_uuid: uuidOf(id), name: id });`,

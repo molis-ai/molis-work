@@ -11,7 +11,7 @@ import type { PluginConnectionWord } from "@molis-ai/molis-work-contracts/platfo
 import {
   githubIntegrationManifest,
   githubWhoami,
-} from "@molis-ai/molis-work-integration-github";
+} from "@molis-ai/molis-work-integration-catalog";
 import {
   catalogConnectorIds,
   catalogIntegrationManifest,
@@ -454,7 +454,7 @@ test("Functions and judgment sources do not talk to GitHub", async () => {
   for (const relative of files) {
     const source = await readFile(join(ROOT, "..", relative), "utf8");
     assert.equal(source.includes("api.github.com"), false, relative);
-    assert.equal(source.includes("@molis-ai/molis-work-integration-github"), false, relative);
+    assert.equal(source.includes("@molis-ai/molis-work-integration-catalog"), false, relative);
   }
 });
 

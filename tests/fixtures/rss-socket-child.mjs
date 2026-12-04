@@ -3,7 +3,7 @@ import dns from "node:dns";
 import tls from "node:tls";
 import { getEventListeners } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
-import { createAllowlistedRssTransport } from "@molis-ai/molis-work-integration-rss/host";
+import { createAllowlistedRssTransport } from "@molis-ai/molis-work-integration-catalog/rss-transport";
 
 const config = JSON.parse(process.argv[2]);
 const hostname = "rss-socket.example", controller = new AbortController(), sockets = new Set();

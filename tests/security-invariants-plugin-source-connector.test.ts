@@ -15,7 +15,7 @@ import type { ConnectorRawEvent } from "@molis-ai/molis-work-contracts/services/
 import { assertPluginActionCurrent, createPluginConnectorSourceClient, runInPluginAction, type PluginConnectorPort } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { homeSqlitePath, resolveMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-github";
+import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { openTestHome } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 

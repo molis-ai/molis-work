@@ -13,7 +13,7 @@ import {
   FEED_PLUGIN_ID, feedSourceCatalog, FeedConnectorSync, FeedSourceScheduler, createFeedSourceSyncLease, integrationKeyOf, providerItemOf,
   type FeedApplication, type FeedSourceRecord, type FeedSourceSchedulerDispatch, type FeedSourceService, type FeedSourceSyncLease,
 } from "@molis-ai/molis-work-plugin-feed";
-import { listRegisterableFeeds, FEED_CATEGORY_LABEL } from "@molis-ai/molis-work-integration-rss";
+import { listRegisterableFeeds, FEED_CATEGORY_LABEL } from "@molis-ai/molis-work-integration-catalog";
 import { ListenerHost, SignalsModule, fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
 
 // A Feed library arranged without the Plugin Runtime: the tests that need rows in a project library before (or beside) the Host starts the

@@ -7,7 +7,8 @@ import { pluginActionView } from "./plugin-action-provider.js";
 import { projectRouteControl } from "./plugin-actions-client.js";
 import { routedPluginCaller } from "./plugin-callers.js";
 import { pluginRouteControl } from "./plugin-route-control.js";
-import { ACTIONS_DELEGATE_PERMISSION, declaresActionDelegation } from "./plugin-action-delegation.js";
+import { declaresActionDelegation } from "./plugin-action-delegation.js";
+import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-service-permissions.js";
 import { activeLocale } from "./web-locale.js";
 
 export type PageActionRequest = {

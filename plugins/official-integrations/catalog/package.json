@@ -2,7 +2,7 @@
   "name": "@molis-ai/molis-work-integration-catalog",
   "version": "0.0.0",
   "private": true,
-  "description": "Official read-only catalog connectors: token auth, Feed poll, and whoami.",
+  "description": "Official integrations: RSS, GitHub, Gmail and the catalog's read-only connectors (token or OAuth auth, Feed poll, whoami, documents, web search, official CLIs).",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
@@ -21,11 +21,14 @@
     "./drivers": {
       "types": "./dist/drivers.d.ts",
       "import": "./dist/drivers.js"
+    },
+    "./rss-transport": {
+      "types": "./dist/rss-transport.d.ts",
+      "import": "./dist/rss-transport.js"
     }
   },
   "files": [
     "dist",
-    "manifest.json",
     "locales",
     "providers",
     "README.md"
@@ -36,6 +39,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@adeptify/search-evidence-layer": "file:../../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz",
     "@molis-ai/molis-work-contracts": "workspace:*",
     "@molis-ai/molis-work-plugin-sdk": "workspace:*"
   }

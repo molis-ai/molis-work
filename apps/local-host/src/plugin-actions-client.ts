@@ -2,7 +2,8 @@ import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-def
 import { bindActionClient, ActionError, requireSynchronous, type ActionNamedSkills, type ActionAvailability, type ActionAudience, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type ActionInvokeTransport, type HostOfferedOriginalFile, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectClient } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { pluginErrors, type PluginActionClient, type PluginExecutionControl, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ACTIONS_DELEGATE_PERMISSION, declaresActionDelegation, pluginActionDirectory } from "./plugin-action-delegation.js";
+import { declaresActionDelegation, pluginActionDirectory } from "./plugin-action-delegation.js";
+import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-service-permissions.js";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, insideOpenPluginCall, markPluginActionChecked, pluginInvocationReadOnly, withPluginPermissionChecks } from "@molis-ai/molis-work-plugin-runtime";
 import { invokePluginQuery } from "./plugin-action-query.js";
 import { pluginActionProvider } from "./plugin-action-provider.js";

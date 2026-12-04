@@ -44,11 +44,20 @@ export interface LocalHostProjectState extends LocalHostProjectReference {
   state: "opening" | "ready" | "closing";
 }
 
+/** A registered scene: its id, version and the provider that registered it (several plugins may register one id, user decision 94). */
+export interface HostSceneDescriptor {
+  scene_id: string;
+  version: number;
+  readonly provider: import("./actions.js").ActionProvider;
+}
+
 export interface LocalHostStatus {
   instance_id: string;
   state: "running" | "closing" | "closed";
   projects: LocalHostProjectState[];
   capabilities: HostCapabilityDescriptor[];
+  /** Every registered scene, not filtered by any caller's permissions, as `capabilities` lists every registered action. */
+  scenes: HostSceneDescriptor[];
 }
 
 /** Bound by the Home or project Plugin Host executor; never parsed from a request body. */

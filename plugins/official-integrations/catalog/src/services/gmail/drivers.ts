@@ -5,9 +5,8 @@ import { GMAIL_MAILBOX_DRIVER } from "./recent-mail.js";
 import { normalizeGmailScope } from "./scope.js";
 import { GMAIL_MARK } from "./mark.js";
 
-/** What Gmail declares the Host does for it (D3 A): its inbox source, its account, the OAuth return address its client was registered under, and recent mail for onboarding. */
-export const drivers: IntegrationDrivers = Object.freeze({
-  order: 30,
+/** What Gmail asks of the Host, within the catalog's declaration (D3 A): its inbox source, its account, the OAuth return address its client was registered under, and recent mail for onboarding. */
+export const gmailDrivers = {
   integrations: ({ provider, now }) => [createGmailIntegrationPlugin({ now, providerFor: provider("gmail", (account, binding) => {
     const request = globalThis.fetch;
     return createGmailProvider({
@@ -36,4 +35,4 @@ export const drivers: IntegrationDrivers = Object.freeze({
   marks: { gmail: GMAIL_MARK },
   oauth_callback_aliases: [GMAIL_OAUTH_CALLBACK_ALIAS],
   mailbox: GMAIL_MAILBOX_DRIVER,
-} satisfies IntegrationDrivers);
+} satisfies IntegrationDrivers;

@@ -90,7 +90,7 @@ test("RAC-2480: reconnecting a non-protocol Gmail connection ends with \"add a n
 });
 
 test("RAC-2482: the Gmail package holds no secret store, and the Host has no Gmail-only routes any more", async t => {
-  const source = new URL("../plugins/official-integrations/gmail/src/", import.meta.url);
+  const source = new URL("../plugins/official-integrations/catalog/src/services/gmail/", import.meta.url);
   const files = readdirSync(source).filter(name => name.endsWith(".ts"));
   assert.deepEqual(files.filter(name => name.startsWith("oauth") || name === "token-refs.ts"), [], "its OAuth code is gone");
   for (const name of files) assert.doesNotMatch(readFileSync(new URL(name, source), "utf8"), /molis-work-storage|SecretStore|hasSecret|secrets\(\)|resolveAuthRef: *\(?[^)]*\)? *=> *createFile/u, name);

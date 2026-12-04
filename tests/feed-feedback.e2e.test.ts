@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import test, { type TestContext } from "node:test";
-import { readRssHttpState } from "@molis-ai/molis-work-integration-rss";
+import { readRssHttpState } from "@molis-ai/molis-work-integration-catalog";
 import { createTestSourcePull } from "./fixtures/source-pull.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { fromProjectConnection, listListenerRuns } from "@molis-ai/molis-work-plugin-feed/store";

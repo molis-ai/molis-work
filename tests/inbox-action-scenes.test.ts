@@ -412,9 +412,9 @@ const candidateKey = ({ capability_id, version, provider_id }: ExactActionRefere
 
 function assertSceneCandidateBudget(counts: SceneCandidateCounts, isInbox: boolean, candidates: number) {
   assert.deepEqual(counts.discover, { workflow: 1, user: 1 }, "Kernel directory projections per audience");
-  // QEA-90: required_scene checks have separate, selected reads; total passes stay six while actual rows and binding reads shrink.
-  assert.deepEqual(counts.scenePasses, { workflow: 2, user: 4 }, "actual scene declaration enumerations");
-  assert.equal(counts.sceneRows, 12, "only the requested owner's scene is projected for the batch");
+  // QEA-90: required_scene checks read their one scene by key (113 (B)), so no workflow pass enumerates scenes; three user passes remain.
+  assert.deepEqual(counts.scenePasses, { user: 3 }, "actual scene declaration enumerations");
+  assert.equal(counts.sceneRows, 7, "only the requested owner's scene is projected for the batch");
   assert.deepEqual(counts.bindingReads, { inbox: isInbox ? 3 : 2, feed: 1, home: 0 });
   assert.deepEqual(counts.kernelUsages, { workflow: 2, user: 1 });
   assert.deepEqual(counts.ownerUsages, { user: 1 });

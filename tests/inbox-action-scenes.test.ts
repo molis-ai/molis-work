@@ -513,7 +513,7 @@ test("BRC-05 Inbox and Feed HTTP candidate catalogs do the same full reads at ei
       assert.equal(valid?.available, !sceneDenied);
       assert.equal(valid?.reason, sceneDenied ? feedReason : undefined);
       if (refs.length > 1) assert.deepEqual(body.choices[0], {
-        reference: incompatible, title: "Fixture judgment · Fixture", available: false, reason: "判断结果类型不匹配",
+        reference: incompatible, title: "Fixture judgment · Fixture", available: false, text_key: "common.scene-mismatch.result_type",
       });
       const usage = body.usages.find(row => row.binding_id === `feed.capture:${rule.rule_id}`);
       assert.deepEqual(usage?.function, feedRef);

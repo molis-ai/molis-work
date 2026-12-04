@@ -2,7 +2,7 @@ import { FUNCTIONS_PROVIDER_ID, functionsActionProvider, publishedFunctionProvid
 import { isDeepStrictEqual } from "node:util";
 import { sceneConfigurationActions, retainActionAuthority, ActionError, type ActionRegistryPort, type ActionCallContext, type ActionClient, type ActionSceneClient, type ActionSceneReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_MCP_DESTINATION_ID, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
-import { actionSceneCompatibilityReason } from "@molis-ai/molis-work-kernel";
+import { actionSceneMismatch, sceneMismatchUnavailable } from "@molis-ai/molis-work-kernel";
 import { functionsConnectionSnapshot, functionsCredentialConfigured, openFunctionsService, type FunctionsHostOptions } from "./judgment-rules-host.js";
 import { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
 import { capability, permissionSubjectOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -87,7 +87,7 @@ export class SystemFunctionsActions {
           const purpose = liveHostJudgmentRuleAuthoringCatalog(directory, matches).destinations.find(row => row.destination_id === next.scene_id
             && row.scene_version === matched.definition.version && row.provider_id === matched.provider.provider_id);
           if (!purpose) throw new ActionError("actions.scene_missing", "所选用途不存在或当前调用者无权使用，这次没有保存");
-          if (purpose.availability?.available === false) throw new ActionError(purpose.availability.code, purpose.availability.reason);
+          if (purpose.availability?.available === false) throw new ActionError(purpose.availability.code, purpose.availability.reason, { text_key: purpose.availability.text_key, text_args: purpose.availability.text_args });
           scene = { scene_id: matched.definition.scene_id, version: matched.definition.version, provider_id: matched.provider.provider_id };
         }
         if (bound.length) {
@@ -97,10 +97,11 @@ export class SystemFunctionsActions {
             const target = consumers.find(view => view.definition.scene_id === usage.scene_id && view.definition.version === usage.scene_version
               && (!usage.scene_provider_id || view.provider.provider_id === usage.scene_provider_id));
             if (!target) continue;
-            const reason = target.definition.scene_id !== next.scene_id ? "这条规则正在别的用途里使用，不能改到另一个用途"
-              : actionSceneCompatibilityReason(target.definition,
-                { ...definition, provider: { provider_id: FUNCTIONS_PROVIDER_ID, kind: "system", title: "判断规则" }, availability: { available: true } }, undefined, directory, target.provider);
-            if (reason) throw new ActionError("actions.scene_incompatible", reason);
+            if (target.definition.scene_id !== next.scene_id) throw new ActionError("actions.scene_incompatible", "这条规则正在别的用途里使用，不能改到另一个用途");
+            const mismatch = actionSceneMismatch(target.definition,
+              { ...definition, provider: { provider_id: FUNCTIONS_PROVIDER_ID, kind: "system", title: "判断规则" }, availability: { available: true } }, undefined, directory, target.provider);
+            const refused = mismatch && sceneMismatchUnavailable("actions.scene_incompatible", mismatch);
+            if (refused && !refused.available) throw new ActionError(refused.code, refused.reason, { text_key: refused.text_key, text_args: refused.text_args });
           }
         }
         caller.signal?.throwIfAborted();

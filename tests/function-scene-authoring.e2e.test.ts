@@ -207,6 +207,9 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
     await click('[data-functions-step="use"]');
     assert.equal(await evaluate("document.querySelector('[data-functions-usages] a')?.getAttribute('href')"), binding.href);
     assert.equal(await evaluate("document.querySelector('[data-functions-usages]').textContent.includes('已启用')"), true);
+    // A place written for another scene says so in the shared words, never with the internal mismatch code.
+    assert.deepEqual(await evaluate("({ words: document.querySelector('[data-functions-usages]').textContent.includes(globalThis.t.text('common.scene-mismatch.other_scene')), code: document.querySelector('[data-functions-usages]').textContent.includes('scene mismatch:') })"),
+      { words: true, code: false });
     await evaluate("document.querySelector('[data-functions-usages]').scrollIntoView({block:'center'})");
     await waitFor("document.getAnimations().every(animation => animation.playState !== 'running')");
     const bound = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
@@ -298,6 +301,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
       await waitFor(`[...document.querySelectorAll('.capability-scene-from')].some(n => n.textContent.includes('团队审核'))`);
       const listed = await evaluate<string[]>(`[...document.querySelectorAll('.capability-uses li')].filter(li => /审核/.test(li.querySelector('strong')?.textContent ?? ''))
         .map(li => li.querySelector('strong').textContent + ' | ' + (li.querySelector('.capability-scene-from')?.textContent ?? '-'))`);
+      assert.equal(await evaluate("document.body.textContent.includes('scene mismatch:')"), false, "the capability page shows mismatches in words");
       assert.deepEqual(listed.toSorted(), ["原笔记审核规则 | -", "另一种审核 | -", "笔记审核 · v1 | 来自插件「团队审核」", "笔记审核 · v1 | 来自插件「笔记审核」", "笔记审核 · v2 | 来自插件「笔记审核」"].toSorted(),
         "the capability page names the version and the plugin where scenes read alike");
     } finally { await runtime.stop(twinInstall.install_id); }

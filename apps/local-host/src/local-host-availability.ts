@@ -232,7 +232,7 @@ export class HostAvailability {
       undefined,
       collector,
     );
-    if (!state.available) throw new ActionError(state.code, state.reason);
+    if (!state.available) throw new ActionError(state.code, state.reason, { text_key: state.text_key, text_args: state.text_args });
     if (collector && !collector.untrackable
       && directoryGen === this.actionService.directoryGeneration()
       && readCheckGen === currentReadCheckGeneration()) {

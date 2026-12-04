@@ -41,6 +41,7 @@
     "feed.rule-authoring.no-messages-preview-yet-pull-source-then-try": "プレビューできるメッセージがまだありません。先にソースを取得してからもう一度お試しください。",
     "feed.rule-authoring.original-judgment-capability-unavailable-choose-again": "元の判定ルールは利用できません。別のルールを選び直してください。",
     "feed.rule-authoring.original-judgment-capability-unavailable-configure-again": "元の判定ルールは利用できません。もう一度設定してください。",
+    "feed.rule-authoring.judgment-unavailable": "現在は使えません",
     "feed.rule-authoring.preview-latest-count-count": {
       "plural_arg": "count",
       "forms": {

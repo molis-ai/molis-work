@@ -6,7 +6,7 @@ import { homeEventActions, createHomeEventHandlers } from "./home-event-actions.
 import type { HostActionClient } from "./local-host-types.js";
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { judgmentRecommendationKeys, subjectOfferCompatibilityReason } from "@molis-ai/molis-work-kernel";
+import { judgmentRecommendationKeys, subjectOfferMismatch } from "@molis-ai/molis-work-kernel";
 import { ActionError, exactActionView, sceneConfigurationActions, requireSynchronous, ACTION_SUBJECT_SCHEMA, resolveActionSubject, type ActionSubject, retainActionAuthority, type ActionExecutionContext, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type ActionReference,
   type ActionSceneBinding, type ActionSceneClient, type ActionSceneDefaultRule, type ActionSceneDefinition, type ActionSceneHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRecord, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
@@ -197,7 +197,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
     if (!referenceAvailable(directory, state.reader) || !referenceAvailable(directory, value.function)) throw new ActionError("actions.provider_changed", "判断或原事项的提供方已不可用");
     if (!sameBinding(binding(), value)) throw new ActionError("actions.binding_changed", "首页判断绑定已变化，请重新判断");
     const fn = directory.find(action => action.capability_id === value.function.capability_id && action.version === value.function.version)!;
-    if (subjectOfferCompatibilityReason(fn, directory)) throw new ActionError("actions.binding_changed", "规则引用的动作选项已失效，请重新配置");
+    if (subjectOfferMismatch(fn, directory)) throw new ActionError("actions.binding_changed", "规则引用的动作选项已失效，请重新配置");
     for (const reference of [state.reader, value.function, ...chosen.flatMap(offer => [offer.source, offer.action])]) requireSynchronous(caller.assert_authority_current?.(reference, homeDockScene.permissions), "最终授权检查必须同步完成");
     const judgment = read(service => service.recordSceneJudgment({ function_key: publishedFunctionKey(value.function) ?? value.function.capability_id,
       subject: { kind: state.kind, id: state.id, project_id: projectId }, scene_id: HOME_DOCK_SCENE_ID,
@@ -313,7 +313,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
         }
         const directory = await services.actions.discover(caller);
         if (!referenceAvailable(directory, usage.function)) return { judgments: [] };
-        if (subjectOfferCompatibilityReason(directory.find(action => action.capability_id === usage.function.capability_id && action.version === usage.function.version)!, directory)) return { judgments: [] };
+        if (subjectOfferMismatch(directory.find(action => action.capability_id === usage.function.capability_id && action.version === usage.function.version)!, directory)) return { judgments: [] };
         if (!sameBinding(binding(), usage)) return { judgments: [] };
         return { judgments: authorized.filter(judgment => referenceAvailable(directory, readers.get(judgment.judgment_id)!)) };
       }),

@@ -1,5 +1,6 @@
 /** Functions workbench, part of FUNCTIONS_CLIENT_FACTORY_SCRIPT joined in place: the palette, the map, criteria, route, samples, preview and uses painters. */
 export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
+  const unavailableText = (availability) => availability.text_key ? say(availability.text_key, availability.text_args) : availability.reason;
   const sourceLabel = (source) => source === "mcp" ? "MCP" : source === "plugin" ? say("workbench.client-render.plugin") : say("workbench.client-render.system");
   const addPalette = (beh, parent) => {
     const row = document.createElement("div");
@@ -110,7 +111,7 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
         const option = document.createElement("option");
         option.value = agentDest ? actionRef(beh.action_ref) : beh.option_id;
         option.textContent = beh.title + (agentDest ? " · " + beh.plugin_title + " · v" + beh.action_ref.version : "")
-          + (beh.availability?.available === false ? " · " + beh.availability.reason : "");
+          + (beh.availability?.available === false ? " · " + unavailableText(beh.availability) : "");
         option.disabled = beh.availability?.available === false;
         select.append(option);
       });
@@ -179,7 +180,7 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
       const title = document.createElement("strong"); title.textContent = destName(destination);
       const from = destFrom(destination);
       const source = document.createElement("small"); source.className = "functions-dest-from"; source.textContent = from;
-      const hint = document.createElement("small"); hint.textContent = destination.availability?.available === false ? destination.availability.reason : (destination.when || "");
+      const hint = document.createElement("small"); hint.textContent = destination.availability?.available === false ? unavailableText(destination.availability) : (destination.when || "");
       btnEl.append(title, ...(from ? [source] : []), hint); list.append(btnEl);
     });
     for (const kindId of kindSet) if (![...bench.querySelectorAll("[data-functions-source]")].some(node => node.dataset.functionsSource === kindId)) {
@@ -200,7 +201,7 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
       node.disabled = Boolean(rec.declared_by) || dest?.availability?.available === false || (kind === "score" && dest && dest.kind === "event");
     });
     if (choiceOnlyHint) choiceOnlyHint.hidden = kind !== "score";
-    destinationHint.textContent = destOf(dst)?.availability?.available === false ? (destOf(dst).availability.reason) : dst === "agent.mcp"
+    destinationHint.textContent = destOf(dst)?.availability?.available === false ? (unavailableText(destOf(dst).availability)) : dst === "agent.mcp"
       ? say("workbench.client-render.returns-suggestion-agent-without-running-tools-calls-depend")
       : dst ? say("workbench.client-render.results-suggest-page-actions-turn-on-in-project")
       : say("workbench.client-render.save-test-without-binding-page");
@@ -378,7 +379,7 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
         section.append(detail);
         const availability = active ? aim.configuration_availability : aim.availability;
         if (!aim.availability.available) {
-          const reason = document.createElement("p"); reason.textContent = aim.availability.reason; section.append(reason);
+          const reason = document.createElement("p"); reason.textContent = unavailableText(aim.availability); section.append(reason);
         }
         const btnEl = document.createElement("button"); btnEl.type = "button"; btnEl.className = "mw-btn mw-btn--secondary";
         btnEl.textContent = say(active ? "workbench.client-render.deactivate" : aim.binding && !own ? "workbench.client-render.use" : "workbench.client-render.enable-here");
@@ -395,10 +396,10 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
       usages.filter(row => !shown.has(targetKey(row))).forEach(row => {
         const summary = document.createElement("p"); title(summary, row);
         const unavailable = row.availability?.available === false;
-        const state = unavailable ? row.availability.reason : row.enabled === undefined ? "" : say(row.enabled ? "workbench.client-render.enabled" : "workbench.client-render.switched-off");
+        const state = unavailable ? unavailableText(row.availability) : row.enabled === undefined ? "" : say(row.enabled ? "workbench.client-render.enabled" : "workbench.client-render.switched-off");
         if (state) {
           const badge = document.createElement("span"); badge.textContent = state;
-          if (unavailable) badge.translate = false;
+          if (unavailable && !row.availability.text_key) badge.translate = false;
           summary.append(" · ", badge);
         }
         usagesEl.append(summary);

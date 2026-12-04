@@ -165,7 +165,7 @@ test("FI-1 RAC-482 binding a saved rule goes through the plugin's own scene and 
         scene_version: 1, scene_provider_id: "41df8c2c-f1c7-4cd6-8f20-e59848760bc1",
         criteria: [{ key: "inbox.done", description: "Done" }, { key: "inbox.compose", description: "Compose" }] });
     };
-    const target = save("fi1_target"), unrelated = save("fi1_unrelated");
+    const target = save("fi1_target"); save("fi1_unrelated");
     const sceneless = service.createChoice({ name: "Made for no scene", function_key: "fi1_sceneless" });
     const databasePath = join(home, "project.db"); seedDemoBoard(databasePath);
     const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });

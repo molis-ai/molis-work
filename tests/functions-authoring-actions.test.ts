@@ -12,7 +12,7 @@ import { serveTestHost } from "./fixtures/test-home.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ConnectorConnectionStore } from "@molis-ai/molis-work-service-connector-host";
 import { functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
-import { functionsConnectionSnapshot, withFunctionsService, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";
+import { functionsConnectionSnapshot } from "../apps/local-host/dist/judgment-rules-host.js";
 
 const owner: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:manage", "functions:invoke"] };
 

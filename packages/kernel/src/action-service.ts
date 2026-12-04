@@ -441,7 +441,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
         // Read only after the first ordinary binding callback, using the original caller's current authority.
         const directory = scene.definition.recommendation_source === "subject-offers" ? known ??= this.discover(context) : undefined;
         const fn = directory ? (first ??= actionDirectoryLookup(directory))(binding.function) : this.discoverForProviderCheck(context, binding.function);
-        const reason = !binding.function.provider_id ? "旧绑定缺少原提供方身份，请重新选择判断规则" : actionSceneCompatibilityReason(scene.definition, fn, binding.function, directory, scene.provider);
+        const reason = !binding.function.provider_id ? "旧绑定缺少原提供方身份，请重新选择判断规则" : storedBindingReason(scene.definition, fn, binding.function, directory, scene.provider);
         const state = scene.availability(context);
         const availability = !binding.enabled ? unavailable("actions.binding_disabled", "此使用位置已停用")
           : !state.available ? state : reason ? unavailable(bindingProblemCode(reason), reason) : fn!.availability;
@@ -483,7 +483,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       (definition, provider) => metadataVisible(definition, provider, context));
     const fn = metadata ? { ...metadata, availability: this.registry.metadataAvailability(context, target) }
       : directory?.find(value => value.capability_id === reference.capability_id && value.version === reference.version && value.provider.provider_id === reference.provider_id);
-    const reason = actionSceneCompatibilityReason(scene.definition, fn, reference, directory, scene.provider), state = scene.availability(context);
+    const reason = storedBindingReason(scene.definition, fn, reference, directory, scene.provider), state = scene.availability(context);
     const availability = !binding.enabled ? unavailable("actions.binding_disabled", "此使用位置已停用")
       : !state.available ? state : reason ? unavailable(bindingProblemCode(reason), reason) : fn!.availability;
     check();
@@ -753,7 +753,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     const directory = scene.definition.recommendation_source === "subject-offers" ? this.discover(context) : undefined;
     const fn = directory ? actionDirectoryLookup(directory)(ref) : this.discoverForProviderCheck(context, ref);
     const reason = actionSceneCompatibilityReason(scene.definition, fn, ref, directory, scene.provider);
-    if (reason) throw new ActionError(reason === JUDGMENT_MISSING ? "actions.judgment_missing" : "actions.scene_incompatible", reason);
+    if (reason) throw new ActionError("actions.scene_incompatible", reason);
     assertAvailable(fn!.availability);
     return fn!;
   }
@@ -842,13 +842,17 @@ function matchesStageMetadata(caller: ActionCallContext, scene: RegisteredScene,
     && !!binding.function.provider_id && metadata.actions.some(ref => ref.capability_id === binding.function.capability_id && ref.version === binding.function.version && ref.provider_id === binding.function.provider_id);
 }
 /**
- * A binding whose judgment no longer resolves: its owner deleted it (a rule) or its plugin was removed. The binding stays and says so
- * with its own code, rather than looking broken; choosing another judgment replaces it.
+ * A saved binding whose judgment no longer resolves: it was checked when bound, so its owner deleted it (a rule) or its plugin was
+ * removed. The binding stays and says so with its own code, rather than looking broken; choosing another judgment replaces it. A
+ * judgment never seen before (discovery, a new binding) keeps the general reason.
  */
 const JUDGMENT_MISSING = "绑定的判断规则已删除";
 function bindingProblemCode(reason: string): string { return reason === JUDGMENT_MISSING ? "actions.judgment_missing" : "actions.binding_invalid"; }
+function storedBindingReason(...args: Parameters<typeof actionSceneCompatibilityReason>): string | undefined {
+  return args[1] ? actionSceneCompatibilityReason(...args) : JUDGMENT_MISSING;
+}
 export function actionSceneCompatibilityReason(scene: ActionSceneDefinition, fn?: ActionView, reference?: ActionReference, directory: readonly ActionView[] = [], provider?: Pick<ActionProvider, "provider_id">): string | undefined {
-  if (!fn) return JUDGMENT_MISSING;
+  if (!fn) return "判断能力不存在或不可访问";
   if (reference?.provider_id && reference.provider_id !== fn.provider.provider_id) return "判断能力的提供方已变化，原引用不能自动替换";
   if (fn.action.kind !== "judgment") return "此场景需要判断能力";
   const intent = fn.action.result_scene;

@@ -141,7 +141,7 @@ test("Functions preview releases the Home queue, and an edit made while the mode
   const actions = bindActionClient(host.homeActionClient(), () => owner);
   try {
     const { function: draft } = await actions.invoke(authoring.create, { primitive: "noul" });
-    const { function: read } = await actions.invoke(authoring.update, { id: draft.id, patch: { instructions: "Original", criteria: { true_description: "Yes", false_description: "No" } } });
+    await actions.invoke(authoring.update, { id: draft.id, patch: { instructions: "Original", criteria: { true_description: "Yes", false_description: "No" } } });
     const pending = actions.invoke(authoring.preview, { id: draft.id, input: "Old input" });
     // D-16: the trial is not refused; it answers with the rule as it now is and is not kept on it.
     const answered = pending.then(value => value.function);

@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { mock, type TestContext } from "node:test";
-import { createFunctionsService, FUNCTIONS_HOME_STORE, judgmentConfigReplica, type JudgmentRuleRecord, type TypeSafeProvider } from "@molis-ai/molis-work-module-judgment-rules";
+import type { JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+import { createFunctionsService, FUNCTIONS_HOME_STORE, judgmentConfigReplica, type TypeSafeProvider } from "@molis-ai/molis-work-module-judgment-rules";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 
 const criteria = [{ key: "save", description: "Save the note" }, { key: "skip", description: "No change" }];

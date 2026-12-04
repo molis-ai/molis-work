@@ -119,7 +119,7 @@ test("global invocation of a saved rule by the Host action client and by MCP use
   const served = await serveTestHost(t, { home, host });
   const external = new Client({ name: "ordinary-llm-client", version: "1" });
   try {
-    const record = await withFunctionsServiceAsync(home, service => {
+    const record = withFunctionsService(home, service => {
       const draft = service.createChoice({ function_key: "account_a_only" });
       return service.update(draft.id, { instructions: "判断输入", criteria: criteria.choice });
     }, options);
@@ -190,7 +190,7 @@ test("system judgments use the selected TypeSafe account and a disconnected sele
       store.createToken({ serviceId: "typesafe", displayName: "Account B", token: "fixture-account-b" }),
     ]);
     bindTypeSafeConnection(home, first!.connection_id);
-    const record = await withFunctionsServiceAsync(home, service => {
+    const record = withFunctionsService(home, service => {
       const draft = service.createChoice({ function_key: "selected_account" });
       return service.update(draft.id, { instructions: "选择是或否", criteria: criteria.choice });
     }, options);

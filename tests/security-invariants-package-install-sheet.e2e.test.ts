@@ -141,7 +141,7 @@ test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, the sheet 
   assert.equal(/network:|preview|publisher|api\.example\.test/u.test(JSON.stringify(heard)), false, "nothing the sheet shows reaches the frame: " + JSON.stringify(heard));
 });
 
-test("S-package-install-sheet PBU-47-7 the person's press installs once, with every permission the package asks for, and the page hears only the plugin and its version; a room the page reports too low for the whole sheet installs nothing", mac, async t => {
+test("S-package-install-sheet PBU-47-7 the person's press installs once, with every permission the package asks for, and the page hears only the plugin and its version; the room a page reports does not change the sheet, and a window too small for it installs nothing", mac, async t => {
   const p = await open(t); if (!p) return;
   const { browser, child } = p, publisher = newPublisher();
   // What a hostile page can do: rewrite the room of every layout it reports, and report again each frame (`undefined` stops).
@@ -158,27 +158,40 @@ test("S-package-install-sheet PBU-47-7 the person's press installs once, with ev
   await p.ask("sheet", "left:24px;top:24px;width:720px", sheetPackage(publisher));
   await p.staged("review");
   await p.ready();
-  const point = await p.centre(p.control("confirm"));
-  const whole = await browser.evaluate<number>(`document.querySelector(${JSON.stringify(SHEET)}).getBoundingClientRect().height`);
+  const sheet = `document.querySelector(${JSON.stringify(SHEET)})`;
+  const cramped = `${sheet}.parentElement.querySelector("[data-framed-area-cramped]")`;
+  const drawn = () => browser.evaluate<{ height: number; inert: boolean; notice: boolean }>(`({ height: ${sheet}.getBoundingClientRect().height, inert: ${sheet}.inert, notice: ${cramped}?.hidden === false })`);
+  const whole = (await drawn()).height;
 
-  // The page reports a room lower than the sheet, though still enough for 80 px of its middle: the sheet does not show part of the
-  // permissions with 同意并安装 still pressable; it says the window is too small, and the person's press installs nothing.
-  const cramped = `document.querySelector(${JSON.stringify(SHEET)}).parentElement.querySelector("[data-framed-area-cramped]")`;
-  await child.evaluate(`(() => { window.__forge.room = ${whole - 40}; })()`);
+  // The page reports a room lower than the sheet, then none at all: the height is the sheet's own, never what the page says, so the
+  // sheet neither shrinks to show part of the permissions nor stops; it stays whole and pressable.
+  for (const room of [whole - 40, 0]) {
+    await child.evaluate(`(() => { window.__forge.room = ${room}; })()`);
+    await p.settle();
+    assert.deepEqual(await drawn(), { height: whole, inert: false, notice: false }, `a room of ${room} from the page leaves the sheet as it was`);
+  }
+
+  // A window that truly cannot hold the whole sheet (the page still reporting 0): the sheet is not drawn lower; it says the window
+  // is too small, takes no press, and the person's press installs nothing.
+  const top = await browser.evaluate<number>(`${sheet}.getBoundingClientRect().top`);
+  await browser.setViewport(1440, Math.floor(top + whole - 60));
   await browser.waitFor(`${cramped}?.hidden === false`);
-  assert.equal(await browser.evaluate<boolean>(`document.querySelector(${JSON.stringify(SHEET)}).inert`), true, "the sheet takes no press");
+  assert.equal(await browser.evaluate<boolean>(`${sheet}.inert`), true, "the sheet takes no press");
   assert.match(await browser.evaluate<string>(`${cramped}.textContent`), /窗口太小/u);
+  const under = await p.centre(p.control("confirm"));
   await p.settle(700);
-  await p.press("", point);
+  await p.press("", under);
   await p.settle(300);
   assert.equal(await p.stage(), "review");
-  assert.deepEqual(await p.confirms(), [], "a sheet lower than all it shows confirms nothing");
+  assert.deepEqual(await p.confirms(), [], "a sheet the window cannot hold confirms nothing");
   assert.equal(await p.installed(), undefined, "nothing is installed");
 
-  // Back to the page's honest room: the whole sheet shows again and the person's press installs.
-  await child.evaluate("(() => { const forge = window.__forge; forge.room = undefined; forge.port.postMessage(forge.last); })()");
+  // The window back to its size, the page still reporting 0: the whole sheet shows again and the person's press installs.
+  await browser.setViewport(1440, 960);
   await browser.waitFor(`${cramped}?.hidden === true`);
   await p.ready();
+  assert.equal((await drawn()).height, whole, "the sheet is its own height again");
+  const point = await p.centre(p.control("confirm"));
   // Three presses at once: one confirmation.
   await Promise.all([p.press("", point), p.press("", point), p.press("", point)]);
   await p.staged("done");

@@ -4,6 +4,7 @@ import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { httpsImageProvider, pickImageAccountOnCard } from "./fixtures/https-image-provider.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { STEADY_MS } from "./fixtures/steady-press.js";
 
 // The compose form is open over the whole Images page (36A-3: the history is the page behind it), so the services are
 // opened from its own bar; the history's own key is only there while no service is connected and nothing is open.
@@ -217,7 +218,7 @@ test("ASC-71 the room a page reports only lowers its connection card: more, zero
     return !area.parentElement.hidden && box.height >= 264 && box.top >= frame.top && box.bottom <= frame.bottom; })()`);
   await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   await card.pressAccount();
-  await browser.evaluate("new Promise(resolve => setTimeout(resolve, 300))");
+  await browser.evaluate(`new Promise(resolve => setTimeout(resolve, ${STEADY_MS * 0.6}))`);
   assert.equal(await browser.evaluate<string>("document.querySelector('[data-connection-need-area]').dataset.stage"), "choose", "a press on a card that keeps moving binds nothing");
   assert.equal(await images.evaluate<boolean>("document.querySelector('[data-images-connection-need]').hidden"), false);
   assert.match(await browser.evaluate<string>("document.querySelector('[data-connection-need-area] [role=status]')?.textContent ?? ''"), /刚移动过/, "the press was refused as moved");
@@ -226,9 +227,10 @@ test("ASC-71 the room a page reports only lowers its connection card: more, zero
   await browser.waitFor("document.querySelector('[data-framed-area-cramped]')?.hidden === false");
   assert.equal(await browser.evaluate<boolean>("document.querySelector('[data-connection-need-area]').inert"), true);
   assert.match(await browser.evaluate<string>("document.querySelector('[data-framed-area-cramped]').textContent"), /窗口太小/);
-  await browser.evaluate("new Promise(resolve => setTimeout(resolve, 700))");
+  // Past the steady time, so the press is refused for the floor and not for the card having just moved.
+  await browser.evaluate(`new Promise(resolve => setTimeout(resolve, ${STEADY_MS + 200}))`);
   await card.pressAccount();
-  await browser.evaluate("new Promise(resolve => setTimeout(resolve, 300))");
+  await browser.evaluate(`new Promise(resolve => setTimeout(resolve, ${STEADY_MS * 0.6}))`);
   assert.equal(await browser.evaluate<string>("document.querySelector('[data-connection-need-area]').dataset.stage"), "choose", "a press on a card under its floor binds nothing");
   // Back to the page's honest room: the card works again.
   await images.evaluate("(() => { window.__forge.room = undefined; })()");

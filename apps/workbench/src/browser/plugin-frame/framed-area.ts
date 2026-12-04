@@ -20,7 +20,7 @@ export const FRAMED_AREA_WIDE_FROM = 480;
  * it holds less, about two rows of a list), and the header, the foot and every control outside a scrolling part show whole.
  * Lower than that the area is `cramped`: it does not draw its controls, says the window is too small instead, and no press acts.
  */
-export const FRAMED_AREA_BODY_LEAST = 80;
+const FRAMED_AREA_BODY_LEAST = 80;
 /** How long the area must have stood still, and a control must have held the keyboard focus, before a press acts. */
 export const FRAMED_AREA_STEADY_MS = 500;
 
@@ -43,9 +43,10 @@ export interface FramedAreaOptions {
    */
   readonly heights: { readonly narrow: number; readonly wide: number };
   /**
-   * The area is never lowered below its step: where the window, the shell or the room the page reports is lower, it is `cramped`
-   * (it says the window is too small and no press acts) instead of showing part of what it holds. For an area whose step already
-   * holds all it shows (the install sheet: its height is what the package asks), so a page's room can only turn it off.
+   * The area's height is its step and nothing the page says: the room the page reports is not taken at all, and where the
+   * platform's own measure (the frame, the window, the shell's clipping boxes) is lower than the step, the area is `cramped` (it
+   * says the window is too small and no press acts) rather than lowered. For an area whose step is worked out from what the Host
+   * verified (the install sheet: what the package asks), so the page has no say in how much of it shows.
    */
   readonly whole?: boolean;
   /** Says when the height the page should give its element changes: a step, or 0 while the frame is too narrow for the area. */
@@ -114,7 +115,7 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     const width = box ? Math.min(owner.width, Math.max(FRAMED_AREA_MIN_WIDTH, box.width)) : 0;
     // The step follows the width the area is drawn at, lowered to the room there is here and in the page; without a box the element keeps the height it has.
     if (box) entry.step = width >= FRAMED_AREA_WIDE_FROM ? entry.options.heights.wide : entry.options.heights.narrow;
-    const height = !fits ? 0 : box ? Math.min(entry.step, room(owner), box.room ?? Infinity) : entry.height;
+    const height = !fits ? 0 : box ? Math.min(entry.step, room(owner), entry.options.whole ? Infinity : box.room ?? Infinity) : entry.height;
     if (height !== entry.height) { entry.height = height; entry.options.onHeight(height); }
     if (!box || !fits || !visible() || !scope.visible) { hide(entry); return; }
     if (overFrame(root, owner, holder, surface, { x: Math.min(box.x, owner.width - width), y: box.y, width, height })) holder.hidden = false;
@@ -123,7 +124,7 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
   /**
    * Whether the area as drawn is under its floor: a scrolling part shows less than `FRAMED_AREA_BODY_LEAST` (or less than all it
    * holds, when that is less), or the header, the foot or a control outside a scrolling part does not lie wholly inside the area;
-   * for a `whole` area, it is drawn lower than its step at all. Measured from what is drawn, never from what the page says, so a
+   * for a `whole` area, the platform's measure draws it lower than its step at all. Measured from what is drawn, never from what the page says, so a
    * page cannot talk its way past it.
    */
   const cramped = (entry: Entry) => {

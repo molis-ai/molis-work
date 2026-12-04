@@ -4421,7 +4421,6 @@ export interface PluginDatabase extends PluginDatabaseReader {
 }
 
 export interface PluginDatabaseDeclaration {
-    readonly store_name: string;
     readonly version: number;
     readonly schema: string;
     readonly read_permission: string;
@@ -5449,7 +5448,6 @@ export interface PluginOwnerFilesClient extends PluginOwnerFilesReader {
 }
 
 export interface PluginOwnerFilesDeclaration {
-    readonly store_name: string;
     readonly entries: readonly PluginOwnerFileEntry[];
     readonly read_permission: string;
     readonly write_permission: string;

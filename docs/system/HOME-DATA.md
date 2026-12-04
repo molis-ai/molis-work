@@ -17,7 +17,7 @@
 
 W5-16 A：Home 的排他使用由 storage 的同一 SQLite owner 提供，锁仍为 `agent-runtime/.molis-runtime-owner.db`。Host 在任何业务初始化之前取得它，Agent 借用同一个 owner，关闭全部实际资源后才释放；空闲 Host 也不会给离线操作让出窗口。锁和 SQLite 侧车不是业务数据、不进入备份；离线 `home snapshot`（Host 未运行时）与 `home restore` 复用该 owner，恢复必须持有它（C-12），Host 在运行时拒绝恢复。
 
-`plugin-packages/` 保存本机已安装的软件发行物。整个 Home 备份会复制此目录。检查动态 Home 库时，宿主按当前安装身份和发布者公钥重新验证留存发行包，并核对库名、版本、声明摘要及实际表与索引。没有可独立复核的发行声明时，版本收据只允许没有触发器和视图的业务库；原目录保留供核对。
+`plugin-packages/` 保存本机已安装的软件发行物。整个 Home 备份会复制此目录。检查动态 Home 库时，宿主按当前安装身份和发布者公钥重新验证留存发行包，并核对库版本、声明摘要及实际表与索引（库按插件 UUID 放在 `libraries/<plugin_uuid>.db`）。没有可独立复核的发行声明时，版本收据只允许没有触发器和视图的业务库；原目录保留供核对。
 
 路径从仓库根写起；`installer/X` 指 `apps/local-host/src/installer/X`；一行里以 `src/` 开头的文件，相对这一行前面写出的包目录；`:N` 紧跟在上一个文件后，指同一个文件的第 N 行。Prologue SDK 的文件写作 `node_modules/@prologue/sdk/<路径>`：包本体是 `vendor/prologue-sdk/` 里的 .tgz，里面的文件在 `vendor/` 下找不到；`pnpm install` 后解在 `horizontal/agent-host/node_modules/@prologue/sdk/`（只有 agent-host 依赖它）。
 
@@ -165,13 +165,13 @@ server 库的表：`mw_server_identity`、`mw_members`、`mw_sessions`、`mw_pro
 
 插件自己的表不在基线里（规则见 [PLUGIN-DEVELOPMENT 项目库里插件自己的表](../platform/PLUGIN-DEVELOPMENT.md#项目库里插件自己的表)）：插件在 Manifest 的 `databases.project` 声明，宿主开库时经平台的打开函数第一次建表、在账本 `plugin_project_databases` 记一行（列与拒绝码见上面链接），之后每次打开核对发布者、版本和形状，不符只停这个插件（`apps/local-host/src/project-plugin-databases.ts`）。现在声明了的：
 
-| 插件 | 库名 | 表 |
+| 插件 | 库版本 | 表 |
 | --- | --- | --- |
-| Coding（`plugins/native/coding/src/database.ts`） | `coding`（版本 1） | `coding_sessions`、`coding_plan_drafts` |
-| Feed（`plugins/native/feed/src/database.ts`；语句分在 `out-rules.ts` 与 `store/` 下） | `feed`（版本 1，现行完整声明） | `feed_out_rules`、`feed_items`、`feed_materials`、`feed_item_events`、`feed_sources`、`source_events`、`signals`、`signal_revisions`、`signal_events`、`listener_instances`、`listener_deliveries`、`feed_source_runs` |
-| Goals（`plugins/native/goals/src/project-database.ts`；语句分在同目录的 `project-database-{goals,event-facts,event-state,governance}.ts`） | `goals`（版本 1） | `boards`、`goals`、`acceptance_criteria`、`goal_relations`、`goal_trash_records`、`goal_trash_relation_records`、`input_bindings`、`goal_requirement_links`、`goal_event_configs`、`goal_event_config_versions`、`goal_event_types`、`goal_event_requirement_bindings`、`goal_work_events`、`goal_event_state_owners`、`goal_event_agreements`、`goal_event_progress_summaries`、`goal_event_concerns`、`goal_event_decision_requests`、`goal_event_applied_decisions`、`goal_event_closures`、`goal_event_work_status`、`goal_tree_proposals`、`goal_tree_proposal_items`、`goal_tree_item_effects`（24 张）。审批规则/决定（第 39 批）、规划方法（第 41 批）、项目指导与要求认可表（第 44 批）均已迁出或删除。 |
-| Inbox（`plugins/native/inbox/src/database.ts`） | `inbox`（版本 1） | `inbox_scene_bindings` |
-| Schedule（`plugins/native/schedule/src/database.ts`） | `schedule`（版本 1） | `schedule_conversation_tasks`、`schedule_conversation_turns`、`schedule_plugin_reminders`、`schedule_operations`、`schedule_operation_occurrences` |
+| Coding（`plugins/native/coding/src/database.ts`） | 1 | `coding_sessions`、`coding_plan_drafts` |
+| Feed（`plugins/native/feed/src/database.ts`；语句分在 `out-rules.ts` 与 `store/` 下） | 1（现行完整声明） | `feed_out_rules`、`feed_items`、`feed_materials`、`feed_item_events`、`feed_sources`、`source_events`、`signals`、`signal_revisions`、`signal_events`、`listener_instances`、`listener_deliveries`、`feed_source_runs` |
+| Goals（`plugins/native/goals/src/project-database.ts`；语句分在同目录的 `project-database-{goals,event-facts,event-state,governance}.ts`） | 1 | `boards`、`goals`、`acceptance_criteria`、`goal_relations`、`goal_trash_records`、`goal_trash_relation_records`、`input_bindings`、`goal_requirement_links`、`goal_event_configs`、`goal_event_config_versions`、`goal_event_types`、`goal_event_requirement_bindings`、`goal_work_events`、`goal_event_state_owners`、`goal_event_agreements`、`goal_event_progress_summaries`、`goal_event_concerns`、`goal_event_decision_requests`、`goal_event_applied_decisions`、`goal_event_closures`、`goal_event_work_status`、`goal_tree_proposals`、`goal_tree_proposal_items`、`goal_tree_item_effects`（24 张）。审批规则/决定（第 39 批）、规划方法（第 41 批）、项目指导与要求认可表（第 44 批）均已迁出或删除。 |
+| Inbox（`plugins/native/inbox/src/database.ts`） | 1 | `inbox_scene_bindings` |
+| Schedule（`plugins/native/schedule/src/database.ts`） | 1 | `schedule_conversation_tasks`、`schedule_conversation_turns`、`schedule_plugin_reminders`、`schedule_operations`、`schedule_operation_occurrences` |
 
 各插件的库版本记在账本行里，发版时按 `docs/releases/CHECKLIST.md` §3 各一行核对。`boards` 的 `project_id` 指向 `project_root`，不再存项目名（名字的主人是目录库）。Goal 与 Governance 两个存储模块已并入插件包（`src/module/`、`src/governance/`，S9-3），读写这些表的 SQL 与建表的包是同一个包，`tooling/gates/table-owners.json` 的 `shared` 里这批登记已删。
 

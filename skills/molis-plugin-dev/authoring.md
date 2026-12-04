@@ -130,7 +130,7 @@ pnpm --dir packages/plugin-sdk pack --pack-destination "$plugin_packages_dir"
 | `tests/<plugin>-plugin.test.ts` | 该插件 HTTP/UI/MCP |
 | `tests/plugin-declarative-mounting.test.ts` | 插件切换 / 常驻（island）/ 内置插件名单 |
 | `tests/creative-tools-plugins.test.ts` | 市场分类与工具插件名单 |
-| `tests/uninstall.test.ts` | `{home}` 下私人库名 |
+| `tests/uninstall.test.ts` | `{home}` 下的私人库（`libraries/<plugin_uuid>.db`）与清除 |
 | `tests/list-silent-refresh.test.ts` | 有列表时的 factory / `loadList` |
 | `node scripts/workspace-packages.mjs` | 包名、依赖、contracts export、README/tsconfig/index |
 | 本机浏览器 | 改了可见 UI 之后 |

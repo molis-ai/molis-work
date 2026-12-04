@@ -23,7 +23,6 @@ import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
 import { createEvidenceContentStore, createLazyFileSecretStore, homeSqlitePath, openOverviewIndex, runLibraryTransaction, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { openTestHome } from "./fixtures/test-home.js";
-import { changeInstalledVersion } from "../apps/local-host/dist/installed-plugin-version.js";
 import {
   checkOverviewRow, overviewColumns, overviewEventWindowEnd, overviewRows, parsePluginManifest, partitionDeclarationProblems, type PartitionDeclarationFields,
 } from "@molis-ai/molis-work-plugin-sdk";
@@ -219,7 +218,6 @@ test("UPP-34 one overview row check: what the SDK refuses to write is what the p
 
 const TODO_PLUGIN = "6ba4e034-a3f6-4c95-ba01-e127a550907a";
 const todoDb: PluginDatabaseDeclaration = {
-  
   version: 1,
   schema: `CREATE TABLE todos (id TEXT PRIMARY KEY);\n${OVERVIEW_TABLE_SQL}`,
   read_permission: "todo:read",
@@ -483,41 +481,6 @@ test("UPP-34 113 item 20 S2 a plugin write the overview cannot join is still mar
   assert.equal(marked(), false, "a rolled-back write leaves no mark");
   write(joiner);
   assert.equal(marked(), true, "no services running: the partition is marked through the index (markPartitionChanged)");
-}));
-
-test("UPP-34 113 item 20 S2 a version switch marks the installation before the Runtime commits: a Host that stops between the commit and the mark after it reads the library again on its next open", async () => withHome(async home => {
-  writeOverviewTasks(home, "project-a", [{ id: "a1", title: "A", remind_at: null }]);
-  const libraries = partitionOverviewLibraries(home, [{ partition_id: "project-a", plugins: [{ install_id: A.install_id, manifest: todoManifest }] }]);
-  const marked = () => {
-    const index = openOverviewIndex({ homeDirectory: home, partitionRoot });
-    try { return index.state("project-a", A.install_id)?.dirty; } finally { index.close(); }
-  };
-  const readOnce = async () => {
-    const services = new PartitionPlatformServices({
-      home,
-      libraries: partitionId => libraries.filter(library => library.partition_id === partitionId),
-      assembly: { acquire: async () => { throw new Error("never woken"); } },
-    });
-    try { return await refreshedOverview(() => services.readOverview(localPerson, libraries, () => ({ readable: ["project-a"], grants: [] }))); }
-    finally { services.close(); }
-  };
-  await readOnce();
-  assert.equal(marked(), false, "read once: current");
-  // The switch as the Host runs it, its Runtime stopping the Host at its commit: nothing after the commit runs, the mark after it included.
-  const record = { plugin_id: A.plugin_id, install_id: A.install_id, installation_generation: 1, version: "1.0.0", manifest_digest: "earlier", state: "disabled" };
-  const stopped = new Error("the Host stops right after the Runtime's commit");
-  let atCommit: boolean | undefined;
-  const context = {
-    home, closed: () => false, recordFor: () => record, releaseFor: () => undefined, definition: () => ({ manifest: todoManifest }),
-    platform: { upgrade: async () => { atCommit = marked(); throw stopped; } },
-  };
-  type Switch = Parameters<typeof changeInstalledVersion>;
-  await assert.rejects(changeInstalledVersion(context as unknown as Switch[0], { pluginId: A.plugin_id } as unknown as Switch[1], record as unknown as Switch[2]), stopped);
-  assert.equal(atCommit, true, "the installation is already marked on disk when the Runtime commits");
-  // The next Host reads the switched installation's library again rather than keeping the rows of the edition before it.
-  writeOverviewTasks(home, "project-a", [{ id: "a1", title: "A, as the new edition wrote it", remind_at: null }]);
-  assert.deepEqual((await readOnce()).rows.map(row => row.fields.title), ["A, as the new edition wrote it"]);
-  assert.equal(marked(), false);
 }));
 
 test("UPP-34 overview index preserves rows on non-ENOENT read errors, clears only on ENOENT, and self-heals a corrupt search.db", async () => withHome(home => {

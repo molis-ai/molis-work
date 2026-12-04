@@ -80,7 +80,7 @@ Host 使用 `runInPluginAction` 将已验证的安装、动作定义和调用控
 保留作业的初检、sweep 和工作都进入它自己的 scope，并退出源 action/route/SDK 的调用局部上下文；作业不因来源调用结束而停止；作业需要的权限仍按该作业自己接受时的安装授权检查（S-52、RAC-2909）。
 
 
-`listPluginProjectDatabases(database)` 只读项目库的现行插件 ledger，沿该 owner 的严格 parser 返回插件 id、库名、版本与发布者；不激活插件、不迁移或初始化账本，不向 Host 暴露跨 owner SQL。
+`listPluginProjectDatabases(database)` 只读项目库的现行插件 ledger，沿该 owner 的严格 parser 返回插件 id、版本、发布者与表；不激活插件、不迁移或初始化账本，不向 Host 暴露跨 owner SQL。
 
 显式解除隔离时，Runtime 先把安装转为可恢复状态，再启动新激活，使启动期间声明的常驻作业接受同一安装检查；启动失败恢复隔离。普通恢复仍拒绝隔离安装，不能绕过用户决定。验证见 `tests/plugin-compatible-recovery-http.test.ts` 与 `tests/plugin-host-executor.test.ts`。
 

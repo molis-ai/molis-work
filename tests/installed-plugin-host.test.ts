@@ -6,6 +6,7 @@ import { copyFile, mkdir, mkdtemp, readFile, readdir, writeFile, rm, symlink } f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { partitionRoot } from '@molis-ai/molis-work-module-projects';
+import { openOverviewIndex } from '@molis-ai/molis-work-storage';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from '@molis-ai/molis-work-contracts/platform/actions';
 import { PluginRuntime, SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from '@molis-ai/molis-work-plugin-runtime';
@@ -450,6 +451,30 @@ test('a quarantined installation is refused a version switch with a reason, befo
     await installed.lifecycle('uninstall', fixture.release, { keepData: true });
     await installed.lifecycle('install', next, { consent: true });
     assert.deepEqual(installed.installations().map(({ state, version }) => ({ state, version })), [{ state: 'running', version: 2 }], 'uninstalling and installing again is the way out');
+  } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+test('UPP-34 113 item 20 S2 a version switch marks the installation\'s overview before the Runtime commits: a Host that stops right after the commit still reads its libraries again', mac, async () => {
+  const home = await mkdtemp(join(tmpdir(), 'installed-overview-mark-'));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  const fixture = await cataloguedFixture(home, 'project');
+  const rig = await hostWithProject(home, fixture);
+  try {
+    const installed = await rig.control(), next = fixture.next(2);
+    const library = { partition_id: fixture.projectId, install_id: fixture.install.install_id, plugin_id: fixture.release.pluginId,
+      path: join(partitionRoot(home, fixture.projectId), 'overview.db'), kinds: [] };
+    const indexed = <T>(read: (index: ReturnType<typeof openOverviewIndex>) => T): T => {
+      const index = openOverviewIndex({ homeDirectory: home, partitionRoot });
+      try { return read(index); } finally { index.close(); }
+    };
+    indexed(index => index.replace(library, [], []));
+    assert.equal(indexed(index => index.state(library.partition_id, library.install_id)?.dirty), false, 'read once: current');
+    // The Runtime stops the Host at its commit: nothing after the commit runs, the mark after it included.
+    const stopped = new Error('the Host stops right after the Runtime\'s commit');
+    let atCommit: boolean | undefined;
+    installed.platform.upgrade = async () => { atCommit = indexed(index => index.state(library.partition_id, library.install_id)?.dirty); throw stopped; };
+    await assert.rejects(installed.lifecycle('upgrade', next), stopped);
+    assert.equal(atCommit, true, 'the installation is already marked on disk when the Runtime commits');
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 

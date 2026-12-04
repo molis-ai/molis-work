@@ -1,4 +1,4 @@
-import type { ActionSceneBinding, ActionSceneReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionSceneBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openBaselineHomeSqlite, rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
@@ -22,17 +22,20 @@ import {
 } from "./judgments.js";
 import { functionsErrors, assertFunctionKey, suggestFunctionKey } from "./keys.js";
 import {
-  FIRST_PUBLISHED_RULE_REVISION, alreadyPublished, assertAvailableKey, assertRuleVersion, uniqueKey, assertPrimitive, assertReadyToPublish, assertSceneReference, defaultCriteria, defaultName, normalizeActionMap,
+  assertAvailableKey, uniqueKey, assertPrimitive, isReadyToEvaluate, assertSceneReference, defaultCriteria, defaultName, normalizeActionMap,
   normalizeCriteria, normalizeDraftInstructions, normalizeName, normalizeSampleInput, normalizeSampleLabel, normalizeSceneId,
-  normalizeSceneMap, normalizeSubjectKinds, pinModel, pruneSceneMap, staleRule,
+  normalizeSceneMap, normalizeSubjectKinds, pruneSceneMap,
 } from "./record-rules.js";
-import { buildRecord, fromRow, insert, type FunctionRow } from "./record-rows.js";
+import { buildRecord, fromRow, insert, readRuleDefinition, type FunctionRow } from "./record-rows.js";
 import { FUNCTIONS_HOME_STORE, FUNCTIONS_STORE_BASELINE } from "./store-schema.js";
 
-/**
- * The next `updated_at`, the version every write is checked against: always later, even within one millisecond. It moves only when the
- * definition changes (the fields `updateDraft` writes); a preview, a sample or publishing leaves it where it is.
- */
+/** A rule created from its full content (undoing a delete saves it again this way): its definition and samples; the id, hash and times are the store's. */
+export interface RuleContent {
+  readonly definition: unknown;
+  readonly samples?: unknown;
+}
+
+/** The next `updated_at`: always later, even within one millisecond. It moves only when the definition changes. */
 const laterThan = (previous: string) => new Date(Math.max(Date.now(), Date.parse(previous) + 1)).toISOString();
 
 export class FunctionsStore {
@@ -49,7 +52,7 @@ export class FunctionsStore {
 
   list(): JudgmentRuleRecord[] {
     const rows = this.db.prepare(
-      "SELECT * FROM functions ORDER BY datetime(COALESCE(published_at, updated_at)) DESC, name COLLATE NOCASE",
+      "SELECT * FROM functions ORDER BY datetime(updated_at) DESC, name COLLATE NOCASE",
     ).all() as unknown as FunctionRow[];
     return rows.map(fromRow);
   }
@@ -78,8 +81,6 @@ export class FunctionsStore {
       name,
       function_key,
       primitive,
-      status: "draft",
-      version: null,
       model: FUNCTIONS_DEFAULT_MODEL,
       instructions: "",
       criteria,
@@ -88,7 +89,6 @@ export class FunctionsStore {
       scene_map: {},
       last_preview: null,
       samples: [],
-      published_at: null,
       created_at: now,
       updated_at: now,
     });
@@ -96,16 +96,38 @@ export class FunctionsStore {
     return record;
   }
 
+  /**
+   * Creates a rule from its full content under exactly the key it names (a new id; no trial yet). A key in use is refused as on any save,
+   * never given a suffix: the bindings that name that key are what this reconnects.
+   */
+  createFrom(input: RuleContent): JudgmentRuleRecord {
+    return this.immediate(() => {
+      const record = this.planCreateFrom(input);
+      insert(this.db, record);
+      return record;
+    });
+  }
+
+  /** The rule `createFrom` would write, without writing it: what a caller checks before saving it. */
+  planCreateFrom(input: RuleContent): JudgmentRuleRecord {
+    const now = new Date().toISOString();
+    const given = input.definition;
+    const definition = readRuleDefinition(given && typeof given === "object" && !Array.isArray(given) ? { ...given, created_at: now } : given);
+    const samples = readSamples(input.samples);
+    if (this.getByKey(definition.function_key)) throw functionsErrors.key_conflict("函数 key 已被占用");
+    return buildRecord({ ...definition, id: crypto.randomUUID(), updated_at: now, last_preview: null, samples });
+  }
+
   createChoice(input: { name?: string; function_key?: string } = {}): JudgmentRuleRecord {
     return this.create({ ...input, primitive: "choice" });
   }
 
-  updateDraft(id: string, patch: JudgmentRuleDraftPatch, expectedUpdatedAt: string): JudgmentRuleRecord {
-    const current = this.require(id);
-    if (current.status === "published") {
-      throw functionsErrors.published_immutable("已发布的函数不能再改配置");
-    }
-    assertRuleVersion(current, expectedUpdatedAt);
+  /**
+   * The rule as a save of `patch` would leave it, without writing: what a caller checks before saving (the scene it names, whether a rule
+   * that evaluates now still does). `next` is `current` itself when the save changes nothing.
+   */
+  planUpdate(id: string, patch: JudgmentRuleDraftPatch): { current: JudgmentRuleRecord; next: JudgmentRuleRecord } {
+    const current = this.requireOwn(id);
     const name = patch.name === undefined ? current.name : normalizeName(patch.name);
     const function_key = patch.function_key === undefined
       ? current.function_key
@@ -131,55 +153,66 @@ export class FunctionsStore {
       ? pruneSceneMap(current.scene_map, current.primitive, criteria, scene_id)
       : normalizeSceneMap(patch.scene_map, current.primitive, criteria, scene_id);
     const action_map = normalizeActionMap(patch.action_map === undefined ? current.action_map ?? {} : patch.action_map, scene_id, current.primitive, criteria);
-    // Saved as it already is: nothing to write, and the version stays, so another reader's edit is not refused over it.
+    // Saved as it already is: nothing to write, and `updated_at` stays.
     if (isDeepStrictEqual(
       { name, function_key, instructions, criteria, scene_id, scene_version, scene_provider_id, subject_kinds, scene_map, action_map },
       { name: current.name, function_key: current.function_key, instructions: current.instructions, criteria: current.criteria, scene_id: current.scene_id, scene_version: current.scene_version ?? null,
         scene_provider_id: current.scene_provider_id ?? null, subject_kinds: current.subject_kinds, scene_map: current.scene_map, action_map: current.action_map ?? {} },
-    )) return current;
-    const now = laterThan(current.updated_at);
-    const written = this.db.prepare(`
-      UPDATE functions
-      SET name = ?, function_key = ?, instructions = ?, criteria_json = ?, scene_id = ?, scene_version = ?, scene_provider_id = ?, subject_kinds_json = ?,
-          scene_map_json = ?, action_map_json = ?, config_hash = ?, last_preview_json = ?, updated_at = ?
-      WHERE id = ? AND status = 'draft' AND updated_at = ?
-    `).run(
-      name,
-      function_key,
-      instructions,
-      JSON.stringify(criteria),
-      scene_id,
-      scene_version,
-      scene_provider_id,
-      JSON.stringify(subject_kinds),
-      JSON.stringify(scene_map),
-      JSON.stringify(action_map),
-      config_hash,
-      last_preview ? JSON.stringify(last_preview) : null,
-      now,
-      id,
-      expectedUpdatedAt,
-    );
-    return this.requireCas(id, written.changes);
+    )) return { current, next: current };
+    // `criteria` was normalized for `current.primitive`, so the record keeps its primitive's criteria shape.
+    const next = { ...current, name, function_key, instructions, criteria, scene_id, scene_version, scene_provider_id, subject_kinds, scene_map, action_map,
+      config_hash, last_preview, updated_at: laterThan(current.updated_at) } as JudgmentRuleRecord;
+    return { current, next };
   }
 
-  savePreview(id: string, preview: JudgmentRulePreviewRecord, expectedUpdatedAt: string): JudgmentRuleRecord {
+  /**
+   * Saves a change to a rule; it is live once saved (D-16). The last save wins: a person editing alone is never refused over a version.
+   * `check` sees the rule as stored and as it would be saved, inside the write's transaction, and refuses by throwing.
+   */
+  update(id: string, patch: JudgmentRuleDraftPatch, check?: (current: JudgmentRuleRecord, next: JudgmentRuleRecord) => void): JudgmentRuleRecord {
+    return this.immediate(() => {
+      const { current, next } = this.planUpdate(id, patch);
+      if (next === current) return current;
+      check?.(current, next);
+      this.db.prepare(`
+        UPDATE functions
+        SET name = ?, function_key = ?, instructions = ?, criteria_json = ?, scene_id = ?, scene_version = ?, scene_provider_id = ?, subject_kinds_json = ?,
+            scene_map_json = ?, action_map_json = ?, config_hash = ?, last_preview_json = ?, updated_at = ?
+        WHERE id = ?
+      `).run(
+        next.name,
+        next.function_key,
+        next.instructions,
+        JSON.stringify(next.criteria),
+        next.scene_id,
+        next.scene_version ?? null,
+        next.scene_provider_id ?? null,
+        JSON.stringify(next.subject_kinds),
+        JSON.stringify(next.scene_map),
+        JSON.stringify(next.action_map ?? {}),
+        next.config_hash,
+        next.last_preview ? JSON.stringify(next.last_preview) : null,
+        next.updated_at,
+        id,
+      );
+      return this.require(id);
+    });
+  }
+
+  /**
+   * Keeps a trial's result on the rule when it was run on the rule as it now is; a trial of a definition changed meanwhile is returned to
+   * its caller but not kept (the page shows that the current rule has not been tried).
+   */
+  savePreview(id: string, preview: JudgmentRulePreviewRecord): JudgmentRuleRecord {
     const current = this.require(id);
-    // The version first: a definition edited during the model call is a stale caller, not a stale preview.
-    assertRuleVersion(current, expectedUpdatedAt);
-    if (preview.config_hash !== current.config_hash) {
-      throw functionsErrors.stale_preview("预览结果对不上当前配置，请再试一次");
-    }
-    const written = this.db.prepare(
-      "UPDATE functions SET last_preview_json = ? WHERE id = ? AND updated_at = ?",
-    ).run(JSON.stringify(preview), id, expectedUpdatedAt);
-    return this.requireCas(id, written.changes);
+    if (preview.config_hash !== current.config_hash) return current;
+    this.db.prepare("UPDATE functions SET last_preview_json = ? WHERE id = ? AND config_hash = ?").run(JSON.stringify(preview), id, preview.config_hash);
+    return this.require(id);
   }
 
-  addSample(id: string, input: { label?: string; input: string }, expectedUpdatedAt: string): JudgmentRuleRecord {
+  addSample(id: string, input: { label?: string; input: string }): JudgmentRuleRecord {
     return this.immediate(() => {
       const current = this.require(id);
-      assertRuleVersion(current, expectedUpdatedAt);
       if (current.samples.length >= FUNCTIONS_MAX_SAMPLES) {
         throw functionsErrors.invalid(`每个函数最多 ${FUNCTIONS_MAX_SAMPLES} 条样例`);
       }
@@ -188,62 +221,31 @@ export class FunctionsStore {
         label: normalizeSampleLabel(input.label, current.samples.length),
         input: normalizeSampleInput(input.input),
       };
-      return this.writeSamples(current, [...current.samples, sample], expectedUpdatedAt);
+      return this.writeSamples(current.id, [...current.samples, sample]);
     });
   }
 
-  removeSample(id: string, sampleId: string, expectedUpdatedAt: string): JudgmentRuleRecord {
+  removeSample(id: string, sampleId: string): JudgmentRuleRecord {
     return this.immediate(() => {
       const current = this.require(id);
-      assertRuleVersion(current, expectedUpdatedAt);
       const samples = current.samples.filter((item) => item.id !== sampleId);
       if (samples.length === current.samples.length) {
         throw functionsErrors.sample_not_found("样例不存在");
       }
-      return this.writeSamples(current, samples, expectedUpdatedAt);
+      return this.writeSamples(current.id, samples);
     });
   }
 
-  publish(id: string, expectedUpdatedAt: string, scene?: ActionSceneReference): JudgmentRuleRecord {
-    const current = this.require(id);
-    if (alreadyPublished(current, expectedUpdatedAt)) return current;
-    assertReadyToPublish(current);
-    if (scene && (scene.scene_id !== current.scene_id || current.scene_version && scene.version !== current.scene_version
-      || current.scene_provider_id && scene.provider_id !== current.scene_provider_id)) throw functionsErrors.conflict("草稿用途已变化，请重新检查");
-    const model = pinModel(current);
-    const config_hash = hashFunctionConfig({
-      primitive: current.primitive,
-      instructions: current.instructions,
-      criteria: current.criteria,
-      model,
+  /**
+   * Deletes a rule and returns it whole, so the page can offer to save it again under the same key (`createFrom`). Scene bindings and
+   * actions find a rule by its key, so they say it was deleted until a rule under that key is saved again.
+   */
+  delete(id: string): JudgmentRuleRecord {
+    return this.immediate(() => {
+      const current = this.requireOwn(id);
+      this.db.prepare("DELETE FROM functions WHERE id = ?").run(id);
+      return current;
     });
-    const last_preview = current.last_preview && current.last_preview.config_hash === current.config_hash
-      ? { ...current.last_preview, config_hash, model: current.last_preview.model || model }
-      : current.last_preview;
-    const written = this.db.prepare(`
-      UPDATE functions
-      SET status = 'published', version = ?, model = ?, config_hash = ?, last_preview_json = ?, published_at = ?, scene_version = ?, scene_provider_id = ?
-      WHERE id = ? AND status = 'draft' AND updated_at = ?
-    `).run(FIRST_PUBLISHED_RULE_REVISION, model, config_hash, last_preview ? JSON.stringify(last_preview) : null, laterThan(current.updated_at), scene?.version ?? current.scene_version ?? null,
-      scene?.provider_id ?? current.scene_provider_id ?? null, id, expectedUpdatedAt);
-    if (written.changes !== 1) {
-      const latest = this.require(id);
-      if (alreadyPublished(latest, expectedUpdatedAt)) return latest;
-      throw staleRule(id);
-    }
-    return this.require(id);
-  }
-
-  deleteDraft(id: string, expectedUpdatedAt: string): void {
-    const current = this.require(id);
-    if (current.status === "published") {
-      throw functionsErrors.published_immutable("已发布的函数不能删除");
-    }
-    assertRuleVersion(current, expectedUpdatedAt);
-    const written = this.db.prepare(
-      "DELETE FROM functions WHERE id = ? AND status = 'draft' AND updated_at = ?",
-    ).run(id, expectedUpdatedAt);
-    if (written.changes !== 1) throw staleRule(id);
   }
 
   require(id: string): JudgmentRuleRecord {
@@ -252,19 +254,19 @@ export class FunctionsStore {
     return record;
   }
 
-  private requireCas(id: string, changes: number | bigint): JudgmentRuleRecord {
-    if (changes !== 1 && changes !== 1n) throw staleRule(id);
-    return this.require(id);
-  }
-
-  requirePublishedByKey(functionKey: string): JudgmentRuleRecord {
-    const record = this.getByKey(functionKey);
-    if (!record || record.status !== "published" || record.version == null) {
-      throw functionsErrors.not_found("函数不存在");
-    }
+  /** A rule someone wrote, which can be changed or deleted; a rule a plugin declared for its scene stays as declared. */
+  requireOwn(id: string): JudgmentRuleRecord {
+    const record = this.require(id);
+    if (record.declared_by !== null) throw functionsErrors.declared_fixed("插件提供的规则不能直接改，可以另存一条自己的");
     return record;
   }
 
+  /** The rule in effect under a key: one still being written (not `isReadyToEvaluate`) is not offered, so it is not found here either. */
+  requireByKey(functionKey: string): JudgmentRuleRecord {
+    const record = this.getByKey(functionKey);
+    if (!record || !isReadyToEvaluate(record)) throw functionsErrors.not_found("函数不存在");
+    return record;
+  }
 
   getActionSceneBinding(sceneId: string, projectId: string): ActionSceneBinding | null {
     return getActionSceneBinding(this.db, sceneId, projectId);
@@ -311,13 +313,22 @@ export class FunctionsStore {
     }
   }
 
-  private writeSamples(current: JudgmentRuleRecord, samples: readonly JudgmentRuleSample[], expectedUpdatedAt: string): JudgmentRuleRecord {
-    // AIC-09: `updated_at` tracks definition changes only; serialize sample edits in an IMMEDIATE transaction and CAS on `samples_json`.
-    const written = this.db.prepare(
-      "UPDATE functions SET samples_json = ? WHERE id = ? AND updated_at = ? AND samples_json = ?",
-    ).run(JSON.stringify(samples), current.id, expectedUpdatedAt, JSON.stringify(current.samples));
-    return this.requireCas(current.id, written.changes);
+  private writeSamples(id: string, samples: readonly JudgmentRuleSample[]): JudgmentRuleRecord {
+    // Inside the caller's IMMEDIATE transaction: a sample edit never moves `updated_at`, which tracks the definition only.
+    this.db.prepare("UPDATE functions SET samples_json = ? WHERE id = ?").run(JSON.stringify(samples), id);
+    return this.require(id);
   }
+}
+
+function readSamples(value: unknown): JudgmentRuleSample[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > FUNCTIONS_MAX_SAMPLES) throw functionsErrors.invalid("样例无效");
+  return value.map((item, index) => {
+    const sample = item as Partial<JudgmentRuleSample> | null;
+    if (!sample || typeof sample.id !== "string" || !sample.id || typeof sample.input !== "string"
+      || (sample.label !== undefined && typeof sample.label !== "string")) throw functionsErrors.invalid("样例无效");
+    return { id: sample.id, label: normalizeSampleLabel(sample.label, index), input: normalizeSampleInput(sample.input) };
+  });
 }
 
 export function openFunctionsStore(homeDirectory: string): FunctionsStore {

@@ -49,7 +49,7 @@ export function pluginJudgmentsFor(manifest: PluginManifest, context: PluginStar
       if (!kindsOf(input.scene_id).has(input.subject.kind)) throw new ActionError("actions.forbidden", "场景没有声明这种对象");
       if (input.subject.project_id !== ports.project_id) throw new ActionError("actions.scope_mismatch", "判断的对象不属于这个项目");
       return ledger(service => service.recordSceneJudgment({
-        function_key: publishedFunctionKey(input.function) ?? input.function.capability_id, function_version: input.function.version,
+        function_key: publishedFunctionKey(input.function) ?? input.function.capability_id,
         subject: input.subject, scene_id: input.scene_id, scene_provenance: input.scene_provenance,
         outcome: input.outcome, suggested_behavior_ids: input.suggested_behavior_ids, error_code: input.error_code, install_id: context.install_id,
       }));

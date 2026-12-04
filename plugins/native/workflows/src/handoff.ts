@@ -49,10 +49,10 @@ async function judge(reach: Reach, link: WorkflowLink, handed: WorkflowPayload):
   if (!view.availability.available) throw workflowsErrors.not_ready(`这一段的判断规则暂不可用：${view.availability.reason}`);
   const content = cutCharacters([handed.title, handed.body].filter(Boolean).join("\n\n"), 8000);
   const result = await reach.invoke({ capability_id: ref.capability_id, version: ref.version, provider_id: ref.provider_id }, { content }) as
-    { status: "ok" | "needs_review"; function_key: string; version: number; data: { choice?: string | null }; confidence: number | null };
+    { status: "ok" | "needs_review"; function_key: string; data: { choice?: string | null }; confidence: number | null };
   const choice = result.data?.choice ?? null;
   return { choice, status: result.status, passed: result.status === "ok" && !!choice && (link.pass ?? []).includes(choice),
-    function_key: result.function_key, version: result.version, confidence: result.confidence ?? null };
+    function_key: result.function_key, confidence: result.confidence ?? null };
 }
 
 /**

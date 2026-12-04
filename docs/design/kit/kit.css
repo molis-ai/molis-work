@@ -5109,9 +5109,7 @@ body.immersive-workbench:not([data-pane-embedded]) .assistant-activity-raw>p{mar
 .mw-receipt[data-state=read] .mw-receipt__fact{color:var(--green)}
 .mw-receipt:is([data-state=unread],[data-state=waiting]) .mw-receipt__fact,.mw-receipt__ask{color:var(--amber)}
 .mw-receipt[data-state=withdrawn] .mw-receipt__fact::before{background:none;box-shadow:inset 0 0 0 1px currentColor}
-.mw-receipt__claim{display:inline-flex;align-items:center;min-height:22px;padding:0 8px 0 3px;border:1px dashed color-mix(in srgb,var(--accent) 45%,transparent);border-radius:999px;background:var(--accent-soft);color:var(--ink-soft)}
 .mw-receipt__ask,.mw-receipt__link{flex-basis:100%;padding-left:8px}
-.mw-receipt__claim b{margin-right:6px;padding:0 6px;border-radius:999px;background:var(--paper);color:var(--accent);font-weight:var(--weight-control)}
 .mw-receipt__body{display:grid;gap:8px;margin-top:8px}
 .mw-receipt__body :where(dl,dd,p,ul){margin:0}
 .mw-receipt__body dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px}

@@ -14,7 +14,7 @@ import { grantMcpActions, revokeMcpAction } from "@molis-ai/molis-work-test-kit/
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 import { projectPluginRuntime } from "./fixtures/plugin-installations.js";
 
-test("PFG-19: unknown registered scenes can be authored in the real editor, support one-step publish and enable, retain missing references, and report actual plugin-owned usages", { timeout: 120_000 }, async t => {
+test("PFG-19: unknown registered scenes can be authored in the real editor, enable a saved rule in one step, retain missing references, and report actual plugin-owned usages", { timeout: 120_000 }, async t => {
   const inputs: string[] = [];
   const functions: FunctionsHostOptions = { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
     async evaluate(_key, record, input) { inputs.push(input); return { primitive: "noul", noul: 0.9, choice: null,
@@ -122,10 +122,9 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
     await waitFor(`document.querySelector('[data-functions-destination="${sceneId}"]')?.disabled === false`);
     await click('[data-functions-step="use"]');
     await fill('[data-functions-preview-input]', "真实插件待审笔记"); await click('[data-functions-preview]');
-    await waitFor("document.querySelector('[data-functions-publish]')?.disabled === false");
-    await click('[data-functions-publish]');
-    await waitFor("document.querySelector('[data-functions-editor-status]')?.textContent === 'v1'");
-    const published = record(); assert.equal(published.status, "published");
+    // D-16: the saved rule is already in effect; the trial only shows what it would answer.
+    await waitFor("document.querySelector('[data-functions-last-preview]')?.hidden === false");
+    const published = record(); assert.ok(published.last_preview);
     assert.equal(published.scene_version, 1); assert.equal(published.scene_provider_id, install.plugin_id);
     const enableButton = `[data-functions-scene-id="${sceneId}"][data-functions-scene-version="1"][data-functions-scene-bind="on"]`;
     const disableButton = `[data-functions-scene-id="${sceneId}"][data-functions-scene-version="1"][data-functions-scene-bind="off"]`;
@@ -134,10 +133,23 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
     await click(enableButton);
     await waitFor(`!!document.querySelector('${disableButton}')`);
     const binding = current(scene)!;
-    assert.equal(binding.function.provider_id, "system.functions"); assert.equal(binding.function.version, published.version);
+    assert.equal(binding.function.provider_id, "system.functions"); assert.equal(binding.function.version, publishedFunctionAction(published).version);
     const scenes = localHost.sceneClient(reference);
     assert.deepEqual(await scenes.runScene(caller, scene, binding.binding_id, { note_id: "note-1" }), { content: "真实插件待审笔记", state: "ack" });
     assert.equal(note().state, "ack"); assert.equal(inputs.at(-1), "真实插件待审笔记");
+    // The rules page opened from Home sees only Home's bindings, not this project's. A save that would leave a rule that evaluates now
+    // unable to evaluate is refused for every rule, so the last saved rule stays in effect for the binding here all the same.
+    await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?rule=" + draft.id }, sessionId));
+    await waitFor("!!document.querySelector('[data-functions-step=\"fn\"]')");
+    await click('[data-functions-step="fn"]');
+    await fill('[data-functions-instructions]', "");
+    await waitFor("document.querySelector('[data-functions-save-status]')?.textContent === '未保存 · 还没填完'");
+    // The note says which part is missing, and that input is marked.
+    assert.deepEqual(await evaluate(`[document.querySelector('[data-functions-note]').textContent, document.querySelector('[data-functions-instructions]').getAttribute('aria-invalid')]`),
+      ["判断说明还没填，生效的仍是上次保存的内容。", "true"]);
+    assert.deepEqual(record(), published);
+    await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?project=" + projectId + "&rule=" + draft.id }, sessionId));
+    await waitFor(`!!document.querySelector('[data-functions-destination="${sceneId}"]')`);
     const manager = { ...caller, permissions: [...caller.permissions, "functions:manage"] };
     const actions = localHost.actionClient(reference);
     assert.equal((await bindActionClient(actions, () => manager).invoke(functionContextActions.catalog, {})).catalog.destinations.find(row => row.destination_id === sceneId)?.title, "笔记审核");
@@ -223,12 +235,16 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
     assert.equal((await scenes.usages(caller)).find(use => use.binding_id === binding.binding_id)?.function.provider_id, "system.functions");
     assert.equal(record().scene_version, 1); assert.equal(record().scene_provider_id, install.plugin_id);
 
-    // PFG-19 / PF-A12: ordinary one-step publish + enable locks v1, binds the single matching target without widening scope, and keeps the historical rule intact.
+    // PFG-19 / PF-A12: a saved rule is enabled in one step, without a trial (D-16); it binds the single matching target without widening scope,
+    // and the rule the binding had before is left as it was.
+    const earlier = record();
     await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
     const oneStep = withFunctionsService(homeDirectory, service => service.create({ primitive: "noul", name: "一步启用审核", function_key: "review_note_one_step" }), functions);
     await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?project=" + projectId + "&rule=" + oneStep.id }, sessionId));
     await waitFor(`!!document.querySelector('[data-functions-destination="${sceneId}"][data-scene-version="1"]')`);
     await click(`[data-functions-destination="${sceneId}"][data-scene-version="1"]`);
+    await saved();
+    await click('[data-functions-source="review_note"]');
     await saved();
     await click('[data-functions-step="fn"]');
     await fill('[data-functions-instructions]', "一步启用直接判断");
@@ -236,22 +252,84 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
     await fill('[data-noul-false]', "缺少信息");
     await saved();
     await click('[data-functions-step="use"]');
-    await waitFor("!document.querySelector('[data-functions-publish-activate]').hidden");
-    assert.ok(await evaluate<boolean>("document.querySelectorAll('[data-functions-release-facts] .mw-fact-row').length >= 3"), "pre-action facts stay visible before publishing");
-    await fill('[data-functions-preview-input]', "真实插件待审笔记");
-    await click('[data-functions-publish-activate]');
+    await waitFor(`!!document.querySelector('${enableButton}') && !document.querySelector('${enableButton}').disabled`);
+    assert.ok(await evaluate<boolean>("document.querySelectorAll('[data-functions-release-facts] .mw-fact-row').length >= 2"), "facts stay visible before enabling");
+    assert.equal(await evaluate("document.querySelector('[data-functions-trial-hint]')?.hidden"), false, "not having tried the rule is mentioned, not asked for");
+    await click(enableButton);
     try {
-      await waitFor("document.querySelector('[data-functions-editor-status]')?.textContent === 'v1' && document.querySelector('[data-functions-usages]')?.textContent.includes('已启用')");
+      await waitFor(`!!document.querySelector('${disableButton}') && document.querySelector('[data-functions-usages]')?.textContent.includes('已启用')`);
     } catch (err) {
-      const diag = await evaluate("({ status: document.querySelector('[data-functions-editor-status]')?.textContent, note: document.querySelector('[data-functions-note]')?.textContent, usages: document.querySelector('[data-functions-usages]')?.textContent, mapTrue: document.querySelector('[data-map-key=true]')?.value, mapFalse: document.querySelector('[data-map-key=false]')?.value })");
-      throw new Error(`oneStep publish-activate timed out: ${JSON.stringify(diag)}`, { cause: err });
+      const diag = await evaluate("({ note: document.querySelector('[data-functions-note]')?.textContent, usages: document.querySelector('[data-functions-usages]')?.textContent })");
+      throw new Error(`oneStep enable timed out: ${JSON.stringify(diag)}`, { cause: err });
     }
     const activated = current(scene)!;
     assert.equal(activated.enabled, true);
     assert.equal(activated.function.capability_id, "functions.published.review_note_one_step");
     assert.equal(activated.function.version, 1);
-    assert.equal(record().status, "published", "previous published rule remains immutable");
+    assert.deepEqual(record(), earlier, "the rule the binding had before is left as it was");
     assert.deepEqual(await scenes.runScene(caller, scene, activated.binding_id, { note_id: "note-1" }), { content: "真实插件待审笔记", state: "ack" });
+
+    // A rule in use is not moved to another scene by a save: the pick stays on the page with the reason, and the rule as saved stays in effect.
+    // Making it unfinished first is refused the same way, so there is no way round in steps; turning the use off first is how it moves.
+    const inUse = withFunctionsService(homeDirectory, service => service.get(oneStep.id), functions);
+    const otherButton = `[data-functions-destination="${sceneId}.other"]`;
+    const page = () => evaluate<{ status: string; note: string; picked: string | undefined }>(`({ status: document.querySelector('[data-functions-save-status]')?.textContent ?? '',
+      note: document.querySelector('[data-functions-note]')?.hidden ? '' : document.querySelector('[data-functions-note]')?.textContent ?? '',
+      picked: document.querySelector('[data-functions-destination].is-current')?.dataset.functionsDestination })`);
+    await click('[data-functions-step="look"]');
+    await click(otherButton);
+    await waitFor("document.querySelector('[data-functions-save-status]')?.textContent === '未保存 · 请修正后重试'");
+    const moved = await page();
+    assert.match(moved.note, /正在别的用途里使用/, "the reason is said");
+    assert.equal(moved.picked, sceneId + ".other", "the pick stays on the page");
+    assert.deepEqual(withFunctionsService(homeDirectory, service => service.get(oneStep.id), functions), inUse, "the rule as saved stays in effect");
+    assert.equal(current(scene)?.revision, activated.revision);
+    await click('[data-functions-step="fn"]');
+    await fill('[data-functions-instructions]', "");
+    await waitFor("document.querySelector('[data-functions-save-status]')?.textContent === '未保存 · 还没填完'");
+    assert.deepEqual(await page(), { status: "未保存 · 还没填完", note: "判断说明还没填，生效的仍是上次保存的内容。", picked: sceneId + ".other" });
+    assert.deepEqual(withFunctionsService(homeDirectory, service => service.get(oneStep.id), functions), inUse);
+    await reloadPage(); await waitFor(`!!document.querySelector('${disableButton}')`);
+    await click('[data-functions-step="use"]');
+    await click(disableButton); await waitFor(`!!document.querySelector('${enableButton}')`);
+    await click('[data-functions-step="look"]');
+    await click(otherButton); await saved();
+    assert.equal(withFunctionsService(homeDirectory, service => service.get(oneStep.id), functions).scene_id, sceneId + ".other", "with its use off, the rule moves");
+    await click(`[data-functions-destination="${sceneId}"][data-scene-version="1"]`); await saved();
+    await click('[data-functions-step="use"]');
+    // The panel is redrawn from the saved rule: back in this scene, the use can be switched on again.
+    await waitFor(`document.querySelector('${enableButton}')?.disabled === false`);
+    await click(enableButton); await waitFor(`!!document.querySelector('${disableButton}')`);
+    assert.equal(current(scene)?.enabled, true); assert.equal(current(scene)?.function.capability_id, "functions.published.review_note_one_step");
+
+    // Opened from a project, the page creates, saves and deletes through that project: the scene is found among the project's own, which
+    // the Home's rules page cannot see.
+    const writes: { method: string; path: string }[] = [];
+    t.after(browser.on("Network.requestWillBeSent", ({ request }, session) => {
+      if (session !== sessionId) return;
+      const { url, method } = request as { url: string; method: string };
+      const path = new URL(url).pathname;
+      if (method !== "GET" && path.includes("/api/functions")) writes.push({ method, path });
+    }));
+    await command("Network.enable", {}, sessionId);
+    const before = new Set(withFunctionsService(homeDirectory, service => service.list(), functions).map(rule => rule.id));
+    await click("[data-functions-back]"); await waitFor("document.querySelector('[data-functions=workbench]').dataset.expanded === 'false'");
+    await click("[data-functions-new]");
+    await click('[data-functions-create-form] button[value="noul"]');
+    await waitFor(`!!document.querySelector('[data-functions-destination="${sceneId}"][data-scene-version="1"]') && !document.querySelector('[data-functions-create-dialog]').open`);
+    const created = withFunctionsService(homeDirectory, service => service.list(), functions).find(rule => !before.has(rule.id))!;
+    assert.ok(created);
+    await click(`[data-functions-destination="${sceneId}"][data-scene-version="1"]`); await saved();
+    assert.equal(withFunctionsService(homeDirectory, service => service.get(created.id), functions).scene_provider_id, install.plugin_id, "pinned to the scene this project has");
+    await click("[data-functions-delete]");
+    await waitFor("!!document.querySelector('[data-functions-undo-act]')");
+    assert.equal(withFunctionsService(homeDirectory, service => service.list(), functions).some(rule => rule.id === created.id), false);
+    const projectPath = `/projects/${projectId}/api/functions`;
+    assert.deepEqual(writes, [
+      { method: "POST", path: projectPath },
+      { method: "POST", path: `${projectPath}/${created.id}` },
+      { method: "POST", path: `${projectPath}/${created.id}/delete` },
+    ], "every write goes through the project");
 
     // User decision 94: another plugin offers a scene of the same id, version and name. The editor offers both; the title stays the scene's name and
     // version, a line under it says which plugin each is from, and the choice keeps the plugin the person picked.

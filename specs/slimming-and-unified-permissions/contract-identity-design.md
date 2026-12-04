@@ -271,7 +271,7 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
 | 本机文件 / 网络 | `local:files`、`local:network` | 插件代码直接碰文件系统 / 自行联网（§3.4）；作用域固定 `home`（有没有授权按插件定，不按分区）；只认存下的允许记录，不走 `scope_default`、`tier_default` | 安装时问一次 | X（拦法），P（记账） |
 | 跨空间总开关 | `space:cross` | 作用域 `partition:personal`，主体键 `space:personal` | 个人空间「空间配置」 | P（语义），U（界面） |
 | 跨空间勾选 | `space:use:<partition_id>`、`space:use:all` | 勾选即双向长期（`D-13` 修订版）；`all` 含以后新建的个人项目 | 同上 | P、U |
-| 修改权 | `asset:edit:skill:<id>`、`asset:edit:character:<id>`、`asset:edit:judgment-rule:<id>` | 「谁能修改」；默认只有本人 | 设置里的「谁能修改」 | P（服务），A（资产） |
+| 修改权 | `asset:edit:skill:<id>`、`asset:edit:character:<id>`、`asset:edit:judgment-rule:<id>` | 「谁能修改」；默认只有本人；判断规则另放安装授权里持有 `functions:manage` 的已启用插件（用户决定 #103，通用表 `ASSET_MANAGE_PERMISSIONS`） | 设置里的「谁能修改」 | P（服务），A（资产） |
 | 审查种类 | `review:<kind>` | `109-2` 引入的插件审查种类权限 | 安装即授予 | X |
 | 插件声明的权限 | 插件自己的串，如 `storage:private`、`todo:read`；平台定义、允许插件声明的 `vcs:run`、`review:<kind>`、`surface:browser` 也在这一类 | Manifest `permissions[]`；`109-2` 起「安装即授予」，`113` 起落成 `plugin:<uuid>` 的长期记录，卸载重装不清；不得使用保留前缀（X 波 3 起拒） | 安装 | X（安装落账与拒绝），P（服务） |
 
@@ -462,7 +462,7 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
 
 - 「是否不可逆」改为 `isIrreversible(effect) = effect === "external_send" \|\| effect === "destructive"`。A、C 两类与今天按 `irreversible` 判的范围相同，C-08 没有放宽任何一个；只有 B 类 3 个变成普通写。
 - 现有动作里没有 `external_send`。外发在 MCP、连接器驱动、插件自己联网（`local:network`）那几层判。
-- `form.publish`、`characters.publish`、`functions.authoring.publish` 是发布到本机，归 `local_write`。
+- `form.publish`、`characters.publish` 是发布到本机，归 `local_write`（`functions.authoring.publish` 已随第 113 批 D-16 删除）。
 - **`exec` 候选，要 P 线逐个看处理器：**
   - 连接器：`connectors.cli.install`、`connectors.cli.connect`、`connectors.local.execute`、`connectors.setup.execute`；
   - 终端：`shelf.terminal.open`；

@@ -70,8 +70,9 @@ test("SCS-15 a code package action's external flag survives signature verificati
   const kept = readKeptPackage(bundle.payload);
   assert.equal(kept.manifest.actions?.find(action => action.capability_id === PACKAGE_ACTIONS.add)?.action.external, true);
   assert.equal(kept.manifest.actions?.find(action => action.capability_id === PACKAGE_ACTIONS.list)?.action.external, undefined);
-  const invalid = { ...manifest, actions: manifest.actions!.map(definition => definition.capability_id === PACKAGE_ACTIONS.add
-    ? { ...definition, action: { ...definition.action, external: false as unknown as true } } : definition) }; // what the type forbids, written by hand
+  // What the type forbids, written by hand into a copy: the Host reads whatever bytes the package carries.
+  const invalid = structuredClone(manifest);
+  Object.assign(invalid.actions!.find(definition => definition.capability_id === PACKAGE_ACTIONS.add)!.action, { external: false });
   assert.throws(() => readKeptPackage(payloadOf(invalid, files)), (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid");
 });
 

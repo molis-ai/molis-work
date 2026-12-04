@@ -368,8 +368,8 @@ flowchart LR
 
 | 遗留与运行分支 | 现有调用与保留依据 |
 | --- | --- |
-| `GET /v1/policy` | Rust 仍保留独立读路由，协调器日常读取已走 `/v1/round`，保存仍使用 `PUT /v1/policy`。仓内 Worker 集成用于验证独立路由鉴权，仓外调用待核实。 [路由](../../server/src/sync/mod.rs#L77) · [协调器](../../modules/sync-replication/src/index.ts#L237) |
-| `SYNC_READ_AUTH`、`SYNC_WRITE_MODE`、`SYNC_PERMANENT_CLEANUP` | 分别支撑短期读证明、运维只读和永久清理授权。保留测试与部署绑定，未来取舍须先核对 Auth 服务、部署合同及行为覆盖。 [身份](../../server/src/sync/identity.rs) · [写模式](../../server/src/sync/write_mode.rs) · [Worker 手册](../../apps/sync-worker/README.md) |
+| `GET /v1/policy` | Rust 仍保留独立读路由，协调器日常读取已走 `/v1/round`，保存仍使用 `PUT /v1/policy`。仓内 Worker 集成用于验证独立路由鉴权，仓外调用待核实。 [路由](../../server/src/sync/routes.rs) · [协调器](../../modules/sync-replication/src/index.ts#L237) |
+| `SYNC_READ_AUTH`、`SYNC_WRITE_MODE`、`SYNC_PERMANENT_CLEANUP` | 分别支撑短期读证明、运维只读和永久清理授权。保留测试与部署绑定，未来取舍须先核对 Auth 服务、部署合同及行为覆盖。 [身份](../../server/src/sync/identity.rs) · [写模式](../../server/src/write_mode.rs) · [Worker 手册](../../apps/sync-worker/README.md) |
 | 独立配额查询 | 协调器读取 round 中的配额，有写入时再调用 `/v1/quota`，状态展示用新配额。优化双端关键路径前应检查配额时效和写入提交后的错误语义。 [协调器](../../modules/sync-replication/src/index.ts#L332) |
 
 路由层集中做身份、准入、schema 和写模式判断。协调器在传输前校验登记及依赖关系，D1 在写入事务内复核当前策略、基线和额度，覆盖客户端状态过期与并发变更。round 的每集合相关子查询使用现有索引，真 D1 实测整轮 3 次绑定，无逐集合网络调用。冲突列表的全量排序及快照计算在 Host 的 owner 读取路径，是集合数据增长时优先复测的成本。 [迁移](../../server/migrations/0001_sync.sql) · [round](../../server/src/sync/round.rs) · [冲突列表](../../modules/sync-replication/src/index.ts#L407)

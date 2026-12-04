@@ -3,6 +3,7 @@ import { withSyncCycleDatabase,withSyncDatabase } from './database.js';
 import type { SpaceSyncPolicy, SyncQuotaStatus } from '@molis-ai/molis-work-contracts/modules/sync-replication';
 import type { SyncEvent, SyncReplicaAdapter, SyncContentCodec, SyncBlobReference, SyncLocalProtection } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 export {partitionedReplica} from './partitioned-replica.js';
+import {readOwnerConflictPage} from './partitioned-replica.js';
 export {SYNC_HOME_STORE,SYNC_STORE_BASELINE} from './database.js';
 export {hasProtectedSyncPayloads} from './local-protection.js';
 import {pinSyncProtection} from './local-protection.js';
@@ -376,7 +377,9 @@ export class PersonalSync {
       const namespace = syncNamespace(r.selection);
       const group = r.group ?? 'plugin';
       return selected.has(namespace)
-        ? { selection: r.selection, title: r.title, group, ...r.withReplica(a => ({ pending: a.counts().pending, ...conflictPage(a.conflicts()) })), failures: failures.get(namespace)??[] }
+        ? { selection: r.selection, title: r.title, group, ...r.withReplica(a => ({
+          pending: a.counts().pending, ...(readOwnerConflictPage(a) ?? conflictPage(a.conflicts())),
+        })), failures: failures.get(namespace)??[] }
         : { selection: r.selection, title: r.title, group, pending: 0, ...conflictPage([]), failures: [] };
     });
     const running=this.isRunning,progress=syncProgress({policy,collections,running,error:this.error,lastSuccess:this.lastSuccess});
@@ -440,7 +443,7 @@ export class PersonalSync {
   }
   private selected(namespace:string){this.assert();const registration=this.registry.current().find(r=>syncNamespace(r.selection)===namespace);if(!registration||!this.policy().selections.some(s=>syncNamespace(s)===namespace))throw syncError('scope','此同步集合已关闭或不存在');return registration;}
   listConflicts(namespace: string, after?: import('./progress.js').ConflictCursor) {
-    return this.selected(namespace).withReplica(replica => conflictPage(replica.conflicts(), after));
+    return this.selected(namespace).withReplica(replica => readOwnerConflictPage(replica, after) ?? conflictPage(replica.conflicts(), after));
   }
   inspectConflict(namespace:string,key:string){const registration=this.selected(namespace),view=registration.withReplica(r=>r.inspectConflict?.(key)??null);return view?{...view,location:registration.locate?.(key)??registration.withReplica(r=>r.locate?.(key)??null)}:null;}
   recoveries(namespace:string){return this.selected(namespace).withReplica(r=>r.recoveries?.()??[]);}

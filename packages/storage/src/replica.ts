@@ -9,6 +9,7 @@ import {platformErrorKind} from '@molis-ai/molis-work-contracts/platform/actions
 import {canonicalJsonValue} from '@molis-ai/molis-work-plugin-sdk';
 import {replicaRecovery} from './replica-recovery.js';
 import {replicaSerialization} from './replica-serialization.js';
+import { registerReplicaConflictPage } from './replica-conflict-page.js';
 import type { SyncMutation, SyncEvent, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 
 /** Common borrowed connection surface for every owner's SQLite connection. */
@@ -136,6 +137,8 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
   maintain?():void;
   conflictState?: import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncConflictState;
   protection?: import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncLocalProtection;
+  /** Only for personal-sync owners whose authorization covers the whole SQLite conflict journal. */
+  wholeJournalConflictPages?: boolean;
   canUpload?(key: string): boolean;
   locate?(key:string):string|null;
   /** Must resolve deleted/frozen keys too; owner chooses the business scope, Storage never guesses it. */
@@ -173,7 +176,7 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
       const reason=kind==='too_large'?'limit':kind==='forbidden'?'scope':kind&&kind!=='invalid'?'busy':'invalid';
       throw syncError(reason,replicaFailureMessage(error),{sync_key:key});}
   };
-  return {
+  const adapter: SqliteReplica = {
     ...replicaRecovery(db,owner,head,(key,value)=>apply({key,value}),run=>replicaTransaction(db,run),key=>queueReplicaChange(db,key),comparison,serial),
     cursor,
     authorizeKey(key,value){owner.authorize();if(!owner.authorizeKey)throw syncError('unsupported','复制主人尚未提供独立标识授权');owner.authorizeKey(key,value);owner.authorize();},
@@ -280,6 +283,9 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
       owner.authorize();
     });},
   };
+  if (owner.wholeJournalConflictPages && !owner.authorizeKey && !owner.protection)
+    registerReplicaConflictPage(adapter, db, owner.authorize);
+  return adapter;
 }
 
 function canonical(value:unknown):string {

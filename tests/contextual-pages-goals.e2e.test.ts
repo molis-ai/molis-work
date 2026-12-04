@@ -71,6 +71,9 @@ test("S2 W4-2-08 contextual Pages: the bar recommends another plugin's entry and
   const browser = await openPagesSelection(t, [heading(HEADING), paragraph(FIRST), paragraph(SECOND), paragraph(THIRD)]);
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, projectId, databasePath, localHost, source, select, documents } = browser;
+  const mac = await browser.child.evaluate<boolean>(`navigator.userAgentData?.platform
+    ? navigator.userAgentData.platform === 'macOS' : /Mac|iPhone|iPad|iPod/.test(navigator.platform)`);
+  const modifiers = mac ? 4 : 2;
   const press = async (key: string, code: string, windowsVirtualKeyCode: number, extra: Record<string, unknown> = {}) => {
     await command("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode, ...extra }, sessionId);
     await command("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode }, sessionId);
@@ -84,7 +87,7 @@ test("S2 W4-2-08 contextual Pages: the bar recommends another plugin's entry and
   assert.equal(await evaluate(`Boolean(${BUTTON("存为文档")})`), false, "in Pages the rules recommend the other plugin's entry, not Pages' own");
   const ring = await evaluate<number>(RING);
   assert.ok(ring >= 2, "the bar has more than one button");
-  await press(".", "Period", 190, { modifiers: 2 });
+  await press(".", "Period", 190, { modifiers });
   await waitFor(`${FOCUSED} !== null`, 5_000);
   const walked: unknown[] = [];
   for (let step = 0; step < ring; step++) { walked.push(await evaluate(FOCUSED)); await press("ArrowRight", "ArrowRight", 39); }
@@ -100,7 +103,7 @@ test("S2 W4-2-08 contextual Pages: the bar recommends another plugin's entry and
   // The same selection by keys only: ⌘., → until 「更多」, Enter. The proposal is under it; Pages' own entry is not.
   await select(0);
   await waitFor(`Boolean(${BUTTON("记成待办")}) && window.focusSeen?.targets?.[0]?.text === ${JSON.stringify(FIRST)}`, 10_000);
-  await press(".", "Period", 190, { modifiers: 2 });
+  await press(".", "Period", 190, { modifiers });
   await waitFor(`${FOCUSED} !== null`, 5_000);
   for (let step = 0; step < ring && !(await evaluate<boolean>("document.activeElement.hasAttribute('data-more')")); step++) await press("ArrowRight", "ArrowRight", 39);
   assert.equal(await evaluate("document.activeElement.hasAttribute('data-more')"), true, "the keys reach 更多");

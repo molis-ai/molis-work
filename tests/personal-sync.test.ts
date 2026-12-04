@@ -142,6 +142,65 @@ test('Artifact Host refuses an account or space that does not own its Home',t=>{
   assert.throws(()=>createPersonalArtifactRegistration(f.homes[0],'foreign-space','alice',()=>{},withMolisWorkProjectCatalog),{code:'host.version_sync_scope'});
 });
 
+test('T5 Artifact Host exposes the selected project journal through bounded conflict pagination', async t => {
+  const f = fixture(t);
+  const [home] = f.homes;
+  let active = true;
+  const authorize = () => { if (!active) throw new Error('owner revoked'); };
+  const project = await withMolisWorkProjectCatalog({homeDirectory:home}, catalog => catalog.ensurePersonalSpace('alice'));
+  const store = new LocalProjectDatabase(project.database_path);
+  const journal = namespacedReplicaDatabase(store.replicationDatabase,'artifacts');
+  try {
+    const insert = journal.prepare('INSERT INTO replica_conflicts VALUES (?,?,?,?)');
+    const decisions = [...Array.from({length:99},(_,index)=>String(index).padStart(3,'0')), '\uE000', '\u{10000}'];
+    const ids = [...decisions, ...Array.from({length:129},(_,index)=>'waiting-'+index)];
+    for (const [index,id] of ids.entries()) {
+      const key = JSON.stringify([project.project_id,'artifact',id]);
+      const event = {key,operationId:'stored:'+index,base:0,revision:index+1,value:null};
+      insert.run(key,JSON.stringify(event),'held',Number(index>=decisions.length));
+    }
+  } finally { store.close(); }
+  const {registration} = createPersonalArtifactRegistration(home,f.space.spaceId,'alice',authorize,withMolisWorkProjectCatalog);
+  const options = {home,spaceId:f.space.spaceId,endpoint:'https://sync.example',fetch:f.transport,
+    authority:{signal:new AbortController().signal,assertCurrent:authorize,async accessToken(){return 'fixture';}}};
+  const sync = new PersonalSync({...options,registrations:[registration]});
+  const legacy = new PersonalSync({...options,registrations:[{
+    ...registration, withReplica: run => registration.withReplica(adapter=>run({...adapter})),
+  }]});
+  t.after(()=>{ legacy.close(); sync.close(); });
+  const namespace = syncNamespace(registration.selection);
+  assert.throws(()=>sync.listConflicts(namespace), {code:'sync_replication.sync_scope'}, 'the owner cannot be read before selection');
+  await registration.refresh();
+  await sync.save({spaceId:f.space.spaceId,revision:0,selections:[registration.selection]});
+  const first = sync.listConflicts(namespace);
+  assert.deepEqual([first.decisionCount,first.waitingCount,first.conflicts.length],[101,129,100]);
+  assert.ok(first.conflicts.every(row=>!row.waiting));
+  assert.ok(first.nextConflict);
+  assert.equal(first.conflicts.at(-1)?.key,JSON.stringify([project.project_id,'artifact','\uE000']));
+  const old = legacy.listConflicts(namespace);
+  assert.equal(old.conflicts.at(-1)?.key,JSON.stringify([project.project_id,'artifact','\u{10000}']));
+  assert.ok(old.nextConflict);
+  const fromOldCursor = sync.listConflicts(namespace,old.nextConflict);
+  assert.equal(fromOldCursor.restarted,true);
+  assert.deepEqual(fromOldCursor.conflicts,first.conflicts);
+  const second = sync.listConflicts(namespace,first.nextConflict);
+  assert.equal(second.restarted,false);
+  assert.deepEqual(second.conflicts.filter(row=>!row.waiting).map(row=>row.key),[JSON.stringify([project.project_id,'artifact','\u{10000}'])]);
+  assert.ok(second.nextConflict);
+  const last = sync.listConflicts(namespace,second.nextConflict);
+  assert.equal(last.nextConflict,null);
+  assert.equal(last.conflicts.length,30);
+  assert.equal(new Set([...first.conflicts,...second.conflicts,...last.conflicts].map(row=>row.key)).size,230);
+  await withMolisWorkProjectCatalog({homeDirectory:home}, catalog =>
+    catalog.createProject({display_name:'Second partition',actor_id:'alice'}));
+  await registration.refresh();
+  const withMultiplePartitions = sync.listConflicts(namespace,first.nextConflict);
+  assert.equal(withMultiplePartitions.restarted,true);
+  assert.deepEqual(withMultiplePartitions.conflicts,old.conflicts);
+  active = false;
+  assert.throws(()=>sync.listConflicts(namespace), /owner revoked/);
+});
+
 test('S-140 PCSYNC-14 Host refuses malformed fixed content before creating any target project',async t=>{
   const f=fixture(t),check=()=>{};
   const project=await withMolisWorkProjectCatalog({homeDirectory:f.homes[0]},c=>c.createProject({display_name:'Validated before creation',actor_id:'alice'}));

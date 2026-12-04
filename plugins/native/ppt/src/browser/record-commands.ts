@@ -1,4 +1,4 @@
-import type { Failure, Ppt, PptPage } from "./types.js";
+import type { Ppt, PptPage } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -54,13 +54,12 @@ export async function pinFixed(page: PptPage, wanted: string): Promise<void> {
   if (!record) return;
   let payload: { presentation: Ppt; artifact: { version: number } };
   try {
-    payload = await page.request("POST", urlOf(page, id, "/promote"), { expected_version: record.version });
+    payload = await page.request("POST", urlOf(page, id, "/promote"), {});
   } catch (error) {
-    if ((error as Failure).code !== "ppt.conflict") {
-      const fresh = await page.request<Reply>("GET", urlOf(page, id)).catch(() => null);
-      if (fresh && s.selected?.id === id) page.remember(fresh.presentation, false);
-      await page.loadList().catch(() => {});
-    }
+    // Publication may have committed before the reply was lost: show what the deck holds now.
+    const fresh = await page.request<Reply>("GET", urlOf(page, id)).catch(() => null);
+    if (fresh && s.selected?.id === id) page.remember(fresh.presentation, false);
+    await page.loadList().catch(() => {});
     throw error;
   }
   page.placed({ verb: "versioned", title: payload.presentation.title, object: { kind: "presentation", id: payload.presentation.id }, artifact: payload.artifact,
@@ -80,14 +79,14 @@ export async function exportDeck(page: PptPage, button: HTMLElement): Promise<vo
   if (format === "pdf") { page.printDeck(page.liveRecord()); return; }
   const open = page.open();
   if (format === "pptx") {
-    const exported = await page.request<{ content_base64: string; filename: string; mime_type: string; slide_count: number }>("GET", urlOf(page, open.id, "/pptx?expected_version=" + open.version));
+    const exported = await page.request<{ content_base64: string; filename: string; mime_type: string; slide_count: number }>("GET", urlOf(page, open.id, "/pptx"));
     if (seq !== s.editorSeq || s.selected?.id !== open.id) return;
     const bytes = Uint8Array.from(atob(exported.content_base64), (char) => char.charCodeAt(0));
     await page.host.download(new Blob([bytes], { type: exported.mime_type }), exported.filename);
     page.placed({ verb: "exported", title: open.title, file: { name: exported.filename, format: uiText.text("ppt.export.pptx-format", { count: exported.slide_count }) } });
     return;
   }
-  const exported = await page.request<{ content: string; filename: string; mime_type: string }>("GET", urlOf(page, open.id, "/export?expected_version=" + open.version));
+  const exported = await page.request<{ content: string; filename: string; mime_type: string }>("GET", urlOf(page, open.id, "/export"));
   if (seq !== s.editorSeq || s.selected?.id !== open.id) return;
   await page.host.download(new Blob([exported.content], { type: exported.mime_type }), exported.filename);
   page.placed({ verb: "exported", title: open.title, file: { name: exported.filename, format: uiText.text("ppt.export.json-format") } });
@@ -101,9 +100,7 @@ export async function deleteDeck(page: PptPage): Promise<void> {
     if (!same()) return;
     await page.save();
     if (!same()) return;
-    const open = page.open();
-    try { await page.request("POST", urlOf(page, open.id, "/delete"), { expected_version: open.version }); }
-    catch (error) { if (same() && (error as Failure).code === "ppt.conflict") s.saveError = error; throw error; }
+    await page.request("POST", urlOf(page, page.open().id, "/delete"), {});
   });
   if (!deleted) return;
   if (same()) page.closeEditor();

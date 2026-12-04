@@ -2,6 +2,7 @@ import { feedPageSchema, feedPageInput, feedPageOffset } from "./page-input.js";
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler as bind, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
+import { INBOX_PLUGIN_ID, GOALS_PLUGIN_ID } from "./identity.js";
 import type { ConnectorAuthStatus } from "./connector-auth-status.js";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { FeedRuleJudgmentSelection } from "./rule-actions.js";
@@ -36,7 +37,8 @@ export interface FeedReaderData {
   readonly inbox_active: boolean;
   readonly promote_available: boolean;
 }
-export const FEED_STAGE_INBOX_READ = { capability_id: "inbox.list", version: 1 } as const;
+// Inbox is pinned by its plugin_uuid: another plugin registering inbox.list@1 must neither take this read nor make it ambiguous.
+export const FEED_STAGE_INBOX_READ = { capability_id: "inbox.list", version: 1, provider_id: INBOX_PLUGIN_ID } as const;
 const snapshotSchema = { type: "object", properties: { sources: rows(["source_id"]), feed_items: { type: "array", items: item },
   facets: rows(["source_id", "label", "count"]), offset: { type: "integer", minimum: 0 }, next_offset: { type: ["integer", "null"], minimum: 0 }, runs: rows(["run_id"]), out_rules: rows(["rule_id"]) }, required: ["sources", "feed_items", "runs", "out_rules", "offset", "next_offset", "facets"] };
 const connectionsSchema = { type: "object", properties: {
@@ -61,7 +63,7 @@ export const feedQueryActions = {
     { type: "object", properties: { material_offset: { type: "integer" }, material_next_offset: { type: ["integer", "null"] }, item, inbox_active: { type: "boolean" }, promote_available: { type: "boolean" } },
       required: ["item", "inbox_active", "promote_available", "material_offset", "material_next_offset"] }, ["feed:read", "inbox:read", "evidence:read"]),
   linkedContext: { ...linkedContext, action: { ...linkedContext.action, permissions: ["feed:read", "goals:read"],
-    required_actions: [{ capability_id: "goals.contract.read", version: 1 }] } },
+    required_actions: [{ capability_id: "goals.contract.read", version: 1, provider_id: GOALS_PLUGIN_ID }] } },
   snapshot: define<Record<string, string>, FeedDirectorySnapshot>("feed.snapshot", 1, "读取 Feed 面板",
     "分页读取当前项目的消息元数据；正文与材料经单项读取，Inbox 事项由 Inbox 自己授权读取",
     feedPageSchema,

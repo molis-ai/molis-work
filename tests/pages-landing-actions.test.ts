@@ -66,12 +66,13 @@ test("insert, replace and quote write at the reported positions, and pages.rever
   });
 });
 
-test("a landing that went stale, a position outside the document or a cancelled call writes nothing", async () => {
+test("a landing on a document changed since goes to its end; a position outside the document or a cancelled call writes nothing", async () => {
   await fixture(async ({ client, caller, bound }) => {
     const { document } = await bound.invoke(actions.create, { title: "Notes", body: doc("Hello") });
     const at = { id: document.id, expected_version: document.version, anchor: 6, head: 6, text: "!" };
-    await bound.invoke(actions.update, { id: document.id, body: doc("Changed"), expected_version: document.version });
-    await assert.rejects(client.invoke(caller, landing("insert"), at), { code: "pages.conflict" });
+    await bound.invoke(actions.update, { id: document.id, body: doc("Changed") });
+    // Changed after the landing was read: the text goes to the end, so both the other edit and this one stay.
+    assert.deepEqual(texts(((await client.invoke(caller, landing("insert"), at)) as Written).document.body), ["Changed", "!"]);
     const current = (await bound.invoke(actions.get, { id: document.id })).document;
     const fresh = { ...at, expected_version: current.version };
     await assert.rejects(client.invoke(caller, landing("insert"), { ...fresh, anchor: 99, head: 99 }), { code: "pages.invalid" });
@@ -137,8 +138,9 @@ test("W3-B1 step 6: /api/contextual/attach writes only once the landing object i
       const key = body.plan!.candidates.find(item => item.origin === "attach" && item.title === "插入到光标处")!.key;
       assert.equal((await confirming.post("/api/contextual/attach", { pane_id: "p", focus, landing: at, key, request_id: "r6" })).status, 200);
       assert.deepEqual(await stored(), ["Hello brave world"]);
-      // The landing is now a version behind: Pages refuses, after the owner check passed.
-      assert.equal((await confirming.post("/api/contextual/attach", { pane_id: "p", focus, landing: at, key, request_id: "r7" })).body.code, "pages.conflict");
+      // The landing is now a version behind: after the owner check passed, Pages puts the text at the end instead of where it was read.
+      assert.equal((await confirming.post("/api/contextual/attach", { pane_id: "p", focus, landing: at, key, request_id: "r7" })).status, 200);
+      assert.deepEqual(await stored(), ["Hello brave world", " brave"]);
     } finally { confirming.close(); }
   });
 });

@@ -33,6 +33,11 @@ function sourceLine(source: NonNullable<PagesLandingWrite["source"]>): Node {
 }
 
 /** The document body after the write; refuses positions outside the document or that do not fit the mode. */
+/** The position after the document's last block, where a landing whose positions went stale is put. */
+export function documentEnd(body: unknown): number {
+  try { return pagesSchema.nodeFromJSON(body).content.size; } catch { throw pagesErrors.invalid("文档内容无法读取"); }
+}
+
 export function landPagesText(body: unknown, write: PagesLandingWrite): unknown {
   let doc: Node;
   try { doc = pagesSchema.nodeFromJSON(body); } catch { throw pagesErrors.invalid("文档内容无法读取"); }

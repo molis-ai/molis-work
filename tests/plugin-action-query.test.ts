@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pagesActions, pagesContentActions } from "@molis-ai/molis-work-plugin-pages";
+import { PAGES_PLUGIN_ID, pagesActions as pagesPluginActions, pagesContentActions as pagesPluginContentActions } from "@molis-ai/molis-work-plugin-pages";
 import { openTestHome } from "./fixtures/test-home.js";
 import { queryProbe } from "./fixtures/action-query.js";
 import { grantPartitionFixture } from "./fixtures/home-runtime.js";
+
+// W1-f: an allow-list entry without a provider admits only platform providers, so every plugin ref here names its plugin.
+const pinPages = <T extends object>(actions: T) =>
+  Object.fromEntries(Object.entries(actions).map(([name, action]) => [name, { ...action, provider_id: PAGES_PLUGIN_ID }])) as { readonly [K in keyof T]: T[K] & { readonly provider_id: string } };
+const pagesActions = pinPages(pagesPluginActions), pagesContentActions = pinPages(pagesPluginContentActions);
 
 /**
  * The probe runs in the project's partition (batch 109-3: no Home runtime runs an ordinary plugin), installed holding what it declares;
@@ -24,14 +29,14 @@ async function setup(t: TestContext, probe = queryProbe(undefined, "project"), g
 
 test("AQD-01/AQD-06 real Runtime delegation reads Pages content and nested get/list with the original actor, project and audience", async t => {
   const s = await setup(t);
-  const refs = [s.probe.action, pagesContentActions.read, pagesActions.get, pagesContentActions.list, pagesActions.list];
+  const refs = [{ ...s.probe.action, provider_id: s.probe.id }, pagesContentActions.read, pagesActions.get, pagesContentActions.list, pagesActions.list];
   const result = await s.read({ ...s.caller, actor_id: "runtime:query", audience: "agent", allowed_actions: refs }) as { body: string };
   assert.match(result.body, /Actual Pages body/);
   assert.equal(s.probe.seen.at(-1)!.actor_id, "runtime:query"); assert.equal(s.probe.seen.at(-1)!.project_id, s.project.project_id); assert.equal(s.probe.seen.at(-1)!.audience, "agent");
   s.probe.target.current = pagesContentActions.list;
   const listed = await s.client.invoke({ ...s.caller, allowed_actions: refs }, s.probe.action, {}) as Array<{ item_id: string }>;
   assert.ok(listed.some(row => row.item_id === s.page.id));
-  const noPages = { ...s.caller, permissions: ["storage:private"], allowed_actions: [s.probe.action] };
+  const noPages = { ...s.caller, permissions: ["storage:private"], allowed_actions: [{ ...s.probe.action, provider_id: s.probe.id }] };
   assert.equal(await s.client.invoke(noPages, s.probe.action, { text: "Direct input" }), "Direct input");
 });
 
@@ -65,7 +70,7 @@ for (const missing of ["caller-permission", "direct-ref", "nested-ref", "source-
     const probe = queryProbe(`query-${missing}`, "project", missing !== "source-declaration", missing !== "consumes");
     const s = await setup(t, probe, missing !== "source-grant");
     const caller = { ...s.caller, permissions: missing === "caller-permission" ? ["storage:private"] : s.caller.permissions,
-      allowed_actions: [probe.action, ...(missing === "direct-ref" ? [] : [pagesContentActions.read]), ...(missing === "nested-ref" ? [] : [pagesActions.get])] };
+      allowed_actions: [{ ...probe.action, provider_id: probe.id }, ...(missing === "direct-ref" ? [] : [pagesContentActions.read]), ...(missing === "nested-ref" ? [] : [pagesActions.get])] };
     await assert.rejects(s.read(caller));
     assert.equal(probe.contexts.at(-1)!.services!.storage!.get("delivered"), null);
   });

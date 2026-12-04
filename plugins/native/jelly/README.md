@@ -28,21 +28,21 @@ Jelly 是日历和随手记，在个人空间或哪个项目里启用，就在�
 | `jelly_series` | 每周重复的系列：星期几、截止日，以及每一天的例外（改过或删掉）和完成记录。 |
 | `jelly_notes` | 随手记：标题、正文（纯文本或 Markdown）、可选的日期。 |
 
-- 每次写入只在一个事务里改它要改的那几行，并核对读取时拿到的 `revision`。
+- 每次写入只在一个事务里改它要改的那几行，落在它们此刻的内容上；同一条语句仍按刚读到的 `revision` 条件写，防止同一时刻的两次写互相覆盖。
 - 改日程和写随手记互不锁表。
 - 同步按行进行（`src/replication.ts`），键是 `["jelly", 种类, id]`。
 - 总览（`src/overview.ts`）：每条还没完成的单次日程在平台的总览表里有一行 `event`，和日程在同一个事务里写；同步来的日程也一样。Jelly 照原样迁过来（2026-11-26 定），没有提醒时间，所以不登记到期；重复系列不展开进总览。每种至多 500 行，满了时开始最晚的那行让位给更早开始的。
 
 ## 动作
 
-核心和搜索共 19 项动作，输入类型都由 schema 推导（`InferActionInput`），处理器不写 `input as`：
+核心和搜索共 20 项动作，输入类型都由 schema 推导（`InferActionInput`），处理器不写 `input as`：
 
-- **核心 16 项**（`src/actions.ts`），名字都以 `jelly.` 开头：
+- **核心 17 项**（`src/actions.ts`），名字都以 `jelly.` 开头：
   - 读：`calendar.list` 读区间内的日程和分类，`item.get` 读一条日程。随手记读组的 `note.days` 给出所选区间有笔记的日期，`note.list` 可按日期和数量取摘要，`note.get` 读正文
   - 日程：`item.create`、`item.update`、`item.delete`、`series.create`、`series.update`、`series.delete`
   - 分类：`category.save`、`category.delete`
   - 随手记：`note.save`、`note.delete`
-  - 撤销：`restore`
+  - 撤销：`restore`、`item.discard`（撤销新建）
 - **其余 3 项**：搜索提供的 `jelly.search.entries`，以及两项对象读取 `jelly.item.subject.read`、`jelly.note.subject.read`。
 - **内容站点**：`jelly.content.*`（`src/content-actions.ts`）接收别处交来的纯文本或 Markdown 笔记，例如灵光的「转成 Jelly 笔记」。
 
@@ -52,7 +52,9 @@ Jelly 是日历和随手记，在个人空间或哪个项目里启用，就在�
 - 重复系列的改动按范围分三种：只改这一次（`onlyThis`）、改这次和以后（`thisAndFuture`，旧系列在前一天截止，另起一个新系列）、改全部（`all`）。
   - 挪日期按这一次现在的位置量（单独挪过的也算），整个系列挪同样的天数，星期跟着转；`weekdays` 只有和原来不同才算改了规则。
   - 单独改过的日子和完成记录跟着挪，只去掉不再落在系列上的。
-- 新建时 `expected_revision` 不填或填 0。助理和 MCP 调用必须写明版本，所以新建填 0。
+- 随手记 `note.save` 与分类 `category.save` 是整段写入：改已有的要带读到的 `expected_revision`，这一条在别处改过报 `jelly.conflict`、删掉了报 `jelly.not_found`（不会把别处删掉的重新建出来），页面保留草稿并请人载入最新的；新建填 0 或不填。终态并进保存合并方案（单段文字本人没改过就吸收别处的）。
+- 日程与重复日程的修改只写改到的字段（页面只发这次改过的），删除也不带版本，落在这一行此刻的内容上（多端同时改由同步冲突出口 C-12 处理）；删除与分类搬动可用 `jelly.restore` 撤销。
+- 新建日程的撤销是 `jelly.item.discard`：只在新建后没改过时删除，改过就不删并说明。
 
 ## 开发要求
 
@@ -62,10 +64,10 @@ Jelly 是日历和随手记，在个人空间或哪个项目里启用，就在�
 - 依赖：只依赖 `@molis-ai/molis-work-contracts` 和 `@molis-ai/molis-work-plugin-sdk`，不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 启动不需要 `context.services.model`，也不需要 `model.configuration`。Manifest 不申请 `model:*` 权限，也没有 HTTP 路由和设置入口。
-  - 每次写入核对行的 `revision`。版本对不上报 `jelly.conflict`，并带上最新的 `revision`。
+  - 随手记与分类的保存核对调用方读到的 `revision`，对不上报 `jelly.conflict` 并带上最新的 `revision`；日程的按字段修改与各类删除不按读到的版本拒绝，只有同一事务里条件写失手时报 `jelly.conflict`。撤销 `jelly.restore` 与 `jelly.item.discard` 只动未被另改的行。
   - 失败统一用 `jellyErrors` 的 `jelly.<原因>`，只有 `invalid`、`conflict`、`not_found`、`corrupt` 四种。
   - 按分区运行（`src/registration.ts` 的 `project_runtime`）：每个启用 Jelly 的分区一个实例、一个库，彼此不读；动作都是项目范围，分区由调用上下文给。
-  - 写入口是上面那 11 个命令动作，加上内容站点的 `jelly.content.receive` 和同步的按行写入，每一次都在一个事务里完成，日程的总览行随同一个事务。
+  - 写入口是上面那 12 个命令动作，加上内容站点的 `jelly.content.receive` 和同步的按行写入，每一次都在一个事务里完成，日程的总览行随同一个事务。
 - 页面（`src/browser/`）分两个页签：
   - 「日历」：月、周、清单三种看法；右侧是选中那天的日程、一行快速添加和当天的随手记。
   - 「随手记」：列表加编辑器，有字的笔记打开时先显示阅读模式。

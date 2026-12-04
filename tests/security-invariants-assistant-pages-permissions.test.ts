@@ -139,7 +139,7 @@ test("APR-07/08/11/12/13 ASC-51/52: the selected Pages scope survives rounds and
   assert.ok(saved.selection);
   await assert.rejects(f.person.invoke(agentDelegationActions.grant, grant), { code: "actions.conflict" });
 
-  const first = { id: document.id, expected_version: document.version, markdown: "A new body within the approved scope" };
+  const first = { id: document.id, markdown: "A new body within the approved scope" };
   f.steps.push(updateReply(first));
   const sent = await f.service.send({ work_id: work.work_id, request_id: "scope-round-0001", text: "Edit the minutes" }, { project_ref: f.reference });
   await until("first round completed", async () => (await f.service.read(work.work_id)).work.state === "completed" ? true : undefined);
@@ -159,7 +159,7 @@ test("APR-07/08/11/12/13 ASC-51/52: the selected Pages scope survives rounds and
   assert.deepEqual(seen.selection, saved.selection);
   await next.agents.agentHost.reviews.refresh(f.projectId);
   assert.ok(next.reviews().some(row => row.review_id === settled.review_id && row.source?.kind === "delegation" && row.source.delegation.work_epoch === originalEpoch));
-  const second = { id: document.id, expected_version: committed.version, markdown: "Second body after Home restart" };
+  const second = { id: document.id, markdown: "Second body after Home restart" };
   f.steps.push(updateReply(second));
   const secondRound = await next.service.send({ work_id: work.work_id, request_id: "scope-round-0002", text: "Continue the minutes" }, { project_ref: f.reference });
   assert.notEqual(secondRound.run_id, sent.run_id);
@@ -171,7 +171,7 @@ test("APR-07/08/11/12/13 ASC-51/52: the selected Pages scope survives rounds and
   assert.deepEqual(edited.body, body(second.markdown));
 
   const { folder } = await next.person.invoke(pagesActions.createFolder, { title: "Unapproved move" });
-  f.steps.push(updateReply({ id: document.id, expected_version: edited.version, folder_id: folder.id, markdown: "Must not move" }));
+  f.steps.push(updateReply({ id: document.id, folder_id: folder.id, markdown: "Must not move" }));
   await next.service.send({ work_id: work.work_id, request_id: "scope-round-0003", text: "Change and move the minutes" }, { project_ref: f.reference });
   const held = await until("combined edit and move needs a person", () => next.reviews().find(row => row.status === "pending"));
   assert.equal(held.source, undefined);
@@ -209,7 +209,7 @@ test("APR-07/11/13 ASC-51/52: a saved delegation withdrawn while the real Pages 
     await release.promise;
   });
   const before = pagesRows(f.home, f.projectId);
-  f.steps.push(updateReply({ id: document.id, expected_version: document.version, markdown: "Never committed" }));
+  f.steps.push(updateReply({ id: document.id, markdown: "Never committed" }));
   await f.service.send({ work_id: work.work_id, request_id: "scope-late-revoke", text: "Edit the protected minutes" }, { project_ref: f.reference });
   try {
     await until("Pages' check after admission", () => guard.checks === 2 ? true : undefined);
@@ -236,11 +236,11 @@ test("APR-07/11/13 ASC-51/52: a saved delegation withdrawn while the real Pages 
 test("APR-11 ASC-51/52: stopping the original work closes its permission across restart until a person explicitly grants again", { timeout: 90_000 }, async t => runWithLocale("en", async () => {
   const f = await fixture(t), work = createWork(f, "Stopped minutes");
   const { document } = await f.person.invoke(pagesActions.create, { title: "Stopped minutes" });
-  const edit = updateReply({ id: document.id, expected_version: document.version, markdown: "Original round edit" });
+  const edit = updateReply({ id: document.id, markdown: "Original round edit" });
   const chosen = await grantWork(f, work.work_id, [document.id]);
   // A request outside the original scope is left at a real SDK wait.
   const { folder } = await f.person.invoke(pagesActions.createFolder, { title: "Move requires approval" });
-  f.steps.push(updateReply({ id: document.id, expected_version: document.version, folder_id: folder.id, markdown: "Do not move" }));
+  f.steps.push(updateReply({ id: document.id, folder_id: folder.id, markdown: "Do not move" }));
   await f.service.send({ work_id: work.work_id, text: "Move these minutes", request_id: "scope-stop-0001" }, { project_ref: f.reference });
   const pending = await until("original pending", () => f.reviews().find(row => row.status === "pending"));
   const stopped = await f.service.control(work.work_id, { kind: "stop" });
@@ -393,7 +393,7 @@ test("APR-07/08/11 H1: the actual permission picker uses the live original Pages
   const { document } = await f.person.invoke(pagesActions.create, { title: "Choose by real title", markdown: "Original" });
   const { folder } = await f.person.invoke(pagesActions.createFolder, { title: "Other project folder" });
   const work = createWork(f, "Change the minutes");
-  f.steps.push(updateReply({ id: document.id, expected_version: document.version, markdown: "Do not run this old request", folder_id: folder.id }));
+  f.steps.push(updateReply({ id: document.id, markdown: "Do not run this old request", folder_id: folder.id }));
   await f.service.send({ work_id: work.work_id, request_id: "choice-original-pending", text: "Change and move the page" }, { project_ref: f.reference });
   const review = await until("original Pages decision with scoped choices", async () => (await f.service.read(work.work_id)).reviews.find(row => row.permission_available));
   const ref = { review_id: review.review_id, version: review.version, lifetime: "work" };
@@ -411,7 +411,7 @@ test("APR-07/08/11 H1: the actual permission picker uses the live original Pages
   assert.notEqual(f.agents.agentHost.reviews.receipt(review.review_id)?.status, "approved");
   assert.deepEqual((await f.person.invoke(pagesActions.get, { id: document.id })).document, before);
   await assert.rejects(browser.web.post(path, picked));
-  f.steps.push(updateReply({ id: document.id, expected_version: before.version, markdown: "Next round only" }));
+  f.steps.push(updateReply({ id: document.id, markdown: "Next round only" }));
   await f.service.send({ work_id: work.work_id, request_id: "choice-following-round", text: "Only edit the page" }, { project_ref: f.reference });
   await until("real update from new permission", async () => (await f.person.invoke(pagesActions.get, { id: document.id })).document.version > before.version ? true : undefined);
   assert.deepEqual((await f.person.invoke(pagesActions.get, { id: document.id })).document.body, body("Next round only"));

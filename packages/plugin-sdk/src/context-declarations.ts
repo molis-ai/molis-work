@@ -161,9 +161,10 @@ function attachProblems(key: string, operation: unknown, action: Record<string, 
   const problems = valid ? [] : [`能力 ${key} 的追加声明无效：需要稳定的 id、对象种类、名称、动词与说明，位置只能是光标、选区、文末`];
   if (!writes(operation, action)) problems.push(`能力 ${key} 的追加必须声明在写入动作（command）上，且不能是不可撤回的`);
   if (isRecord(attach) && typeof value.material_field === "string" && !(value.material_field in inputFields(action))) problems.push(`能力 ${key} 的追加的 material_field 必须是输入里的顶层字段`);
-  // A write at a cursor or over a selection is only safe against the document the person was looking at.
+  // A cursor or a selection is a position in the document the person was looking at: the write names that version, so a document
+  // changed since is not written at the old position (the owner decides where it goes instead, e.g. Pages puts it at the end).
   if (positionsValid && Array.isArray(positions) && (positions.includes("cursor") || positions.includes("selection")) && !("expected_version" in inputFields(action))) {
-    problems.push(`能力 ${key} 的追加到光标或选区必须在输入里带 expected_version，文档变了就拒绝写入`);
+    problems.push(`能力 ${key} 的追加到光标或选区必须在输入里带 expected_version（落点所属的版本），文档之后被改过就不按旧位置写`);
   }
   return problems;
 }

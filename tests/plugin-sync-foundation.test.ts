@@ -106,16 +106,16 @@ test("Pages incremental records round-trip drafts, folders, embedded images and 
  const events=deliver(f);assert.equal(f.b.get(page.id).title,page.title);assert.deepEqual(f.b.get(page.id).body,page.body);assert.deepEqual(f.b.getFolder(folder.id),folder);
  const version=f.b.get(page.id).version;for(const event of events)f.target.receive(event);assert.equal(f.b.get(page.id).version,version,'redelivery is idempotent');
 });
-test("remote edits invalidate stale editors and retain concurrent local edits as a conflict",t=>{
+test("remote edits move the replica past what an editor read, and concurrent local edits stay as a conflict",t=>{
  const f=fixture(t),page=f.a.create({title:'v1'});deliver(f);const stale=f.b.get(page.id);
- f.a.update(page.id,{title:'remote v2'});deliver(f,2);assert.ok(f.b.get(page.id).version>stale.version);assert.throws(()=>f.b.update(page.id,{title:'stale',expected_version:stale.version}),/其他窗口/);
+ f.a.update(page.id,{title:'remote v2'});deliver(f,2);assert.ok(f.b.get(page.id).version>stale.version);
  f.b.update(page.id,{title:'local edit'});f.a.update(page.id,{title:'remote v3'});const event=f.source.next()!;f.target.receive({...event,revision:3});assert.equal(f.target.conflicts().length,1);assert.equal(f.b.get(page.id).title,'local edit');
  assert.throws(()=>f.target.resolve(event.key,'remote',2));assert.equal(f.b.get(page.id).title,'local edit');f.target.resolve(event.key,'remote',3);assert.equal(f.b.get(page.id).title,'remote v3');
 });
 test("deletion preserves editor high-water marks, recovery is explicit, and reopening keeps the journal",t=>{
  const f=fixture(t),page=f.a.create({title:'keep'});const [old]=deliver(f);const stale=f.b.get(page.id).version;
  f.a.delete(page.id);deliver(f,2);assert.equal(f.b.list().length,0);f.target.receive(old!);assert.equal(f.b.list().length,0,'old delivery cannot revive a deletion');
- f.target.receive({...old!,operationId:'explicit-restore',base:2,revision:3});assert.deepEqual(f.target.conflicts(),[]);assert.ok(f.b.get(page.id).version>stale);assert.throws(()=>f.b.update(page.id,{title:'stale',expected_version:stale}),/其他窗口/);
+ f.target.receive({...old!,operationId:'explicit-restore',base:2,revision:3});assert.deepEqual(f.target.conflicts(),[]);assert.ok(f.b.get(page.id).version>stale);
  const reopened=openPagesStore(f.bHome,'project');try{assert.equal(reopened.replica(f.context).cursor(),f.target.cursor());assert.deepEqual(reopened.replica(f.context).counts(),f.target.counts());}finally{reopened.close();}
 });
 test("cross-project collisions and unbound local replicas are rejected without changing content",t=>{

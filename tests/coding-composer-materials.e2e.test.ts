@@ -81,7 +81,7 @@ test("QEA-42 QEA-46: Coding sends a real Todo source once and preserves a reject
   await choose();
   // Coding current references intentionally read the latest owner version when a new round starts.
   const changed = openTodoStore(b.homeDirectory, undefined, b.projectId!);
-  try { changed.update(picked.id, { notes: "后来修改后的白鹭资料" }, undefined, access); } finally { changed.close(); }
+  try { changed.update(picked.id, { notes: "后来修改后的白鹭资料" }, access); } finally { changed.close(); }
   await send("@workspace-notes.txt 请阅读这份待办材料");
   await child.waitFor("window.materialCommands.length === 1 && document.querySelector('[data-coding-workbench]').textContent.includes('已阅读本次材料')", 30_000);
   await b.waitFor(`document.querySelector(${JSON.stringify(CODING_BOX)}).value === '' && !document.querySelector(${JSON.stringify(CODING_COMPOSER + " .mw-upload")})`);

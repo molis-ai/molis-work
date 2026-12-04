@@ -108,9 +108,9 @@ export class PptStore {
     return next;
   }
 
-  delete(id: string, expectedVersion?: number): void {
+  delete(id: string): void {
     this.atomically(() => {
-      const current = this.get(id); assertPptVersion(current, expectedVersion);
+      const current = this.get(id);
       if (current.publication_pending) throw pptErrors.publication_pending("请先恢复上次成果发布，再删除演示稿");
       this.db.run("DELETE FROM presentations WHERE id = ?", [id]);
     });
@@ -172,7 +172,7 @@ export class PptStore {
       const prior = this.db.get("SELECT target_id FROM presentation_copies WHERE request_id = ?", ["receive:" + requestId]);
       if (prior) return this.get(String(prior.target_id));
       const created = this.create({ title });
-      const filled = this.update(created.id, { slides, expected_version: created.version });
+      const filled = this.update(created.id, { slides });
       this.db.run("INSERT INTO presentation_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", ["receive:" + requestId, "", filled.id, filled.updated_at]);
       return filled;
     });

@@ -171,10 +171,20 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   await click('[data-form-confirm] [data-confirm-ok]');await idle();
   assert.equal(await evaluate("document.querySelector('[data-form-title]').value"),'编辑冲突远端版本');
   assert.equal(await evaluate("document.querySelector('[data-form-note]').hidden"),true);
-  // A stale preview is not submitted against a different questionnaire.
-  await click('[data-form-tab=preview]');await idle();await input(answer('text'),'尚未提交的答案');
+  // Only the title changed elsewhere: the answers still fit the questions, so the submission lands on the form as it is now and records
+  // those questions (decision 70: no single-machine version check, specs/slimming-and-unified-permissions §5.9 item 52).
+  await click('[data-form-tab=preview]');await idle();await input(answer('text'),'标题改过照常提交');
   const other=openFormStore(homeDirectory,projectId!);try{other.update(id,{title:'其他客户端修改'});}finally{other.close();}
-  await click('[data-form-submit]');await idle();assert.equal(read().submissions.length,1);
+  await click('[data-form-submit]');await idle();assert.equal(read().submissions.length,2);
+  const textId=originalQuestions.find(q=>q.type==='text')!.id;
+  assert.deepEqual(read().submissions.find(s=>s.answers[textId]==='标题改过照常提交')!.questions,read().forms[0]!.questions);
+  // An answer is never recorded under different questions: once a question it answers is gone, the answers are checked against the
+  // questions as they are now (not a version), the submit is refused in plain words and what was filled in stays on the page.
+  await click('[data-form-tab=preview]');await idle();await input(answer('text'),'尚未提交的答案');
+  const kept=read().forms[0]!.questions.filter(q=>q.type!=='rating');
+  const removing=openFormStore(homeDirectory,projectId!);try{removing.update(id,{questions:kept});}finally{removing.close();}
+  await click('[data-form-submit]');await idle();assert.equal(read().submissions.length,2);
+  assert.match(await evaluate<string>("document.querySelector('[data-form-note]').textContent"),/题目刚在别处改过，这份答案没有提交/);
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(answer('text'))}).value`),'尚未提交的答案');
   await screenshot('conflict');
   await moreClick('[data-form-reload]');await waitFor("document.querySelector('[data-form-confirm]').open");await click('[data-form-confirm] [data-confirm-ok]');await idle();
@@ -205,7 +215,7 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   await reloadPage();await open();await waitFor("document.querySelector('[data-form-title]')?.getClientRects().length > 0");await idle();
   await click('[data-form-tab=results]');await idle();
   // Assert the restored result set before inspecting its historical answer; capture the page if it never appears.
-  try { await waitFor("document.querySelector('[data-form-result-summary]').textContent === '2 份答卷'"); }
+  try { await waitFor("document.querySelector('[data-form-result-summary]').textContent === '3 份答卷'"); }
   catch(error) {
     t.diagnostic(JSON.stringify(await evaluate(`({summary:document.querySelector('[data-form-result-summary]').textContent,result:document.querySelector('[data-form-result-list]').textContent,
       tabs:[...document.querySelectorAll('[data-form-tab]')].map(n=>n.outerHTML),panes:[...document.querySelectorAll('[data-form-pane]')].map(n=>n.outerHTML.slice(0,200)),

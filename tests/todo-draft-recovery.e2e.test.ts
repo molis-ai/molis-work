@@ -69,7 +69,7 @@ test("W2-18-TODO-DRAFT-01: failed save and empty title preserve every field and 
   // Closing the detail only hides it and leaves the old values in the fields: wait until the reopen has read the item again.
   await waitFor("!document.querySelector('[data-todo-stage-workspace]').hidden && document.querySelector('[data-todo-field=title]').value === '保留输入'");
   const concurrent = openTodoStore(homeDirectory, undefined, projectId!);
-  try { concurrent.update(first!.id, { notes: "另一入口保存的说明" }, undefined, access); } finally { concurrent.close(); }
+  try { concurrent.update(first!.id, { notes: "另一入口保存的说明" }, access); } finally { concurrent.close(); }
   await evaluate("const notes = document.querySelector('[data-todo-field=notes]'); notes.value = '冲突时保留的输入'; notes.dispatchEvent(new Event('input', { bubbles: true }));");
   await waitFor("window.todoFailures.includes('409') && document.querySelector('[data-todo-detail-note]').textContent.length > 0", 10_000);
   for (const operation of ["back", "other", "link", "search"]) {

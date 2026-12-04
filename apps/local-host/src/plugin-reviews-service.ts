@@ -151,7 +151,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
         operation_id: request.operation_id, workspace_id: request.workspace_id, kind: declaration.kind, writes_workspace: declaration.writes_workspace,
         directory: first.workspace.canonical_path, plugin_text: pluginNameText(manifest),
         ...(first.quiet.length || first.source ? { quiet_directories: [...first.quiet, ...first.source ? [first.source.directory] : []] } : {}),
-        ...(declaration.reconcile_action ? { reconcile_action: { capability_id: declaration.reconcile_action.capability_id, version: declaration.reconcile_action.version } } : {}),
+        ...(declaration.reconcile_action ? { reconcile_action: { capability_id: declaration.reconcile_action.capability_id, version: declaration.reconcile_action.version, provider_id: manifest.plugin_uuid } } : {}),
         ...(sourceRun ? { source_run: sourceRun } : {}),
       };
       const fingerprint = reviewProposalVersion({ plugin: request.proposal_fingerprint, kind: declaration.kind, operation, document });

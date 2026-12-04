@@ -199,7 +199,10 @@ test("ASC-71 the room a page reports only lowers its connection card: more, zero
   await forge("frame => frame % 2 ? 272 : 276");
   await images.waitFor("document.querySelector('[data-images-connection-need]').getBoundingClientRect().height >= 272");
   await images.evaluate("document.querySelector('[data-images-connection-need]').scrollIntoView({ block: 'center' })");
-  await browser.waitFor("(() => { const area = document.querySelector('[data-connection-need-area]'); return !area.parentElement.hidden && area.getBoundingClientRect().height >= 272; })()");
+  // Wholly inside the frame first, so the press is judged on the card moving, not on it being partly out of view.
+  await browser.waitFor(`(() => { const area = document.querySelector('[data-connection-need-area]'), box = area.getBoundingClientRect();
+    const frame = area.parentElement.parentElement.querySelector('iframe').getBoundingClientRect();
+    return !area.parentElement.hidden && box.height >= 272 && box.top >= frame.top && box.bottom <= frame.bottom; })()`);
   await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   await card.pressAccount();
   await browser.evaluate("new Promise(resolve => setTimeout(resolve, 300))");

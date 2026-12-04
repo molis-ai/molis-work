@@ -563,5 +563,7 @@ test("S-task-grants-area TGA-29 at the Desktop's smallest window (460×560) the 
   await p.ready();
   await p.press(p.control("switch", 0));
   await browser.waitFor(`window.tgaSent.filter(item => item.body && item.body.mode === "set").length === 1`);
+  // Sent is not yet written: the area's line says so once the write has answered.
+  await browser.waitFor(`/下一次运行起能读到/.test(document.querySelector(${JSON.stringify(AREA)})?.querySelector(".mw-platform-area__foot .mw-alert > span")?.textContent ?? "")`);
   assert.notEqual(await p.records(), none, "the person's own press at the smallest window writes once");
 });

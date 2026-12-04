@@ -84,6 +84,13 @@ const openCogniaDrafts = async (t: Parameters<typeof openGoalBrowser>[0]) => {
     window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){
       target[key]=host=>{window.testPageDrafts=host.drafts;return factory(host)};return true;
     }});
+    // The port the view's drafts talk to the page over, so a test can post on it past the view's own gate, as a plugin could.
+    const post=MessagePort.prototype.postMessage;window.rawDraftResults={};
+    MessagePort.prototype.postMessage=function(message,...rest){
+      if(message&&message.type==='draft'&&!window.draftPort){window.draftPort=this;
+        this.addEventListener('message',event=>{if(event.data&&event.data.type==='draft-result'&&event.data.id>=1e9)window.rawDraftResults[event.data.id]=event.data;});}
+      return post.call(this,message,...rest);
+    };
   `);
   await browser.navigate(()=>browser.command("Page.navigate",{url:browser.origin+"/projects/"+browser.projectId+"/?openPlugin=cognia"},browser.sessionId));
   await browser.surfaceReady("cognia");await child.waitFor("window.testPageDrafts");
@@ -101,14 +108,22 @@ test("ASR-04 a frame keeps host.drafts open until it answers: a write after a re
   }, {once: true})`);
   assert.equal(await browser.evaluate("molisWorkAccountTransition.prepare('reload')"),false,"what the view wrote landed, so nothing is reported as lost");
   assert.equal(await child.evaluate("testPageDrafts.write('after-answer','too late').then(()=>false,()=>true)"),true,"after the view answered, host.drafts refuses writes");
+  // The view's own gate runs in the plugin's realm; the page's is the boundary: a draft posted straight on the port after the answer is refused.
+  await child.evaluate("window.draftPort.postMessage({type:'draft',id:1e9,key:'raw-after-answer',value:'past the view gate'})");
+  await child.waitFor("window.rawDraftResults[1e9]");
+  assert.equal(typeof await child.evaluate("window.rawDraftResults[1e9].error"),"string","the page refuses a draft posted after the view answered");
   await browser.evaluate("molisWorkAccountTransition.resume()");await child.waitFor("!document.body.inert");
-  assert.deepEqual(await child.evaluate("Promise.all(['in-listener','read-then-write','after-answer'].map(key => testPageDrafts.read(key)))"),
-    ["written in the listener","typed +1 +2",null],"writes started in the listener and after a settled read were saved before the view answered");
-  // The refused write did not save what the page meant to keep: the next preparation fails and asks, until a write of that key lands.
-  assert.equal(await browser.evaluate("molisWorkAccountTransition.prepare('reload').then(()=>false,()=>true)"),true,"a write refused after the answer fails the next flush");
+  assert.deepEqual(await child.evaluate("Promise.all(['in-listener','read-then-write','after-answer','raw-after-answer'].map(key => testPageDrafts.read(key)))"),
+    ["written in the listener","typed +1 +2",null,null],"writes started in the listener and after a settled read were saved before the view answered; nothing after it was");
+  // The page heard the refusal and owns what it shows next, so the view cannot tell whether words are still unsaved: the next
+  // preparation asks once, and the one after does not.
+  assert.equal(await browser.evaluate("molisWorkAccountTransition.prepare('reload')"),true,"a write refused after the answer makes the next flush ask");
+  await browser.evaluate("molisWorkAccountTransition.resume()");await child.waitFor("!document.body.inert");
+  assert.equal(await browser.evaluate("molisWorkAccountTransition.prepare('reload')"),false,"it asks once, not at every later switch");
+  assert.equal(await child.evaluate("testPageDrafts.write('after-answer','too late again').then(()=>false,()=>true)"),true);
   await browser.evaluate("molisWorkAccountTransition.resume()");await child.waitFor("!document.body.inert");
   await child.evaluate("testPageDrafts.write('after-answer','saved later')");
-  assert.equal(await browser.evaluate("molisWorkAccountTransition.prepare('reload')"),false,"a later write of the refused key that lands clears the failure");
+  assert.equal(await browser.evaluate("molisWorkAccountTransition.prepare('reload')"),false,"a later write of the refused key that lands first means nothing to ask");
   await browser.evaluate("molisWorkAccountTransition.resume()");await child.waitFor("!document.body.inert");
   // A page that writes only once a read comes back (a draft store's read-then-swap): the read is held past the start of the flush, so
   // nothing of this view is on its way the moment that read settles, and the swap it starts must land before the view answers.

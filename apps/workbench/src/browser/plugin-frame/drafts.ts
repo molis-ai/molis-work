@@ -18,6 +18,10 @@ export function childDrafts(port: MessagePort, scope: FrameScope): UiPageDrafts 
   let sequence = 0, issued = 0;
   const pending = new Map<number, Pending>();
   const emptied = new Set<() => void>(), failures = new Set<string>();
+  // Keys whose write this view refused after it answered. The page heard the refusal and owns what it shows next (a draft store
+  // puts the value back or takes a field's kept mark off), so the view cannot tell whether anything is still unsaved: the next answer
+  // reports them as not kept, asking once, and forgets them. A write of the key that lands first forgets it too.
+  const refused = new Set<string>();
   // What this view last wrote and saw land, by key: the flush reads each back, so a view that sits idle while another view of the same
   // page writes over its draft is not reported as kept. A key whose last landed write took the draft away is not this view's to check.
   const written = new Map<string, string>();
@@ -37,9 +41,7 @@ export function childDrafts(port: MessagePort, scope: FrameScope): UiPageDrafts 
   });
   const call = (key: string, value?: string | null, expected?: string | null, internal = false) => new Promise<{ value: string | null; swapped?: boolean }>((resolve, reject) => {
     if (!scope.alive || closed) {
-      // A write refused because the view already answered did not save what the page meant to keep (an image an update undoes
-      // included): it fails the next flush like a write that errs, until a later write of the key lands.
-      if (scope.alive && value !== undefined) failures.add(key);
+      if (scope.alive && closed && value !== undefined) refused.add(key);
       reject(new Error("View closed or account is switching")); return;
     }
     const id = ++sequence; if (!internal) issued++;
@@ -75,7 +77,8 @@ export function childDrafts(port: MessagePort, scope: FrameScope): UiPageDrafts 
         if (!scope.alive || !preparing) return;
         if (round !== rounds || pending.size || issued !== mark) continue;
         closed = true;
-        answer = { ...(failures.size ? { error: "Draft save failed" } : {}), ...(edited || editedInputs(document) ? { edited: true } : {}) };
+        answer = { ...(failures.size ? { error: "Draft save failed" } : {}), ...(edited || refused.size || editedInputs(document) ? { edited: true } : {}) };
+        refused.clear();
         for (const id of waiting) port.postMessage({ type: "draft-flushed", id, ...answer } satisfies FrameUp);
         waiting.clear();
         return;
@@ -86,8 +89,8 @@ export function childDrafts(port: MessagePort, scope: FrameScope): UiPageDrafts 
     if (event.data.type === "draft-resume") { if (preparing) document.body.inert = wasInert; preparing = false; closed = false; waiting.clear(); restart(); return; }
     if (event.data.type === "draft-flush") {
       const id = event.data.id;
-      // A flush after this view answered gets the same answer: nothing was written since, though a write refused since fails it.
-      if (closed) { port.postMessage({ type: "draft-flushed", id, ...answer, ...(failures.size ? { error: "Draft save failed" } : {}) } satisfies FrameUp); return; }
+      // A flush after this view answered gets the same answer: nothing was written since, though a write refused since is not kept.
+      if (closed) { if (refused.size) answer = { ...answer, edited: true }; refused.clear(); port.postMessage({ type: "draft-flushed", id, ...answer } satisfies FrameUp); return; }
       // Inputs write what was typed within the last pause now and hand their saves back; host.drafts stays open until the view answers,
       // so the writes those saves start, and the writes the page makes once a read or a conflict settles, are all waited for.
       if (!preparing) { handed = flushTypedDrafts(document); wasInert = document.body.inert; restart(); }
@@ -100,7 +103,7 @@ export function childDrafts(port: MessagePort, scope: FrameScope): UiPageDrafts 
     if (entry?.write) {
       const error = event.data.error !== undefined, swapped = event.data.swapped === true;
       // A write over another view's text was not made: it fails like a write that errs, until a later write of the key lands.
-      if (error || entry.cas && !swapped && entry.value !== null) failures.add(entry.key); else failures.delete(entry.key);
+      if (error || entry.cas && !swapped && entry.value !== null) failures.add(entry.key); else { failures.delete(entry.key); refused.delete(entry.key); }
       if (!error && (!entry.cas || swapped) && entry.value) written.set(entry.key, entry.value);
       else if (!error && (entry.value === null || entry.value === "")) written.delete(entry.key);
     }

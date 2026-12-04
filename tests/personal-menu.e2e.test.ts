@@ -381,7 +381,7 @@ for (const intent of ['switch', 'logout'] as const) test(`ASR-04 ${intent} asks 
   await command('Page.addScriptToEvaluateOnNewDocument',{source:`{
     const original=window.fetch.bind(window), Source=window.EventSource;
     const probe=window.preparationProbe={confirm:false,asked:[],acks:0,cancels:0,sent:0};
-    window.confirm=message=>{probe.asked.push(message);return probe.confirm;};
+    window.confirm=message=>{probe.asked.push(message);if(probe.confirm)probe.dwell?.();return probe.confirm;};
     window.open=()=>({closed:false,opener:null,location:{replace(){}},close(){this.closed=true;}});
     window.EventSource=function(url,options){
       if(new URL(url,location.href).pathname==='/api/personal/events')return probe.events={close(){}};
@@ -404,10 +404,21 @@ for (const intent of ['switch', 'logout'] as const) test(`ASR-04 ${intent} asks 
   }`},sessionId);
   await navigate(()=>command('Page.navigate',{url:origin+'/projects/'+projectId+'/'},sessionId));
   await waitFor("document.querySelector('[data-personal-name]')?.textContent==='Alice' && window.preparationProbe.events");
-  // An input that saves to its own store hands a save that never settles; nothing else on the page is unsaved.
+  // An input that saves to its own store hands a save that never settles; nothing else on the page is unsaved. The page's deadline
+  // is shortened to now; the 30 seconds other windows have to answer (account-cohort.ts) are kept, and the person going ahead
+  // reads the question for longer than that: every such wait already running is overdue the moment they answer, as a real
+  // confirm leaves it.
   await evaluate(`(() => {
     document.addEventListener('molis-work:draft-flush', event => event.detail.waitUntil(new Promise(() => {})));
-    const later = window.setTimeout; window.setTimeout = (job, wait, ...rest) => later(job, wait === 10000 ? 0 : wait, ...rest);
+    const later = window.setTimeout, stop = window.clearTimeout, armed = new Map();
+    window.setTimeout = (job, wait, ...rest) => {
+      if (wait !== 30000) return later(job, wait === 10000 ? 0 : wait, ...rest);
+      const id = later(() => { armed.delete(id); job(); }, wait);
+      armed.set(id, {job, real: id});
+      return id;
+    };
+    window.clearTimeout = id => { const record = armed.get(id); armed.delete(id); stop(record ? record.real : id); };
+    window.preparationProbe.dwell = () => { for (const [id, record] of armed) { stop(record.real); record.real = later(() => { armed.delete(id); record.job(); }, 0); } };
   })()`);
   const late = await evaluate<string>("globalThis.t.text('workbench.personal-account.some-text-not-saved-yet-lost-leave')");
   await click('.bar-account [data-account-link]');
@@ -423,4 +434,5 @@ for (const intent of ['switch', 'logout'] as const) test(`ASR-04 ${intent} asks 
   assert.deepEqual(await evaluate("window.preparationProbe.asked"),[late,late],"going ahead is asked the same way");
   await evaluate("const probe=window.preparationProbe;probe.preparation.ready=true;probe.events.onmessage({data:JSON.stringify({type:'changed',preparation:probe.preparation})})");
   await waitFor("window.preparationProbe.sent===1");
+  assert.equal(await evaluate("window.preparationProbe.cancels"),1,"the person's own time on the question is not another window failing to answer");
 });

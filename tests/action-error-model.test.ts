@@ -613,6 +613,8 @@ test("IUI-22: ActionError text_key and text_args localize across zh/en/ja at the
 
   const server = await serveNativeHttp(async (request, response, url) => {
     const locale = (url.searchParams.get("locale") ?? "zh") as "zh" | "en" | "ja";
+    // A plugin route answers with a body, not a thrown error (the extension process sits between): the body keeps the words' key.
+    if (url.pathname === "/routed") { runWithLocale(locale, () => sendLocalWebJson(response, 400, actionErrorBody(parameterized))); return true; }
     const target = url.pathname === "/keyed" ? keyed : url.pathname === "/param" ? parameterized : url.pathname === "/unknown" ? unknownKey : null;
     if (!target) return false;
     runWithLocale(locale, () => sendUnhandledWebError(response, target, request));
@@ -640,6 +642,15 @@ test("IUI-22: ActionError text_key and text_args localize across zh/en/ja at the
     assert.equal(paramEn.status, 400);
     assert.match(String(paramEn.body.error), /10/);
     assert.doesNotMatch(String(paramEn.body.error), /[\p{Script=Han}]/u);
+
+    assert.deepEqual(actionErrorBody(parameterized), { error: "仅提取前 10 页", code: "sample.limited",
+      text_key: "workbench.material-native.issue.pdf-page-limit", text_args: { limit: 10 } });
+    assert.deepEqual(actionErrorBody(plain), { error: "找不到", code: "actions.missing" }, "a failure without its own words adds nothing");
+    const routedEn = await server.post("/routed?locale=en", "{}");
+    assert.equal(routedEn.body.error, paramEn.body.error, "a routed body with its own words reads them like a thrown failure");
+    const back = actionErrorFromResponse(400, routedEn.body);
+    assert.equal(back.text_key, "workbench.material-native.issue.pdf-page-limit");
+    assert.deepEqual(back.text_args, { limit: 10 });
 
     const fallbackEn = await server.post("/unknown?locale=en", "{}");
     assert.equal(fallbackEn.status, 404);

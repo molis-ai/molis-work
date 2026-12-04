@@ -427,6 +427,9 @@ export function localizeWebErrorBody(status: number, value: unknown, localeOverr
   const raw = record.error;
   const code = typeof record.code === "string" ? record.code : undefined;
   const locale = localeOverride ?? activeLocale() ?? pageLocale();
+  // A refusal that names its own shared words (SDK `actionErrorBody` keeps `text_key`, also across the extension process) answers with them.
+  const keyed = resolveActionErrorText(record, localeOverride);
+  if (keyed !== null) return { ...record, error: keyed };
 
   const technicalKey = classifyTechnicalMessage(raw);
   if (technicalKey) {

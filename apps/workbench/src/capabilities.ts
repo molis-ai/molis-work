@@ -1,5 +1,5 @@
 import { renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ActionSceneUsage, ActionSceneView, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { sceneMismatchTextKey, type ActionSceneUsage, type ActionSceneView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { SettingsRenderPrimitives } from "./settings-renderer.js";
 import type { WebProjectNavigation } from "./settings-navigation.js";
@@ -70,7 +70,7 @@ export function createCapabilitiesRenderer(p: SettingsRenderPrimitives, model: C
     const available = [
       ...action.action.audiences.filter(audience => AUDIENCE[audience]).map(audience => `<li><strong>${uiText(AUDIENCE[audience]!)}</strong></li>`),
       ...(model.offered_in ?? []).map(offer => `<li><strong>${uiText("workbench.capabilities.home-item")} · ${e(offer.title)}</strong><span>${e(offer.provider)}</span></li>`),
-      ...(action.action.kind === "judgment" ? (model.scenes ?? []).map(scene => `<li><strong>${e(sceneName(scene))}</strong>${sceneFrom(scene)}<span>${e(scene.definition.trigger)}</span><span>${!scene.compatible ? e(scene.reason ?? uiText.text("workbench.capabilities.input-output-incompatible")) : !scene.availability.available ? e(scene.availability.reason) : uiText("workbench.capabilities.compatible-contract")}</span></li>`) : []),
+      ...(action.action.kind === "judgment" ? (model.scenes ?? []).map(scene => `<li><strong>${e(sceneName(scene))}</strong>${sceneFrom(scene)}<span>${e(scene.definition.trigger)}</span><span>${scene.mismatch ? e(uiText.text(sceneMismatchTextKey(scene.mismatch), { choice: scene.mismatch.choice ?? "" })) : !scene.availability.available ? e(scene.availability.reason) : uiText("workbench.capabilities.compatible-contract")}</span></li>`) : []),
     ];
     const used = [
       ...(model.usages ?? []).map(usage => `<li><strong>${link(usage.title, usage.href)}</strong><span>${uiText(usage.enabled ? "workbench.capabilities.enabled" : "workbench.capabilities.switched-off")}${!usage.availability.available ? ` · ${e(usage.availability.reason)}` : ""}</span></li>`),

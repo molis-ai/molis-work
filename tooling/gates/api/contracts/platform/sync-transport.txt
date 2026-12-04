@@ -67,6 +67,10 @@ export interface SyncContentCodec {
         value: unknown;
         blobs: SyncBlobSource[];
     };
+    encodeAsync?(key: string, value: unknown): Promise<{
+        value: unknown;
+        blobs: SyncBlobSource[];
+    }>;
     decode(key: string, value: unknown, read: (reference: SyncBlobReference) => Promise<Uint8Array>): Promise<unknown>;
 }
 
@@ -128,3 +132,5 @@ export interface SyncReplicaAdapter {
     inspectRecovery?(id: string): SyncRecoveryInspection | null;
     restoreRecovery?(id: string, choice: 'local' | 'remote', expectedRevision: number): void;
 }
+
+export declare function transferSyncParts(count: number, transfer: (part: number, signal: AbortSignal) => Promise<void>, parent?: AbortSignal): Promise<void>;

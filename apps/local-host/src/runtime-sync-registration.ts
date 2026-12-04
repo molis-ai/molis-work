@@ -78,6 +78,15 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
         const encoded = current.binding.content?.encode(current.key, value) ?? { value, blobs: [] };
         authorize(); return { value: runtimeSyncValue(current, encoded.value), blobs: encoded.blobs };
       },
+      async encodeAsync(key, input) {
+        const current = scope(key), value = readRuntimeSyncValue(current, input);
+        const content = current.binding.content;
+        const encoded = content
+          ? await (content.encodeAsync?.(current.key, value) ?? content.encode(current.key, value))
+          : { value, blobs: [] };
+        owner(JSON.stringify(current.projectId));
+        return { value: runtimeSyncValue(current, encoded.value), blobs: encoded.blobs };
+      },
       async decode(key, input, read) {
         const current = scope(key), value = readRuntimeSyncValue(current, input);
         const decoded = current.binding.content ? await current.binding.content.decode(current.key, value, read) : value;

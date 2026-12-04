@@ -101,7 +101,7 @@ test('PCSYNC-OPT-08 a 50 MB ordinary attachment resumes from private files witho
   const first=create();
   try{await first.run();assert.equal(applied,false);}finally{first.close();}
   assert.equal(downloaded,parts.length);
-  assert.equal(peak,2);
+  assert.equal(peak,4);
   assert.ok(statSync(join(home,'sync','sync.db')).size<1_000_000);
   assert.equal(statSync(join(stage,'0')).mode & 0o777,0o600);
   ready=true;t.mock.timers.tick(15_000);

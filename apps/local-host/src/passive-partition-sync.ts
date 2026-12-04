@@ -130,6 +130,8 @@ export function passivePartitionSync(
           await binding.content?.prepare?.(key, value);
         }),
       encode: (key, value) => use((binding) => binding.content?.encode(key, value) ?? { value, blobs: [] }),
+      encodeAsync: (key, value) => use(async ({content}) =>
+        content?.encodeAsync?.(key, value) ?? content?.encode(key, value) ?? {value, blobs: []}),
       decode: (key, value, read) =>
         use(async (binding) =>
           binding.content

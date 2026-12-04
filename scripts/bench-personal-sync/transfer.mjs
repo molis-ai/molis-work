@@ -63,7 +63,7 @@ async function measure() {
     assert.equal(state.progress.pending, 0);
     assert.equal(state.progress.failures, 0);
     assert.equal(replica.cursor(), writes);
-    assert.equal(decoded, ref ? 1 : 0);
+    assert.equal(decoded, 0);
     const routes = {};
     let responseBytes = 0;
     for (const call of cloud.calls) {
@@ -71,7 +71,7 @@ async function measure() {
       const row = routes[call.route] ??= { requests: 0, d1: 0, r2Gets: 0 };
       row.requests++; row.d1 += call.d1; row.r2Gets += call.r2Gets;
     }
-    assert.equal(routes['POST /v1/changes']?.requests ?? 0, writes);
+    assert.equal(routes['POST /v1/changes']?.requests ?? 0, Math.ceil(writes / 20));
     const auth = {};
     for (const path of account.calls) auth[path] = (auth[path] ?? 0) + 1;
     const complete = cloud.calls.find(call => call.route === "POST /v1/blobs/complete");
@@ -81,8 +81,33 @@ async function measure() {
       await client.run();
       assert.equal(client.status().error, null);
     }
-    return { ms, uploadMs, settleMs: more ? performance.now() - settleStart : 0,
-      settleAuth: account.calls.length - Object.values(auth).reduce((sum, n) => sum + n, 0),
+    const settleMs = more ? performance.now() - settleStart : 0;
+    const settleAuth = account.calls.length - Object.values(auth).reduce((sum, n) => sum + n, 0);
+    let downloadMs;
+    if (ref) {
+      const peerHome = join(home, 'peer');
+      ensureStorageSpace(peerHome, space);
+      const peerDb = new DatabaseSync(':memory:');
+      let peer, restored;
+      try {
+        peerDb.exec(replicaSchemaSql());
+        initializeReplica(peerDb);
+        const target = createSqliteReplica(peerDb, { authorize() {}, read: () => restored ?? null,
+          apply: (_key, value) => { restored = value; } });
+        peer = new PersonalSync({ home: peerHome, spaceId: space.spaceId, endpoint: 'https://sync.example.test',
+          authority: account.authority, fetch: cloud.fetch, registrations: [{ selection, title: 'Records',
+            async refresh() {}, async prepare() {}, withReplica: run => run(target), content }] });
+        const downloadStart = performance.now();
+        await peer.run();
+        downloadMs = performance.now() - downloadStart;
+        assert.equal(peer.status().error, null);
+        assert.equal(target.cursor(), 1);
+        assert.equal(decoded, 1);
+        assert.equal(restored, ref.digest);
+        assert.equal(cloud.calls.filter(call => call.route === 'GET /v1/blobs/chunk').length, 5);
+      } finally { peer?.close(); peerDb.close(); }
+    }
+    return { ms, uploadMs, downloadMs, settleMs, settleAuth,
       auth, routes, responseBytes, more: Boolean(more) };
   } finally {
     client?.close(); db.close(); cloud.close(); await account.close();
@@ -110,6 +135,7 @@ if (measured.length) {
   for (const count of counts) assert.deepEqual(count, counts[0]);
   console.log(JSON.stringify({ scenario, samples: measured.length, failures, rtt, p50p95ms: percentiles("ms"),
     uploadThroughCompleteMs: scenario === "blob20" ? percentiles("uploadMs") : undefined,
+    peerDownloadMs: scenario === "blob20" ? percentiles("downloadMs") : undefined,
     settleMs: counts[0].more ? percentiles("settleMs") : undefined,
     responseBytes: [Math.min(...measured.map(row => row.responseBytes)), Math.max(...measured.map(row => row.responseBytes))], ...counts[0] }));
 }

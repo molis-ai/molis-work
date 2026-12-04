@@ -1,7 +1,7 @@
 import {withSyncMutation,type SyncMutationScope} from './mutation-scope.js';
 import { withSyncCycleDatabase,withSyncDatabase } from './database.js';
 import type { SpaceSyncPolicy, SyncQuotaStatus } from '@molis-ai/molis-work-contracts/modules/sync-replication';
-import type { SyncEvent, SyncReplicaAdapter, SyncContentCodec, SyncBlobReference, SyncLocalProtection } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import type { SyncEvent, SyncMutation, SyncReplicaAdapter, SyncContentCodec, SyncBlobReference, SyncLocalProtection } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type {SqliteReplica} from '@molis-ai/molis-work-storage';
 export {partitionedReplica} from './partitioned-replica.js';
 import {readOwnerConflictPage} from './partitioned-replica.js';
@@ -62,7 +62,7 @@ import {parseSyncRound} from './round.js';
 import {conflictPage, syncProgress} from './progress.js';
 import {syncScheduler} from './scheduler.js';
 import {isTransportBackoff,syncTransportBackoff} from './transport-backoff.js';
-import {syncTransport} from './transport.js';
+import {RejectedChangeBatch,syncTransport} from './transport.js';
 export { resolveSyncEndpoint } from './endpoint.js';
 
 type ChangePage = {events:SyncEvent[];more:boolean};
@@ -71,6 +71,11 @@ type WriteReceipt = {
   revision:number;
   followup?:{after:number;page:ChangePage;quota:SyncQuotaStatus};
 };
+
+const batchPrefix = '{"changes":[';
+const batchSuffix = ']}';
+const maxBatchBytes = 2 * 1024 * 1024;
+type PreparedChange = Pick<SyncMutation,'key'|'operationId'|'base'> & {body:string; attached:boolean};
 
 function inspectWire(replica:SyncReplicaAdapter & Partial<Pick<SqliteReplica,'inspectReceive'>>,
   wire:SyncEvent,retry:boolean,codec?:SyncContentCodec){
@@ -145,8 +150,8 @@ export class PersonalSync {
     return {
       assert:check,
       ...(onProgress?{onProgress}:{}),
-      json:<T>(route:string,body?:unknown)=>this.request<T>(route,body,body===undefined?'GET':'POST',check),
-      binary:(route,body)=>this.transport.binary(route,body===undefined?undefined:Buffer.from(body),check),
+      json:<T>(route:string,body?:unknown,signal?:AbortSignal)=>this.request<T>(route,body,body===undefined?'GET':'POST',check,undefined,signal),
+      binary:(route,body,signal)=>this.transport.binary(route,body===undefined?undefined:Buffer.from(body.buffer,body.byteOffset,body.byteLength),check,signal),
     };
   }
   private db<T>(run:(db:import('node:sqlite').DatabaseSync)=>T):T {
@@ -316,6 +321,16 @@ export class PersonalSync {
       let drained=false;
       let prefetched:WriteReceipt['followup'];
       let pulls=40,pushes=40,first=true,more=false;
+      let singleWrites=false;
+      const handleUploadError=(key:string,error:unknown)=>{
+        check();
+        if(isTransportBackoff(error))throw error;
+        if(isSyncQuotaError(error)){quotaFull=true;return;}
+        if(isPermanentItemFailure(error)){failures.save(namespace,key,'upload',error);return;}
+        if(itemFailureKey(error)!==key && !isTemporaryOwnerFailure(error))throw error;
+        transientKeys.add(key);
+        errors.push(registration.title+': '+(error instanceof Error?error.message:'同步资产暂时不可用'));
+      };
       while(pulls>0||pushes>0){
         const after=Math.max(registration.withReplica(r=>r.cursor()),failures.cursor(namespace));
         if(first&&summary.heads.get(namespace)!<after)throw syncError('conflict','云端同步版本已回退，请先核对服务恢复状态；本机原件和队列已保留');
@@ -345,37 +360,98 @@ export class PersonalSync {
           continue;
         }
         await registration.refresh();check();await withSyncMutation(registration,{kind:'retry-waiting'},check,r=>r.retryWaiting?.());
-        let next;try{next=registration.withReplica(r=>r.next({deletionsOnly:quotaFull,excludeKeys:[...failures.keys(namespace),...transientKeys]}));}
-        catch(error){check();const key=itemFailureKey(error);if(!key)throw error;
-          pushes--;
-          if(isPermanentItemFailure(error))failures.save(namespace,key,'upload',error);else{transientKeys.add(key);errors.push(registration.title+': '+(error instanceof Error?error.message:'同步资产暂时不可用'));}continue;}
-        if(!next){
-          if(more&&pulls>0)continue;
-          drained=!more;break;
-        }
-        pushes--;
-        let quotaSnapshot:SyncQuotaStatus|undefined;
-        try{const encoded=registration.content&&next.value!==null?registration.content.encode(next.key,next.value):{value:next.value,blobs:[]};
-          for(const source of encoded.blobs)await blobs.upload(namespace,next.operationId,source);
-          try{
-            const returnAfter=pulls>0?previous:undefined;
-            const beforeWrite=this.writes,overlaps=this.pendingWrites>0;
-            const receipt=await this.request<WriteReceipt>('/v1/changes',{namespace,policyRevision:policy.revision,mutation:{...next,value:encoded.value},attachments:encoded.blobs.map(blobReference)},'POST',check,returnAfter);
-            if(receipt.accepted!==true||!Number.isSafeInteger(receipt.revision)||receipt.revision<=next.base)throw syncError('invalid','同步回执版本无效');
-            check();registration.withReplica(r=>r.acknowledge(next.key,next.operationId,receipt.revision));blobs.forget(namespace,next.operationId);
-            if(encoded.blobs.length)attachmentReceipts.set(receipt.revision,{key:next.key,operationId:next.operationId});
-            if(receipt.followup && returnAfter!==undefined && receipt.followup.after===returnAfter){
-              prefetched=receipt.followup;
-              if(!overlaps && this.writes===beforeWrite+1){
-                quotaSnapshot=prefetched.quota;
-              }
-            }
+        const batch:PreparedChange[]=[];
+        const exclude=new Set([...failures.keys(namespace),...transientKeys]);
+        let bytes=batchPrefix.length+batchSuffix.length;
+        let exhausted=false;
+        while(pushes>0 && batch.length<(singleWrites?1:20)){
+          let next:SyncMutation|null;
+          try {
+            next=registration.withReplica(r=>r.next({deletionsOnly:quotaFull,excludeKeys:[...exclude]}));
+          } catch(error) {
+            const key=itemFailureKey(error);
+            if(!key)throw error;
+            handleUploadError(key,error);
+            pushes--;
+            exclude.add(key);
+            continue;
           }
-          catch(error){blobs.forget(namespace,next.operationId);throw error;}}
-        catch(error){check();if(isTransportBackoff(error))throw error;if(isSyncQuotaError(error)){quotaFull=true;}else if(isPermanentItemFailure(error)){failures.save(namespace,next.key,'upload',error);}else if(isTemporaryOwnerFailure(error)){transientKeys.add(next.key);errors.push(registration.title+': '+(error instanceof Error?error.message:'同步资产暂时不可用'));}else throw error;}
-        if(quotaSnapshot){
-          this.quota=parseSyncQuota(quotaSnapshot);
-          quotaAtWrite=this.writes;
+          if(!next){exhausted=true;break;}
+          // Some owner adapters expose only their first unsettled mutation.
+          if(exclude.has(next.key)){
+            exhausted=batch.length===0 || registration.withReplica(r=>r.counts().pending)<=batch.length;
+            break;
+          }
+          const {key,base,operationId}=next;
+          exclude.add(key);
+          try {
+            const encoded=registration.content && next.value!==null
+              ? await (registration.content.encodeAsync?.(key,next.value) ?? registration.content.encode(key,next.value)) : {value:next.value,blobs:[]};
+            check();
+            const attachments=encoded.blobs.map(blobReference);
+            const body=JSON.stringify({namespace,policyRevision:policy.revision,mutation:{...next,value:encoded.value},attachments});
+            const size=Buffer.byteLength(body)+(batch.length?1:0);
+            if(bytes+size>maxBatchBytes){
+              if(batch.length)break; // next() keeps this operation frozen for the next batch.
+              throw syncError('limit','同步内容超过批量提交上限');
+            }
+            await blobs.uploadAll(namespace,operationId,encoded.blobs);
+            batch.push({key,base,operationId,body,attached:attachments.length>0});
+            bytes+=size;
+          } catch(error) {
+            handleUploadError(key,error);
+          }
+          pushes--;
+        }
+        if(!batch.length){
+          if(!exhausted && pushes>0)continue;
+          if(more&&pulls>0)continue;
+          drained=exhausted&&!more;
+          break;
+        }
+        const firstChange=batch[0]!;
+        const grouped=batch.length>1 || Buffer.byteLength(firstChange.body)>530_000;
+        const body=grouped ? batchPrefix+batch.map(item=>item.body).join(',')+batchSuffix : firstChange.body;
+        const returnAfter=!grouped && pulls>0 && (exhausted||pushes===0) ? previous : undefined;
+        const beforeWrite=this.writes,overlaps=this.pendingWrites>0;
+        let receipts:WriteReceipt[];
+        try {
+          if(grouped){
+            const response=await this.transport.postChanges<{receipts:WriteReceipt[]}>(body,batch.length>1,check);
+            receipts=response.receipts;
+          }else{
+            receipts=[await this.transport.postChanges<WriteReceipt>(body,false,check,returnAfter)];
+          }
+        } catch(error) {
+          for(const item of batch)blobs.forget(namespace,item.operationId);
+          if(error instanceof RejectedChangeBatch && batch.length>1){
+            // The server rolled back the whole transaction. Diagnose one frozen item at a time.
+            singleWrites=true;
+            pushes+=batch.length;
+            continue;
+          }
+          if(batch.length!==1)throw error;
+          handleUploadError(firstChange.key,error);
+          continue;
+        }
+        if(!Array.isArray(receipts)||receipts.length!==batch.length||batch.some((item,i)=>{
+          const receipt=receipts[i];
+          return receipt?.accepted!==true||!Number.isSafeInteger(receipt.revision)||receipt.revision<=item.base;
+        }))throw syncError('invalid','同步回执版本无效');
+        for(const [i,item] of batch.entries()){
+          const revision=receipts[i]!.revision;
+          check();
+          registration.withReplica(r=>r.acknowledge(item.key,item.operationId,revision));
+          blobs.forget(namespace,item.operationId);
+          if(item.attached)attachmentReceipts.set(revision,{key:item.key,operationId:item.operationId});
+        }
+        const followup=receipts[0]?.followup;
+        if(returnAfter!==undefined && followup?.after===returnAfter){
+          prefetched=followup;
+          if(!overlaps && this.writes===beforeWrite+1){
+            this.quota=parseSyncQuota(followup.quota);
+            quotaAtWrite=this.writes;
+          }
         }
         // Receipts settle frozen prefixes, but every remote event is still consumed in log order.
       }

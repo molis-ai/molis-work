@@ -32,7 +32,7 @@ export function personalRuntimeSyncAuthority(options: {
           return current;
         });
       };
-    const run = <T>(operation: () => T): T => {
+    const run = <T>(operation: (authorize: () => void) => T): T => {
       options.authorize();
       const revision = options.policy().revision;
       const touched = new Set<string>();
@@ -58,7 +58,7 @@ export function personalRuntimeSyncAuthority(options: {
           && options.policy().selections.some(selection => syncNamespace(selection) === target)) return;
         throw new ActionError('actions.forbidden', '同步操作不能访问其他集合');
       }}, () => {
-        const result = operation();
+        const result = operation(authorize);
         if (result instanceof Promise) return result.then(value => { authorize(); return value; }) as T;
         authorize(); return result;
       });
@@ -82,6 +82,14 @@ export function personalRuntimeSyncAuthority(options: {
       ...(registration.withMutation ? {withMutation: ((scope, commit) => run(() => registration.withMutation!(scope, commit))) as NonNullable<SyncRegistration['withMutation']>} : {}),
       ...(content ? {content: {
         encode: (key, value) => run(() => {checkKey(key,value);const result=content.encode(key,value);checkKey(key,value);return result;}),
+        ...(content.encodeAsync ? {encodeAsync: (key:string, value:unknown) => run(async authorize => {
+          authorize();
+          checkKey(key,value);
+          const encoded = await content.encodeAsync!(key,value);
+          authorize();
+          checkKey(key,value);
+          return encoded;
+        })} : {}),
         decode: (key, value, read) => run(async () => {checkKey(key);const result=await content.decode(key,value,async reference=>{checkKey(key);const bytes=await read(reference);checkKey(key);return bytes;});checkKey(key,result);return result;}),
         ...(content.prepare ? {prepare: (key: string, value: unknown) => run(async () => {checkKey(key,value);await content.prepare!(key,value);checkKey(key,value);})} : {}),
       } as NonNullable<SyncRegistration['content']>} : {}),

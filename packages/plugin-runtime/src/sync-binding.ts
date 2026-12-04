@@ -82,6 +82,12 @@ function guardBinding(binding: PluginSyncBinding, check: () => void): Pick<Runti
   }} : {}), ...(binding.prepareUploads ? {async prepareUploads(){check();const result=await binding.prepareUploads!();check();return result;}} : {}), replica: Object.freeze(replica), ...(copy ? {copy} : {}), ...(content ? { content: Object.freeze({
     ...(content.prepare ? {async prepare(key:string,value:unknown) { check(); await content.prepare!(key,value); check(); }} : {}),
     encode: (key, value) => invoke(() => content.encode(key, value)),
+    ...(content.encodeAsync ? {async encodeAsync(key:string,value:unknown) {
+      check();
+      const encoded=await content.encodeAsync!(key,value);
+      check();
+      return encoded;
+    }} : {}),
     async decode(key, value, read) {
       check(); const result = await content.decode(key, value, async reference => { check(); const bytes = await read(reference); check(); return bytes; }); check(); return result;
     },

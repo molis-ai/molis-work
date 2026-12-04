@@ -4408,12 +4408,6 @@ export interface PluginDatabase extends PluginDatabaseReader {
     transactionProjectRow?<T>(id: string, write: (transaction: PluginProjectRowTransaction) => T): Promise<T>;
 }
 
-export interface PluginDatabaseApproval {
-    readonly installId: string;
-    readonly key: string;
-    readonly value: string;
-}
-
 export interface PluginDatabaseDeclaration {
     readonly store_name: string;
     readonly version: number;
@@ -4448,7 +4442,6 @@ export interface PluginDatabaseVersionSwitch {
     readonly previous: PluginManifest;
     readonly current: PluginInstanceRecord;
     readonly next: PluginInstanceRecord;
-    readonly approval?: PluginDatabaseApproval;
     assertCurrent(): void;
 }
 
@@ -4530,25 +4523,6 @@ export interface PluginDueReminder {
         readonly surface: string;
         readonly id: string;
     };
-}
-
-export interface PluginEffects {
-    storage?: Array<'read' | 'write'>;
-    scenes?: string[];
-    artifacts?: Array<'read' | 'write'>;
-    capabilities?: string[];
-    events?: string[];
-    secretRefs?: string[];
-    resources?: string[];
-    projectDatabase?: Array<'read' | 'write'>;
-    database?: Array<'read' | 'write'>;
-    projects?: Array<'exist'>;
-    connections?: string[];
-    materials?: Array<'read' | 'fetch' | 'fetch_local' | 'original'>;
-    ownerFiles?: Array<'read' | 'write'>;
-    model?: Array<'read' | 'invoke'>;
-    imageGeneration?: Array<'read' | 'generate' | 'bind'>;
-    background?: string[];
 }
 
 export interface PluginEntrypointManifest {
@@ -5771,7 +5745,6 @@ export interface PluginRuntimeApi {
         assertCurrent?: () => void;
         assertCommitted?: () => void;
         previousManifest?: PluginManifest;
-        persistApproval?: PluginDatabaseApproval;
     }): Promise<PluginLifecycleReceipt>;
     rollback(input: {
         install_id: string;

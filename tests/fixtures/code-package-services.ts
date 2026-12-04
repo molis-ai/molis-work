@@ -38,6 +38,13 @@ export function serviceAction(id: string, options: { operation?: "query" | "comm
     permissions: options.permissions ?? [], scheduling: options.scheduling ?? "concurrent", input_schema: { type: "object" } } } as ActionDefinition;
 }
 
+/**
+ * What a test hands its plugin as `context.services`: the Host's real clients it needs, and `probe`, the test's own channel the plugin's
+ * code reports through. A worker sees only what is handed over; `ui` is the one member every activation has, and does nothing here.
+ */
+export type ProbeServices = Partial<PluginHostServices> & { readonly probe?: object };
+const NO_UI: PluginHostServices["ui"] = { register() {}, unregister() {}, invalidate() {} };
+
 export interface StartedPackage {
   readonly contribution: PluginContribution;
   /** Call the handler of `id` as the Runtime does: inside the installation's own action `definition`, for `caller`. */
@@ -57,14 +64,14 @@ export async function codePackageServices(t: TestContext) {
   return {
     home,
     /** Load `code` and start it with `services`, as installation `install_id` of `plugin_id` in project `project_id`. */
-    async start(code: string, services: Partial<PluginHostServices>, identity: { install_id?: string; installation_generation?: string; project_id?: string; plugin_id?: string } = {}): Promise<StartedPackage> {
+    async start(code: string, services: ProbeServices, identity: { install_id?: string; installation_generation?: string; project_id?: string; plugin_id?: string } = {}): Promise<StartedPackage> {
       const plugin_id = identity.plugin_id ?? SERVICES_PLUGIN_ID, install_id = identity.install_id ?? "install-sbx", installation_generation = identity.installation_generation ?? "g1";
       const key = `${plugin_id}/${++serial}`, directory = join(home, "plugin-packages", String(serial));
       await mkdir(directory, { recursive: true });
       await writeFile(join(directory, "index.mjs"), code);
       const loaded = await host.load(key, join(directory, "index.mjs"), { plugin_uuid: plugin_id, name: "Services probe" });
-      const context = { install_id, installation_generation, provider_id: `plugin:${plugin_id}`, plugin_id, version: "1.0.0", deployment: "local", grants: [],
-        ...(identity.project_id ? { project_id: identity.project_id } : {}), services, requireGrant: () => {} } as unknown as PluginStartContext;
+      const context: PluginStartContext = { install_id, installation_generation, provider_id: `plugin:${plugin_id}`, plugin_id, version: "1.0.0", deployment: "local", grants: [],
+        ...(identity.project_id ? { project_id: identity.project_id } : {}), services: { ui: NO_UI, ...services }, requireGrant: () => {} };
       const contribution = await loaded.start(context) as PluginContribution;
       const handlers = new Map((contribution.actions ?? []).map(action => [action.capability_id, action.handle]));
       return {

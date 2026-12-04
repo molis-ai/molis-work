@@ -103,18 +103,22 @@ for (const scope of ["project", "partition"] as const) {
     const publisher = newPublisher();
     await install(home, project, packageAt(publisher, scope, "1.0.0"));
     assert.equal(await call(home, project, PACKAGE_ACTIONS.add, { text: "kept" }), true);
-    const refusals: Array<[string, PluginPackageBundle, string]> = [
-      ["a declared migration", packageAt(publisher, scope, "1.1.0", { from: "migratable", database: { version: 2, schema: schema2, upgrades: [{ from: 1, sql }] } }), "plugin.upgrade_required"],
-      ["a changed schema at the same library version", packageAt(publisher, scope, "1.1.0", { from: "migratable", database: { version: 1, schema: schema2 } }), "plugin.upgrade_validation_failed"],
-      ["a migration with a gap", packageAt(publisher, scope, "1.1.0", { from: "migratable", database: { version: 3, schema: schema2, upgrades: [{ from: 2, sql }] } }), "plugin.upgrade_validation_failed"],
-      ["another library", packageAt(publisher, scope, "1.1.0", { from: "migratable", database: { store_name: "other-notes", version: 2, schema: schema2, upgrades: [{ from: 1, sql }] } }), "plugin.upgrade_validation_failed"],
-      ["a changed library the edition only calls compatible", packageAt(publisher, scope, "1.1.0", { from: "compatible", database: { version: 2, schema: schema2, upgrades: [{ from: 1, sql }] } }), "plugin.upgrade_validation_failed"],
+    // Each refusal is its own edition: the Host keeps a verified package once per version, refused or not, and refuses other content under it.
+    const refusals: Array<[string, PluginPackageBundle, { code: string; message?: RegExp }]> = [
+      ["a declared migration", packageAt(publisher, scope, "1.1.0", { from: "migratable", database: { version: 2, schema: schema2, upgrades: [{ from: 1, sql }] } }), { code: "plugin.upgrade_required" }],
+      ["a changed schema at the same library version", packageAt(publisher, scope, "1.1.1", { from: "migratable", database: { version: 1, schema: schema2 } }),
+        // The library's version is unchanged, so the switch reports the validator's refusal as a failed upgrade, in the validator's words.
+        { code: "actions.execution_failed", message: /改变已安装库的结构/u }],
+      ["a migration with a gap", packageAt(publisher, scope, "1.1.2", { from: "migratable", database: { version: 3, schema: schema2, upgrades: [{ from: 2, sql }] } }), { code: "plugin.upgrade_validation_failed" }],
+      ["another library", packageAt(publisher, scope, "1.1.3", { from: "migratable", database: { store_name: "other-notes", version: 2, schema: schema2, upgrades: [{ from: 1, sql }] } }), { code: "plugin.upgrade_validation_failed" }],
+      ["a changed library the edition only calls compatible", packageAt(publisher, scope, "1.1.4", { from: "compatible", database: { version: 2, schema: schema2, upgrades: [{ from: 1, sql }] } }), { code: "plugin.upgrade_validation_failed" }],
     ];
-    for (const [label, bundle, code] of refusals) {
-      await assert.rejects(install(home, project, bundle), { code }, label);
+    for (const [label, bundle, refused] of refusals) {
+      await assert.rejects(install(home, project, bundle), refused, label);
       assert.deepEqual(columns(home, project, scope), ["id", "text"], label);
       assert.deepEqual(readDatabase(home, project, scope, "SELECT * FROM upgrade_notes"), [{ id: 1, text: "kept" }], label);
-      assert.deepEqual(installRow(home), { version: "1.0.0", state: "running" }, label);
+      // The kept row is unchanged (its state is `installed`: whether it runs is the project's, in memory), and the running edition answers.
+      assert.deepEqual(installRow(home), { version: "1.0.0", state: "installed" }, label);
       assert.deepEqual(await call(home, project, PACKAGE_ACTIONS.list, {}), [{ id: "1", text: "kept" }], label);
     }
   });

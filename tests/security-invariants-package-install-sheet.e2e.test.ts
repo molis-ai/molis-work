@@ -35,7 +35,7 @@ const OBSERVE = `(() => {
   };
 })();`;
 
-type Sent = { operation?: string; preview_id?: string; secrets?: Array<{ name: string; header: string; value: string }> } | null;
+type Sent = { operation?: string; preview_id?: string } | null;
 
 /** The least any wait in this file allows: a slower runner takes well over the shared 10 s for a page or a sheet to come up. */
 const WAIT_MS = 30_000;

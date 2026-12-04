@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginBackgroundClient } from "@molis-ai/molis-work-plugin-runtime";
 import { code, codePackageServices, serviceAction, servicesCode } from "./fixtures/code-package-services.js";
 
@@ -53,7 +52,7 @@ async function rig(t: TestContext) {
   const background = createPluginBackgroundClient({ install_id: "install-sbx", installation_generation: "g1", installationPermissions: [],
     assertActive: () => { if (!active) throw Object.assign(new Error("stopped"), { code: "actions.plugin_unavailable" }); }, requireGrant: () => {} });
   const p = probe();
-  const started = await start(CODE, { background: background.client, probe: p.service } as unknown as Partial<PluginHostServices>);
+  const started = await start(CODE, { background: background.client, probe: p.service });
   t.after(() => { background.close(); for (const id of ["a", "b", "late", "after", "run", "cancelled"]) p.release(id); });
   const authority = () => Object.assign(async () => {}, { assertCurrent: () => {} });
   const caller = (extra: Partial<ActionExecutionContext> = {}): Partial<ActionExecutionContext> => ({ retainBackgroundAuthority: authority, ...extra });

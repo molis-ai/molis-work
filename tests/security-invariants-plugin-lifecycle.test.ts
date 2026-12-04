@@ -7,7 +7,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, pluginControlActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, pluginControlActions, pluginInstallActions, pluginInstallProvider, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { PACKAGE_CODE, PACKAGE_PLUGIN_ID, newPublisher, signedPackage, type PackageFiles } from "./fixtures/code-package.js";
 import { caller, installedPackageHost, mac, observeSignedPackageLifecycle, projectInstallation } from "./fixtures/signed-package-host.js";
 
@@ -67,6 +67,49 @@ test("BL623-01 S-84 a newer package that asks for more than the installed one ge
     await h.install(signedPackage(publisher, upgrade(), { version: "1.1.0" }));
     await add(h, "two");
     assert.deepEqual(await notes(h), ["v2:two"], "the new version, which asks for its private storage, runs with what the person agreed to");
+  } finally { await h.close(); }
+});
+
+// X-2a ⑤: a package's own effect list and the approval kept beside it are gone; what guards a newer package's extra permission is the
+// install confirm chain alone (the person's consent, the preview the Host holds for them, the person's own entry). Until that chain is walked
+// the running installation keeps the abilities it was installed with, and the management "upgrade" only replays what is registered.
+test("S-84 X-2a a newer package asking for one more permission adds nothing while it is refused at the confirmation without consent, held only as a preview, or confirmed from an entry that is not the person's own, nor through the management upgrade, which replays only the registered definition; the person's confirmation adds it", mac, async () => {
+  const h = await installedPackageHost(), publisher = newPublisher();
+  try {
+    await h.install(signedPackage(publisher, withoutStorage));
+    const installed = await only(h), before = await h.data(installed.install_id);
+    const unchanged = async (what: string) => {
+      await assert.rejects(add(h, what), error => error instanceof Error, `${what}: the running installation still has no private storage to write to`);
+      assert.deepEqual(await h.data(installed.install_id), before, `${what}: no record is written`);
+      const now = await only(h);
+      assert.deepEqual([now.version, now.state, now.install_id], ["1.0.0", "running", installed.install_id], `${what}: the installation is the one installed`);
+    };
+    const preview = async () => (await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: signedPackage(publisher, upgrade(), { version: "1.1.0" }) }) as { preview_id: string }).preview_id;
+    const confirm = { capability_id: pluginInstallActions.confirm.capability_id, version: 1 };
+    // (a) the person's confirmation without consent
+    const declined = await preview();
+    await assert.rejects(h.client.invoke(h.person, confirm, { preview_id: declined, consent: false }), refused("plugin.consent_required"));
+    await unchanged("(a) consent: false");
+    // (b) a preview the person never confirms
+    const held = await preview();
+    await unchanged("(b) previewed, not confirmed");
+    // (c) confirming the held preview from an entry that is not the person's own
+    const { user_action: _entry, ...withoutEntry } = h.person;
+    await assert.rejects(h.client.invoke(withoutEntry, confirm, { preview_id: held, consent: true }), refused("actions.forbidden"), "(c) a user call without the protected entry's user_action");
+    for (const audience of ["agent", "mcp", "workflow", "plugin"] as const)
+      await assert.rejects(h.client.invoke({ ...h.person, audience }, confirm, { preview_id: held, consent: true }), error => error instanceof ActionError, `(c) ${audience}`);
+    await unchanged("(c) confirmed from another entry");
+    // The management "upgrade" (POST /api/plugins/<id>/upgrade calls the platform's upgrade with no definition) replays the registered
+    // definition: the held package does not come in through it.
+    const platform = await h.host.withProject(h.reference, runtime => runningPluginPlatform(runtime.store, DEMO_PROJECT_ID, PACKAGE_PLUGIN_ID));
+    assert.ok(platform);
+    await platform.upgrade(PACKAGE_PLUGIN_ID);
+    await unchanged("management upgrade");
+    // The person's own confirmation of the held preview, with consent, is what adds it.
+    await h.client.invoke(h.person, confirm, { preview_id: held, consent: true });
+    await add(h, "two");
+    assert.deepEqual(await notes(h), ["v2:two"]);
+    assert.equal((await only(h)).version, "1.1.0");
   } finally { await h.close(); }
 });
 

@@ -10,7 +10,7 @@
  */
 import { Buffer } from 'node:buffer';
 import { isDeepStrictEqual } from 'node:util';
-import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginAgentBody, type PluginEffects, type PluginManifest, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginAgentBody, type PluginManifest, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { UI_FILE_LIMITS } from '@molis-ai/molis-work-contracts/platform/ui';
 import { parsePluginManifest, readPackagedSkills, refuseDeclarations, skillTranslationPath } from '@molis-ai/molis-work-plugin-sdk';
 import { assertPluginLocales, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
@@ -25,8 +25,6 @@ export interface CodePackage {
   readonly code: Uint8Array;
   /** The plugin's page (`client.mjs`), when it has one. */
   readonly client?: Uint8Array;
-  /** Nothing beyond its Manifest: what it may do is what the Manifest declares, read by the install as any Manifest's. */
-  readonly permissions: PluginEffects;
 }
 
 const refuse = (detail: string): never => { throw pluginErrors.declaration_invalid('插件包：' + detail); };
@@ -83,5 +81,5 @@ export function readCodePackage(payload: PluginPackagePayload): CodePackage {
   const skills = readPackagedSkills(manifest.methods ?? [], files);
   if (skills.problems.length) refuseDeclarations(skills.problems);
   return { manifest, localePacks: signedLocalePacks(manifest, files), agentBodies: packagedMethodBodies(manifest.methods ?? [], skills.bodies), code,
-    ...(client ? { client } : {}), permissions: {} };
+    ...(client ? { client } : {}) };
 }

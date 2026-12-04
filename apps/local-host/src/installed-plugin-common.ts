@@ -1,15 +1,15 @@
 /**
  * What a project's installed plugins (`openInstalledPlugins`) and the Home's (`openHomeInstalledPlugins`) share: which rows are theirs,
- * the person's approval, a package read back from the Home's store, and bringing every installation back when the host opens. Each host
- * keeps only what has no counterpart in the other: where its approvals and prompts are kept, and its own admission checks.
+ * a package read back from the Home's store, and bringing every installation back when the host opens. Each host
+ * keeps only what has no counterpart in the other: where its prompts are kept, and its own admission checks.
  */
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import { sameInstalledRelease } from './installed-release.js';
-import { pluginErrors, type PluginEffects, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { pluginErrors, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { isPackageReadFailure } from './installed-recovery-errors.js';
 import { holdsFailedDatabaseUpgrade } from '@molis-ai/molis-work-plugin-runtime';
-import { APPROVED_KEY, isPendingUninstall, onlyOne, type InstalledPluginPlatform } from './installed-plugin-lifecycle.js';
+import { isPendingUninstall, onlyOne, type InstalledPluginPlatform } from './installed-plugin-lifecycle.js';
 import type { installedDefinitions } from './installed-plugin-definition.js';
 import type { InstalledRelease } from './installed-release.js';
 import type { RecoveryErrors } from './installed-recovery-errors.js';
@@ -35,14 +35,6 @@ export function installedRecords(list: () => PluginInstanceRecord[], ours: (reco
   const recordFor = (pluginId: string, retryUninstall = false) => records().find(item => item.plugin_id === pluginId)
     ?? (retryUninstall ? onlyOne(pendingUninstalls().filter(item => item.plugin_id === pluginId)) : undefined);
   return { records, pendingUninstalls, recordFor };
-}
-
-/** The effects the person approved for a plugin's installation, kept in the host's own store; null when there is no approval. */
-export function installedApprovals(storage: { get(key: string): string | null }) {
-  return (pluginId: string): PluginEffects | null => {
-    const raw = storage.get(APPROVED_KEY + pluginId);
-    return raw === null ? null : JSON.parse(raw);
-  };
 }
 
 /**
@@ -78,7 +70,6 @@ export function installedPackageRecovery(ctx: {
   recordFor(pluginId: string): PluginInstanceRecord | undefined;
   records(): PluginInstanceRecord[];
   releaseFor(pluginId: string): InstalledRelease | undefined;
-  approvedFor(pluginId: string): PluginEffects | null;
   recoveryErrors: RecoveryErrors;
   registerPrompts(release: InstalledRelease, state: 'enabled' | 'disabled'): void;
   platform: InstalledPluginPlatform;
@@ -86,10 +77,8 @@ export function installedPackageRecovery(ctx: {
   platformOf?(pluginId: string, installId: string, manifest: import("@molis-ai/molis-work-contracts/platform/plugin").PluginManifest | undefined): Promise<InstalledPluginPlatform>;
   /** The platform it runs on now, never opening one. */
   platformNow?(pluginId: string): InstalledPluginPlatform;
-  definition(release: InstalledRelease, approved: PluginEffects): Definition;
+  definition(release: InstalledRelease): Definition;
   expose(release: InstalledRelease): Promise<void>;
-  /** What the person is told when an installation has no approval to start under. */
-  unapproved: string;
   admit?(release: InstalledRelease): void;
   blocked?(record: PluginInstanceRecord): Error | undefined;
   /**
@@ -100,13 +89,12 @@ export function installedPackageRecovery(ctx: {
 }) {
   async function restore(record: PluginInstanceRecord, assertCurrent?: () => void): Promise<void> {
     assertCurrent?.();
-    const release = ctx.releaseFor(record.plugin_id), approved = ctx.approvedFor(record.plugin_id);
+    const release = ctx.releaseFor(record.plugin_id);
     // The reason its package could not be read back is already recorded, with its own code (BL-915): kept, not wrapped.
     if (!release) {
       if (!ctx.recoveryErrors.has(record.plugin_id)) ctx.recoveryErrors.set(record.plugin_id, '找不到已安装版本 ' + record.version + ' 的发布记录');
       return;
     }
-    if (!approved) throw pluginErrors.grant_denied(ctx.unapproved);
     ctx.admit?.(release);
     const blocked = ctx.blocked?.(record);
     const switchedOffHere = !heldOff(record) && ctx.heldOffHere?.(record) === true;
@@ -114,7 +102,7 @@ export function installedPackageRecovery(ctx: {
     if (blocked) throw blocked;
     const platform = ctx.platformOf ? await ctx.platformOf(record.plugin_id, record.install_id, release.packaged.manifest) : ctx.platform;
     if (heldOff(record) || switchedOffHere) {
-      const restored = ctx.definition(release, approved);
+      const restored = ctx.definition(release);
       platform.runtime.register(restored);
       await platform.start([{ definition: restored, grants: record.grants, enabled: false }], { assertCurrent });
       // This instance records the person's switch-off as theirs did (the Runtime keeps a never-started installation's stop as disabled), in
@@ -125,7 +113,7 @@ export function installedPackageRecovery(ctx: {
       return;
     }
     // A packaged release starts as it was installed, read back from its verified package, as its install did (S-75).
-    const definition = ctx.definition(release, approved);
+    const definition = ctx.definition(release);
     const report = await platform.start([{ definition, grants: record.grants }], { assertCurrent });
     assertCurrent?.();
     // An instance this partition's platform stopped and revoked (it followed the installation's change in another partition) starts again on
@@ -166,7 +154,6 @@ export function installedPackageRecovery(ctx: {
       const record = check();
       if (!isPackageReadFailure(ctx.recoveryErrors.code(plugin_id)))
         throw pluginErrors.state_invalid('这个安装当前无需装回');
-      if (!ctx.approvedFor(plugin_id)) throw pluginErrors.grant_denied(ctx.unapproved);
       ctx.packages.repair(record, bundle);
       try {
         await restore(record, check);

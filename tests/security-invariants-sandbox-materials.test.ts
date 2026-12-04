@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { MaterialDocumentBatch, MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
 import { createPluginMaterialsClient, type PluginMaterialsDispatch, type PluginMaterialsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { code, codePackageServices, SERVICES_PLUGIN_ID, serviceAction, servicesCode } from "./fixtures/code-package-services.js";
@@ -17,7 +16,7 @@ const TEXT = "# 标题\n正文";
 const manifest = {
   plugin_uuid: SERVICES_PLUGIN_ID, name: "Materials probe", kind: "app",
   permissions: ["storage:private", "materials:read"].map(permission => ({ permission, reason: "probe" })),
-} as unknown as PluginManifest;
+};
 
 const extraction = (text: string): MaterialExtraction => ({ text, title: undefined, extractor: "probe", pages: [{ number: 1, text, method: "text", confidence: null }],
   coverage: { status: "sufficient", truncated: undefined, processed_pages: 1, total_pages: 1, issues: [] } });
@@ -43,7 +42,7 @@ async function rig(t: TestContext) {
     assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止"); },
     requireGrant: permission => { if (!state.granted) throw new ActionError("actions.forbidden", `没有 ${permission}`); } });
   const { start } = await codePackageServices(t);
-  const started = await start(CODE, { materials: client } as unknown as Partial<PluginHostServices>, { project_id: "p" });
+  const started = await start(CODE, { materials: client }, { project_id: "p" });
   const read = (options: { definition?: typeof READ; caller?: Partial<ActionExecutionContext>; outside?: boolean; method?: string } = {}) =>
     started.call("example.sbx.read", { method: options.method ?? "extract" }, { definition: options.definition ?? READ, caller: options.caller, outside: options.outside });
   return { reads, state, read };

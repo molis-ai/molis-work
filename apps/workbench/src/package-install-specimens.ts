@@ -19,7 +19,7 @@ function sample(more: Partial<PackageInstallSheet> = {}): PackageInstallSheet {
   return { preview_id: "specimen", kept_data_incompatible: false, plugin_id: "ac5bc63a-9ccd-4c70-a340-730fbb917e5a", name: s("workbench.package-install-specimens.meeting-check-in"), version: "1.0.0", from_version: null,
     runtime_scope: "project", publisher: { label: "molis-samples", local: true },
     permissions: [row("storage:private", ""), row("network:calendar.example.com", "")],
-    jobs: [{ reason: s("workbench.package-install-specimens.monday-reminder-to-import-the-list") }], secrets: [], ...more };
+    jobs: [{ reason: s("workbench.package-install-specimens.monday-reminder-to-import-the-list") }], ...more };
 }
 
 const view = (stage: PackageInstallView["stage"], sheet: PackageInstallSheet | null, more: Partial<PackageInstallView> = {}): PackageInstallView =>
@@ -38,12 +38,10 @@ export function renderPackageInstallSection(readText: Say): string {
   const upgrade = sample({ version: "1.1.0", from_version: "1.0.0", permissions: [row("storage:private", ""), row("network:calendar.example.com", ""),
     row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"), { fresh: true })] });
   const home = sample({ runtime_scope: "home", publisher: { label: s("workbench.package-install-specimens.molis-samples"), local: false }, permissions: [row("storage:private", "")] });
-  const keyed = sample({ permissions: [row("storage:private", ""), row("network:calendar.example.com", ""), row("secret:calendar-key", "")], secrets: [{ name: "calendar-key", saved: false }] });
   const stages: Array<[string, PackageInstallView, number[]]> = [
     [s("workbench.package-install-specimens.first-install-into-the-project"), view("review", first), [720, 560, 375]],
     [s("workbench.package-install-specimens.upgrade-one-more-permission-asked"), view("review", upgrade), [720, 375]],
     [s("workbench.package-install-specimens.into-the-personal-space"), view("review", home), [720, 375]],
-    [s("workbench.package-install-specimens.one-more-step-the-key"), view("keys", keyed), [720, 375]],
     [s("workbench.package-install-specimens.installing-three-steps"), view("working", first, { busy: true }), [720, 375]],
     [s("workbench.package-install-card.cannot-read-kept-data"), view("discard", sample({ kept_data_incompatible: true })), [720, 375]],
     [s("workbench.package-install-specimens.installed"), view("done", first, { answered: true, openable: true }), [720, 375]],

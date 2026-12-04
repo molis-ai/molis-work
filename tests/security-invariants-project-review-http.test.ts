@@ -302,7 +302,7 @@ function signedNotesReview() {
           kind: "operation", effect: "local_write", requires_trusted_decision: true, trusted_decision_request: review,
           trusted_decision_row: { table: "fixture_review_notes", id_column: "id", version_column: "revision" },
           input_schema: { type: "object", properties: { id: { type: "string" }, revision: { type: "integer" }, accepted: { type: "string" } }, required: ["id", "revision", "accepted"] } } },
-      ] as unknown as NonNullable<PluginManifest["actions"]> } as PluginManifest;
+      ] } as PluginManifest;
   });
 }
 

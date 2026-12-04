@@ -6,10 +6,10 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineInstructionPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { PLUGIN_MODEL_LIMITS, type PluginDefinition, type PluginHostServices, type PluginManifest, type PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_MODEL_LIMITS, type PluginDefinition, type PluginManifest, type PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger, PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, homeStores, seedDemoBoard, type HostCompleteText, type HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
 import { codePackageServices, servicesCode, type StartedPackage } from "./fixtures/code-package-services.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -96,20 +96,21 @@ async function rig(t: TestContext, model = standIn(), options: { instructions?: 
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
-    home: { directory, completeText: () => model.complete, stores: homeStores() } });
+    home: { directory, completeText: () => model.complete, stores: homeStores(), consents: new MemoryPluginConsentLedger(),
+      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); } } });
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   const outcomes: Outcome[] = [], refused: string[][] = [];
   const answered = { resolve: () => {}, promise: Promise.resolve() }, held = Promise.withResolvers<void>();
   const probe = { report(outcome: Outcome) { outcomes.push(outcome); }, refused(list: string[]) { refused.push(list); },
     async hold() { answered.resolve(); await held.promise; } };
   const state: { install_id?: string; model?: PluginModelClient; started?: StartedPackage } = {};
-  const manifest = { plugin_uuid: PLUGIN_ID, version: "1.0.0", name: "Model probe", kind: "app", publisher: { publisher_id: "molis", signature: "probe-sbxmodel" },
+  const manifest: PluginManifest = { plugin_uuid: PLUGIN_ID, version: "1.0.0", name: "Model probe", kind: "app", publisher: { publisher_id: "molis", signature: "probe-sbxmodel" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], permissions: [{ permission: MODEL_INVOKE, reason: "让模型把材料压成一句话" }, { permission: "storage:private", reason: "记下结果" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ASK, SERIAL, PLAIN] } as unknown as PluginManifest;
+    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ASK, SERIAL, PLAIN] };
   const definition = { manifest, execution: "sandbox", instructions: options.instructions ?? [summarize, tone],
     async start(context) {
       const model = context.services?.model ?? assert.fail("this start was given no services.model");
-      const started = await ext.start(CODE, { model, storage: context.services?.storage, probe } as unknown as Partial<PluginHostServices>,
+      const started = await ext.start(CODE, { model, storage: context.services?.storage, probe },
         { install_id: context.install_id, installation_generation: context.installation_generation, project_id: DEMO_PROJECT_ID, plugin_id: PLUGIN_ID });
       Object.assign(state, { install_id: context.install_id, model, started });
       const worker = new Map((started.contribution.actions ?? []).map(action => [action.capability_id, action.handle]));

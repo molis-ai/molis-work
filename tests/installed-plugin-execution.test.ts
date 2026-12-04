@@ -67,7 +67,7 @@ function codePackage(pluginId: string, options: { permissions: string[]; consume
         return { capability_id, version: 1, operation, action: { ...common, title: capability_id, description: 'fixture', kind: operation === 'query' ? 'query' : 'operation',
           effect: operation === 'query' ? 'read' : 'local_write', permissions: action.permissions ?? ['storage:private'],
           input_schema: action.input_schema ?? { type: 'object', properties: { text: { type: 'string' } } }, ...(action.scheduling ? { scheduling: action.scheduling } : {}) } };
-      }) as unknown as NonNullable<PluginManifest['actions']> } as PluginManifest;
+      }) } as PluginManifest;
   }, { pluginId });
 }
 

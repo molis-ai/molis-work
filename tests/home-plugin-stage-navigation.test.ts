@@ -1,14 +1,13 @@
 // @requires-platform darwin
 import assert from "node:assert/strict";
-import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LOCAL_OWNER_PERMISSIONS, MolisWorkLocalHost, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { NOTES_CLIENT, PACKAGE_PLUGIN_ID, newPublisher, signedPackage, withActionNamespace, withStage } from "./fixtures/code-package.js";
-import { APPROVED, SECOND_PLUGIN_ID, mac, person, ref } from "./fixtures/home-sandbox.js";
+import { NOTES_CLIENT, PACKAGE_CODE, PACKAGE_PLUGIN_ID, newPublisher, signedPackage, withActionNamespace, withStage } from "./fixtures/code-package.js";
+import { SECOND_PLUGIN_ID, mac, person, ref } from "./fixtures/home-sandbox.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { projectInstallation } from "./fixtures/signed-package-host.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -21,13 +20,20 @@ import { simulatedPrincipal, UNNAMED_TEST_PLUGIN } from "./fixtures/principals.j
 // Every case here installs a signed package and runs it in the sandbox, which only macOS has (`mac`); what needs no package (the stage markup,
 // the tool bar's entries, the pages nothing registers) is in `home-plugin-stage-pages.test.ts`, which Linux CI runs.
 
+/** The fixture's code, except that it starts once: the start it records in its private storage refuses every later one. */
+const ONCE_ONLY = PACKAGE_CODE.replace("const storage = context.services.storage;", `const storage = context.services.storage;
+    if (storage.get("started") != null) throw new Error("the notes will not start again");
+    storage.set("started", "1");`);
+
 /** A Home with one project, and installs the person confirms into it. A package has one stage view; `glyph` is the icon it picked, if any. */
 async function navHome(t: TestContext) {
   const home = await openTestHome(t);
   const project = await home.createProject("Navigation");
   const client = home.host.actionClient(project.reference);
-  const install = async (pluginId = PACKAGE_PLUGIN_ID, glyph?: string) => {
+  /** `code`, when given, is the package's code in place of the fixture's. */
+  const install = async (pluginId = PACKAGE_PLUGIN_ID, glyph?: string, code?: string) => {
     const bundle = signedPackage(newPublisher(), (files, manifest) => {
+      if (code !== undefined) files[PLUGIN_PACKAGE_FILES.entry] = code;
       withStage(files, manifest);
       files[PLUGIN_PACKAGE_FILES.client] = NOTES_CLIENT;
       if (pluginId !== PACKAGE_PLUGIN_ID) withActionNamespace(files, manifest, "fixture.notes-" + pluginId.slice(0, 8));
@@ -143,17 +149,15 @@ test("RAC-2622 a package switched off leaves the tool bar and has no page; switc
 
 test("RAC-2623 a package that did not come back stays on the tool bar, and its page says why instead of framing it", mac, async t => {
   const h = await navHome(t);
-  await h.install();
+  // The package's own code starts once and refuses every later start: after the restart the plugin is installed and cannot start.
+  await h.install(PACKAGE_PLUGIN_ID, undefined, ONCE_ONLY);
   const surface = packageSurface((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID);
   assert.ok(surface, "it draws its stage while it runs");
-  // Its approval is gone, as when a project was copied without it: the package is installed and cannot start. The approval is the project's.
   await h.home.close(); await h.home.host.close();
-  const db = new DatabaseSync(h.project.database_path);
-  try { assert.equal(db.prepare("DELETE FROM plugin_private_values WHERE item_key = ?").run(APPROVED + PACKAGE_PLUGIN_ID).changes, 1, "the approval was there"); } finally { db.close(); }
   const host = new MolisWorkLocalHost({ homeDirectory: h.home.home, completeText: null });
   const served = await serveTestHost(null, { home: h.home.home, host });
   try {
-    const reason = /找不到此安装的批准记录/u;
+    const reason = /启动失败，已记录为 crashed/u;
     const project = await h.page(h.projectPath, served.origin);
     const opened = await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"), served.origin);
     assert.equal(opened.status, 200);

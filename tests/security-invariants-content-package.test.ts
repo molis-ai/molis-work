@@ -145,7 +145,7 @@ test("SKP-01 SKP-08 the preview of a content package lists each Skill in its dec
       requires: [{ capability_id: "records.search", version: 1, reason: "检索会议记录" }, { capability_id: "calendar.read", version: 1, optional: true, reason: "读日程" }] });
     const preview = await h.service.preview({ bundle }, who);
     assert.equal(preview.preview.plugin_id, CONTENT_PLUGIN_ID);
-    assert.deepEqual([preview.effects, preview.preview.permissions], [{}, []], "a plugin with only declarations asks for nothing");
+    assert.deepEqual(preview.preview.permissions, [], "a plugin with only declarations asks for nothing");
     assert.deepEqual(preview.skills?.map(skill => [skill.skill_id, skill.version, skill.name, skill.applies_to, skill.state, skill.runs_scripts, skill.change]),
       [["meeting-notes", 1, "meeting-notes", "both", "off", false, undefined], ["weekly-report", 1, "周报", "assistant", "off", true, undefined]]);
     assert.deepEqual(preview.skills![0]!.resources, [{ path: TEMPLATE, role: "reference", bytes: Buffer.byteLength(MEETING_NOTES.resources!["references/template.md"]!) }]);

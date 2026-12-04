@@ -19,11 +19,11 @@ export function signedImageService(key: string, incomplete: boolean, reply?: { m
   const image = { id: key.padEnd(245, 'i') };
   const roles = IMAGE_GENERATION_ROLES.filter(role => !incomplete || role !== 'image.read');
   const capability = (role: ImageGenerationRole) => 'picture.' + role;
-  const actions = roles.map(role => ({ capability_id: capability(role), version: 1, operation: role === 'generate' ? 'command' : 'query',
+  const actions = roles.map((role): NonNullable<PluginManifest['actions']>[number] => ({ capability_id: capability(role), version: 1, operation: role === 'generate' ? 'command' : 'query',
     action: { title: role, description: `Image generation role ${role}.`, kind: role === 'generate' ? 'operation' : 'query', effect: role === 'generate' ? 'local_write' : 'read',
       scope: 'home', audiences: ['user', 'agent', 'workflow', 'mcp'], permissions: ['storage:private'], subject_kinds: [],
       input_type: IMAGE_GENERATION_PROTOCOL[role].input_type, output_type: IMAGE_GENERATION_PROTOCOL[role].output_type,
-      input_schema: IMAGE_GENERATION_SCHEMAS[role].input, output_schema: IMAGE_GENERATION_SCHEMAS[role].output } }));
+      input_schema: { ...IMAGE_GENERATION_SCHEMAS[role].input }, output_schema: { ...IMAGE_GENERATION_SCHEMAS[role].output } } }));
   const handlers: Record<ImageGenerationRole, string> = {
     'services.list': `() => ({ connections: [{ id: connection, available: true }] })`,
     generate: `async (caller, input) => { if (input.connection_id !== connection) throw Error('wrong connection');
@@ -43,7 +43,7 @@ ${roles.map(role => `      { capability_id: ${JSON.stringify(capability(role))},
 `;
   const bundle = signedPackage(publisher, (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = code;
-    return { ...manifest, name: key, runtime: { scope: 'home' }, actions: actions as unknown as PluginManifest['actions'] } as PluginManifest;
+    return { ...manifest, name: key, runtime: { scope: 'home' }, actions };
   }, { pluginId, scope: 'home' });
   return { key, publisher: publisher.identity, pluginId, connection, png, bundle };
 }

@@ -30,7 +30,7 @@ function presentationManifest(manifest: PluginManifest): PluginManifest {
   const overview = definePresentationOverviewAction(READS.overview, 1, "Overview", []);
   const own = (manifest.actions ?? []).map(definition => definition.capability_id === PACKAGE_ACTIONS.add
     ? { ...definition, action: { ...definition.action, external: true as const } } : definition);
-  return { ...manifest, actions: [...own, read, values, overview] as unknown as PluginManifest["actions"],
+  return { ...manifest, actions: [...own, read, values, overview],
     presentation: { objects: [{ kind: "note", fields: [{ key: "title", role: "title" }], forms: { chip: { fields: ["title"] }, card: { fields: ["title"] } },
       actions: [{ ref: `${PACKAGE_ACTIONS.add}@1`, primary: true }] }], overview: { capability_id: READS.overview, version: 1 } } } as PluginManifest;
 }
@@ -71,24 +71,23 @@ test("SCS-15 a code package action's external flag survives signature verificati
   assert.equal(kept.manifest.actions?.find(action => action.capability_id === PACKAGE_ACTIONS.add)?.action.external, true);
   assert.equal(kept.manifest.actions?.find(action => action.capability_id === PACKAGE_ACTIONS.list)?.action.external, undefined);
   const invalid = { ...manifest, actions: manifest.actions!.map(definition => definition.capability_id === PACKAGE_ACTIONS.add
-    ? { ...definition, action: { ...definition.action, external: false } } : definition) } as unknown as PluginManifest;
+    ? { ...definition, action: { ...definition.action, external: false as unknown as true } } : definition) }; // what the type forbids, written by hand
   assert.throws(() => readKeptPackage(payloadOf(invalid, files)), (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid");
 });
 
 test("SCS-11 the fixed presentation protocol refuses a values action that writes, goes out, calls a model, costs or changes its schema", () => {
   const { manifest, files } = presentationPackage();
   assert.deepEqual(readKeptPackage(payloadOf(manifest, files)).manifest.presentation, manifest.presentation);
-  const check = (label: string, change: (action: Record<string, unknown>) => void) => {
-    const altered = structuredClone(manifest);
-    const values = altered.actions!.find(definition => definition.capability_id === READS.values)!;
-    change(values.action as unknown as Record<string, unknown>);
+  type Metadata = NonNullable<typeof manifest.actions>[number]["action"];
+  const check = (label: string, change: (action: Metadata) => Metadata) => {
+    const altered = { ...manifest, actions: manifest.actions!.map(definition => definition.capability_id === READS.values ? { ...definition, action: change(definition.action) } : definition) };
     assert.throws(() => readKeptPackage(payloadOf(altered, files)), refusedDeclaration(/definePresentationValuesAction/u), label);
   };
-  check("a write", action => { action.effect = "local_write"; });
-  check("outward", action => { action.external = true; });
-  check("a model", action => { action.permissions = ["model:invoke"]; });
-  check("a cost", action => { action.execution = { cost: "unknown" }; });
-  check("a wider output", action => { action.output_schema = { ...(action.output_schema as object), additionalProperties: true }; });
+  check("a write", action => ({ ...action, effect: "local_write" }));
+  check("outward", action => ({ ...action, external: true }));
+  check("a model", action => ({ ...action, permissions: ["model:invoke"] }));
+  check("a cost", action => ({ ...action, execution: { cost: "unknown" } }));
+  check("a wider output", action => ({ ...action, output_schema: { ...action.output_schema, additionalProperties: true } }));
 });
 
 test("SCS-11 one signed code package installs, answers its fixed read protocols, then composes and keeps corrections across Host restart", mac, async t => {

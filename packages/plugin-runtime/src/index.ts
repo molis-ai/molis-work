@@ -40,7 +40,6 @@ import type {
   PluginRuntimeApi,
   PluginRuntimeRepository,
   PluginStartContext,
-  PluginDatabaseApproval,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 /** What an install is called with. */
@@ -231,7 +230,6 @@ export class PluginRuntime implements PluginRuntimeApi {
     assertCurrent?: () => void;
     assertCommitted?: () => void;
     previousManifest?: PluginManifest;
-    persistApproval?: PluginDatabaseApproval;
   }): Promise<PluginLifecycleReceipt> {
     return this.changeVersion(input, false);
   }
@@ -309,7 +307,7 @@ export class PluginRuntime implements PluginRuntimeApi {
         this.register(input.definition);
         if (databaseChange) {
           await commitInstalledVersion(this.executor, this.repository, input.definition, {
-            previous: databaseChange, current: stopped, next: upgraded, approval: input.persistApproval, assertCurrent: input.assertCurrent,
+            previous: databaseChange, current: stopped, next: upgraded, assertCurrent: input.assertCurrent,
           }, stored => { committedDatabase = stored; });
         } else this.repository.save(upgraded);
         recoverable = upgraded;

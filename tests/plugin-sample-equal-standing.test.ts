@@ -230,7 +230,7 @@ export default {
         return { subject: { kind: 'sandbox_card', id: item.id }, revision: String(state.revision),
           title: item.title, content: item.body || item.title, truncated: false, open: { surface: PLUGIN, id: item.id } };
       },
-      'standing.cards.content.receive': (_caller, input) => {
+      ${JSON.stringify(STANDING_RECEIVE_STATION + ".content.receive")}: (_caller, input) => {
         const state = readState();
         let item = state.items.find(item => item.request === input.request_id);
         if (!item) {

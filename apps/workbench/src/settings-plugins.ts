@@ -67,7 +67,6 @@ const SYSTEM_SOURCES = { "system.materials": "workbench.settings-plugins.sys-mat
 // What an uninstall that deleted data left in place, and why (BL-915): each owner's own kind and reason, never a path, an id or a credential.
 const KEPT = ${JSON.stringify(PLUGIN_RETAINED_WORDS)};
 const WHY = ${JSON.stringify(PLUGIN_RETAINED_REASON_WORDS)};
-const EFFECT = { storage: "workbench.settings-plugins.saves-data", artifacts: "workbench.settings-plugins.artifact-library", capabilities: "workbench.settings-plugins.calls-actions", events: "workbench.settings-plugins.sends-receives-events", secretRefs: "workbench.settings-plugins.secrets", resources: "workbench.settings-plugins.resources" };
 const day = (iso) => String(iso || "").slice(0, 10);
 const short = (id) => String(id).replace(/^ed25519:sha256:/, "").slice(0, 12);
 const error = $("error");
@@ -251,8 +250,6 @@ panel.append(permissions(view.permissions), jobs(view.jobs));
 globalThis.molisSkillUI?.preview(panel, shown.skills, shown.skill_scenes);
 if (shown.requires?.length) panel.append(group(readText("workbench.settings-plugins.required-capabilities"), "", shown.requires.map(item => row(item.capability_id, item.reason, readText(item.satisfied ? "workbench.settings-agent-diagnostics.present" : "workbench.settings-plugins.not-available")))));
 if (shown.memory_scene_after_restart) panel.append(el("p", "settings-muted", readText("workbench.settings-plugins.memory-scene-after-restart")));
-const effects = Object.keys(shown.effects || {}).filter((key) => shown.effects[key] && shown.effects[key].length);
-panel.append(group(globalThis.t.text("workbench.settings-plugins.what-its-code-may-do"), globalThis.t.text("workbench.settings-plugins.reads-writes-nothing"), effects.map((key) => row(globalThis.t.text(EFFECT[key] || key), shown.effects[key].join(globalThis.t.text("common.list.separator"))))));
 const footer = el("div", "plugin-trust-actions"), cancel = button(readText("common.control.cancel"), "mw-btn--secondary"), install = button(readText("workbench.settings-plugins.agree-install"), "mw-btn--primary");
 footer.style.flexWrap = "wrap"; install.style.maxWidth = "100%"; install.style.whiteSpace = "normal";
 cancel.addEventListener("click", close);

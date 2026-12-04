@@ -8,6 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PACKAGE_ACTIONS, newPublisher, signedPackage, type PackageFiles } from "./fixtures/code-package.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -53,11 +54,13 @@ const MECHANICAL_ID = "044f0f57-3bc2-413f-b684-bb7f4a24aaef";
 const NOTE = "机械 runner note";
 /** Handwritten test material, never a model-generated corpus sample. Only the temporary packages are signed. A code package's list
  * answers `{ items: [{ id, text, created_at }] }`; its actions carry the local ids the replay names. */
-function mechanicalList(files: PackageFiles, manifest: PluginManifest) {
+function mechanicalList(files: PackageFiles, manifest: PluginManifest): PluginManifest {
   const row = { type: "object", required: ["id", "text", "created_at"], properties: { id: { type: "string" }, text: { type: "string" }, created_at: { type: "string" } } };
-  const [list, add] = manifest.actions as unknown as Array<{ action: Record<string, unknown> }>;
-  list!.action = { ...list!.action, local_id: "notes.list", output_schema: { type: "object", required: ["items"], properties: { items: { type: "array", items: row } } } };
-  add!.action = { ...add!.action, local_id: "notes.add" };
+  const local: Record<number, Partial<ActionDefinition["action"]>> = {
+    0: { local_id: "notes.list", output_schema: { type: "object", required: ["items"], properties: { items: { type: "array", items: row } } } },
+    1: { local_id: "notes.add" },
+  };
+  const actions = manifest.actions?.map((entry, index) => ({ ...entry, action: { ...entry.action, ...local[index] } }));
   files[PLUGIN_PACKAGE_FILES.entry] = `const LIST = ${JSON.stringify(PACKAGE_ACTIONS.list)}, ADD = ${JSON.stringify(PACKAGE_ACTIONS.add)};
 export default {
   start(context) {
@@ -68,6 +71,7 @@ export default {
     ] };
   },
 };\n`;
+  return { ...manifest, actions };
 }
 
 function signedCorpus() {
@@ -75,8 +79,8 @@ function signedCorpus() {
   const packageFile = (name: string, version: string, compatible: boolean) => {
     const file = path.join(scratch, name);
     writeFileSync(file, JSON.stringify(signedPackage(publisher, (files: PackageFiles, manifest: PluginManifest) => {
-      mechanicalList(files, manifest);
-      if (compatible) manifest.upgrade_compatibility = { compatible_from_versions: ["1.0.0"] };
+      const listed = mechanicalList(files, manifest);
+      return compatible ? { ...listed, upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } } : listed;
     }, { pluginId: MECHANICAL_ID, version })));
     return file;
   };

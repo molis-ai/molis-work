@@ -110,7 +110,7 @@ test("S-60 RAC-230 a connection request takes a request of a plain shape, and no
   assert.deepEqual(await r.call(request({ credential: BEARER, extra: 1 })), ok);
   assert.equal(r.sent.length, 1);
   const [dispatch] = r.sent;
-  assert.deepEqual(Object.keys(dispatch!).filter(key => typeof (dispatch as unknown as Record<string, unknown>)[key] !== "function").sort(), ["headers", "method", "signal", "url"],
+  assert.deepEqual(Object.entries(dispatch!).filter(([, value]) => typeof value !== "function").map(([key]) => key).sort(), ["headers", "method", "signal", "url"],
     "a field of the plugin's own (a credential) never reaches the Host's port");
   assert.equal(JSON.stringify({ ...dispatch, url: dispatch!.url.href }).includes(BEARER), false);
   // The shape: a slot name and a request object of strings (no number, array or other type in any field).
@@ -154,7 +154,7 @@ test("S-60 RAC-234 RAC-237 the Host's own client refuses what it refuses a plugi
   assert.equal(r.sent.length, 0, "none of these reached the Host's port");
   // The same refusals, called directly the way a plugin the Host runs in its own process calls them.
   const inAction = <T>(run: () => T) => runInPluginAction({ install_id: INSTALL, installation_generation: "g1", definition: COMMAND("example.code.request"),
-    caller: { actor_id: "person", audience: "user", project_id: null, permissions: ["connections:use"], signal: new AbortController().signal, beforeEffect: async () => {} } }, run);
+    caller: { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: ["connections:use"], signal: new AbortController().signal, beforeEffect: async () => {} } }, run);
   await assert.rejects(inAction(() => r.client.request("gitlab", { url: URL_OK })), code("plugin.connections_slot_undeclared"));
   await assert.rejects(inAction(() => r.client.request("github", { url: URL_OK, headers: { authorization: `Bearer ${BEARER}` } })), code("plugin.connections_request_invalid"));
   await assert.rejects(r.client.request("github", { url: URL_OK }), code("plugin.connections_call_required"));

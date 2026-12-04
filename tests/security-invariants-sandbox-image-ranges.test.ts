@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginHostServices, PluginImageGenerationDeclaration, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginImageGenerationDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginImageGenerationClient, type PluginImageGenerationPort } from "@molis-ai/molis-work-plugin-runtime";
 import { SERVICES_PLUGIN_ID, code, codePackageServices, serviceAction, servicesCode } from "./fixtures/code-package-services.js";
 
@@ -11,9 +11,9 @@ import { SERVICES_PLUGIN_ID, code, codePackageServices, serviceAction, servicesC
 // is tests/prologue-inference-native.test.ts.
 
 const KiB = 1024, MiB = 1024 * KiB;
-const DECLARATION: PluginImageGenerationDeclaration = { store_name: "images", read_permission: "image:read", write_permission: "image:write", generate_permission: "image:generate" };
+const DECLARATION: PluginImageGenerationDeclaration = { read_permission: "image:read", write_permission: "image:write", generate_permission: "image:generate" };
 const PERMISSIONS = ["image:read", "image:write", "image:generate", "model:invoke"];
-const MANIFEST = { plugin_uuid: SERVICES_PLUGIN_ID, permissions: PERMISSIONS.map(permission => ({ permission, reason: "probe" })) } as unknown as PluginManifest;
+const MANIFEST = { plugin_uuid: SERVICES_PLUGIN_ID, permissions: PERMISSIONS.map(permission => ({ permission, reason: "probe" })) };
 const ADDRESS = "https://images.example.com/v1";
 const REQUEST = { slot_id: "main", base_url: ADDRESS, expected_revision: "r1", protocol: "openai-images", model: "img-1", prompt: "一只猫" };
 /** Distinct bytes per picture, so a picture cut, joined or swapped cannot pass for the right one. */
@@ -44,7 +44,7 @@ async function rig(t: test.TestContext, sizes: readonly number[]) {
   const gate = { install_id: "install-sbx", installation_generation: "g1", requireGrant: () => {},
     assertActive: () => { if (!active) throw new ActionError("actions.forbidden", "the installation stopped"); } };
   const imageGeneration = createPluginImageGenerationClient(MANIFEST, port, gate, DECLARATION);
-  const started = await packages.start(CODE, { imageGeneration, probe: { delivered: (value: unknown) => { delivered.push(value); } } } as unknown as Partial<PluginHostServices>);
+  const started = await packages.start(CODE, { imageGeneration, probe: { delivered: (value: unknown) => { delivered.push(value); } } });
   const definition = serviceAction("draw", { permissions: PERMISSIONS, scheduling: "concurrent" });
   return {
     started, generated, delivered,

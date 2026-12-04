@@ -4,7 +4,6 @@ import {
   PACKAGE_INSTALL_HEIGHTS,
   packageInstallHeight,
   packageInstallHtml,
-  packageInstallKeys,
   type PackageInstallSheet,
   type PackageInstallView,
 } from "../../package-install-card.js";
@@ -15,8 +14,8 @@ import type { FrameScope, PackageInstallDown, PackageInstallUp, Translate } from
 /**
  * 原处的安装单 (specs/plugin-builder-upgrade/spec.md §7.0, S-package-install-sheet): a page keeps an empty element and hands the shell a
  * signed package; the shell draws the install sheet outside the page's frame on that place (the framed-area registry of 18 P3) and asks
- * the Host what the package is. What the sheet shows comes from the Host's verified answer, never from the page; the keys the person
- * types stay here; and installing is the person's own deliberate press in the sheet, made as the person through the
+ * the Host what the package is. What the sheet shows comes from the Host's verified answer, never from the page (keys are typed only in the
+ * connection card, S-57); and installing is the person's own deliberate press in the sheet, made as the person through the
  * Host's page route. The page hears which plugin and version is installed now, that the person put it off, or a refusal's code.
  */
 
@@ -24,20 +23,16 @@ import type { FrameScope, PackageInstallDown, PackageInstallUp, Translate } from
 export const PACKAGE_INSTALL_UNAVAILABLE = "Unavailable";
 
 type Confirmed = { plugin_id: string; version: string; open_surface?: string; retained_cleanup_incomplete?: boolean };
-type TypedKey = { name: string; header: string; value: string };
 interface Entry extends PackageInstallView {
   id: number;
   readonly bundle: object;
   readonly area: FramedArea;
   width: number;
-  pendingKeys?: TypedKey[];
   code: string;
   surface?: string;
 }
 
 const closed = () => new DOMException("Sheet closed", "AbortError");
-const KEY = "[data-install-key]",
-  TYPED = "[data-install-key],[data-install-header]";
 /** A target exactly as `UiPackageInstallTarget` has it: the signed bundle and nothing more. */
 const bundleOf = (value: unknown): object | null => {
   const target = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>,
@@ -94,21 +89,10 @@ export function pagePackageInstall(
     if (!live(entry)) return;
     const surface = entry.area.surface,
       held = focus && surface.contains(document.activeElement);
-    // What the person has typed stays through a redraw of the same step.
-    const typed = new Map(
-      [...surface.querySelectorAll<HTMLInputElement>(TYPED)].map((input) => [
-        (input.dataset.installKey ?? "") + "|" + (input.dataset.installHeader ?? ""),
-        input.value,
-      ]),
-    );
     surface.dataset.stage = entry.stage;
     entry.area.redraw(packageInstallHtml(translate, owner(), {
       ...entry, note: entry.note && t(entry.note), line: entry.line && t(entry.line), failure: entry.failure && t(entry.failure),
     }));
-    for (const input of surface.querySelectorAll<HTMLInputElement>(TYPED)) {
-      const value = typed.get((input.dataset.installKey ?? "") + "|" + (input.dataset.installHeader ?? ""));
-      if (value !== undefined) input.value = value;
-    }
     if (held) surface.querySelector<HTMLElement>("[data-install-focus],[role=status]")?.focus({ preventScroll: true });
   };
   scope.listen(document, "molis-work:language-changed", () => {
@@ -124,7 +108,6 @@ export function pagePackageInstall(
   };
   /** Folds the sheet into its one line, after the page has its answer. */
   const fold = (entry: Entry, line: string, outcome: UiPackageInstallOutcome) => {
-    delete entry.pendingKeys;
     answer(entry, outcome);
     entry.stage = "line";
     entry.line = line;
@@ -160,17 +143,15 @@ export function pagePackageInstall(
     entry.busy = false;
     draw(entry, true);
   };
-  /** The person's confirmation: one agreement for every permission the sheet lists, the keys just typed, one request. */
-  const install = async (entry: Entry, secrets: TypedKey[]) => {
+  /** The person's confirmation: one agreement for every permission the sheet lists, one request. */
+  const install = async (entry: Entry) => {
     const discard = entry.stage === "discard";
     if (entry.sheet?.kept_data_incompatible && !discard) {
-      entry.pendingKeys = secrets;
       entry.stage = "discard";
       entry.note = "";
       draw(entry, true);
       return;
     }
-    delete entry.pendingKeys;
     const sheet = entry.sheet!;
     entry.stage = "working";
     entry.step = 1;
@@ -182,7 +163,6 @@ export function pagePackageInstall(
         operation: "confirm",
         preview_id: sheet.preview_id,
         ...(discard ? { discard_kept_data: true } : {}),
-        ...(secrets.length ? { secrets } : {}),
       });
       if (!live(entry)) return;
       entry.stage = "done";
@@ -204,47 +184,9 @@ export function pagePackageInstall(
     later: (entry) => fold(entry, "common.package-install.kept-for-later", { status: "cancelled" }),
     dismiss: (entry) => fold(entry, "common.package-install.not-installed", { status: "failed", code: entry.code }),
     confirm: (entry) => {
-      if (entry.stage !== "review") return;
-      if (packageInstallKeys(entry).length) {
-        entry.stage = "keys";
-        entry.note = "";
-        draw(entry);
-        entry.area.surface.querySelector<HTMLElement>(KEY)?.focus({ preventScroll: true });
-      } else void install(entry, []);
+      if (entry.stage === "review") void install(entry);
     },
-    discard: (entry) => { if (entry.stage === "discard") void install(entry, entry.pendingKeys ?? []); },
-    back: (entry) => {
-      if (entry.stage === "keys") {
-        entry.stage = "review";
-        entry.note = "";
-        draw(entry, true);
-      }
-    },
-    save: (entry) => {
-      if (entry.stage !== "keys") return;
-      const surface = entry.area.surface,
-        keys = [...surface.querySelectorAll<HTMLInputElement>(KEY)],
-        empty = keys.find((input) => !input.value.trim());
-      if (empty) {
-        entry.note = "common.package-install.type-the-key-first";
-        draw(entry);
-        surface
-          .querySelector<HTMLInputElement>(`[data-install-key="${CSS.escape(empty.dataset.installKey!)}"]`)
-          ?.focus({ preventScroll: true });
-        return;
-      }
-      void install(
-        entry,
-        keys.map((input) => ({
-          name: input.dataset.installKey!,
-          value: input.value,
-          header:
-            surface
-              .querySelector<HTMLInputElement>(`[data-install-header="${CSS.escape(input.dataset.installKey!)}"]`)
-              ?.value.trim() || "Authorization",
-        })),
-      );
-    },
+    discard: (entry) => { if (entry.stage === "discard") void install(entry); },
     retry: (entry) => {
       if (entry.stage === "failed") void read(entry);
     },

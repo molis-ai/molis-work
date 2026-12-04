@@ -1,6 +1,3 @@
-import type { PluginEffects } from './plugin-effects.js';
-
-export interface BuildManifest { version: 1; pluginId: string; revision: string; effects: PluginEffects }
 export interface BuildDependency {
   name: string; version: string; path: string; integrity: string; tarball: string;
   license: string; bytes: number; scriptsIgnored: boolean;

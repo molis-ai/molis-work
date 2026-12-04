@@ -25,7 +25,7 @@ function declaredActions(): NonNullable<PluginManifest["actions"]> {
     { capability_id: PACKAGE_ACTIONS.add, version: 1, operation: "command", action: { ...common, local_id: "notes.add", title: "Add a note", description: "Keep one more note.",
       kind: "operation", effect: "local_write", input_schema: { type: "object", properties: { text: { type: "string", maxLength: 200 } }, required: ["text"] },
       output_schema: { type: "boolean" } } },
-  ] as unknown as NonNullable<PluginManifest["actions"]>;
+  ];
 }
 
 /** The code: storage reads and writes are synchronous calls to the Host from the worker. `access`, when given, is kept with the note. */

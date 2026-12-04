@@ -80,8 +80,7 @@ export interface PluginHostExecutorOptions {
    */
   record?(installId: string): PluginInstanceRecord | null;
   /**
-   * Writes a confirmed version switch's new edition (`change.next`) into the Home's one install table and its approval into the partition's
-   * approval store, after the package's partition libraries moved (ruling (a), batch 109-3). It refuses when the stored row is no longer
+   * Writes a confirmed version switch's new edition (`change.next`) into the Home's one install table, after the package's partition libraries moved (ruling (a), batch 109-3). It refuses when the stored row is no longer
    * `change.current`. Absent: a partition library's version switch is refused. A project library's switch writes the row while the SQL
    * Worker holds its transaction at the commit gate, and calls the returned function when that transaction is known not to have committed.
    */

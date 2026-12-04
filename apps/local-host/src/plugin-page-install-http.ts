@@ -7,12 +7,11 @@ import {
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
-import type { PackageInstallSecret } from "./installed-release.js";
 import { installedStageSurface } from "./installed-stage-section.js";
 import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-http.js";
 import { pluginInstallActions } from "./plugin-install-actions.js";
 import { withPackageDiscardEntry } from "./plugin-consent-settings-entry.js";
-import { stageInstallSecrets, type PluginInstallConfirmResult } from "./plugin-install-service.js";
+import type { PluginInstallConfirmResult } from "./plugin-install-service.js";
 import type { WebRequestContext } from "./web-route-table.js";
 
 // 原处的安装单的宿主路由 (specs/plugin-builder-upgrade/spec.md §7.0, S-package-install-sheet). Only the trusted shell calls it, with the outer
@@ -32,12 +31,11 @@ const PREVIEW_TTL_MS = 15 * 60_000,
   MAX_SHEETS = 64;
 const invalid = (message: string) => new ActionError("actions.input_invalid", message);
 
-/** What the route remembers of a preview it made: the page whose sheet asked, and the keys the package names. */
+/** What the route remembers of a preview it made: the page and project whose sheet asked, and when it lapses. */
 interface Sheet {
   page_id: string;
   project_id: string;
   home: boolean;
-  refs: readonly string[];
   expires: number;
 }
 const sheets = new Map<string, Sheet>();
@@ -64,7 +62,6 @@ export interface PageInstallView {
   publisher: { label: string; local: boolean };
   permissions: PageInstallPermission[];
   jobs: Array<{ reason: string }>;
-  secrets: Array<{ name: string; saved: boolean }>;
 }
 
 /** The person's own action client for one press in the sheet: stamped as theirs (S-58), fenced by the page at every authority check and effect. */
@@ -82,24 +79,6 @@ const sheetClient = (
       message_ref: `web:request:${randomUUID()}`,
     },
   });
-
-function secretsOf(value: unknown, refs: readonly string[]): PackageInstallSecret[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 64) throw invalid("密钥的格式不对");
-  return value.map((item): PackageInstallSecret => {
-    const entry = (item && typeof item === "object" && !Array.isArray(item) ? item : {}) as Record<string, unknown>;
-    const { name, header, value: secret } = entry;
-    if (
-      Object.keys(entry).length !== 3 ||
-      typeof name !== "string" ||
-      typeof header !== "string" ||
-      typeof secret !== "string" ||
-      !refs.includes(name)
-    )
-      throw invalid("密钥的格式不对");
-    return { name, header: header.trim(), value: secret };
-  });
-}
 
 /** `POST /api/host/plugin-page-install`: preview the package a page handed the shell, or install the one the person just confirmed in the sheet. */
 export async function pagePackageInstall(
@@ -138,7 +117,6 @@ export async function pagePackageInstall(
       page_id: pageId,
       project_id: project.project_id,
       home,
-      refs: (shown.secrets ?? []).map((item) => item.name),
       expires: now + PREVIEW_TTL_MS,
     });
     return {
@@ -157,26 +135,23 @@ export async function pagePackageInstall(
         fresh: Boolean(installed) && !installed?.permissions.some((item) => item.permission === row.permission),
       })),
       jobs: shown.preview.jobs.map((job) => ({ reason: job.reason })),
-      secrets: shown.secrets ?? [],
     };
   }
   if (
     body?.operation === "confirm" &&
     typeof body.preview_id === "string" &&
     (body.discard_kept_data === undefined || typeof body.discard_kept_data === "boolean") &&
-    keys.every((key) => ["operation", "preview_id", "secrets", "discard_kept_data"].includes(key))
+    keys.every((key) => ["operation", "preview_id", "discard_kept_data"].includes(key))
   ) {
     const sheet = sheets.get(body.preview_id);
     // The preview is the one this page's sheet showed the person, in this project; another page's, or one that has lapsed, installs nothing.
     if (!sheet || sheet.page_id !== pageId || sheet.project_id !== project.project_id)
       throw pageInstallErrors.preview_unknown("这次安装的确认已经失效，请重新打开");
     sheets.delete(body.preview_id);
-    const secrets = secretsOf(body.secrets, sheet.refs);
     const preview_id = body.preview_id;
     const confirm = async (action?: ActionUserAction) => {
       const client = await sheetClient(context, project, page, action);
       await page.beforeEffect();
-      if (secrets.length) stageInstallSecrets(preview_id, secrets);
       return client.invoke(pluginInstallActions.confirm, {
         preview_id, consent: true, ...(action ? { discard_kept_data: true } : {}),
       });

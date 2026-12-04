@@ -5,7 +5,7 @@
  * the same signature check before, the same preview and confirmation after. It writes nothing; a package that does not fit stops here
  * with `plugin.declaration_invalid`.
  */
-import { pluginErrors, type PluginEffects, type PluginManifest, type PluginAgentBody, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { pluginErrors, type PluginManifest, type PluginAgentBody, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { parseContentPackage, type ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
 import { pluginLocaleReader, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import { packagedMethodBodies } from './packaged-method-bodies.js';
@@ -203,7 +203,6 @@ export interface ContentKeptPackage {
   readonly blueprint?: ContentPackage["blueprint"];
   readonly localePacks: PluginLocaleReader | null;
   readonly agentBodies: PluginAgentBody[];
-  readonly permissions: PluginEffects;
 }
 
 /** Every package the Host keeps and installs: a code package or a content package. */
@@ -222,5 +221,5 @@ export function readKeptPackage(payload: PluginPackagePayload): KeptPackage {
   }
   const { manifest, skills, blueprint, locale_files } = parseContentPackage(payload);
   const localePacks = pluginLocaleReader(manifest, path => locale_files?.[path] ?? null);
-  return { manifest, localePacks, agentBodies: packagedMethodBodies(manifest.methods ?? [], skills), permissions: {}, ...(blueprint ? { blueprint } : {}) };
+  return { manifest, localePacks, agentBodies: packagedMethodBodies(manifest.methods ?? [], skills), ...(blueprint ? { blueprint } : {}) };
 }

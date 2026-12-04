@@ -23,7 +23,6 @@ export const PLUGIN_INSTALL_PERMISSIONS = [PLUGIN_INSTALL_READ, PLUGIN_INSTALL_W
 
 const metadata = { audiences: ["user"], subject_kinds: [] } as const;
 const text = { type: "string" };
-const effects = { type: "object", additionalProperties: { type: "array", items: text } };
 /** One permission an installation holds: every one its Manifest declares is in effect once installed (install means grant). */
 const permissionView = { type: "object", required: ["permission", "reason", "meaning"],
   properties: { permission: text, reason: text, meaning: { type: ["string", "null"] } } };
@@ -54,10 +53,9 @@ export const pluginInstallActions = {
     input_schema: { type: "object", properties: { bundle: { type: "object" },
       bundled: { type: "object", properties: { plugin_id: { type: "string", minLength: 1, maxLength: 200 }, version: { type: "string", minLength: 1, maxLength: 64 } }, required: ["plugin_id", "version"] } },
     oneOf: [{ required: ["bundle"] }, { required: ["bundled"] }] },
-    output_schema: { type: "object", required: ["preview_id", "name", "runtime_scope", "preview", "effects", "publisher", "kept_data_incompatible"], properties: {
-      preview_id: text, name: text, kept_data_incompatible: { type: "boolean" }, runtime_scope: { enum: ["home", "project"] }, effects,
+    output_schema: { type: "object", required: ["preview_id", "name", "runtime_scope", "preview", "publisher", "kept_data_incompatible"], properties: {
+      preview_id: text, name: text, kept_data_incompatible: { type: "boolean" }, runtime_scope: { enum: ["home", "project"] },
       publisher: { type: "object", required: ["publisher_id", "key_id"], properties: { publisher_id: text, key_id: text, local: { const: true } } },
-      secrets: { type: "array", maxItems: 64, items: { type: "object", required: ["name", "saved"], properties: { name: text, saved: { type: "boolean" } } } },
       // The package declares a memory scene this running Molis Work lists only after a restart (BL-b44-coding-scene-enum).
       memory_scene_after_restart: { const: true },
       // An upgrade lists the Skills it removes besides the package's own, so twice the most one package declares.
@@ -124,7 +122,7 @@ const repairContract = {
 } as const;
 type RepairAction = ActionDefinition<InferActionInput<typeof repairContract.input_schema>, { plugin_id: string; version: string }>;
 const repairTitle = "装回插件的已安装版本";
-const repairDescription = "本人在宿主设置入口装回损坏的插件包。重新验签并核对原安装，沿用已批准的权限和现有数据。";
+const repairDescription = "本人在宿主设置入口装回损坏的插件包。重新验签并核对原安装，沿用已授予的权限和现有数据。";
 
 export const pluginControlActions = {
   repair: { capability_id: "plugins.installed.repair", version: 1, operation: "command",
@@ -138,7 +136,7 @@ export const pluginControlActions = {
       ...controlInput, expected_installation: PROJECT_INSTALLATION,
     } }), output_schema: controlOutput } } as ActionDefinition<EnableInput, { plugin_id: string; state: string }>,
   uninstall: { capability_id: "plugins.installed.uninstall", version: 1, operation: "command", action: { ...controlled("卸载签名包装的插件",
-    "把这个项目里一个从签名的包装进来的插件卸载：`keep_data` 为真时它的数据留下（以后重装可以接上），为假时数据一并删除，也删除它存的密钥。有常开同意的插件不能卸载。"),
+    "把这个项目里一个从签名的包装进来的插件卸载：`keep_data` 为真时它的数据留下（以后重装可以接上），为假时数据一并删除。有常开同意的插件不能卸载。"),
     effect: "destructive", input_schema: { type: "object", properties: { ...controlInput, keep_data: { type: "boolean" }, target: uninstallTarget }, required: ["plugin_id", "keep_data", "target"] }, output_schema: uninstallOutput } } as ActionDefinition<{ plugin_id: string; keep_data: boolean; target: PluginUninstallTarget }, PluginUninstallResult>,
 };
 

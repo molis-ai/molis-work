@@ -10,7 +10,7 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createMolisWorkLocalHost, projectDeletedHooksFor, studioPublisherIdentity } from "@molis-ai/molis-work-app-local-host";
 import { IMAGES_DATABASE } from "@molis-ai/molis-work-plugin-images";
-import { createFileSecretStore, peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 type Catalog = Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>;
 type Host = ReturnType<typeof createMolisWorkLocalHost>;
@@ -30,16 +30,9 @@ async function withHost<T>(run: (env: { home: string; catalog: Catalog; host: Ho
 }
 const deletion = (id: string) => ({ project_id: id, actor_id: "test-user", delete_confirmed: true, idempotency_key: `delete-${id}` });
 
-test("deleting a project leaves the Home publisher identity and the secrets of an installation other partitions run (batch 109-3, S-80)", async () => {
+test("deleting a project leaves the Home publisher identity (batch 109-3, S-80)", async () => {
   await withHost(async ({ home, catalog }) => {
     const project = await catalog.createProject({ display_name: "创作项目", actor_id: "test-user" });
-    // An installation's secrets are kept at the Home level by its install id (`installed-plugin-secrets.ts`), whichever partition the person saved them from.
-    const value = "plugin-secret:install-shared:token", index = "plugin-secret-index:install-shared";
-    runWithMolisWorkHome(home, () => {
-      const store = createFileSecretStore();
-      store.put(value, "sk-installation"); store.put(index, JSON.stringify({ token: "X-Api-Key" }));
-    });
-
     // CLEAN-1: the real publisher's identity belongs to Home, not the deleted project's network-secret namespace.
     await studioPublisherIdentity(home, { beforeEffect: async () => {}, assertCurrent: () => {} });
     const identityFile = join(home, "config", "plugin-publisher.json"), identity = readFileSync(identityFile);
@@ -49,10 +42,6 @@ test("deleting a project leaves the Home publisher identity and the secrets of a
     assert.ok(identity.equals(readFileSync(identityFile)), "deleting the project preserves the Home publisher identity");
     runWithMolisWorkHome(home, () => { assert.ok(peekSealedEntry(ref), "the Home signing key stays sealed"); });
     assert.equal(result.deletion.cleanup_state, "complete");
-    runWithMolisWorkHome(home, () => {
-      assert.equal(createFileSecretStore().get(value), "sk-installation", "deleting a partition leaves the installation's secret for its other partitions");
-      assert.equal(createFileSecretStore().get(index), JSON.stringify({ token: "X-Api-Key" }), "and the names it saved");
-    });
   });
 });
 

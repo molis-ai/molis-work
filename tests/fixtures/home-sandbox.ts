@@ -16,7 +16,6 @@ import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./code-package.j
 
 export const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
 export const SECOND_PLUGIN_ID = "2ee4c49b-7da3-4c2b-bd14-8e8a4b089b4d";
-export const APPROVED = "plugin-builder:agent-studio:approved:";
 
 /** The fixture package, asking for the Home (a code package's Manifest `runtime: { scope: "home" }`). */
 export const homePackage = (publisher = newPublisher(), options: { pluginId?: string; version?: string } = {}): PluginPackageBundle =>

@@ -305,16 +305,6 @@ export async function repairInstalledPackage(source: ProjectPluginHost, input: I
   });
 }
 
-/** The names of the keys saved for a package where it is installed (a project, or the Home: null); never a value. */
-export async function savedPackageSecrets(source: ProjectPluginHost, projectId: string | null, pluginId: string): Promise<readonly string[]> {
-  if (projectId === null) return [];
-  const reference = source.host.projects().find(row => row.project_id === projectId);
-  if (!reference || !source.options.homeDirectory) return [];
-  return await source.host.withRuntime(reference, async runtime => {
-    const installed = await installedPluginsOf(source, reference, runtime), record = installed.records().find(item => item.plugin_id === pluginId);
-    return record ? installed.secrets.list(record.install_id).map(item => item.name) : [];
-  });
-}
 
 /** A catalog only sees an open scope; this never starts its Runtime or asks what a caller may invoke. */
 export async function installationPresentationCatalog(source: ProjectPluginHost, projectId: string | null): Promise<SurfaceInstallCatalog> {

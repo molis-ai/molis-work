@@ -258,7 +258,6 @@ const NOT_IN_THE_FORMAT: Array<[string, (files: PackageFiles, manifest: PluginMa
   ["a file the format does not have", files => { files["extra.txt"] = "hello"; }],
   ["an empty index.mjs", files => { files[PLUGIN_PACKAGE_FILES.entry] = ""; }],
   ["an empty client.mjs", files => { files[PLUGIN_PACKAGE_FILES.client] = ""; }],
-  ["a content package that carries code", (_files, manifest) => { Object.assign(manifest, { kind: "content" }); }],
   ["a method whose body the package does not ship", (_files, manifest) => ({ ...manifest, methods: [packageMethod("proofread", "校对", "逐项核对事实")] })],
 ];
 
@@ -271,6 +270,9 @@ test("RAC-383 S-84 a package that verifies but is not in the sandbox package for
       h.nothingWritten();
     } finally { await h.done(); }
   }
+  // A content package that carries code does not read as a Manifest at all: signing it (and verifying it) refuses it.
+  assert.throws(() => signedPackage(newPublisher(), (_files, manifest) => { Object.assign(manifest, { kind: "content" }); }), refused("plugin.declaration_invalid"),
+    "a content package that carries code");
   // A package without its entry is not a package at all: reading it (to sign, and again to verify) refuses it.
   assert.throws(() => signedPackage(newPublisher(), files => { files[PLUGIN_PACKAGE_FILES.entry] = undefined; }), refused("plugin.package_invalid"), "no index.mjs");
 });

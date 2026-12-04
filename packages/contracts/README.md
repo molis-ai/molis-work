@@ -37,7 +37,6 @@ Home 插件的 `PluginDatabaseDeclaration` / `PluginDatabase` 从 `platform/plug
 | [src/platform/plugin-host-services.ts](src/platform/plugin-host-services.ts) | 插件拿到的平台服务（`PluginHostServices`） |
 | [src/platform/plugin-routes.ts](src/platform/plugin-routes.ts) | 插件路由的请求、回应与执行控制 |
 | [src/platform/plugin-package.ts](src/platform/plugin-package.ts) | 签名包与包内文件：代码包 `PLUGIN_PACKAGE_FILES`、内容包 `CONTENT_PACKAGE_FILES` |
-| [src/platform/plugin-effects.ts](src/platform/plugin-effects.ts) | 操作效果 `PluginEffects`，安装确认与 `covered` 读它 |
 | [src/platform/json.ts](src/platform/json.ts) | `JsonValue` 与 `JsonSchema`；`platform/json` 子路径的入口 |
 | [src/platform/app-host.ts](src/platform/app-host.ts) | Host Client 与 capability 契约 |
 | [package.json](package.json) | 完整公共 exports |

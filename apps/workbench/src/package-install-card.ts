@@ -3,12 +3,12 @@ import { escapeHtml as escape, renderStateRing } from "@molis-ai/molis-work-plug
 /**
  * The install sheet's markup (specs/plugin-builder-upgrade/spec.md §7.0, design in docs/design/studio-package-install): the one card
  * the shell draws outside a plugin page's frame (browser/plugin-frame/package-install.ts) when the page offers a signed package. What
- * it shows is what the Host verified in that package (`POST /api/host/plugin-page-install`), never anything the page said; the keys the
- * person types stay in the shell. Agreeing grants every permission the sheet lists (install means grant, user decision 2026-11-28). One screen: the height follows what the package asks (`packageInstallHeight`),
+ * it shows is what the Host verified in that package (`POST /api/host/plugin-page-install`), never anything the page said. Keys are typed
+ * only in the connection card (S-57), never on this sheet. Agreeing grants every permission the sheet lists (install means grant, user decision 2026-11-28). One screen: the height follows what the package asks (`packageInstallHeight`),
  * every line is one line, and only a package asking for more than a screen holds makes the middle scroll.
  */
 
-export type PackageInstallStage = "loading" | "review" | "discard" | "keys" | "working" | "done" | "failed" | "line";
+export type PackageInstallStage = "loading" | "review" | "discard" | "working" | "done" | "failed" | "line";
 type Say = (text: string, values?: Record<string, string | number>) => string;
 
 /** One permission the package asks for, as the Host's sheet route answers it. */
@@ -18,7 +18,7 @@ export interface PackageInstallSheet {
   preview_id: string; kept_data_incompatible: boolean; plugin_id: string; name: string; version: string; from_version: string | null;
   runtime_scope: "home" | "project";
   publisher: { label: string; local: boolean };
-  permissions: PackageInstallPermission[]; jobs: Array<{ reason: string }>; secrets: Array<{ name: string; saved: boolean }>;
+  permissions: PackageInstallPermission[]; jobs: Array<{ reason: string }>;
 }
 /** What the markup reads. */
 export interface PackageInstallView {
@@ -35,10 +35,6 @@ export interface PackageInstallView {
 
 const PART = "install-sheet__";
 const icon = (name: string) => `<svg aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
-/** The keys still to type before installing: every key the package names that is not saved where it installs. */
-export function packageInstallKeys(view: PackageInstallView): string[] {
-  return view.sheet ? view.sheet.secrets.filter(item => !item.saved).map(item => item.name) : [];
-}
 
 /** How a permission reads: the platform's own name for its kind, and under it what this package says or what it is held to. */
 function words(t: Say, sheet: PackageInstallSheet, row: PackageInstallPermission): { icon: string; tint: string; name: string; note: string; tag?: string } {
@@ -49,8 +45,9 @@ function words(t: Say, sheet: PackageInstallSheet, row: PackageInstallPermission
   // Agreeing lets it read any public web page, with no list of sites (user decision 2026-12-03): the sheet says so plainly.
   if (row.permission === "materials:fetch") return { icon: "globe", tint: "amber", tag: t("workbench.package-install-card.online"),
     name: t("workbench.package-install-card.read-public-pages"), note: said };
+  // The key itself is typed only in the connection card (S-57); the plugin uses it there, never reads it.
   if (kind === "secret") return { icon: "key", tint: "amber", name: t("workbench.package-install-card.use-keys-you-save"),
-    note: sheet.secrets.length ? t("workbench.package-install-card.keys-named", { count: sheet.secrets.length, names: sheet.secrets.map(item => item.name).join(", ") }) : said };
+    note: t("workbench.package-install-card.uses-key-saved-in-connection-card") };
   if (kind === "capabilities") return { icon: "target", tint: "green", name: t("workbench.package-install-card.use-other-plugins"), note: said };
   if (kind === "background") return { icon: "clock", tint: "plain", name: t("workbench.package-install-card.work-in-background"), note: said };
   if (kind === "connections") return { icon: "link", tint: "blue", name: t("workbench.package-install-card.use-connected-accounts"), note: said };
@@ -74,14 +71,8 @@ export function packageInstallHeight(view: PackageInstallView, width: number): n
   if (view.stage === "discard") return wide ? 322 : 372;
   if (view.stage === "failed") return wide ? 344 : 388;
   const gap = wide ? 8 : 6, title = 18 + gap, head = wide ? 76 : sheet.from_version ? 98 : 70, foot = wide ? 60 : 96, pad = wide ? 20 : 12;
-  let body: number;
-  if (view.stage === "keys") {
-    const keys = packageInstallKeys(view).length;
-    body = 18 + keys * (10 + TILE[size] + 8 + (wide ? 58 : 124));
-  } else {
-    const rows = (count: number, strips = 0) => count ? title + count * TILE[size] + (count - 1) * gap + strips * (gap + STRIP[size]) : 0;
-    body = rows(sheet.permissions.length, sheet.jobs.length ? 1 : 0);
-  }
+  const rows = (count: number, strips = 0) => count ? title + count * TILE[size] + (count - 1) * gap + strips * (gap + STRIP[size]) : 0;
+  const body = rows(sheet.permissions.length, sheet.jobs.length ? 1 : 0);
   const news = sheet.from_version && sheet.permissions.some(row => row.fresh) ? (wide ? 44 : 40) : 0;
   return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + news + 4 + body + pad - 4 + foot);
 }
@@ -152,17 +143,11 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     return `<li class="install-tile" tabindex="0">${copy}</li>`;
   };
   const strip = (name: string, text: string) => `<p class="${PART}strip">${icon(name)}<span title="${escape(text)}">${escape(text)}</span></p>`;
-  const body = view.stage === "keys"
-    ? `<div class="${PART}keys" tabindex="-1" data-install-focus><h4>${escape(t("workbench.package-install-card.one-more-step-count-keys", { count: packageInstallKeys(view).length }))}<span>${escape(t("workbench.package-install-card.kept-only-in-this-computers-encrypted-store"))}</span></h4>`
-      + packageInstallKeys(view).map(key => `<div class="install-key"><div class="install-tile">${mark("key", "amber")}<span class="install-tile__copy"><strong><span>${escape(key)}</span></strong><span>${escape(t("workbench.package-install-card.plugin-asks-to-use-it-never-reads-it"))}</span></span></div>`
-        + `<div class="install-key__fields"><label class="mw-field"><span class="mw-field__label">${escape(t("workbench.package-install-card.key"))}</span><input class="mw-input" type="password" autocomplete="off" spellcheck="false" data-install-key="${escape(key)}"></label>`
-        + `<label class="mw-field"><span class="mw-field__label">${escape(t("workbench.package-install-card.sent-in-header"))}</span><input class="mw-input" spellcheck="false" autocomplete="off" value="Authorization" data-install-header="${escape(key)}"></label></div></div>`).join("") + "</div>"
-    : `<div class="${PART}grid" data-single>`
+  const body = `<div class="${PART}grid" data-single>`
       + (sheet.permissions.length ? `<section><h4>${escape(t("workbench.package-install-card.what-it-may-do"))}<span>${escape(t("workbench.package-install-card.switch-off-or-uninstall-anytime"))}</span></h4><ul class="${PART}tiles">${sheet.permissions.map(row => tile(row)).join("")}</ul>`
         + (sheet.jobs.length ? strip("clock", sheet.jobs.length > 1 ? t("workbench.package-install-card.background-count-things-first", { count: sheet.jobs.length, first: sheet.jobs[0]!.reason }) : t("workbench.package-install-card.background-reason", { reason: sheet.jobs[0]!.reason })) : "") + "</section>" : "") + "</div>";
   const said = view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : "";
   const foot = view.stage === "working" ? packageInstallSteps(t, sheet, view.step, "doing")
-    : view.stage === "keys" ? `${said || `<span class="${PART}sum">${escape(t("workbench.package-install-card.installing-starts-once-filled"))}</span>`}<span class="${PART}acts">${button("back", t("workbench.package-install-card.back"), "ghost")}${button("save", t("workbench.package-install-card.save-and-install"), "primary")}</span>`
     : `${said || `<span class="${PART}sum" aria-live="polite" data-install-sum>${escape(packageInstallSummary(t, view))}</span>`}<span class="${PART}acts">${button("later", upgrade ? t("workbench.package-install-card.not-upgrading-now") : t("workbench.package-install-card.not-installing-now"), "ghost")}`
       + `${button("confirm", upgrade ? t("workbench.package-install-card.agree-and-upgrade") : t("workbench.package-install-card.agree-and-install"), "primary")}</span>`;
   return `${band}<div class="${PART}main" data-framed-scroll${view.stage === "working" ? ' aria-busy="true" inert' : ""}>${head}${news}${body}</div><footer class="${PART}foot" data-framed-area-foot>${foot}</footer>`;

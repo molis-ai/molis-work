@@ -35,7 +35,7 @@ export function packagedRelease(pkg: KeptPackage, directory: string, publishedAt
   const { manifest } = pkg;
   const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
   return {
-    pluginId: manifest.plugin_uuid, directory, publishedAt, permissions: pkg.permissions,
+    pluginId: manifest.plugin_uuid, directory, publishedAt,
     packaged: { manifest, localePacks: pkg.localePacks, ...('agentBodies' in pkg ? { agentBodies: pkg.agentBodies } : {}),
       ...(isContentPackage(pkg) && pkg.blueprint ? { blueprint: pkg.blueprint } : {}),
       ...(isCodePackage(pkg) ? { code: { entrySha256: sha256(pkg.code), ...(pkg.client ? { clientSha256: sha256(pkg.client) } : {}) } } : {}) },

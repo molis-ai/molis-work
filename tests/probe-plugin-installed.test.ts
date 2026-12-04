@@ -47,7 +47,7 @@ test("RAC-792 W4-01 the probe installed from a signed package through the reside
   const ids = [PACKAGE_ACTIONS.add, PACKAGE_ACTIONS.list].sort();
   const discovered = async (host: MolisWorkLocalHost = env.host) => {
     await host.inspectActions(caller, env.reference);
-    return (await host.actionClient(env.reference).discover(caller)).filter(view => view.provider_id === `plugin:${PROBE_ID}`).map(view => view.capability_id).sort();
+    return (await host.actionClient(env.reference).discover(caller)).filter(view => view.provider.plugin_id === PROBE_ID).map(view => view.capability_id).sort();
   };
   const file = join(env.home, "probe-package.json");
   await writeFile(file, JSON.stringify(signedPackage(publisher, undefined, { pluginId: PROBE_ID })));

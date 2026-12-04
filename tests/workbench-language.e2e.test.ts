@@ -1264,12 +1264,13 @@ export default host => {
     for (const [locale, messages] of Object.entries(words)) files[PLUGIN_PACKAGE_FILES.locales + "/" + locale + ".json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale,
       messages: Object.fromEntries(Object.entries(messages).map(([slot, text]) => [P + "." + slot, text])) });
     const visibility = { type: "string", enum: ["personal", "team"] };
-    const actions = JSON.parse(JSON.stringify(manifest.actions)) as Array<{ capability_id: string; action: { input_schema: { properties: Record<string, unknown> }; output_schema: { items?: { properties: Record<string, unknown> } } } }>;
+    type Properties = { properties: Record<string, unknown> };
+    const actions = structuredClone(manifest.actions!);
     for (const row of actions) {
-      if (row.capability_id === PACKAGE_ACTIONS.add) row.action.input_schema.properties.access = visibility;
-      if (row.capability_id === PACKAGE_ACTIONS.list) row.action.output_schema.items!.properties.access = visibility;
+      if (row.capability_id === PACKAGE_ACTIONS.add) (row.action.input_schema as Properties).properties.access = visibility;
+      if (row.capability_id === PACKAGE_ACTIONS.list) (row.action.output_schema as { items: Properties }).items.properties.access = visibility;
     }
-    return { ...manifest, name: words.zh.name, name_text: { key: P + ".name" }, actions: actions as unknown as typeof manifest.actions,
+    return { ...manifest, name: words.zh.name, name_text: { key: P + ".name" }, actions,
       ui: { ...manifest.ui, locales: { default: "zh", available: ["zh", "en"], text_prefix: P } } };
   }, { pluginId, name: words.zh.name });
 }

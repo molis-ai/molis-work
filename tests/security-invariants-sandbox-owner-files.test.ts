@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pluginErrors, type PluginHostServices, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HomePluginHost, homeStores } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
@@ -109,7 +109,7 @@ async function rig(t: test.TestContext, options: { name?: string; granted?: stri
     if (context !== startedFor) {
       started?.unload();
       started = await packages.start(CODE, { ownerFiles: context.services?.ownerFiles ?? assert.fail("no owner files service"),
-        probe: { before: async () => { await hooks.before(); } } } as unknown as Partial<PluginHostServices>, { install_id: install.install_id });
+        probe: { before: async () => { await hooks.before(); } } }, { install_id: install.install_id });
       startedFor = context;
     }
     return started!;

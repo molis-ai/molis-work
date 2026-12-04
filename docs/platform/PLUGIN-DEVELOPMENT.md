@@ -51,7 +51,7 @@
 - 到点提醒（`reminders.*`）由 Schedule 在公共目录提供，按项目和安装实例隔离；到点将文字放入收件箱，不运行插件代码，也不依赖打开创作台。定时执行（`schedules.*`）同样由 Schedule 保存计划和每次执行记录，实际 operation 由当前安装的插件执行，结果可进收件箱。Host 在项目恢复和发现时登记执行入口，关闭 Studio 不影响安装运行；登记本身不清空队列或补跑，真正派出必须取得新的 Scheduler lease。
 - `schedules.add` 的插件/安装身份来自调用上下文，每个安装世代最多 20 个未完成计划；daily/weekly 保持固定 24 小时/7 天。尚未派出的 pending 可以等待执行入口，running 中断后的未知结果停止后续排期，不能当普通失败自动重放。输入、计划、结果与 Inbox 的事务规则属于 Schedule；Scheduler 只管排期和 lease，插件仍拥有实际业务实现。
 - 旧创作台提醒与定时执行不再导入 Schedule（用户已定旧数据不留兼容路径）。重装插件后，旧安装留下的提醒由管理者在提醒详情核对内容和当前安装，用 `schedule.reminders.recover` 明确交给当前安装并恢复原排期；定时执行里的未知结果，先通过 `schedule.tasks.list` 或页面核对，再用 `schedule.operations.recover` 明确恢复、重试或跳过。Action 拒绝过期的任务/历史 revision 与安装世代/版本，声明 `plugin: false`，新插件不能借此继承旧任务。重试可能重复外部副作用，决定及原说明保留；确认只调整计划，不在管理请求中运行插件代码。
-- `installed-plugin-host.ts` 复用原发布版本、批准记录、Manifest 指纹和 Action id，恢复已安装插件不初始化创作 Workflow。正常 Host 关闭使用 Runtime.stop 的 `preserve_enabled`，保留 startable 的 installed 状态；显式停用留下 disabled，重启不自动启用。批准或发布记录缺失会报告恢复失败，不能改用 release.permissions 自动补权；缺少批准记录时可卸载并保留数据，再重新确认安装。
+- `installed-plugin-host.ts` 复用原发布版本、Manifest 指纹和 Action id，恢复已安装插件不初始化创作 Workflow。正常 Host 关闭使用 Runtime.stop 的 `preserve_enabled`，保留 startable 的 installed 状态；显式停用留下 disabled，重启不自动启用。发布记录缺失或读不出会报告恢复失败；可卸载并保留数据，再重新确认安装。能力 = Manifest 权限 ∩ 安装时授予的 grants，安装行只在确认链（同意、持有预览、本人入口）走完后才写。
 - 通用提醒的提供方是 Host 装配的 `schedule.reminders`，不要求启用可选的 Schedule 对话页面；调用仍检查真实安装身份与原能力授权。不要把可发现误当成已授权。
 - 联网读资料（`materials:fetch`）：本人同意后能读任何公开网页，确认单不列网站（用户 2026-12-03 定）；仍只能 https、公网地址、不带账号密码，跳转逐跳再查（S-93）。插件想收窄一次读取，自己给 `allowedDomains`。本机代理用 fake-IP 模式时，带名单的读取把 198.18.0.0/15 当正常地址（用户 2026-09-27 定）。
 - 和模型的连接中断（fetch failed、terminated 等）时，主线设计与代码 Agent 都会自动重问两次，不计入修复轮数；已经写下的文件保留。
@@ -172,7 +172,7 @@ Schedule 是这些服务的生产消费者，工厂见 `plugins/native/schedule/
 
 第 109 批起，所有插件（内置、本机自造、创作台生成、签名包）都按分区运行：每个项目是一个分区，个人空间是分区 `personal`。插件在哪个分区启用，就在那个分区起一个实例（内置插件按分区主库组实例运行，签名包按（包, 分区）各起一个），由 `PartitionPluginHost` 装配（`apps/local-host/src/partition-plugin-host.ts`）。没有 Home 级插件、双实例或跨项目的 `project_reach`；跨分区汇总只经平台总览（`overview_projection` 与 `overview.read@1`，见 [partitions.md](../../skills/molis-plugin-dev/partitions.md)）。
 
-Home 只有一张安装表 `{home}/plugin-runtime/plugin-runtime.db`：安装、升级、卸载在这里记一次，对整个 Home 生效，别的分区随之跟上；在哪个分区启用、停用记在目录库的 `partition_plugins`，本人点的「停用」重启后仍停用（用户 2026-11-28）。安装即授权（用户 2026-11-28）：装上就是允许 Manifest 申报的全部权限，之后没有逐项开关；权限行不写 `required`（写了解析拒绝，`plugin.permission_invalid`）；同一安装在另一个分区启用时沿用已批准的权限。
+Home 只有一张安装表 `{home}/plugin-runtime/plugin-runtime.db`：安装、升级、卸载在这里记一次，对整个 Home 生效，别的分区随之跟上；在哪个分区启用、停用记在目录库的 `partition_plugins`，本人点的「停用」重启后仍停用（用户 2026-11-28）。安装即授权（用户 2026-11-28）：装上就是允许 Manifest 申报的全部权限，之后没有逐项开关；权限行不写 `required`（写了解析拒绝，`plugin.permission_invalid`）；同一安装在另一个分区启用时沿用已授予的权限。
 
 Manifest 写 `runtime: { scope: "home" }` 的带代码包安装时拒绝（`plugin.home_scope_unavailable`）。唯一的例外是只含技能、不带代码的内容包：选「个人空间」时在安装表里装一次，平台把它加进每个项目（含之后新建的项目）；技能包不分版本，同一个插件再装一次就取代旧包（`pack-content --scope home`，见 [skills-and-kits.md](../../skills/molis-plugin-dev/skills-and-kits.md)）。
 
@@ -507,7 +507,7 @@ Inbox → Pages 通过 Host 组合各插件公开能力，输入快照与幂等�
 
 ## 插件包格式与安装
 
-插件包有两种，Host 按 Manifest 的 `kind` 选读法，签名核对方式相同：带代码的是**代码包**，只有声明的是内容包。代码包是所有带代码插件的同一格式，自带、自造、创作台生成与第三方插件没有区别：代码在 ExtensionHost 里运行，拿与自带插件同一份 `PluginStartContext` 服务（`services.database`、`services.model`、`services.connections` 等），页面走同一个 `srcdoc` iframe。格式公开，任何作者都可以做，创作台只是其中一个作者。类型在 `@molis-ai/molis-work-contracts/platform/plugin`（`PLUGIN_PACKAGE_FILES`、`PluginManifest`、`PluginEffects`）；JSON 值与 schema 的类型在 `platform/json`（`JsonValue`、`JsonSchema`），SDK 的 `assertJson`、`assertJsonSchema`、`assertJsonMatches` 做核对。作者只需 contracts 和 plugin-sdk。
+插件包有两种，Host 按 Manifest 的 `kind` 选读法，签名核对方式相同：带代码的是**代码包**，只有声明的是内容包。代码包是所有带代码插件的同一格式，自带、自造、创作台生成与第三方插件没有区别：代码在 ExtensionHost 里运行，拿与自带插件同一份 `PluginStartContext` 服务（`services.database`、`services.model`、`services.connections` 等），页面走同一个 `srcdoc` iframe。格式公开，任何作者都可以做，创作台只是其中一个作者。类型在 `@molis-ai/molis-work-contracts/platform/plugin`（`PLUGIN_PACKAGE_FILES`、`PluginManifest`）；JSON 值与 schema 的类型在 `platform/json`（`JsonValue`、`JsonSchema`），SDK 的 `assertJson`、`assertJsonSchema`、`assertJsonMatches` 做核对。作者只需 contracts 和 plugin-sdk。
 
 代码包用上面的 `pack` 打，再沿既有 `sign` / `verify` 签验，见 [CLI 文档](../../tooling/plugin-cli/README.md#代码包)。
 
@@ -523,7 +523,7 @@ Inbox → Pages 通过 Host 组合各插件公开能力，输入快照与幂等�
 | `index.mjs` | 插件代码：一个自包含的 ES module，默认导出它的 `PluginDefinition`，与自带插件同一写法；只在 ExtensionHost 里运行 |
 | `client.mjs` | 可选：插件页面的脚本，一个自包含的 ES module，载入每个页面的 `srcdoc` iframe |
 
-动作、库、后台作业、设置与界面都照本手册前面各节在 Manifest 与 `PluginDefinition` 里写，和自带插件一样；操作效果用 `PluginEffects` 表达，安装确认按它列出插件会做什么。
+动作、库、后台作业、设置与界面都照本手册前面各节在 Manifest 与 `PluginDefinition` 里写，和自带插件一样；安装确认列出 Manifest 的 `permissions`（同意即授予全部），插件要用的密钥只在连接卡片里填（S-57）。
 
 **Agent 声明**：代码包的 `agent` 就是 Manifest 的标准 Agent 声明，与自带插件写的是同一种，过同一个检查（`parsePluginManifest`）；包里没有另一种角色资料写法。
 

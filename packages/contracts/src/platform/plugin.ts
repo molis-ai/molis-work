@@ -18,7 +18,6 @@ export type { PluginMaterialsClient, PluginMaterialRequest, PluginMaterialSource
 export type { PluginArtifactClient, PluginArtifactPublishInput, PluginArtifactWriter, PluginProcessItemClient, PluginProcessItemInput, PluginProcessItemHead, PluginConsumableVersion, PluginConsumableFilter } from "./plugin-artifacts.js";
 export type { PluginPackageFile, PluginAgentBody, PluginPackagePayload, PluginPackageBundle, PluginPackageSigner } from "./plugin-package.js";
 export { CONTENT_PACKAGE_FILES, PLUGIN_PACKAGE_FILES } from "./plugin-package.js";
-export type { PluginEffects } from "./plugin-effects.js";
 export * from "./plugin-events.js";
 export * from "./plugin-wiring.js";
 export * from "./plugin-agent.js";
@@ -230,18 +229,10 @@ export interface PluginExecutorHandle {
   contribution: PluginContribution;
 }
 
-/** Internal owner commit for an installed plugin with a changed SQLite declaration. */
-export interface PluginDatabaseApproval {
-  readonly installId: string;
-  readonly key: string;
-  readonly value: string;
-}
-
 export interface PluginDatabaseVersionSwitch {
   readonly previous: PluginManifest;
   readonly current: PluginInstanceRecord;
   readonly next: PluginInstanceRecord;
-  readonly approval?: PluginDatabaseApproval;
   /** Re-checks the live install and initiating authority at the commit boundary. */
   assertCurrent(): void;
 }
@@ -290,7 +281,7 @@ export interface PluginRuntimeApi {
   }): PluginLifecycleReceipt;
   /** Explicit, user-triggered replacement after version, grant and private-data preflight. */
   upgrade(input: { install_id: string; definition: PluginDefinition; deployment?: PluginDeployment; grants?: string[]; assertCurrent?: () => void;
-    assertCommitted?: () => void; previousManifest?: PluginManifest; persistApproval?: PluginDatabaseApproval }): Promise<PluginLifecycleReceipt>;
+    assertCommitted?: () => void; previousManifest?: PluginManifest }): Promise<PluginLifecycleReceipt>;
   /** Generated plugins only: restore earlier code while retaining current private data. */
   rollback(input: { install_id: string; definition: PluginDefinition }): Promise<PluginLifecycleReceipt>;
   /**

@@ -1,11 +1,10 @@
-import type { PluginDefinition, PluginEffects, PluginManifest, PluginStartContext } from '@molis-ai/molis-work-contracts/platform/plugin';
+import type { PluginDefinition, PluginManifest, PluginStartContext } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { packageAgentBodies } from './installed-agent-bodies.js';
 import type { PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import { definitionOrigin } from '@molis-ai/molis-work-plugin-runtime';
 import { codePackageDefinition } from './installed-code-definition.js';
 import type { ExtensionHost } from './extension-host/extension-host.js';
 import type { InstalledRelease } from './installed-release.js';
-import { covered } from './installed-plugin-lifecycle.js';
 
 /** What a project's installed plugins and the Home's both build their definitions from. */
 export interface InstalledDefinitionPorts {
@@ -33,8 +32,7 @@ const keyOf = (release: InstalledRelease) => JSON.stringify([release.pluginId, r
 export function installedDefinitions(ports: InstalledDefinitionPorts) {
   const definitions = new Map<string, { pluginId: string; value: PluginDefinition }>();
   return {
-    definition(release: InstalledRelease, approved: PluginEffects): PluginDefinition {
-      if (!covered(release.permissions, approved)) throw new Error('此版本的安装批准不足，请重新确认权限');
+    definition(release: InstalledRelease): PluginDefinition {
       const prior = definitions.get(keyOf(release));
       if (prior) return prior.value;
       // A content package has no code: only its declarations (Skills, roles) are held while it runs. Every other installed plugin is a

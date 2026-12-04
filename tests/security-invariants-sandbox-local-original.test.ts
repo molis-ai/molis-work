@@ -7,7 +7,6 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ORIGINAL_FILE_MAX_BYTES, ORIGINAL_RANGE_MAX_BYTES, readMaterialLocalPage, readOriginalFile, readOriginalRange, registerOriginalFile, releaseOriginalFile, trackHostPort } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginMaterialsClient, type PluginMaterialsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { codePackageServices, SERVICES_PLUGIN_ID, serviceAction, servicesCode } from "./fixtures/code-package-services.js";
 
@@ -23,7 +22,7 @@ import { simulatedPrincipal } from "./fixtures/principals.js";
 const PART = 256 * 1024;
 const PERMISSIONS = ["storage:private", "materials:read", "materials:fetch_local", "materials:original"];
 const manifest = { plugin_uuid: SERVICES_PLUGIN_ID, name: "Local and original probe", kind: "app",
-  permissions: PERMISSIONS.map(permission => ({ permission, reason: "probe" })) } as unknown as PluginManifest;
+  permissions: PERMISSIONS.map(permission => ({ permission, reason: "probe" })) };
 const ACTION = serviceAction("example.sbx.local", { permissions: ["materials:fetch_local", "materials:original"] });
 
 // The plugin's code: each method of the client, with the arguments the test gives; a missing revision is left out, as the SDK leaves it.
@@ -83,7 +82,7 @@ async function rig(t: TestContext, options: { install?: string; home?: string; p
     assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止"); },
     requireGrant: permission => { if (!state.granted) throw new ActionError("actions.forbidden", `没有 ${permission}`); } });
   const { start } = await codePackageServices(t);
-  const started = await start(CODE, { materials: client } as unknown as Partial<PluginHostServices>, { install_id: install, ...(project ? { project_id: project } : {}) });
+  const started = await start(CODE, { materials: client }, { install_id: install, ...(project ? { project_id: project } : {}) });
   const caller = (): Partial<ActionExecutionContext> => ({ permissions: ["materials:fetch_local", "materials:original"], audience: state.audience, principal: simulatedPrincipal(state.audience), signal: state.abort.signal,
     beforeEffect: () => state.beforeEffect(), ...(state.offered ? { original_file: { path: state.offered, install_id: state.offeredFor } } : {}) });
   async function call(method: Method, args: unknown[], settings: { where?: "action" | "outside" } = {}): Promise<Outcome> {
@@ -138,7 +137,7 @@ test("S-65 RAC-361 the Host's address rule decides, and a refused address is nev
     ["not a url", "material.url"], ["", "material.url"]];
   for (const [url, expected] of refusals) await r.refused(url || "(empty)", expected, "readLocalPage", [url]);
   assert.deepEqual(own.hits, [], "the Host's own port was never connected to");
-  assert.deepEqual(page.hits, [], "nor was a page refused by its scheme or its credentials");
+  assert.equal(page.hits.length, 0, "nor was a page refused by its scheme or its credentials");
   // A redirect is held to the same rule: the page answers with a private address and the Host stops there.
   await r.refused("a redirect to a private address", NOT_LOCAL, "readLocalPage", [`${page.origin}/redirect`]);
   assert.deepEqual(page.hits.map(hit => hit.split(" cookie=")[0]), ["GET /redirect"], "the redirect was fetched once and not followed");

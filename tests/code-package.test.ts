@@ -15,7 +15,8 @@ import {
   codeClientKey, codeClientRequest, installedCodeClient, readCodePackage,
 } from "@molis-ai/molis-work-app-local-host";
 
-const PLUGIN = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
+const PLUGIN = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", PUBLISHED_AT = "2026-12-03T00:00:00.000Z";
+type Release = Parameters<typeof codePackageDefinition>[0];
 
 function manifest(over: Partial<PluginManifest> = {}): PluginManifest {
   return { plugin_uuid: PLUGIN, version: "1.0.0", name: "Counter", kind: "app",
@@ -36,7 +37,7 @@ test("a code package is read into its Manifest, its code and its page, exactly a
   assert.equal(read.manifest.plugin_uuid, PLUGIN);
   assert.equal(Buffer.from(read.code).toString(), "export default {};\n");
   assert.equal(Buffer.from(read.client!).toString(), "export default () => {};\n");
-  assert.deepEqual(read.permissions, {}, "the package adds nothing to what its Manifest declares");
+  assert.equal("permissions" in read, false, "the package adds nothing to what its Manifest declares");
 });
 
 test("a code package holding a file its format has no place for, a different manifest.json, or empty code is refused", () => {
@@ -71,7 +72,7 @@ async function installed(source: string) {
   const directory = join(home, "plugin-packages", `edition-${++entries}`);
   await mkdir(directory, { recursive: true });
   await writeFile(join(directory, PLUGIN_PACKAGE_FILES.entry), source);
-  const release = { directory, packaged: { manifest: manifest(), code: { entrySha256: "test" } } } as unknown as Parameters<typeof codePackageDefinition>[0];
+  const release: Release = { pluginId: PLUGIN, directory, publishedAt: PUBLISHED_AT, packaged: { manifest: manifest(), code: { entrySha256: "test" } } };
   return codePackageDefinition(release, { host: async () => host });
 }
 
@@ -86,9 +87,14 @@ export default {
   stop() { starts = -1; },
 };\n`;
 
-const context = (project_id: string) => ({ install_id: "install-1", project_id }) as unknown as PluginStartContext;
-const action = (contribution: PluginContribution, id: string) =>
-  (contribution as unknown as { actions: Array<{ capability_id: string; handle(input?: unknown): unknown }> }).actions.find(item => item.capability_id === id)!.handle;
+const context = (project_id: string): PluginStartContext => ({ install_id: "install-1", installation_generation: "g1", provider_id: `plugin:${PLUGIN}`, plugin_id: PLUGIN,
+  version: "1.0.0", deployment: "local", grants: [], project_id, requireGrant() {} });
+/** The handler of `id`, called as the test calls it: with no caller, which the counter does not read. */
+const action = (contribution: PluginContribution, id: string): (() => unknown) => {
+  const found = contribution.actions?.find(item => item.capability_id === id);
+  assert.ok(found, `${id} is contributed`);
+  return () => found.handle(undefined as never, undefined);
+};
 
 test("each partition's instance of a code package runs its code in a worker of its own", async () => {
   const definition = await installed(COUNTER);
@@ -134,7 +140,7 @@ test("a code package's page code is served only at the address its Host handed o
   await mkdir(directory, { recursive: true });
   const source = "export default (host) => { host.ready?.(); };\n", sha = createHash("sha256").update(source).digest("hex");
   await writeFile(join(directory, PLUGIN_PACKAGE_FILES.client), source);
-  const release = (code: Record<string, string>) => ({ pluginId: PLUGIN, directory, packaged: { manifest: manifest(), code } }) as unknown as Parameters<typeof installedCodeClient>[0];
+  const release = (code: { entrySha256: string; clientSha256?: string }): Release => ({ pluginId: PLUGIN, directory, publishedAt: PUBLISHED_AT, packaged: { manifest: manifest(), code } });
   const withClient = release({ entrySha256: "e", clientSha256: sha }), key = codeClientKey(PLUGIN, sha);
   const read = (version: string | null, given: string | null, of = withClient) => installedCodeClient(of, { version, key: given });
   assert.equal(read(sha, key)?.toString(), source);

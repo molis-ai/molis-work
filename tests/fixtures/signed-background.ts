@@ -31,8 +31,11 @@ const text = { type: 'string' }, jobInput = { type: 'object', properties: { job_
 const jobOutput = { type: 'object', properties: { job_id: text, state: text, last_state: text, execution_id: text, cancelled: { type: 'boolean' } },
   required: ['job_id', 'state', 'last_state', 'execution_id', 'cancelled'] };
 
-function declaredActions(): NonNullable<PluginManifest['actions']> {
-  const action = (id: string, operation: 'query' | 'command', permissions: string[], input: object, output: object, extra: object = {}) => ({
+type Declared = NonNullable<PluginManifest['actions']>[number];
+
+function declaredActions(): Declared[] {
+  const action = (id: string, operation: 'query' | 'command', permissions: string[], input: Record<string, unknown>, output: Record<string, unknown>,
+    extra: Partial<Declared['action']> = {}): Declared => ({
     capability_id: id, version: 1, operation, action: { title: id, description: `The background fixture's ${id}.`, kind: operation === 'query' ? 'query' : 'operation',
       effect: operation === 'query' ? 'read' : 'local_write', scope: 'project', audiences: ['user', 'agent', 'workflow', 'mcp'], permissions, subject_kinds: [],
       input_schema: input, output_schema: output, ...extra } });
@@ -47,7 +50,7 @@ function declaredActions(): NonNullable<PluginManifest['actions']> {
     action(BACKGROUND_ACTIONS.release, 'command', ['storage:private'], jobInput, { type: 'boolean' }),
     action(BACKGROUND_ACTIONS.inspect, 'query', ['jobs:read'], { type: 'object', properties: {} }, text),
     action(BACKGROUND_ACTIONS.queryStart, 'query', ['jobs:read'], jobInput, text),
-  ] as unknown as NonNullable<PluginManifest['actions']>;
+  ];
 }
 
 /**

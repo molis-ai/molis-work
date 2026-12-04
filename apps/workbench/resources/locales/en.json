@@ -6811,9 +6811,7 @@
     "workbench.settings-plugins.agreed-molis-work-plugin-ships": "Authorized by default with built-in plugin",
     "workbench.settings-plugins.agreement-revoked": "Agreement revoked",
     "workbench.settings-plugins.agreements-gave": "Agreements you gave",
-    "workbench.settings-plugins.artifact-library": "Artifact library",
     "workbench.settings-plugins.asks-no-permissions": "It asks for no permissions",
-    "workbench.settings-plugins.calls-actions": "Calls actions",
     "workbench.settings-plugins.choose-package": "Choose a package",
     "workbench.settings-plugins.choose-signed-plugin-package-before-anything-installed-see": "Choose a signed plugin package. Before anything is installed you see what it asks for and decide; choosing the file installs nothing.",
     "workbench.settings-plugins.could-not-start-error": "Could not start: {error}",
@@ -6849,17 +6847,12 @@
     "workbench.settings-plugins.plugin-uninstalled-its-data-kept-installing-same-plugin": "{plugin} is uninstalled and its data is kept; installing the same plugin again picks it up.",
     "workbench.settings-plugins.plugins-installed-project-who-signed-them-what-they": "The plugins installed in this project: who signed them, what they asked for, what they do in the background, and the agreements you gave them.",
     "workbench.settings-plugins.plugins-personal-space": "Plugins in your personal space",
-    "workbench.settings-plugins.reads-writes-nothing": "It reads and writes nothing",
     "workbench.settings-plugins.required-capabilities": "Required capabilities",
-    "workbench.settings-plugins.resources": "Resources",
     "workbench.settings-plugins.retry-start": "The plugin could not start; retry or check diagnostics",
     "workbench.settings-plugins.revoke-agreement": "Revoke agreement",
     "workbench.settings-plugins.revoke-agreement-2": "Revoke this agreement?",
     "workbench.settings-plugins.revoked-date": "Revoked on {date}",
     "workbench.settings-plugins.running": "Running",
-    "workbench.settings-plugins.saves-data": "Saves data",
-    "workbench.settings-plugins.secrets": "Secrets",
-    "workbench.settings-plugins.sends-receives-events": "Sends and receives events",
     "workbench.settings-plugins.memory-scene-after-restart": "This plugin keeps its own memories of how you work in it. It starts after you reopen Molis Work.",
     "workbench.settings-plugins.shipped-molis-work": "Shipped with Molis Work",
     "workbench.settings-plugins.signed-id": "Signed by {id}",
@@ -6872,7 +6865,6 @@
     "workbench.settings-plugins.uninstalled": "Uninstalled",
     "workbench.settings-plugins.uses-permissions": "Uses {permissions}",
     "workbench.settings-plugins.what-asks": "What it asks for",
-    "workbench.settings-plugins.what-its-code-may-do": "What its code may do",
     "workbench.settings-plugins.what-keeps-doing-background": "What it keeps doing in the background",
     "workbench.settings-plugins.withdraw": "Withdraw",
     "workbench.settings-project-manager.choose-project-configure": "Choose a project to configure",
@@ -9458,13 +9450,7 @@
     "workbench.package-install-card.reach-websites": "Reach websites",
     "workbench.package-install-card.read-public-pages": "Read any public web page",
     "workbench.package-install-card.use-keys-you-save": "Use keys you save",
-    "workbench.package-install-card.keys-named": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "{count} key: {names}",
-        "other": "{count} keys: {names}"
-      }
-    },
+    "workbench.package-install-card.uses-key-saved-in-connection-card": "Uses the key you saved in the connection card",
     "workbench.package-install-card.use-other-plugins": "Use other plugins",
     "workbench.package-install-card.work-in-background": "Work in the background",
     "workbench.package-install-card.use-connected-accounts": "Use accounts you connected",
@@ -9500,17 +9486,6 @@
     "workbench.package-install-card.into-this-project": "Into this project",
     "workbench.package-install-card.data-kept": "Data kept",
     "workbench.package-install-card.new": "New",
-    "workbench.package-install-card.one-more-step-count-keys": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "One more step: {count} key",
-        "other": "One more step: {count} keys"
-      }
-    },
-    "workbench.package-install-card.kept-only-in-this-computers-encrypted-store": "Kept only in this computer’s encrypted store",
-    "workbench.package-install-card.plugin-asks-to-use-it-never-reads-it": "The plugin asks to use it and never reads it",
-    "workbench.package-install-card.key": "Key",
-    "workbench.package-install-card.sent-in-header": "Sent in header",
     "workbench.package-install-card.background-count-things-first": {
       "plural_arg": "count",
       "forms": {
@@ -9519,9 +9494,6 @@
       }
     },
     "workbench.package-install-card.background-reason": "Background: {reason}",
-    "workbench.package-install-card.installing-starts-once-filled": "Installing starts once it’s filled",
-    "workbench.package-install-card.back": "Back",
-    "workbench.package-install-card.save-and-install": "Save and install",
     "workbench.package-install-card.not-upgrading-now": "Not now",
     "workbench.package-install-card.not-installing-now": "Not now",
     "workbench.package-install-card.agree-and-upgrade": "Agree and upgrade",
@@ -9530,7 +9502,6 @@
     "common.package-install.show-whole-area-first": "Show this whole area first",
     "common.package-install.kept-for-later": "Kept for later: the package is still here",
     "common.package-install.not-installed": "Not installed",
-    "common.package-install.type-the-key-first": "Type the key first",
     "common.package-install.package-invalid": "This package could not be read. Export it again or get a new copy from its publisher.",
     "common.package-install.signature-invalid": "The signature could not be verified. Get a new copy from its publisher.",
     "common.package-install.publisher-conflict": "Another installed plugin uses this ID. Check your installed plugins in Settings.",
@@ -9549,7 +9520,6 @@
     "workbench.package-install-specimens.molis-samples": "Molis samples",
     "workbench.package-install-specimens.first-install-into-the-project": "First install · into the project",
     "workbench.package-install-specimens.upgrade-one-more-permission-asked": "Upgrade · one more permission asked",
-    "workbench.package-install-specimens.one-more-step-the-key": "One more step · the key",
     "workbench.package-install-specimens.installing-three-steps": "Installing · three steps",
     "workbench.package-install-specimens.installed": "Installed",
     "workbench.package-install-specimens.not-installed-where-it-stopped": "Not installed · where it stopped",

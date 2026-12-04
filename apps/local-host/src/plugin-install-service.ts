@@ -15,14 +15,14 @@ import { activeLocale } from './web-locale.js';
  */
 import { randomUUID } from 'node:crypto';
 import { ActionError, requireSynchronous, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
-import { pluginErrors, type PluginEffects, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { pluginErrors, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { hostLog } from "./host-log.js";
 import { assertPackageDiscardEntry } from "./plugin-consent-settings-entry.js";
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import type { SkillInstallPreview, SkillSceneChoice } from '@molis-ai/molis-work-contracts/services/skills';
 import type { PluginInstalledView, PluginInstallPreview, PluginUninstallTarget, ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { assertIdUnowned, assertOwnedNames, declarationsNeedingConsent, keptDataRefusal, verifyPluginPackageSignature, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
-import type { InstalledRelease, PackageInstallChoices, PackageInstallSecret } from './installed-release.js';
+import type { InstalledRelease, PackageInstallChoices } from './installed-release.js';
 import type { LocalPackageSignInput } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { assertSafeManifestPatterns, readKeptPackage, type KeptPackage } from './plugin-package.js';
 import { skillInstallPreviews } from './skill-install-preview.js';
@@ -64,8 +64,6 @@ export interface PluginInstallPorts {
   packages: PluginPackageStore;
   /** Installs a release in the current project. The owner runs `complete` synchronously after refresh and authority checks, inside its compensation window. */
   installInProject(projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, choices?: PackageInstallChoices): Promise<void>;
-  /** The names of the keys already saved for a plugin where the package installs (a project, or the Home: null); never a value. A Host without it says none. */
-  savedSecrets?(projectId: string | null, pluginId: string): Promise<readonly string[]>;
   runHomeInstallation?<Result>(operation: (assertOpen: () => void) => Promise<Result>): Promise<Result>;
   presentationCatalog?(projectId: string | null): Promise<SurfaceInstallCatalog>;
   /**
@@ -121,12 +119,8 @@ export interface PluginInstallPreviewResult {
   /** Where confirming installs it: the Home (one instance for every project, which reads no project's content) or the project the person is in. */
   runtime_scope: 'home' | 'project';
   preview: PluginInstallPreview;
-  /** What the plugin's operations ask for in all: confirming approves exactly this. */
-  effects: PluginEffects;
   /** The publisher the Manifest names, and `local` when it is signed with this Home's own publisher identity (a package made on this computer). */
   publisher: { publisher_id: string; key_id: string; local?: true };
-  /** The keys the package's requests name (`effects.secretRefs`), each with whether one is saved where it installs; never a value. */
-  secrets?: Array<{ name: string; saved: boolean }>;
   /** Every Skill the package declares (its Manifest's `methods`), and in an upgrade what changed (specs/skill-packs/contract-design.md §5). */
   skills?: SkillInstallPreview[];
   /** Active plugin scenes (plus this package's own declared scene, if any) for formatting `skills` in the install review. */
@@ -163,24 +157,6 @@ export interface PluginInstallConfirmInput {
   discard_kept_data?: boolean;
   preview_id: string;
   consent: boolean;
-}
-
-/**
- * Keys the person typed in the trusted confirmation, held for the one `confirm` of their preview (the id is the Host's own random one
- * and is used up by that call). They never ride in an action's input: the confirmation's own Host route puts them here, and the
- * lifecycle seals them.
- */
-const stagedSecrets = new Map<string, { secrets: PackageInstallSecret[]; expires: number }>();
-export function stageInstallSecrets(previewId: string, secrets: readonly PackageInstallSecret[]): void {
-  const now = Date.now();
-  for (const [id, entry] of stagedSecrets) if (entry.expires <= now) stagedSecrets.delete(id);
-  if (stagedSecrets.size >= MAX_PREVIEWS) stagedSecrets.delete(stagedSecrets.keys().next().value!);
-  stagedSecrets.set(previewId, { secrets: secrets.map(secret => ({ ...secret })), expires: now + PREVIEW_TTL_MS });
-}
-function takeInstallSecrets(previewId: string): PackageInstallSecret[] {
-  const entry = stagedSecrets.get(previewId);
-  stagedSecrets.delete(previewId);
-  return entry && entry.expires > Date.now() ? entry.secrets : [];
 }
 
 export function assertInstallAuthority(caller?: InstallAuthority): void {
@@ -308,11 +284,9 @@ export class PluginInstallService {
     if (caller) await caller.beforeEffect();
     assertInstallAuthority(caller);
     const preview_id = randomUUID();
-    const refs = pkg.permissions.secretRefs ?? [], saved = refs.length && current ? await this.ports.savedSecrets?.(who.project_id, manifest.plugin_uuid) ?? [] : [];
     const view: PluginInstallPreviewResult = { preview_id, name, runtime_scope, kept_data_incompatible: Boolean(kept.home || kept.project), ...(skills.length ? { skills } : {}), ...(skill_scenes ? { skill_scenes } : {}), ...(requires.length ? { requires } : {}),
       ...(this.ports.sceneAfterRestart?.(manifest.memory_scene) ? { memory_scene_after_restart: true as const } : {}),
-      effects: pkg.permissions, publisher: { publisher_id: manifest.publisher.publisher_id, key_id, ...(this.ports.localSigner?.keyId() === key_id ? { local: true as const } : {}) },
-      ...(refs.length ? { secrets: refs.map(name => ({ name, saved: saved.includes(name) })) } : {}),
+      publisher: { publisher_id: manifest.publisher.publisher_id, key_id, ...(this.ports.localSigner?.keyId() === key_id ? { local: true as const } : {}) },
       preview: { plugin_id: manifest.plugin_uuid, version: manifest.version, trust: 'pinned', publisher_signature: manifest.publisher.signature, publisher_pinned: true,
         permissions: permissionViews(manifest, resolve), declarations: declarationsNeedingConsent(manifest, () => undefined), jobs: jobViews(manifest) } };
     const now = Date.now();
@@ -370,28 +344,16 @@ export class PluginInstallService {
   async confirm(input: PluginInstallConfirmInput, who: PreviewOwner, caller?: ActionExecutionContext, complete?: () => void): Promise<PluginInstallConfirmResult> {
     if (input.discard_kept_data === true) assertPackageDiscardEntry(caller, input.preview_id);
     const held = requireHeldPreview(this.held.get(input.preview_id), who);
-    const secrets = takeInstallSecrets(input.preview_id);
     this.held.delete(input.preview_id);
     if (input.consent !== true) throw pluginErrors.consent_required('安装前请确认插件要使用的权限');
     if (input.discard_kept_data === true) {
       if (!held.view.kept_data_incompatible) throw pluginErrors.preview_unknown('请重新查看要安装的版本');
     } else if (held.view.kept_data_incompatible) throw pluginErrors.kept_data_incompatible('这个版本无法读取上次卸载时保留的数据');
-    const chosen = this.chosen(held, secrets);
-    return this.confirmHeld(held, chosen, caller, undefined, complete);
+    // The agreement covers every permission the preview listed (install means grant, user decision 2026-11-28): there is no choice per permission.
+    return this.confirmHeld(held, caller, undefined, complete);
   }
 
-  /**
-   * What the person typed besides agreeing, checked against what the preview showed: a key only for a reference the package names.
-   * Anything else is refused before the package is kept. The agreement itself covers every permission the
-   * preview listed (install means grant, user decision 2026-11-28): there is no choice per permission.
-   */
-  private chosen(held: Held, secrets: readonly PackageInstallSecret[]): { secrets: readonly PackageInstallSecret[] } {
-    const refs = held.pkg.permissions.secretRefs ?? [];
-    if (secrets.some(secret => !refs.includes(secret.name)) || new Set(secrets.map(secret => secret.name)).size !== secrets.length) throw new ActionError('actions.input_invalid', '密钥和这个包声明的不一致');
-    return { secrets };
-  }
-
-  private async confirmHeld(held: Held, chosen: { secrets: readonly PackageInstallSecret[] }, caller?: ActionExecutionContext, assertOpen?: () => void, complete?: () => void): Promise<PluginInstallConfirmResult> {
+  private async confirmHeld(held: Held, caller?: ActionExecutionContext, assertOpen?: () => void, complete?: () => void): Promise<PluginInstallConfirmResult> {
     const { runtime_scope, publisher: { key_id } } = held.view;
     // The range the person saw is the range of the package: checked again, as another preview may have been confirmed since.
     if (scopeOf(held.pkg.manifest) !== runtime_scope) throw pluginErrors.preview_unknown('预览之后这个包的运行范围变了，请重新预览');
@@ -436,8 +398,7 @@ export class PluginInstallService {
       // The installation owner checks authority and commits the dependent owner's state inside its compensation window.
       const cleanup: Array<() => Promise<void>> = [];
       const afterInstall = (clear: () => Promise<void>) => { cleanup.push(clear); };
-      const sharedSecrets = chosen.secrets.length ? { secrets: chosen.secrets } : {};
-      const choices: PackageInstallChoices = { afterInstall, expectedKeptGeneration: inHome ? held.kept.home : held.kept.project, ...sharedSecrets,
+      const choices: PackageInstallChoices = { afterInstall, expectedKeptGeneration: inHome ? held.kept.home : held.kept.project,
         ...replaceSkillPack ? { replaceSkillPack } : {} };
       const discardScopes: InstallScope[] = [
         ...(held.kept.home ? [{ kind: 'home' as const }] : []),

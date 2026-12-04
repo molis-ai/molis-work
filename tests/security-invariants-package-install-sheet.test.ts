@@ -45,7 +45,7 @@ async function refusedWith(response: Response, status: number, code: string) {
 }
 
 interface View { kept_data_incompatible: boolean; preview_id: string; plugin_id: string; version: string; from_version: string | null; runtime_scope: string; publisher: { label: string; local: boolean };
-  permissions: Array<{ permission: string; reason: string; meaning: string | null; fresh: boolean }>; secrets: Array<{ name: string; saved: boolean }>; network: string[] }
+  permissions: Array<{ permission: string; reason: string; meaning: string | null; fresh: boolean }>; network: string[] }
 const previewed = async (response: Response): Promise<View> => { const text = await response.text(); assert.equal(response.status, 200, text); return JSON.parse(text) as View; };
 
 test("S-package-install-sheet PBU-47-1 only the outer document's page header reaches the sheet route, in the page's own project, with exactly the fields an operation takes", { timeout: 120_000 }, async t => {
@@ -78,7 +78,7 @@ test("S-package-install-sheet PBU-47-2 the sheet shows what the verified package
   // The rows are the package's own Manifest permissions (batch 113 X-2a), each with the platform's meaning of its kind.
   assert.deepEqual(view.permissions.map(row => [row.permission, row.fresh]), [["storage:private", false], ["network:api.example.test", false]]);
   for (const row of view.permissions) assert.deepEqual(Object.keys(row).sort(), ["fresh", "meaning", "permission", "reason"], `${row.permission} carries no switch`);
-  assert.deepEqual(view.secrets, []);
+  assert.equal("secrets" in view, false, "the sheet never asks for a key: keys are typed only in the connection card (S-57)");
 });
 
 // Confirming installs and starts the package, and a signed package runs only under macOS Seatbelt (`sandbox.unsupported_platform` elsewhere).
@@ -98,7 +98,8 @@ test("S-package-install-sheet PBU-47-3 a preview is confirmed only by the page w
   assert.deepEqual(first.publisher, { label: "example", local: false });
   // Another page of the same project cannot press the first page's confirmation.
   await refusedWith(await c.sheet(elsewhere, { operation: "confirm", preview_id: first.preview_id }), 404, "host.package_install.preview_unknown");
-  // A key for a reference the package does not name, or of another shape, is refused before anything is asked of the install provider.
+  // The sheet takes no key (keys are typed only in the connection card, S-57): a confirmation carrying one, of any shape, is refused
+  // before anything is asked of the install provider.
   for (const secrets of [[{ name: "other-key", header: "Authorization", value: KEY_VALUE }], [{ name: "calendar-key", value: KEY_VALUE }], "calendar-key"]) {
     const view = await previewed(await c.sheet(page, { operation: "preview", bundle: sheetPackage(publisher) }));
     await refusedWith(await c.sheet(page, { operation: "confirm", preview_id: view.preview_id, secrets }), 400, "actions.input_invalid");

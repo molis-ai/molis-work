@@ -122,7 +122,7 @@ const partitionBundle = (publisher = newPublisher(), options: { id?: string; sch
 /** The same partition package left unsigned, as a packer hands it over: nothing has parsed its Manifest before the install preview does. */
 const unsignedPartitionBundle = (publisher: ReturnType<typeof newPublisher>, options: { id: string; schema: string }) => {
   const { files, manifest } = packageFiles(publisher.identity, (files, manifest) => {
-    files[PLUGIN_PACKAGE_FILES.entry] = codeFor(manifest.plugin_uuid); resources(manifest, { id: options.id, database: { schema: options.schema } });
+    files[PLUGIN_PACKAGE_FILES.entry] = codeFor(manifest.plugin_uuid); resources(manifest, { database: { schema: options.schema } });
   }, { pluginId: options.id });
   return { payload: payloadOf(manifest, files), signature: null, publisher_key: null };
 };

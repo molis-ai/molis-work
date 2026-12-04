@@ -6,6 +6,8 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { AgentReviewRequest, AgentWriteChecker } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { sameProjectBoards } from "./board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 export type Turn = { readonly tool: string; readonly input: Readonly<Record<string, unknown>>; readonly id?: string } | { readonly text: string };
 export const write = (path: string, text: string, id?: string): Turn => ({ tool: "write", input: { path, text }, ...(id ? { id } : {}) });
@@ -26,7 +28,7 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checkers
   const root = await mkdtemp(join(tmpdir(), "after-write-")), project = join(root, "project");
   await mkdir(project);
   const requests: Array<{ messages: unknown[]; tools?: Array<{ name: string }> }> = [];
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
     const turn = setup.turns[requests.length - 1] ?? say("done"), events: string[] = [], number = requests.length;
     const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -45,8 +47,8 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checkers
   });
   const queue = new AgentReviewQueue();
   let authorized = true;
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "molis.after-write.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only",
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.after-write.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only",
     checks: { workspaceAt: async (projectId, path) => authorized && projectId === OWNER.project_id && path === project ? "app" : undefined } });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   if (setup.checkers?.length) await adapter.writeCheckers.save(OWNER.project_id, "app", 0, setup.checkers.map(kept));

@@ -137,7 +137,7 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
       const title = typeof input.title === "string" ? input.title.slice(0, 200) : "", text = typeof input.text === "string" ? input.text : "";
       if (!title || !text || text.length > 200_000) throw new ActionError("actions.input_invalid", "请写好标题与正文");
       const station = typeof input.station === "string" && input.station ? input.station : PLATFORM_RECEIVE_STATION;
-      if (station === PLATFORM_RECEIVE_STATION) return { status: 200, body: await invokePersonPageAction(host, project, SHELF_ADMIT_ACTION as ActionDefinition, { title, text }, controller.signal) as object };
+      if (station === PLATFORM_RECEIVE_STATION) return { status: 200, body: await invokePersonPageAction(host, project, { ...SHELF_ADMIT_ACTION, provider_id: PLATFORM_RECEIVE_STATION } as ActionDefinition, { title, text }, controller.signal) as object };
       const source = input.source as { kind?: unknown; id?: unknown } | undefined;
       if (typeof source?.kind !== "string" || typeof source.id !== "string" || !SUBJECT_PART.test(source.kind) || !SUBJECT_PART.test(source.id)) throw new ActionError("actions.input_invalid", "要说明放的是哪一件");
       const converted = await invokePersonPageAction(host, project, placementActions.convert, { source: { kind: source.kind, id: source.id, project_id: project.project_id },

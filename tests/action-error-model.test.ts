@@ -39,6 +39,14 @@ const STATUS = {
   cancelled: 499, internal: 500, upstream: 502, unavailable: 503, timeout: 504,
 } as const satisfies Record<ActionErrorKind, number>;
 
+/** The runtime's other size limits under the pool's code (`@prologue/sdk` resources, intake, materials, model response). */
+const POOL_FULL_LOOKALIKES = [
+  "RESOURCE_LIMIT_EXCEEDED: A single resource may not exceed 1048576 bytes.",
+  "RESOURCE_LIMIT_EXCEEDED: Only 64 staged resources may be open at once.",
+  "RESOURCE_LIMIT_EXCEEDED: An intake batch may hold at most 50 items.",
+  "RESOURCE_LIMIT_EXCEEDED: The model response is over the 8388608-byte ceiling; nothing was kept.",
+];
+
 test("every kind answers one status, and no two kinds share one", () => {
   assert.equal(new Set(Object.values(STATUS)).size, Object.keys(STATUS).length);
   for (const [kind, status] of Object.entries(STATUS)) {
@@ -434,12 +442,17 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
     ["/overflow", 500, { error: "MODEL_CONTEXT_OVERFLOW: prompt too long", code: "actions.execution_failed" }, "common.error.model-context-overflow"],
     ["/expired", 403, { error: "Account session has expired", code: "account.login_required" }, "common.error.account-session-expired"],
     ["/busy", 503, { error: "SQLITE_BUSY: database is locked", code: "storage.owner.busy" }, "common.error.storage-busy"],
+    ["/reconcile", 500, { error: "EFFECT_RECONCILE_REQUIRED: The MODEL_TIMEOUT write timed out", code: "actions.execution_failed" }, "common.error.outcome-unknown"],
+    ["/protected", 500, { error: "ROOT_PATH_PROTECTED: That path is read-only on this authorized root.", code: "actions.execution_failed" }, "common.error.path-protected"],
+    ["/lease", 500, { error: "STORAGE_UNAVAILABLE: The lease store could not be written.", code: "actions.execution_failed" }, "common.error.storage-unavailable"],
+    ["/pool-full", 500, { error: "RESOURCE_LIMIT_EXCEEDED: Publishing these resources would pass the total capacity limit.", code: "actions.execution_failed" }, "common.error.runtime-room-full"],
   ];
+  const lookalikes = POOL_FULL_LOOKALIKES.map((error, at) => [`/size-${at}`, { error, code: "actions.execution_failed" }] as const);
   const server = await serveNativeHttp(async (_request, response, url) => {
     const locale = (url.searchParams.get("locale") ?? "zh") as "zh" | "en" | "ja";
-    const entry = runtimeChecks.find(([path]) => path === url.pathname);
-    if (!entry) return false;
-    runWithLocale(locale, () => sendLocalWebJson(response, entry[1], entry[2]));
+    const entry = runtimeChecks.find(([path]) => path === url.pathname), lookalike = lookalikes.find(([path]) => path === url.pathname);
+    if (!entry && !lookalike) return false;
+    runWithLocale(locale, () => entry ? sendLocalWebJson(response, entry[1], entry[2]) : sendLocalWebJson(response, 500, lookalike![1]));
     return true;
   });
   try {
@@ -449,6 +462,10 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
         for (const [path, , , key] of runtimeChecks) {
           const res = await server.post(`${path}?locale=${locale}`, "{}");
           assert.equal(res.body.error, packs[locale].messages[key], `${phase}:${locale}:${key} matches workbench/${locale}.json verbatim`);
+        }
+        for (const [path] of lookalikes) {
+          const res = await server.post(`${path}?locale=${locale}`, "{}");
+          assert.notEqual(res.body.error, packs[locale].messages["common.error.runtime-room-full"], `${phase}:${locale}:${path} is not read as a full pool`);
         }
       }
     }
@@ -475,15 +492,23 @@ test("classifyPrologueStopReason is the single canonical stop-category classifie
     ["CONTEXT_COMPACTION_FAILED", "compaction-failed"],
     ["护栏 safety 自身出错，已按绊停处理", "guardrail-error"],
     ["被护栏 safety 拦下：policy", "guardrail"],
-    ["连续 3 次调用都没有成功，这一轮先停在这里", "circuit-breaker"],
     ["已取消", "cancelled"],
     ["stopped", "stopped"],
     ["RUNTIME_INTERNAL_CRASH", "model-error"],
+    // Prologue #235: a write that timed out or an owner-gated tool that failed ends the run in reconcile-required.
+    ["EFFECT_RECONCILE_REQUIRED: The write timed out; its outcome is unknown.", "outcome-unknown"],
+    ["ROOT_PATH_PROTECTED: That path resolves to a credential file and is not reachable through the workspace.", "path-protected"],
+    ["STORAGE_UNAVAILABLE: The lease store could not be read.", "storage-unavailable"],
+    // What the Home handles at once filled the pool: only the pool's own messages name the total capacity.
+    ["RESOURCE_LIMIT_EXCEEDED: Publishing this resource would pass the total capacity limit.", "room-full"],
+    ["RESOURCE_LIMIT_EXCEEDED: Publishing this batch would pass the total resource capacity limit.", "room-full"],
     ["ordinary domain message", null],
   ];
   for (const [reason, expected] of cases) {
     assert.equal(classifyPrologueStopReason(reason), expected, reason);
   }
+  // The runtime's other size limits share the code and keep their earlier words.
+  for (const reason of POOL_FULL_LOOKALIKES) assert.notEqual(classifyPrologueStopReason(reason), "room-full", reason);
 });
 
 test("GET /api/agent/reviews guarantees stable structured field.key on tool-operation review documents", async () => {

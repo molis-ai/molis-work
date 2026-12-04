@@ -7,6 +7,8 @@ import { validateMolisWorkMcpLauncher } from "@molis-ai/molis-work-app-mcp";
 import { INTEGRATION_OWNER, integrationResult } from "./runtime-integration-contract.js";
 import { RUNTIME_INTEGRATION_RECEIPT_FILE } from "./runtime-integration-receipt.js";
 import { readVersionedFile } from "@molis-ai/molis-work-storage";
+import { absoluteSearchPath } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
 import { readInstalledRelease } from "./home-files.js";
 import type { RuntimeIntegrationServiceOptions, PreparedPlan, RuntimeIntegrationDetection, SupportedRuntimeId, RuntimeIntegrationAction, RuntimeIntegrationPlan, RuntimeIntegrationConfirmation, RuntimeIntegrationResult, RuntimeAdapter, RuntimeSnapshot, ConfigInspection, InstalledArtifacts, IntegrationReceipt, RuntimeConnectionState } from "./runtime-integration-contract.js";
 import { ADAPTERS, adapterFor } from "./runtime-config-adapters.js";
@@ -201,7 +203,8 @@ export class RuntimeIntegrationService {
       return await canExecute(configured) ? path.resolve(configured) : null;
     }
     const pathEnvironment = this.options.pathEnvironment ?? process.env.PATH ?? "";
-    for (const directory of pathEnvironment.split(path.delimiter).filter(Boolean)) {
+    // Only absolute entries are searched (C-06), the same rule as `resolveLocalExecutable`; the names stay inner so the first directory wins.
+    for (const directory of absoluteSearchPath(pathEnvironment, LOCAL_SEARCH_PATH_SYNTAX).split(path.delimiter).filter(Boolean)) {
       for (const executable of adapter.executableNames) {
         const candidate = path.resolve(directory, executable);
         if (await canExecute(candidate)) return candidate;

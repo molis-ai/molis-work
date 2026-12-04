@@ -232,8 +232,9 @@ for (const route of ["own", "consumed"] as const) {
   test(`S18-SCENE-NESTED ${route}: read callbacks allow queries but refuse writes and metered queries`, async t => {
     const fixture = await setup(t), { state } = fixture;
     state.nested = { route, operation: "query" }; state.scrubControl = true;
-    const references = [judgment, ...(["query", "command", "paid"] as const).map(operation => nestedDefinition("own", operation))];
-    const caller = { ...fixture.caller(), allowed_actions: references.map(value => ({ capability_id: value.capability_id, version: value.version })),
+    // W1-f: a grant without a provider admits only platform providers, so each grant names its provider (the probe plugin's own actions name it).
+    const references = [{ ...judgment, provider_id: "scene-judgment" }, ...(["query", "command", "paid"] as const).map(operation => ({ ...nestedDefinition("own", operation), provider_id: ID }))];
+    const caller = { ...fixture.caller(), allowed_actions: references.map(value => ({ capability_id: value.capability_id, version: value.version, provider_id: value.provider_id })),
       allowed_capability_ids: references.map(value => value.capability_id) };
     assert.equal((await fixture.actions.targets(caller)).length, 1);
     assert.deepEqual(caller.permissions, [PERMISSION]);

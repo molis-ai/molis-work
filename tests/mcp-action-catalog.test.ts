@@ -110,6 +110,21 @@ test("assembleMcpCatalog lists exactly the granted actions that are available no
   }
 });
 
+test("W1-f: a name two providers share is listed under each provider, the platform tools stay, and assembling never fails", () => {
+  const invoke = functionViews.find(view => view.capability_id === functionsActions.invoke.capability_id)!;
+  const twin: ActionView = { ...invoke, provider: { provider_id: "a-twin-provider", title: "Twin", kind: "system" } };
+  const actions = [...functionViews, twin];
+  const catalog = assembleMcpCatalog({ audience: "runtime", actions, actionToolName: molisWorkActionToolName, locale: "zh-CN",
+    authorized_actions: actions.map(reference) });
+  const qualified = (view: ActionView) => molisWorkActionToolName({ capability_id: `${view.provider.provider_id}.${view.capability_id}`, version: view.version });
+  for (const tool of RUNTIME_MCP_TOOLS) assert.ok(names(catalog).includes(tool.name), `platform tool ${tool.name} is still listed`);
+  assert.ok(names(catalog).includes(qualified(invoke)) && names(catalog).includes(qualified(twin)));
+  assert.equal(names(catalog).includes(molisWorkActionToolName(invoke)), false, "the shared plain name goes to neither");
+  assert.match(catalog.tools.find(tool => tool.name === qualified(twin))!.description ?? "", /提供方：Twin$/);
+  for (const view of functionViews.filter(view => view !== invoke)) assert.ok(names(catalog).includes(molisWorkActionToolName(view)), "unshared names are unchanged");
+  assert.equal(new Set(names(catalog)).size, names(catalog).length, "every listed name is one tool");
+});
+
 test("Pages Forms Dataset PPT actions take no identity fields: the project comes from the connection", () => {
   for (const view of creativeViews) {
     const properties = view.action.input_schema.properties ?? {};

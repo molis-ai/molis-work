@@ -4,6 +4,7 @@ import {
   type WorkflowChain,
   type WorkflowInstance,
   type WorkflowInstanceStatus,
+  type WorkflowInstanceSummary,
   type WorkflowStepItem,
   type WorkflowStep,
   advanceInstance,
@@ -135,9 +136,15 @@ export class WorkflowsStore {
     this.db.run("UPDATE workflows SET deleted = 1, updated_at = ? WHERE workflow_id = ?", [new Date().toISOString(), workflowId]);
   }
 
-  instances(workflowId: string): WorkflowInstance[] {
+  /**
+   * The workflow's runs as its list shows them. SQLite leaves each step's received content and returned value behind, so a workflow
+   * with many runs of large results is not read whole; `instance()` reads one run in full.
+   */
+  instances(workflowId: string): WorkflowInstanceSummary[] {
     this.get(workflowId);
-    return this.rows<InstanceRow>("SELECT * FROM instances WHERE workflow_id = ? ORDER BY created_at DESC, rowid DESC", [workflowId]).map(row => fromInstanceRow(row, this.partition));
+    return this.rows<InstanceRow>(`SELECT instance_id, workflow_id, title, status, current, chain_json, created_at, updated_at,
+      (SELECT json_group_array(json_remove(step.value, '$.payload', '$.result')) FROM json_each(instances.steps_json) AS step) AS steps_json
+      FROM instances WHERE workflow_id = ? ORDER BY created_at DESC, rowid DESC`, [workflowId]).map(row => fromInstanceRow(row, this.partition));
   }
 
   instance(instanceId: string): WorkflowInstance {

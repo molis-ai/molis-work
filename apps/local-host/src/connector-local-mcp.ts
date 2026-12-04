@@ -7,8 +7,9 @@ import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connect
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { connectorProtocolSecrets, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
-import { McpProcessGroupTransport } from "./connector-mcp-stdio.js";
+import { McpProcessGroupTransport, startupCodeVariableRefused } from "./connector-mcp-stdio.js";
 import { PRODUCT_VERSION } from "./product-version.js";
+import { isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 
 export interface LocalMcpLaunch {
   executable: string;
@@ -26,11 +27,13 @@ export interface LocalMcpConfiguration extends ConnectorProtocolConfiguration {
   installation_id?: string;
 }
 const invalid = () => connectorErrors["connector.mcp.configuration"]("本地 MCP 的程序、参数、工作目录或环境变量无效，请重新准备接入");
-// A runtime reads options, module paths and start-up code from its own family of names (JDK_JAVA_OPTIONS, CLASSPATH, PERL5LIB, RUBYLIB,
-// PYTHONUSERBASE, NODE_EXTRA_CA_CERTS, DOTNET_STARTUP_HOOKS, PHP_INI_SCAN_DIR, LUA_INIT, NPM_CONFIG_SCRIPT_SHELL…), and new ones appear
-// between releases: each family is refused by its prefix, not name by name. ZDOTDIR and GCONV_PATH are one-off shell and glibc start-up
-// hooks, so they are named.
-const reservedEnvironment = /^(?:PATH|HOME|SHELL|ENV|BASH_ENV|CLASSPATH|_JAVA_OPTIONS|JAVA_.*|JDK_.*|PYTHON.*|PERL.*|RUBY.*|NODE_.*|LD_.*|DYLD_.*|DOTNET_.*|PHP.*|LUA_.*|NPM_CONFIG_.*|ZDOTDIR|GCONV_PATH)$/u;
+// The launch sets PATH itself (from runtime_path), and HOME and SHELL are the person's, so a declaration cannot name them. Variables a
+// runtime acts on at start-up are C-06's one block list (`isStartupCodeVariable`) and are refused by name.
+const platformEnvironment = new Set(["PATH", "HOME", "SHELL"]);
+// On top of that list, a runtime's whole family of names is refused by its prefix, not name by name: a runtime reads options, module paths
+// and start-up code from its own family (CLASSPATH, PERL5LIB, NODE_EXTRA_CA_CERTS, PHP_INI_SCAN_DIR…), and new ones appear between
+// releases (the person chose to keep the whole family refused, 2026-12-03).
+const runtimeFamilyEnvironment = /^(?:CLASSPATH|JAVA_.*|JDK_.*|PYTHON.*|PERL.*|RUBY.*|NODE_.*|DOTNET_.*|PHP.*|LUA_.*|NPM_CONFIG_.*)$/u;
 
 export function businessMcpRequestId(message: unknown): RequestId | undefined {
   if (isJSONRPCRequest(message) && (message.method === "tools/call" || message.method === "resources/read")) return message.id;
@@ -82,7 +85,10 @@ export function watchMcpStdioDispatch(transport: Transport, current: () => McpDi
 /** Persist canonical paths, so a later symlink change cannot redirect a previously selected launch. */
 export function validateLocalMcpLaunch(input: LocalMcpLaunch): LocalMcpLaunch {
   if (!isAbsolute(input.executable) || !isAbsolute(input.cwd) || input.args.length > 64 || input.args.some(arg => typeof arg !== "string" || arg.length > 8192 || arg.includes("\0"))) throw invalid();
-  if (input.environment_names.length > 32 || new Set(input.environment_names).size !== input.environment_names.length || input.environment_names.some(name => !/^[A-Z_][A-Z0-9_]{0,99}$/u.test(name) || reservedEnvironment.test(name))) throw invalid();
+  if (input.environment_names.length > 32 || new Set(input.environment_names).size !== input.environment_names.length || input.environment_names.some(name => !/^[A-Z_][A-Z0-9_]{0,99}$/u.test(name) || platformEnvironment.has(name))) throw invalid();
+  const startupCode = input.environment_names.find(isStartupCodeVariable);
+  if (startupCode) throw startupCodeVariableRefused(startupCode);
+  if (input.environment_names.some(name => runtimeFamilyEnvironment.test(name))) throw invalid();
   try {
     const executable = realpathSync(input.executable), cwd = realpathSync(input.cwd);
     if (!statSync(executable).isFile() || !statSync(cwd).isDirectory()) throw invalid();

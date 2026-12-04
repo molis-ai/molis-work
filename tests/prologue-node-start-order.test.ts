@@ -8,6 +8,11 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, languageServersFrom } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+
+/** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */
+const findProgram = (name: string): string | null => resolveLocalExecutable(name, process.env.PATH ?? "");
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
@@ -18,13 +23,13 @@ test("W4-06-01: refusing overlapping child directories leaves no durable plan or
   await mkdir(parent);
   const app = { appId: "c4f281cc-b800-4cd1-a0c1-49f31f035569", appVersion: "1.0.0" };
   let credentialExchanges = 0;
-  const adapter = await createPrologueNodeAdapter({ app, storageRoot, reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot, reviewQueue: new AgentReviewQueue(),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => { credentialExchanges++; return "test-only"; } });
   try {
     const host = new AgentHost(); host.register(adapter);
     const manifest = structuredClone(codingAgentManifest), role = manifest.roles.find(role => role.role_id === "coordinator")!;
     role.subagent_workspaces = "required"; role.execution = "read-only";
-    role.host_tools = ["read-file", "dispatch-subagent", "await-subagents", "board-read", "board-report"];
+    role.host_tools = ["read-file", "dispatch-subagent", "await-subagents", "board-read", "board-open", "board-report"];
     const writer = manifest.prompts?.find(prompt => prompt.prompt_id === "coding-writer");
     assert.ok(writer);
     manifest.subagents!.roles = [{ role_id: writer.prompt_id, version: writer.version, name: "独立写入", execution: "text-edit", host_tools: ["read-file", "write"] }];
@@ -48,14 +53,15 @@ test("W4-06-01: refusing overlapping child directories leaves no durable plan or
 test("RT-1/2 the Node adapter releases each round once, including a terminal event replayed before setup completes", async () => {
   for (const [type, end, letterEnd] of [
     ["completed", "completed", "completed"], ["failed", "failed", "failed"], ["cancelled", "stopped", "delivered"],
-    ["tripped", "stopped", "stopped"], ["circuit-tripped", "stopped", "stopped"],
-  ] as const) for (const registration of ["registered", "begin-fails", "handoff-fails", "no-inbox"]) {
+    ["tripped", "stopped", "stopped"],
+  ] as const) for (const registration of ["registered", "begin-fails", "no-inbox"]) {
     const projectDirectory = registration === "no-inbox" ? undefined : "/tmp/fixture";
     const state = createRoundState(), actionController = new AbortController();
     const runRef = { kind: "run", id: "round", revision: 1 } as const, session = { ref: { kind: "session", id: "holder", revision: 1 } as const };
     const listeners = new Set<(event: { type: string }) => void>();
     const run = { ref: runRef, subscribe(listener: (event: { type: string }) => void) { listeners.add(listener); return () => listeners.delete(listener); } };
     const emit = () => { for (const listener of listeners) listener({ type }); };
+    let begun = false, cellReleases = 0;
     const releases: unknown[] = [], letter = { ref: { id: "question" }, state: "delivered", kind: "request", awaitReply: true };
     let letterEvent = "delivered", note = "";
     const runtime = { readClock: async () => ({ wallTimeMs: 1 }), hooks: { register() {} }, delivery: {
@@ -64,39 +70,49 @@ test("RT-1/2 the Node adapter releases each round once, including a terminal eve
       flush: async () => {},
     } };
     const messages = createSessionMessages(runtime as never, {} as never);
-    const deps = { state, options: {}, messages, index: { update: async () => {} }, surfaces: () => ({ releaseRun: () => releases.push("surface-run") }),
-      stepBoards: { follow() {}, unfollow: () => releases.push("board") }, workGraphs: { ended: (_run: unknown, _session: unknown, event: string) => releases.push(["graph", event]) },
-      waitsPort: { queueTakenOver: async () => { if (registration === "handoff-fails") throw new Error("handoff unavailable"); } },
-      projectWork: { begin: async () => { if (registration === "begin-fails") throw new Error("board unavailable"); return "job"; },
-        projectId: async () => "board", end: async (project: string, id: string, phase: string) => { releases.push([project, id, phase]); } } };
+    const expired: unknown[][] = [];
+    const deps = { state, options: {}, messages, index: { update: async () => {} }, roundResources: { expire: async (refs: readonly unknown[]) => { expired.push([...refs]); }, close() {} }, surfaces: () => ({ releaseRun: () => releases.push("surface-run") }),
+      stepBoards: { follow() {}, unfollow: () => releases.push("board") }, workGraphs: { ended: (_run: unknown, event: string) => releases.push(["graph", event]) },
+      conversationBoards: { project: { begin: async () => { if (registration === "begin-fails") throw new Error("board unavailable"); begun = true; },
+      ended: async () => { cellReleases++; } } } };
     const guard = { reader: "person" as const, writing: true, business: true, task: "", materials: [], runs: new Map([["round", { held: new Set<"announce">(["announce"]), announcedAt: 0 }]]) };
     state.stopGuards.set("holder", guard);
     watchRoundFacts(state, run, true);
-    const input = { session_id: "holder", queued_work_id: "job" };
+    const input = { session_id: "holder" };
     const at = { session, started: { run, control: { state: "running" } }, actionController, attemptIndex: 0, stepBoard: { ref: { id: "board" } },
-      projectDirectory, project: "project", hasActions: true, scopePaths: [],
+      projectDirectory, project: "project", hasActions: true, scopePaths: [], stopping: () => false,
       surface: { noteRun() {}, release: async (phase: string) => { releases.push(["surface", phase]); } },
       actionReviews: { releaseRun: () => true }, codeIntelligence: { close: async () => { releases.push("lsp"); } }, onAborted() {} };
     const lifecycle = watchRoundLifecycle(deps as never, input as never, at as never);
     assert.equal(lifecycle.isSettled(), false);
+    // What the round published: a large tool output for its own work, a small result kept inline, and a stored command receipt.
+    const output = { kind: "resource", id: "large-output" };
+    for (const event of [{ type: "tool-result", resourceRef: output }, { type: "tool-result" }, { type: "command-receipt", receiptRef: { kind: "resource", id: "receipt" } }]) {
+      for (const listener of listeners) listener(event);
+    }
     emit();
-    await attachStartedRound(deps as never, input as never, { title: "fixture" } as never, at as never);
+    await attachStartedRound(deps as never, input as never, at as never);
     assert.equal(state.liveSessions.get("holder"), projectDirectory ? "round" : undefined);
-    const workStarted = registration === "registered" || registration === "handoff-fails";
-    assert.equal(state.runWork.has("round"), workStarted, registration);
+    // What the round covers goes on its conversation's scope; a failed save leaves the round running (a courtesy to the other conversations).
+    assert.equal(begun, registration === "registered", registration);
     lifecycle.markReady(); emit(); lifecycle.dispose("cancelled");
     assert.equal(lifecycle.isSettled(), true);
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal(listeners.size, 0, "CORE-11: lifecycle and round-facts subscriptions detach after terminal event");
-    assert.deepEqual(releases, ["lsp", "board", ["graph", type], ["surface", end], "surface-run", ...(workStarted ? [["project", "job", end]] : [])], type);
+    assert.deepEqual(releases, ["lsp", "board", ["graph", type], ["surface", end], "surface-run"], type);
+    // Only the round's own large output gets the retention window; the stored receipt is never set to expire, so the
+    // conversation reads it back after the window as before.
+    assert.deepEqual(expired, [[output]], type);
     assert.equal(actionController.signal.aborted, true);
-    assert.deepEqual([state.liveSessions.size, state.runWork.size, state.activeRuns.size, state.runRefs.size, state.actionControllers.size], [0, 0, 0, 0, 0]);
+    assert.deepEqual([state.liveSessions.size, state.activeRuns.size, state.runRefs.size, state.actionControllers.size], [0, 0, 0, 0]);
     if (type === "completed") assert.equal(endedOnPromise(state, "round", "holder"), true, "the completed view consumes its final guard facts");
     assert.deepEqual([state.roundFacts.size, guard.runs.size], [0, 0]);
     assert.equal(letterEvent, projectDirectory ? letterEnd : "delivered", registration);
+    // The round held its conversation's project cell. One that finished lets go of it once, so whoever queued behind can start;
+    // one that was stopped leaves the cell as it was, so what it had in hand waits for the person's next step (S-18, C-09).
+    assert.equal(cellReleases, projectDirectory && (type === "completed" || type === "failed") ? 1 : 0, `${type} ${registration}`);
     if (projectDirectory && type === "failed") assert.equal(note, "mail.recipient_failed");
     if (projectDirectory && type === "tripped") assert.equal(note, "mail.recipient_tripped");
-    if (projectDirectory && type === "circuit-tripped") assert.equal(note, "mail.recipient_circuit_tripped");
   }
 });
 
@@ -106,11 +122,11 @@ test("CORE-01 CORE-16: setup failure before startAgentRun cleans up code-intelli
   const fakeLsp = join(fileURLToPath(new URL(".", import.meta.url)), "fixtures/fake-format-lsp-server.mjs");
   const app = { appId: "8e54560e-cd49-40b3-b43e-599ffc9f28f1", appVersion: "1.0.0" };
   let credentialCalls = 0;
-  const adapter = await createPrologueNodeAdapter({
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
     app,
     storageRoot,
     reviewQueue: new AgentReviewQueue(),
-    codeIntelligence: { servers: languageServersFrom({ servers: [{ extensions: [".go"], command: process.execPath, args: [fakeLsp], languageId: "go" }] }) },
+    codeIntelligence: { findProgram, servers: languageServersFrom({ servers: [{ extensions: [".go"], command: process.execPath, args: [fakeLsp], languageId: "go" }] }) },
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => { credentialCalls++; throw new Error("setup-credential-boom"); },
   });

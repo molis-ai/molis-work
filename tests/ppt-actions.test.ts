@@ -28,24 +28,24 @@ test("PPT actions share records, typed slides, colors and export", async t => {
   // A project named in the input is dropped before the handler: the presentation is made in the caller's own project, which b cannot read.
   const claimed = (await f.bound.invoke(actions.create, { project_id: "b" } as never)).presentation;
   assert.equal((await invoke("get", { id: claimed.id })).presentation.id, claimed.id);
-  await invoke("delete", { id: claimed.id, expected_version: claimed.version });
-  presentation = (await invoke("update", { id, slides, color_primary: "#B34D32", color_background: "#FCFCFB", color_text: "#292A2E", expected_version: presentation.version })).presentation;
+  await invoke("delete", { id: claimed.id });
+  presentation = (await invoke("update", { id, slides, color_primary: "#B34D32", color_background: "#FCFCFB", color_text: "#292A2E" })).presentation;
   assert.deepEqual(presentation.slides,slides); assert.equal(presentation.color_primary,"#b34d32");
   const originalVersion=presentation.version;
   for (const patch of [{color_primary:"red"},{slides:[]},{slides:[{id:"same"},{id:"same"}]},{slides:[{bullets:[3]}]}]) {
     await assert.rejects(f.bound.invoke(actions.update,{id,...patch} as never));
     assert.equal((await invoke("get",{id})).presentation.version,originalVersion);
   }
-  for(const action of [actions.update,actions.export,actions.delete,actions.promote]) await assert.rejects(f.bound.invoke(action,{id,expected_version:1}),{code:"ppt.conflict"});
-  const exported=await f.bound.invoke(actions.export,{id,expected_version:originalVersion});
+  await assert.rejects(f.bound.invoke(actions.update,{id,expected_version:1}),{code:"ppt.conflict"});
+  const exported=await f.bound.invoke(actions.export,{id});
   assert.equal(exported.filename,'季度演示.json');assert.equal(exported.mime_type,'application/json');assert.deepEqual(JSON.parse(exported.content),presentation);
-  const published=await invoke("promote",{id,expected_version:originalVersion});
+  const published=await invoke("promote",{id});
   await f.host.withProject(f.ref,runtime=>assert.deepEqual((runtime.artifacts.query.getArtifactVersion(f.ref.project_id,published.artifact)!.payload as any).slides,slides));
   const store=openPptStore(f.home, 'b');let foreign:string;
   try{foreign=store.create({}).id;}finally{store.close();}
   for(const action of [actions.get,actions.export,actions.delete])await assert.rejects(f.bound.invoke(action,{id:foreign}),{code:'ppt.not_found'});
   await f.host.closeProject(f.ref); assert.deepEqual((await invoke('get',{id})).presentation,published.presentation);
-  await invoke('delete',{id,expected_version:published.presentation.version}); assert.deepEqual((await invoke('list')).presentations,[]);
+  await invoke('delete',{id}); assert.deepEqual((await invoke('list')).presentations,[]);
   const another=await fixture(t);assert.deepEqual((await another.bound.invoke(actions.list,{})).presentations,[]);
 });
 
@@ -60,7 +60,7 @@ test("PPT reads a stored presentation without rewriting slides, colors or artifa
     assert.deepEqual(record.slides,slides);assert.equal(record.color_background,'#FFFFFF');assert.equal(record.version,8);assert.equal(record.artifact_version,3);
     assert.equal(record.created_at,'2025-01-01');assert.equal(record.publication_pending,undefined);
     assert.deepEqual(JSON.parse((await f.bound.invoke(actions.export,{id:'old'})).content),record);
-    const changed=(await f.bound.invoke(actions.update,{id:'old',description:'新说明',expected_version:8})).presentation;
+    const changed=(await f.bound.invoke(actions.update,{id:'old',description:'新说明'})).presentation;
     assert.deepEqual(changed.slides,slides);assert.equal(changed.artifact_id,'ppt-old');assert.equal(changed.artifact_version,3);
   }finally{db.close();}
 });
@@ -78,9 +78,9 @@ test("BSH-03 PPT refuses the joined row write and the next pin uses the edited d
     assert.equal(await host.withProject(ref, ({ artifacts }) => artifacts.query.latestArtifactVersion(ref.project_id, "ppt-" + id)), null);
     db.exec("DROP INDEX fail_publication");
   } finally { db.close(); }
-  const edited = (await bound.invoke(actions.update, { id, title: "Later edit", slides, expected_version: presentation.version })).presentation;
+  const edited = (await bound.invoke(actions.update, { id, title: "Later edit", slides })).presentation;
   await host.closeProject(ref);
-  const pinned = await bound.invoke(actions.promote, { id, expected_version: edited.version });
+  const pinned = await bound.invoke(actions.promote, { id });
   assert.equal(pinned.recovered, false);
   assert.equal(pinned.artifact.version, 1);
   assert.equal(pinned.presentation.title, "Later edit");
@@ -94,19 +94,31 @@ test("BSH-03 PPT refuses the joined row write and the next pin uses the edited d
 test("PPT outline: pasted Markdown becomes slides locally; the model path needs a text model", async t => {
   const f = await fixture(t);
   const { presentation: created } = await f.bound.invoke(actions.create, {});
-  const outlined = await f.bound.invoke(actions.outline, { id: created.id, text: "# 季度回顾\n## 结果\n- 收入 +12%\n- 成本持平\n> 先讲结果\n## 计划\n- 试用两周", expected_version: created.version });
+  const outlined = await f.bound.invoke(actions.outline, { id: created.id, text: "# 季度回顾\n## 结果\n- 收入 +12%\n- 成本持平\n> 先讲结果\n## 计划\n- 试用两周" });
   assert.equal(outlined.slide_count, 2);
   // An untitled deck takes the outline's title; its one blank page is filled rather than kept.
   assert.equal(outlined.presentation.title, "季度回顾");
   assert.deepEqual(outlined.presentation.slides.map(slide => slide.title), ["结果", "计划"]);
   assert.deepEqual(outlined.presentation.slides[0]!.bullets, ["收入 +12%", "成本持平"]);
   assert.equal(outlined.presentation.slides[0]!.notes, "先讲结果");
-  const appended = await f.bound.invoke(actions.outline, { id: created.id, text: "## 风险\n- 供应", expected_version: outlined.presentation.version });
+  const appended = await f.bound.invoke(actions.outline, { id: created.id, text: "## 风险\n- 供应" });
   assert.deepEqual(appended.presentation.slides.map(slide => slide.title), ["结果", "计划", "风险"]);
   const replaced = await f.bound.invoke(actions.outline, { id: created.id, text: "## 只剩这页\n- 一条", replace: true });
   assert.deepEqual(replaced.presentation.slides.map(slide => slide.title), ["只剩这页"]);
+  // B2 PP1: a deck has no page cap; a 45-page outline lands whole and still appends past 40 (decision 70).
+  const long = Array.from({ length: 45 }, (_, i) => `## 第 ${i + 1} 页\n- 要点`).join("\n");
+  const big = await f.bound.invoke(actions.outline, { id: created.id, text: long, replace: true });
+  assert.equal(big.slide_count, 45);
+  assert.equal(big.presentation.slides.length, 45);
+  const more = await f.bound.invoke(actions.outline, { id: created.id, text: "## 第 46 页\n- 收尾" });
+  assert.equal(more.presentation.slides.length, 46);
+  assert.equal(more.presentation.slides.at(-1)!.title, "第 46 页");
   await assert.rejects(f.bound.invoke(actions.outline, { id: created.id, text: "   " }), { code: "ppt.invalid" });
-  await assert.rejects(f.bound.invoke(actions.outline, { id: created.id, text: "## 晚了", expected_version: 1 }), { code: "ppt.conflict" });
+  // A replace asked on an older reading does not wipe pages it never saw: it is added after them, both sides kept.
+  const late = await f.bound.invoke(actions.outline, { id: created.id, text: "## 晚了", replace: true, read_version: replaced.presentation.version });
+  assert.deepEqual([late.presentation.slides.length, late.presentation.slides.at(-1)!.title], [47, "晚了"], "a stale replace falls back to adding");
+  const current = await f.bound.invoke(actions.outline, { id: created.id, text: "## 新的一页", replace: true, read_version: late.presentation.version });
+  assert.deepEqual(current.presentation.slides.map(slide => slide.title), ["新的一页"], "a replace on the reading that is current replaces");
   await assert.rejects(f.bound.invoke(actions.outlineAi, { id: created.id, text: "整理一下" }), { code: "actions.connection_required" });
   assert.equal((await f.bound.invoke(actions.list, {})).ai_available, false);
 });

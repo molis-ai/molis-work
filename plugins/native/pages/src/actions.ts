@@ -163,7 +163,7 @@ export const pagesActions = {
   discard: withAction(define<{ id: string; expected_version: number }, { ok: true }>("discard", 1, "撤销新建文档", "撤回刚新建的文档：只在它新建后没被改过时删除；改过就不删并说明", "local_write", object({ id, expected_version: version }), object({ ok: { const: true } }), write),
     { delegation: pagesDelegations.discard }),
   // An edit by an agent or a workflow keeps what it replaced (change_id), so the person can take it back while nothing changed since.
-  update: withAction(define<WrittenFields & { id: string; expected_version?: number }, { document: PagesRecord; change_id?: string | null }>("update", 1, "修改文档", "修改文档；提供读取时的 version，避免覆盖其他编辑；正文可用 markdown 给出，由 Pages 转换", "local_write", object({ id, ...writeFields, expected_version: version }, ["id"]), { type: "object", properties: { document: page, change_id: { type: ["string", "null"] } }, required: ["document"] }, write),
+  update: withAction(define<WrittenFields & { id: string; expected_version?: number }, { document: PagesRecord; change_id?: string | null }>("update", 1, "修改文档", "修改文档；带上读取时的 version，文档在那之后被别处改过就不保存并说明，重新读取后再改；助理或流程的修改可用 pages.revert 撤回；正文可用 markdown 给出，由 Pages 转换", "local_write", object({ id, ...writeFields, expected_version: version }, ["id"]), { type: "object", properties: { document: page, change_id: { type: ["string", "null"] } }, required: ["document"] }, write),
     { delegation: pagesDelegations.update, undo: { capability_id: "pages.revert", version: 1, input: { change_id: "change_id" } } }),
   revert: withAction(define<{ change_id: string }, { document: PagesRecord }>("revert", 1, "撤销对文档的修改", "把一次由助理或流程做的修改撤回到修改前；之后又被改过就不撤并说明", "local_write", object({ change_id: id }), object({ document: page }), write), { delegation: "confirmation-only" }),
   delete: withAction(define<{ id: string }, { ok: true }>("delete", 1, "删除文档", "永久删除当前项目的一篇文档，不能撤销；已存为固定版本的成果不会随之删除", "destructive", object({ id }), object({ ok: { const: true } }), write), { delegation: pagesDelegations.delete }),
@@ -187,10 +187,10 @@ export const pagesActions = {
   generate: withAction(define<{ request_id: string; request_hash: string; inputs: PagesInputSnapshot[]; title: string; instructions: string }, { document: PagesRecord; replayed: boolean }>("generate", 1, "材料生成文稿", "按调用方提供的材料快照生成文稿并保存；同一请求重试使用原快照，保留已生成后的手工编辑", "local_write",
     object({ ...requestIdentity, inputs: { ...array(snapshot), minItems: 1, maxItems: 20 }, title: { ...fields.title, minLength: 1, pattern: "\\S" }, instructions: { type: "string", minLength: 1, maxLength: 4000, pattern: "\\S" } }), object({ document: page, replayed: { type: "boolean" } }), [...read, ...write, "model:invoke"], { cost: "metered" }, "concurrent"), DOCUMENT_GENERATION_PROTOCOL.generate),
   // Only proposes text: nothing in the document changes until the person applies it through `update`.
-  ai: readOnly(define<PagesAiRequest & { id: string; expected_version?: number }, PagesAiResult>("ai", 1, "文档写作助手", "使用文字模型生成候选正文；用户确认或后续动作负责写入，缺少模型时拒绝执行", "local_write",
-    object({ id, command: { enum: PAGES_AI_COMMANDS.map(command => command.id) }, text: { type: "string", minLength: 1, maxLength: 180000, pattern: "\\S" }, style: { enum: ["concise", "expand", "formal", "casual"] }, expected_version: version }, ["id", "command", "text"]),
+  ai: readOnly(define<PagesAiRequest & { id: string }, PagesAiResult>("ai", 1, "文档写作助手", "使用文字模型生成候选正文；用户确认或后续动作负责写入，缺少模型时拒绝执行", "local_write",
+    object({ id, command: { enum: PAGES_AI_COMMANDS.map(command => command.id) }, text: { type: "string", minLength: 1, maxLength: 180000, pattern: "\\S" }, style: { enum: ["concise", "expand", "formal", "casual"] } }, ["id", "command", "text"]),
     object({ text, command: text, style: text }, ["text", "command"]), [...read, "model:invoke"], { cost: "metered" }, "concurrent")),
-  promote: withAction(define<{ id: string; goal_id?: string; expected_version?: number }, { document: PagesRecord; artifact: { artifact_id: string; version: number }; recovered: boolean }>("promote", 1, "发布文档成果", "将当前文档固定为成果。可提供读取时的 version 避免过期发布", "local_write", object({ id, goal_id: fields.goal_id, expected_version: version }, ["id"]), object({ document: page, artifact: object({ artifact_id: id, version }), recovered: { type: "boolean" } }), [...read, ...write, "artifact:write"], undefined, "concurrent"), { delegation: pagesDelegations.promote }),
+  promote: withAction(define<{ id: string; goal_id?: string }, { document: PagesRecord; artifact: { artifact_id: string; version: number }; recovered: boolean }>("promote", 1, "发布文档成果", "将文档此刻的内容固定为一个成果版本", "local_write", object({ id, goal_id: fields.goal_id }, ["id"]), object({ document: page, artifact: object({ artifact_id: id, version }), recovered: { type: "boolean" } }), [...read, ...write, "artifact:write"], undefined, "concurrent"), { delegation: pagesDelegations.promote }),
   extract: define<{ id: string }, { document: PagesRecord; cards: number; created: PagesRecord[] }>("extract", 1, "提取任务与知识", "从文档提取任务卡和知识页，一次事务保存全部结果", "local_write", object({ id }), object({ document: page, cards: { type: "integer", minimum: 0 }, created: array(page) }), [...read, ...write]),
 };
 /** The body of a Markdown text: Pages' own reader, else one paragraph; never one a document could not hold. */
@@ -208,7 +208,7 @@ export interface PagesActionPorts extends PagesStores {
   modelAvailability(): ActionAvailability;
   prepareImport(files: readonly PagesImportFile[], caller: ActionExecutionContext): Promise<PreparedPagesImport>;
   readFixedVersion?(id: string, version: number): PagesFixedVersion | null;
-  promote?(id: string, expectedVersion?: number, goalId?: string): ReturnType<typeof promotePagesDocument>;
+  promote?(id: string, goalId?: string): ReturnType<typeof promotePagesDocument>;
 }
 
 function diffFixedVersions(ports: PagesActionPorts, input: InferActionInput<typeof artifactDiffInput>): PagesVersionDiffResult {
@@ -249,10 +249,10 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
   const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>, availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding => ({
     capability_id: definition.capability_id, version: definition.version, handle: (caller, input) => handle(input as I, retainActionAuthority(caller, { capability_id: definition.capability_id, version: definition.version, provider_id: PAGES_PLUGIN_ID }, caller.beforeEffect)), ...(availability ? { availability } : {}),
   });
-  const promote = (id: string, caller: ActionExecutionContext, goalId?: string, expectedVersion?: number) => {
+  const promote = (id: string, caller: ActionExecutionContext, goalId?: string) => {
     project(caller);
     if (!ports.promote) throw pagesErrors.unavailable("当前环境不能发出成果");
-    return ports.promote(id, expectedVersion, goalId);
+    return ports.promote(id, goalId);
   };
   const publishable = () => ports.promote ? { available: true as const } : { available: false as const, code: "pages.unavailable", kind: "conflict" as const, reason: "当前环境不能发出成果" };
   return [...createPagesCommentHandlers(ports), ...createPagesLandingHandlers(pagesLandingActions, ports),
@@ -376,16 +376,14 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       return generatePagesFromMaterials(ports, caller, record, ports.complete ? prompt => ports.complete!(prompt, { signal: caller.signal, beforeDispatch: caller.beforeEffect }) : undefined);
     }, () => ports.modelAvailability()),
     bind(pagesActions.ai, async (input, caller) => {
-      const snapshot = ports.read(store => store.get(input.id));
-      if (input.expected_version !== undefined && snapshot.version !== input.expected_version) throw pagesErrors.conflict("文档已改变，请重新读取后生成");
+      ports.read(store => store.get(input.id));
       caller.signal?.throwIfAborted();
       const result = await runPagesAi(input, ports.complete ? async prompt => (await ports.complete!(prompt, { signal: caller.signal, beforeDispatch: caller.beforeEffect })).text : undefined);
       caller.signal?.throwIfAborted();
-      const current = ports.read(store => store.get(input.id));
-      if (current.version !== snapshot.version) throw pagesErrors.conflict("生成期间文档已改变，请重新生成");
+      // The result is a candidate the editor offers at the selection; a body edited meanwhile keeps both (decision 70).
       return result;
     }, () => ports.modelAvailability()),
-    bind(pagesActions.promote, (input, caller) => promote(input.id, caller, input.goal_id, input.expected_version), publishable),
+    bind(pagesActions.promote, (input, caller) => promote(input.id, caller, input.goal_id), publishable),
     bind(pagesActions.artifactPin, async (input, caller) => { const { artifact, recovered } = await promote(input.subject_id, caller); return { artifact, recovered }; }, publishable),
     bind(pagesActions.artifactDiff, (input) => diffFixedVersions(ports, input)),
     bindArtifactCompare(pagesActions.artifactCompare, PAGES_ARTIFACT_TYPE_ID, (id) => objectOrMissing(() => ports.read(store => store.get(id))),

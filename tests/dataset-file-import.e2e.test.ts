@@ -112,14 +112,13 @@ for (const phase of ['Read', 'Response']) {
     await evaluate(`window.release${phase}()`);
     await waitFor("document.querySelector('[data-dataset-import-input]').value === ''");
     await idle();
-    const requests = await evaluate<Array<{ path: string; body: { csv: string; expected_version: number }; status: number }>>('window.importRequests');
+    const requests = await evaluate<Array<{ path: string; body: { csv: string }; status: number }>>('window.importRequests');
     t.diagnostic(JSON.stringify({ phase, titleWhilePending, requests, a: values(a.id), b: values(b.id), title: await evaluate("document.querySelector('[data-dataset-title]').value") }));
     assert.deepEqual(read(b.id), b, 'B and its persisted version must remain untouched');
     assert.equal(titleWhilePending, '表 A', 'selection cannot change while the confirmed import is pending');
     assert.deepEqual(values(a.id), [['导入行', '来自真实文件']]);
     assert.equal(requests.length, 1);
     assert.ok(requests[0]!.path.endsWith(`/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets/${a.id}/import-csv`), requests[0]!.path);
-    assert.equal(requests[0]!.body.expected_version, confirmed.version);
     assert.equal(requests[0]!.body.csv, csv);
     assert.equal(requests[0]!.status, 200);
     assert.equal(await evaluate("document.querySelector('[data-dataset-title]').value"), '表 A');
@@ -169,32 +168,30 @@ test('W2-18-DATASET-02: cancelled choice and failed file reading preserve input,
   const beforeRetry = read(a.id);
   assert.equal(beforeRetry.title, '读取失败后继续编辑');
   assert.equal(beforeRetry.description, '保留我的说明');
-  const retryTarget = await f.hold('Read');
+  await f.hold('Read');
   await evaluate('window.releaseRead()');
   await waitFor("document.querySelector('[data-dataset-import-input]').value === ''"); await idle();
   assert.deepEqual(values(a.id), [['导入行', '来自真实文件']]);
   assert.deepEqual(read(b.id), b);
   assert.equal(read(a.id).description, '保留我的说明');
-  assert.equal(await evaluate('window.importRequests[0].body.expected_version'), retryTarget.version);
+  assert.equal(await evaluate('window.importRequests[0].status'), 200);
 });
 
-test('W2-18-DATASET-01/02: an external write during file reading conflicts against the confirmed version', { timeout: 45_000 }, async t => {
+test('W2-18-DATASET-01/02: an external write during file reading does not stop the confirmed import; the file replaces the current table', { timeout: 45_000 }, async t => {
   const f = await openImport(t); if (!f) return;
-  const { evaluate, waitFor, idle, a, b, read, homeDirectory, projectId } = f;
-  const confirmed = await f.hold('Read');
+  const { evaluate, waitFor, idle, a, b, read, values, homeDirectory, projectId } = f;
+  await f.hold('Read');
   const other = openDatasetStore(homeDirectory, projectId!);
-  let updated;
-  try { updated = other.importCsv(a.id, '名称\n其他客户端内容', confirmed.version); } finally { other.close(); }
+  try { other.importCsv(a.id, '名称\n其他客户端内容'); } finally { other.close(); }
   await evaluate('window.releaseRead()');
-  await waitFor("document.querySelector('[data-dataset-note]').textContent.includes('你刚填的内容都保留着')"); await idle();
-  assert.deepEqual(read(a.id), updated);
+  // Importing is the person's explicit whole-table replacement (decision 70): it lands on the latest table, no version check.
+  await waitFor("document.querySelector('[data-dataset-import-input]').value === ''"); await idle();
+  assert.deepEqual(values(a.id), [['导入行', '来自真实文件']]);
   assert.deepEqual(read(b.id), b);
-  assert.equal(await evaluate("document.querySelector('[data-cell]').value"), 'A 原内容');
-  assert.equal(await evaluate('window.importRequests[0].status'), 409);
-  assert.equal(await evaluate('window.importRequests[0].body.expected_version'), confirmed.version);
-  assert.equal(await evaluate("document.querySelector('[data-dataset-import-input]').files.length"), 1);
+  assert.equal(await evaluate("document.querySelector('[data-cell]').value"), '导入行');
+  assert.equal(await evaluate('window.importRequests[0].status'), 200);
   await evaluate(`document.querySelector('[data-dataset-id="${b.id}"]').click()`); await idle();
-  assert.equal(await evaluate("document.querySelector('[data-dataset-title]').value"), '表 A');
+  assert.equal(await evaluate("document.querySelector('[data-dataset-title]').value"), '表 B');
 });
 
 test('F-plugins-rest-w2-13: a delayed autosave response after placement move does not resurrect the moved dataset', { timeout: 45_000 }, async t => {

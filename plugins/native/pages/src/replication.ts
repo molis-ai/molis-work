@@ -36,7 +36,7 @@ export function pagesCollection(projectId: string): PluginSyncCollectionDefiniti
       const record=readRecord(db,projectId,kind,id);
       if(!record)return null;
       const value={project:{id:projectId,title:project.title},record};
-      limit(value);return value;
+      return value;
     },
     apply(key,value){
       const [kind,id]=decode(key);
@@ -49,7 +49,6 @@ export function pagesCollection(projectId: string): PluginSyncCollectionDefiniti
         db.prepare('DELETE FROM '+table+' WHERE id=?').run(id);
         return;
       }
-      limit(value);
       if(typeof value!=='object'||Array.isArray(value)||!value||Object.keys(value).sort().join(',')!=='project,record')throw syncError('invalid','文档同步格式不合法');
       const envelope=value as {project?:{id:string;title:string};record?:{id:string;folder_id?:string}};
       if(envelope.project?.id!==projectId||typeof envelope.project.title!=='string'||envelope.project.title.length>120||envelope.record?.id!==id)throw syncError('invalid','文档同步记录与项目或资产标识不一致');
@@ -91,4 +90,3 @@ function readRecord(db:PluginSyncBusinessDatabase,projectId:string,kind:'folder'
  const {body_json,starred,publication_pending_json:_pending,...record}=row;
  return parsePayload({folders:dependencyFolder(db,row.folder_id),documents:[{...record,body:JSON.parse(String(body_json)),starred:!!starred}]},projectId).documents[0];
 }
-function limit(value:unknown){if(Buffer.byteLength(JSON.stringify(value))>100000000)throw syncError('limit','文档超过账号容量上限（100 MB），原数据仍保留在本机');}

@@ -285,7 +285,7 @@ export class PrologueRunStore {
       ? controlPhase === "stopped" || controlPhase === "cancelled"
         ? "已请求停止，正在收尾并保存执行记录"
         : "正在保存本轮执行记录"
-      // A round the runtime (a guardrail or its circuit breaker) or the Host stopped keeps the reason it gave; one the person stopped says so.
+      // A round the runtime (a guardrail) or the Host stopped keeps the reason it gave; one the person stopped says so.
       : phase === "stopped" ? stoppedReason || "已停止" : record.state.stop_reason;
     // "person" is the stop with no reason of its own; a runtime/Host stop keeps its reason. The page checks this code, never the words.
     // A run still being committed is not a stop yet: no code until the phase is actually stopped, so two reads of the same ended run

@@ -20,10 +20,10 @@ async function fixture(t: Parameters<typeof memoryServiceHome>[0]) {
 }
 
 // MEM-08/17/28/29: real Service -> production policy/adapter -> Node storage; no replacement execution or model.
-for (const state of ["active", "paused", "disabled"] as const) test(`MEM-15 explicit renewal preserves ${state} identity, facts and raw state across restart`, async t => {
+for (const state of ["active", "disabled"] as const) test(`MEM-15 explicit renewal preserves ${state} identity, facts and raw state across restart`, async t => {
   const f = await fixture(t), raw = f.raw(caller("raw"));
   let original = (await raw.list("project", "project-a"))[0]!;
-  if (state !== "active") original = await raw[state === "paused" ? "pause" : "disable"]({ scope: "project", owner: "project-a",
+  if (state !== "active") original = await raw.disable({ scope: "project", owner: "project-a",
     memory_id: original.memory_id, expected_version: original.version, operation_id: "original-state", reason: "Original state reason" });
   f.advance();
   const task = caller("task", { person: false, consumer: "assistant", purpose: "task", current_scene: "assistant" });

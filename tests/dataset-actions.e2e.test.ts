@@ -14,7 +14,7 @@ for (const width of [1440, 390]) test(`W5-01-DATASET-03: Dataset ${width}px: edi
   const { command, sessionId, navigate, reloadPage, origin, projectId, homeDirectory } = browser;
   const child = await pluginFrameBrowser(t, browser, "dataset");
   const { evaluate, waitFor, click } = child;
-  const read = () => { const store = openDatasetStore(homeDirectory, projectId!); try { return store.list(); } finally { store.close(); } };
+  const read = () => { const store = openDatasetStore(homeDirectory, projectId!); try { return store.list().map(summary => store.get(summary.id)!); } finally { store.close(); } };
   const idle = () => waitFor("document.querySelector('[data-dataset=workbench]').getAttribute('aria-busy') === 'false'");
   const input = async (selector: string, value: string) => {
     await evaluate(`(() => { const node = document.querySelector(${JSON.stringify(selector)}); node.value = ${JSON.stringify(value)}; node.dispatchEvent(new Event('input', {bubbles:true})); })()`);
@@ -143,9 +143,9 @@ for (const width of [1440, 390]) test(`W5-01-DATASET-03: Dataset ${width}px: edi
   await writeFile(new URL(`dataset-editor-${width}.png`, output), Buffer.from((await command<{data:string}>('Page.captureScreenshot', {format:'png'}, sessionId)).data, 'base64'));
 });
 
-test('W5-01-DATASET-03: Dataset without a model disables AI while local creation and column edits still work', {timeout:45_000}, async t => {
+test('W5-01-DATASET-03: Dataset without a model disables AI while local creation and column edits still work', {timeout:60_000}, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null); if (!browser) return;
-  const { command, sessionId, navigate, origin, projectId } = browser;
+  const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
   const child = await pluginFrameBrowser(t, browser, "dataset");
   const { evaluate, waitFor, click } = child;
   await command('Emulation.setDeviceMetricsOverride', {width:1440, height:950, deviceScaleFactor:1, mobile:false}, sessionId);
@@ -158,6 +158,38 @@ test('W5-01-DATASET-03: Dataset without a model disables AI while local creation
   assert.match(await evaluate<string>("document.querySelector('[data-dataset-ai-reason]').textContent"), /模型/);
   await evaluate("document.querySelector('[data-dataset-ai-prompt]').value='手工列'"); await click('[data-dataset-generate]');
   await waitFor("document.querySelector('[data-column-name]')?.value === '手工列'");
+  await waitFor("document.querySelector('[data-dataset-editor-status]').textContent === '已保存'");
+
+  // B2 #2520: a long table is drawn 200 rows at a time. An edit saved before the rest are drawn keeps them all; the rest come as the
+  // end of the table scrolls into view, and the add line shows once every row is drawn.
+  const longTable = (() => {
+    const store = openDatasetStore(homeDirectory, projectId!);
+    try {
+      const made = store.create({ title: "长表" });
+      return store.update(made.id, { columns: [{ id: "c", name: "名", type: "text", order: 1 }], rows: Array.from({ length: 450 }, (_, index) => ({ id: `r${index}`, cells: { c: `第${index}行` } })) });
+    } finally { store.close(); }
+  })();
+  const stored = () => { const store = openDatasetStore(homeDirectory, projectId!); try { return store.get(longTable.id); } finally { store.close(); } };
+  const drawnCount = () => evaluate("document.querySelectorAll('[data-dataset-row]').length") as Promise<number>;
+  await click('[data-dataset-back]');
+  await click(`[data-dataset-id="${longTable.id}"]`);
+  await waitFor("document.querySelector('[data-dataset-more-rows]')");
+  const first = await drawnCount();
+  assert.ok(first > 0 && first < 450, `only part of the long table is drawn at first (${first})`);
+  assert.equal(await evaluate("!document.querySelector('[data-dataset-add-row]')"), true);
+  await evaluate("(() => { const cell = document.querySelector('[data-dataset-row] [data-cell]'); cell.value = '第0行改'; cell.dispatchEvent(new Event('input', {bubbles:true})); })()");
+  await waitFor("document.querySelector('[data-dataset-editor-status]').textContent === '已保存'");
+  assert.equal(stored().rows.length, 450);
+  assert.equal(stored().rows[0]!.cells.c, '第0行改');
+  assert.equal(stored().rows[449]!.cells.c, '第449行');
+  for (let previous = first; await evaluate("Boolean(document.querySelector('[data-dataset-more-rows-line]'))");) {
+    await evaluate("document.querySelector('[data-dataset-more-rows-line]').scrollIntoView()");
+    await waitFor(`document.querySelectorAll('[data-dataset-row]').length > ${previous}`);
+    previous = await drawnCount();
+  }
+  assert.equal(await drawnCount(), 450);
+  assert.equal(await evaluate("!document.querySelector('[data-dataset-more-rows]') && Boolean(document.querySelector('[data-dataset-add-row]'))"), true);
+  assert.equal(await evaluate("document.querySelector('[data-dataset-row] [data-cell]').value"), '第0行改');
 });
 
 for (const phase of ["transport", "body", "save"] as const) test(`BSH-09 BL-1033: Dataset unmount during ${phase}`, { timeout: 60_000 }, async t => {

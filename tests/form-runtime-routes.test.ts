@@ -19,11 +19,11 @@ test("W4-04-03 the page reaches Forms through the project's Runtime routes: edit
   const forms = `/projects/${project.project_id}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`;
   const { form: created } = await home.web.post<{ form: FormRecord }>(forms, { title: "周报", project_id: project.project_id });
   assert.equal(created.project_id, project.project_id);
-  let { form } = await home.web.post<{ form: FormRecord }>(`${forms}/${created.id}`, { expected_version: created.version,
+  let { form } = await home.web.post<{ form: FormRecord }>(`${forms}/${created.id}`, {
     questions: [{ id: "q", type: "singleChoice", title: "用得最多的工具", required: true, options: [{ id: "a", label: "编辑器" }, { id: "b", label: "终端" }] }] });
-  form = (await home.web.post<{ form: FormRecord }>(`${forms}/${form.id}/generate-questions`, { prompt: "还想要什么", expected_version: form.version })).form;
+  form = (await home.web.post<{ form: FormRecord }>(`${forms}/${form.id}/generate-questions`, { prompt: "还想要什么" })).form;
   assert.deepEqual(form.questions.map(question => question.title), ["用得最多的工具", "还想要什么"]);
-  form = (await home.web.post<{ form: FormRecord }>(`${forms}/${form.id}/publish`, { expected_version: form.version })).form;
+  form = (await home.web.post<{ form: FormRecord }>(`${forms}/${form.id}/publish`, {})).form;
   await assert.rejects(home.web.post(`${forms}/${form.id}/submit`, { answers: {} }), { message: /请回答/u });
   const { submission } = await home.web.post<{ submission: FormSubmissionRecord }>(`${forms}/${form.id}/submit`, { answers: { [form.questions[0]!.id]: "编辑器" } });
   assert.equal(submission.source, "preview", "the page is the person; without a claim it is the trial fill");
@@ -59,9 +59,9 @@ test("W4-04-04 a page asking one project's Forms about another project is refuse
   assert.deepEqual((await home.web.get<{ forms: FormRecord[] }>(forms)).forms, [], "nothing was written, and the other project's form is not listed here");
 
   let { form } = await home.web.post<{ form: FormRecord }>(forms, { title: "回访" });
-  form = (await home.web.post<{ form: FormRecord }>(`${forms}/${form.id}`, { expected_version: form.version, questions: [{ id: "q", type: "text", title: "哪里可以更好？" }] })).form;
-  form = (await home.web.post<{ form: FormRecord }>(`${forms}/${form.id}/publish`, { expected_version: form.version })).form;
-  form = (await home.web.post<{ form: FormRecord }>(`${forms}/${form.id}/close`, { expected_version: form.version })).form;
+  form = (await home.web.post<{ form: FormRecord }>(`${forms}/${form.id}`, { questions: [{ id: "q", type: "text", title: "哪里可以更好？" }] })).form;
+  form = (await home.web.post<{ form: FormRecord }>(`${forms}/${form.id}/publish`, {})).form;
+  form = (await home.web.post<{ form: FormRecord }>(`${forms}/${form.id}/close`, {})).form;
   // The page promises that answer files people send back still come in after collection stops: through its route the caller is the person.
   assert.deepEqual(await home.web.post(`${forms}/${form.id}/answers`, { files: [answerFile(form, "page-stopped-0001", "停止后经页面导入")] }),
     { imported: 1, skipped: 0, rejected: [] });
@@ -78,12 +78,12 @@ test("W4-04-05 「AI 生成题目」 asks first through the Runtime route: the H
   const forms = `/projects/${project.project_id}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`;
   const { form } = await home.web.post<{ form: FormRecord }>(forms, { title: "工具调研" });
   const asked = await home.web.post<{ status: string; interaction: { interaction_id: string; html: string } }>(`${forms}/${form.id}/draft-questions`,
-    { prompt: "问问大家的常用工具", expected_version: form.version });
+    { prompt: "问问大家的常用工具" });
   assert.equal(asked.status, "needs_input");
   assert.match(asked.interaction.html, /data-ix-question/u, "the Runtime exit draws the same question card as the Assistant's");
   assert.match(asked.interaction.html, /给谁填？/u);
   const drafted = await home.web.post<{ status: string; form: FormRecord }>(`${forms}/${form.id}/draft-questions`,
-    { prompt: "问问大家的常用工具", expected_version: form.version, interaction: { interaction_id: asked.interaction.interaction_id, values: { q0: ["0"] } } });
+    { prompt: "问问大家的常用工具", interaction: { interaction_id: asked.interaction.interaction_id, values: { q0: ["0"] } } });
   assert.equal(drafted.status, "done");
   assert.deepEqual(drafted.form.questions.map(question => question.title), ["你最常用的工具是什么？"]);
   assert.equal(prompts.length, 2);

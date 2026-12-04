@@ -3,7 +3,7 @@ import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { PERSONAL_SPACE_DIRECTORY, ProjectsModule, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { installIdentity, registerPluginOffHere, resolveActionProviderId, sandboxProviderId } from "@molis-ai/molis-work-plugin-runtime";
+import { installIdentity, registerPluginOffHere, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { installedLocalePacks } from "./installed-action-registration.js";
 import { manifestWordResolver } from "./ui-text-provider.js";
 import type { PluginDueReminder, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -206,7 +206,7 @@ export function homeRestored(home: string): void {
 }
 
 /** The provider its instance in a partition registers, by the one rule every installation's provider follows (`resolveActionProviderId`). */
-const providerOf = (entry: PluginPlatformEntry) => resolveActionProviderId({ plugin_id: entry.definition.manifest.plugin_uuid, execution: entry.definition.execution ?? "host" });
+const providerOf = (entry: PluginPlatformEntry) => resolveActionProviderId({ plugin_id: entry.definition.manifest.plugin_uuid });
 
 export class PartitionPluginHost {
   readonly assembly: PartitionPluginAssembly<PartitionPluginInstance>;
@@ -497,18 +497,15 @@ export class PartitionPluginHost {
 
   /**
    * The pages of the running plugin whose actions this provider registers in this partition read again (`partitionCommandCompleted`). Matched
-   * by the provider its installation registers (`resolveActionProviderId`): the plugin_id of one that ships with the Host, else its installation.
+   * by the provider its installation registers (`resolveActionProviderId`): its bare plugin_id, wherever it runs (batch 113 W1-f).
    * `askedByPage` is the plugin whose own page sent the command (`commandFromPluginPage`): that page reads itself again, so its pages are left out.
    */
   invalidateProviderViews(partitionId: string, providerId: string, askedByPage?: string): void {
     for (const platform of this.allPlatforms(partitionId)) {
       for (const state of platform.supervisor.states()) {
-        const installId = state.install_id;
-        if (state.status !== "running" || !installId || state.plugin_id === askedByPage
-          || ![state.plugin_id, installId, sandboxProviderId(state.plugin_id)].includes(providerId)) continue;
-        let provider: string;
-        try { provider = resolveActionProviderId(platform.runtime.get(installId)); } catch { continue; }
-        if (provider === providerId) platform.invalidateView(state.plugin_id);
+        if (state.status !== "running" || !state.install_id || state.plugin_id === askedByPage
+          || resolveActionProviderId(state) !== providerId) continue;
+        platform.invalidateView(state.plugin_id);
       }
     }
   }

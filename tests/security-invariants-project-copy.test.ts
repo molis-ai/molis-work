@@ -34,8 +34,8 @@ for(const [name,open] of [['form',openFormStore],['dataset',openDatasetStore],['
 
 test('project copy preserves captured form answers and all Dataset saved versions, with new child identities',t=>{
  const f=homes(t),form=openFormStore(f.source,'original'),targetForm=openFormStore(f.target,'copied'),dataset=openDatasetStore(f.source,'original'),targetDataset=openDatasetStore(f.target,'copied');t.after(()=>{form.close();targetForm.close();dataset.close();targetDataset.close();});
- const record=form.create({title:'Questionnaire'}),withQuestion=form.update(record.id,{questions:[{id:'question-original',type:'text',title:'Question',required:false}]});
- const answer=form.submit(record.id,{'question-original':'Full original answer'},{requestId:'captured-request',expectedVersion:withQuestion.version});
+ const record=form.create({title:'Questionnaire'});form.update(record.id,{questions:[{id:'question-original',type:'text',title:'Question',required:false}]});
+ const answer=form.submit(record.id,{'question-original':'Full original answer'},{requestId:'captured-request'});
  const a=form.copy(f.context('source')),copied=a.fork(a.snapshot('original')[0]!,f.identity),wire=copied.value as Wire;assert.equal(wire.children.submissions!.length,1);assert.notEqual(wire.children.submissions![0]!.id,answer.id);assert.equal(wire.children.submissions![0]!.form_id,wire.record.id);assert.match(String(wire.children.submissions![0]!.answers_json),/Full original answer/);targetForm.copy(f.context('target')).apply(copied);
  const table=dataset.create({title:'Saved table'});dataset.saveVersion(table.id,'First complete snapshot');dataset.update(table.id,{title:'Later table'});dataset.saveVersion(table.id,'Second complete snapshot');
  const d=dataset.copy(f.context('source')),copy=d.fork(d.snapshot('original')[0]!,f.identity),result=copy.value as Wire;assert.equal(result.children.dataset_versions!.length,2);for(const version of result.children.dataset_versions!){const snapshot=JSON.parse(String(version.snapshot_json));assert.equal(snapshot.id,result.record.id);assert.equal(snapshot.project_id,'copied');assert.equal(version.dataset_id,result.record.id);}

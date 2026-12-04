@@ -188,7 +188,7 @@ test("a call still waiting for approval when the round ends reads as not execute
 });
 
 test("BL-100: exact pending origins close every matching call and leave another unfinished dispatch unknown", () => {
-  for (const ending of ["cancelled", "failed", "tripped", "circuit-tripped", "completed", "prefix", "run-recovered"] as const) {
+  for (const ending of ["cancelled", "failed", "tripped", "completed", "prefix", "run-recovered"] as const) {
     const state = emptyPrologueStreamState();
     apply(state,
       { type: "tool-call", call: { id: "edit-1", name: "edit" } },
@@ -258,23 +258,6 @@ test("a guardrail stop is terminal but is not a failure", () => {
   const railBroke = emptyPrologueStreamState();
   apply(railBroke, { type: "tripped", stage: "input", rail: "pii", why: "", railFailed: true });
   assert.match(railBroke.stop_reason ?? "", /自身出错/u);
-});
-
-test("the runtime's circuit breaker ends the round as stopped, in words, instead of leaving it waiting to close", () => {
-  // Seen with MiniMax-M3: four malformed calls in a row tripped the breaker; the round then hung at “正在收尾”.
-  const state = emptyPrologueStreamState();
-  apply(state, { type: "retry-waiting", model: "m", reason: "rate-limited", attempt: 1, waitMs: 100, retryAtMs: 100, why: "busy" });
-  assert.ok(state.retry_wait);
-  apply(state, { type: "circuit-tripped", reason: "same-tool-failure", count: 4, why: "change-capability kept failing" } as never);
-  assert.equal(state.phase, "stopped");
-  assert.equal(state.retry_wait, undefined);
-  assert.match(state.stop_reason ?? "", /连续 4 次调用都没有成功.*已完成的保留/u);
-  assert.equal(state.unknown_frames, 0);
-  // The runtime's own reasons read in the person's words, not the runtime's English.
-  const repeated = emptyPrologueStreamState();
-  apply(repeated, { type: "circuit-tripped", reason: "repeated-calls", count: 4, why: "the same call was made 4 times in a row; this run stopped going in circles." } as never);
-  assert.match(repeated.stop_reason ?? "", /^同一个调用连续重复了 4 次，没有进展，这一轮先停在这里/u);
-  assert.doesNotMatch(repeated.stop_reason ?? "", /[a-z]{4}/);
 });
 
 test("the Run's own step list is kept as the runtime last replaced it; malformed entries are left out", () => {
@@ -588,7 +571,7 @@ test("VUX-20/VUX-43: a model call waiting to retry carries the runtime's time an
   assert.equal(bad.retry_wait, undefined);
 });
 
-test("terminal phases refuse late resurrecting events, circuit-tripped closes pending approvals, and mixed pendings preserve remaining phase", () => {
+test("terminal phases refuse late resurrecting events, and mixed pendings preserve remaining phase", () => {
   // 1. Late non-accounting events after terminal phase cannot resurrect the Run.
   const ended = emptyPrologueStreamState();
   apply(ended, { type: "text-delta", text: "完成。" }, { type: "completed" });
@@ -601,17 +584,7 @@ test("terminal phases refuse late resurrecting events, circuit-tripped closes pe
   assert.deepEqual(ended.awaiting_approval, []);
   assert.deepEqual(ended.awaiting_input, []);
 
-  // 2. circuit-tripped closes any awaiting approval as not executed (matching tripped/failed/cancelled).
-  const tripped = emptyPrologueStreamState();
-  apply(tripped,
-    { type: "tool-call", call: { id: "edit-1", name: "edit" } },
-    { type: "awaiting-approval", effectRef: { kind: "effect", id: "eff-1", revision: 1 }, pendingRef: { kind: "pending", id: "pend-1", revision: 1 }, why: "修改" });
-  applyRunEvent(tripped, { type: "circuit-tripped", reason: "repeated-errors", count: 3 } as never, AT, waiting => waiting.pending_id === "pend-1" ? "edit-1" : undefined);
-  assert.equal(tripped.phase, "stopped");
-  assert.equal(tripped.activity[0]!.state, "failed");
-  assert.match(tripped.activity[0]!.summary, /等待批准时这一轮结束，没有执行/u);
-
-  // 3. Settling one pending while another kind remains open transitions phase to the remaining wait.
+  // 2. Settling one pending while another kind remains open transitions phase to the remaining wait.
   const mixed = emptyPrologueStreamState();
   apply(mixed,
     { type: "awaiting-approval", effectRef: { kind: "effect", id: "eff-m", revision: 1 }, pendingRef: { kind: "pending", id: "appr-1", revision: 1 }, why: "审" },

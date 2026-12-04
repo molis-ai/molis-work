@@ -68,7 +68,7 @@ test('Dataset transfers saved immutable snapshots and permits owner rollback on 
   const f=fixture(t),a=f.open(openDatasetStore,0),b=f.open(openDatasetStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
   const d=a.create({title:'预算'});a.importCsv(d.id,'项目,金额\n设计,100\n开发,200');const version=a.saveVersion(d.id,'原始版本');a.update(d.id,{title:'最新预算'});
   f.send(ra,rb);assert.deepEqual(b.listVersions(d.id),a.listVersions(d.id));assert.deepEqual(b.get(d.id).rows,a.get(d.id).rows);
-  b.rollback(d.id,version.id,b.get(d.id).version);assert.equal(b.get(d.id).title,'预算');f.send(rb,ra);assert.equal(a.get(d.id).title,'预算');
+  b.rollback(d.id,version.id);assert.equal(b.get(d.id).title,'预算');f.send(rb,ra);assert.equal(a.get(d.id).title,'预算');
 });
 
 test('PPT preserves slides, notes and colors; both sides survive conflicts and restart',t=>{
@@ -193,30 +193,30 @@ test('Form rejects a tampered captured answer and a child ID owned by another fo
   rb.receive({...source,operationId:'wrong-child-owner',value:collision,revision:f.nextRevision()});assert.equal(b.listSubmissions(other.id)[0]!.id,row.id);assert.equal(b.listSubmissions(d.id)[0]!.answers.rating,'5');
 });
 
-test('Form, Lingguang, Dataset and PPT sync validate limits by Unicode code points and Lingguang full body limit',t=>{
+test('Form, Lingguang, Dataset and PPT sync validate limits by Unicode code points and carry a Lingguang body of any length',t=>{
   const f=fixture(t),wide=(n:number)=>'😀'.repeat(n);
-  // F-plugins-rest-01: Form accepts 80-emoji title, 2000-emoji description, 200-emoji question title and 4000-emoji answer.
+  // F-plugins-rest-01: Form has no length bound (B2 F2): an 81-emoji title, 2001-emoji description, 201-emoji question title and 4001-emoji answer sync whole.
   const fa=f.open(openFormStore,0),fb=f.open(openFormStore,1),fra=fa.replica(f.context),frb=fb.replica(f.context);
-  const form=fa.create({title:wide(80)});
-  fa.update(form.id,{description:wide(2000),questions:[{id:'q1',title:wide(200),type:'text',required:true}]});
+  const form=fa.create({title:wide(81)});
+  fa.update(form.id,{description:wide(2001),questions:[{id:'q1',title:wide(201),type:'text',required:true}]});
   fa.publish(form.id);
-  fa.submit(form.id,{q1:wide(4000)},{requestId:'emoji-answer'});
+  fa.submit(form.id,{q1:wide(4001)},{requestId:'emoji-answer'});
   f.send(fra,frb);
   assert.equal(frb.counts().conflicts,0);
-  assert.equal(fb.get(form.id).title,wide(80));
-  assert.equal(fb.get(form.id).description,wide(2000));
-  assert.equal(fb.get(form.id).questions[0]!.title,wide(200));
-  assert.equal(fb.listSubmissions(form.id)[0]!.answers.q1,wide(4000));
+  assert.equal(fb.get(form.id).title,wide(81));
+  assert.equal(fb.get(form.id).description,wide(2001));
+  assert.equal(fb.get(form.id).questions[0]!.title,wide(201));
+  assert.equal(fb.listSubmissions(form.id)[0]!.answers.q1,wide(4001));
 
-  // F-plugins-rest-w2-01: Lingguang accepts 50-emoji title and >8000-character body up to LINGGUANG_BODY_LIMIT.
+  // F-plugins-rest-w2-01 / B2 L1: Lingguang accepts a 50-emoji title and a body past the old 200000 cap (decision 70).
   const la=f.open(openLingguangStore,0),lb=f.open(openLingguangStore,1),lra=la.replica(f.context),lrb=lb.replica(f.context);
-  const longBody='长'.repeat(12_000),spark=la.create({title:wide(50),body:longBody});
+  const longBody='长'.repeat(250_000),spark=la.create({title:wide(50),body:longBody});
   f.send(lra,lrb);
   assert.equal(lrb.counts().conflicts,0);
   assert.equal(lb.get(spark.id).title,wide(50));
   assert.equal(lb.get(spark.id).body,longBody);
 
-  // F-plugins-rest-w2-01: Dataset accepts 50-emoji title, column name and snapshot note; rejects >80-code-point note.
+  // F-plugins-rest-w2-01: Dataset accepts emoji title, column name and snapshot note; no length bound (B2 D2).
   const da=f.open(openDatasetStore,0),db=f.open(openDatasetStore,1),dra=da.replica(f.context),drb=db.replica(f.context);
   const table=da.create({title:wide(50)});
   da.update(table.id,{description:wide(1200),columns:[{id:'c1',name:wide(50),type:'text'}]});

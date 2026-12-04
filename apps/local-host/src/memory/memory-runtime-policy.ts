@@ -1,118 +1,166 @@
+import { isDeepStrictEqual } from "node:util";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentMemoryCaller, AgentMemoryExtractor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { MEMORY_CONSUMERS, type MemoryPrefs, type MemoryScope, type MemorySessionPurgeTarget } from "@molis-ai/molis-work-contracts/services/memory";
-import { characterOwner, consumerAccess, formationAllowed, memoryClassReadAllowed, memoryClassReadPossible, memoryClassFormationAllowed } from "@molis-ai/molis-work-service-memory";
+import { MEMORY_CONSUMERS, type MemoryClassRestriction, type MemoryPrefs, type MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
+import { callerClassAllowed, characterOwner, consumerAccess, formationAllowed } from "@molis-ai/molis-work-service-memory";
 import type { MemoryForgettingPhase } from "@molis-ai/molis-work-service-memory";
 import { builtinMemoryScenes, pluginMemoryScene } from "./memory-plugin-scene.js";
 import { isPluginSceneName } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 
 type Options = NonNullable<PrologueNodeAdapterOptions["memory"]>;
-type Request = Parameters<Options["authorize"]>[1][number];
-type Target = Pick<Request["target"], "scope" | "owner" | "namespace" | "kind" | "classification" | "source" | "approvedBy">;
+type Request = Parameters<Options["authorize"]>[1];
+type Decision = Awaited<ReturnType<Options["authorize"]>>;
+type Restriction = NonNullable<Decision["restrictions"]>[number];
+type SessionOwner = NonNullable<Parameters<Options["authorize"]>[2]>["owner"];
+type Target = Parameters<Options["authorize"]>[3];
+type Place = Request["scopes"][number];
 
 /** Current facts of the already-open Memory owner. No second ledger or cached grant. */
 export interface MemoryRuntimePolicyOwner {
   alive(): boolean;
-  /**
-   * One synchronous read of the forgetting facts for one policy decision over a batch: every request is judged against it, and
-   * `assertCurrent()` re-reads them before the decision is returned. Never kept across an `await` or reused by the next batch.
-   */
+  /** One synchronous read of the forgetting facts for one decision; never kept across an `await`. */
   forgettingPhase(): MemoryForgettingPhase;
   prefsFor(scope: MemoryScope, projectId: string | null): MemoryPrefs;
   owners(projectId: string): readonly { scope: MemoryScope; owner: string; subject: string | null }[];
   candidateOwners(projectId: string): readonly { scope: MemoryScope; owner: string }[];
-  authorizeSessionPurge?(caller: AgentMemoryCaller, target: MemorySessionPurgeTarget): boolean;
+  /** Whether a started Session clear planned these exact entries; see `MemorySessionClear.authorizePurge`. */
+  authorizeSessionPurge?(caller: AgentMemoryCaller, request: MemorySessionPurgeRequest): boolean;
   projectExists(projectId: string): Promise<boolean | null>;
   /** Present only during the trusted project-deletion hook, never from an Action's input. */
   deletingProject(): string | undefined;
 }
+export interface MemorySessionPurgeRequest {
+  selection: { session_ref: { kind: "session"; id: string; revision: 1 }; operation_id: string };
+  ids: readonly string[];
+  scopes: readonly { scope: MemoryScope; owner: string }[];
+}
 
 export type { MemoryForgettingPhase };
 
-/** A batch's single forgetting read, taken only when some request in it needs it. */
-function forgettingBatch(owner: MemoryRuntimePolicyOwner) {
-  let phase: MemoryForgettingPhase | undefined, uses = 0;
-  return { forgetting: () => { uses++; return phase ??= owner.forgettingPhase(); },
-    // One check rests on one read, exactly as before; only a decision drawn from several checks is re-read before it is used.
-    close: () => { if (uses > 1) phase!.assertCurrent(); } };
-}
+const APP_ID = "io.molis.work";
+/** The matrix grants the SDK's three actions; `judge` below narrows each operation (save, propose, manage-read, delete…) on live facts. */
+const ACTIONS = ["read", "write", "approve"] as const;
+const KINDS = ["preference", "convention", "fact", "experience", "habit", "project-decision"] as const;
 
-const ACTIONS = ["save", "propose", "accept", "promote", "read", "manage-read", "delete"] as const;
-
-/** The App's declared classification over the Home's scene list (`memorySceneTaxonomy`), intersected below with the person's live scope switches. */
+/** The App's declared classification over the Home's scene list (`memorySceneTaxonomy`); the person's live switches narrow it below. */
 function declaredPolicy(scenes: readonly string[]): Options["policy"] {
   return {
   version: 1, preset: "manual",
   taxonomy: { version: 1,
     scenes: { values: scenes.map(id => ({ id, label: id })) },
-    kinds: { values: ["preference", "convention", "fact", "experience", "habit", "project-decision"].map(id => ({ id, label: id })) },
+    kinds: { values: KINDS.map(id => ({ id, label: id })) },
     lifecycles: { values: [{ id: "long-term", label: "长期", retention: "persistent" },
       { id: "short-term", label: "短期", retention: "expiry" }, { id: "session", label: "会话", retention: "session" }] },
   },
-  matrix: { default: { actions: ["manage-read", "delete"], formation: [] },
+  // The default covers entries whose class no row matches: only the person's management reads and deletes reach them (`judge`).
+  matrix: { default: { actions: ["read", "write"], formation: [] },
     rows: scenes.map(scene => ({ id: scene, selector: { scenes: [scene], consumers: [...MEMORY_CONSUMERS] },
-      actions: ACTIONS, formation: [], read: { modes: ["explicit", "task", "resident"], unclassifiedModes: ["explicit", "task"], visible: { scenes: scene === "common" ? ["common"] : [scene, "common"] } },
+      actions: ACTIONS, formation: [], read: { modes: ["explicit", "task", "resident"], visible: { scenes: scene === "common" ? ["common"] : [scene, "common"] } },
       write: { approval: "person-or-policy", classes: { scenes: [...scenes] } },
     })),
   },
   };
 }
 
-function scoped(caller: AgentMemoryCaller, target: Pick<Target, "scope" | "owner">, state: { owner: MemoryRuntimePolicyOwner; deletion: boolean }) {
+type State = { owner: MemoryRuntimePolicyOwner; deletion: boolean };
+const scopeOf = (place: Pick<Place, "scope">): MemoryScope => place.scope === "user" ? "personal" : place.scope as MemoryScope;
+const spaceOf = (place: Pick<Place, "scope">): "personal" | "project" => place.scope === "user" ? "personal" : "project";
+
+function scoped(caller: AgentMemoryCaller, target: Place, state: State) {
     if (target.scope === "user") return !state.deletion && target.owner === caller.actor_id;
     if (!caller.project_id) return false;
     if (target.scope === "project") return target.owner === caller.project_id;
     if (target.scope !== "character") return false;
     const recorded = state.owner.owners(caller.project_id).find(row => row.scope === "character" && row.owner === target.owner);
     if (state.deletion) return !!recorded || state.owner.candidateOwners(caller.project_id).some(row => row.scope === "character" && row.owner === target.owner);
-    if (caller.person === true) return !!recorded;
+    // The person's own Character space in this project is theirs before its first entry is recorded: one question per
+    // operation asks even when that space is still empty.
+    if (caller.person === true) return !!recorded || !!caller.character_id && target.owner === characterOwner(caller.project_id, caller.character_id);
     return !!caller.character_id && (!recorded || recorded.subject === caller.character_id)
       && target.owner === characterOwner(caller.project_id, caller.character_id);
 }
 
-/** A candidate's trusted project ownership permits its management before any formal memory exists. */
-function scopedAccess(caller: AgentMemoryCaller, target: Request["target"], action: Request["action"], state: { owner: MemoryRuntimePolicyOwner; deletion: boolean }) {
+/** A character owner known only from its suggestions is still the person's to manage before any memory exists there. */
+function scopedAccess(caller: AgentMemoryCaller, target: Place, operation: Request["operation"], state: State) {
   return scoped(caller, target, state) || caller.person === true && caller.purpose === "management" && !!caller.project_id
-    && target.scope === "character" && target.ref.kind === "memory-candidate" && (action === "manage-read" || action === "delete")
+    && target.scope === "character" && (operation === "manage-read" || operation === "delete")
     && state.owner.candidateOwners(caller.project_id).some(row => row.scope === "character" && row.owner === target.owner);
 }
 
-function inspection(caller: AgentMemoryCaller, request: Parameters<NonNullable<Options["authorizePurgeInspection"]>>[1], state: { owner: MemoryRuntimePolicyOwner; deletion: boolean }) {
-    const binding = caller.memory_session;
-    if (!binding || caller.person !== true || caller.consumer !== "ui" || caller.purpose !== "management" || state.deletion
-      || request.purpose === "owner-coverage" || request.appId !== "io.molis.work" || request.selection.sessionRef.id !== binding.session.session_id
-      || request.selection.sessionRef.revision !== 1 || binding.target.project_id !== caller.project_id || binding.current_scene !== caller.current_scene) return false;
-    if (request.purpose === "session-preview") return true;
-    const scope = request.identity.scope === "user" ? "personal" : request.identity.scope;
-    if (!["personal", "project", "character"].includes(scope) || !scoped(caller, request.identity, state)) return false;
-    return state.owner.authorizeSessionPurge?.(caller, { kind: request.ref.kind, id: request.ref.id, scope: scope as MemoryScope,
-      owner: request.identity.owner, version: request.expectedVersion, operation_id: request.operationId,
-      selection: { session_ref: { ...request.selection.sessionRef, revision: 1 }, operation_id: request.selection.operationId } }) === true;
+/** The person clearing one Session's memories from its own page: the plan names each entry before any delete. */
+function inspection(caller: AgentMemoryCaller, request: Request, state: State, session: { owner: SessionOwner } | undefined) {
+  const binding = caller.memory_session, selection = request.purgeSelection!, owner = session?.owner;
+  if (request.operation !== "delete" || !binding || !owner || caller.person !== true || caller.consumer !== "ui" || caller.purpose !== "management" || state.deletion
+    || selection.sessionRef.id !== binding.session.session_id || selection.sessionRef.revision !== 1
+    || binding.target.project_id !== caller.project_id || binding.current_scene !== caller.current_scene) return false;
+  const ownerMatches = binding.target.kind === "assistant"
+    ? owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID
+    : Boolean(binding.target.plugin_id) && owner.plugin_id === binding.target.plugin_id
+      && pluginMemoryScene(owner.plugin_id, undefined, owner.project_id) === binding.target.kind;
+  if (!owner.install_id || owner.actor_id !== caller.actor_id || owner.project_id !== (caller.project_id ?? ASSISTANT_PERSONAL_OWNER) || !ownerMatches) return false;
+  if (!request.scopes.every(target => ["user", "project", "character"].includes(target.scope) && scoped(caller, target, state))) return false;
+  // The scan that finds the Session's entries names none; every actual delete names the planned ones.
+  if (!request.refs?.length) return true;
+  return state.owner.authorizeSessionPurge?.(caller, { selection: { session_ref: { kind: "session", id: selection.sessionRef.id, revision: 1 }, operation_id: selection.operationId },
+    ids: request.refs.map(ref => ref.id), scopes: request.scopes.map(target => ({ scope: scopeOf(target), owner: target.owner })) }) === true;
 }
 
-/** The person's live class switches, intersected with any restrictions frozen into this Session. */
-function classAllowed(caller: AgentMemoryCaller, prefs: MemoryPrefs, target: Target, mode: "explicit" | "task" | "resident" | "form") {
-  if (caller.session_id && !caller.class_restrictions && !(caller.person === true && caller.purpose === "management"
-    && caller.memory_session?.session.session_id === caller.session_id && caller.memory_session.current_scene === caller.current_scene)) return false;
-  const frozen = caller.class_restrictions?.[target.scope === "user" ? "personal" : "project"];
-  const context = { consumer: caller.consumer, current_scene: caller.current_scene! };
-  const allowed = (rows: MemoryPrefs["class_restrictions"] | NonNullable<typeof frozen>) => mode === "form"
-    ? memoryClassFormationAllowed(rows, context, target) : memoryClassReadAllowed(rows, context, target, mode);
-  return allowed(prefs.class_restrictions) && (!frozen || allowed(frozen));
-}
-
-const namespaceAllowed = (caller: AgentMemoryCaller, namespace?: string | null) => !namespace || caller.person === true || namespace === caller.plugin_id;
-
-function preferences(caller: AgentMemoryCaller, target: Target, owner: MemoryRuntimePolicyOwner, readMode: "explicit" | "task") {
-  const prefs = owner.prefsFor(target.scope === "user" ? "personal" : "project", target.scope === "user" ? null : caller.project_id);
-  const consumer = MEMORY_CONSUMERS.find(value => value === caller.consumer)!;
-  const scope = target.scope === "user" ? "personal" : target.scope === "project" ? "project" : undefined;
-  const access = consumerAccess(prefs, consumer, caller.plugin_id, readMode, scope);
+function access(caller: AgentMemoryCaller, prefs: MemoryPrefs, place: Place, readMode: "explicit" | "task") {
+  const consumer = MEMORY_CONSUMERS.find(value => value === caller.consumer)!, scope = place.scope === "character" ? undefined : scopeOf(place);
+  const own = consumerAccess(prefs, consumer, caller.plugin_id, readMode, scope);
   const plugin = caller.plugin_id ? consumerAccess(prefs, "plugin", caller.plugin_id, readMode, scope) : null;
-  return { prefs, allowed: access.allowed && (!plugin || plugin.allowed)
-    && (!target.kind || (!access.kinds || access.kinds.some(kind => kind === target.kind)) && (!plugin?.kinds || plugin.kinds.some(kind => kind === target.kind))) };
+  const kinds = [own.kinds, plugin?.kinds].filter(list => !!list) as (readonly string[])[];
+  return { allowed: own.allowed && (!plugin || plugin.allowed), kinds: kinds.length ? KINDS.filter(kind => kinds.every(list => list.includes(kind))) : null };
+}
+
+/**
+ * One space's read switches, in the SDK's narrowing-only vocabulary; `none` when nothing in it may be read. What is open
+ * only to explicit reads is open only to the person and to a Run's own explicit memory call; every other caller reads it
+ * as a task would, so it is closed to them.
+ */
+function spaceRestrictions(caller: AgentMemoryCaller, prefs: MemoryPrefs, place: Place, listing: boolean): readonly Restriction[] | "none" {
+  // The SDK's `explicit` admits only entries the operation names. A Run's own explicit call that names nothing (its list or
+  // recall) is how it finds what to name, so what is open to its explicit reads is open to that call whole.
+  const naming = caller.person === true || caller.run_explicit === true, byName = listing ? undefined : naming ? "explicit" as const : "none" as const;
+  const explicit = access(caller, prefs, place, naming ? "explicit" : "task");
+  if (!explicit.allowed) return "none";
+  const out: Restriction[] = [];
+  // Task recall off: only what the person names is read.
+  if (byName === "explicit" && !access(caller, prefs, place, "task").allowed) out.push({ read: "explicit" });
+  if (explicit.kinds) {
+    const closed = KINDS.filter(kind => !explicit.kinds!.includes(kind));
+    if (closed.length) out.push({ kinds: closed, read: "none" });
+  }
+  const frozen = caller.class_restrictions?.[spaceOf(place)] ?? [];
+  for (const row of [...prefs.class_restrictions, ...frozen] as readonly MemoryClassRestriction[]) {
+    const selector = row.selector;
+    const read = row.read === "off" ? "none" as const : row.read === "inherit" ? undefined : byName;
+    if (!read || selector.consumer !== caller.consumer || selector.current_scene !== caller.current_scene) continue;
+    // A scene row narrows only the current scene and common ones (`memoryClassReadAllowed`).
+    if (selector.scene !== undefined && selector.scene !== caller.current_scene && selector.scene !== "common") continue;
+    out.push({ ...(selector.scene !== undefined ? { scenes: [selector.scene] } : {}), ...(selector.kind !== undefined ? { kinds: [selector.kind] } : {}),
+      ...(selector.lifecycle !== undefined ? { lifecycles: [selector.lifecycle] } : {}), read });
+  }
+  // A row that closes every class closes the space: nothing is scanned for it.
+  return out.some(one => one.read === "none" && !one.kinds && !one.scenes && !one.lifecycles && !one.sources) ? "none" : out;
+}
+
+/**
+ * Each space read by one operation keeps its own restrictions (a Run's opening recall reads the person's and the project's
+ * memory together): every restriction carries the scopes of its space, so what the person closed in one space never
+ * narrows the other. A space with nothing readable becomes one restriction closing all of it.
+ */
+function bySpace(caller: AgentMemoryCaller, places: readonly Place[], state: State, prefsAt: (caller: AgentMemoryCaller, place: Place, state: State) => MemoryPrefs, listing: boolean): readonly Restriction[] | "none" {
+  const spaces = new Map<"personal" | "project", Place[]>();
+  for (const place of places) spaces.set(spaceOf(place), [...spaces.get(spaceOf(place)) ?? [], place]);
+  const each = [...spaces.values()].map(within => ({ scopes: within.map(place => ({ scope: place.scope, owner: place.owner })),
+    own: spaceRestrictions(caller, prefsAt(caller, within[0]!, state), within[0]!, listing) }));
+  if (each.every(({ own }) => own === "none")) return "none";
+  const all = each.flatMap(({ scopes, own }) => own === "none" ? [{ scopes, read: "none" as const }] : own.map(restriction => ({ ...restriction, scopes })));
+  // A live row and the Run's frozen one often say the same thing: each restriction once.
+  return all.filter((one, at) => all.findIndex(other => isDeepStrictEqual(other, one)) === at);
 }
 
 /** SDK authority sees only trusted caller bindings and current owner facts, never model-supplied permissions. */
@@ -126,7 +174,7 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
     && (!isPluginSceneName(caller.current_scene) || pluginMemoryScene(caller.plugin_id, undefined, caller.project_id) === caller.current_scene || caller.person === true)
     && (caller.current_scene !== "assistant" || caller.consumer === "assistant" || caller.person === true);
 
-  const currentFacts = (caller: AgentMemoryCaller) => {
+  const currentFacts = (caller: AgentMemoryCaller): State | undefined => {
     const owner = ownerFor();
     if (!owner?.alive() || !callerAllowed(caller)) return undefined;
     const deletion = caller.person === true && caller.purpose === "management" && caller.consumer === "ui"
@@ -138,115 +186,100 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
     if (!state || caller.project_id && !state.deletion && await state.owner.projectExists(caller.project_id) !== true) return undefined;
     return state.owner.alive() ? state : undefined;
   };
-  type State = { owner: MemoryRuntimePolicyOwner; deletion: boolean };
-  /** One forgetting read for the batch; `combine` says whether the batch is answered as a whole or request by request. */
-  const decide = <T>(caller: AgentMemoryCaller, state: State, combine: (one: (request: Request) => boolean) => T): T => {
-    const facts = forgettingBatch(state.owner);
-    const answer = combine(request => permitted(caller, request, state, facts.forgetting)
-      && (!request.before || scopedAccess(caller, request.before, request.action, state) && namespaceAllowed(caller, request.before.namespace)));
-    // The decision is used only after this returns: a change during the batch fails the whole call (`memory.conflict`), never half old, half new.
-    facts.close();
-    return answer;
-  };
-  const permitted = (caller: AgentMemoryCaller, request: Request, state: State, forgetting: () => MemoryForgettingPhase) => {
-    if (request.appId !== "io.molis.work" || !scopedAccess(caller, request.target, request.action, state) || !namespaceAllowed(caller, request.target.namespace)) return false;
-    // Management reads are needed by the SDK's existing delete preflight; public App management reads filter these identities.
-    // No accepted target can enter model use or a new mutation while physical cleanup is pending.
-    if (request.action !== "delete" && !(request.action === "manage-read" && caller.person === true && caller.purpose === "management")
-      && forgetting().isForgotten(request.target.scope === "user" ? "personal" : request.target.scope as MemoryScope,
-        request.target.owner, request.target.ref.kind, request.target.ref.id)) return false;
-    if (state.deletion) return request.action === "manage-read" || request.action === "delete";
-    if (request.action === "manage-read" || request.action === "delete") {
-      if (caller.person === true && caller.purpose === "management") return true;
-      if (request.action === "delete") return false;
+  const prefsAt = (caller: AgentMemoryCaller, place: Place, state: State) =>
+    state.owner.prefsFor(place.scope === "user" ? "personal" : "project", place.scope === "user" ? null : caller.project_id);
+
+  /** One operation, judged synchronously on the current facts; `revoked` re-runs it before each return and commit. */
+  const judge = (caller: AgentMemoryCaller, request: Request, state: State, session?: { owner: SessionOwner }, target?: Target): Omit<Decision, "current"> => {
+    const deny = { allowed: false };
+    if (request.appId !== APP_ID) return deny;
+    if (request.purgeSelection) return { allowed: inspection(caller, request, state, session) };
+    const operation = request.operation, managing = caller.person === true && caller.purpose === "management";
+    if (!request.scopes.length || !request.scopes.every(place => scopedAccess(caller, place, operation, state))) return deny;
+    // An entry accepted for forgetting takes no new change, and no read may return it while its cleanup is pending; the
+    // person's management reads and the delete itself still reach it. Once it is tombstoned or removed, no read returns it,
+    // so a read naming it goes on for its other entries. A read naming nothing waits while any forgetting in its space
+    // still has an entry neither tombstoned nor removed.
+    let phase: MemoryForgettingPhase | undefined;
+    const current = () => phase ??= state.owner.forgettingPhase();
+    if (operation !== "delete" && !(operation === "manage-read" && managing)) {
+      const reading = operation === "read" || operation === "manage-read";
+      if (request.refs?.some(ref => request.scopes.some(place => reading ? current().cleanupPending(scopeOf(place), place.owner, ref.id)
+        : (["memory", "memory-candidate"] as const).some(kind => current().isForgotten(scopeOf(place), place.owner, kind, ref.id))))) return deny;
+      if (reading && !request.refs?.length && request.scopes.some(place => current().cleanupPending(scopeOf(place), place.owner))) return deny;
     }
-    // SDK mutation preflight has no readMode; only this trusted formal-memory invocation supplies its explicit purpose.
-    const managementRead = request.action === "manage-read" && request.target.ref.kind === "memory"
-      && caller.purpose === "management" && caller.run_explicit === true && request.readMode === undefined;
-    const explicit = managementRead || request.readMode === "explicit" && (caller.person === true || caller.run_explicit === true);
-    const { prefs, allowed } = preferences(caller, request.target, state.owner, explicit ? "explicit" : "task");
-    const readMode = explicit ? "explicit" : request.readMode === "resident" ? "resident" : "task";
-    // 允许记住 is the personal page's and holds in every project too.
+    if (state.deletion) return { allowed: operation === "manage-read" || operation === "delete" };
+    if (operation === "manage-read" || operation === "delete") {
+      if (managing) return { allowed: true };
+      if (operation === "delete") return deny;
+    }
+    // A Session's reads and a Run's own changes follow its frozen recipe; the person's own changes, and their management of
+    // that Session, go without one.
+    if (caller.session_id && !caller.class_restrictions && (operation === "read" || !managing) && !(managing && caller.memory_session?.session.session_id === caller.session_id
+      && caller.memory_session.current_scene === caller.current_scene)) return deny;
     const forms = (value: MemoryPrefs) => formationAllowed(state.owner.prefsFor("personal", null), value);
-    const formation = () => classAllowed(caller, prefs, request.target, "form")
-      && (!request.before || classAllowed(caller, preferences(caller, request.before, state.owner, "explicit").prefs, request.before, "form"));
     const candidate = caller.candidate_access;
-    if (request.action === "manage-read" && request.target.ref.kind === "memory-candidate" && candidate) {
+    // A formation receipt answers only for its one suggestion; its other reads (the memory a replacement settles into) go as the
+    // caller itself, under the ordinary read rule below.
+    if (operation === "manage-read" && candidate && (candidate.purpose !== "formation-receipt"
+      || request.refs?.length === 1 && request.refs[0]!.id === candidate.candidate_id)) {
+      // The memory service's own look at one suggestion it formed or is about to propose, while forming is allowed.
+      const place = request.scopes[0]!;
       const matching = caller.purpose === "management" && (caller.source_use === "learning" || caller.source_use === "explicit")
-        && candidate.scope === request.target.scope && candidate.owner === request.target.owner
-        && (candidate.purpose === "formation-receipt" ? candidate.candidate_id === request.target.ref.id && candidate.version === request.target.version
+        && request.scopes.every(one => one.scope === candidate.scope && one.owner === candidate.owner)
+        && (candidate.purpose === "formation-receipt" ? request.refs?.length === 1 && request.refs[0]!.id === candidate.candidate_id
           : candidate.purpose === "proposal-check" && !!candidate.operation_id);
-      return matching && prefs.enabled && forms(prefs) && (caller.source_use !== "learning" || prefs.learn_from_work)
-        && preferences(caller, request.target, state.owner, "explicit").allowed && formation();
+      const prefs = prefsAt(caller, place, state);
+      return { allowed: matching && prefs.enabled && forms(prefs) && (caller.source_use !== "learning" || prefs.learn_from_work) && access(caller, prefs, place, "explicit").allowed };
     }
-    if (request.action === "read" || request.action === "manage-read") return allowed && classAllowed(caller, prefs, request.target, readMode);
-    if (!prefs.enabled) return false;
-    if (request.action === "promote") return forms(prefs) && prefs.learn_from_work && prefs.auto
-      && preferences(caller, request.target, state.owner, "explicit").allowed && formation();
-    if (caller.person === true && caller.purpose === "management") return true;
-    // Turning a memory off (the SDK's pause or disable: a save whose target goes off) only narrows its use. The form switch and the
-    // class formation switch govern adding and changing, not forgetting; the consumer's own grant below still applies (user 2026-11-12).
-    const deactivating = request.action === "save" && request.target.ref.kind === "memory" && request.before !== undefined
-      && (request.target.disabled === true && request.before.disabled !== true
-        || request.target.paused === true && request.before.paused !== true && request.before.disabled !== true);
-    if (!forms(prefs) && !deactivating || request.action === "accept" || !preferences(caller, request.target, state.owner, "explicit").allowed) return false;
-    // Plugins write only their own namespace; shared explicit statements are admitted by MemoryService's source gate.
-    const pluginSave = request.action === "save" && caller.consumer === "plugin" && request.target.namespace === caller.plugin_id
-      && request.target.source === "plugin" && request.target.approvedBy?.by === "policy" && request.target.approvedBy.policy === `plugin:${caller.plugin_id}`;
-    return (caller.consumer !== "plugin" || request.target.namespace === caller.plugin_id) && (pluginSave || deactivating || formation());
+    if (operation === "read" || operation === "manage-read") {
+      const restrictions = bySpace(caller, request.scopes, state, prefsAt, caller.run_explicit === true && !request.refs?.length);
+      if (restrictions === "none") return deny;
+      return { allowed: true, ...(restrictions.length ? { restrictions } : {}) };
+    }
+    const all = request.scopes.map(place => ({ place, prefs: prefsAt(caller, place, state) }));
+    if (!all.every(one => one.prefs.enabled)) return deny;
+    if (operation === "promote") return { allowed: all.every(({ place, prefs }) => forms(prefs) && prefs.learn_from_work && prefs.auto && access(caller, prefs, place, "explicit").allowed) };
+    if (managing) return { allowed: true };
+    // Switching a memory off only narrows its use: allowed while forming is off (user 2026-11-12); marked by the memory owner's code only.
+    const disabling = operation === "save" && caller.change === "disable";
+    if (operation === "accept" || !all.every(({ place, prefs }) => (forms(prefs) || disabling) && access(caller, prefs, place, "explicit").allowed)) return deny;
+    // A direct write or class change names what it stores (`target`): a plugin stores only in its own namespace and only the
+    // kinds the person granted it, and that class's forming switch (live and the Run's frozen one) must be on.
+    if (target && (caller.person !== true && !!target.meta.namespace && target.meta.namespace !== caller.plugin_id
+      || !all.every(({ place, prefs }) => { const kinds = access(caller, prefs, place, "explicit").kinds; return !kinds || kinds.some(kind => kind === target.meta.kind); })
+      || !disabling && !all.every(({ place, prefs }) => callerClassAllowed(prefs, caller, spaceOf(place), target.meta, "formation")))) return deny;
+    // The memory service checks each class's forming switch before it writes. A model's own proposal carries no class here,
+    // so it is admitted only where no class's forming is switched off for this caller.
+    if (request.origin === "model" && !all.every(({ place, prefs }) => [...prefs.class_restrictions, ...(caller.class_restrictions?.[spaceOf(place)] ?? [])]
+      .every(row => row.form === "inherit" || row.selector.consumer !== caller.consumer || row.selector.current_scene !== caller.current_scene))) return deny;
+    return { allowed: true };
   };
+
   return {
-    readInput: "frozen",
     policy: extractor ? { ...POLICY, formation: { maxSlots: 144 },
       // 120 fixed replacement metas can each occupy the SDK's 4 KiB metadata budget, plus 24 creation slots and identities.
       limits: { maxContentChars: 655360, maxContentNodes: 16384 }, matrix: { ...POLICY.matrix,
       rows: POLICY.matrix!.rows!.map(row => ({ ...row, formation: ["run-end"] })) } } : POLICY,
     ...(extractor ? { extractor } : {}),
-    assertCurrent(caller, requests) {
-      const state = currentFacts(caller);
-      return !!state && decide(caller, state, one => requests.every(one));
-    },
-    async authorize(caller, requests) {
+    async authorize(caller, request, session, target) {
       const state = await current(caller);
-      return !!state && decide(caller, state, one => requests.every(one));
-    },
-    /** Reads only: element i is what `authorize(caller, [requests[i]])` would answer. Anything with an effect is refused here. */
-    async authorizeEach(caller, requests) {
-      const state = await current(caller);
-      return state ? decide(caller, state, one => requests.map(request => (request.action === "read" || request.action === "manage-read") && one(request)))
-        : requests.map(() => false);
-    },
-    async authorizeRecall(caller, request) {
-      const state = await current(caller);
-      // No readable scope means no storage scan; mixed off/on still admits its readable part and rechecks every entry.
-      return { allowed: !!state && !state.deletion && request.appId === "io.molis.work"
-        && namespaceAllowed(caller, request.filter.namespace) && request.scopes.every(target => scoped(caller, target, state))
-        && request.scopes.some(target => {
-          const mode = request.readMode === "explicit" && (caller.person === true || caller.run_explicit === true) ? "explicit" : "task";
-          const access = preferences(caller, target, state.owner, mode), frozen = caller.class_restrictions?.[target.scope === "user" ? "personal" : "project"] ?? [];
-          return access.allowed && (!caller.session_id || !!caller.class_restrictions)
-            && memoryClassReadPossible([...access.prefs.class_restrictions, ...frozen], { consumer: caller.consumer, current_scene: caller.current_scene! }, mode, request.filter);
-        }), storageCost: "redacted" };
-    },
-    async authorizeManagement(caller, request) {
-      const state = await current(caller);
-      return { allowed: !!state && caller.purpose === "management" && request.appId === "io.molis.work"
-        && namespaceAllowed(caller, request.filter.namespace) && scoped(caller, request, state), storageCost: "redacted" };
-    },
-    async authorizePurgeInspection(caller, request, owner) {
-      const state = await current(caller), binding = caller.memory_session;
-      const ownerMatches = binding?.target.kind === "assistant"
-        ? owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID
-        : Boolean(binding?.target.plugin_id)
-          && owner.plugin_id === binding!.target.plugin_id
-          && pluginMemoryScene(owner.plugin_id, undefined, owner.project_id) === binding!.target.kind;
-      if (!state || !binding || !owner.install_id || owner.actor_id !== caller.actor_id
-        || owner.project_id !== (caller.project_id ?? ASSISTANT_PERSONAL_OWNER) || !ownerMatches) return false;
-      return inspection(caller, request, state);
-    },
-    assertPurgeInspectionCurrent(caller, request) {
-      const state = currentFacts(caller);
-      return !!state && inspection(caller, request, state);
+      const first = state ? judge(caller, request, state, session, target) : { allowed: false };
+      if (!first.allowed || !state) return { allowed: false };
+      // The question names no class, and the memory service checks each class's forming switch before it asks. A write that is
+      // not the person's own management (a formation waiting on the model, a proposal, a promotion) therefore holds only while
+      // the class switches of the spaces it writes stay as they were when it was checked.
+      const writing = !(caller.person === true && caller.purpose === "management") && request.operation !== "read"
+        && request.operation !== "manage-read" && request.operation !== "delete";
+      const classes = (facts: State) => request.scopes.map(place => prefsAt(caller, place, facts).class_restrictions);
+      const classesThen = writing ? classes(state) : undefined;
+      // Still current while the same facts give the same answer: a read whose restrictions changed since (a class closed)
+      // stops before it returns, and asking again gets the new ones.
+      return { ...first, current: () => {
+        const now = currentFacts(caller), again = now && judge(caller, request, now, session, target);
+        return !!again && again.allowed && isDeepStrictEqual(again.restrictions ?? [], first.restrictions ?? [])
+          && (!classesThen || isDeepStrictEqual(classes(now), classesThen));
+      } };
     },
     async callerForSession(owner, sessionId) {
       if (owner.actor_id !== LOCAL_PERSON_ACTOR_ID || !owner.project_id || !owner.plugin_id || !sessionId) return undefined;

@@ -150,7 +150,7 @@ const costRelease = (name: string, effects: Record<string, SandboxEffects>) => (
 const costReference = (value: AgentRelease, opName = "run") => ({
   capability_id: exposedActionId(value, opName),
   version: value.version,
-  provider_id: "plugin:" + value.pluginId,
+  provider_id: value.pluginId,
 });
 
 test("BL-491 RAC-2633 an operation that spends a person model or image account is metered, whatever else it reaches; reading the settings or the connections is not", () => {

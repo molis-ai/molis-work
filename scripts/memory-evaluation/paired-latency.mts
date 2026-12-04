@@ -5,7 +5,7 @@
  * `--root` 动态加载，所以每臂用的是它自己的生产代码、SDK 与评测工具；本文件只依赖 Node 内置模块和一份两臂相同的
  * 测试替身（结束复盘的「没有发现」答复）。
  *
- * 模型是进程内的零成本替身：替换 `fetch`，只接受声明的端点，记录每个请求到达的 `performance.now()`，回一段固定的
+ * 模型是本机零成本替身：在 127.0.0.1 随机端口起一个假模型（运行时走自己的传输，不经 `fetch`），只接受声明的路径，记录每个请求到达的 `performance.now()`，回一段固定的
  * SSE 文本；不走网络、不付费。Context 组装耗时 = 调用任务入口前一刻 → 这一轮自己的第一个模型请求到达。
  *
  * 运行时把 TMPDIR 设成真实路径（macOS 的 /var 是到 /private/var 的链接，B2 的存储拒绝带链接的路径）；四个时段的
@@ -24,6 +24,7 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, loadavg, tmpdir, totalmem } from "node:os";
 import { basename, join, resolve } from "node:path";
+import { createServer } from "node:http";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { endingReviewReply } from "../../tests/fixtures/ending-review.js";
@@ -49,8 +50,8 @@ export const PAIRED_LATENCY_PLAN = Object.freeze({
   },
 });
 const CLIFF_SIZE = 2000;
-const ENDPOINT = "https://1.1.1.1/v1/messages";
-const MODEL = { protocol: "anthropic-compatible", endpoint: ENDPOINT, model: "paired-latency-loopback", credential_ref: "paired-latency" };
+const MODEL_PATH = "/v1/messages";
+const MODEL = { protocol: "anthropic-compatible", model: "paired-latency-loopback", credential_ref: "paired-latency" };
 type Arm = "B1" | "B2";
 /** The fields read from either arm's own task result (B1 tool 5e47ed2bc, B2 current tool); nothing else is relied on. */
 interface TaskRow {
@@ -73,7 +74,7 @@ export function pairedLatencySeeds(size: number = PAIRED_LATENCY_PLAN.size) {
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 export const planFingerprint = () => sha256(JSON.stringify({ plan: PAIRED_LATENCY_PLAN, seeds: pairedLatencySeeds() }));
 
-function sse(text: string): Response {
+function sse(text: string): string {
   const events: string[] = [];
   const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
   emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: MODEL.model, content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
@@ -82,24 +83,31 @@ function sse(text: string): Response {
   emit("content_block_stop", { index: 0 });
   emit("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } });
   emit("message_stop", {});
-  return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
+  return events.join("");
 }
 
 interface Arrival { at: number; kind: "round" | "ending-review"; bytes: number }
-/** Zero-cost in-process model: refuses any other target, never forwards, records arrival before answering. */
-function loopbackModel() {
-  const original = globalThis.fetch, arrivals: Arrival[] = [], refused: string[] = [];
-  globalThis.fetch = async (input, init) => {
+/** Zero-cost loopback model: refuses any other path, never forwards, records arrival before answering. */
+async function loopbackModel() {
+  const arrivals: Arrival[] = [], refused: string[] = [];
+  const server = createServer(async (request, reply) => {
     const at = performance.now();
-    const url = input instanceof Request ? input.url : String(input);
-    if (url !== ENDPOINT) { refused.push(url); throw new Error("薄入口拒绝未声明的网络目标"); }
-    const raw = typeof init?.body === "string" ? init.body : init?.body instanceof Uint8Array ? new TextDecoder().decode(init.body)
-      : input instanceof Request ? await input.clone().text() : "";
+    if (request.method !== "POST" || request.url !== MODEL_PATH) {
+      refused.push(`${request.method} ${request.url}`);
+      reply.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "薄入口拒绝未声明的网络目标" } }));
+      return;
+    }
+    let raw = "";
+    for await (const chunk of request.setEncoding("utf8")) raw += chunk;
     const review = endingReviewReply(raw);
     arrivals.push({ at, kind: review === undefined ? "round" : "ending-review", bytes: Buffer.byteLength(raw) });
-    return sse(review ?? "好的。");
-  };
-  return { arrivals, refused, restore() { globalThis.fetch = original; } };
+    reply.writeHead(200, { "content-type": "text/event-stream" }).end(sse(review ?? "好的。"));
+  });
+  await new Promise<void>((done, fail) => { server.once("error", fail); server.listen(0, "127.0.0.1", done); });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("假模型没有打开本机端口");
+  return { arrivals, refused, endpoint: `http://127.0.0.1:${address.port}${MODEL_PATH}`,
+    async close() { server.closeAllConnections(); await new Promise<void>(done => server.close(() => done())); } };
 }
 
 /**
@@ -148,10 +156,10 @@ async function measureArm(root: string, arm: Arm, slot: number) {
       home = seeded.home; seededCount = seeded.ids.size;
       await seeded.close(false);
       if (seededCount !== PAIRED_LATENCY_PLAN.size) throw new Error(`造数条数不符：${seededCount}`);
-      const model = loopbackModel();
+      const model = await loopbackModel();
       let env: { prepare(arm: Arm): Promise<void>; close(removeHome?: boolean): Promise<void> } | undefined;
       try {
-        env = await memoryEvaluationEnvironment({ modelConfiguration: async () => MODEL, resolveCredential: () => "paired-latency-loopback-only" }, { seeds: [], homeDirectory: home });
+        env = await memoryEvaluationEnvironment({ modelConfiguration: async () => ({ ...MODEL, endpoint: model.endpoint }), resolveCredential: () => "paired-latency-loopback-only" }, { seeds: [], homeDirectory: home });
         await env!.prepare(arm);
         for (let index = 0; index <= PAIRED_LATENCY_PLAN.warmReads; index++) {
           const before = model.arrivals.length;
@@ -180,7 +188,7 @@ async function measureArm(root: string, arm: Arm, slot: number) {
             requests: arrivals.map(arrival => ({ kind: arrival.kind, offsetMs: arrival.at - started, bytes: arrival.bytes })),
             selected: row?.selected?.length ?? null, contextReferences: references.length });
         }
-      } finally { model.restore(); await env?.close(false); if (model.refused.length) error = `拒绝了未声明的网络目标：${model.refused.join(", ")}`; }
+      } finally { await model.close(); await env?.close(false); if (model.refused.length) error = `拒绝了未声明的网络目标：${model.refused.join(", ")}`; }
     } catch (caught) { error = errorText(caught); }
     finally { if (home) execFileSync("rm", ["-rf", home]); }
     replicas.push({ replica, seededCount, error, samples });

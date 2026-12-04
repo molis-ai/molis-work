@@ -1,4 +1,4 @@
-import { projectInputReceipts, type InputReceipt, type ModelEvent } from "@prologue/sdk";
+import { projectInputReceipts, type InputReceipt, type ModelEvent, type SteerWithdrawal } from "@prologue/sdk";
 import type { AgentRunRef, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentInputSend, AgentInputsPort, AgentInputWithdrawal, AgentSteerReceipt, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { agentErrors } from "../errors.js";
@@ -7,16 +7,16 @@ import { agentErrors } from "../errors.js";
  * A supplement's receipt in the run view, from the run's own ledger (specs/ai-input-receipts §3.2, §3.3, §3.4).
  *
  * The runtime projects its ledger itself (`projectInputReceipts`): received, in the context, read, withdrawn, unread when
- * the round ended before either; the model's own statement about an input; the questions asked about it. That function
+ * the round ended before either; the questions asked about it. That function
  * reads a whole ledger, while the run view is built one event at a time, so the round keeps the events that projection
  * reads and projects them again whenever one arrives — one projection, the runtime's, never a second one here. The Host
  * adds a single fact the ledger cannot hold: a round it closed because its record stopped short (restored without an
- * ending) read nothing more. Read is not compliance, and the model's statement is a claim, not what the Host observed.
+ * ending) read nothing more. Read is not compliance.
  */
 
 /** The ledger events `projectInputReceipts` reads; the rest never change a receipt. */
-const INPUT_EVENTS = new Set(["prompt", "steer-applied", "steer-read", "steer-withdrawn", "inputs-acknowledged", "awaiting-input",
-  "pending-settled", "pending-expired", "pending-cancelled", "completed", "failed", "cancelled", "tripped", "circuit-tripped"]);
+const INPUT_EVENTS = new Set(["prompt", "steer-applied", "steer-read", "steer-withdrawn", "awaiting-input",
+  "pending-settled", "pending-expired", "pending-cancelled", "completed", "failed", "cancelled", "tripped"]);
 
 /** The part of the run projection these facts touch. */
 interface InputLedger {
@@ -35,13 +35,9 @@ export function steerOf(role: string, steerId: string | undefined): Pick<AgentTu
 function steerView(receipt: InputReceipt, closed: boolean): AgentTurnSteer {
   const ended = closed && (receipt.state === "accepted" || receipt.state === "applied");
   const state = ended ? "unread" : receipt.state === "accepted" ? "received" : receipt.state;
-  const claim = receipt.handling;
   return { id: receipt.steerId, state, source: receipt.source === "app" ? "host" : receipt.source,
     ...(receipt.original ? { original: { ...receipt.original } } : {}),
     ...(receipt.acceptedAtMs === undefined ? {} : { accepted_at_ms: receipt.acceptedAtMs }), ...(receipt.key === undefined ? {} : { key: receipt.key }), ...(receipt.about === undefined ? {} : { about: receipt.about }),
-    ...(claim ? { model_claim: { treatment: claim.treatment, ...(claim.kind ? { kind: claim.kind } : {}), targets: claim.targets.map(target => ({ ...target })),
-      impacts: [...claim.impacts], ...(claim.note ? { note: claim.note } : {}), ...(claim.callId ? { call_id: claim.callId } : {}),
-      ...(claim.toolCallId ? { tool_call_id: claim.toolCallId } : {}), revisions: receipt.handlingRevisions ?? 1 } } : {}),
     ...(receipt.questions ? { questions: receipt.questions.map(question => ({ pending_id: question.pending, state: closed && question.state === "open" ? "unresolved" : question.state })) } : {}) };
 }
 
@@ -81,7 +77,7 @@ export interface SteerInput { original?: import("@prologue/sdk").InputOriginal; 
 /** The session's own queue: what waits there for the next round, under the same keys the round's supplements use. */
 type QueueInput = (input: Omit<SteerInput, "interrupt">) => Promise<{ inputId: string; replayed: boolean }>;
 /** A live round's supplements: hand one over, or take back one it has not put in the context; a restored round has no withdraw. */
-export interface RoundInputs { steer(input: SteerInput): Promise<{ steerId: string; replayed: boolean }>; withdrawSteer?(steerId: string): Promise<void> }
+export interface RoundInputs { steer(input: SteerInput): Promise<{ steerId: string; replayed: boolean }>; withdrawSteer?(steerId: string): Promise<SteerWithdrawal> }
 /** The session's queue as the runtime keeps it, session by session. */
 export interface SessionQueue { add(sessionId: string, input: Parameters<QueueInput>[0]): ReturnType<QueueInput>; withdraw(sessionId: string, inputId: string): Promise<void> }
 
@@ -129,10 +125,10 @@ async function withdrawInput(inputId: string, live: LiveRound, queue: ((inputId:
   if (held === "read" || (!live.ended && held === "applied")) throw agentErrors.input_applied("这条补充已经放进上下文，撤不回了；要改口可以发一条纠正");
   if (!live.ended && live.control.withdrawSteer) {
     beforeWithdraw?.();
-    try { await live.control.withdrawSteer(inputId); return { input_id: inputId, from: "run" }; } catch (error) {
-      if (codeOf(error) === "AGENT_STEER_ALREADY_APPLIED") throw agentErrors.input_applied("这条补充已经放进上下文，撤不回了；要改口可以发一条纠正");
-      if (codeOf(error) !== "AGENT_STEER_NOT_FOUND" && codeOf(error) !== "RUN_NOT_RUNNING") throw error;
-    }
+    const { outcome } = await live.control.withdrawSteer(inputId);
+    if (outcome === "withdrawn") return { input_id: inputId, from: "run" };
+    if (outcome === "already-applied") throw agentErrors.input_applied("这条补充已经放进上下文，撤不回了；要改口可以发一条纠正");
+    // `not-found`: the round does not hold it (it ended, or the supplement went straight to the session); the session's queue answers.
   }
   if (!queue) throw agentErrors.capability_unavailable("当前运行时不能撤回排在会话里的补充");
   beforeWithdraw?.();

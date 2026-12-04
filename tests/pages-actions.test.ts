@@ -151,7 +151,7 @@ test("what an agent writes is what the editor can show: Markdown is converted by
     assert.match(JSON.stringify(updated.body), /"type":"ordered_list"/);
     await assert.rejects(client.invoke(agent, actions.update, { id: document.id, markdown: "x", body: foreign, expected_version: updated.version }), { code: "pages.invalid" });
     // The person's own editor writes Pages' structure; its saves are not second-guessed.
-    const own = await client.invoke(caller, actions.update, { id: document.id, body: body("我自己改的"), expected_version: updated.version });
+    const own = await client.invoke(caller, actions.update, { id: document.id, body: body("我自己改的") });
     assert.match(JSON.stringify(own.document.body), /我自己改的/);
   });
 });
@@ -263,7 +263,7 @@ test("F-pm3-15: pages.create and pages.update reject non-integer or out-of-range
 });
 
 for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "success"] as const) {
-  test(`Pages AI ${mode} returns real candidates or rejects without writing a placeholder`, async () => {
+  test(`Pages AI ${mode} returns real candidates or rejects without writing a placeholder; an edit meanwhile keeps both`, async () => {
     let enter!: () => void;
     let release!: () => void;
     const entered = new Promise<void>(resolve => { enter = resolve; });
@@ -283,7 +283,7 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
       const { document } = await bound.invoke(actions.create, { body: body("Original") });
       const controller = new AbortController();
       const pending = client.invoke({ ...caller, signal: controller.signal }, actions.ai,
-        { id: document.id, command: "rewrite", text: "Source selected text", expected_version: document.version });
+        { id: document.id, command: "rewrite", text: "Source selected text" });
       if (mode === "success") {
         assert.deepEqual(await pending, { text: "Actual candidate", command: "rewrite", style: undefined });
         assert.match(prompts[0]!, /Source selected text/);
@@ -292,9 +292,12 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
         assert.equal(translated.text, "Actual candidate");
         assert.equal((await bound.invoke(actions.list, {})).documents.length, 1, "a candidate is returned, not saved as a document");
       } else {
-        const rejection = assert.rejects(pending, mode === "missing" ? { code: "actions.connection_required" }
-          : mode === "failure" ? { code: "plugin.model_failed", message: "模型请求失败，请重试" } : mode === "empty" ? /模型没有返回文字/
-          : mode === "cancel" ? { name: "AbortError" } : mode === "delete" ? { code: "pages.not_found" } : { code: "pages.conflict" });
+        // A document edited or deleted while the model writes still returns the paid candidate (decision 70); nothing is written.
+        const outcome = mode === "edit" || mode === "delete"
+          ? pending.then(result => assert.deepEqual(result, { text: "Actual candidate", command: "rewrite", style: undefined }))
+          : assert.rejects(pending, mode === "missing" ? { code: "actions.connection_required" }
+            : mode === "failure" ? { code: "plugin.model_failed", message: "模型请求失败，请重试" } : mode === "empty" ? /模型没有返回文字/
+            : { name: "AbortError" });
         if (!["missing", "failure", "empty"].includes(mode)) {
           await entered;
           if (mode === "cancel") controller.abort();
@@ -309,7 +312,7 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
           }
           release();
         }
-        await rejection;
+        await outcome;
         assert.equal((await bound.invoke(actions.list, {})).documents.length, mode === "delete" ? 0 : 1);
       }
       if (mode !== "delete") {

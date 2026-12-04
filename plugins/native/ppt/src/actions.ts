@@ -20,13 +20,13 @@ const slideFields = { id: text, title: text, bullets: { ...array(text), maxItems
 const recordFields = { id, project_id: id, title: text, description: text, color_primary: color, color_background: color, color_text: color,
   slides: array(object(slideFields)), created_at: text, updated_at: text, version, artifact_id: text, artifact_version: { type: "integer", minimum: 0 } };
 const record = object({ ...recordFields, publication_pending: object({ version, source_version: version }) }, Object.keys(recordFields));
-const changed = object({ presentation: record }), identity = { id, expected_version: version };
+const changed = object({ presentation: record }), identity = { id };
 const read = ["ppt:read"], write = ["ppt:read", "ppt:write"];
-const outlineInput = object({ ...identity, text: { ...text, minLength: 1, maxLength: 20000 }, page_id: { ...id, maxLength: 200 }, replace: { type: "boolean" } }, ["id"]);
-type Identity = { id: string; expected_version?: number };
+const outlineInput = object({ ...identity, read_version: version, text: { ...text, minLength: 1, maxLength: 20000 }, page_id: { ...id, maxLength: 200 }, replace: { type: "boolean" } }, ["id"]);
+type Identity = { id: string };
 /** Exactly one source: pasted text, or a Pages document read with the caller's own authority. */
-type OutlineInput = Identity & { text?: string; page_id?: string; replace?: boolean };
-type Edit = Identity & { title?: string; description?: string; color_primary?: string; color_background?: string; color_text?: string; slides?: readonly PptSlideInput[] };
+type OutlineInput = Identity & { read_version?: number; text?: string; page_id?: string; replace?: boolean };
+type Edit = Identity & { expected_version?: number; title?: string; description?: string; color_primary?: string; color_background?: string; color_text?: string; slides?: readonly PptSlideInput[] };
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]): ActionDefinition<I, O> {
   // An action that waits on a model discloses the cost and runs beside the serial queue, like Forms' AI drafting.
   return createActionDefinition<I, O>(`ppt.${name}`, operation, { title, description, ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: [PPT_SUBJECT_KIND], input_schema: input, output_schema: output, permissions, ...(name === "outline_ai" || name === "promote" ? { scheduling: "concurrent" as const } : {}) }, version);
@@ -46,8 +46,8 @@ export const pptActions = {
     object({ presentations: array(record), ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })),
   get: define<{ id: string }, { presentation: PptRecord }>("get", 1, "读取演示稿", "读取幻灯片、配色、版本和发布状态；id 来自列表或创建结果", "query", object({ id }), changed),
   create: define<{ title?: string }, { presentation: PptRecord }>("create", 1, "新建演示稿", "创建带一页空白幻灯片的演示稿", "local_write", object({ title: { ...text, maxLength: 80 } }, []), changed),
-  update: define<Edit, { presentation: PptRecord }>("update", 1, "编辑演示稿", "替换指定字段或整组幻灯片；提交读取版本以避免覆盖其他编辑", "local_write", object({ ...identity, title: { ...text, maxLength: 80 }, description: { ...text, maxLength: 2000 }, color_primary: color, color_background: color, color_text: color,
-    slides: { ...array(object(slideFields, [])), minItems: 1, maxItems: 40 } }, ["id"]), changed),
+  update: define<Edit, { presentation: PptRecord }>("update", 1, "编辑演示稿", "替换指定字段或整组幻灯片；提交读取版本以避免覆盖其他编辑", "local_write", object({ ...identity, expected_version: version, title: { ...text, maxLength: 80 }, description: { ...text, maxLength: 2000 }, color_primary: color, color_background: color, color_text: color,
+    slides: { ...array(object(slideFields, [])), minItems: 1 } }, ["id"]), changed),
   delete: define<Identity, { ok: true }>("delete", 1, "删除演示稿", "删除当前项目演示稿，待恢复的成果发布需先完成", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
   export: define<Identity, { filename: string; mime_type: "application/json"; content: string }>("export", 1, "导出演示稿 JSON", "返回已保存演示稿的完整 JSON、文件名和 MIME 类型；不是 PPTX", "query", object(identity, ["id"]), object({ filename: text, mime_type: { const: "application/json" }, content: text })),
   promote: define<Identity, { presentation: PptRecord; artifact: { artifact_id: string; version: number }; recovered: boolean }>("promote", 1, "演示稿存为成果", "将当前幻灯片与配色固定为成果，演示稿仍可编辑", "local_write", object(identity, ["id"]), object({ presentation: record, artifact: object({ artifact_id: id, version }), recovered: { type: "boolean" } }), [...write, "artifact:write"]),
@@ -55,10 +55,10 @@ export const pptActions = {
     "按已保存的版本生成 .pptx（每页标题、要点、讲者备注与配色），PowerPoint、Keynote、WPS 可直接打开和放映；不含图片与图表", "query", object(identity, ["id"]),
     object({ filename: text, mime_type: { const: PPTX_MIME_TYPE }, content_base64: text, slide_count: { type: "integer", minimum: 1 } })),
   outline: define<OutlineInput, { presentation: PptRecord; slide_count: number }>("outline", 1, "按文字生成大纲",
-    "把一段要点或 Markdown 变成幻灯片：`#` 是演示稿标题，`##` 分页，列表成为要点，`>` 成为讲者备注；没有标题时每 6 条要点一页。也可以给 page_id 用一篇 Pages 文档的正文（以调用者自己的权限读取）。追加到现有页之后（演示稿最多 40 页，已满时需要替换现有页），或替换现有页；本地处理，不调用模型", "local_write",
+    "把一段要点或 Markdown 变成幻灯片：`#` 是演示稿标题，`##` 分页，列表成为要点，`>` 成为讲者备注；没有标题时每 6 条要点一页。也可以给 page_id 用一篇 Pages 文档的正文（以调用者自己的权限读取）。追加到现有页之后，或替换现有页；带上读到的版本 read_version，演示稿在那之后被改过时「替换」改为追加，两边都保留；本地处理，不调用模型", "local_write",
     outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 } })),
   outlineAi: define<OutlineInput, { presentation: PptRecord; slide_count: number }>("outline_ai", 1, "AI 整理成大纲",
-    "让当前文字模型把一段文字或一篇 Pages 文档整理成幻灯片大纲，再按标题分页；演示稿已满 40 页又不替换时，不调用模型；模型失败、返回空或演示稿已变化时不写入", "local_write",
+    "让当前文字模型把一段文字或一篇 Pages 文档整理成幻灯片大纲，再按标题分页；模型失败或返回空时不写入；带上读到的版本 read_version，演示稿在那之后（含等待模型期间）被改过时，「替换」改为追加到现有页之后，两边都保留", "local_write",
     outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 } }), [...write, "model:invoke"], { cost: "metered" }),
   outlinePages: define<Record<string, never>, { documents: Array<{ id: string; title: string; updated_at: string | null }>; unavailable_reason: string | null }>("outline_pages", 1, "可做成大纲的文档",
     "列出当前项目里已装的文档内容站中可拿来生成大纲的文档（以调用者自己的权限按角色发现读取）；无可用内容站或无权读取时返回空列表与原因", "query", object({}),
@@ -83,26 +83,23 @@ export interface PptActionPorts extends PptStores {
   /** Pages documents through Pages' public content actions, with the caller's own authority; absent when Pages is not reachable. */
   listPages?(caller: ActionCallContext): Promise<Array<{ id: string; title: string; updated_at: string | null }>>;
   readPage?(pageId: string, caller: ActionCallContext): Promise<{ title: string; body: string }>;
-  promote?(id: string, expectedVersion?: number): ReturnType<typeof promotePpt>;
+  promote?(id: string): ReturnType<typeof promotePpt>;
 }
-/** A deck is at most this many pages. */
-const SLIDE_LIMIT = 40;
 const isBlank = (deck: PptRecord) => deck.slides.length === 1 && !deck.slides[0]!.title && !deck.slides[0]!.bullets.length && !deck.slides[0]!.notes;
-/** An outline joins a deck after its pages, so a full deck has no room for it: said before anything is written or asked of the model. */
-function assertRoomForOutline(deck: PptRecord, replace: boolean | undefined): void {
-  if (!replace && !isBlank(deck) && deck.slides.length >= SLIDE_LIMIT) throw pptErrors.invalid(`这份演示稿已有 ${SLIDE_LIMIT} 页，放不下更多；可以改为替换现有页`);
-}
-/** Slides parsed from an outline join the deck after its pages, or replace them; a deck that is still one blank page is simply filled. */
-function applyOutline(store: PptStore, input: { id: string; expected_version?: number; replace?: boolean }, markdown: string): { presentation: PptRecord; slide_count: number } {
+/**
+ * Slides parsed from an outline join the deck after its pages, or replace them; a deck that is still one blank page is simply filled.
+ * `asked` is the version the caller read the deck at (or, without one, the version when the call began): a deck changed since — before
+ * the call, or while the text or the model was awaited — is not replaced but added to, so edits the caller never saw and the new slides both stay.
+ */
+function applyOutline(store: PptStore, input: { id: string; replace?: boolean }, asked: number, markdown: string): { presentation: PptRecord; slide_count: number } {
   const current = store.get(input.id);
-  if (input.expected_version !== undefined && current.version !== input.expected_version) throw pptErrors.conflict("演示稿已改变，请重新读取后生成");
-  assertRoomForOutline(current, input.replace);
+  const replace = input.replace === true && current.version === asked;
   const parsed = slidesFromMarkdown(markdown, current.title);
-  const kept = input.replace || isBlank(current) ? [] : current.slides.map(slide => ({ id: slide.id, title: slide.title, bullets: slide.bullets, notes: slide.notes }));
-  const slides = [...kept, ...parsed.slides].slice(0, SLIDE_LIMIT);
+  const kept = replace || isBlank(current) ? [] : current.slides.map(slide => ({ id: slide.id, title: slide.title, bullets: slide.bullets, notes: slide.notes }));
+  const slides = [...kept, ...parsed.slides];
   const untitled = current.title === "未命名演示稿" && parsed.title && parsed.title !== current.title;
-  const presentation = store.update(input.id, { slides, ...(untitled ? { title: parsed.title } : {}), expected_version: current.version });
-  return { presentation, slide_count: Math.min(parsed.slides.length, SLIDE_LIMIT - kept.length) };
+  const presentation = store.update(input.id, { slides, ...(untitled ? { title: parsed.title } : {}) });
+  return { presentation, slide_count: parsed.slides.length };
 }
 
 export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBinding[] {
@@ -118,10 +115,10 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
   };
   const modelAvailability = (): ActionAvailability => ports.modelAvailability ? ports.modelAvailability() : { available: false, code: "actions.connection_required", reason: t.text("ppt.actions.configure-model-first") };
   const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>, availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding => ({ capability_id: definition.capability_id, version: definition.version, handle: (caller, input) => handle(input as I, retainActionAuthority(caller, { capability_id: definition.capability_id, version: definition.version, provider_id: PPT_PLUGIN_ID }, caller.beforeEffect)), ...(availability ? { availability } : {}) });
-  const promote = (id: string, caller: ActionExecutionContext, expectedVersion?: number) => {
+  const promote = (id: string, caller: ActionExecutionContext) => {
     project(caller);
     if (!ports.promote) throw pptErrors.unavailable("当前环境不能发出成果");
-    return ports.promote(id, expectedVersion);
+    return ports.promote(id);
   };
   const publishable = () => ports.promote ? { available: true as const } : { available: false as const, code: "ppt.unavailable", kind: "conflict" as const, reason: "当前环境不能发出成果" };
   return [
@@ -135,13 +132,12 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     bind(pptActions.get, (input) => ports.read(store => ({ presentation: store.get(input.id) }))),
     bind(pptActions.create, (input, caller) => ports.write(caller, store => ({ presentation: store.create(input) }))),
     bind(pptActions.update, (input, caller) => ports.write(caller, store => ({ presentation: store.update(input.id, input) }))),
-    bind(pptActions.delete, (input, caller) => ports.write(caller, store => { store.delete(input.id, input.expected_version); return { ok: true }; })),
+    bind(pptActions.delete, (input, caller) => ports.write(caller, store => { store.delete(input.id); return { ok: true }; })),
     bind(pptActions.export, (input) => ports.read(store => {
       const presentation = store.get(input.id);
-      if (input.expected_version !== undefined && input.expected_version !== presentation.version) throw pptErrors.conflict("演示稿已改变，请重新读取后导出");
       return { filename: presentation.title.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_") + ".json", mime_type: "application/json" as const, content: JSON.stringify(presentation, null, 2) };
     })),
-    bind(pptActions.promote, async (input, caller) => await promote(input.id, caller, input.expected_version), publishable),
+    bind(pptActions.promote, async (input, caller) => await promote(input.id, caller), publishable),
     bind(pptActions.artifactPin, async (input, caller) => { const { artifact, recovered } = await promote(input.subject_id, caller); return { artifact, recovered }; }, publishable),
     bindArtifactContinue(pptActions.artifactContinue, [PPT_ARTIFACT_TYPE_ID], (artifact, caller) => ports.write(caller, store => {
       const payload = (artifact.payload ?? {}) as Record<string, unknown>;
@@ -156,7 +152,6 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       (payload, object) => sameArtifactFields(payload, object, ["title", "description", "color_primary", "color_background", "color_text", "slides"])),
     bind(pptActions.pptx, (input) => ports.read(store => {
       const presentation = store.get(input.id);
-      if (input.expected_version !== undefined && input.expected_version !== presentation.version) throw pptErrors.conflict("演示稿已改变，请重新读取后导出");
       return { filename: pptxFilename(presentation.title), mime_type: PPTX_MIME_TYPE, content_base64: Buffer.from(buildPptx(presentation)).toString("base64"), slide_count: presentation.slides.length };
     })),
     bind(pptActions.outlinePages, async (_input, caller) => {
@@ -165,17 +160,13 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       catch (error) { return { documents: [], unavailable_reason: error instanceof Error ? error.message : t.text("ppt.actions.pages-unreadable") }; }
     }),
     bind(pptActions.outline, async (input, caller) => {
-      const current = ports.read(store => store.get(input.id));
-      if (input.expected_version !== undefined && current.version !== input.expected_version) throw pptErrors.conflict("演示稿已改变，请重新读取后生成");
-      assertRoomForOutline(current, input.replace);
+      const asked = input.read_version ?? ports.read(store => store.get(input.id)).version;
       const source = await outlineSource(input, caller);
       caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
-      return ports.write(caller, store => applyOutline(store, { ...input, expected_version: current.version }, source));
+      return ports.write(caller, store => applyOutline(store, input, asked, source));
     }),
     bind(pptActions.outlineAi, async (input, caller) => {
-      const current = ports.read(store => store.get(input.id));
-      if (input.expected_version !== undefined && current.version !== input.expected_version) throw pptErrors.conflict("演示稿已改变，请重新读取后生成");
-      assertRoomForOutline(current, input.replace);
+      const asked = input.read_version ?? ports.read(store => store.get(input.id)).version;
       const source = await outlineSource(input, caller);
       caller.signal?.throwIfAborted();
       if (!ports.complete) throw new ActionError("actions.connection_required", t.text("ppt.actions.configure-model-first"));
@@ -184,7 +175,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       const markdown = result.text.trim();
       if (!markdown) throw pptErrors.invalid("模型没有返回大纲，请调整文字后重试");
       caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
-      return ports.write(caller, store => { result.validateResult(); return applyOutline(store, { ...input, expected_version: current.version }, markdown); });
+      return ports.write(caller, store => { result.validateResult(); return applyOutline(store, input, asked, markdown); });
     }, () => modelAvailability()),
     bind(pptActions.placementExport, input => ports.read(store => store.exportRecord(input.subject.id))),
     bind(pptActions.placementPut, (input, caller) => {

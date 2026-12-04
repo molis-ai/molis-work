@@ -32,6 +32,8 @@ import { forgetTaskGrantSubjects } from "./task-grant-subjects.js";
 /** The two owners whose data sits in a running service: what each says in the deletion receipt and, if it has one, in the dialog. */
 export const MEMORY_OWNER = { id: "memory", label: { key: "workbench.project-deletion.memory" } } as const;
 export const SEARCH_OWNER = { id: "search", label: null } as const;
+/** The project's AI conversations in the Agent runtime: kept across the demo's reset, which keeps the panels that name them. */
+export const AGENT_SESSIONS_OWNER = { id: "agent-sessions", label: { key: "workbench.project-deletion.conversations" }, survivesRebuild: true } as const;
 /** External sessions' per-project AI read permit and filing suggestions (sessions-rebuild §8.5); a running Host updates its open index too. */
 export const EXTERNAL_SESSIONS_OWNER = { id: "external-sessions", label: sessionsProjectData.label } as const;
 
@@ -64,6 +66,17 @@ export function memoryOwnerWithoutService(home: string): ProjectDeletedOwner {
       } finally { ledger.close(); }
     },
   };
+}
+
+/**
+ * The project's conversations live in the Agent runtime, which only the process that runs it can open (see memory above):
+ * where the Home has one the step waits for that process; where it has none there is nothing to clear.
+ */
+export function agentSessionsOwnerWithoutService(home: string): ProjectDeletedOwner {
+  const check = () => {
+    if (hasStorageBusinessFiles(agentRuntimeDirectory(home))) throw new ProjectDeletedDeferred("对话放在 Agent 执行服务里，这个入口不运行它；由运行中的 Molis Work 清理，它会接着做", true);
+  };
+  return { ...AGENT_SESSIONS_OWNER, check, clear: () => { check(); } };
 }
 
 /** The search index is kept up by the Host that runs the search service; a process without it leaves the project's entries to that Host. */
@@ -170,6 +183,7 @@ export function homeProjectOwners(home: string): ProjectDeletedOwner[] {
     { ...EXTERNAL_SESSIONS_OWNER, clear: projectId => { clearExternalSessionsProjectFile(home, projectId); } },
     // Their services exist only in a Host: here they wait for it (the Host's own owners take these ids over while it runs).
     memoryOwnerWithoutService(home),
+    agentSessionsOwnerWithoutService(home),
     searchOwnerWithoutService(home),
     // The project's work records and their evaluation (observation.db): last of all (`WORK_RECORDS_PRIORITY`), since any step before may still
     // record work of the project. A running Host's observation layer and evaluation service take these steps over by id, with the same priority.

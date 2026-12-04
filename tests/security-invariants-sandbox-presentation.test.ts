@@ -210,7 +210,7 @@ test("SCS-11 one signed contract previews in the real sandbox and rejects wrong 
     const action = (localId: string) => {
       const view = directory.find(view => view.provider.plugin_id === contract.pluginId && view.action.local_id === localId);
       assert.ok(view?.availability.available, localId + " must be discoverable and available");
-      assert.equal(view.provider.provider_id, "plugin:" + contract.pluginId);
+      assert.equal(view.provider.provider_id, contract.pluginId);
       assert.equal(view.provider.plugin_install_id, installation.install_id);
       return view;
     };

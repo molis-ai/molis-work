@@ -31,7 +31,7 @@ async function fixture(t: TestContext, completion: Parameters<typeof openGoalBro
   return { ...b, frame, a, path, create, read, documents, title, text };
 }
 
-for (const dirty of [false, true]) test(`QEA-69: publication conflict ${dirty ? "preserves later local edits and their original baseline" : "reloads the complete current document"} without overwriting another writer`, { timeout: 90_000 }, async t => {
+for (const dirty of [false, true]) test(`QEA-69: a publication fixes the document as it is now; ${dirty ? "typing meanwhile is not saved over the other writer's body" : "the editor then shows the other writer's body"}`, { timeout: 90_000 }, async t => {
   const f = await fixture(t); if (!f) return;
   await f.frame.evaluate(`(() => {
     const original=window.molisWorkRequest, target=${JSON.stringify(f.path)};
@@ -39,40 +39,37 @@ for (const dirty of [false, true]) test(`QEA-69: publication conflict ${dirty ? 
     window.molisWorkRequest=Object.assign(async (url,options)=>{
       const path=new URL(url,'http://plugin.invalid').pathname, method=options?.method||'GET';
       if(path===target+'/promote'&&method==='POST') {
-        publicationRace.promote=options;await new Promise(resolve=>publicationRace.releasePromote=resolve);
-        try{return await original(url,options);}catch(error){publicationRace.rejected=true;throw error;}
+        await new Promise(resolve=>publicationRace.releasePromote=resolve);
+        const result=await original(url,options);publicationRace.promoted=true;return result;
       }
       if(path===target&&method==='POST') {
         try {const result=await original(url,options);publicationRace.writes.push('saved');return result;}
         catch(error){publicationRace.writes.push('failed');throw error;}
       }
-      const result=await original(url,options);
-      if(path===target&&method==='GET'&&publicationRace.rejected){
-        publicationRace.latest=result;await new Promise(resolve=>publicationRace.releaseLatest=resolve);
-      }
-      return result;
+      return original(url,options);
     },original);
   })()`);
   await f.frame.click('[data-pages-promote][data-pages-artifact-bar]');
   await f.frame.waitFor("typeof publicationRace.releasePromote==='function'");
-  const before = f.read();
-  await f.web.post(f.path, { expected_version: before.version, title: "Other writer", body: body("Other writer body") });
-  const remote = f.read();
-  await f.frame.evaluate("publicationRace.releasePromote()");
-  await f.frame.waitFor("typeof publicationRace.releaseLatest==='function'");
+  await f.web.post(f.path, { title: "Other writer", body: body("Other writer body") });
   if (dirty) await f.title("My later draft");
-  await f.frame.evaluate("publicationRace.releaseLatest()");
-  await f.frame.waitFor("document.querySelector('[data-pages-note]')?.textContent.length > 0");
-  const displayed = await f.text();
+  await f.frame.evaluate("publicationRace.releasePromote()");
+  await f.frame.waitFor("publicationRace.promoted");
+  assert.equal(f.read().artifact_version, 1, "the publication is not refused because another writer saved meanwhile");
+  await f.frame.waitFor(`ownershipEditor.view.state.doc.textContent===${JSON.stringify(dirty ? "Original body" : "Other writer body")}`);
   const writes = await f.frame.evaluate<number>("publicationRace.writes.length");
   await f.title(dirty ? "My draft remains unsubmitted" : "Edited current document");
   // Wait for the real request to settle, not merely the editor's debounce timer.
   await f.frame.waitFor(`publicationRace.writes.length > ${writes}`, 15_000);
-  assert.equal((f.read().body as { content: Array<{ content: Array<{ text: string }> }> }).content[0]!.content[0]!.text,
-    "Other writer body", "no later autosave overwrites the other writer's body");
-  assert.equal(displayed, dirty ? "Original body" : "Other writer body", "fresh versions belong to their complete body; unsubmitted edits keep their original baseline");
   assert.equal(await f.frame.evaluate("publicationRace.writes.at(-1)"), dirty ? "failed" : "saved");
-  if (dirty) assert.deepEqual(f.read(), remote, "a failed publication cannot silently borrow the new version for an old draft");
+  const stored = f.read();
+  assert.equal((stored.body as { content: Array<{ content: Array<{ text: string }> }> }).content[0]!.content[0]!.text,
+    "Other writer body", "no later autosave overwrites the other writer's body");
+  if (dirty) {
+    assert.equal(stored.title, "Other writer", "typing that never saw the other writer's version is not saved over it");
+    assert.equal(await f.frame.evaluate("document.querySelector('[data-pages-title]').value"), "My draft remains unsubmitted", "the person's typing stays in the editor");
+    await f.frame.waitFor("document.querySelector('[data-pages-note]')?.textContent.length > 0");
+  } else assert.equal(stored.title, "Edited current document", "the later edit lands on the version the editor now shows");
 });
 
 // The global search result goes through the registered select-item event and the real document GET.
@@ -185,7 +182,7 @@ for (const lost of [false, true]) test(`QEA-71: an edited translation candidate 
   if (lost) {
     const made = f.documents().find(document => document.id !== f.a.id)!;
     await f.web.post(f.path.slice(0, f.path.lastIndexOf('/')) + '/' + made.id,
-      { expected_version: made.version, title: "Later owner edit", body: body("Later owner content") });
+      { title: "Later owner edit", body: body("Later owner content") });
     await f.title('x'.repeat(81));
     await f.frame.waitFor("document.querySelector('[data-pages-editor-status]').dataset.mwState==='failed'");
     await f.frame.click(".pages-pop:not([hidden]) .mw-btn--primary");
@@ -204,6 +201,27 @@ for (const lost of [false, true]) test(`QEA-71: an edited translation candidate 
   assert.deepEqual(requests[1], requests[0], "retry sends the original frozen request and body");
   assert.equal(typeof requests[0]!.request_id, "string");
   assert.equal(f.read().title, lost ? 'Repaired original title' : f.a.title);
+});
+
+test("等待期间编辑后仍显示候选: typing elsewhere while the model works keeps the paid candidate and places it at the frozen range", { timeout: 90_000 }, async t => {
+  let started!: () => void, release!: () => void;
+  const asked = new Promise<void>(resolve => { started = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
+  const f = await fixture(t, async () => { started(); await gate; return "Brief"; }); if (!f) return;
+  await f.frame.evaluate(`(() => { const editor=document.querySelector('[data-pages-editor] .ProseMirror'),p=editor.querySelector('p');
+    editor.focus();const range=document.createRange();range.selectNodeContents(p);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);document.dispatchEvent(new Event('selectionchange')); })()`, undefined, "person");
+  await f.frame.evaluate("void ownershipEditor.runCommand('rewrite','concise')");
+  await asked;
+  await f.frame.evaluate(`(() => { const view=ownershipEditor.view,{state}=view,{schema}=state;
+    view.dispatch(state.tr.insert(state.doc.content.size, schema.nodes.paragraph.create(null, schema.text('Typed while waiting')))); })()`);
+  await f.frame.waitFor("document.querySelector('[data-pages-editor-status]').dataset.mwState==='saved'");
+  assert.match(JSON.stringify(f.read().body), /Typed while waiting/, "the edit made while waiting is saved");
+  release();
+  const candidate = ".pages-pop:not([hidden]) textarea";
+  await f.frame.waitFor(`document.querySelector(${JSON.stringify(candidate)})?.value === "Brief"`);
+  assert.equal(await f.frame.evaluate<number>("document.querySelectorAll('.pages-pop:not([hidden]) .pages-pop-error').length"), 0, "an edit outside the asked range does not refuse the candidate");
+  await f.frame.click(".pages-pop:not([hidden]) .mw-btn--primary");
+  await f.frame.waitFor("ownershipEditor.view.state.doc.textContent.includes('Brief')");
+  assert.equal(await f.text(), "BriefTyped while waiting", "the candidate replaces the asked paragraph and the later edit stays");
 });
 
 test("QEA-69: a committed publication with a lost reply reads back the actual fixed version and body", { timeout: 90_000 }, async t => {

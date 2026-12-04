@@ -33,6 +33,8 @@ export function addRow(page: DatasetPage, open: Dataset): void {
   const { el, s } = page;
   const draft = page.readDraft();
   draft.rows.push({ id: "row-" + crypto.randomUUID(), cells: emptyCells(draft.columns) });
+  // The add line shows once every row is drawn; keep them all drawn, the new one included.
+  s.rowWindow = Math.max(s.rowWindow, draft.rows.length);
   s.selected = { ...open, ...draft };
   page.renderTable(s.selected);
   const rows = el.tableEl.querySelectorAll<HTMLElement>("[data-dataset-row]");
@@ -64,7 +66,7 @@ export function removeRow(page: DatasetPage, open: Dataset, button: Element): vo
   row.remove();
   s.selected = {
     ...open,
-    rows: mergeDatasetDraftRows((open.rows || []).filter((item) => item.id !== id), page.rowsFromDom(), page.columnsFromDom(), s.filterSeen),
+    rows: mergeDatasetDraftRows((open.rows || []).filter((item) => item.id !== id), page.rowsFromDom(), s.renderedRowIds),
   };
   if (el.filterEmpty) {
     const query = (el.filterInput.value || "").trim();

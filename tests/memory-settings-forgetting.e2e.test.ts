@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -14,6 +15,17 @@ import { inspectMemoryForgetting } from "@molis-ai/molis-work-storage";
 import { person } from "./fixtures/home-runtime.js";
 import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
 import { openTestHome } from "./fixtures/test-home.js";
+
+// The runtime keeps each record as one row of its own SQLite library (`agent-runtime/records.sqlite`): (kind, id, envelope).
+// Forgetting first leaves a bodiless tombstone that no list shows (`tombstoneFirst`), so "not yet physically removed" is the
+// entry's own row still being there, read beside the running Host.
+function physicalRows(home: string, memoryId: string): number {
+  const db = new DatabaseSync(join(home, "agent-runtime", "records.sqlite"), { readOnly: true });
+  try {
+    return (db.prepare("SELECT envelope FROM records WHERE kind = ?").all("io.molis.work~memories") as Array<{ envelope: Uint8Array }>)
+      .filter(row => JSON.parse(Buffer.from(row.envelope).toString("utf8")).metadata?.rowId === memoryId).length;
+  } finally { db.close(); }
+}
 
 async function screenshot(page: Awaited<ReturnType<ChromeHarness["page"]>>, name: string) {
   const directory = join(REVIEW_EVIDENCE, "memory-settings-forgetting");
@@ -108,9 +120,10 @@ for (const outcome of ["lost-response", "accepted-pending", "completed"] as cons
     assert.ok(failedRefreshes > 0, "the real page attempted its failed refresh");
     const accepted = inspectMemoryForgetting(env.home).decisions.find(decision => decision.operation_id === deliveries[0]!.operation_id);
     assert.deepEqual(accepted!.memories, [{ memory_id: saved.memory_id, version: changed.version }]);
-    assert.equal((await memory.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, person: true,
-      consumer: "ui", purpose: "management", current_scene: "common" }).list("project", project.project_id))[0]!.text, currentText,
-    "the real SDK still contains the physically unremoved body");
+    assert.equal(physicalRows(env.home, saved.memory_id), 1, "the real SDK still holds the physically unremoved entry");
+    assert.deepEqual(await memory.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, person: true,
+      consumer: "ui", purpose: "management", current_scene: "common" }).list("project", project.project_id), [],
+    "the accepted forgetting already hides the entry, body and all, from every read");
     await releaseHistory!(); await historyDelivered;
   } else assert.equal((await client.invoke(memoryActions.page, { scope: "project" })).items.length, 0, "the real service committed the deletion");
   await screenshot(page, outcome);
@@ -285,7 +298,7 @@ test("B4 accepted deletion is discovered after leaving and a real Host process r
     await page.click("[data-process-remove]");
     await page.wait("document.querySelector('dialog.memory-confirm [data-memory-confirm-yes]')"); await page.click("dialog.memory-confirm [data-memory-confirm-yes]");
     await page.wait(`document.querySelector('${root} [data-memory-retry]') && document.querySelector('${root} [data-memory-error]')?.textContent.includes('清理未完成')`);
-    assert.equal(await host.count(project.project_id), 1, "accepted is not physical completion"); t.diagnostic("process 1 accepted and physically pending");
+    assert.equal(physicalRows(env.home, saved.memory_id), 1, "accepted is not physical completion"); t.diagnostic("process 1 accepted and physically pending");
     assert.equal(String(await page.evaluate("document.body.textContent")).includes(text), false);
     assert.equal(String(await page.evaluate("JSON.stringify(Object.entries(localStorage))")).includes(text), false);
     await page.command("Page.navigate", { url: "about:blank" }); await page.wait("location.href === 'about:blank'");
@@ -302,7 +315,7 @@ test("B4 accepted deletion is discovered after leaving and a real Host process r
     await page.wait(`!document.querySelector('${root} [data-memory-retry]') && document.querySelector('${root} [data-memory-list]')?.getAttribute('aria-busy') === 'false'`);
     assert.equal(deliveries.length, 2); assert.deepEqual(deliveries[1], deliveries[0]);
     assert.equal(deliveries[1]!.memory_id, saved.memory_id); assert.equal(deliveries[1]!.expected_version, saved.version);
-    assert.equal(await host.count(project.project_id), 0);
+    assert.equal(physicalRows(env.home, saved.memory_id), 0);
     await screenshot(page, "process-recovery-complete");
   } finally { await browser.close(); await host.close(); await rm(directory, { recursive: true, force: true }); }
 });

@@ -16,6 +16,8 @@ import { todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { openTestHome } from "./fixtures/test-home.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { cogniaScriptedResponse as respond } from "./fixtures/cognia-model-response.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 test("ASC-18: rejecting controls on an idle work changes neither its stored choice nor its setup requests", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
@@ -127,7 +129,7 @@ test("ASC-34: late Send acceptance preserves a delegated work stopped directly b
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
     authority: async () => { throw new Error("No round should start"); } }, "user");
   const work = store.create({ actor_id: "user", title: "Child work", scope: { kind: "personal" }, origin: null,
-    delegated_by: { graph_id: "parent-graph", node_id: "child", title: "Parent work", acceptance: "Return findings" } });
+    delegated_by: { taskboard_id: "parent-graph", node_id: "child", title: "Parent work", acceptance: "Return findings" } });
   const input = service.continuations.begin(work, "Continue the child");
   try {
     // Parent stop writes each child's durable hold directly; it does not invalidate the child's Send token.
@@ -144,7 +146,7 @@ test("ASC-34: late Send acceptance preserves a delegated work stopped directly b
 test("ASC-36: explicit keep-connections stops and withdraws business before retaining setups; default stop cancels", async t => {
   const home = await mkdtemp(join(tmpdir(), "assistant-control-keep-"));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.keep-control", appVersion: "1.0.0" }, storageRoot: home, reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.keep-control", appVersion: "1.0.0" }, storageRoot: home, reviewQueue: queue,
     modelConfiguration: async () => null, resolveCredential: () => null });
   host.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), events: string[] = [];
@@ -175,7 +177,7 @@ test("ASC-36: explicit keep-connections stops and withdraws business before reta
 test("ASC-18 ASC-25: closing the Assistant withdraws its continuation starter and does not serve it again on later store changes", async t => {
   const directory = await mkdtemp(join(tmpdir(), "assistant-watcher-close-"));
   const host = new AgentHost({ reviews: new AgentReviewQueue() });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.wait-close", appVersion: "1.0.0" }, storageRoot: directory,
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.wait-close", appVersion: "1.0.0" }, storageRoot: directory,
     modelConfiguration: async () => null, resolveCredential: () => null });
   host.register(adapter);
   // The starter the Home serves to the runtime, as the runtime holds it.
@@ -184,7 +186,7 @@ test("ASC-18 ASC-25: closing the Assistant withdraws its continuation starter an
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async () => { throw new Error("No round should start"); } }, "user");
   const ask = () => starter!({ runtime_id: "prologue", project_id: ASSISTANT_PERSONAL_OWNER, session_id: "owned-session", owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: "assistant" },
-    request_key: "k", wait_id: "w", graph_id: "g", node_id: "n" });
+    request_key: "k", wait_id: "w", taskboard_id: "g", node_id: "n" });
   try {
     const work = store.create({ actor_id: "user", title: "Pending work", scope: { kind: "personal" }, origin: null });
     store.update("user", work.work_id, null, { session_id: "owned-session" });
@@ -205,7 +207,7 @@ test("ASC-18 ASC-25: closing the Assistant withdraws its continuation starter an
 for (const change of ["close", "latest-input"] as const) test(`ASC-18 ASC-34: a terminal status read finishing after ${change} cannot overwrite the work`, { timeout: 10_000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), "assistant-late-status-"));
   const host = new AgentHost({ reviews: new AgentReviewQueue() });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.late-status", appVersion: "1.0.0" }, storageRoot: directory,
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.late-status", appVersion: "1.0.0" }, storageRoot: directory,
     modelConfiguration: async () => null, resolveCredential: () => null });
   host.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
@@ -295,14 +297,14 @@ test("101-2: concurrent startFor reuses settled same-key run and re-evaluates af
     owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: "assistant" },
     request_key: "req-k1",
     wait_id: "wait-1",
-    graph_id: "graph-1",
+    taskboard_id: "graph-1",
     node_id: "node-1",
   };
   let startCount = 0;
   const gate = Promise.withResolvers<void>();
   const adapter = {
     collaboration: {
-      read: async () => [{ wait: { wait_id: "wait-1", state: "satisfied", reason: "ready" }, continuation: { state: "eligible", auto: true, request_key: "req-k1", graph_id: "graph-1", node_id: "node-1" } }],
+      read: async () => [{ wait: { wait_id: "wait-1", state: "satisfied", reason: "ready" }, continuation: { state: "eligible", auto: true, request_key: "req-k1", taskboard_id: "graph-1", node_id: "node-1" } }],
     },
     readSession: async () => ({ latest_run: null }),
   };
@@ -376,17 +378,16 @@ for (const removal of ["project", "title"] as const) test(`B2R-02 the next model
     return respond({ name: "read-capability", input: { capability_id: overviewReadAction.capability_id, version: 1,
       provider_id: OVERVIEW_PROVIDER_ID, input: { kinds: ["task"] } } });
   });
-  t.mock.method(globalThis, "fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
-    assert.ok(String(url).startsWith("https://1.1.1.1/"));
+  const modelEndpoint = await loopbackModel(t, async (url: RequestInfo | URL, init?: RequestInit) => {
     const body = init?.body;
     assert.ok(typeof body === "string" || body instanceof Uint8Array, "the model transport supplied a request body");
     wire[round]!.push(typeof body === "string" ? body : new TextDecoder().decode(body));
     return reply(url, init);
   });
   const queue = new AgentReviewQueue(), agents = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "8d922f02-391b-4e91-9785-06a8bd58815c", appVersion: "1.0.0" },
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "8d922f02-391b-4e91-9785-06a8bd58815c", appVersion: "1.0.0" },
     storageRoot: join(home.home, "test-model"), reviewQueue: queue, modelConfiguration: async () => ({
-      protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
+      protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   agents.register(adapter);
   closeAssistantService(home.host);
   const { service, store } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, agentHost: agents, agentReady: async () => {},

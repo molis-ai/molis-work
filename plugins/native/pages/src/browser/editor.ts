@@ -48,11 +48,11 @@ function ensureEditor(page: PagesPage, body: unknown) {
     runAi: async (input) => {
       if (!page.sel) throw new Error(uiText.text("pages.error.request"));
       const id = page.sel.id;
-      const revision = page.editRev;
       if (page.saveTimer || page.dirty) await persist(page);
-      if (!page.sel || page.sel.id !== id || page.editRev !== revision) throw new Error(uiText.text("pages.ai.doc-changed"));
-      const result = await page.api<{ text: string }>("POST", pageTail(id, "/ai"), { ...input, expected_version: page.sel.version });
-      if (!page.sel || page.sel.id !== id || page.editRev !== revision) throw new Error(uiText.text("pages.ai.doc-changed"));
+      if (!page.sel || page.sel.id !== id) throw new Error(uiText.text("pages.ai.doc-changed"));
+      const result = await page.api<{ text: string }>("POST", pageTail(id, "/ai"), input);
+      // Typing meanwhile keeps the result: the candidate lands at the frozen range, which follows the edits. Another document open now has nowhere for it.
+      if (!page.sel || page.sel.id !== id) throw new Error(uiText.text("pages.ai.doc-changed"));
       return result;
     },
     onCreateFromAi: async (input, current) => {
@@ -86,10 +86,16 @@ export function storeDocument(page: PagesPage, document: PagesRecord) {
   renderList(page);
 }
 
-/** What the Host saved comes back to the page: kept in the list, and shown unless the person has typed since the draft was taken. */
-export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): PagesRecord {
+/**
+ * What the Host saved comes back to the page: kept in the list, and shown unless the person has typed since the draft was taken.
+ * A save of the draft was checked against the version the page read, so it holds the draft. A publication (`asIs`) fixes the
+ * document as it is now and may carry someone else's edit: shown when nothing was typed, and otherwise its version is not taken
+ * on, so the typing is not saved over that edit without the person seeing it.
+ */
+export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord, asIs = false): PagesRecord {
   storeDocument(page, saved);
   if (!page.sel || page.sel.id !== draft.id) return saved;
+  const elsewhere = asIs && (saved.title !== draft.title || JSON.stringify(saved.body) !== JSON.stringify(draft.body));
   if (page.editRev !== draft.version || page.saveTimer) {
     page.sel = {
       ...page.sel,
@@ -97,9 +103,13 @@ export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): P
       artifact_id: saved.artifact_id,
       artifact_version: saved.artifact_version,
       publication_pending: saved.publication_pending,
-      version: saved.version,
-      updated_at: saved.updated_at,
+      ...(elsewhere ? {} : { version: saved.version, updated_at: saved.updated_at }),
     };
+    return saved;
+  }
+  if (elsewhere) {
+    remember(page, saved, true);
+    page.editRev += 1;
     return saved;
   }
   page.sel = saved;

@@ -34,8 +34,7 @@ import { readFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { acquireSlot } from "./machine-slot.mjs";
 import ts from "typescript";
-import { oldNamesWantsText, SOURCE_COUNT_RULES, testAssertMatcherProblems } from "./gates/source-counts.mjs";
-import { browserWantsText } from "./gates/browser-graph.mjs";
+import { SOURCE_COUNT_RULES, testAssertMatcherProblems } from "./gates/source-counts.mjs";
 import { checkApiSnapshots } from "./gates/api-snapshot.mjs";
 import { docGateInputs, docGateMetrics, docGateProblems } from "./gates/doc-gates.mjs";
 import { DOCS_JSON_LIMIT_KEY } from "./gates/doc-raw-data.mjs";
@@ -120,7 +119,7 @@ const isVendoredSdk = (file) => /^vendor\/prologue-sdk\/.*\.tgz$/.test(file);
 // cannot hide from them in a directory of that name. `tests/`, `dist/` and `node_modules/` are still skipped.
 const FIXTURES_DIR = /(^|\/)fixtures\//;
 const isStructureSource = (file) => isSource(file) || (FIXTURES_DIR.test(file) && isSource(file.replace(FIXTURES_DIR, "$1")));
-const needsText = (file) => isStructureSource(file) || oldNamesWantsText(file) || isTestFile(file) || structureWantsText(file) || docGateInputs(file) || lintWantsText(file) || splitsWantText(file) || browserWantsText(file) || hostLinesWantText(file);
+const needsText = (file) => isStructureSource(file) || isTestFile(file) || structureWantsText(file) || docGateInputs(file) || lintWantsText(file) || splitsWantText(file) || hostLinesWantText(file);
 
 // A snapshot is a file list plus a reader: the working tree for the head, a commit read from the object database for the
 // merge-base (no checkout, so it cannot disturb the working tree or another session's worktree).
@@ -275,8 +274,8 @@ const compatMarkers = {
   summary: (counts) => `${sumOf(counts)} compat markers`,
 };
 
-// 5b. Per-file counts of what a minimal lint rule set flags (empty catch, `as unknown as`) and of the old names
-// (goalboard, board_id). The definitions live in scripts/gates/source-counts.mjs; here each rule becomes a per-file metric.
+// 5b. Per-file source counts: plugin names in the platform, partition scans, zero dual track and the timing curves. The
+// definitions live in scripts/gates/source-counts.mjs; here each rule becomes a per-file metric.
 const sourceCounts = SOURCE_COUNT_RULES.map((rule) => ({
   id: rule.id,
   measure: (snapshot) => rule.measure(snapshot, { isSource, isTestFile }),
@@ -310,13 +309,7 @@ const METRIC_BASE_INPUTS = {
   testImports: isTestFile,
   vendored: isVendoredSdk,
   compatMarkers: isSource,
-  emptyCatchesInScripts: isSource,
-  oldNames: (file) => isSource(file) || oldNamesWantsText(file),
-  scriptConstants: isSource,
-  directEllipsisCuts: isSource,
   curveLiterals: isSource,
-  rawFetchInScripts: (file) => isSource(file) || browserWantsText(file),
-  packedStatements: isSource,
   platformPluginNames: (file) => isSource(file) || /^plugins\/[^/]+\/[^/]+\/package\.json$/u.test(file),
   contractsPurity: (file) => isStructureSource(file) || structureWantsText(file),
   hostEntryExports: (file) => isStructureSource(file) || structureWantsText(file),

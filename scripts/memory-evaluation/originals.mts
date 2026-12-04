@@ -25,27 +25,27 @@ export interface EvaluationOriginal {
 
 /** Only source setup uses this loopback model. These calls are reported separately from evaluated model attempts. */
 export async function evaluationOriginals(home: string, ownerFor: () => MemorySourceOwner | undefined, now: () => string,
-  registerFixture?: (endpoint: string) => () => void) {
+  recordFixture?: (request: { endpoint: string; bytes: number }) => void) {
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME), store = new AssistantStore(db);
-  let calls = 0, bytes = 0;
+  let calls = 0, bytes = 0, endpoint = "";
   const server = createServer(async (request, reply) => {
-    for await (const chunk of request) bytes += Buffer.byteLength(chunk);
-    calls++;
+    let received = 0;
+    for await (const chunk of request) received += Buffer.byteLength(chunk);
+    calls++; bytes += received;
+    recordFixture?.({ endpoint, bytes: received });
     reply.writeHead(200, { "content-type": "text/event-stream" });
     reply.end('data: {"model":"source-setup","choices":[{"index":0,"delta":{"content":"Source received."},"finish_reason":null}]}\n\n'
       + 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}\n\ndata: [DONE]\n\n');
   });
-  let unregister: (() => void) | undefined;
   const close = async () => {
     try { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
-    finally { unregister?.(); db.close(); }
+    finally { db.close(); }
   };
   try {
     await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("Source setup did not open a loopback server");
-    const endpoint = `http://127.0.0.1:${address.port}/v1/chat/completions`;
-    unregister = registerFixture?.(endpoint);
+    endpoint = `http://127.0.0.1:${address.port}/v1/chat/completions`;
     const sources = memorySources(home, ownerFor);
     return {
       model: { protocol: "openai-compatible", endpoint, model: "source-setup", credential_ref: "source-setup" }, sources,

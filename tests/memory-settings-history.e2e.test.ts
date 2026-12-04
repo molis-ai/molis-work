@@ -148,12 +148,12 @@ test("an existing missing-snapshot ledger revision offers only confirmed text ad
   let seedRuntime: Awaited<ReturnType<typeof createRuntime>> | undefined;
   const initial = { memory_id: "boundary", version: 1, text: "边界夹具的旧文字" };
   try {
-    seedHost = createNodeHost({ storageRoot: join(env.home, "agent-runtime"), exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+    seedHost = createNodeHost({ storageRoot: join(env.home, "agent-runtime") });
     seedRuntime = await createRuntime({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, host: seedHost });
     const nowMs = Date.now(), scopeKey = `owner.project-${project.project_id}`;
     await seedRuntime.store.commit({ kind: "memories", id: `${scopeKey}.${initial.memory_id}.v1`, expectedVersion: 0,
-      metadata: { scope: scopeKey, rowId: initial.memory_id, version: 1, state: "active", shape: 1 },
-      secureBody: new TextEncoder().encode(JSON.stringify({ id: initial.memory_id, scope: "project", owner: project.project_id, version: 1,
+      metadata: { scope: scopeKey, rowId: initial.memory_id, version: 1, state: "active", shape: 2 },
+      secureBody: new TextEncoder().encode(JSON.stringify({ id: initial.memory_id, scope: "project", owner: project.project_id, version: 1, status: "active",
         text: initial.text, origin: "明确的边界来源", tags: [], tombstoned: false,
         meta: { kind: "convention", source: "manual", approvedBy: { by: "person" } }, createdAtMs: nowMs, updatedAtMs: nowMs })) });
   } finally { await seedRuntime?.shutdown(); await seedHost?.closeStorage(); storageOwner.release(); }
@@ -197,7 +197,7 @@ test("an existing missing-snapshot ledger revision offers only confirmed text ad
 // Real Coding business owner + Runtime Session binding, not a Session identity supplied by a URL.
 test("protected Session history restores old text while disclosing that current classification, binding and expiry are retained", { timeout: 180_000 }, async t => {
   let chrome: ChromeHarness | undefined; t.after(async () => { await chrome?.close(); });
-  const f = await codingProductHost(t, request => cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "已核对，不更改文件。"), { loopbackProvider: true });
+  const f = await codingProductHost(t, request => cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "已核对，不更改文件。"));
   const prefix = `/projects/${f.project.project_id}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, coding + "/sessions", { title: "真实会话历史" }); assert.equal(created.status, 200);
   const id = created.body.session.session_id;

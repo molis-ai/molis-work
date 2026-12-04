@@ -8,6 +8,7 @@ import test from "node:test";
 import { createPrologueNodeAdapter, PrologueAgentAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
 import { storageOwnerProcesses, storageOwnerResources } from "./fixtures/home-storage-owner.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const noModel = async () => { throw new Error("Ownership tests must not call a model"); };
 const app = { appId: "io.molis.work", appVersion: "0.0.0" };
@@ -26,20 +27,20 @@ test("RAC-105-A-07: the real SDK borrows its parent's lock, and initialization f
   }
   assert.deepEqual(readdirSync(home), ["agent-runtime"], "a supplied fake parent cannot be treated as permission to create another root");
   const failure = new Error("App identity initialization failed after the Node host was constructed");
-  const options = { storageRoot: root, storageOwner: owner, modelConfiguration: noModel,
+  const options = { boardPermission: sameProjectBoards, storageRoot: root, storageOwner: owner, modelConfiguration: noModel,
     get app(): typeof app { throw failure; } };
   await assert.rejects(createPrologueNodeAdapter(options), error => error === failure);
   assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" });
   let afterRuntime = false;
-  await assert.rejects(createPrologueNodeAdapter({ app, storageRoot: root, storageOwner: owner, modelConfiguration: noModel,
+  await assert.rejects(createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: root, storageOwner: owner, modelConfiguration: noModel,
     reviewQueue: new AgentReviewQueue(), surfaces: { driverFor: () => null, siteDecisions: () => { afterRuntime = true; throw failure; } },
   }), error => error === failure);
   assert.equal(afterRuntime, true, "the second failure is after the real Runtime and its check subscriptions exist");
   assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" });
-  adapter = await createPrologueNodeAdapter({ app, storageRoot: root, storageOwner: owner, modelConfiguration: noModel });
+  adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: root, storageOwner: owner, modelConfiguration: noModel });
   assert.equal(hasStorageBusinessFiles(root), true, "the real SDK's storage is not merely owner bookkeeping");
   assert.throws(() => owner.release(), { code: "storage.owner.borrowed" });
-  await assert.rejects(createPrologueNodeAdapter({ app, storageRoot: root, storageOwner: owner, modelConfiguration: noModel }), { code: "agent.storage_busy" });
+  await assert.rejects(createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: root, storageOwner: owner, modelConfiguration: noModel }), { code: "agent.storage_busy" });
   await adapter.close(); await adapter.close();
   assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" }, "closing the SDK leaves its parent live");
   owner.release();
@@ -59,7 +60,7 @@ test("RAC-105-A-08: a real SDK close failure retains its borrow until an explici
   let failed = false;
   PrologueAgentAdapter.prototype.close = async function () { if (!failed) { failed = true; throw failure; } await close.call(this); };
   t.after(() => { PrologueAgentAdapter.prototype.close = close; });
-  adapter = await createPrologueNodeAdapter({ app, storageRoot: root, storageOwner: owner, modelConfiguration: noModel });
+  adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: root, storageOwner: owner, modelConfiguration: noModel });
   await assert.rejects(adapter.close(), error => error === failure);
   assert.throws(() => owner.release(), { code: "storage.owner.borrowed" });
   assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" });

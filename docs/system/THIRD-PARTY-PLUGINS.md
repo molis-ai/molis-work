@@ -72,7 +72,7 @@ molis-work plugin list | upgrade <plugin_id> <bundle.json> | disable | enable | 
 | 执行 | 宿主进程（`execution: "host"`） | 沙箱（`execution: "sandbox"`）；唯一的进程内例外是宿主代码逐个放行的定义对象（`inProcess.admit`：开发目录刚加载的那一个与测试夹具，S-75 ⑥） |
 | 首次确认 | 不弹窗；宿主按声明代为同意并记账（`granted_by: "host_build"`） | 本人在预览里确认；权限逐项列出 |
 | 默认连线、默认输入组 | 默认同意 | 必须显式同意 |
-| 动作提供方身份 | `plugin_id` | `plugin:<plugin_id>`（`resolveActionProviderId`，冒号保证它不会是任何插件的 id） |
+| 动作提供方身份 | `plugin_id` | 同左，裸 `plugin_id`（`resolveActionProviderId`，第 113 批 W1-f 起不分在哪里运行；别人占不了它，因为安装已拒绝占用宿主构建 `plugin_uuid` 的代码） |
 
 「跑不跑沙箱」是这张表的结果：宿主构建不拥有的代码一律沙箱，安装前检查 Manifest 能不能映射到沙箱形态（第 5 节），映射不了的在安装时拒绝并说明（`plugin.declaration_invalid`），不降级成宿主进程。
 

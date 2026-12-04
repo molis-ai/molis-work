@@ -82,7 +82,7 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
     const events = { appendEvent: (event: Parameters<typeof store.appendEvent>[0]) => store.appendEvent(event), eventCursor: (projectId: string) => store.eventCursor(projectId) };
     const owner = library ? createArtifactReplication(store.db, context, events) : createProcessItemReplication(store.db, context, events);
     return createSqliteReplica(namespacedReplicaDatabase(store.replicationDatabase, journal), {
-      authorize: check, conflictState: createSyncConflictState,
+      authorize: check, conflictState: createSyncConflictState, wholeJournalConflictPages: true,
       read(key) { const [projectId, , artifactId] = decode(key); if (projectId !== id) throw errors.version_sync_invalid('固定版本项目不匹配'); const artifact = owner.read(artifactId); return artifact ? { project: { id, title: project.title }, artifact } : null; },
       apply(key, value) {
         const [projectId, , artifactId] = decode(key);
@@ -107,6 +107,7 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
     withReplica(run) {
       return run(partitionedReplica({
         home, namespace, authorize: check,
+        singlePartitionConflictPages: true,
         partitions: () => [...projects].filter(([, project]) => project.enabled).map(([id]) => id),
         partition: key => decode(key)[0], projectPartition:id=>id, projectPartitions:()=>[...projects.keys()],projectAbsent:id=>!projects.has(id),
         withPartition(id, operation,passive) {

@@ -73,7 +73,7 @@ function citeCard(cite: Cite, names: Map<string, string>): string {
 function claimEditor(claim: Claim | null, busy: boolean): string {
   const id = claim?.claim_id ?? "+";
   return `<form class="wb-edit" data-wb-form="claim" data-wb-value="${esc(id)}">${renderTextarea({ name: "text", value: claim?.text ?? "", rows: 3,
-    attrs: { "aria-label": text(claim ? "claim.edit" : "claim.add-placeholder"), maxlength: 600, required: true, "data-wb-focus": "editor" } })}<div class="wb-actions">${
+    attrs: { "aria-label": text(claim ? "claim.edit" : "claim.add-placeholder"), required: true, "data-wb-focus": "editor" } })}<div class="wb-actions">${
     act(text("claim.save"), "save-claim", { variant: "primary", type: "submit", disabled: busy })}${act(text("claim.cancel"), "cancel-edit", { variant: "ghost" })}${
     claim ? act(text("claim.remove"), "remove-claim", { variant: "ghost", value: id, disabled: busy }) : ""}</div></form>`;
 }

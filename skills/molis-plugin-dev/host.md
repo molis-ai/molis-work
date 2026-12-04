@@ -56,6 +56,8 @@ Manifest 写完不等于底栏插件切换里有入口：内置插件还要在�
 
 插件要在这台电脑上找命令行工具（例如终端 Agent），在 Manifest 里声明 `local_tools`（PG-112）：`tools` 写工具 id 和文件名（裸名字，不含路径），`directories` 写 `PATH` 之外也找的目录（`~/…` 或绝对路径），人在设置里自己选的路径要问就加 `custom_executables: true`；再声明 `local-tools:read` 权限。得到 `services.localTools`：`find()` 回每个工具的可执行文件路径（找不到是 null），`isExecutable(path)` 只回是或否，`refresh()` 清缓存。宿主只做文件系统查询，**不起进程**；插件包里不读 `process.env`、不 import `child_process`。所有插件经统一的 `UnifiedPermissionService` 按声明与授权获取能力，无内置 vs 外部特权分叉。隔离试用与测试用 `MOLIS_WORK_LOCAL_TOOLS=off` 或 `MOLIS_WORK_LOCAL_TOOLS_PATH=<目录>` 钉死。
 
+插件不自己起进程（`C-06`）：要跑程序时交给宿主的服务——交互终端用下面的 `services.terminal`，版本管理命令用声明 `vcs:run` 得到的版本管理服务，集成驱动读仓库用 `RepositoryDriver.read` 收到的 `git` 端口。宿主按「谁能决定命令与变量」给进程环境：命令与参数平台写死的去掉 Host 自己的 `MOLIS_WORK_*` 与 `*_SECRET`；受插件、助理或调用方影响的再去掉 C-06 名单的 `launch` 组与相对 `PATH` 段，本人自己的 `redirect` 组设置（Git 全局配置、npm/pnpm 配置等）照传；插件给的变量两组都拒。名单与分组见合同 `@molis-ai/molis-work-contracts/platform/local-process`，各启动处见 [本机运行宿主手册](../../docs/horizontal/runtime-host.md)。
+
 ### 启动终端与对象工作终端
 
 1. **对象工作终端（平台统一能力，PEQ-17，所有插件同等可用）**：插件的某类业务对象需要「按对象开、列、关工作终端并生成推进提示」时，不自己写终端动作与路由，在 Manifest 声明 `work_terminals`（指明 `subject_kind` 与提示组装规则），平台经 `system.work-terminal` 与 `/api/work-terminals/<plugin_id>/<subject_kind>/<subject_id>` 提供开、列、关与提示组装，并在每次 `await`、手动撤权（`C-09`）、插件停用/卸载/移除与对象删除时自动结束存活终端进程。
@@ -105,7 +107,7 @@ Agent 会话等平台审批时，任务行用 `held_reviews: { session_id, ids }
 10. **构建**：`pnpm --filter @molis-ai/molis-work-plugin-<id> build`。根目录 `pnpm build` 含 workspace。
 11. **会点名插件名单的测试**：`tests/plugin-declarative-mounting.test.ts`（插件切换/常驻/内置插件名单 `BUILTIN_PLUGIN_IDS`）、`tests/creative-tools-plugins.test.ts` 的市场分类、`tests/uninstall.test.ts` 的 `{home}` 库名、有列表时 `tests/list-silent-refresh.test.ts` 的 factory 表。按需改 `tests/plugin-catalog-companions.test.ts`。
 12. **动作定义**：用 SDK 的 `defineAction` 写一份定义，同一份既进 Manifest 的 `actions`，也绑定运行实例的 `actions` 处理器（`packages/plugin-sdk/README.md`）；注册后自动进共同目录，UI、编排、Agent、MCP 共用它，没有另外的适配。
-13. **快照与预算**：改了动作或场景，在 PR 里写明对固定引用的影响；改了 contracts 子路径或 SDK 的公开 API，跑 `pnpm api:update`；页面静态资源与首屏字节是按需工具：想看时跑 `pnpm page-assets:check` 与 `node scripts/gates/first-screen.mjs --base origin/main`，对照 `tooling/gates/page-asset-budgets.json` 的参考值（`113-2` G2 起不卡 CI，调高上限或把资源移出路由仍先问用户；原 `tooling/gates/page-asset-allowances/` 目录已于第 100 批退役，新增 `.json` 会直接导致 `pnpm health:check` 失败）。
+13. **快照与预算**：改了动作或场景，在 PR 里写明对固定引用的影响；改了 contracts 子路径或 SDK 的公开 API，跑 `pnpm api:update`；页面静态资源与首屏字节是按需工具：想看时跑 `pnpm page-assets:check` 与 `node scripts/gates/first-screen.mjs --base origin/main`，对照 `tooling/gates/page-asset-budgets.json` 的参考值（`113-2` G2 起不卡 CI，调高上限或把资源移出路由在 PR 里写明原因、评审时看；原 `tooling/gates/page-asset-allowances/` 目录已于第 100 批退役，新增 `.json` 会直接导致 `pnpm health:check` 失败）。
 
 导航、设置位置、项目启用由 catalog 和 Manifest 推导；客户端与 i18n 仍需接线。公共动作注册后自动进入 MCP 目录，没有另外的 MCP 适配。
 

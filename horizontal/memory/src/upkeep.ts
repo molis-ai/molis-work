@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { AgentMemoryMeta, AgentMemoryPreviewMutation } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { MemoryApplies, MemoryChangeKind, MemoryChangeRecord, MemoryEvidence, MemoryFormalKind, MemoryLedgerPort, MemoryRevision, MemoryScope, MemoryUndoPlan, MemoryUpkeepReport } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryApplies, MemoryChangeKind, MemoryChangeRecord, MemoryDisabledReason, MemoryEvidence, MemoryFormalKind, MemoryLedgerPort, MemoryRevision, MemoryScope, MemoryUndoPlan, MemoryUpkeepReport } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemoryBackendEntry, MemoryBackendPort } from "./backend.js";
 import type { MemoryCaller } from "./service.js";
 import type { Located } from "./scope-commands.js";
@@ -10,8 +10,15 @@ import { fromEntryMeta, toEntryMeta } from "./facts.js";
 import { memoryErrors } from "./errors.js";
 import { MEMORY_UPKEEP_POLICY, MEMORY_UPKEEP_RULE, MEMORY_UPKEEP_VERSION } from "./policy.js";
 
-type Count = "expired" | "unused" | "paused" | "resumed" | "merged";
-type StateAction = "pause" | "disable" | "resume";
+type Count = "expired" | "unused" | "basis_gone" | "resumed" | "merged";
+type StateAction = "disable" | "resume";
+/** The runtime's stop reason each automatic switch-off writes; `basis-gone` alone comes back on by itself. */
+const DISABLED_BY: Partial<Record<Count, MemoryDisabledReason>> = { expired: "expired", unused: "unused", basis_gone: "basis-gone" };
+const disabledReason = (step: { count: Count }): MemoryDisabledReason => {
+  const reason = DISABLED_BY[step.count];
+  if (!reason) throw memoryErrors.invalid("维护停用缺少停用原因");
+  return reason;
+};
 interface UpkeepSnapshot {
   version: number;
   text: string;
@@ -252,7 +259,7 @@ export class MemoryUpkeep {
 
   private stateMutation(step: Step): AgentMemoryPreviewMutation {
     if (step.kind === "merge") throw memoryErrors.invalid("合并必须预检固定的更新与删除命令");
-    return step.kind === "resume" ? { kind: "resume" } : { kind: step.kind, reason: step.reason };
+    return step.kind === "resume" ? { kind: "resume" } : { kind: step.kind, reason: disabledReason(step) };
   }
 
   private async apply(caller: MemoryCaller, step: Step): Promise<MemoryBackendEntry> {
@@ -276,7 +283,7 @@ export class MemoryUpkeep {
     } else {
       await this.snapshot(caller, step);
       if (step.kind === "resume") entry = await backend.resume(condition);
-      else entry = await backend[step.kind]({ ...condition, reason: step.reason });
+      else entry = await backend.disable({ ...condition, reason: disabledReason(step) });
     }
     this.record(caller, step, entry, removed);
     return entry;

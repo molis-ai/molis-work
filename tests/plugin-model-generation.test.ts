@@ -15,6 +15,7 @@ import { agentDefinitionsFor } from '../apps/local-host/dist/agent-definitions/a
 import { builtinRegistrations } from '../apps/local-host/dist/agent-definitions/builtin-agents.js';
 import type { ModelGenerateInput } from '../apps/local-host/dist/installed-plugin-capabilities.js';
 import { registerPlatformCapabilities } from '../apps/local-host/dist/installed-plugin-catalog.js';
+import { sameProjectBoards } from './fixtures/board-permission.js';
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 async function fixture(t: test.TestContext) {
@@ -40,7 +41,7 @@ async function fixture(t: test.TestContext) {
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: 'model-api', displayName: 'Plugin model', token: 'explicit-plugin-model-key' }));
   withConnectorConnections(home, store => store.assertTarget(connection.connection_id, 'model-api', origin));
   catalog.models.upsert({ credential_ref: connection.credential_ref!, provider_id: 'fixture', display_name: 'Fixture', base_url: origin + '/v1', api_format: 'openai-chat-completions', models: [{ model_id: 'fixed-model', enabled: true }] });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: 'plugin-model-test', appVersion: '1.0.0' }, storageRoot: join(home, 'owner-runtime') });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: 'plugin-model-test', appVersion: '1.0.0' }, storageRoot: join(home, 'owner-runtime') });
   const service = new ActionService();
   let beforeResolve = async () => {};
   let beforeDeclaration = async () => {};

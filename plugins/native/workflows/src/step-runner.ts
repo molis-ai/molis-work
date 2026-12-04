@@ -130,7 +130,7 @@ export async function readStep(content: WorkflowContentPorts, current: WorkflowI
  * was never confirmed is not repeated unless the person says so; the attempt is recorded before the call.
  */
 export async function runActionStep(scope: RunScope, caller: ActionExecutionContext, reach: Reach, current: WorkflowInstance, from: number, pending: Pending, target: WorkflowStation & { action: WorkflowActionStep },
-  retry: boolean): Promise<{ instance: WorkflowInstance; arrived: WorkflowStepItem; arrival: { payload: WorkflowPayload; result: unknown; result_presentation?: ActionResultPresentation; result_truncated?: true } }> {
+  retry: boolean): Promise<{ instance: WorkflowInstance; arrived: WorkflowStepItem; arrival: { payload: WorkflowPayload; result: unknown; result_presentation?: ActionResultPresentation } }> {
   if (pending.attempted_at && !retry) {
     throw workflowsErrors.uncertain(`上次执行「${target.action.title}」${pending.attempt_error ? `时出错（${pending.attempt_error}）` : "没有确认结果"}；请先到${target.action.group ?? "对应插件"}确认是否已经生效，再决定是否重试`);
   }
@@ -154,8 +154,6 @@ export async function runActionStep(scope: RunScope, caller: ActionExecutionCont
     throw error;
   }
   const presentation = presentActionResult(definition.result_view, result, scope.projectId);
-  const encoded = JSON.stringify(result ?? null);
   return { instance, arrived: { plugin: "action", item_id: `${choice.ref.capability_id}@${choice.ref.version}:${attempt.key}`, title: target.action.title },
-    arrival: { payload: attempt.output, result: encoded.length > 20_000 ? { truncated: true, bytes: encoded.length } : result ?? null,
-      ...(presentation ? { result_presentation: presentation } : {}), ...(encoded.length > 20_000 ? { result_truncated: true } : {}) } };
+    arrival: { payload: attempt.output, result: result ?? null, ...(presentation ? { result_presentation: presentation } : {}) } };
 }

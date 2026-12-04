@@ -69,7 +69,8 @@ for (const mode of ["clear", "purge"] as const) test(`${mode}: completed project
   assert.deepEqual(setup.ledger().revisions(second.memory_id), []);
   const raw = env.backend.withCaller(who);
   assert.deepEqual((await raw.list("project", project)).map(item => item.memory_id), later ? [later.memory_id] : []);
-  assert.deepEqual(await raw.list("character", owner), []);
+  // After a purge the Character owner is no longer recorded; the person reads their own Character space as that Character.
+  assert.deepEqual(await env.backend.withCaller({ ...who, character }).list("character", owner), []);
   assert.deepEqual((await env.backend.withCaller({ ...who, project_id: "project-kept" }).list("project", "project-kept")).map(item => item.memory_id), [kept.memory_id]);
   if (mode === "purge") assert.deepEqual(setup.ledger().owners(project), []);
   // Replay once more after successful reconciliation: no resurrection or newly selected targets.
@@ -87,11 +88,14 @@ test("project purge retains candidate conflict and retries its original version 
   const open = async () => {
     const service = await setup.open();
     const backend = observeMemoryBackend(prologueMemoryBackend(async () => setup.adapter().memory!), bound => ({ ...bound,
-      candidates: { ...bound.candidates, purge: async input => {
-        calls.push({ candidate: input.candidate_id, version: input.expected_version, operation: input.operation_id });
-        if (refuse) throw Object.assign(new Error("candidate decision is still reserved"), { code: "memory.conflict" });
-        return bound.candidates.purge(input);
-      } },
+      // One table: a held suggestion is removed for good by the same removal as a memory, under its own id.
+      remove: async input => {
+        if (input.operation_id.includes(":candidate:")) {
+          calls.push({ candidate: input.memory_id, version: input.expected_version, operation: input.operation_id });
+          if (refuse) throw Object.assign(new Error("candidate decision is still reserved"), { code: "memory.conflict" });
+        }
+        return bound.remove(input);
+      },
     }));
     return { service, backend };
   };

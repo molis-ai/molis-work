@@ -108,9 +108,9 @@ export class PptStore {
     return next;
   }
 
-  delete(id: string, expectedVersion?: number): void {
+  delete(id: string): void {
     this.atomically(() => {
-      const current = this.get(id); assertPptVersion(current, expectedVersion);
+      const current = this.get(id);
       if (current.publication_pending) throw pptErrors.publication_pending("请先恢复上次成果发布，再删除演示稿");
       this.db.run("DELETE FROM presentations WHERE id = ?", [id]);
     });
@@ -172,7 +172,7 @@ export class PptStore {
       const prior = this.db.get("SELECT target_id FROM presentation_copies WHERE request_id = ?", ["receive:" + requestId]);
       if (prior) return this.get(String(prior.target_id));
       const created = this.create({ title });
-      const filled = this.update(created.id, { slides, expected_version: created.version });
+      const filled = this.update(created.id, { slides });
       this.db.run("INSERT INTO presentation_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", ["receive:" + requestId, "", filled.id, filled.updated_at]);
       return filled;
     });
@@ -245,7 +245,6 @@ function normalizeColor(value: string): string {
 function normalizeSlides(value: readonly PptSlideInput[]): PptSlide[] {
   if (!Array.isArray(value)) throw pptErrors.invalid("幻灯片须是列表");
   if (value.length === 0) throw pptErrors.invalid("至少保留一页");
-  if (value.length > 40) throw pptErrors.invalid("最多 40 页");
   const identities = value.map(slide => slide.id).filter(Boolean);
   if (new Set(identities).size !== identities.length) throw pptErrors.invalid("幻灯片标识不能重复");
   return value.map((slide, index) => ({

@@ -6,6 +6,9 @@ import { registeredIconNames } from "@molis-ai/molis-work-design-system";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { PLUGIN_ICON_NAMES } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
+import { pluginInstallActions, readCodePackage } from "@molis-ai/molis-work-app-local-host";
+import { PACKAGE_PLUGIN_ID, newPublisher, packageFiles, payloadOf, signedPackage, type PackageFiles } from "./fixtures/code-package.js";
+import { fixture as homeFixture, mac, person, ref } from "./fixtures/home-sandbox.js";
 
 // BL-713 (PG-011; specs/archive/repository-anti-corruption/slices/pg011-pg017-remaining.md §5): a view's `icon` is a name from the platform's
 // icon set. The set lives in the SDK as a list a Manifest is checked against, and the host's sprite must draw every name in it.
@@ -32,4 +35,30 @@ test("RAC-2625 a view icon outside the platform's set is refused when the Manife
       (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.message === `视图 ${todoManifest.ui.views![0]!.view_id} 的 icon 必须是图标名`,
       `${JSON.stringify(notAName)} is not a name`);
   }
+});
+
+/** The fixture code package with one stage view, naming `icon`, which its code delivers. */
+const stageIcon = (icon: string) => (files: PackageFiles, manifest: PluginManifest) => {
+  const contribution_id = `${manifest.plugin_uuid}.notes`;
+  manifest.ui = { contributions: [contribution_id], views: [{ view_id: "notes", slot: "stage", title: "Notes", icon }] };
+  files["index.mjs"] = files["index.mjs"]!.replace("views: []",
+    `views: [{ descriptor: { contribution_id: ${JSON.stringify(contribution_id)}, kind: "primary-page", label: "Notes", slots: [] }, render: () => "<p>Notes</p>" }]`);
+};
+const outsideTheSet = (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.message.includes("not-a-glyph") && error.message.includes("不在平台图标集里");
+
+test("RAC-2625 readCodePackage reads the Manifest itself: given an unverified payload that names an icon outside the set, it refuses it", () => {
+  const { files, manifest } = packageFiles("example", stageIcon("not-a-glyph"));
+  assert.throws(() => readCodePackage(payloadOf(manifest, files)), outsideTheSet);
+  const set = packageFiles("example", stageIcon("book"));
+  assert.equal(readCodePackage(payloadOf(set.manifest, set.files)).manifest.ui.views![0]!.icon, "book", "a name in the set reads back");
+});
+
+test("RAC-2625 a package that names an icon outside the platform's set is refused, at signing and at the Host's preview, and one that names a set icon installs", mac, async t => {
+  assert.throws(() => signedPackage(newPublisher(), stageIcon("not-a-glyph")), outsideTheSet, "the author cannot sign it");
+  const h = await homeFixture(t);
+  const { files, manifest } = packageFiles("example", stageIcon("not-a-glyph"));
+  await assert.rejects(h.projectClient().invoke(person(), ref(pluginInstallActions.preview), { bundle: { payload: payloadOf(manifest, files), signature: null, publisher_key: null } }),
+    outsideTheSet, "the Host reads the Manifest of what it is given, whoever made it");
+  const { installed } = await h.install(signedPackage(newPublisher(), stageIcon("book")));
+  assert.equal((installed as { plugin_id: string }).plugin_id, PACKAGE_PLUGIN_ID, "a name in the set installs");
 });

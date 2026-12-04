@@ -8,10 +8,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { PluginManifest, SandboxAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
+import type { PluginManifest, PluginAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { completeContentPackagePayload } from '@molis-ai/molis-work-plugin-sdk';
 import { hostLog } from '../host-log.js';
-import { readKeptPackage, type KeptPackage } from '../sandbox-package.js';
+import { readKeptPackage, type KeptPackage } from '../plugin-package.js';
 
 /** The publisher signature a system pack's Manifest and Skill references carry: no key signs it, the build that ships the Host does. */
 export const SYSTEM_PACK_SIGNATURE = 'ed25519:sha256:' + '0'.repeat(64);
@@ -20,7 +20,7 @@ export const systemPackInstallId = (pluginId: string) => `system:${pluginId}`;
 
 export interface SystemSkillPack {
   manifest: PluginManifest;
-  bodies: readonly SandboxAgentBody[];
+  bodies: readonly PluginAgentBody[];
   localePacks: KeptPackage['localePacks'];
   default_state: 'auto' | 'manual';
   /** A declared resource's bytes, by its package path. */

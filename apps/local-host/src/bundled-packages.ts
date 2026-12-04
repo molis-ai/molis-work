@@ -15,7 +15,7 @@ import { isPluginUuid } from '@molis-ai/molis-work-contracts/platform/plugin-ide
 import type { LocalPackageSignInput } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { completeContentPackagePayload } from '@molis-ai/molis-work-plugin-sdk';
 import { verifyPluginPackageSignature, type ReleasePackages } from '@molis-ai/molis-work-plugin-runtime';
-import { readKeptPackage, type KeptPackage } from './sandbox-package.js';
+import { readKeptPackage, type KeptPackage } from './plugin-package.js';
 
 /** A signed package is at most this big, as the CLI and the install read one. */
 const MAX_PACKAGE_BYTES = 64 * 1024 * 1024;

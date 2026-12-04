@@ -47,10 +47,6 @@
 
 **会启动后台任务的命令声明 `background_job`：** `{ status: { capability_id, version }, id: "run.jobId", input: "id", state: "status", done: [...], failed: [...] }`——本提供方的实际状态查询、输出里任务标识的位置、状态查询接收标识的字段、状态的位置和结束状态。注册时检查：状态查询存在、是查询、与本动作同一范围；`id` 在本动作的 `output_schema` 里，`input` 在状态查询的输入 schema 里，`state` 在状态查询的输出 schema 里；`done`、`failed` 是非空字符串数组。助理（或用户点的建议按钮）启动后，Host 经 Prologue 队列按状态查询跟进到结束，结束时提醒用户、按钮显示结果，并在下一轮告诉助理；不必自己推送。样例：图片的“生成图片”（`images.jobs.start`，状态查询 `images.jobs.get`）。
 
-**沙箱包的有限后台执行：** launcher 在 contract 的 `effects.background` 点名本包目标 command，并写 `background_job: { status: "job.status", id: "job_id", input: "job_id", state: "state", done: ["done"], failed: ["failed"] }`。SDK 从同一份已校验 contract 派生签名 Manifest 的精确动作引用与权限；动态费用、提供方和可用性由宿主依赖目录决定。状态必须是本包实际 query，包含可解析的标识与状态字段，其依赖闭包也须当前可用、只读、不收费；目标不得再启动后台执行。launcher 的权限和费用包含所有允许目标的依赖，声明不代替安装批准或调用者权限。
-
-`sdk.background.start(operation, input)` 返回当前 broker 的临时 `execution_id`；持久 `job_id`、状态和结果由包自己保存。目标可能在 start 返回前已写 `running` 或 `done`，受理回写必须原子地只把仍为 `pending` 的状态改为 `accepted`，附加 execution_id 不覆盖已有状态，返回已确认的业务结果。重启后只读业务事实：没有终态或当前存活证据时展示最后确认状态及「待核对」，不能凭旧句柄失效推断失败、补写 failed 或自动重放。取消用同一 broker 的 `sdk.background.cancel(execution_id)`；详见 [宿主服务的后台执行](host.md#已受理的后台执行)。
-
 ## 不要做的
 
 - 不要自己记录“助理做过什么”，也不要把对象正文复制到别处保存：关系由助理写进 Context Ledger，内容总是向所有者重读。

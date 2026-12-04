@@ -45,7 +45,7 @@ export function assertOwnerFilesEntries(homeEntries: readonly PluginOwnerFilesEn
     const id = definition.manifest.plugin_uuid;
     if (projectEntries.includes(entry)) continue;
     if (!home) throw new Error(`插件 ${id} 的文件服务需要 Home`);
-    if (definition.execution === "sandbox") throw new Error(`沙箱插件 ${id} 不能声明主人文件服务`);
+    if (definition.execution === "sandbox") throw new Error(`代码包 ${id} 不在宿主的启动名单里声明主人文件服务：它的文件走按安装分开的文件端口`);
     if (!PLUGIN_LIBRARY_NAME.test(files.store_name)) throw new Error("主人文件根必须是普通目录名");
     const store = home.stores.get(files.store_name);
     if (store?.owner !== id) throw new Error(`主人文件根 ${files.store_name} 未登记为插件 ${id} 所有`);

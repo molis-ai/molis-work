@@ -4,7 +4,10 @@ import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/serv
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isFrozenRegisteredManifest, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { installedVersion, sameInstalledRelease, type InstalledRelease } from "./installed-release.js";
-import { FRAME_PARAM, FRAME_QUERY, FRAME_VALUE } from "./installed-release-shape.js";
+
+/** The query a framed stage document is asked for with; without it the page is a direct visit and opens the workbench. */
+export const FRAME_PARAM = "frame", FRAME_VALUE = "workbench";
+const FRAME_QUERY = FRAME_PARAM + "=" + FRAME_VALUE;
 
 type Release = Omit<SurfaceInstallationRef, "scope">;
 
@@ -58,5 +61,5 @@ export function installedManifestMatches(record: PluginInstanceRecord, manifest:
 export function installedStageReleaseMatches(record: PluginInstanceRecord, release: InstalledRelease | undefined,
   activeManifest?: PluginManifest): release is InstalledRelease {
   return !!release && release.pluginId === record.plugin_id && installedVersion(release) === record.version
-    && installedManifestMatches(record, release.packaged?.manifest ?? activeManifest);
+    && installedManifestMatches(record, release.packaged.manifest ?? activeManifest);
 }

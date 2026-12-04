@@ -1,5 +1,5 @@
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import type { HomePluginDatabaseDeclaration, PluginDefinition, PluginImageGenerationDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { HomePluginDatabaseDeclaration, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definitionOrigin } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginProjectCleanup } from "./plugin-project-cleanup.js";
 import type { PluginOwnerFilesEntry, PluginOwnerFilesBinding } from "./plugin-owner-files-entries.js";
@@ -12,14 +12,12 @@ import type { PluginOwnerFilesEntry, PluginOwnerFilesBinding } from "./plugin-ow
 export function pluginEntryIdentity() {
   const listed = new WeakSet<PluginDefinition>();
   const ownerFiles = new WeakMap<PluginDefinition, PluginOwnerFilesBinding>();
-  const images = new WeakMap<PluginDefinition, PluginImageGenerationDeclaration>();
   const locales = new WeakMap<PluginDefinition, (definition: PluginDefinition) => PluginTextReader | null>();
   const projectData = new WeakMap<PluginDefinition, PluginProjectCleanup>();
   return {
     /** The library its Manifest declares, for a definition object the Host's start list holds; none for any other. */
     databaseFor: (definition: PluginDefinition): HomePluginDatabaseDeclaration | undefined => listed.has(definitionOrigin(definition)) ? definition.manifest.databases?.home : undefined,
     ownerFilesFor: (definition: PluginDefinition) => ownerFiles.get(definitionOrigin(definition)),
-    imageGenerationFor: (definition: PluginDefinition) => images.get(definitionOrigin(definition)),
     localePacks: (definition: PluginDefinition) => locales.get(definitionOrigin(definition))?.(definition) ?? null,
     projectDataFor: (definition: PluginDefinition) => projectData.get(definitionOrigin(definition)),
     /** The files its Manifest declares, for a definition object the Host's start list holds. */
@@ -32,7 +30,6 @@ export function pluginEntryIdentity() {
         if (owned) ownerFiles.set(entry.definition, Object.freeze({
           declaration: Object.freeze({ ...owned, entries: Object.freeze(owned.entries.map(item => Object.freeze({ ...item }))) }),
         }));
-        if (entry.definition.manifest.image_generation) images.set(entry.definition, Object.freeze({ ...entry.definition.manifest.image_generation }));
         const owner = entry.project_data;
         if (owner) projectData.set(entry.definition, Object.freeze({ owner_id: owner.owner_id }));
       }

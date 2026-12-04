@@ -59,7 +59,8 @@ test("PBU-47-5 every stage of the install sheet stands in one screen at the heig
     await waitFor("document.readyState === 'complete' && !!document.querySelector('#install-sheet [data-install-sheet-specimen]')", 20_000);
     const found = await evaluate<Array<{ stage: string; width: number; height: number; problems: string[]; scrolls: string; columns: number }>>(MEASURE);
     const at = `${lang} ${theme}`;
-    assert.deepEqual([...new Set(found.map(card => card.stage))].sort(), ["discard", "done", "failed", "keys", "line", "loading", "review", "working"], `${at}: every stage is on the board`);
+    assert.equal(await evaluate<string>("document.documentElement.dataset.resolvedTheme"), theme, `${at}: the board is drawn in that theme`);
+    assert.deepEqual([...new Set(found.map(card => card.stage))].sort(), ["discard", "done", "failed", "line", "loading", "review", "working"], `${at}: every stage is on the board`);
     for (const card of found) assert.deepEqual(card.problems, [], `${at} ${card.stage} ${card.width}×${card.height}`);
     // Install means grant: every permission is in one list at every width.
     const first = found.filter(card => card.stage === "review").slice(0, 3);

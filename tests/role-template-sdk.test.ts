@@ -3,8 +3,8 @@ import test from "node:test";
 
 import type { RoleTemplate } from "@molis-ai/molis-work-contracts/modules/characters";
 import {
-  assertSandboxJson, assertSandboxMatches, assertSandboxSchema, inspectRoleTemplate,
-  type RoleTemplateInspectionOptions, type SandboxSchemaFailure,
+  assertJson, assertJsonMatches, assertJsonSchema, inspectRoleTemplate,
+  type RoleTemplateInspectionOptions, type JsonSchemaFailure,
 } from "@molis-ai/molis-work-plugin-sdk";
 import { platformTextOwner, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -117,18 +117,18 @@ test("SPC-C06: the template rejects injected authority and undeclared fields", (
   assertProblem([draftRole], "$", /对象/u);
 });
 
-test("the shared sandbox validators bound JSON and use the caller's error adapter through the SDK root", () => {
-  const fail: SandboxSchemaFailure = (kind, reason) => assert.fail(`${kind} ${reason}`);
+test("the shared JSON validators bound JSON and use the caller's error adapter through the SDK root", () => {
+  const fail: JsonSchemaFailure = (kind, reason) => assert.fail(`${kind} ${reason}`);
   const schema: unknown = {
     type: "object", properties: { choices: { type: "array", maxItems: 1, items: { type: "integer" } } },
     required: ["choices"],
   };
-  assertSandboxSchema(schema, fail);
-  assertSandboxJson({ choices: [2] }, fail);
-  assertSandboxMatches(schema, { choices: [2] }, fail);
-  assert.throws(() => assertSandboxMatches(schema, { choices: [2, 3] }, fail, "$.setting"), /schema_mismatch \$\.setting\.choices: too many items/u);
-  assert.throws(() => assertSandboxSchema({ type: "string", pattern: ".*" }, fail), /invalid_schema.*Unsupported schema keyword/u);
+  assertJsonSchema(schema, fail);
+  assertJson({ choices: [2] }, fail);
+  assertJsonMatches(schema, { choices: [2] }, fail);
+  assert.throws(() => assertJsonMatches(schema, { choices: [2, 3] }, fail, "$.setting"), /schema_mismatch \$\.setting\.choices: too many items/u);
+  assert.throws(() => assertJsonSchema({ type: "string", pattern: ".*" }, fail), /invalid_schema.*Unsupported schema keyword/u);
   let deep: unknown = null;
   for (let index = 0; index < 33; index++) deep = [deep];
-  assert.throws(() => assertSandboxJson(deep, fail), /invalid_json.*JSON structure exceeds limits/u);
+  assert.throws(() => assertJson(deep, fail), /invalid_json.*JSON structure exceeds limits/u);
 });

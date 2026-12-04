@@ -8,12 +8,12 @@ import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginInstanceRecord, PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MemoryPluginConsentLedger, PluginRuntime, SqlitePluginRuntimeRepository, resolvePluginActivation } from "@molis-ai/molis-work-plugin-runtime";
-import { PluginInstallService, SandboxPackageStore, homeAgentDefinitions, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { PluginInstallService, PluginPackageStore, homeAgentDefinitions, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, contentPackageParts, contentPayload, forgedBundle, signedContentPackage, type ContentPackageOptions } from "./fixtures/content-package.js";
 import { caller, installedPackageHost } from "./fixtures/signed-package-host.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 
 // S-content-package (batch 08, 08-6): a plugin with only declarations is installed from its signed content package through the one install
@@ -32,7 +32,7 @@ const BODY = `skills/${MEETING_NOTES.id}/SKILL.md`, TEMPLATE = `skills/${MEETING
 async function harness(offered: readonly string[] = []) {
   const home = await mkdtemp(join(tmpdir(), "molis-work-content-"));
   const ledger = new MemoryPluginConsentLedger(), records: PluginInstanceRecord[] = [], installed: string[] = [];
-  const service = new PluginInstallService({ ledger, packages: new SandboxPackageStore(home), now: () => AT,
+  const service = new PluginInstallService({ ledger, packages: new PluginPackageStore(home), now: () => AT,
     installInProject: async (_project, release) => {
       const manifest = release.packaged!.manifest;
       installed.push(`${manifest.plugin_uuid}@${manifest.version}`);
@@ -145,7 +145,7 @@ test("SKP-01 SKP-08 the preview of a content package lists each Skill in its dec
       requires: [{ capability_id: "records.search", version: 1, reason: "检索会议记录" }, { capability_id: "calendar.read", version: 1, optional: true, reason: "读日程" }] });
     const preview = await h.service.preview({ bundle }, who);
     assert.equal(preview.preview.plugin_id, CONTENT_PLUGIN_ID);
-    assert.deepEqual([preview.effects, preview.preview.permissions, preview.agent_bodies], [{}, [], undefined], "a plugin with only declarations asks for nothing and ships no role");
+    assert.deepEqual(preview.preview.permissions, [], "a plugin with only declarations asks for nothing");
     assert.deepEqual(preview.skills?.map(skill => [skill.skill_id, skill.version, skill.name, skill.applies_to, skill.state, skill.runs_scripts, skill.change]),
       [["meeting-notes", 1, "meeting-notes", "both", "off", false, undefined], ["weekly-report", 1, "周报", "assistant", "off", true, undefined]]);
     assert.deepEqual(preview.skills![0]!.resources, [{ path: TEMPLATE, role: "reference", bytes: Buffer.byteLength(MEETING_NOTES.resources!["references/template.md"]!) }]);
@@ -162,7 +162,7 @@ test("SKP-01 SKP-08 the preview of a content package lists each Skill in its dec
 test("SKP-01 S-content-package a Host that cannot say whether a requirement is offered previews no package that has one", async () => {
   const home = await mkdtemp(join(tmpdir(), "molis-work-content-"));
   try {
-    const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new SandboxPackageStore(home), now: () => AT,
+    const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(home), now: () => AT,
       installInProject: async () => undefined, installInHome: async () => undefined, installed: async () => [], control: async () => "disabled" });
     const publisher = newPublisher();
     await assert.rejects(service.preview({ bundle: signedContentPackage(publisher, { requires: [{ capability_id: "records.search", version: 1, reason: "检索" }] }) }, who), refused("plugin.state_invalid"));

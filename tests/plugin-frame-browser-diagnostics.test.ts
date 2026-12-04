@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
 import { inputDeliveryDetails, inputDeliveryValues, type InputDeliverySource } from "./fixtures/plugin-frame-browser.js";
+import { BODY_LEAST, STEADY_MS } from "./fixtures/steady-press.js";
 
 // RAC-2408: an input that was not delivered to a plugin frame names the browser version, the window bounds and the page
 // viewport, so a small native window (R-73 on Chrome 151) reads as what it is instead of only `covered=undefined`.
@@ -989,4 +990,18 @@ test("91-0b sanitizeFrameToastOptions validates tone and rejects non-finite or n
   assert.deepEqual(norm({ tone: "warning", duration: Number.POSITIVE_INFINITY }), { tone: "warning" });
   assert.deepEqual(norm({ tone: "success", duration: -50 }), { tone: "success" });
   assert.deepEqual(norm({ tone: "default", duration: 999_999 }), { tone: "default", duration: 30_000 });
+});
+
+// The browser tests work out their waits and the heights around a framed area's floor from the fixture's two numbers; read the
+// module's own values so the two cannot drift apart.
+test("the steady-press fixture's steady time and floor are the framed area's own", () => {
+  const bundled = buildSync({
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/framed-area.ts", import.meta.url))],
+    bundle: true, format: "iife", globalName: "framedAreaMod", platform: "browser", write: false,
+  }).outputFiles[0]!.text;
+  const ctx: Record<string, unknown> = {};
+  runInNewContext(bundled, ctx);
+  const { FRAMED_AREA_STEADY_MS, FRAMED_AREA_BODY_LEAST } = ctx.framedAreaMod as { FRAMED_AREA_STEADY_MS: number; FRAMED_AREA_BODY_LEAST: number };
+  assert.equal(STEADY_MS, FRAMED_AREA_STEADY_MS);
+  assert.equal(BODY_LEAST, FRAMED_AREA_BODY_LEAST);
 });

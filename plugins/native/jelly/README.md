@@ -63,7 +63,7 @@ Jelly 是日历和随手记，在个人空间或哪个项目里启用，就在�
 - 公开入口：`@molis-ai/molis-work-plugin-jelly`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）。
 - 依赖：只依赖 `@molis-ai/molis-work-contracts` 和 `@molis-ai/molis-work-plugin-sdk`，不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
-  - 启动不需要 `context.services.model`，也不需要 `model.configuration`。Manifest 不申请 `model:*` 权限，也没有 HTTP 路由和设置入口。
+  - 启动不需要 `context.services.model`。Manifest 不申请 `model:*` 权限，也没有 HTTP 路由和设置入口。
   - 随手记与分类的保存不按读到的版本拒绝，按上一条合并；日程的按字段修改与各类删除也不按读到的版本拒绝；只有条件写在同一事务里失手（另一进程刚写过，C-12）时报 `jelly.conflict`。撤销 `jelly.restore` 与 `jelly.item.discard` 只动未被另改的行。
   - 失败统一用 `jellyErrors` 的 `jelly.<原因>`，只有 `invalid`、`conflict`、`not_found`、`corrupt` 四种。
   - 按分区运行（`src/registration.ts` 的 `project_runtime`）：每个启用 Jelly 的分区一个实例、一个库，彼此不读；动作都是项目范围，分区由调用上下文给。

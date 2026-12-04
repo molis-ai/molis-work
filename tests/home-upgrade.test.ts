@@ -8,10 +8,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import test, { type TestContext } from "node:test";
-import {
-  acquireUpgradedHomeOwner, commitInstalledDatabaseUpgrade, dismissUpgradeNotice, ensureHomeUpgraded, recoverArmedInstalledHomeUpgrade, runHomeUpgrade, upgradeNoticeFor, type HomeUpgradeDescriptor,
-} from "@molis-ai/molis-work-app-local-host";
-import { currentReadCheckGeneration } from "@molis-ai/molis-work-plugin-runtime";
+import { acquireUpgradedHomeOwner, dismissUpgradeNotice, ensureHomeUpgraded, runHomeUpgrade, upgradeNoticeFor, type HomeUpgradeDescriptor } from "@molis-ai/molis-work-app-local-host";
 import { acquireStorageOwner, openBaselineHomeSqlite, personalStorageSpace, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 import {
   ADD_TAG, BASELINE_V2, failingBaseline, ledgerFile, ledgerOf, notesDescriptor, notesOf, onStore, openNode, present, relativeStore, seedStore, sha256, stampFile, storePath, unitOf, upgradeTestHome, useDescriptors, V1, V2, versionOf, writeLedger,
@@ -503,48 +500,3 @@ test("SKL-41-2: an upgrade round leaves other stores untouched and becomes a no-
   assert.equal(runHomeUpgrade(home).ran, false, "nothing left to do on the next start");
 });
 
-/** A well-formed record of a Home plugin library switch left half done, for a plugin whose package editions this Home does not hold. */
-function pendingLibrarySwitch(home: string): string {
-  const plugin = "0b6f3c2e-5d7a-4c1b-9e8f-2a3b4c5d6e7f", run = `installed-plugin-${plugin}`, hex = (char: string, size: number) => char.repeat(size);
-  mkdirSync(join(home, "upgrade"), { mode: 0o700 });
-  writeFileSync(join(home, "upgrade", "installed-plugin.json"), JSON.stringify({
-    schema_version: 1, home_identity: "unbound", run_id: run, snapshot_sha256: hex("a", 64),
-    install: { install_id: `plugin-install-${hex("b", 32)}`, installation_generation: "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f", plugin_id: plugin, publisher_signature: `ed25519:sha256:${hex("c", 64)}` },
-    from: { package_key: hex("d", 32), manifest_digest: hex("e", 64) }, to: { package_key: hex("f", 32), manifest_digest: hex("1", 64) },
-  }), { mode: 0o600 });
-  return run;
-}
-
-// AVC-1 (P line, 113; coordinator ruling 12-03): a Home plugin library switch writes the install row in the Worker's process, and recovering
-// one puts the row back from disk; neither goes through a repository. Each moves the stamp itself, so a kept listing never outlives the row
-// it read. A switch that cannot be recovered still moves it, and the record stays for the next start.
-test("AVC-1 an interrupted plugin library switch that cannot be recovered at start still moves the stamp", t => {
-  const { home } = upgradeTestHome(t);
-  pendingLibrarySwitch(home);
-  const owner = acquireStorageOwner(join(home, "agent-runtime"));
-  try {
-    const stamp = currentReadCheckGeneration();
-    // Neither package edition is stored, so the switch cannot be checked and the Home stays as it is.
-    assert.throws(() => ensureHomeUpgraded(home, owner), { code: "storage.upgrade_failed" });
-    assert.notEqual(currentReadCheckGeneration(), stamp, "a well-formed record reached recovery, and recovery moved the stamp");
-    assert.equal(present(join(home, "upgrade", "installed-plugin.json")), true, "the record stays for the next start");
-  } finally { owner.release(); }
-});
-
-test("AVC-1 recovering a switch its own run left armed moves the stamp, also when it cannot finish", t => {
-  const { home } = upgradeTestHome(t);
-  const runId = pendingLibrarySwitch(home), lockDirectory = join(home, "agent-runtime"), owner = acquireStorageOwner(lockDirectory);
-  try {
-    const stamp = currentReadCheckGeneration();
-    assert.throws(() => recoverArmedInstalledHomeUpgrade({ home, lockDirectory, owner, runId, relativePath: "plugin/library.db" }), { code: "storage.upgrade_failed" });
-    assert.notEqual(currentReadCheckGeneration(), stamp);
-  } finally { owner.release(); }
-});
-
-test("AVC-1 a Home library switch moves the stamp once its Worker is gone, also when the host refuses it before the Worker starts", async () => {
-  const refusal = new Error("the plugin was turned off");
-  const stamp = currentReadCheckGeneration();
-  await assert.rejects(commitInstalledDatabaseUpgrade({ op: "upgrade-home-database", home: "/nowhere", reserved: [], target: {} as never, change: {} as never },
-    () => { throw refusal; }), refusal);
-  assert.notEqual(currentReadCheckGeneration(), stamp);
-});

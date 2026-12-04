@@ -283,13 +283,25 @@ async function openFrameGrant(root: HTMLElement, pack: FramePack, scope: FrameSc
   const projected = pack.projection ? await molisWorkRequest<{ authorization: NonNullable<FramePack["authorization"]>; page: { mode: string; plugin_id: string } }>(
     pack.projection, { control: true, headers: { accept: "application/json" }, signal: scope.signal }) : null;
   if (pack.projection && (!projected?.authorization?.page_id || !projected.authorization.storage_scope
-    || projected.page?.mode !== "installed" || projected.page.plugin_id !== pack.plugin_id)) throw new Error("Invalid installed view");
+    || projected.page?.mode !== "code" || projected.page.plugin_id !== pack.plugin_id)) throw new Error("Invalid installed view");
   const grant = pack.authorization ?? projected?.authorization ?? await molisWorkRequest<{ page_id: string; storage_scope: string }>(route("/api/host/plugin-pages"), { body: { plugin_id: pack.plugin_id, ...(mount ? { mount, ...(root.dataset.pluginProducer ? { producer: root.dataset.pluginProducer } : {}) } : {}) }, scope });
   scope.own(() => {
     const closing = leaving();
     void molisWorkRequest(route("/api/host/plugin-pages/" + encodeURIComponent(grant.page_id)), { method: "DELETE", body: closing ? { closing } : {}, keepalive: true }).catch(() => { /* Host shutdown already revokes the activation. */ });
   });
   return { grant, page: projected?.page };
+}
+
+/**
+ * A code package's page names its own `client.mjs`: the one module its frame imports, on this Host only. Any other page has none, and a
+ * page naming another origin's address is refused rather than loaded.
+ */
+function codeClientModule(page: unknown): string | undefined {
+  const value = page && typeof page === "object" ? page as { mode?: unknown; client?: unknown } : null;
+  if (value?.mode !== "code" || typeof value.client !== "string") return undefined;
+  const resolved = new URL(value.client, location.origin);
+  if (resolved.origin !== location.origin || resolved.username || resolved.password) throw new Error("Invalid installed view");
+  return resolved.href;
 }
 
 /** Structured surfaces follow the Runtime's display revision only while their frame is visible. */
@@ -354,6 +366,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   directoryLayout(root);
   let closing: Extract<FrameUp, {type: "on-closing"}>["action"] = null;
   const { grant, page } = await openFrameGrant(root, pack, scope, route, mount, () => closing);
+  const clientModule = codeClientModule(page ?? host.page?.() ?? null);
   const surfaces = await subjectSurfaces(route, scope);
   scope.assertCurrent();
   if (accountTransition().preparing) throw new Error("Account is switching");
@@ -434,7 +447,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const { visible } = environment;
   const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible);
   // One registry of framed areas a page: the reads area and the connection card share its four places, layer and checks (§13.5).
-  const areas = pageFramedAreas(scope, root, frame, visible), owner = frame.title;
+  const areas = pageFramedAreas(scope, root, frame, visible, uiText.text), owner = frame.title;
   const surfaceSlot = pageSurfaceSlots(port, scope, areas, grant.page_id, JSON.stringify([grant.storage_scope, mount ?? pack.id]), route, host, root);
   const taskGrants = pageTaskGrants(port, scope, areas, grant.page_id, route, uiText.text, () => frame.title);
   const returns = pageReturns(port, scope, root, pack, grant.storage_scope, visible), connectionNeed = pageConnectionNeed(port, scope, areas, grant.page_id, route, uiText.text, owner, returns.connection);
@@ -628,9 +641,9 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (root.dataset.expanded === "false" && childExpanded !== "false") port.postMessage({ type: "collapse" });
   }), root, { attributes: true, attributeFilter: ["data-expanded"] });
   scope.listen(document, "molis-work:model-ready", () => { state(); port.postMessage({ type: "model-ready" }); });
-  bindFrameDocument(frame, businessScope, challenge => frameDocument(root, pack, challenge, environment.initial), channel.port2, async () => ({
+  bindFrameDocument(frame, businessScope, challenge => frameDocument(root, pack, challenge, environment.initial, clientModule), channel.port2, async () => ({
     mount: clientMount, subjectSurfaces: surfaces, search: root.dataset.paneSearch || location.search, origin: location.origin,
-    pluginId: pack.plugin_id, bundle: pack.bundle, assets: pack.assets, surface: pack.id,
+    pluginId: pack.plugin_id, bundle: pack.bundle, assets: pack.assets, surface: pack.id, ...(clientModule ? { module: clientModule } : {}),
     searchRow: pack.searchRow, recordRow: pack.recordRow, itemTab: ownItemTab(root, pack),
     nativeFiles: Boolean(nativeFileInvoke()), shortcuts: navigation.shortcuts, bar: task ? false : barTakes(Boolean(host.side), mount?.target_slot_id), ...(task ? { task: task.input() } : {}), appearance: environment.initial, text: await openingFrameLanguage(route(""), grant, pack.plugin_id, businessScope),
     stage: frameStageWords(root, pack.id),

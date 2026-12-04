@@ -10,13 +10,13 @@ import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/p
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
-import { runningProjectPlatform, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
 
 // specs/archive/repository-anti-corruption/slices/pg022-manifest-declarations.md, P3: a plugin's image connections are declared in its
 // Manifest (`image_generation`) and nowhere else. A Manifest's own model choice (`settings_entries.model_configuration`) was retired with its
-// last owner (Jelly, batch 112-2): a Home package's model settings are derived from `effects.modelSettings` (BL-491).
+// last owner (Jelly, batch 112-2); the derived `effects.modelSettings` went with the sandbox format (batch 113 X-2a).
 
-const IMAGES = { store_name: "notes", read_permission: "notes:read", write_permission: "notes:write", generate_permission: "notes:generate" };
+const IMAGES = { read_permission: "notes:read", write_permission: "notes:write", generate_permission: "notes:generate" };
 const manifest = (extra: Record<string, unknown>, permissions = ["storage:private", "model:invoke", "notes:read", "notes:write", "notes:generate"]) => ({
   plugin_uuid: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", version: "0.1.0", name: "Notes", kind: "native",
   publisher: { publisher_id: "example", signature: "publisher-a" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
@@ -42,7 +42,6 @@ test("RAC-311 the Manifest's image_generation declares its store, names and the 
   for (const [extra, mentions, permissions] of [
     [{ image_generation: "images" }, /image_generation 必须为对象/u],
     [{ image_generation: { ...IMAGES, bucket: "x" } }, /image_generation 不认这些字段：bucket/u],
-    [{ image_generation: { ...IMAGES, store_name: "../images" } }, /image_generation\.store_name/u],
     [{ image_generation: { ...IMAGES, generate_permission: "notes:elsewhere" } }, /image_generation\.generate_permission/u],
     [{ image_generation: { ...IMAGES, read_permission: undefined } }, /image_generation\.read_permission/u],
     [{ image_generation: IMAGES }, /image_generation 需要这份 Manifest 在 permissions 里声明 model:invoke/u, ["notes:read", "notes:write", "notes:generate"]],
@@ -61,9 +60,10 @@ const declaring = (definition: PluginDefinition, extra: Record<string, unknown>)
   permissions: [...definition.manifest.permissions, { permission: "model:invoke", reason: "用模型" }] } });
 
 // Batch 109-3: no plugin is installed into the Home's runtime any more (it runs the Host's own surfaces); a plugin runs in each project it is
-// added to. A definition installed beside the Host's start list there (the test admits the object to the process, S-75 ⑥) that declares image
-// connections is still refused to start with its own code: it is not given the service, and it is not started without it.
-test("RAC-313 a definition that declares image connections and is not on the Host's start list is refused to start with its own code", async t => {
+// added to. Batch 113 X-2a (direction review v2 §5): image generation is given by Manifest declaration and grant, alike for every plugin, so a
+// definition installed beside the Host's start list (the test admits the object to the process, S-75 ⑥) that declares image connections
+// starts with the service, bound under the namespace the Host derives from its own UUID.
+test("RAC-313 a definition that declares image connections and is not on the Host's start list starts with the service by declaration", async t => {
   const listed = ownerFilesProbe("listedset", "project"), installed = new Set<PluginDefinition>();
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [listed.withoutFiles()], installed } });
   const project = await f.project("Images beside the start list");
@@ -73,12 +73,14 @@ test("RAC-313 a definition that declares image connections and is not on the Hos
   const platform = await runningProjectPlatform(store, project.project_id);
   assert.ok(platform, "the project's platform runs");
   const name = "besideimages", beside = ownerFilesProbe(name, "project");
-  const definition = declaring(beside.withoutFiles(), { image_generation: { store_name: name, read_permission: beside.read, write_permission: beside.write, generate_permission: beside.write } });
+  const definition = declaring(beside.withoutFiles(), { image_generation: { read_permission: beside.read, write_permission: beside.write, generate_permission: beside.write } });
   installed.add(definition); // the test acts as the Host's code here: it admits this one object to the process (S-75 ⑥)
   const { install } = platform.runtime.install({ definition, deployment: "local", grants: [...beside.permissions, "model:invoke"] });
-  await assert.rejects(platform.runtime.start(install.install_id), /启动失败/u, name);
-  assert.equal(beside.contexts.length, 0, `${name}: its code never ran`);
-  assert.equal(platform.runtime.get(install.install_id).last_error_code, "plugin.declaration_invalid", name);
+  await platform.runtime.start(install.install_id);
+  assert.equal(platform.runtime.get(install.install_id).state, "running", name);
+  const images = beside.contexts.at(-1)?.services?.imageGeneration;
+  assert.ok(images, `${name}: given image generation by its declaration`);
+  assert.deepEqual(images.connections(), [], `${name}: no account the person has not added`);
 });
 
 // User decision 2026-11-28 (batch 109): a plugin in a project may generate images, with the person's image connections in the Home. The old
@@ -87,10 +89,9 @@ test("RAC-314 a project plugin that declares image connections starts with the s
   const home = mkdtempSync(join(tmpdir(), "service-declarations-")), probe = ownerFilesProbe("projectimages", "project");
   const project = ownerFilesProject(home, probe), homeless = ownerFilesProject(home, probe, { withoutHome: true });
   t.after(async () => { try { await project.close(); await homeless.close(); } finally { rmSync(home, { recursive: true, force: true }); } });
-  const declaration = { store_name: "projectimages", read_permission: probe.read, write_permission: probe.write, generate_permission: probe.write };
+  const declaration = { read_permission: probe.read, write_permission: probe.write, generate_permission: probe.write };
   const definition = declaring(probe.withoutFiles(), { image_generation: declaration });
-  // The Host's own build names its namespace itself; anything else in process is refused (RAC-313).
-  const report = await project.platform.start([{ definition: registerHostCode(definition) }]);
+  const report = await project.platform.start([{ definition }]);
   assert.deepEqual(report.running, [probe.id], "the declaration does not stop it");
   const images = probe.contexts.at(-1)!.services?.imageGeneration;
   assert.ok(images, "the project instance is given image generation");
@@ -100,7 +101,7 @@ test("RAC-314 a project plugin that declares image connections starts with the s
   assert.equal(state.has_key, false);
   // Without a Home there are no connections to use: the plugin starts, without the service.
   const before = probe.contexts.length;
-  await homeless.platform.start([{ definition: registerHostCode(definition) }]);
+  await homeless.platform.start([{ definition }]);
   assert.equal(probe.contexts.length, before + 1);
   assert.equal(probe.contexts.at(-1)!.services?.imageGeneration, undefined);
 });

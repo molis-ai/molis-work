@@ -427,8 +427,10 @@ export function localizeWebErrorBody(status: number, value: unknown, localeOverr
   const raw = record.error;
   const code = typeof record.code === "string" ? record.code : undefined;
   const locale = localeOverride ?? activeLocale() ?? pageLocale();
-  // A refusal that names its own shared words (SDK `actionErrorBody` keeps `text_key`, also across the extension process) answers with them.
-  const keyed = resolveActionErrorText(record, localeOverride);
+  // A body that names shared words (SDK `actionErrorBody` keeps `text_key`, also across the extension process) answers with them. A body can
+  // come from any plugin, so only the shared `common.*` words count here: a plugin cannot make the Host say its own `workbench.*` words or
+  // another owner's, and an unknown key reads as no key. Arguments are plain strings and numbers, set into the words as text.
+  const keyed = typeof record.text_key === "string" && record.text_key.startsWith("common.") ? resolveActionErrorText(record, localeOverride) : null;
   if (keyed !== null) return { ...record, error: keyed };
 
   const technicalKey = classifyTechnicalMessage(raw);

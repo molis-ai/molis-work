@@ -4,6 +4,7 @@ import test, { type TestContext } from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync, StatementSync } from 'node:sqlite';
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionView } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { HostPluginCaller } from '@molis-ai/molis-work-contracts/platform/app-host';
 import { PLUGIN_PACKAGE_FILES, type PluginDatabaseDeclaration, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
@@ -54,14 +55,15 @@ async function hostWith(t: TestContext, projects: string[]) {
 interface PackageAction { body: string; operation?: 'query' | 'command'; permissions?: string[]; input_schema?: Record<string, unknown>; scheduling?: 'concurrent' }
 
 /** A signed code package `pluginId` whose actions are `actions` (capability id → handler body, see `servicesCode`), consuming `consumes`. */
-function codePackage(pluginId: string, options: { permissions: string[]; consumes: string[]; actions: Record<string, PackageAction>; databases?: PluginManifest['databases'] }) {
+function codePackage(pluginId: string, options: { permissions: string[]; consumes: string[]; actions: Record<string, PackageAction>; databases?: PluginManifest['databases']; scope?: 'home'; code?: string }) {
   return signedPackage(newPublisher(), (files, manifest) => {
-    files[PLUGIN_PACKAGE_FILES.entry] = servicesCode(Object.fromEntries(Object.entries(options.actions).map(([id, action]) => [id, action.body])));
+    files[PLUGIN_PACKAGE_FILES.entry] = servicesCode(Object.fromEntries(Object.entries(options.actions).map(([id, action]) => [id, action.body])), options.code);
     const common = { scope: 'project', audiences: ['user', 'agent', 'workflow', 'mcp'], subject_kinds: [] } as const;
     return { ...manifest, name: pluginId.slice(0, 8),
       permissions: options.permissions.map(permission => ({ permission, reason: 'fixture' })),
       capabilities: { provides: [], consumes: options.consumes },
       ...(options.databases ? { databases: options.databases } : {}),
+      ...(options.scope ? { runtime: { scope: options.scope } } : {}),
       actions: Object.entries(options.actions).map(([capability_id, action]) => {
         const operation = action.operation ?? 'command';
         return { capability_id, version: 1, operation, action: { ...common, title: capability_id, description: 'fixture', kind: operation === 'query' ? 'query' : 'operation',
@@ -288,4 +290,63 @@ test('PG006-01 PG006-02 PG006-03 PG006-05 S-15 an installed code package reaches
   } finally { release.resolve(); }
   await pending;
   assert.deepEqual(await cursors(), recorded, 'PG006-05 neither project was written');
+});
+
+const SURFACE_ID = 'c0d7a4f1-5b2e-4c8a-9e61-3f0b7d2a9c45', HOME_SURFACE_ID = '8a3e5c92-1d4b-4f7e-b6a0-2c9e8d1f4b73';
+/**
+ * The members only a database connection or a prepared statement has (`node:sqlite`), not the plain reads and writes a plugin's
+ * database service also names: a value carrying any of them is a connection or a statement, whatever it is called.
+ */
+const CONNECTION_ONLY = (() => {
+  const shared = new Set(['constructor', 'open', 'close', 'prepare', 'location', 'get', 'all', 'run', 'iterate', 'columns']);
+  return [...new Set([DatabaseSync.prototype, StatementSync.prototype].flatMap(proto => Object.getOwnPropertyNames(proto)))].filter(name => !shared.has(name));
+})();
+/**
+ * Plugin code: walk everything it was handed (its start context, and a handler's caller and input) as encode walks a value (own keys,
+ * then methods up a non-plain prototype chain), and name every path whose object carries a connection's or a statement's own members.
+ */
+const SURFACE_WALK = `const CONNECTION_ONLY = new Set(${JSON.stringify(CONNECTION_ONLY)});
+function surface(roots) {
+  const seen = new Set(), found = [], plain = new Set([Object.prototype, Array.prototype, Function.prototype, null]); let values = 0;
+  const walk = (value, path) => {
+    if ((typeof value !== "object" && typeof value !== "function") || value === null || seen.has(value)) return;
+    seen.add(value); values++;
+    const names = new Set(Object.getOwnPropertyNames(value));
+    for (let proto = Object.getPrototypeOf(value); !plain.has(proto); proto = Object.getPrototypeOf(proto)) for (const name of Object.getOwnPropertyNames(proto)) names.add(name);
+    const carried = [...names].filter(name => CONNECTION_ONLY.has(name));
+    if (carried.length) found.push(path + " {" + carried.join(",") + "}");
+    for (const name of names) {
+      if (typeof value === "function" && ["length", "name", "prototype", "caller", "arguments"].includes(name)) continue;
+      const descriptor = Object.getOwnPropertyDescriptor(value, name);
+      if (descriptor && "value" in descriptor) walk(descriptor.value, path + "." + name);
+    }
+  };
+  for (const [name, root] of Object.entries(roots)) walk(root, name);
+  return { found, values };
+}`;
+
+// X-2a security review (S-extension-host-isolation): what the Host hands an installed plugin's code crosses to its worker by `encode`,
+// which sends every member of an object, its class's methods included. So nothing the Host hands it may be, or hold, a Host object
+// such as a database connection or a statement: a plugin would then run any SQL on the Host's own connection. An installed package's
+// code runs only in a space's instance (the project's executor, with both libraries it can declare: the project's and its partition's
+// own); the Home's executor never runs one, since a package asking for the Home is refused when it is installed.
+test('X-2a S-extension-host-isolation what the Host hands an installed plugin is only functions and plain data: no database connection or statement reaches its code, and the Home\'s executor runs none', mac, async t => {
+  // The walk itself finds a connection and a statement, as they would cross.
+  const probe = new DatabaseSync(':memory:');
+  try {
+    const own = new Function(SURFACE_WALK + '\nreturn surface;')() as (roots: Record<string, unknown>) => { found: string[] };
+    assert.deepEqual(own({ services: { db: probe, statement: probe.prepare('SELECT 1') } }).found.map(path => path.split(' ')[0]), ['services.db', 'services.statement']);
+  } finally { probe.close(); }
+  const { host, refs: [reference], install } = await hostWith(t, [DEMO_PROJECT_ID]);
+  const project: PluginDatabaseDeclaration = { store_name: 'surfacep', version: 1, read_permission: 'surfacep:read', write_permission: 'surfacep:write', schema: 'CREATE TABLE surfacep_notes (id INTEGER PRIMARY KEY);' };
+  const partition = { store_name: 'surfacepart', version: 1, read_permission: 'surfacepart:read', write_permission: 'surfacepart:write', schema: 'CREATE TABLE notes (id INTEGER PRIMARY KEY);' };
+  const permissions = ['storage:private', project.read_permission, project.write_permission, partition.read_permission, partition.write_permission];
+  const walk = { 'surface.notes.walk': { operation: 'query' as const, permissions: [], body: 'return { ...surface({ context, services, caller, input }), services: Object.keys(services) };' } };
+  await install(codePackage(SURFACE_ID, { permissions, consumes: [], code: SURFACE_WALK, databases: { project, partition }, actions: walk }));
+  const client = host.actionClient(reference!), caller = { ...person(), permissions };
+  const report = await operate(client, caller, await operationsOf(client, caller, SURFACE_ID), 'notes.walk', {}) as { found: string[]; values: number; services: string[] };
+  assert.deepEqual(report.found, [], 'no connection or statement in what the plugin was handed');
+  for (const library of ['project_database', 'database']) assert.ok(report.services.includes(library), `the walk reached ${library} (${report.services.join(', ')})`);
+  await assert.rejects(install(codePackage(HOME_SURFACE_ID, { permissions, consumes: [], code: SURFACE_WALK, scope: 'home', actions: walk })),
+    (error: Error) => error instanceof ActionError, 'a package asking for the Home is not installed, so no Home executor hands it anything');
 });

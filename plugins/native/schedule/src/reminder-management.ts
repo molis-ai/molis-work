@@ -37,12 +37,15 @@ export function createScheduleReminderManagement(options: {
   };
   const matches = (record: ScheduleReminder, installation: ReminderRecoveryInstallation | null) =>
     !!installation && record.installationId === installation.installation_id && record.installationGeneration === installation.generation;
+  /** The one test for "confirm the current plugin first": the view, `recover` and `reschedule` all read it. */
+  const needsConfirmation = (job: ScheduleJobRecord, record: ScheduleReminder, installation: ReminderRecoveryInstallation | null) =>
+    !matches(record, installation) || "authorization" in job && job.authorization === "needs_confirmation";
   const view = (job: ScheduleJobRecord): ScheduleJobView => {
     const record = recordFor(job);
     if (!record) return job;
     const installation = options.currentInstallation(record.pluginId);
     return { ...job, reminder: { text: record.text, plugin_id: record.pluginId, plugin_title: record.pluginTitle,
-      needs_confirmation: !matches(record, installation) || "authorization" in job && job.authorization === "needs_confirmation",
+      needs_confirmation: needsConfirmation(job, record, installation),
       skipped: Boolean(record.skippedAt), installation } };
   };
   return {
@@ -65,8 +68,9 @@ export function createScheduleReminderManagement(options: {
           throw scheduleErrors.job_invalid("插件安装已变更，请刷新查看并重新确认");
         }
         // A repeated confirmation must not undo a later pause or rearm a consumed one-shot job.
-        if (matches(record, installation) && !("authorization" in job && job.authorization === "needs_confirmation")) return view(job);
-        makeRoomForReminder(db, schedule, record.pluginId, installation.installation_id, installation.generation);
+        if (!needsConfirmation(job, record, installation)) return view(job);
+        // The reminder being handed over may already count toward this installation: it makes room only for itself, never by deleting itself.
+        makeRoomForReminder(db, schedule, record.pluginId, installation.installation_id, installation.generation, record.id);
         db.prepare("UPDATE schedule_plugin_reminders SET installation_id = ?, record_json = ? WHERE id = ?")
           .run(installation.installation_id, JSON.stringify({ ...record, installationId: installation.installation_id, installationGeneration: installation.generation }), record.id);
         const enabled = schedule.register({ plugin_id: job.plugin_id, capability_id: job.capability_id, object_ref: job.object_ref,
@@ -81,7 +85,8 @@ export function createScheduleReminderManagement(options: {
         const job = schedule.get(input.job_id), record = job && recordFor(job);
         if (!job || !record) throw scheduleErrors.job_not_found("这条提醒已不存在，请刷新列表");
         if (!record.skippedAt) throw scheduleErrors.job_invalid("这条提醒没有跳过，不用重新定时");
-        if (!matches(record, options.currentInstallation(record.pluginId))) throw scheduleErrors.job_invalid("请先在提醒详情确认当前插件，再重新定时");
+        // A new time is not a confirmation: a stale binding is handed over only through `recover`, which the person confirms.
+        if (needsConfirmation(job, record, options.currentInstallation(record.pluginId))) throw scheduleErrors.job_invalid("请先在提醒详情确认当前插件，再重新定时");
         const due = reminderDueAt(input.at, options.now?.() ?? Date.now());
         const { skippedAt: _skipped, ...kept } = record;
         db.prepare("UPDATE schedule_plugin_reminders SET record_json = ? WHERE id = ?").run(JSON.stringify({ ...kept, at: due }), record.id);

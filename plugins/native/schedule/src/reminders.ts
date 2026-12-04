@@ -60,12 +60,14 @@ export function cancelReminderRecord(db: ScheduleTaskDatabase, schedule: Pick<Re
  * Makes room for one more reminder of this installation. Skipped reminders count toward the limit; when it is reached the oldest
  * skipped one (by when it was skipped) is deleted first. Reminders still set to ring are never removed to make room.
  */
-export function makeRoomForReminder(db: ScheduleTaskDatabase, schedule: Pick<ReminderScheduler, "cancel">, pluginId: string, installationId: string, generation: string): void {
+export function makeRoomForReminder(db: ScheduleTaskDatabase, schedule: Pick<ReminderScheduler, "cancel">, pluginId: string, installationId: string, generation: string, exceptId?: string): void {
   const mine = "FROM schedule_plugin_reminders WHERE plugin_id = ? AND installation_id = ? AND json_extract(record_json, '$.installationGeneration') = ?";
-  const count = db.prepare(`SELECT COUNT(*) AS n ${mine}`).get(pluginId, installationId, generation) as { n: number };
+  // The reminder room is made for (one being handed over) is not counted against itself, nor deleted to make room for itself.
+  const count = db.prepare(`SELECT COUNT(*) AS n ${mine} AND id IS NOT ?`).get(pluginId, installationId, generation, exceptId ?? null) as { n: number };
   if (count.n < REMINDERS_PER_INSTALLATION) return;
-  const oldest = db.prepare(`SELECT record_json ${mine} AND json_extract(record_json, '$.skippedAt') IS NOT NULL
-    ORDER BY json_extract(record_json, '$.skippedAt'), id LIMIT 1`).get(pluginId, installationId, generation) as { record_json: string } | undefined;
+  // Ties on when they were skipped (one reconcile pass skips a batch at the same moment) go by the time each was due, then by id.
+  const oldest = db.prepare(`SELECT record_json ${mine} AND json_extract(record_json, '$.skippedAt') IS NOT NULL AND id IS NOT ?
+    ORDER BY json_extract(record_json, '$.skippedAt'), json_extract(record_json, '$.at'), id LIMIT 1`).get(pluginId, installationId, generation, exceptId ?? null) as { record_json: string } | undefined;
   if (!oldest) throw scheduleErrors.job_invalid("这个插件的提醒已经太多了，先取消一些");
   cancelReminderRecord(db, schedule, JSON.parse(oldest.record_json) as ScheduleReminder);
 }

@@ -29,7 +29,7 @@ export const scheduleManifest: PluginManifest = {
   permissions: [
     { permission: "storage:private", reason: "保存这个项目里的定时任务与提醒排期", reason_text: { key: "schedule.permission.storage-private.reason" } },
     { permission: "schedule:read", reason: "读取这个项目的定时任务与提醒", reason_text: { key: "schedule.permission.schedule-read.reason" } },
-    { permission: "schedule:write", reason: "新建、修改、暂停和归档定时任务", reason_text: { key: "schedule.permission.schedule-write.reason" } },
+    { permission: "schedule:write", reason: "新建、修改、暂停和归档定时任务，给已跳过的提醒重新定时或删除", reason_text: { key: "schedule.permission.schedule-write.reason" } },
     { permission: "agent:run", reason: "到点按只读权限运行这个项目的定时对话任务", reason_text: { key: "schedule.permission.agent-run.reason" } },
     { permission: "model:read", reason: "检查定时任务是否已配好可用模型", reason_text: { key: "schedule.permission.model-read.reason" } },
     { permission: "plugins:read", reason: "核对提醒和定时操作所属的插件安装", reason_text: { key: "schedule.permission.plugins-read.reason" } },

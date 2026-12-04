@@ -62,6 +62,9 @@ function rescheduleReminder(page: SchedulePage, button: HTMLButtonElement): Prom
   const value = button.closest("[data-schedule-detail]")?.querySelector<HTMLInputElement>("[data-schedule-reschedule-at]")?.value ?? "";
   const at = value ? new Date(value) : null;
   if (!at || Number.isNaN(at.getTime())) { showActionStatus(button, uiText.text("schedule.error.reschedule-time")); return Promise.resolve(); }
+  // The same bounds Schedule checks, said here in the page's language before anything is sent.
+  if (at.getTime() < Date.now() - 60_000) { showActionStatus(button, uiText.text("schedule.error.reschedule-past")); return Promise.resolve(); }
+  if (at.getTime() > Date.now() + 366 * 24 * 60 * 60 * 1000) { showActionStatus(button, uiText.text("schedule.error.reschedule-far")); return Promise.resolve(); }
   return change(page, button, uiText.text("schedule.error.reschedule"), () => post(host, "/jobs/" + encodeURIComponent(id) + "/reschedule-reminder", { at: at.toISOString() }, uiText.text("schedule.error.reschedule")), () => refreshStage(page, id, "job"));
 }
 

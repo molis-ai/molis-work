@@ -204,9 +204,10 @@ function renderTaskDetail(task: ScheduleConversationTaskView, routePrefix: strin
 }
 
 /** One status for an alarm row and its detail: a reminder that needs its installation confirmed, one skipped after a missed time, a running alarm, or a paused one. */
-function jobStatus(job: ScheduleJobView): { text: string; tone: "attention" | "progress" | "quiet"; state: "approval" | "skipped" | "ready" | "paused" } {
+function jobStatus(job: ScheduleJobView): { text: string; tone: "attention" | "progress" | "quiet"; state: "approval" | "stale" | "ready" | "paused" } {
   if (job.reminder?.needs_confirmation) return { text: uiText.text("schedule.status.needs-confirmation"), tone: "attention", state: "approval" };
-  if (job.reminder?.skipped) return { text: uiText.text("schedule.status.skipped"), tone: "quiet", state: "skipped" };
+  // The ring's word is 已过时 (stale), from the platform list: its time is over, and it reads apart from a reminder someone paused.
+  if (job.reminder?.skipped) return { text: uiText.text("schedule.status.skipped"), tone: "quiet", state: "stale" };
   return job.enabled ? { text: uiText.text("schedule.status.enabled"), tone: "progress", state: "ready" } : { text: uiText.text("schedule.status.paused"), tone: "quiet", state: "paused" };
 }
 

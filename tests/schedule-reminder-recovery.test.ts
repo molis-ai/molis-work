@@ -125,6 +125,58 @@ test("reminder recovery through Host and HTTP uses current authorization and can
   assert.equal(other.clock.get(foreign.job.job_id)?.enabled, false);
 });
 
+/** A reminder the plugin set, turned off and marked skipped as Schedule's seventh-day round leaves it (tests/schedule-missed-runs.test.ts drives that round). */
+async function skippedReminder(f: Awaited<ReturnType<typeof fixture>>, text: string, skippedAt = new Date().toISOString()) {
+  const { reminderId } = await f.sdk.invoke(reminderActions.add, { at: new Date(Date.now() + 86_400_000).toISOString(), text });
+  const record = getScheduleReminder(f.db, reminderId)!;
+  await f.person.invoke(scheduleActions.setJobEnabled, { job_id: record.jobId, enabled: false });
+  f.db.prepare("UPDATE schedule_plugin_reminders SET record_json = ? WHERE id = ?").run(JSON.stringify({ ...record, skippedAt }), reminderId);
+  return { id: reminderId, jobId: record.jobId };
+}
+/** Schedule itself reinstalled since this alarm was set: the reminder's own plugin still matches, the alarm's authorization is stale. */
+const staleAlarm = (f: Awaited<ReturnType<typeof fixture>>, jobId: string) =>
+  f.db.prepare("UPDATE schedule_action_bindings SET installation_generation = 'schedule-before-reinstall' WHERE job_id = ?").run(jobId);
+
+test("BL-missed-runs-never-expire 重新定时 and 删除 run through their action definitions for the person only; a stale alarm is not rescheduled and nothing changes", async t => {
+  const f = await fixture(t), later = new Date(Date.now() + 2 * 3_600_000).toISOString();
+  const moved = await skippedReminder(f, "重新定时"), unwanted = await skippedReminder(f, "删除");
+  const reschedule = { job_id: moved.jobId, at: later }, remove = { job_id: unwanted.jobId };
+  await assert.rejects(f.client.invoke({ ...f.caller, project_id: "elsewhere" }, scheduleActions.rescheduleReminder, reschedule), { code: "actions.scope_mismatch" });
+  await assert.rejects(f.client.invoke({ ...f.caller, project_id: "elsewhere" }, scheduleActions.deleteReminder, remove), { code: "actions.scope_mismatch" });
+  await assert.rejects(f.client.invoke({ ...f.caller, permissions: ["schedule:read"] }, scheduleActions.rescheduleReminder, reschedule), { code: "actions.forbidden" });
+  await assert.rejects(f.client.invoke({ ...f.caller, permissions: ["schedule:read"] }, scheduleActions.deleteReminder, remove), { code: "actions.forbidden" });
+  await assert.rejects(f.sdk.invoke(scheduleActions.rescheduleReminder, reschedule), { code: "plugin.grant_denied" }, "closed to plugins, as recover is");
+  await assert.rejects(f.sdk.invoke(scheduleActions.deleteReminder, remove), { code: "plugin.grant_denied" }, "closed to plugins, as recover is");
+
+  staleAlarm(f, moved.jobId);
+  assert.equal((await f.view(moved.jobId)).reminder?.needs_confirmation, true);
+  const kept = [getScheduleReminder(f.db, moved.id), f.clock.get(moved.jobId)];
+  await assert.rejects(f.person.invoke(scheduleActions.rescheduleReminder, reschedule), { code: "schedule.job_invalid", message: /确认当前插件/ },
+    "a new time is no confirmation: the person confirms the current plugin first");
+  assert.deepEqual([getScheduleReminder(f.db, moved.id), f.clock.get(moved.jobId)], kept, "and the refusal changes nothing");
+  const confirmed = (await f.person.invoke(scheduleActions.recoverReminder, confirmation(await f.view(moved.jobId)))).job;
+  assert.deepEqual([confirmed.enabled, confirmed.reminder?.skipped, confirmed.reminder?.needs_confirmation], [false, true, false], "confirmed, it stays skipped");
+  const { job } = await f.person.invoke(scheduleActions.rescheduleReminder, { job_id: confirmed.job_id, at: later });
+  assert.deepEqual([job.enabled, job.next_due_at, job.reminder?.skipped], [true, later, false], "then it takes the new time");
+
+  assert.deepEqual(await f.person.invoke(scheduleActions.deleteReminder, remove), { deleted: true });
+  assert.deepEqual([getScheduleReminder(f.db, unwanted.id), f.clock.get(unwanted.jobId)], [null, null], "the skipped reminder and its alarm are deleted");
+});
+
+test("BL-missed-runs-never-expire confirming a skipped reminder that already counts toward its plugin's full limit deletes neither it nor any other", async t => {
+  const f = await fixture(t), at = new Date(Date.now() + 86_400_000).toISOString();
+  const oldest = await skippedReminder(f, "最早跳过的", "2026-01-01T00:00:00.000Z"), newer = await skippedReminder(f, "后跳过的", "2026-01-02T00:00:00.000Z");
+  for (let index = 0; index < 198; index++) await f.sdk.invoke(reminderActions.add, { at, text: `还会响的 ${index}` });
+  const count = () => (f.db.prepare("SELECT COUNT(*) AS n FROM schedule_plugin_reminders").get() as { n: number }).n;
+  assert.equal(count(), 200, "the plugin's limit is reached");
+  staleAlarm(f, oldest.jobId);
+  const confirmed = (await f.person.invoke(scheduleActions.recoverReminder, confirmation(await f.view(oldest.jobId)))).job;
+  assert.equal(confirmed.reminder?.needs_confirmation, false);
+  assert.ok(getScheduleReminder(f.db, oldest.id)?.skippedAt, "the one confirmed is kept, though it is the oldest skipped: it already counted");
+  assert.ok(getScheduleReminder(f.db, newer.id)?.skippedAt, "and no other was deleted to make room for it");
+  assert.equal(count(), 200);
+});
+
 test("Schedule reminder recovery can be cancelled and re-reviewed after reinstall in a narrow browser", { timeout: 60_000 }, async t => {
   const ownerPlugin = scheduledOwnerPlugin();
   const b = await openGoalBrowser(t, true, seedDemoBoard, null, undefined, undefined, {}, { project: [ownerPlugin.definition] }); if (!b) return;
@@ -218,7 +270,7 @@ test("BL-missed-runs-never-expire a skipped reminder stays on Schedule's list ma
     await waitFor(`document.querySelector(${JSON.stringify(row)})?.getClientRects().length > 0`);
     assert.deepEqual(await evaluate(`(() => { const status = document.querySelector(${JSON.stringify(row + " [data-schedule-row-status]")});
       return [status.textContent, status.dataset.mwState, document.querySelector(${JSON.stringify(row + " .mw-entry-source")}).textContent.startsWith(${JSON.stringify(wasDue)})]; })()`),
-    [skipped, "skipped", true], "the row says it was skipped and when it was due");
+    [skipped, "stale", true], "the row says it was skipped and when it was due; its ring is the platform's 已过时");
     await shoot(`list-${lang}-${theme}`);
     await click(row);
     await waitFor(`document.querySelector(${JSON.stringify(detail + " [data-schedule-reminder-reschedule]")})?.getClientRects().length > 0`);
@@ -236,6 +288,12 @@ test("BL-missed-runs-never-expire a skipped reminder stays on Schedule's list ma
   await click(`${detail} [data-schedule-reminder-reschedule]`);
   await waitFor(`document.querySelector(${JSON.stringify(detail + " [data-schedule-action-status]")})?.textContent.includes('Pick a new time first')`);
   assert.equal(schedule.get(record.jobId)?.enabled, false, "no time picked: nothing changes");
+  // The box starts at now and ends a year out; a time already past that is typed in anyway is caught on the page, before anything is sent.
+  assert.equal(await evaluate<boolean>(`(() => { const box = document.querySelector(${JSON.stringify(detail + " [data-schedule-reschedule-at]")});
+    box.value = '2020-01-01T09:00'; return box.min > box.value && box.max > box.min; })()`), true);
+  await click(`${detail} [data-schedule-reminder-reschedule]`);
+  await waitFor(`document.querySelector(${JSON.stringify(detail + " [data-schedule-action-status]")})?.textContent.includes('already passed')`);
+  assert.equal(schedule.get(record.jobId)?.enabled, false, "a past time: nothing changes");
   const at = await evaluate<string>(`(() => { const d = new Date(Date.now() + 2 * 3600000); d.setSeconds(0, 0); const pad = n => String(n).padStart(2, '0');
     document.querySelector(${JSON.stringify(detail + " [data-schedule-reschedule-at]")}).value = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
     return d.toISOString(); })()`);

@@ -100,17 +100,51 @@ for (const ending of ["cancel", "caller-revoke", "stop", "revoke", "uninstall"] 
       await paused.promise;
       if (ending === "cancel") abort.abort();
       else if (ending === "caller-revoke") allowed = false;
+      else if (ending === "stop") await platform.runtime.stop(install.install_id);
+      else if (ending === "uninstall") await platform.runtime.uninstall(install.install_id, { retain_private_data: true }); // alone: it withdraws the running activation itself
       else {
-        await platform.runtime.stop(install.install_id);
-        if (ending === "revoke") platform.runtime.grant(install.install_id, ["storage:private", probe.read]);
-        if (ending === "uninstall") await platform.runtime.uninstall(install.install_id, { retain_private_data: true });
+        // The grants a writer checks are its activation's: the Runtime never narrows a running installation's under it, so a revoke
+        // ends that activation, and the narrower grants apply to the next one.
+        assert.throws(() => platform.runtime.grant(install.install_id, ["storage:private", probe.read]), { code: "plugin.state_invalid" });
+        await platform.runtime.stop(install.install_id); platform.runtime.grant(install.install_id, ["storage:private", probe.read]);
       }
     } finally { release.resolve(); }
     await refused; await new Promise<void>(resolve => setImmediate(resolve));
-    assert.ok(late instanceof Error, "the call after the await was refused");
+    // Refused by its own ending: the caller's abort, the caller's own refusal, or the activation that ended (the caller still stands).
+    if (ending === "cancel") assert.equal(late, abort.signal.reason);
+    else if (ending === "caller-revoke") assert.equal((late as Error).message, "caller revoked");
+    else { assert.ok(late instanceof ActionError); assert.equal(late.code, "actions.forbidden"); assert.equal(abort.signal.aborted, false); assert.equal(allowed, true); }
     assert.throws(() => escaped!.removeTree("catalog.json"), { code: "actions.expired" });
     assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "original");
     assert.equal(readFileSync(join(root, "documents/legal"), "utf8"), "before await");
+    assert.deepEqual(unhandled, []);
+  });
+}
+
+// A write started outside every action (`start`, a route, a timer set up there) has no original call: its writer lives while its callback
+// does, and each call asks only the installation and its grants, as the plugin's own `client.write` would at that moment. Once the
+// installation stops or is uninstalled the escaped writer is refused, and a restarted instance does not revive it.
+for (const ending of ["stop", "uninstall"] as const) {
+  test(`SHF-IO-S05 a never-settling write started outside every action is refused after ${ending}`, { timeout: 30_000 }, async t => {
+    const probe = partitionOwnerFilesProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
+    const { platform, install, run, root } = await partitionOwnerFiles(f, probe), unhandled: unknown[] = [];
+    const observe = (error: unknown) => unhandled.push(error); process.on("unhandledRejection", observe); t.after(() => { process.off("unhandledRejection", observe); });
+    await run.write(writer => writer.writeFile("catalog.json", Buffer.from("original"), "create"));
+    const begun = deferred(); let escaped: PluginOwnerFilesWriter | undefined;
+    void probe.client().write(async writer => { escaped = writer; begun.resolve(); await new Promise<never>(() => {}); });
+    await begun.promise;
+    escaped!.writeFile("documents/outside", Buffer.from("installation still on"), "create");
+    if (ending === "stop") await platform.runtime.stop(install.install_id);
+    else await platform.runtime.uninstall(install.install_id, { retain_private_data: true });
+    assert.throws(() => escaped!.writeFile("catalog.json", Buffer.from("after the ending"), "replace"), { code: "actions.forbidden" });
+    if (ending === "stop") {
+      await platform.supervisor.restart(probe.id);
+      assert.throws(() => escaped!.removeTree("catalog.json"), { code: "actions.forbidden" });
+      await run.write(writer => writer.writeFile("documents/restarted", Buffer.from("new instance"), "create"));
+      assert.equal(readFileSync(join(root, "documents/restarted"), "utf8"), "new instance");
+    }
+    assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "original");
+    assert.equal(readFileSync(join(root, "documents/outside"), "utf8"), "installation still on");
     assert.deepEqual(unhandled, []);
   });
 }

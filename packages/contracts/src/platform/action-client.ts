@@ -27,6 +27,16 @@ export interface BoundActionClient {
   invoke<Input, Output>(definition: ActionDefinition<Input, Output>, input: Input, control?: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "page_context" | "locale" | "assert_authority_current" | "retainBackgroundAuthority" | "query_only" | "assert_memory_sources_current">, transport?: ActionInvokeTransport): Promise<Output>;
 }
 
+/**
+ * `actions` with each one pinned to `provider_id`. A caller that means one provider's action names it (batch 113 W1-f): plugins may
+ * share an action identity, and a reference without a provider is ambiguous once two do, so a platform call pinned here is neither
+ * taken by a same-named action nor stopped by the ambiguity. The owner's contract keeps its constants provider-free; the provider
+ * is the one its registration names, and the caller adds it.
+ */
+export function pinProvider<T extends Readonly<Record<string, ActionReference>>>(actions: T, provider_id: string): { readonly [K in keyof T]: T[K] & { readonly provider_id: string } } {
+  return Object.fromEntries(Object.entries(actions).map(([key, action]) => [key, { ...action, provider_id }])) as { readonly [K in keyof T]: T[K] & { readonly provider_id: string } };
+}
+
 const matchesActionReference = (view: ActionView, reference: ActionReference): boolean =>
   view.capability_id === reference.capability_id && view.version === reference.version
   && (!reference.provider_id || view.provider.provider_id === reference.provider_id);
@@ -34,12 +44,18 @@ const matchesActionReference = (view: ActionView, reference: ActionReference): b
 /**
  * The view a directory shows for `reference`: the same id and version, and the same provider when the reference names one. The one
  * match rule, for a client whose directory has no lookup of one action (a transport that only lists) and for test doubles; a
- * directory with two such providers names none (`actions.provider_ambiguous`).
+ * directory with two such providers names none and answers as the registry does (`resolveAction`, batch 113 W1-f): the visible
+ * `actions.provider_ambiguous` with every candidate, in provider-id order.
  */
 export function actionViewFor(views: readonly ActionView[], reference: ActionReference): ActionView | undefined {
   const matches = views.filter(view => matchesActionReference(view, reference));
   // Two providers of the same id and version, the reference naming neither: none is picked for the caller.
-  if (matches.length > 1) throw new ActionError("actions.provider_ambiguous", "声明消费的动作在当前项目没有唯一提供方");
+  if (matches.length > 1) {
+    const candidates = matches.map(view => ({ provider_id: view.provider.provider_id, ...(view.provider.plugin_id ? { plugin_id: view.provider.plugin_id } : {}),
+      title: view.provider.title, ...(view.action.description ? { summary: view.action.description } : {}) }))
+      .sort((left, right) => left.provider_id < right.provider_id ? -1 : left.provider_id > right.provider_id ? 1 : 0);
+    throw new ActionError("actions.provider_ambiguous", "同名能力有多个提供方，请指明 provider_id", { details: { candidates } });
+  }
   return matches[0];
 }
 

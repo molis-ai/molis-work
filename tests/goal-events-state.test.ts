@@ -2072,21 +2072,29 @@ test("RAC-341: a third-party installation that registers Goals' capabilities whi
   } finally { await host.close(); }
 });
 
-test("RAC-342: in the real assembly a second goals.*@v cannot stand beside Goals: the Host's one registry refuses it in the project and at the Home, and another project's never shows", async () => {
-  // Every provider, the Host's own, a project's Plugin Runtime and the Home's, registers into the one CapabilityRegistry of LocalHost,
-  // which refuses the same capability_id@version in an overlapping scope (a project's and the Home's overlap; two projects do not).
+test("RAC-342: in the real assembly a second goals.*@v stands beside Goals under its own provider: the Host's one registry refuses only the same provider twice, an unnamed call names no one, and another project's never shows", async () => {
+  // Every provider, the Host's own, a project's Plugin Runtime and the Home's, registers into the one CapabilityRegistry of LocalHost.
+  // Batch 113 W1-f: a registration is one provider's capability, so another provider's same capability_id@version is another
+  // capability; only the same provider in an overlapping scope (a project's and the Home's overlap; two projects do not) is refused.
   const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => undefined } });
   const project = { project_id: "a", storage_key: "a" }, other = { project_id: "b", storage_key: "b" }, read = goalsActions.snapshot;
+  // Which provider's handler ran is the answer; its result is not a real snapshot, so the call itself ends at the output check.
+  const ran: string[] = [];
   const offer = (provider_id: string) => ({ provider: { provider_id, plugin_id: provider_id, title: provider_id, kind: "plugin" as const },
-    definitions: [read], handlers: [{ ...read, handle: () => ({}) as never }] });
+    definitions: [read], handlers: [{ ...read, handle: () => { ran.push(provider_id); return {} as never; } }] });
   try {
     host.actionRegistry(project).registerProvider(offer(GOALS_PLUGIN_ID));
-    assert.throws(() => host.actionRegistry(project).registerProvider(offer(REPLACEMENT)), { code: "kernel.capability_duplicate" }, "in the same project");
-    assert.throws(() => host.actionRegistry().registerProvider(offer(REPLACEMENT)), { code: "kernel.capability_duplicate" }, "at the Home");
-    host.actionRegistry(other).registerProvider(offer(REPLACEMENT));
+    assert.throws(() => host.actionRegistry(project).registerProvider(offer(GOALS_PLUGIN_ID)), { code: "kernel.capability_duplicate" }, "the same provider in the same project");
+    assert.throws(() => host.actionRegistry().registerProvider(offer(GOALS_PLUGIN_ID)), { code: "kernel.capability_duplicate" }, "the same provider at the Home");
+    host.actionRegistry(project).registerProvider(offer(REPLACEMENT));
+    host.actionRegistry(other).registerProvider(offer("other-project-provider"));
     const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: read.action.permissions };
     assert.deepEqual((await host.actionClient(project).discover(caller)).filter(view => view.capability_id === read.capability_id).map(view => view.provider.provider_id),
-      [GOALS_PLUGIN_ID], "the project's directory shows its own Goals only");
+      [GOALS_PLUGIN_ID, REPLACEMENT].sort(), "the project's directory shows both of its providers, in provider-id order, and not another project's");
+    await assert.rejects(host.actionClient(project).invoke(caller, { capability_id: read.capability_id, version: read.version }, {}), { code: "actions.provider_ambiguous" }, "an unnamed call picks no one");
+    assert.deepEqual(ran, [], "the ambiguous call ran no handler");
+    await assert.rejects(host.actionClient(project).invoke(caller, { capability_id: read.capability_id, version: read.version, provider_id: GOALS_PLUGIN_ID }, {}), { code: "actions.output_invalid" });
+    assert.deepEqual(ran, [GOALS_PLUGIN_ID], "a call naming its provider runs that provider's handler only");
   } finally { await host.close(); }
 });
 

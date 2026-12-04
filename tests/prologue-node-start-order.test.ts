@@ -66,7 +66,8 @@ test("RT-1/2 C-09 the Node adapter releases each round once, including a termina
       flush: async () => {},
     } };
     const messages = createSessionMessages(runtime as never, {} as never);
-    const deps = { state, options: {}, messages, index: { update: async () => {} }, surfaces: () => ({ releaseRun: () => releases.push("surface-run") }),
+    const expired: unknown[][] = [];
+    const deps = { state, options: {}, messages, index: { update: async () => {} }, roundResources: { expire: async (refs: readonly unknown[]) => { expired.push([...refs]); }, close() {} }, surfaces: () => ({ releaseRun: () => releases.push("surface-run") }),
       stepBoards: { follow() {}, unfollow: () => releases.push("board") }, workGraphs: { ended: (_run: unknown, event: string) => releases.push(["graph", event]) },
       conversationBoards: { project: { begin: async () => { if (registration === "begin-fails") throw new Error("board unavailable"); begun = true; },
       ended: async () => { cellReleases++; } } } };
@@ -83,6 +84,11 @@ test("RT-1/2 C-09 the Node adapter releases each round once, including a termina
       actionReviews: { releaseRun: () => true }, codeIntelligence: { close: async () => { releases.push("lsp"); } }, onAborted() { aborted = true; } };
     const lifecycle = watchRoundLifecycle(deps as never, input as never, at as never);
     assert.equal(lifecycle.isSettled(), false);
+    // What the round published: a large tool output for its own work, a small result kept inline, and a stored command receipt.
+    const output = { kind: "resource", id: "large-output" };
+    for (const event of [{ type: "tool-result", resourceRef: output }, { type: "tool-result" }, { type: "command-receipt", receiptRef: { kind: "resource", id: "receipt" } }]) {
+      for (const listener of listeners) listener(event);
+    }
     emit();
     await attachStartedRound(deps as never, input as never, at as never);
     assert.equal(state.liveSessions.get("holder"), projectDirectory ? "round" : undefined);
@@ -94,6 +100,9 @@ test("RT-1/2 C-09 the Node adapter releases each round once, including a termina
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal(listeners.size, 0, "CORE-11: lifecycle and round-facts subscriptions detach after terminal event");
     assert.deepEqual(releases, ["lsp", "board", ["graph", type], ["surface", end], "surface-run"], type);
+    // Only the round's own large output gets the retention window; the stored receipt is never set to expire, so the
+    // conversation reads it back after the window as before.
+    assert.deepEqual(expired, [[output]], type);
     assert.equal(actionController.signal.aborted, true);
     assert.deepEqual([state.liveSessions.size, state.activeRuns.size, state.runRefs.size, state.actionControllers.size], [0, 0, 0, 0]);
     if (type === "completed") assert.equal(endedOnPromise(state, "round", "holder"), true, "the completed view consumes its final guard facts");

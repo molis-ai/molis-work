@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { feedInformationPlanAction, feedQueryActions, feedItemActions } from "@molis-ai/molis-work-plugin-feed";
-import { inboxActions, inboxNextScene, inboxSceneBindingId, INBOX_ACTION_PERMISSIONS, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
+import { INBOX_PLUGIN_ID, inboxActions, inboxNextScene, inboxSceneBindingId, INBOX_ACTION_PERMISSIONS, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { catalogFixtureBoard } from "./fixtures/demo-seed.js";
@@ -143,8 +143,8 @@ for (const phase of ["dispatch", "response"] as const) {
       disabled = false; pause = false;
       const result = await actions.invoke(feedInformationPlanAction, { prompt: "整理" });
       assert.equal(result.action, null); assert.equal(result.context.project_id, reference.project_id);
-      // RAC-1182: the plan is Feed's (BL-b44-information-plan-to-feed), so its one dependency is Inbox's list, by capability id with no pinned provider.
-      assert.deepEqual(feedInformationPlanAction.action.required_actions, [{ capability_id: inboxActions.list.capability_id, version: 1 }]);
+      // RAC-1182: the plan is Feed's (BL-b44-information-plan-to-feed), so its one dependency is Inbox's list, pinned to Inbox (W1-f: an entry without a provider admits only system providers).
+      assert.deepEqual(feedInformationPlanAction.action.required_actions, [{ capability_id: inboxActions.list.capability_id, version: 1, provider_id: INBOX_PLUGIN_ID }]);
       assert.equal(dispatched, phase === "dispatch" ? 1 : 2);
       const runtime = await host.withProject(reference, r => r);
       assert.equal(createLocalFeedApplication(runtime.store.db).snapshot(DEMO_PROJECT_ID).feed_items.length, 0);

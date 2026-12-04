@@ -111,7 +111,8 @@ test("Artifact subject reads retain the Action gate for current permissions, pro
   f.publish();
   const invoke = (context: ActionCallContext) => f.actions.invoke(context, { ...artifactsActions.subject, provider_id: ARTIFACTS_PROVIDER_ID }, { subject_id: subject().id });
   await assert.rejects(invoke({ ...caller, permissions: [] }), { code: "actions.forbidden" });
-  await assert.rejects(invoke({ ...caller, project_id: "other-project" }), { code: "actions.scope_mismatch" });
+  // Another project cannot tell that this project registered the action: missing, as for one registered nowhere (#2563).
+  await assert.rejects(invoke({ ...caller, project_id: "other-project" }), { code: "actions.missing" });
   await assert.rejects(invoke({ ...caller, allowed_actions: [{ ...artifactsActions.read, provider_id: ARTIFACTS_PROVIDER_ID }] }), { code: "actions.forbidden" });
   await assert.rejects(invoke({ ...caller, audience: "plugin", permissions: ["artifact:read", "artifacts:read"] }), { code: "actions.forbidden" });
   assert.equal(f.reads(), 0, "the common gate must reject before loading an Artifact");

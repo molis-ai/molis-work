@@ -32,7 +32,6 @@ export declare const ACTION_ERROR_KINDS: {
     readonly "actions.event_changed": "conflict";
     readonly "actions.event_invalid": "conflict";
     readonly "actions.event_source_changed": "conflict";
-    readonly "actions.mcp_name_conflict": "conflict";
     readonly "actions.scene_duplicate": "conflict";
     readonly "actions.input_invalid": "invalid";
     readonly "actions.project_required": "invalid";
@@ -9224,6 +9223,12 @@ export declare function parseItemPartReference(value: unknown): {
 } | null;
 
 export declare function pinActionSubject(client: ActionClient, caller: ActionExecutionContext, subject: ActionSubject): Promise<ArtifactPinResult>;
+
+export declare function pinProvider<T extends Readonly<Record<string, ActionReference>>>(actions: T, provider_id: string): {
+    readonly [K in keyof T]: T[K] & {
+        readonly provider_id: string;
+    };
+};
 
 export declare function pinnableSubjectKinds(client: ActionClient, caller: ActionCallContext): Promise<string[]>;
 

@@ -46,12 +46,12 @@ test("RAC-563 a plugin's project data is what it declares, and the confirmation 
     // the `observation` block's two steps (work records, then their evaluation) run last of all (`WORK_RECORDS_PRIORITY`).
     assert.deepEqual(owners.map(owner => owner.id), [
       "pages", "form", "dataset", "ppt", "work-brief", "workflows", "todo", "functions", "lingguang", "images",
-      "characters", "issues", "cognia", "jelly", "artifacts", "assistant", "mainline", "home-pages", "context-onboarding", "knowledge", "plugin-originals", "conversation-attachments", "plugin-connections", "task-grants", "automation-recommendations", "blueprints", "partition-platform", "external-sessions", "memory", "search", "observation", "evaluation",
+      "characters", "issues", "cognia", "jelly", "artifacts", "assistant", "mainline", "home-pages", "context-onboarding", "knowledge", "plugin-originals", "conversation-attachments", "plugin-connections", "task-grants", "automation-recommendations", "blueprints", "partition-platform", "external-sessions", "memory", "agent-sessions", "search", "observation", "evaluation",
     ]);
     assert.deepEqual(runWithLocale("zh", () => owners.flatMap(owner => owner.label ? [ownerLabel(owner)] : [])), [
       "Pages 文稿与文件夹", "Forms 问卷及收到的全部回答", "Dataset 数据表", "PPT 演示稿", "简报、它的版本与修改", "工作流程及其运行记录", "这里的待办与修改记录",
       "判断规则在这个项目里的场景绑定和判断记录", "灵光里的想法与对话", "图片生成记录和已生成的图片",
-      "这个项目的角色、默认角色与角色的执行记录", "Issue 在这个项目里的数据", "Cognia 在这个项目里的数据", "Jelly 在这个项目里的数据", "成果库保存的大文件原件", "助理在这个项目里的工作", "这个项目主线上的事项与排列", "项目资料的卡片与整理记录", "这个项目的外部会话 AI 读取许可与归属建议", "这个项目及其角色的记忆", "这个项目的工作记录与核验备份",
+      "这个项目的角色、默认角色与角色的执行记录", "Issue 在这个项目里的数据", "Cognia 在这个项目里的数据", "Jelly 在这个项目里的数据", "成果库保存的大文件原件", "助理在这个项目里的工作", "这个项目主线上的事项与排列", "项目资料的卡片与整理记录", "这个项目的外部会话 AI 读取许可与归属建议", "这个项目及其角色的记忆", "这个项目里和 AI 的对话、它们的子任务与存下的输出", "这个项目的工作记录与核验备份",
     ]);
     // No catalog entry carries code that clears a project's data (the 成果库's originals are its module's, which the Host names).
     // A library in each partition says what goes with it (`deletion`); the platform removes its whole file.

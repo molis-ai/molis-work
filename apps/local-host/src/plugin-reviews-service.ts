@@ -151,7 +151,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
         operation_id: request.operation_id, workspace_id: request.workspace_id, kind: declaration.kind, writes_workspace: declaration.writes_workspace,
         directory: first.workspace.canonical_path, plugin_text: pluginNameText(manifest),
         ...(first.quiet.length || first.source ? { quiet_directories: [...first.quiet, ...first.source ? [first.source.directory] : []] } : {}),
-        ...(declaration.reconcile_action ? { reconcile_action: { capability_id: declaration.reconcile_action.capability_id, version: declaration.reconcile_action.version } } : {}),
+        ...(declaration.reconcile_action ? { reconcile_action: { capability_id: declaration.reconcile_action.capability_id, version: declaration.reconcile_action.version, provider_id: manifest.plugin_uuid } } : {}),
         ...(sourceRun ? { source_run: sourceRun } : {}),
       };
       const fingerprint = reviewProposalVersion({ plugin: request.proposal_fingerprint, kind: declaration.kind, operation, document });
@@ -352,7 +352,11 @@ async function resolveSourceRun(ports: PluginReviewsHostPorts, projectId: string
   calling: { plugin_id: string; install_id: string } | null, output: ProjectWorkspaceRef): Promise<{ directory: string }> {
   const runtime = await ports.runtime();
   if (!runtime) throw new ActionError("actions.connection_required", "Agent 运行时尚未接通，不能读取来源");
-  const session = await runtime.readSession({ runtime_id: "prologue", session_id: source.session_id });
+  // A conversation deleted since (by its owner, or with its project) took its rounds along: the source is gone.
+  const session = await runtime.readSession({ runtime_id: "prologue", session_id: source.session_id }).catch((error: unknown) => {
+    if ((error as { code?: unknown } | null)?.code === "agent.session_unknown") throw vcsErrors.source_missing("来源会话已删除", { reason: "run" });
+    throw error;
+  });
   if (session.owner.project_id !== projectId) throw vcsErrors.source_foreign("来源会话不属于本项目", { reason: "project" });
   if (!calling) throw new ActionError("actions.forbidden", "带来源的操作只能由拥有那个会话的插件经动作发起");
   if (session.owner.plugin_id !== calling.plugin_id || session.owner.install_id !== calling.install_id) throw vcsErrors.source_foreign("来源会话不属于发起这次调用的插件安装", { reason: "installation" });

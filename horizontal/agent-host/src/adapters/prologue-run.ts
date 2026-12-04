@@ -46,6 +46,7 @@ import { roundMcp, type RoundMcp } from "./prologue-round-mcp.js";
 import { stopSdkRun } from "./prologue-stop-run.js";
 import { bindWorkDelegation, type PrologueWorkDelegation } from "./prologue-work-delegation.js";
 import type { WorkDelegationStore } from "../delegations.js";
+import type { RoundResourceExpiry } from "./prologue-round-resources.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { TASKBOARD_PROMPT } from "../taskboard-prompt.js";
 import { worksOnBoard } from "../tool-catalog.js";
@@ -87,6 +88,8 @@ export interface RunDeps {
   readonly checkpoints: ReturnType<typeof createPrologueCheckpoints> | undefined;
   readonly approvals: PrologueApprovalBridge | undefined;
   readonly delegations: WorkDelegationStore;
+  /** A round's large tool outputs go back to the pool a while after the round ends. */
+  readonly roundResources: RoundResourceExpiry;
 }
 
 type Started = Awaited<ReturnType<Runtime["startAgentRun"]>>;
@@ -279,11 +282,14 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
     verifySubagentStart(runtime, children.roles, children.roots)(observed);
     let subagentDone = false;
     let unsubSubagent: (() => void) | undefined;
+    const outputs: ExactRef<"resource">[] = [];
     unsubSubagent = observed.run.subscribe(event => {
       for (const changed of state.subagentListeners) changed(observed.parentRun.id);
+      if (event.type === "tool-result" && event.resourceRef) outputs.push(event.resourceRef);
       if (isTerminalEventType(event.type) && !subagentDone) {
         subagentDone = true;
         queueMicrotask(() => { unsubSubagent?.(); });
+        void deps.roundResources.expire(outputs).catch(() => undefined);
       }
     });
     const registered = runtime.subagents.list().find(child => child.run.id === observed.run.ref.id && child.session.id === observed.childSession.ref.id)!;
@@ -580,6 +586,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
   let settled = false;
   let pendingTerminal: TerminalRunState | undefined;
   let unsubscribe: (() => void) | undefined;
+  const outputs: ExactRef<"resource">[] = [];
   const stopForHost = (reason: string) => {
     if (hostStop || isTerminalAgentPhase(prologuePhaseOf(control.state))) return;
     hostStop = reason;
@@ -598,9 +605,11 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
     void at.extensions?.close().catch(() => undefined);
     void at.codeIntelligence?.close().catch(() => undefined);
     at.work?.release();
+    void deps.roundResources.expire(outputs).catch(() => undefined);
     roundEnded(deps, at, type);
   };
   unsubscribe = started.run.subscribe(withInteractionRepairLimit(stopForHost, (event) => {
+    if (event.type === "tool-result" && event.resourceRef) outputs.push(event.resourceRef);
     if (event.type === "command-receipt") {
       const events = deps.state.commandEvents.get(started.run.ref.id) ?? [];
       if (!events.some(saved => sameRef(saved.receiptRef, event.receiptRef))) events.push(event);

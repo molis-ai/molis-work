@@ -228,7 +228,7 @@ test("the open page never saves over what it cannot show or has not seen: change
   assert.equal(await evaluate(namesItself("别处会改的文档", shown.version)), true, "shown again, the document keeps Pages' own naming");
   // Another window saves a new version; coming back to this one shows it instead of keeping the old text under it.
   const other = openPagesStore(homeDirectory, projectId!);
-  const changed = (() => { try { return other.update(shown.id, { body: paragraph("另一个窗口的第二版"), expected_version: shown.version }); } finally { other.close(); } })();
+  const changed = (() => { try { return other.update(shown.id, { body: paragraph("另一个窗口的第二版") }); } finally { other.close(); } })();
   await evaluate("window.dispatchEvent(new Event('focus'))");
   await waitFor("document.querySelector('[data-pages-editor] .ProseMirror').textContent.includes('另一个窗口的第二版')");
   await waitFor(namesItself("别处会改的文档", changed.version));

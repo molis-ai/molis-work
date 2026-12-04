@@ -115,7 +115,7 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
 
   const request = todoRequest(host, (item) => page.tellAssistant("change", item));
   const post = <T,>(item: TodoItem, tail: string, body?: Record<string, unknown>) =>
-    request<T>("POST", `/items/${encodeURIComponent(item.id)}${tail}`, { ...body, expected_revision: item.revision });
+    request<T>("POST", `/items/${encodeURIComponent(item.id)}${tail}`, { ...body });
   const candidateOf = (id: string): { batch: TodoBatch; candidate: TodoCandidate } | null => {
     for (const batch of state.batches) {
       const candidate = batch.candidates.find((entry) => entry.candidate_id === id);

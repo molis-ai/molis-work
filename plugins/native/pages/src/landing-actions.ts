@@ -1,8 +1,7 @@
 import { objectSchema as object, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type ItemAttachPosition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PagesRecord } from "./contract.js";
-import { pagesErrors } from "./error.js";
-import { landPagesText, type PagesLandingMode, type PagesLandingWrite } from "./landing.js";
+import { documentEnd, landPagesText, type PagesLandingMode, type PagesLandingWrite } from "./landing.js";
 import type { PagesStores } from "./store.js";
 
 /**
@@ -12,7 +11,7 @@ import type { PagesStores } from "./store.js";
  */
 const id = { type: "string", minLength: 1, pattern: "\\S" };
 const position = { type: "integer", minimum: 0 };
-const input = { id, expected_version: { type: "integer", minimum: 1 }, anchor: position, head: position,
+const input = { id, expected_version: { type: "integer", minimum: 1, description: "落点所属的文档版本；文档在此之后被改过时，文字改放到文末，不覆盖别人的改动" }, anchor: position, head: position,
   text: { type: "string", minLength: 1, maxLength: 100_000, description: "要放进文档的纯文字，一行一段" } };
 const source = object({ title: { type: "string", minLength: 1, maxLength: 200 }, url: { type: "string", maxLength: 2000 } }, ["title"]);
 
@@ -44,9 +43,13 @@ export function createPagesLandingHandlers(actions: ReturnType<typeof definePage
       // Cancelled or no longer allowed: nothing is written. The read, the check and the write are one step.
       return stores.write(caller, store => {
         const before = store.get(pageId);
-        if (before.version !== expected_version) throw pagesErrors.conflict("文档已改变，请重新选择位置后再放进去");
-        const body = landPagesText(before.body, { ...write, mode: mode as PagesLandingMode }) as PagesRecord["body"];
-        const document = store.update(pageId, { body, expected_version });
+        // The document changed after the landing was read: its positions no longer point where the person chose, and the
+        // newer text is someone's work. Land at the end instead (a replace becomes an insert), so both are kept.
+        const moved = before.version !== expected_version;
+        const end = moved ? documentEnd(before.body) : 0;
+        const landing = moved ? { ...write, anchor: end, head: end, mode: (mode === "replace" ? "insert" : mode) as PagesLandingMode } : { ...write, mode: mode as PagesLandingMode };
+        const body = landPagesText(before.body, landing) as PagesRecord["body"];
+        const document = store.update(pageId, { body });
         return { document, change_id: store.keepChange(before, document) };
       });
     },

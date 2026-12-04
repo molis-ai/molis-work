@@ -202,7 +202,8 @@ test("UPP-06 S-31 S-partition-isolation the project platform gives a plugin with
   const before = existsSync(bLibrary);
   await assert.rejects(inA.invoke({ ...caller, project_id: b.project_id }, datasetActions.create, { title: "写进 B" }), { code: "actions.scope_mismatch" },
     "A's instance never takes the partition from the call");
-  await assert.rejects(f.host.homeActionClient().invoke({ ...caller, project_id: null }, datasetActions.create, { title: "不在任何项目" }), { code: "actions.scope_mismatch" },
+  // W1-f 口径（九）裁定 ①（统筹裁定，非用户原话）：只有别的项目看得见的登记，解析时按 actions.missing 拒，不透露「别的项目里有」；旧码 actions.scope_mismatch。
+  await assert.rejects(f.host.homeActionClient().invoke({ ...caller, project_id: null }, datasetActions.create, { title: "不在任何项目" }), { code: "actions.missing" },
     "a call in no project reaches no project's instance");
   assert.equal(existsSync(bLibrary), before, "B's library was not made by A's call");
   if (before) assert.deepEqual((await f.host.actionClient(b.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, b.project_id), datasetActions.list, {}) as { datasets: unknown[] }).datasets, [], "and holds nothing of A's");

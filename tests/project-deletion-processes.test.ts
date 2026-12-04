@@ -11,7 +11,7 @@ import test, { type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryActions, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { DEMO_PROJECT_ID, MolisWorkLocalHost, ensureSystemAgentService, molisWorkHostProjectReference, projectDeletedHooksFor, type ProjectDeletedOwner } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, MolisWorkLocalHost, ensureSystemAgentService, molisWorkHostProjectReference, projectDeletedHooksFor, registerAgentSessionsProjectDeletion, type ProjectDeletedOwner } from "@molis-ai/molis-work-app-local-host";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
 import { openMemoryLedger, openTextSearchIndex } from "@molis-ai/molis-work-storage";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
@@ -82,7 +82,8 @@ test("RAC-105-A-07: a Home Host without an adopted Agent defers existing SDK cle
   const deferred = (await withCatalog({ homeDirectory: home }, catalog => catalog.deleteProject(deletion(gone))));
 
   assert.equal(deferred.deletion.cleanup_state, "pending");
-  assert.deepEqual(pendingOwners(deferred.deletion), ["memory"], "every other owner cleared; memory waits for the executor");
+  assert.deepEqual(pendingOwners(deferred.deletion), ["memory", "agent-sessions"], "every other owner cleared; memory and the conversations wait for the executor");
+  assert.match(deferred.deletion.owner_steps.find(step => step.owner_id === "agent-sessions")?.error ?? "", /运行中的 Molis Work/);
   assert.match(deferred.deletion.owner_steps.find(step => step.owner_id === "memory")?.error ?? "", /运行中的 Molis Work/);
   await assert.rejects(holdAgentRuntime(home), /agent.storage_busy/, "an idle Home Host already excludes a second execution process");
 
@@ -100,7 +101,7 @@ test("RAC-105-A-07: a Home Host without an adopted Agent defers existing SDK cle
   while ((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())).find(item => item.project_id === gone)?.cleanup_state !== "complete" && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
   const finished = (await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())).find(item => item.project_id === gone);
   assert.equal(finished?.cleanup_state, "complete", finished?.cleanup_error ?? "");
-  assert.deepEqual(finished?.owner_steps.filter(step => step.owner_id === "memory").map(step => [step.state, step.error]), [["complete", null]]);
+  assert.deepEqual(finished?.owner_steps.filter(step => step.owner_id === "memory" || step.owner_id === "agent-sessions").map(step => [step.owner_id, step.state, step.error]), [["memory", "complete", null], ["agent-sessions", "complete", null]]);
 });
 
 test("RAC-105-A-09: a forwarding stdio with no resident refuses binding and deletion without changing the Home or occupying its runtime", { timeout: 180_000 }, async t => {
@@ -148,7 +149,7 @@ test("RAC-105-A-07: a real SDK owner refuses Host and Catalog startup; after rel
 
   const deferred = (await withCatalog({ homeDirectory: home }, catalog => catalog.deleteProject(deletion(gone))));
   assert.equal(deferred.deletion.cleanup_state, "pending");
-  assert.deepEqual(pendingOwners(deferred.deletion), ["memory"], "the other owners finished; memory waits for the process that has the runtime");
+  assert.deepEqual(pendingOwners(deferred.deletion), ["memory", "agent-sessions"], "the other owners finished; memory and the conversations wait for the process that has the runtime");
   const step = deferred.deletion.owner_steps.find(item => item.owner_id === "memory");
   assert.match(step?.error ?? "", /运行中的 Molis Work/);
   assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjects())).some(project => project.project_id === gone), false);
@@ -159,7 +160,7 @@ test("RAC-105-A-07: a real SDK owner refuses Host and Catalog startup; after rel
   const finished = (await withCatalog({ homeDirectory: home }, catalog => catalog.deleteProject(deletion(gone))));
   assert.equal(finished.replayed, true);
   assert.equal(finished.deletion.cleanup_state, "complete");
-  assert.deepEqual(finished.deletion.owner_steps.filter(item => item.owner_id === "memory").map(item => [item.state, item.error]), [["complete", null]]);
+  assert.deepEqual(finished.deletion.owner_steps.filter(item => item.owner_id === "memory" || item.owner_id === "agent-sessions").map(item => [item.owner_id, item.state, item.error]), [["memory", "complete", null], ["agent-sessions", "complete", null]]);
 });
 
 test("a Host whose runtime has already started clears the memory step itself, whatever transport it serves", { timeout: 180_000 }, async t => {
@@ -185,7 +186,7 @@ test("a Host whose runtime has already started clears the memory step itself, wh
     const result = (await withCatalog({ homeDirectory: home }, catalog => catalog.deleteProject({ ...deletion(gone), actor_id: "runtime:codex:project-deletion" })));
 
     assert.equal(result.deletion.cleanup_state, "complete", "waiting for another process could never help: this one holds the runtime");
-    assert.deepEqual(result.deletion.owner_steps.filter(step => step.owner_id === "memory").map(step => [step.state, step.error]), [["complete", null]]);
+    assert.deepEqual(result.deletion.owner_steps.filter(step => step.owner_id === "memory" || step.owner_id === "agent-sessions").map(step => [step.owner_id, step.state, step.error]), [["memory", "complete", null], ["agent-sessions", "complete", null]]);
     // Reuse the public fixed project identity only after cleanup, so current-authority reads can inspect the old scope.
     (await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ project_id: gone, display_name: "重新建立的项目", actor_id: "test-user" })));
     ensureSystemAgentService(host, home, withCatalog);
@@ -294,17 +295,17 @@ test("a catalog-only process leaves the memory and search steps pending for the 
 
   const removed = (await withCatalog({ homeDirectory: home }, catalog => catalog.removeDemoProject({ project_id: DEMO_PROJECT_ID, actor_id: "test-user", delete_confirmed: true, idempotency_key: "demo-remove-1" })));
   assert.equal(removed.deletion.cleanup_state, "pending", "the receipt is not complete while memory and search are still there");
-  assert.deepEqual(pendingOwners(removed.deletion), ["memory", "search"]);
+  assert.deepEqual(pendingOwners(removed.deletion), ["memory", "agent-sessions", "search"]);
   assert.ok(removed.deletion.owner_steps.filter(step => step.state === "complete").length >= 1, "the file-level owners cleared their part");
   await assert.rejects(async () => (await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject(input))), /清理/);
   assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjects())).some(project => project.project_id === DEMO_PROJECT_ID), false, "no demo is made over memories that are still there");
 
-  // The next Host has both services: its owners take the steps over.
-  const memory = recorder("memory"), search = recorder("search");
-  const disposers = [projectDeletedHooksFor(home).register(memory.owner), projectDeletedHooksFor(home).register(search.owner)];
+  // The next Host has the services: its owners take the steps over.
+  const memory = recorder("memory"), sessions = recorder("agent-sessions"), search = recorder("search");
+  const disposers = [memory, sessions, search].map(each => projectDeletedHooksFor(home).register(each.owner));
   try {
     assert.equal(((await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject(input)))).status, "created");
-    assert.deepEqual([memory.calls, search.calls], [[DEMO_PROJECT_ID, DEMO_PROJECT_ID], [DEMO_PROJECT_ID, DEMO_PROJECT_ID]], "each ran the pending step of the receipt, then cleared again for the new demo");
+    assert.deepEqual([memory.calls, sessions.calls, search.calls], [[DEMO_PROJECT_ID, DEMO_PROJECT_ID], [DEMO_PROJECT_ID, DEMO_PROJECT_ID], [DEMO_PROJECT_ID, DEMO_PROJECT_ID]], "each ran the pending step of the receipt, then cleared again for the new demo");
     assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())).find(item => item.deletion_id === removed.deletion.deletion_id)?.cleanup_state, "complete");
   } finally { for (const dispose of disposers) dispose(); }
 });
@@ -314,9 +315,8 @@ test("a catalog-only process makes the demo again over a deletion whose owner st
   let withCatalog = withMolisWorkProjectCatalog;
   await ranBefore(home);
   (await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject(input)));
-  // A Host (memory and search owners of its own) deletes the demo; every step of the receipt is complete.
-  const memory = recorder("memory"), search = recorder("search");
-  const hostOwners = [projectDeletedHooksFor(home).register(memory.owner), projectDeletedHooksFor(home).register(search.owner)];
+  // A Host (memory, conversation and search owners of its own) deletes the demo; every step of the receipt is complete.
+  const hostOwners = [recorder("memory"), recorder("agent-sessions"), recorder("search")].map(each => projectDeletedHooksFor(home).register(each.owner));
   try {
     const removed = (await withCatalog({ homeDirectory: home }, catalog => catalog.removeDemoProject({ project_id: DEMO_PROJECT_ID, actor_id: "test-user", delete_confirmed: true, idempotency_key: "demo-remove-1" })));
     assert.equal(removed.deletion.cleanup_state, "complete");
@@ -339,7 +339,7 @@ test("a catalog-only process in a Home that never ran the app has no memory or s
   (await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject(input)));
   const removed = (await withCatalog({ homeDirectory: home }, catalog => catalog.removeDemoProject({ project_id: DEMO_PROJECT_ID, actor_id: "test-user", delete_confirmed: true, idempotency_key: "demo-remove-1" })));
   assert.equal(removed.deletion.cleanup_state, "complete");
-  assert.deepEqual(removed.deletion.owner_steps.filter(step => step.owner_id === "memory" || step.owner_id === "search").map(step => step.state), ["complete", "complete"]);
+  assert.deepEqual(removed.deletion.owner_steps.filter(step => ["memory", "agent-sessions", "search"].includes(step.owner_id)).map(step => step.state), ["complete", "complete", "complete"]);
   assert.equal(((await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject(input)))).status, "created");
   const rebuilt = (await withCatalog({ homeDirectory: home }, catalog => catalog.resetDemoProject(input)));
   assert.equal(rebuilt.status, "reset");
@@ -395,7 +395,7 @@ test("the public CLI removes the demo, says what waits for a running Molis Work,
   assert.equal(created.status, 0, created.stderr);
   const removed = demo("remove");
   assert.equal(removed.status, 0, removed.stderr);
-  assert.match(removed.stdout, /memory、search/, "it says which data is left for a running Molis Work");
+  assert.match(removed.stdout, /memory、agent-sessions、search/, "it says which data is left for a running Molis Work");
   const again = demo("create");
   assert.notEqual(again.status, 0, "no demo over memories that are still there");
   assert.match(again.stderr + again.stdout, /清理/);
@@ -404,7 +404,7 @@ test("the public CLI removes the demo, says what waits for a running Molis Work,
   try {
     const receipt = catalog.listProjectDeletions()[0]!;
     assert.equal(receipt.cleanup_state, "pending");
-    assert.deepEqual(pendingOwners(receipt), ["memory", "search"]);
+    assert.deepEqual(pendingOwners(receipt), ["memory", "agent-sessions", "search"]);
     assert.equal(catalog.listProjects().some(project => project.project_id === DEMO_PROJECT_ID), false);
   } finally { catalog.close(); }
 });
@@ -495,4 +495,21 @@ test("ARF-1/MR21-06 a stage with no receipt is never claimed: deleting a project
     assert.deepEqual(catalog.listProjectDeletions(), []);
     assert.equal(existsSync(join(stage, basename(project.database_path))), true);
   });
+});
+
+test("the process that runs the Agent runtime does not count a deleted project's conversations cleared when the runtime gives it no way to remove them", async t => {
+  const { home } = await scratchHome(t);
+  await ranBefore(home);
+  const ports = { homeDirectory: home, alive: () => true, executes: () => true, ready: async () => undefined };
+  const without = registerAgentSessionsProjectDeletion({ ...ports, agentHost: { adapter: () => ({}) } as never });
+  try {
+    await assert.rejects(projectDeletedHooksFor(home).ready(), /没有提供删对话的入口/);
+    await assert.rejects(projectDeletedHooksFor(home).clear("agent-sessions", "gone"), /没有提供删对话的入口/, "the step stays pending instead of passing as cleared");
+  } finally { without(); }
+  const removed: string[] = [];
+  const withLifecycle = registerAgentSessionsProjectDeletion({ ...ports, agentHost: { adapter: () => ({ sessionLifecycle: { removeProject: async (id: string) => { removed.push(id); } } }) } as never });
+  try {
+    assert.equal(await projectDeletedHooksFor(home).clear("agent-sessions", "gone"), true);
+    assert.deepEqual(removed, ["gone"]);
+  } finally { withLifecycle(); }
 });

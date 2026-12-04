@@ -75,6 +75,38 @@ for(const direction of ['upload','download'] as const)test('PCSYNC-13/27 bounded
   assert.ok(requests>before);assert.equal(client.status().device.automatic,null);
 });
 
+test('PCSYNC-26 write follow-up consumes intervening remote events before its own receipt without another read',async t=>{
+  const home=mkdtempSync(join(tmpdir(),'sync-write-page-'));
+  t.after(()=>rmSync(home,{recursive:true,force:true}));
+  const space=personalStorageSpace('https://auth.example.test','work','alice');
+  ensureStorageSpace(home,space);
+  const selection={plugin_id:'b3aeb17c-7ece-4619-958f-9323bd6d1dec',publisher_id:'example',publisher_signature:'fixed',collection_id:'notes',schema_version:1};
+  const local={operationId:'mine',key:'my-note',base:0,value:'new'};
+  const received:string[]=[],calls:string[]=[];
+  let settled=false;
+  const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',
+    authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic'},
+    registrations:[{selection,title:'Notes',async refresh(){},async prepare(){},withReplica:run=>run({
+      cursor:()=>received.length,next:()=>settled?null:local,acknowledge(){settled=true;},
+      receive(event){received.push(event.operationId);},counts:()=>({pending:Number(!settled),conflicts:0}),conflicts:()=>[],resolve(){},
+    })}],fetch:async(input,init)=>{
+      const path=new URL(String(input)).pathname;
+      calls.push(path);
+      if(path==='/v1/round')return syncRoundResponse({spaceId:space.spaceId,revision:1,selections:[selection]},0);
+      assert.equal(init?.method,'POST');
+      assert.equal(new Headers(init.headers).get('x-molis-sync-after'),'0');
+      return Response.json({accepted:true,revision:2,followup:{after:0,
+        page:{events:[{...local,key:'other',operationId:'peer',revision:1},{...local,revision:2}],more:false},
+        quota:{limitBytes:100000000,usedBytes:6}}});
+    }});
+  t.after(()=>client.close());
+  await client.run();
+  assert.equal(client.status().error,null);
+  assert.equal(client.status().quota?.usedBytes,6);
+  assert.deepEqual(calls,['/v1/round','/v1/changes']);
+  assert.deepEqual(received,['peer','mine']);
+});
+
 test('PCSYNC-OPT-07 incoming backlog cannot consume the upload budget',async t=>{
   const home=mkdtempSync(join(tmpdir(),'sync-mixed-'));
   t.after(()=>rmSync(home,{recursive:true,force:true}));

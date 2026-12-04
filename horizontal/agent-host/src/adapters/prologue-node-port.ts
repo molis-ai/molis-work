@@ -3,6 +3,7 @@ import { personalContinuationOpenings } from "./prologue-session-opening.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
 import { childRoleRestorer } from "./prologue-child-setup.js";
 import { stopSdkRun } from "./prologue-stop-run.js";
+import { parentsFirst, purgeConversation } from "./prologue-session-purge.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { bindExistingWorkDelegation } from "./prologue-work-delegation.js";
 import { subagentAuthorityProblem } from "./prologue-subagent-conversation.js";
@@ -89,7 +90,7 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
     // at a time; a step waits up to a week, like a request.
     // One intake batch holds the 50 originals one call may send (Prologue's default is 30; images from one folder are one batch).
     config: { ...(options.memory ? { memory: options.memory.policy } : {}), delivery: { defaultTtlMs: 7 * 24 * 60 * 60 * 1000, maxPeopleBodyChars: 24_000 }, background: { outliveRun: true, maxPerSession: 4 }, waits: { maxDeadlineMs: 7 * 24 * 60 * 60 * 1000 }, agent: { maxTurns: SUBAGENT_DEFAULT_TURNS }, skill: { maxBodyChars: MAX_SKILL_BODY_CHARS }, tool: { deferToolSchemasBeyond: 32, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: 1000, maxBytes: 64 * 1024 }, inputWaitTtlMs: 24 * 60 * 60 * 1000, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
-      ...(options.referenceKinds?.length && options.questionTypes?.includes("reference") ? { askUserReferenceKinds: options.referenceKinds } : {}) }, context: { maxInstructionChars: MAX_COMPOSED_INSTRUCTION_CHARS, maxUntrustedChars: AGENT_TEXT_MATERIAL_CHARS }, resource: { publish: { maxBytes: RESOURCE_ITEM_MAX_BYTES, maxTotalBytes: 128 * 1024 * 1024 }, intake: { maxItemsPerBatch: 50, maxItemBytes: RESOURCE_ITEM_MAX_BYTES, maxBatchBytes: 128 * 1024 * 1024 } }, model: { images: { maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: 4 } } },
+      ...(options.referenceKinds?.length && options.questionTypes?.includes("reference") ? { askUserReferenceKinds: options.referenceKinds } : {}) }, context: { maxInstructionChars: MAX_COMPOSED_INSTRUCTION_CHARS, maxUntrustedChars: AGENT_TEXT_MATERIAL_CHARS }, resource: { publish: { maxBytes: RESOURCE_ITEM_MAX_BYTES, maxTotalBytes: 512 * 1024 * 1024 }, intake: { maxItemsPerBatch: 50, maxItemBytes: RESOURCE_ITEM_MAX_BYTES, maxBatchBytes: 128 * 1024 * 1024 } }, model: { images: { maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: 4 } } },
     network: { model: true, mcp: true, loopback: true },
     posture: { sandbox: options.reviewQueue ? "workspace-write" : "read-only" },
     // A step's wait only says what the step waits for and ends the run; what it rests on is checked when it is registered (prologue-checkers.ts).
@@ -284,6 +285,12 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
       if (active?.live()) await active.stop?.();
     });
   };
+  const purge = async (sessionId: string) => {
+    const index = await deps.index.read(sessionId);
+    if (!index) return;
+    await purgeConversation(deps, index);
+    deps.state.sessions.delete(sessionId);
+  };
   return {
     lifecycle: {
       async readOwner(ref) {
@@ -312,6 +319,19 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
         const ended = await end(ref);
         await deps.conversationBoards.remove(ref.session_id);
         return ended;
+      },
+      async removeProject(projectId) {
+        const owned = parentsFirst(await deps.index.ownedBy(projectId));
+        // Every conversation still open ends and loses its board first; the purges after take the sub-tasks along.
+        for (const index of owned) {
+          const ref = { runtime_id: PROLOGUE_RUNTIME_ID, session_id: index.ref.id };
+          const session = await deps.runtime.sessions.open(index.ref);
+          if (!session || session.state === "purged") continue;
+          await end(ref);
+          await deps.conversationBoards.remove(index.ref.id);
+        }
+        for (const index of owned) await purge(index.ref.id);
+        await deps.conversationBoards.removeProject(projectId);
       },
     },
     create: (input, execution) => deps.effects.start(execution, async () => {

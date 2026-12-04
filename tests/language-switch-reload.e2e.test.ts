@@ -348,6 +348,22 @@ test("FSS-35 typed text in a signed-out side view, in the side page or in its pl
   assert.deepEqual(await evaluate(outcome), [[LANGUAGE_ASK], "zh-CN", true, 0, [], 0], "the plugin view's flushed drafts report its typed text, and the top window asks once");
   assert.deepEqual(await view.evaluate("[looseField.value, looseField.isConnected, document.body.inert]"), ["插件视图里没保存的字", true, false],
     "declined, the plugin view is released with its text");
+
+  // Having joined while signed out, the side page is also prepared when this page starts signing in: signing in runs the top window's
+  // prepare('account') (personal-account.ts), so the side page's flush('account') locks it, shows its notice and saves its drafts.
+  // Cancelling the sign-in resumes the top window, which releases the side page with its notice hidden and its text. This Host has no
+  // account service to sign in to, so the two calls signing in and cancelling make are made here directly.
+  await evaluate(`(() => { const win = (${carrier}).contentWindow, doc = win.document;
+    const loose = win.looseField = doc.createElement('textarea'); doc.body.append(loose);
+    loose.value = '登录前没保存的字'; loose.dispatchEvent(new win.Event('input', { bubbles: true }));
+    win.accountNoticeShown = 0; window.signingIn = globalThis.molisWorkAccountTransition.prepare('account'); })()`);
+  await waitFor(`(${carrier}).contentWindow.molisWorkAccountTransition.preparing && (${carrier}).contentWindow.accountNoticeShown > 0`, 20_000);
+  await evaluate("window.signingIn.then(() => globalThis.molisWorkAccountTransition.resume())");
+  await waitFor(`!globalThis.molisWorkAccountTransition.preparing && !(${carrier}).contentWindow.molisWorkAccountTransition.preparing`, 20_000);
+  assert.deepEqual(await evaluate(`(() => { const win = (${carrier}).contentWindow, doc = win.document;
+    return [[...doc.querySelectorAll('[data-account-transition-notice]')].every(notice => notice.hidden), [...doc.body.children].some(node => node.inert),
+      win.looseField.value, win.looseField.isConnected]; })()`),
+  [true, false, "登录前没保存的字", true], "cancelled, the side page is unlocked with its notice hidden and keeps its text");
 });
 
 test("FSS-35 a standalone discussion window stays put for its own language, asks once before reloading over typed text, and declining keeps the text", { timeout: 120_000 }, async t => {

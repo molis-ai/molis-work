@@ -259,12 +259,15 @@ test("with the side pane out of sight, the top line offers 去确认, then 继�
   await evaluate(`(() => {
     window.reviewStep = document.querySelector(${JSON.stringify(review)}); window.neighborStep = document.querySelector(${JSON.stringify(neighbor)});
     window.reviewWrites = []; const fetchOriginal = window.fetch;
+    const isDisplayRead = ${isConversationDisplayRead.toString()};
     window.fetch = (input, init) => {
-      const path = new URL(String(input?.url || input), location.href).pathname, method = init?.method || 'GET';
+      const url = new URL(String(input?.url || input), location.href), path = url.pathname;
+      const method = String(init?.method ?? input?.method ?? 'GET').toUpperCase();
       // Marking the open work's notice seen is the page noting what the person has in front of them (assistant-notices.ts): not a write of the review.
       const seen = path.endsWith('/api/assistant/notices') && (() => { try { return JSON.parse(String(init?.body)).state === 'seen'; } catch { return false; } })();
-      // Each conversation mounted again reads its objects by POST (\`positionRead\`); that read writes nothing.
-      if (path.includes('/api/assistant/') && method !== 'GET' && !seen && !/\\/surfaces$/u.test(path)) reviewWrites.push(path);
+      // Each conversation mounted again reads its objects by an empty POST (\`positionRead\`); that read writes nothing, a POST with content does.
+      const displayRead = isDisplayRead(${JSON.stringify(displayUrl)}, url, method, init?.body);
+      if (path.includes('/api/assistant/') && method !== 'GET' && !seen && !displayRead) reviewWrites.push(path);
       return fetchOriginal(input, init);
     };
   })()`);

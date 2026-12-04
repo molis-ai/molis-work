@@ -155,7 +155,7 @@ export function renderCodingDirectory(model: CodingUiModel): string {
       tools: renderButton({label:uiText.text("coding.directory.search-toggle"),icon:"search",iconOnly:true,variant:"ghost",attrs:{"data-coding-search-toggle":"","aria-expanded":false}})
         + renderButton({label:uiText.text("coding.directory.new"),icon:"plus",iconOnly:true,variant:"ghost",attrs:{"data-coding-new":"",title:uiText.text("coding.directory.new")}}),
       body: `<nav class="coding-faces" aria-label="${p.escape(uiText.text("coding.directory.faces"))}">${faces}</nav>
-      <div class="coding-query" data-coding-query hidden><label class="coding-search"><span class="mw-sr-only">${p.escape(uiText.text("coding.directory.search-title"))}</span><input class="mw-input" data-coding-search aria-label="${p.escape(uiText.text("coding.directory.search-sessions"))}" placeholder="${p.escape(uiText.text("coding.directory.search-sessions"))}"></label><div class="coding-filters mw-toggle-group" role="group" aria-label="${p.escape(uiText.text("coding.directory.filters"))}">${filters}</div></div>
+      <div class="coding-query" data-coding-query hidden><label class="coding-search"><span class="mw-sr-only">${p.escape(uiText.text("coding.directory.search-title"))}</span><input class="mw-input" type="search" data-coding-search aria-label="${p.escape(uiText.text("coding.directory.search-sessions"))}" placeholder="${p.escape(uiText.text("coding.directory.search-sessions"))}"></label><div class="coding-filters mw-toggle-group" role="group" aria-label="${p.escape(uiText.text("coding.directory.filters"))}">${filters}</div></div>
       <div class="coding-session-list" data-coding-sessions>${groups || renderEmpty(p)}</div><button type="button" class="mw-btn mw-btn--ghost" data-coding-archived-more hidden>${p.escape(uiText.text("coding.directory.more"))}</button>
       <button type="button" class="coding-archived-row" data-coding-archived aria-pressed="false">${p.icon("archive")}<span>${p.escape(uiText.text("coding.directory.archived"))}</span>${p.icon("chevron-right")}</button>
     <section class="coding-face-panel" data-coding-board-outline hidden aria-label="${p.escape(uiText.text("coding.outline.label"))}">
@@ -170,7 +170,7 @@ export function renderCodingDirectory(model: CodingUiModel): string {
       <p class="coding-face-note">${p.escape(uiText.text("coding.goal-face.note"))}</p>
     </section>
     <section class="coding-face-panel" data-coding-artifact-directory hidden aria-label="${p.escape(uiText.text("coding.artifacts.label"))}">
-      <label class="coding-search"><span class="mw-sr-only">${p.escape(uiText.text("coding.artifacts.search"))}</span><input class="mw-input" data-coding-artifact-search aria-label="${p.escape(uiText.text("coding.artifacts.search-fixed"))}" placeholder="${p.escape(uiText.text("coding.artifacts.search-fixed"))}"></label>
+      <label class="coding-search"><span class="mw-sr-only">${p.escape(uiText.text("coding.artifacts.search"))}</span><input class="mw-input" type="search" data-coding-artifact-search aria-label="${p.escape(uiText.text("coding.artifacts.search-fixed"))}" placeholder="${p.escape(uiText.text("coding.artifacts.search-fixed"))}"></label>
       <p class="coding-face-note" data-coding-artifact-status role="status"></p><div class="coding-outline" data-coding-artifact-list></div>
       ${renderButton({label:uiText.text("coding.artifacts.refresh"),icon:"refresh",variant:"ghost",attrs:{"data-coding-artifact-refresh":""}})}
     </section>
@@ -256,7 +256,7 @@ export function renderCodingWorkbench(model: CodingUiModel): string {
       <footer class="mw-form__footer">${renderButton({label:uiText.text("coding.integration.refresh"),variant:"secondary",attrs:{"data-coding-integration-refresh":""}})}${renderButton({label:uiText.text("coding.integration.prepare"),attrs:{"data-coding-integration-prepare":"",disabled:true}})}</footer>
     </div></dialog>
     <dialog class="mw-dialog coding-palette" data-coding-palette aria-label="${p.escape(uiText.text("coding.palette.label"))}"><div class="coding-palette-shell">
-      <input class="mw-input" data-coding-palette-input placeholder="${p.escape(uiText.text("coding.palette.placeholder"))}" role="combobox" aria-expanded="true" aria-controls="coding-palette-list" aria-autocomplete="list" aria-label="${p.escape(uiText.text("coding.palette.search"))}" autocomplete="off">
+      <input class="mw-input" type="search" data-coding-palette-input placeholder="${p.escape(uiText.text("coding.palette.placeholder"))}" role="combobox" aria-expanded="true" aria-controls="coding-palette-list" aria-autocomplete="list" aria-label="${p.escape(uiText.text("coding.palette.search"))}" autocomplete="off">
       <ul class="coding-palette-list" id="coding-palette-list" data-coding-palette-list role="listbox" aria-label="${p.escape(uiText.text("coding.palette.list"))}"></ul>
       <p class="coding-palette-foot">${p.escape(uiText.text("coding.palette.foot"))}</p>
     </div></dialog>
@@ -327,7 +327,7 @@ export function renderCodingWorkbench(model: CodingUiModel): string {
     </form></dialog>
     <dialog class="mw-dialog mw-dialog--form" data-coding-method-dialog aria-label="${p.escape(uiText.text("coding.method.title"))}"><form class="mw-form mw-dialog__shell" data-coding-method-form>
       <header class="mw-form__header"><h2>${p.escape(uiText.text("coding.method.title"))}</h2>${renderButton({label:uiText.text("coding.common.cancel"),variant:"secondary",attrs:{"data-coding-method-close":""}})}</header>
-      <section class="mw-form__body"><label class="mw-field">${p.escape(uiText.text("coding.method.search"))}<input class="mw-input" data-coding-method-search placeholder="${p.escape(uiText.text("coding.method.search-placeholder"))}"></label>
+      <section class="mw-form__body"><label class="mw-field">${p.escape(uiText.text("coding.method.search"))}<input class="mw-input" type="search" data-coding-method-search placeholder="${p.escape(uiText.text("coding.method.search-placeholder"))}"></label>
       <p>${p.escape(uiText.text("coding.method.note"))}</p>
       <div data-coding-method-list></div><article data-coding-method-document hidden></article><p data-coding-method-error role="alert"></p></section>
       <footer class="mw-form__footer">${renderButton({label:uiText.text("coding.method.save"),variant:"primary",type:"submit"})}</footer>

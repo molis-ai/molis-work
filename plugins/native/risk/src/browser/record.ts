@@ -59,7 +59,7 @@ function linkSection(page: RiskPage, risk: RiskRecord): string {
 
 function linkPicker(): string {
   return renderPopover({ preview: true, className: "rk-pop rk-pop--form", body: `<form data-rk-form="link-search"><label class="rk-label" for="rk-link-query">${esc(text("record.find-link"))}</label>
-    <input class="mw-input mw-input--sm" id="rk-link-query" name="query" autocomplete="off"></form><ul class="mw-items rk-found" data-rk-found></ul>` });
+    <input class="mw-input mw-input--sm" id="rk-link-query" type="search" name="query" autocomplete="off"></form><ul class="mw-items rk-found" data-rk-found></ul>` });
 }
 
 function facts(page: RiskPage, risk: RiskRecord): string {

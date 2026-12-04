@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 import { reconcileSkillSettings } from "./agent-definitions/skill-settings-lifecycle.js";
 import { forgetInstalledMemoryScene, forgetProjectInstalledMemoryScenes, rememberInstalledMemoryScene } from "./memory/memory-plugin-scene.js";
@@ -188,6 +189,11 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const owned = new Set<string>();
   // Taken out of this partition by a membership change (not uninstalled, not switched off): the only revoked ones a rejoin starts again.
   const takenOut = new Set<string>();
+  // An installation one refresh is starting here: another refresh that reaches it meanwhile (a membership `set`, beside a read that prepared
+  // this partition first) waits for that start instead of passing it by, so no refresh returns while one it would have started is still coming
+  // up (P1-10). `startingFrom` holds the starts the current call is itself inside, so a refresh reached from within one never waits on itself.
+  const startingHere = new Map<string, Promise<void>>();
+  const startingFrom = new AsyncLocalStorage<ReadonlySet<string>>();
   const own = <T extends { plugin_id: string } | null | undefined>(row: T): T => {
     if (row) owned.add(row.plugin_id);
     return row;
@@ -387,12 +393,18 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     async function startNewlyHere() {
       for (const record of records()) {
         const pluginId = record.plugin_id;
+        if (installing.has(pluginId) || suspended.has(pluginId)) continue;
+        const inFlight = startingHere.get(pluginId);
+        if (inFlight) {
+          if (!startingFrom.getStore()?.has(pluginId)) await inFlight;
+          continue;
+        }
         // The supervisor answers `null` for a plugin it never started here: only one it knows (running, stopped or failed) is already here. One
         // this partition revoked when it was taken out (`takenOut`, now a member again) is not: restoring it starts it again. One revoked by an
         // uninstall stays revoked. One stopped while another partition moves its libraries starts again only when that switch is over (`reload`).
         const known = platformNow(pluginId).supervisor.state(pluginId);
         const back = takenOut.has(pluginId) && known?.code === 'plugin.revoked' && record.state !== 'uninstalled';
-        if (installing.has(pluginId) || suspended.has(pluginId) || recoveryErrors.has(pluginId) || known != null && !back) continue;
+        if (recoveryErrors.has(pluginId) || known != null && !back) continue;
         const release = releaseFor(pluginId);
         if (!release) continue;
         // The installation's approval goes with it (user decision 2026-11-28): enabling it in another partition does not ask again.
@@ -401,7 +413,11 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         // one back. A person's own 「停用」 here (`switchedOff`) stays off.
         takenOut.delete(pluginId);
         const rejoined = back && record.state === 'disabled' && !switchedOff.has(pluginId);
-        try { await (rejoined ? lifecycle('enable', release, {}) : recovery.restoreOne(record)); } catch (error) { recoveryErrors.set(pluginId, error); }
+        const start = startingFrom.run(new Set([...startingFrom.getStore() ?? [], pluginId]), () => rejoined ? lifecycle('enable', release, {}) : recovery.restoreOne(record))
+          .then(() => {}, (error: unknown) => { recoveryErrors.set(pluginId, error); })
+          .finally(() => { if (startingHere.get(pluginId) === start) startingHere.delete(pluginId); });
+        startingHere.set(pluginId, start);
+        await start;
       }
     }
     return { platform, platformFor: platformNow, storage, actions, catalog, capabilityFor, network, secrets, lifecycle, recovery, close, records, releaseFor, recoveryErrors,

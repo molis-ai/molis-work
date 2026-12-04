@@ -1,27 +1,27 @@
 # Server sync module
 
-Status: `partial`. Server business source module, built as the Rust library `molis-work-server` by `server/Cargo.toml`; not a separate pnpm workspace package.
+The Rust library in `server/Cargo.toml` owns personal sync. Its `fetch` and `scheduled` entrypoints are called by the Cloudflare Worker in `apps/sync-worker`.
 
-This is one server module, not the entire Molis Work server. It owns the personal sync HTTP protocol, Auth-derived account isolation, D1 event log/CAS/receipts, quota, private R2 attachments, retained history and bounded maintenance. The Node identity/IM/continuity module lives in `modules/local-collab`; it is not deployed by this Worker.
+## Request admission
 
-## Source and entrypoints
+`access.rs` applies IP admission, schema validation, Auth, account admission and write mode. Writes verify the v1 schema and canonical trigger bodies on every request. Reads cache a successful schema check for 30 seconds per isolate. The fresh development baseline lives in [0001_sync.sql](../../migrations/0001_sync.sql).
 
-- `mod.rs`: public `fetch(Request, Env)` and `scheduled(Env)` functions. Internal modules and storage helpers stay private.
-- `identity.rs`, `rate_limit.rs`, `write_mode.rs`: identity, admission and operator write controls.
-- `changes.rs`, `round.rs`, `protocol.rs`, `quota.rs`: replication, validation, round summaries and accounting.
-- `blobs.rs`, `blob_store.rs`: authenticated private attachment transfer. Every upload and read runs under an active collection selection, checked before the work and again inside the SQL that publishes it.
-- `history.rs`, `retention.rs`, `maintenance.rs`: history, trash and bounded cleanup.
-- [`server/migrations/0001_sync.sql`](../../migrations/0001_sync.sql): the fresh D1 baseline (v1, including the `sync_heads_revision` covering index for `/v1/round`). Pre-development schema changes modify this single v1 baseline directly; incompatible dev databases are recreated cleanly.
+In signed mode, GET requests to `/v1/round`, `/v1/changes`, `/v1/quota`, `/v1/blobs/status` and `/v1/blobs/chunk` may use an Auth read proof. The Worker verifies issuer, audience, scope, token hash, time window and Ed25519 signature before caching the subject and expiry by issuer, application and token hash. The cache expires at the proof's expiry (maximum lifetime 30 seconds). A JWKS refresh that retires a key invalidates cached identities. Other routes use live Auth. Both modes derive the database space from the verified subject. Blob reads also require the current collection selection.
 
-The Server root owns [Cargo.toml](../../Cargo.toml) and [Cargo.lock](../../Cargo.lock), at the cloud library root. `apps/sync-worker` owns Cloudflare event registration, the release build, Wrangler configuration and runtime integration tests. It calls only this library's two public functions. See its [operator and verification guide](../../../apps/sync-worker/README.md).
+## Changes and receipts
 
-## 开发要求
+`POST /v1/changes` accepts a single mutation object, or an envelope with one field `changes` containing 1–20 such objects. A single request retains its 530,000-byte limit and optional `x-molis-sync-after` followup. Batch bodies may occupy up to 2 MiB of UTF-8 including whitespace. Each value retains the 512 KiB limit. Oversized bodies or batches return 413. Empty or malformed batches and a followup cursor on a batch return 400.
 
-- 负责：上述同步协议与远端同步存储；所有 `sync_*` 表及附件账本由本模块拥有。
-- 不负责：IM、工厂/ERP 业务、客户端插件 payload 的语义、模型执行或 Worker 部署。它不读取本地 Home 数据库。
-- 依赖：当前仍依赖 `worker` 的 Request/Env/D1/R2 API，编译目标为 `wasm32-unknown-unknown`。这是职责拆分，不宣称已经实现跨云运行时适配。
-- 不变量：账号由可信 Auth 派生；每次请求验证当前 D1 基线（v1）；守住状态变化的条件和变化写在同一个 D1 batch 里，条件不成立就插 `sync_checks` 让整组回滚，零行 UPDATE 不算断言；CAS、幂等、容量和引用约束保持原事务语义；不在请求里建表或升级库；接收数据不触发客户端业务执行。
-- 构建检查：`cargo fmt --manifest-path server/Cargo.toml --check`；`cargo clippy --manifest-path server/Cargo.toml --target wasm32-unknown-unknown --all-targets --locked -- -D warnings`。CI 同时检查本模块和 App 入口，不缩小原检查范围。
-- 改动后必跑：仓库根 `pnpm build`，然后在 `examples/personal-sync-tools` 运行 `npm run build` 和 `npm test`；这是实际 WASM、临时 D1/R2 和多 Home 的集成测试，不是线上部署验证。
+The server validates every member, then executes the ordered inserts and receipt reads in one D1 transaction in the authenticated space. It returns `{"receipts":[{"accepted":true,"revision":1}]}` in input order. Identical operations replay their original revisions, including duplicates within a batch. A changed fingerprint returns 409. Any rejected member rolls back the entire batch. CAS, policy, quota and ready-attachment checks run inside the event transaction, which also publishes heads, folds intermediate edits and updates accounting. Live events keep their receipts. A deleted event's receipt remains replayable for another 30 days, after which maintenance can remove it.
 
-来源：从 `apps/sync-worker/src` 和其 `migrations` 整体迁入；旧业务实现不保留副本。HTTP 路径、绑定名、数据格式、SQL 内容和 schema 版本均未因迁移改变。
+## Attachments and maintenance
+
+Reserve uses one guarded D1 batch. Chunk PUT and complete take a selection, generation and part snapshot before R2 I/O. One subsequent batch conditionally publishes the checksum or readiness and reads the outcome. Chunk GET reads a single part and rechecks selection and generation after R2 before releasing bytes. Successful replays may finish in the initial batch. Request admission is additional to these storage counts.
+
+Event triggers insert `sync_event_blobs(space,digest,revision)` and release the references on deletion. Quota breakdown and GC probe this relation by space and digest. Charged bytes include each reserved blob once, with shared blobs attributed to the highest priority of current, trash, then history. Incremental reads still return the original attachment manifest.
+
+Maintenance uses the head expiry, scoped trash, purge and purged-key indexes, the blob age index and the pending-job order index. History lookups use the pin and retention key indexes. Expired versions are selected by retention deadline and rechecked against pins and live heads. Sweeps remove at most 20 expired receipts and 20 completed jobs per pass, respecting account scope. Scheduled sweeps also discover orphan R2 generations.
+
+## Development
+
+Run `cargo test --manifest-path server/Cargo.toml --locked`, `cargo fmt --manifest-path server/Cargo.toml --check` and `cargo clippy --manifest-path server/Cargo.toml --target wasm32-unknown-unknown --all-targets --locked -- -D warnings`. Build the workspace with `pnpm build`; run `npm run build` and `npm test` from `examples/personal-sync-tools` for the local Miniflare D1/R2 suite. From the repository root, run `node --experimental-vm-modules --test server/tests/*.test.mjs` against the built WASM for instrumented request, proof and query-plan regressions.

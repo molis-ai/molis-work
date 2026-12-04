@@ -17,7 +17,7 @@ class DigestStream extends WritableStream {
   }
 }
 
-export async function openWorker(auth, origin, application) {
+export async function openWorker(auth, origin, application, { signed = false, subtle = crypto.subtle, clock = Date, afterObject } = {}) {
   const sql = new DatabaseSync(':memory:');
   const trace = new AsyncLocalStorage();
   const calls = [];
@@ -36,17 +36,19 @@ export async function openWorker(auth, origin, application) {
       return { success: true, results, meta: { changes } };
     }
     async first(column) {
+      trace.getStore().operations.push("first");
       trace.getStore().d1++;
       const row = this.execute().results[0];
       return (column ? row?.[column] : row) ?? null;
     }
-    async all() { trace.getStore().d1++; return this.execute(); }
+    async all() { trace.getStore().operations.push("all"); trace.getStore().d1++; return this.execute(); }
     async run() { return this.all(); }
   }
   class D1Database {
     prepare(query) { return new Statement(query); }
     async batch(statements) {
       trace.getStore().d1++;
+      trace.getStore().operations.push('batch');
       sql.exec('BEGIN');
       try {
         const results = statements.map(stmt => stmt.execute());
@@ -60,11 +62,22 @@ export async function openWorker(auth, origin, application) {
     async put(key, body) {
       const bytes = await new Response(body).arrayBuffer();
       this.objects.set(key, bytes);
+      trace.getStore().operations.push('put');
+      await afterObject?.('put', sql);
       return { key, size: bytes.byteLength };
     }
+    async head(key) {
+      const bytes = this.objects.get(key);
+      trace.getStore().operations.push('head');
+      await afterObject?.('head', sql);
+      return bytes ? { key, size: bytes.byteLength } : null;
+    }
+    async delete(key) { this.objects.delete(key); }
     async get(key) {
       trace.getStore().r2Gets++;
       const bytes = this.objects.get(key);
+      trace.getStore().operations.push('get');
+      await afterObject?.('get', sql);
       return bytes ? new Response(bytes) : null;
     }
   }
@@ -73,7 +86,7 @@ export async function openWorker(auth, origin, application) {
   const context = createContext({
     Request, Response, Headers, ReadableStream, WritableStream, TransformStream, URL, URLSearchParams,
     TextEncoder, TextDecoder, ArrayBuffer, Uint8Array, WebAssembly, AbortController, atob, btoa,
-    crypto: { DigestStream }, console, queueMicrotask, addEventListener() {}, fetch: auth,
+    Date: clock, crypto: { DigestStream, subtle }, console, queueMicrotask, addEventListener() {}, fetch: auth,
   });
   const dist = new URL('../../apps/sync-worker/dist/', import.meta.url);
   const module = new SourceTextModule(readFileSync(new URL('index.js', dist), 'utf8'), { context });
@@ -86,19 +99,23 @@ export async function openWorker(auth, origin, application) {
   });
   await module.evaluate();
   const worker = new module.namespace.default({ DB: new D1Database(), FILES: new R2Bucket(), SYNC_RATE_LIMIT: new Ratelimit(),
-    DEPLOYMENT_MODE: 'local', AUTH_ORIGIN: origin, APPLICATION_ID: application });
-  return { calls, close: () => sql.close(), fetch: async (url, init) => {
+    DEPLOYMENT_MODE: 'local', AUTH_ORIGIN: origin, APPLICATION_ID: application, SYNC_READ_AUTH: signed ? 'signed' : 'live' });
+  const request = async (url, init) => {
     const headers = new Headers(init.headers);
     if (init.body instanceof Uint8Array) headers.set('content-length', String(init.body.byteLength));
-    const request = new Request(url, { ...init, headers });
-    const route = request.method + ' ' + new URL(url).pathname;
-    const entry = { route, d1: 0, r2Gets: 0 };
+    const incoming = new Request(url, { ...init, headers });
+    const route = incoming.method + ' ' + new URL(url).pathname;
+    const entry = { route, d1: 0, r2Gets: 0, operations: [] };
     calls.push(entry);
-    const response = await trace.run(entry, () => worker.fetch(request));
+    const response = await trace.run(entry, () => worker.fetch(incoming));
     const bytes = await response.arrayBuffer();
     entry.responseBytes = bytes.byteLength;
     entry.endMs = performance.now();
-    assert.equal(response.status, 200, route + ' ' + (response.ok ? '' : new TextDecoder().decode(bytes)));
     return new Response(bytes, { status: response.status, headers: response.headers });
+  };
+  return { calls, sql, request, close: () => sql.close(), fetch: async (url, init) => {
+    const response = await request(url, init);
+    if (!response.ok) assert.fail(url + ' ' + response.status + ' ' + await response.text());
+    return response;
   } };
 }

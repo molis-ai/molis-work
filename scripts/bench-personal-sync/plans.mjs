@@ -34,6 +34,18 @@ const substitutions = {
 };
 console.log('# 个人同步本地 SQLite 执行计划\n');
 console.log('4 空间、8 集合、1,024 个事件、128 个附件及 128 个 GC 作业。运行 ANALYZE 后采集。每行保留节点、父节点和 planner detail。\n');
+// Allow traversal of a query's own materialized rows and the single selected policy's JSON.
+const planErrors = [];
+function assertIndexed(rows, location) {
+  const intermediates = new Set(rows.flatMap(({detail}) =>
+    detail.match(/^(?:MATERIALIZE|CO-ROUTINE) (\S+)/)?.slice(1) ?? []));
+  for (const { detail } of rows) {
+    if (detail.includes('AUTOMATIC')) planErrors.push(location + ': ' + detail);
+    const scan = detail.match(/^SCAN (\S+)/);
+    if (!scan || detail === 'SCAN CONSTANT ROW' || /^SCAN n (?:EXISTS )?VIRTUAL TABLE INDEX/.test(detail)) continue;
+    if (!intermediates.has(scan[1])) planErrors.push(location + ': ' + detail);
+  }
+}
 let count = 0;
 for (const file of readdirSync(dir).sort()) {
   const source = read(dir + file);
@@ -47,6 +59,8 @@ for (const file of readdirSync(dir).sort()) {
       return substitutions[key];
     });
     const rows = db.prepare('EXPLAIN QUERY PLAN ' + sql).all();
+    if (process.argv.includes('--assert-indexed') && ['maintenance.rs', 'quota.rs', 'blobs.rs', 'history.rs', 'retention.rs'].includes(file))
+      assertIndexed(rows, file + ':' + entry.line);
     console.log('## ' + dir + file + ' · L' + entry.line + '\n');
     console.log('~~~text\n' + sql.split('\n')[0]);
     for (const row of rows) console.log(row.id, row.parent, row.detail);
@@ -57,3 +71,4 @@ for (const file of readdirSync(dir).sort()) {
 }
 console.log('共 ' + count + ' 条 SQL。');
 db.close();
+assert.deepEqual(planErrors, []);

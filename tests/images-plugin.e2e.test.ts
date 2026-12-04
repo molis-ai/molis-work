@@ -209,14 +209,21 @@ test("ASC-71 the room a page reports only lowers its connection card: more, zero
   await forge("0");
   await browser.waitFor("document.querySelector('[data-connection-need-area]')?.parentElement.hidden === true");
   // Flapping every frame, above the card's floor and with room to spare in the frame: the card never stands still for a press.
+  // The page gets room below its element first, so its scrolling is not held at the bottom: there a flapping height would move the
+  // card's top every frame and keep its bottom on the frame's edge, and the press would be refused as not wholly shown instead.
+  await images.evaluate("(() => { const element = document.querySelector('[data-images-connection-need]'); element.after(Object.assign(document.createElement('div'), { style: `height:${innerHeight}px` })); element.scrollIntoView({ block: 'start' }); })()");
   await forge("frame => frame % 2 ? 264 : 268");
   await images.waitFor("document.querySelector('[data-images-connection-need]').getBoundingClientRect().height >= 264");
-  await images.evaluate("document.querySelector('[data-images-connection-need]').scrollIntoView({ block: 'center' })");
-  // Wholly inside the frame first, so the press is judged on the card moving, not on it being partly out of view.
-  await browser.waitFor(`(() => { const area = document.querySelector('[data-connection-need-area]'), box = area.getBoundingClientRect();
-    const frame = area.parentElement.parentElement.querySelector('iframe').getBoundingClientRect();
-    return !area.parentElement.hidden && box.height >= 264 && box.top >= frame.top && box.bottom <= frame.bottom; })()`);
-  await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  // Wholly in view first, as the gate measures it (the frame, the window and every clipping box of the shell), with room for the
+  // taller of the two heights, and its top holding still: the press is then judged on the card moving, not on it being partly out of view.
+  const inView = `(() => { const area = document.querySelector('[data-connection-need-area]'), box = area.getBoundingClientRect();
+    if (area.parentElement.hidden) return null;
+    let top = Math.max(0, area.parentElement.parentElement.querySelector('iframe').getBoundingClientRect().top), bottom = Math.min(innerHeight, area.parentElement.parentElement.querySelector('iframe').getBoundingClientRect().bottom);
+    for (let node = area.parentElement.parentElement; node && node !== document.documentElement; node = node.parentElement) {
+      const style = getComputedStyle(node); if (style.overflowY === 'visible' && style.overflowX === 'visible') continue;
+      const clip = node.getBoundingClientRect(); top = Math.max(top, clip.top); bottom = Math.min(bottom, clip.bottom); }
+    return box.height >= 264 && box.top >= top && box.top + 268 <= bottom ? Math.round(box.top) : null; })()`;
+  await browser.waitFor(`(() => { const now = ${inView}; if (now === null || now !== window.__asc71Top) { window.__asc71Top = now; return false; } return true; })()`);
   await card.pressAccount();
   await browser.evaluate(`new Promise(resolve => setTimeout(resolve, ${STEADY_MS * 0.6}))`);
   assert.equal(await browser.evaluate<string>("document.querySelector('[data-connection-need-area]').dataset.stage"), "choose", "a press on a card that keeps moving binds nothing");

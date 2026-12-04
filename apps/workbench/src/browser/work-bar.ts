@@ -357,17 +357,8 @@ function installLists({ line, counts, column, tabs, lists, body, sources, headin
       show("info");
     } else show(open);
   }).observe(dialog, { attributes: true, attributeFilter: ["hidden"] });
-  const retitle = () => {
-    if (open !== "info") foot.textContent = uiText.text(`workbench.work-line.list-${open}-hint`);
-    if (side) {
-      for (const slot of side.querySelectorAll<HTMLElement>(":scope > [data-parked-list-slot]")) {
-        slot.innerHTML = renderParkedList({ id: slot.dataset.parkedListSlot as WorkListId, rows: "" });
-      }
-    }
-    draw();
-  };
   line.toggleAttribute("data-dialog-open", !dialog.hidden);
-  return { draw, retitle, show, shown: () => open, setParkedItem };
+  return { draw, show, shown: () => open, setParkedItem };
 }
 
 /** Semantic selector for restoring focus across a card stack redraw when button positions shift (e.g. `more` drops to 0). */
@@ -485,11 +476,9 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const focusKey = () => projectCache + ":focus:" + (activeItemId ?? "");
   const restoreFocus = () => { try { focused = sessionStorage.getItem(focusKey()) ?? ""; } catch { focused = ""; } };
   let knownAt: string | null = null;
-  let checkingSince: string | null = null;
   const checking = (since: string | null, repaintStack = true) => {
     const was = line.hasAttribute("data-checking");
     const next = since !== null;
-    checkingSince = since;
     for (const chip of counts.querySelectorAll("[data-work-line-checking]")) chip.remove();
     line.toggleAttribute("data-checking", next);
     if (next) counts.insertAdjacentHTML("afterbegin", renderLineChecking(since ? format.date(since, "time") : ""));
@@ -858,17 +847,6 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     paintScopeToggle();
     list.draw();
     cardStack.paint();
-  });
-  document.addEventListener("molis-work:language-changed", () => {
-    if (checkingSince !== null) {
-      checking(checkingSince, false);
-      tasks.offline(checkingSince ? format.date(checkingSince, "time") : "");
-    }
-    list.retitle();
-    cardStack.paint();
-    paintExpand();
-    cards.paint();
-    tasks.retitle();
   });
   restoreScopeLine();
   paintExpand();

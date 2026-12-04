@@ -45,7 +45,6 @@ export const IMMERSIVE_NAVIGATION_FACTORY_SCRIPT = `(host) => {
     const title = document.querySelector("[data-immersive-plugin-title]");
     if (title) { title.hidden = true; title.textContent = label || labels[surface] || surface; }
   };
-  document.addEventListener("molis-work:language-changed", retitle);
   const sync = () => {
     const plugin = currentPlugin();
     if (heading) heading.hidden = false;

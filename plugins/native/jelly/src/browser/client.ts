@@ -682,7 +682,6 @@ export function mountJelly(host: JellyHost): void {
     },
     { once: true },
   );
-  document.addEventListener("molis-work:language-changed", () => paint(), { signal: stop.signal });
   window.addEventListener(
     "beforeunload",
     (event) => {

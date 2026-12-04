@@ -8,7 +8,7 @@ import type { PresentationMessage } from "./presentation.js";
 import type { UiClientMount, UiViewSelection, UiConnectionSlotChoice, UiFrameAssetReference } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { frameAssets } from "./frame-assets.js";
 import type { AppearanceProjection } from "../appearance-view.js";
-import type { FrameLanguage, FrameLanguageUpdate, prepareFrameLanguages } from "./language.js";
+import type { FrameLanguage } from "./language.js";
 import type { BarReceiver, ComposerDown, ComposerUp } from "./composer-bridge.js";
 
 export type Translate = UiClientTranslate;
@@ -147,7 +147,7 @@ export type FrameUp =
   | { type: "copy"; id: number; text: string }
   | { type: "announce"; text: string; urgent?: boolean }
   | { type: "draft"; id: number; key: string; value?: string | null; expected?: string | null }
-  | { type: "draft-flushed"; id: number; error?: string }
+  | { type: "draft-flushed"; id: number; error?: string; edited?: boolean }
   | { type: "shortcut"; keys: string } | { type: "close-side" }
   | { type: "native-files"; id: number; operation: "copy" | "drag" | "open"; paths: readonly string[]; itemIds?: readonly string[] }
   | { type: "native-file-pick"; id: number; query: string }
@@ -176,7 +176,6 @@ export type FrameDown =
   | TaskGrantsDown | ConnectionNeedDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
   | { type: "focus" } | FrameAnswer | ContextDown | { type: "state"; visible: boolean; theme: Record<string, string> }
   | { type: "environment"; snapshot: AppearanceProjection["snapshot"]; skin_href: string | null }
-  | FrameLanguageUpdate
   | { type: "document"; id: number; html?: string; error?: string }
   | { type: "copied"; id: number; error?: string }
   | { type: "draft-result"; id: number; value?: string | null; swapped?: boolean; error?: string }
@@ -203,7 +202,7 @@ declare global {
   var molisPageTerminal: UiPageTerminal;
   var molisWorkControlHeaders: UiRequest["headers"];
   var molisWorkbenchPluginFactories: Record<string, (host: UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLImageElement | HTMLIFrameElement>) => void>;
-  var molisPluginFrames: { assets: typeof frameAssets; prepareLanguage: typeof prepareFrameLanguages; mount(root: HTMLElement, host: FrameHost, pack: FramePack): Promise<{ frame: HTMLIFrameElement; scope: FrameScope }> };
+  var molisPluginFrames: { assets: typeof frameAssets; mount(root: HTMLElement, host: FrameHost, pack: FramePack): Promise<{ frame: HTMLIFrameElement; scope: FrameScope }> };
   var molisFrameUi: () => {
     mountPluginClient(root: HTMLElement): FrameScope | null;
     interaction: typeof import("@molis-ai/molis-work-design-system").createInteractionClient;

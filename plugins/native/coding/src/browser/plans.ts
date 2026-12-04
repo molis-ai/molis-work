@@ -1,5 +1,5 @@
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { activeUiLocale, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isValidFibonacciStoryPoints, parseCodingPlanAnswer, type CodingPlanContent } from "../plan-content.js";
 import { el, errorMessage } from "./dom.js";
 import type { PagePorts } from "./types.js";
@@ -377,7 +377,7 @@ function render(state: Plans) {
   const { ports, region, runs } = state, { api, current } = ports, plan = state.plan;
   const active = runs.some(run => !isTerminalAgentPhase(run.phase));
   const planners = runs.filter(run => run.frozen.role_id === "planner" && run.phase === "completed" && readable(run));
-  const key = JSON.stringify([activeUiLocale(), state.owner, plan, planners.map(run => run.ref.run_id), runs.map(run => [run.ref.run_id, run.phase]), state.busy]);
+  const key = JSON.stringify([state.owner, plan, planners.map(run => run.ref.run_id), runs.map(run => [run.ref.run_id, run.phase]), state.busy]);
   if (key === state.renderKey) return;
   state.renderKey = key;
   region.replaceChildren();

@@ -83,17 +83,27 @@ test("event recovery uses real project HTTP and SQLite, preserves failed confirm
   assert.equal(await evaluate("document.querySelector('[data-plugin-event-form] textarea')"), null, "manual reason textarea is removed");
   assert.equal(await evaluate("document.querySelector('[data-plugin-event-form] input[type=radio]')"), null, "risk-acknowledgment radio is removed");
   assert.equal(await evaluate("document.activeElement === document.querySelector('[data-plugin-event-cancel]')"), true, "cancel receives initial focus rather than a decision action");
-  await evaluate(`(()=>{const dialog=document.querySelector('[data-plugin-event-dialog]'),cancel=dialog.querySelector('[data-plugin-event-cancel]');
-    window.eventTimes={dialog,cancel,row:document.querySelector('[data-plugin-events-list] time'),stamp:dialog.querySelector('time')};})()`);
+  // A language choice saves and reloads in place (总规范第 93 条): the dialog is opened again in each language, its words and both
+  // times follow it, and looking records nothing.
   for (const [tag, lang, locale, retryLabel, skipLabel] of [["en", "en", "en-US", "Retry", "Skip this notification"], ["zh", "zh-CN", "zh-CN", "重试", "跳过这一条"]] as const) {
-    await evaluate(`(()=>{const link=document.createElement('a');link.href='#';link.dataset.uiLanguage=${JSON.stringify(tag)};document.body.append(link);link.click();link.remove();})()`);
-    await waitFor(`document.documentElement.lang===${JSON.stringify(lang)} && eventTimes.stamp?.textContent===new Date(eventTimes.stamp.dateTime).toLocaleString(${JSON.stringify(locale)})`);
-    assert.deepEqual(await evaluate(`(()=>{const {dialog,cancel,row,stamp}=eventTimes;
-      return [dialog.open,cancel===document.activeElement,
+    await navigate(() => evaluate(`setTimeout(()=>{const link=document.createElement('a');link.href='#';link.dataset.uiLanguage=${JSON.stringify(tag)};document.body.append(link);link.click();link.remove();})`));
+    await waitFor(`document.documentElement.lang===${JSON.stringify(lang)} && Boolean(globalThis.molisWorkControlHeaders)`);
+    if (!await evaluate<boolean>("document.querySelector('[data-plugin-event-open]')?.getClientRects().length > 0")) {
+      await evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+      await waitFor(NOTICES_WAIT);
+      if (await evaluate("document.querySelector('[data-assistant-notices]').hidden")) await evaluate(PRESS_NOTICES);
+      await waitFor("document.querySelector('[data-assistant-notices] [data-notice-id=\"plugin-events\"]')?.getClientRects().length > 0");
+      await click('[data-assistant-notices] [data-notice-id="plugin-events"]');
+      await waitFor(reachable);
+    }
+    await click('[data-plugin-event-open]');
+    await waitFor("document.querySelector('[data-plugin-event-dialog]').open");
+    assert.deepEqual(await evaluate(`(()=>{const dialog=document.querySelector('[data-plugin-event-dialog]'),row=document.querySelector('[data-plugin-events-list] time'),stamp=dialog.querySelector('time');
+      return [document.querySelector('[data-plugin-event-cancel]')===document.activeElement,
         dialog.querySelector('[data-plugin-event-decision="retry"]')?.textContent,
         dialog.querySelector('[data-plugin-event-decision="skip"]')?.textContent,
-        row===document.querySelector('[data-plugin-events-list] time'),stamp===dialog.querySelector('time'),row.textContent===stamp.textContent,stamp.dateTime];})()`),
-    [true, true, retryLabel, skipLabel, true, true, true, event.occurred_at]);
+        row.textContent===stamp.textContent,stamp.textContent===new Date(stamp.dateTime).toLocaleString(${JSON.stringify(locale)}),stamp.dateTime];})()`),
+    [true, retryLabel, skipLabel, true, true, event.occurred_at]);
     assert.deepEqual(repository.resolutions(projectId!), []);
   }
   await click('[data-plugin-event-cancel]');

@@ -369,22 +369,6 @@ test("FSS-70: `t` with another owner's prefix, where only one's own words are, g
   }
 });
 
-test("a browser records which sentence a text is, in plain text, for a change of language in place", () => {
-  const produced: Array<readonly [string, OwnedTextRef]> = [];
-  const uninstall = installUiText({ ...production("en").provider, produced: (output, one) => produced.push([output, one]) });
-  try {
-    t("notes.main.rename", { title: "A&B" });
-    say(ref("notes.main.title"));
-    say({ literal: "不翻译" });
-  } finally {
-    uninstall();
-  }
-  assert.deepEqual(produced, [
-    ["Rename A&B", { owner: OWNER, key: "notes.main.rename", args: [{ name: "title", kind: "text", text: "A&B" }] }],
-    ["Notes", { owner: OWNER, key: "notes.main.title" }],
-  ]);
-});
-
 test("F-cf2-10 tryUiText returns undefined silently on missing keys without logging ui.text_missing or returning unavailable placeholder", () => {
   assert.equal(tryUiText("notes.main.title"), undefined, "without context");
   const problems: Array<{ code: string }> = [];

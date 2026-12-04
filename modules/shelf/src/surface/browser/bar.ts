@@ -1,4 +1,3 @@
-import { redrawInPlace } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { escText, escapeAttr } from "./dom.js";
 import { actIdFor, agentMissing, ai, actionOrder, batch, hasFile, hiddenActions, recipeFor, shortcutFor, stageBusy } from "./model.js";
 import { opSvg } from "./rows.js";
@@ -92,8 +91,7 @@ function barActions(page: ShelfPage, kind: BarKind): string[] {
   return actionOrder(page).map((slot) => actionChip(page, slot, picked, hidden)).filter(Boolean);
 }
 
-/** With `inPlace` (a language switch) the bar keeps its actions' nodes and only takes the new words (FSS-35). */
-export function renderBar(page: ShelfPage, kind: BarKind, inPlace = false): void {
+export function renderBar(page: ShelfPage, kind: BarKind): void {
   const { bar } = page;
   if (!page.lifetime.alive) return;
   page.lastBarKind = kind;
@@ -102,7 +100,6 @@ export function renderBar(page: ShelfPage, kind: BarKind, inPlace = false): void
     : '<div class="shelf-bar-scroll">' + barActions(page, kind).join("") + "</div>"
       + '<span class="shelf-act-rule" data-shelf-act-rule aria-hidden="true"></span>'
       + moreButton(page);
-  if (inPlace) redrawInPlace(bar, html);
-  else bar.innerHTML = html;
+  bar.innerHTML = html;
 }
 

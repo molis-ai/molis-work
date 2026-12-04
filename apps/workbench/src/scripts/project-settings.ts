@@ -95,10 +95,6 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = `
           if (description.textContent !== summary) description.textContent = summary;
           if (submit.textContent !== action) submit.textContent = action;
         };
-        const retitle = () => {
-          if (dialog.open && dialog.isConnected) paintWords();
-          else document.removeEventListener("molis-work:language-changed", retitle);
-        };
         const paint = () => {
           question.hidden = !asks;
           confirmRow.hidden = asks;
@@ -173,12 +169,10 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = `
           }
           paint();
           dialog.showModal();
-          document.addEventListener("molis-work:language-changed", retitle);
           loadScope();
         });
         cancel.addEventListener("click", () => { if (!busy) dialog.close(); });
         dialog.addEventListener("cancel", (event) => { if (busy && kept.hidden) event.preventDefault(); });
-        dialog.addEventListener("close", () => { if (!dialog.open) document.removeEventListener("molis-work:language-changed", retitle); });
         confirmation.addEventListener("change", paint);
         form.addEventListener("submit", async (event) => {
           event.preventDefault();

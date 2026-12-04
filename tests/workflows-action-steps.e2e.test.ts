@@ -111,7 +111,7 @@ test('real browser creates a Feed → Shelf action workflow, maps fields, and wr
 
 });
 
-test('FSS-36 held judgments follow both language changes and keep the run, verdict and original reason', { timeout: 90_000 }, async t => {
+test('FSS-36 held judgments are drawn in each language and keep the run, verdict and original reason', { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, 'seeded', undefined, null);
   if (!b) return;
   const child = await pluginFrameBrowser(t, b, 'workflows');
@@ -152,10 +152,6 @@ test('FSS-36 held judgments follow both language changes and keep the run, verdi
       const steps = legacy.steps.map((step, index) => index === 0 ? { ...step, held: { at: legacy.stopped!.at, reason: original } } : step);
       store.saveInstance(legacy, { ...legacy, steps });
     } finally { store.close(); }
-    await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${project}/`)}` }, b.sessionId));
-    await b.click('[data-plugin-strip] [data-plugin-id=workflows]');
-    await child.waitFor(`document.querySelector('[data-wf-open="${workflow.workflow_id}"]')`);
-    await child.click(`[data-wf-open="${workflow.workflow_id}"]`);
     const cases = [
       { en: ['This judgment needs a person’s confirmation. Nothing was handed over.', 'Needs a person to confirm'] },
       { en: [`The result “${choice}” is outside the allowed results, so nothing was handed over.`, `Result “${choice}”`, '90% confidence'],
@@ -164,62 +160,26 @@ test('FSS-36 held judgments follow both language changes and keep the run, verdi
         zh: ['判断结果是「无」，不在可以交过去的结果里', '结果「无」', '把握 90%'] },
       { en: [original], zh: [original] },
     ];
-    const selectLanguage = (tag: 'zh' | 'en') => b.evaluate(`(() => { const link = document.createElement('a'); link.dataset.uiLanguage = '${tag}';
-      link.href = '/locale?lang=${tag}'; document.body.append(link); link.click(); link.remove(); })()`);
-    await b.evaluate(`(() => {
-      const fetchOriginal = window.fetch;
-      window.holdRunRequests = [];
-      window.fetch = (input, init) => {
-        const path = new URL(String(input?.url || input), location.href).pathname, method = init?.method || 'GET';
-        if (path.includes('/api/plugins/6079ae78-aa2e-4339-8c0a-da40e1ab87e0/workflows')) holdRunRequests.push(method);
-        const response = fetchOriginal(input, init);
-        if (window.holdNullLocale && method === 'GET' && path.endsWith('/workflows/instances/${runs[2]!.instance_id}')) {
-          return response.then(value => new Promise(resolve => { window.releaseHeldRun = () => resolve(value); }));
-        }
-        if (window.holdNullLocale && method === 'POST' && path === '/api/ui/locale') {
-          return response.then(value => new Promise(resolve => { window.releaseHeldLocale = () => { window.holdNullLocale = false; resolve(value); }; }));
-        }
-        return response;
-      };
-    })()`);
     const words = `Array.from(document.querySelectorAll('.wf-handoff__note.is-held > span > span'), node => node.textContent)`;
-    for (const [index, expected] of cases.entries()) {
-      if (index > 0) await child.click('[data-wf-action=back-to-flow]');
-      await child.waitFor(`document.querySelector('[data-wf-open-instance="${runs[index]!.instance_id}"]')`);
-      if (index === 2) await b.evaluate('window.holdNullLocale = true');
-      await child.click(`[data-wf-open-instance="${runs[index]!.instance_id}"]`);
-      if (index === 2) {
-        await b.waitFor("typeof releaseHeldRun === 'function'");
-        await selectLanguage('zh');
-        await b.waitFor("typeof releaseHeldLocale === 'function'");
-        assert.equal(await child.evaluate('document.documentElement.lang'), 'en');
-        await b.evaluate('releaseHeldRun()');
+    // A language switch reloads the page; each language opens the same saved runs and draws their held notes anew.
+    for (const tag of ['en', 'zh'] as const) {
+      await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/locale?lang=${tag}&next=${encodeURIComponent(`/projects/${project}/`)}` }, b.sessionId));
+      await b.click('[data-plugin-strip] [data-plugin-id=workflows]');
+      await child.waitFor(`document.querySelector('[data-wf-open="${workflow.workflow_id}"]')`);
+      await child.click(`[data-wf-open="${workflow.workflow_id}"]`);
+      let opened = false;
+      for (const [index, expected] of cases.entries()) {
+        const want = expected[tag];
+        if (!want) continue;
+        if (opened) await child.click('[data-wf-action=back-to-flow]');
+        await child.waitFor(`document.querySelector('[data-wf-open-instance="${runs[index]!.instance_id}"]')`);
+        await child.click(`[data-wf-open-instance="${runs[index]!.instance_id}"]`);
+        opened = true;
+        await child.waitFor(`JSON.stringify(${words})===${JSON.stringify(JSON.stringify(want))}`);
+        assert.equal(await child.evaluate(`document.querySelector('.wf-run').dataset.id`), runs[index]!.instance_id);
+        assert.equal(await child.evaluate(`!!document.querySelector('.wf-handoff__note.is-held tag')`), false);
+        if (index === 3) assert.equal(await child.evaluate(`document.querySelector('.wf-handoff__note.is-held span[translate]').getAttribute('translate')`), 'no');
       }
-      await child.waitFor(`JSON.stringify(${words})===${JSON.stringify(JSON.stringify(expected.en))}`);
-      assert.equal(await child.evaluate(`!!document.querySelector('.wf-handoff__note.is-held tag')`), false);
-      if (index === 3) assert.equal(await child.evaluate(`document.querySelector('.wf-handoff__note.is-held span[translate]').getAttribute('translate')`), 'no');
-      if (!expected.zh) continue;
-      await child.evaluate(`(() => {
-        window.heldRun = document.querySelector('.wf-run'); window.heldNote = heldRun.querySelector('.is-held');
-        window.heldBack = heldRun.querySelector('[data-wf-action=back-to-flow]'); heldBack.focus();
-        if (!window.holdLanguageChanges) {
-          window.holdLanguageChanges = [];
-          document.addEventListener('molis-work:language-changed', event => {
-            holdLanguageChanges.push(event.detail.tag);
-          });
-        }
-      })()`, undefined, "person");
-      await b.evaluate('holdRunRequests.length = 0');
-      for (const [tag, locale] of [['zh', 'zh-CN'], ['en', 'en']] as const) {
-        const count = await child.evaluate<number>('holdLanguageChanges.length');
-        if (index === 2 && tag === 'zh') await b.evaluate('releaseHeldLocale()');
-        else await selectLanguage(tag);
-        await child.waitFor(`document.documentElement.lang === '${locale}' && holdLanguageChanges[${count}] === '${tag}'`);
-        assert.deepEqual(await child.evaluate(words), expected[tag]);
-        assert.deepEqual(await child.evaluate(`[document.querySelector('.wf-run')===heldRun, heldRun.dataset.id, heldRun.querySelector('.is-held')===heldNote,
-          document.activeElement===heldBack]`), [true, runs[index]!.instance_id, true, true]);
-      }
-      assert.deepEqual(await b.evaluate('holdRunRequests'), [], 'changing language makes no Workflow business request');
     }
     await runWithLocale('en', async () => {
       for (const run of runs.slice(0, 3)) assert.deepEqual((await actions.invoke(w.instance, { id: run.instance_id })).instance.stopped, run.stopped);

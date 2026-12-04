@@ -599,18 +599,6 @@ ${ASSISTANT_PAGE_MESSAGES_PART}
       else if (id.startsWith("work:")) switchTo(id.slice(5));
       else if (id === "retry" && last) { setWords(last.text); input.focus(); }
     } });
-  const retitleReviews = () => {
-    proc.retitle(thread);
-    for (const card of thread.querySelectorAll('[data-review]')) retitleReviewText(card);
-    stepRow?.retitle();
-    receipts.retitle();
-    Object.assign(words, composerWords());
-    refreshComposerWords();
-    paintAim();
-    composer?.refresh();
-    if (project && (executorsFor === project.id || (panel && !panel.hidden))) void loadExecutors();
-  };
-  document.addEventListener("molis-work:language-changed", retitleReviews);
   presentation = (${ASSISTANT_MAX_FACTORY})({island,panel});
   /* ─── Head controls ────────────────────────────────────────────────────── */
   island.querySelector("[data-assistant-panel-close]")?.addEventListener("click", () => setPanel(false));
@@ -736,5 +724,5 @@ ${ASSISTANT_PAGE_MESSAGES_PART}
       void showWork(store.get(scoped("current")));
       if (panel && !panel.hidden) void ensureExecutors();
     },
-    dispose: () => { closeSubtask(); releaseSubtaskAccount?.(); executorRequest++; executorsFor = null; document.removeEventListener("molis-work:language-changed", retitleReviews); disposeWorkItemPill(); document.removeEventListener("molis-work:attention", placedMoved); follower.stop(); retries.stop(); clearInterval(listTimer); cancelAnimationFrame(materialsFrame); watchers.forEach((watcher) => watcher.disconnect()); composer?.destroy(); } };
+    dispose: () => { closeSubtask(); releaseSubtaskAccount?.(); executorRequest++; executorsFor = null; disposeWorkItemPill(); document.removeEventListener("molis-work:attention", placedMoved); follower.stop(); retries.stop(); clearInterval(listTimer); cancelAnimationFrame(materialsFrame); watchers.forEach((watcher) => watcher.disconnect()); composer?.destroy(); } };
 }`;

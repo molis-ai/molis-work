@@ -17,4 +17,3 @@ const bind = (scope: ParentNode) => {
 };
 bind(document);
 document.addEventListener("molis-work:settings-embed", (event) => bind((event as CustomEvent<{ root?: ParentNode }>).detail?.root ?? document));
-document.addEventListener("molis-work:language-changed", () => bind(document));

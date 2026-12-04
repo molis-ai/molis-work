@@ -21,7 +21,7 @@ export interface FeedPage {
   api<T = Record<string, unknown>>(path: string, method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", body?: unknown): Promise<T>;
   selection: string;
   panel: string;
-  refresh(reason?: "notice" | "language" | "saved"): Promise<void>;
+  refresh(reason?: "notice" | "saved"): Promise<void>;
   select(id: string, intent?: string, panel?: string): void;
   error(error: unknown, element?: HTMLElement | null): void;
 }
@@ -96,7 +96,7 @@ export function feedClient(host: FeedHost): void {
         if (!replacement) continue;
         const composer = previous.querySelector("[data-feed-rule-composer]");
         const newComposer = replacement.querySelector("[data-feed-rule-composer]");
-        if (composer && newComposer && reason !== "language") newComposer.replaceWith(composer);
+        if (composer && newComposer) newComposer.replaceWith(composer);
         for (const field of previous.querySelectorAll<FeedField>("input,select,textarea")) {
           const key = [...field.attributes].find(attr => attr.name.startsWith("data-"));
           const dirty = field instanceof HTMLSelectElement ? [...field.options].some(option => option.selected !== option.defaultSelected) : field instanceof HTMLInputElement && field.type === "checkbox" ? field.checked !== field.defaultChecked : field.value !== field.defaultValue;
@@ -112,18 +112,14 @@ export function feedClient(host: FeedHost): void {
       // Keep the disclosure, its Add control, and the inline form while rows/configuration refresh beneath them.
       const menu = page.q("[data-feed-source-menu]"), nextMenu = page.q("[data-feed-source-menu]", next);
       if (menu && nextMenu) {
-        if (reason === "language") {
-          if (menu instanceof HTMLDetailsElement && nextMenu instanceof HTMLDetailsElement) nextMenu.open = menu.open;
-        } else {
-          const rail = page.q("[data-feed-source-rail]", menu), nextRail = page.q("[data-feed-source-rail]", nextMenu);
-          if (rail && nextRail) {
-            const nav = rail.querySelector("nav"), nextNav = nextRail.querySelector("nav");
-            if (nav && nextNav) nav.replaceChildren(...nextNav.childNodes);
-            const count = rail.querySelector('[data-feed-task="all"] em'), nextCount = nextRail.querySelector('[data-feed-task="all"] em');
-            if (count && nextCount) count.textContent = nextCount.textContent;
-          }
-          nextMenu.replaceWith(menu);
+        const rail = page.q("[data-feed-source-rail]", menu), nextRail = page.q("[data-feed-source-rail]", nextMenu);
+        if (rail && nextRail) {
+          const nav = rail.querySelector("nav"), nextNav = nextRail.querySelector("nav");
+          if (nav && nextNav) nav.replaceChildren(...nextNav.childNodes);
+          const count = rail.querySelector('[data-feed-task="all"] em'), nextCount = nextRail.querySelector('[data-feed-task="all"] em');
+          if (count && nextCount) count.textContent = nextCount.textContent;
         }
+        nextMenu.replaceWith(menu);
       }
       const dialog = page.q("[data-feed-sources-dialog]"), nextDialog = page.q("[data-feed-sources-dialog]", next);
       if (dialog && nextDialog) { const draft = page.q<HTMLFormElement>("[data-feed-add-form]", dialog), nextDraft = page.q<HTMLFormElement>("[data-feed-add-form]", nextDialog); if (draft && nextDraft) nextDraft.replaceWith(draft); for (const account of page.all<HTMLFormElement>("[data-feed-add-account]", dialog)) { const replacement = page.q<HTMLFormElement>('[data-feed-add-account="' + CSS.escape(account.dataset.feedAddAccount!) + '"]', nextDialog); if (replacement) replacement.replaceWith(account); } dialog.replaceChildren(...nextDialog.childNodes); nextDialog.replaceWith(dialog); }
@@ -134,7 +130,7 @@ export function feedClient(host: FeedHost): void {
       }
       const filterPanel = page.q("[data-feed-filter-panel]"); if (filterPanel) filterPanel.hidden = !filterOpen;
       page.q("[data-feed-filter-trigger]")?.setAttribute("aria-expanded", String(filterOpen));
-      page.select(page.selection, "restore", page.panel); stage.restoreScroll(scroll, reason !== "language"); rules.hydrate();
+      page.select(page.selection, "restore", page.panel); stage.restoreScroll(scroll); rules.hydrate();
       if (!nextFocus?.isConnected) nextFocus = replacementFocus;
       if (nextFocus?.isConnected) {
         nextFocus.focus({ preventScroll: true });
@@ -167,9 +163,6 @@ export function feedClient(host: FeedHost): void {
     if (typeof detail.itemId === "string") void stage.open(detail.itemId).catch(error => page.error(error));
     else if (detail.itemId === null) { if (stage.collapse() && scope.visible) void page.refresh().catch(error => page.error(error)); }
   });
-  root.ownerDocument.addEventListener("molis-work:language-changed", () => {
-    if (scope.visible) void page.refresh("language").catch(page.error);
-  }, { signal: scope.signal });
   page.listen("click", event => {
     const target = event.target instanceof Element ? event.target : null; if (!target) return;
     void (async () => { if (await rules.click(target)) return; if (await sources.click(target, event)) return; await stage.click(target, event); })().catch(error => page.error(error));

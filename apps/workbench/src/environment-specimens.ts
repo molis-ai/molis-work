@@ -8,7 +8,7 @@ import { pluginTextForOwner } from "@molis-ai/molis-work-ui-host";
 
 // The component board's 语言与文字 section (specs/font-and-skin-system/a-section-contract.md §8.2): the platform's text tools used the way §1.1 writes
 // them, by the Host (its `t` and `format` read the workbench's language files, `apps/workbench/resources/locales/`) and by the page (the same tools,
-// bundled), and a language switch that changes the words in place (`browser/locale-switch.ts`). A development tool: nothing here is a product control.
+// bundled), and a language switch that reloads the board in the chosen language, as the product does. A development tool: nothing here is a product control.
 
 /** The platform's own words (the `locale` row of `packages/design-system/resources/registry.json`). */
 const WORKBENCH_OWNER = "workbench";
@@ -29,7 +29,6 @@ const SPEC_IDENTITY: UiSpecFile = { format_version: BASELINE_SPEC.format_version
   baseline_skin: BASELINE_SPEC.baseline_skin, baseline_font: BASELINE_SPEC.baseline_font, groups: [], font_roles: [], components: [] };
 const SKIN_IDENTITY: UiSkinFile = { format_version: UI_FORMAT_VERSIONS.skin, id: BASELINE_SKIN.ref.id, revision: BASELINE_SKIN.ref.revision, spec: BASELINE_SKIN.spec,
   name: BASELINE_SKIN.name, recommended_font: BASELINE_SKIN.recommended_font, light: {}, dark: {}, shared: {}, terminal: {} };
-const LOCALES = WORKBENCH_LANGUAGES.languages.map(language => language.tag);
 
 /** A skin a person wrote, wrong four ways: what `parseSkinFile` says of each is what an author sees. */
 function skinChecks(): string {
@@ -75,19 +74,16 @@ export function renderEnvironmentSpecimen(locale: WebLocale): string {
     <ul class="mw-board-env__checks" translate="no">${skinChecks()}</ul>`;
 }
 
-/** The section: the content on show, both languages' renders for the switch, and what the page's own text tools need. */
-export function renderEnvironmentSection(renders: Readonly<Record<WebLocale, string>>, lang: WebLocale): string {
-  const packs = [...LOCALES.flatMap(locale => {
-    const pack = pluginTextForOwner(WORKBENCH_OWNER)?.pack(locale);
-    return pack ? [{ ...pack, messages: Object.fromEntries(Object.entries(pack.messages).filter(([key]) => key.startsWith("workbench.env."))) }] : [];
-  }), ...SAMPLE_PACKS];
-  const snapshots = Object.fromEntries(LOCALES.map((locale) => [locale, resolveUiEnvironment({ spec: SPEC_IDENTITY, skin: SKIN_IDENTITY, locale: { tag: locale, source: "explicit" } })]));
+/** The section: the content on show and what the page's own text tools need. */
+export function renderEnvironmentSection(render: string, lang: WebLocale): string {
+  const pack = pluginTextForOwner(WORKBENCH_OWNER)?.pack(lang);
+  const packs = [...(pack ? [{ ...pack, messages: Object.fromEntries(Object.entries(pack.messages).filter(([key]) => key.startsWith("workbench.env."))) }] : []), ...SAMPLE_PACKS];
+  const snapshots = { [lang]: resolveUiEnvironment({ spec: SPEC_IDENTITY, skin: SKIN_IDENTITY, locale: { tag: lang, source: "explicit" } }) };
   const data = JSON.stringify({ locale: lang, packs, environment: { spec: SPEC_IDENTITY, skin: SKIN_IDENTITY, snapshots } }).replace(/</gu, "\\u003c");
   const languages = renderToggleGroup({ label: t.text("workbench.env.switch"), items: WORKBENCH_LANGUAGES.languages.map(({ tag, name }) => ({ value: tag, label: name, current: tag === lang, attrs: { "data-board-env-lang": tag } })) });
   return `<section class="mw-catalog__section" id="environment" data-primitive="environment">
-    <div class="mw-board-env__bar">${languages}<p class="mw-board-env__status" data-board-env-status role="status" hidden></p>${renderButton({ label: t.text("workbench.env.retry"), variant: "secondary", attrs: { "data-board-env-retry": true, hidden: true } })}</div>
-    <div class="mw-board-env" id="board-env" data-board-env-live>${renders[lang]}</div>
-    ${LOCALES.map((locale) => `<template data-board-env-render="${locale}">${renders[locale]}</template>`).join("")}
+    <div class="mw-board-env__bar">${languages}</div>
+    <div class="mw-board-env" id="board-env" data-board-env-live>${render}</div>
     <script type="application/json" data-board-env-data>${data}</script>
   </section>`;
 }
@@ -97,6 +93,6 @@ export const ENVIRONMENT_SECTION_STYLES = ".mw-board-env{display:grid;gap:12px;m
   + ".mw-board-env__actions,.mw-board-env__same{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0}.mw-board-env__field{display:grid;gap:4px;max-width:360px}"
   + ".mw-board-env__scroll{max-height:120px;overflow:auto;border:1px solid var(--line);border-radius:var(--r-control,6px);padding:4px 12px}"
   + ".mw-board-env__editable{min-width:48px;padding:2px 6px;border:1px dashed var(--line-strong);border-radius:4px}"
-  + ".mw-board-env__rows{margin:0;padding-left:20px}.mw-board-env__checks{margin:0;padding-left:20px;color:var(--muted);font-size:13px}.mw-board-env__status{margin:0;color:var(--muted)}";
+  + ".mw-board-env__rows{margin:0;padding-left:20px}.mw-board-env__checks{margin:0;padding-left:20px;color:var(--muted);font-size:13px}";
 
 export const ENVIRONMENT_SECTION_SCRIPT = readFileSync(new URL("./board-environment-section.js", import.meta.url), "utf8").trim();

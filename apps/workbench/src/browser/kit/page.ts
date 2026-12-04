@@ -1,7 +1,7 @@
 import type { KitEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { KitCatalog } from "@molis-ai/molis-work-contracts/services/kit";
 import { renderAlert, renderEmpty, renderSkeleton, type AttrValue } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { act, button, esc, kitOf, linkedKitEntry, readText, post, skillUi, updateKitWords, type Kit } from "./common.js";
+import { act, button, esc, kitOf, linkedKitEntry, readText, post, skillUi, type Kit } from "./common.js";
 import { setSkillScenes } from "./scenes.js";
 import { skillWriting, type WritingFocus } from "./writing.js";
 import { applyPicked, exportPack, handPackage, importPanel, readKitFile, type ExportPart } from "./files.js";
@@ -12,7 +12,7 @@ import type { KitSettingsPage } from "./writing-context.js";
 // The 「能力包」 page (decided scheme A, docs/design/capability-pack/README.md): the pack list beside one pack; an entry of the pack opens
 // in the pack's place under a way back. One read of `kit.catalog.list` draws it all; the toolbar stays, everything under it is redrawn.
 
-export function mountKit(root: HTMLElement, page?: KitSettingsPage): () => void {
+export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
   const project = root.dataset.project ?? "";
   const $ = <T extends HTMLElement>(name: string) => root.querySelector<T>(`[data-kit-${name}]`)!;
   const body = $("body"), notice = $("notice"), search = $<HTMLInputElement>("search"), kindSelect = $<HTMLSelectElement>("kind"), groupSelect = $<HTMLSelectElement>("group");
@@ -21,8 +21,7 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): () => void 
   const address = page ?? { address: () => new URL(location.href), replace: (next: URL) => history.replaceState(history.state, "", next) };
   const link = address.address().searchParams;
   let followLink = Boolean(link.get("install") && (link.get("skill") || link.get("role")));
-  const selectedLanguage = () => document.documentElement.dataset.uiLanguageTag ?? document.documentElement.lang;
-  let kit: Kit | undefined, failure: unknown, turn = 0, entering = false, requestedLanguage: string | undefined, disposed = false;
+  let kit: Kit | undefined, failure: unknown, turn = 0, entering = false, disposed = false;
   let savedPrompt: PromptRecordResponse | undefined;
   setSkillScenes([]);
 
@@ -38,20 +37,12 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): () => void 
       writing.dispose();
     },
   });
-  async function load(retitle = false): Promise<void> {
-    const mine = ++turn, language = selectedLanguage();
-    requestedLanguage = language;
+  async function load(): Promise<void> {
+    const mine = ++turn;
     failure = undefined;
     try {
       const catalog = await post<KitCatalog>(project, "list");
       if (mine !== turn || disposed) return;
-      if (retitle && kit) {
-        const before = translatedView(kit, view.importing);
-        setSkillScenes(catalog.scenes ?? []);
-        updateKitWords(kit, catalog);
-        globalThis.molisWorkRetitleRegion?.(body, before, translatedView(kit, view.importing));
-        return;
-      }
       setSkillScenes(catalog.scenes ?? []);
       kit = kitOf(catalog);
       if (followLink) {
@@ -62,24 +53,9 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): () => void 
       }
     } catch (cause) {
       if (mine !== turn || disposed) return;
-      if (retitle && kit) { requestedLanguage = undefined; say((cause as Error)?.message || readText("workbench.kit.host-did-not-respond"), "danger"); return; }
       failure = cause;
     }
     if (mine === turn) draw();
-  }
-
-  function translatedView(source: Kit, importing: View["importing"]): string {
-    if (importing) return importPanel(source, project, importing);
-    const ids = [...body.querySelectorAll<HTMLElement>('[data-kit-act="pack"]')].map(row => row.dataset.kitV);
-    const packs = ids.flatMap(id => source.catalog.packs.find(pack => pack.pack_id === id) ?? []);
-    if (view.workshop) return writing.workshop() ?? "";
-    const result = kitMarkup(source, view, pluginsHref, packs, false, writing.asking(), writing.strip()), region = document.createElement("div");
-    region.innerHTML = result.html;
-    if (result.entry?.kind === "skill") {
-      const box = region.querySelector<HTMLElement>("[data-kit-skill]")!;
-      drawSkill(box, result.entry, project, notice, () => {}, writing.decorate);
-    }
-    return region.innerHTML;
   }
 
   // ---------- drawing ----------
@@ -189,10 +165,6 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): () => void 
   listenForImports(root, project, view, () => !disposed, focus => draw(focus), say);
   draw();
   void load().then(() => { if (!disposed) return writing.fromAddress(); });
-  return () => {
-    const language = selectedLanguage();
-    if (language !== requestedLanguage && root.getClientRects().length) void load(true);
-  };
 }
 
 /** A file chosen to import is read into the import panel; a picked part of it is kept for applying. */

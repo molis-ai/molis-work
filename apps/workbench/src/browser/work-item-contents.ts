@@ -366,7 +366,6 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
     if (detail?.open && detail.tab === "item-contents") void load();
   });
 
-  document.addEventListener("molis-work:language-changed", () => paint());
   paint();
   return { load, openPickObject, openHoldDialog };
 }

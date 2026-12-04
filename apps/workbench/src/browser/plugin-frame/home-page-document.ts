@@ -493,7 +493,6 @@ export async function mountHomePageFrame(options: {
     attributes: true,
     attributeFilter: ["data-theme", "data-resolved-theme", "data-density", "data-ui-skin", "data-ui-font", "data-ui-mono", "lang", "dir"],
   });
-  document.addEventListener("molis-work:language-changed", syncLocale);
   const headObserver = new MutationObserver(syncAppearanceSheet);
   if (document.head) headObserver.observe(document.head, { childList: true, attributes: true, subtree: true, attributeFilter: ["href"] });
 
@@ -508,7 +507,6 @@ export async function mountHomePageFrame(options: {
     abort.abort();
     themeObserver.disconnect();
     headObserver.disconnect();
-    document.removeEventListener("molis-work:language-changed", syncLocale);
     try { channel.port1.close(); } catch { /* ignore */ }
     iframe.remove();
     void globalThis.molisWorkRequest(`${options.routePrefix}/api/home-pages/session/${encodeURIComponent(options.pageSessionId)}`, {

@@ -10,7 +10,7 @@ import { scheduleRunsActions, SCHEDULE_OPERATION_WAKEUP, SCHEDULE_REMINDER_WAKEU
 import { scheduleErrors } from "./error.js";
 import { SCHEDULE_PLUGIN_ID, SCHEDULE_PROJECT_PLUGIN_ID } from "./manifest.js";
 import { getScheduledOperation, saveScheduledOperation, scheduledOperationForJob } from "./operations.js";
-import { getScheduleReminder } from "./reminders.js";
+import { getScheduleReminder, markScheduleReminderSkipped } from "./reminders.js";
 import { getScheduleConversationTask, setScheduleConversationTaskEnabled, type ScheduleTaskDatabase } from "./tasks.js";
 import { nextDailyLocalDue } from "./calendar.js";
 
@@ -75,7 +75,8 @@ export async function noteMissedWakeup(db: ScheduleTaskDatabase, input: Schedule
 
 /**
  * A one-time task, reminder or operation left behind a missed run that is over (skipped, by the person or on its own), ended as 跳过 ends it.
- * Only while it is still set for the time that was missed: one the person has moved to another time is theirs to keep.
+ * Only while it is still set for the time that was missed: one the person has moved to another time is theirs to keep. A reminder is not
+ * removed: it stays on Schedule's list marked skipped, and can be set for a new time there.
  */
 /** Whether a task, reminder or operation was ended. */
 function endOnce(db: ScheduleTaskDatabase, kind: MissedKind, ref: string, dueAt: string, nowMs = Date.now()): boolean {
@@ -89,8 +90,11 @@ function endOnce(db: ScheduleTaskDatabase, kind: MissedKind, ref: string, dueAt:
     }
     return false;
   }
-  if (kind === "reminder" && still(getScheduleReminder(db, ref))) {
-    db.prepare("DELETE FROM schedule_plugin_reminders WHERE id = ?").run(ref);
+  if (kind === "reminder") {
+    // Kept on the list, marked skipped, so the person can set it for a new time; marked once, so a later round changes nothing.
+    const reminder = getScheduleReminder(db, ref);
+    if (!reminder || !still(reminder) || reminder.skippedAt) return false;
+    markScheduleReminderSkipped(db, reminder, new Date(nowMs).toISOString());
     return true;
   }
   if (kind === "operation") {

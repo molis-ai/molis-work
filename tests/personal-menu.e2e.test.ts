@@ -382,6 +382,8 @@ for (const intent of ['switch', 'logout'] as const) test(`ASR-04 ${intent} asks 
     const original=window.fetch.bind(window), Source=window.EventSource;
     const probe=window.preparationProbe={confirm:false,asked:[],acks:0,cancels:0,sent:0};
     window.confirm=message=>{probe.asked.push(message);if(probe.confirm)probe.dwell?.();return probe.confirm;};
+    // A Cache write that never lands, before the page wraps Cache.put for its account (account-cache.ts).
+    const put=Cache.prototype.put;Cache.prototype.put=function(request,response){return String(request).endsWith('/stuck-draft')?new Promise(()=>{}):put.call(this,request,response);};
     window.open=()=>({closed:false,opener:null,location:{replace(){}},close(){this.closed=true;}});
     window.EventSource=function(url,options){
       if(new URL(url,location.href).pathname==='/api/personal/events')return probe.events={close(){}};
@@ -404,12 +406,12 @@ for (const intent of ['switch', 'logout'] as const) test(`ASR-04 ${intent} asks 
   }`},sessionId);
   await navigate(()=>command('Page.navigate',{url:origin+'/projects/'+projectId+'/'},sessionId));
   await waitFor("document.querySelector('[data-personal-name]')?.textContent==='Alice' && window.preparationProbe.events");
-  // An input that saves to its own store hands a save that never settles; nothing else on the page is unsaved. The page's deadline
+  // An input that saves to the page's draft cache hands a Cache write that never lands; nothing else on the page is unsaved. The page's deadline
   // is shortened to now; the 30 seconds other windows have to answer (account-cohort.ts) are kept, and the person going ahead
   // reads the question for longer than that: every such wait already running is overdue the moment they answer, as a real
   // confirm leaves it.
   await evaluate(`(() => {
-    document.addEventListener('molis-work:draft-flush', event => event.detail.waitUntil(new Promise(() => {})));
+    document.addEventListener('molis-work:draft-flush', event => event.detail.waitUntil(caches.open('molis-plugin-page:probe:drafts').then(cache => cache.put('/stuck-draft', new Response('typed')))));
     const later = window.setTimeout, stop = window.clearTimeout, armed = new Map();
     window.setTimeout = (job, wait, ...rest) => {
       if (wait !== 30000) return later(job, wait === 10000 ? 0 : wait, ...rest);
@@ -427,6 +429,7 @@ for (const intent of ['switch', 'logout'] as const) test(`ASR-04 ${intent} asks 
   assert.deepEqual(await evaluate("window.preparationProbe.asked"),[late],"the person is asked once, about text that has not finished saving");
   assert.deepEqual(await evaluate("[window.preparationProbe.acks, window.preparationProbe.sent]"),[0,0],"cancelling keeps account A: nothing is acknowledged or sent");
   assert.equal(await evaluate("document.querySelector('[data-account-transition-notice]').hidden"),true,"editing is available again");
+  assert.equal(await evaluate("[...document.body.children].some(node => node.inert)"),false,"the page lock is released");
   await waitFor(`!document.querySelector('[data-personal-action=${intent}]')?.disabled`);
   await evaluate("window.preparationProbe.confirm=true");
   await click(`[data-personal-action=${intent}]`);

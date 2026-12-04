@@ -22,7 +22,8 @@ export interface UiPageDrafts {
  * seconds); a promise still pending then counts as unsaved: a reload, an account switch and a sign-out each ask the person once
  * before going on without it, and cancelling keeps the page and the account as they are. A later result is ignored. A
  * listener sets no timer of its own. In a plugin frame, call `host.drafts.write` synchronously inside the listener: drafts close once
- * the dispatch returns, and a failed `host.drafts` write refuses the switch as a draft that could not be saved.
+ * the dispatch returns. A failed `host.drafts` write stops the switch and says so, ready to try again: an account switch or sign-out
+ * as a draft that could not be saved, a language switch as a language that could not change.
  */
 export interface UiDraftFlushDetail {
   waitUntil(promise: Promise<unknown>): void;

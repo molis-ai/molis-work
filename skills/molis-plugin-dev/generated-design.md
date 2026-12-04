@@ -23,7 +23,7 @@
 - 合计、统计由 query 返回一个对象（数字字段 + 分类明细列表），分类的取值放进列表，不要做成字段名。
 - effects 只写真正用到的：自己的存储、以及本操作真正调用的平台能力。
 - 要写文档或存成果、把东西放进 Feed 时，用能力清单里对应插件的动作：写文档用 `pages.create` / `pages.update`，把文档存成成果用 `pages.promote`，读成果用 `artifacts.read`，放进 Feed 用 `feed.content.receive`。effects 里不写 `events` 或 `artifacts`。
-- 要访问外部网站（天气、汇率这类公开接口）时，在那个操作的 effects 里写 `networkDomains`，列出确切域名（`api.open-meteo.com`），安装时由用户逐个批准；只能用 https。安装前（检查、验收、试用）只会真的读取（GET）批准的网站，写入由替身代答；网站的内容每天在变，例子只检查结果的结构，验收检查插件保存下来或显示出来的文字里一定会有的部分（例如"最高"）。
+- 要读外部网站（天气、汇率这类公开页面）时，Manifest 声明 `materials:fetch`，用 `context.services.materials.readSource(url)` 读；用户同意后能读任何公开网页，只能用 https，想限定站点就给 `allowedDomains`（`["api.open-meteo.com"]`）。网站的内容每天在变，例子只检查结果的结构，验收检查插件保存下来或显示出来的文字里一定会有的部分（例如"最高"）。
 - 会产生费用或有配额的能力（例如调用模型）只放在由用户点按钮触发的 command 里，把结果存下来，再由 query 列出；不放在打开页面就会运行的 query 里。
 - 要按时自动做的事（每天汇总、每周整理）：设计一个做这件事的 command（返回 `text` 给人看，并把结果存下来），再设计一个让用户设定时间的 command，它调用 `schedules.add` 定时运行前一个；结果要进收件箱就传 `inbox: true`。只是到点提醒用户、不需要运行插件代码的，用 `reminders.add`。
 

@@ -65,7 +65,6 @@ export interface PageInstallView {
   permissions: PageInstallPermission[];
   jobs: Array<{ reason: string }>;
   secrets: Array<{ name: string; saved: boolean }>;
-  network: string[];
 }
 
 /** The person's own action client for one press in the sheet: stamped as theirs (S-58), fenced by the page at every authority check and effect. */
@@ -159,7 +158,6 @@ export async function pagePackageInstall(
       })),
       jobs: shown.preview.jobs.map((job) => ({ reason: job.reason })),
       secrets: shown.secrets ?? [],
-      network: [...(shown.effects.networkDomains ?? [])],
     };
   }
   if (

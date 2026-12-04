@@ -438,7 +438,10 @@ async function hostWithProject(home: string, fixture: Awaited<ReturnType<typeof 
   };
   /** The partition members the person switched off here (「停用」), as the catalog keeps them, read while this Host is open. */
   const switchedOff = () => catalog({ homeDirectory: home }, opened => opened.disabledPartitionPlugins(projectId));
-  return { control, generated, switchOff, switchOn, switchedOff, caller: here, get host() { return host; }, reopen() { host = open(); return host; } };
+  /** Writes the package's partition membership straight into the catalog this Host holds, as a membership `set` does before it refreshes. */
+  const member = (enabled: boolean) => catalog({ homeDirectory: home }, opened => opened.setProjectPlugin(projectId, 'test-user', { plugin_id: fixture.release.pluginId, enabled,
+    expected_revision: opened.projectPluginMembershipWithRevision(projectId).revision }));
+  return { control, generated, switchOff, switchOn, switchedOff, member, caller: here, get host() { return host; }, reopen() { host = open(); return host; } };
 }
 
 test('a disabled installation switches versions and stays disabled, before and after a restart, and enable starts the version it is on', mac, async () => {
@@ -525,6 +528,35 @@ test('UPP-21 S-partition-isolation a signed package follows the membership read 
     assert.equal(await generated(host), 0, 'the next request after binding reads the 「停用」: nothing of it is offered');
     assert.deepEqual(listed(await control(host)), ['disabled'], 'the bound catalog reads the 「停用」 and keeps it off');
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+// P1-10: a membership `set` and a read of the partition both refresh the installed plugins (`refreshPublicActions`). When the read reaches the
+// member first and starts it, the `set` that arrives meanwhile waits for that start instead of passing it by, so it never returns before the
+// member it brought back runs. The gate is the package's own sandbox child: the second refresh is issued the moment the first one spawns it.
+test('P1-10 a refresh that reaches an installation another refresh is starting returns only once that start has finished', mac, async t => {
+  const home = await mkdtemp(join(tmpdir(), 'installed-refresh-join-'));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  const fixture = await cataloguedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
+  const states = (installed: Awaited<ReturnType<typeof rig.control>>) => installed.installations().filter(row => row.pluginId === fixture.release.pluginId).map(row => row.state);
+  try {
+    const installed = await rig.control();
+    assert.deepEqual(states(installed), ['running']);
+    await rig.member(false); await installed.refreshPublicActions();
+    assert.equal(await rig.generated(), 0, 'taken out of the partition, it offers nothing here');
+    await rig.member(true);
+    let spawned!: () => void;
+    const starting = new Promise<void>(resolve => { spawned = resolve; });
+    const prototype = ChildProcess.prototype as ChildProcess & { spawn(options: { args: readonly string[] }): void };
+    const spawnChild = prototype.spawn;
+    t.mock.method(prototype, 'spawn', function(this: ChildProcess, options: { args: readonly string[] }) { spawned(); return Reflect.apply(spawnChild, this, [options]); });
+    const read = installed.refreshPublicActions();
+    await starting;
+    await installed.refreshPublicActions();
+    assert.deepEqual(states(installed), ['running'], 'the refresh that came second returns with the member running, not while the first one is still starting it');
+    await read;
+    t.mock.restoreAll();
+    assert.equal(await rig.generated(), 3, 'and its actions are offered again');
+  } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
 test('a version of a disabled installation that uses more is approved as its package declares it: the approval moves with the version', mac, async () => {

@@ -3897,6 +3897,7 @@
     "workbench.model-provider-setup.check-did-not-finish-code": "確認を完了できませんでした（{code}）。",
     "workbench.model-provider-setup.choose-saved-connection-enter-new-api-key-not": "保存済みの接続を選ぶか、新しいAPIキーを入力してください（両方は指定できません）。",
     "workbench.model-provider-setup.chosen-connection-unavailable": "選択した接続は利用できません。",
+    "workbench.model-provider-setup.connection-bound-pinned-reach-origin-create-new-connection": "この接続は{pinned}に固定されています。{origin}に接続するには新しい接続を作成してください。",
     "workbench.model-provider-setup.connection-check-did-not-pass-so-nothing-was": "接続確認に失敗したため未保存です。{reason}入力内容は残っているため修正して再保存してください。",
     "workbench.model-provider-setup.connection-used-elsewhere-pinned-reach-origin-create-new": "この接続は{pinned}に固定され、ほかでも使われています。{origin}に接続するには新しい接続を作成してください。",
     "workbench.model-provider-setup.could-not-connect-address-check-base-url-network": "このアドレスに接続できませんでした。Base URL・ネットワーク・プロキシをご確認ください。",

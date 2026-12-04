@@ -283,6 +283,14 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
     assert.equal(activated.function.version, 1);
     assert.deepEqual(record(), earlier, "the rule the binding had before is left as it was");
     assert.deepEqual(await scenes.runScene(caller, scene, activated.binding_id, { note_id: "note-1" }), { content: "真实插件待审笔记", state: "ack" });
+    // Coming back to the third step redraws the use from its owner: switched off elsewhere while the page showed another step, it reads as off.
+    await click('[data-functions-step="look"]');
+    store.db.prepare("UPDATE fixture_review_bindings SET value = ?, revision = ? WHERE id = ?").run(JSON.stringify({ ...activated, revision: undefined, enabled: false }), randomUUID(), storageKey(scene));
+    await click('[data-functions-step="use"]');
+    await waitFor(`!!document.querySelector('${enableButton}') && !document.querySelector('${disableButton}')`);
+    await click(enableButton); await waitFor(`!!document.querySelector('${disableButton}')`);
+    const reenabled = current(scene)!;
+    assert.equal(reenabled.enabled, true);
 
     // A rule in use is not moved to another scene by a save: the pick stays on the page with the reason, and the rule as saved stays in effect.
     // Making it unfinished first is refused the same way, so there is no way round in steps; turning the use off first is how it moves.
@@ -298,7 +306,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
     assert.match(moved.note, /正在别的用途里使用/, "the reason is said");
     assert.equal(moved.picked, sceneId + ".other", "the pick stays on the page");
     assert.deepEqual(withFunctionsService(homeDirectory, service => service.get(oneStep.id), functions), inUse, "the rule as saved stays in effect");
-    assert.equal(current(scene)?.revision, activated.revision);
+    assert.equal(current(scene)?.revision, reenabled.revision);
     await click('[data-functions-step="fn"]');
     await fill('[data-functions-instructions]', "");
     await waitFor("document.querySelector('[data-functions-save-status]')?.textContent === '未保存 · 还没填完'");

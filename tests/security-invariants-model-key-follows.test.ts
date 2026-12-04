@@ -82,6 +82,29 @@ test("S-model-key-follows a connection a binding holds keeps its pin, through th
   assert.equal(p.pin(), here.origin);
 });
 
+test("S-model-key-follows a saved connection pinned elsewhere is not this provider's key: picking it for a new address is refused at list, check and save", { timeout: 60_000 }, async t => {
+  const h = await followHome(t);
+  const [here, elsewhere, there] = [await h.site(), await h.site(), await h.site()];
+  const p = await savedProvider(h, "p", here);
+  // A key nothing uses any more, pinned to another site: what a released provider leaves behind, still listed on the page.
+  const orphan = h.store(s => {
+    const created = s.createToken({ serviceId: "model-api", displayName: "orphan", token: goodKey });
+    s.assertTarget(created.connection_id, "model-api", elsewhere.baseUrl);
+    return created.connection_id;
+  });
+  const orphanPin = () => h.store(s => s.targetOrigin(orphan));
+  const pinnedElsewhere = refused(400, /^这条连接已绑定 [^，]+；要访问 .+，请新建连接$/u);
+  for (const provider of ["p", "n"]) {
+    await assert.rejects(h.list(provider, { base_url: there.baseUrl, api_format: "openai-chat-completions", connection_id: orphan }), pinnedElsewhere, `${provider}: list`);
+    await assert.rejects(h.save(provider, form(there.baseUrl, { display_name: provider, connection_id: orphan, check_connection: true })), pinnedElsewhere, `${provider}: check`);
+    await assert.rejects(h.save(provider, form(there.baseUrl, { display_name: provider, connection_id: orphan, check_connection: false })), pinnedElsewhere, `${provider}: save`);
+  }
+  assert.equal(there.requests.length, 0, "nothing reached the new address");
+  assert.equal(elsewhere.requests.length, 0);
+  assert.equal(orphanPin(), elsewhere.origin, "the pin did not move");
+  assert.equal(p.pin(), here.origin);
+});
+
 test("S-model-key-follows only the person's page moves a key: a save without the page's control token is refused and moves nothing", { timeout: 60_000 }, async t => {
   const h = await followHome(t);
   const [here, there] = [await h.site(), await h.site()];

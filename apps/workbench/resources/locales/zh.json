@@ -4037,6 +4037,7 @@
     "workbench.model-provider-setup.check-did-not-finish-code": "检查没有完成（{code}）。",
     "workbench.model-provider-setup.choose-saved-connection-enter-new-api-key-not": "请只选择已有连接，或填写新的 API Key",
     "workbench.model-provider-setup.chosen-connection-unavailable": "所选连接不可用",
+    "workbench.model-provider-setup.connection-bound-pinned-reach-origin-create-new-connection": "这条连接已绑定 {pinned}；要访问 {origin}，请新建连接",
     "workbench.model-provider-setup.connection-check-did-not-pass-so-nothing-was": "连接检查没有通过，所以没有保存。{reason} 填写的内容还在，改好后可以再保存。",
     "workbench.model-provider-setup.connection-used-elsewhere-pinned-reach-origin-create-new": "这条连接已绑定 {pinned}，别处还在用它；要访问 {origin}，请新建连接",
     "workbench.model-provider-setup.could-not-connect-address-check-base-url-network": "连不上这个地址。检查 Base URL、网络或代理。",

@@ -4371,6 +4371,7 @@
     "workbench.model-provider-setup.check-did-not-finish-code": "The check did not finish ({code}).",
     "workbench.model-provider-setup.choose-saved-connection-enter-new-api-key-not": "Choose a saved connection, or enter a new API key, not both.",
     "workbench.model-provider-setup.chosen-connection-unavailable": "The chosen connection is unavailable.",
+    "workbench.model-provider-setup.connection-bound-pinned-reach-origin-create-new-connection": "This connection is bound to {pinned}. To reach {origin}, create a new connection.",
     "workbench.model-provider-setup.connection-check-did-not-pass-so-nothing-was": "The connection check did not pass, so nothing was saved. {reason} What you entered is still here; fix it and save again.",
     "workbench.model-provider-setup.connection-used-elsewhere-pinned-reach-origin-create-new": "This connection is bound to {pinned} and is also used elsewhere. To reach {origin}, create a new connection.",
     "workbench.model-provider-setup.could-not-connect-address-check-base-url-network": "Could not connect to this address. Check the Base URL, network or proxy.",

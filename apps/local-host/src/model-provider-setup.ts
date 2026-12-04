@@ -77,15 +77,21 @@ function assertSaveable(catalog: MolisWorkProjectCatalog, save: ModelProviderSav
 
 /**
  * Whether the person's change of a provider's address may take its saved key along (user decision 108, 2026-12-04). Only the
- * settings page's own routes ask, for the person who changed the address on the form: a key pinned to another origin follows the
- * provider there, unless something else relies on it at the old one (another provider keeps the same key, or a binding holds its
- * connection), and then the person makes a new connection, as before. Throws the page's words before the key is read; read-only.
- * Switching to another account's key (`model-provider-switch.ts`) and every other pin (`assertTarget`) are not this.
+ * settings page's own routes ask, for the person who changed the address on the form. Only this provider's own key follows:
+ * the connection it uses now, pinned to the origin of the address it was saved with. Any other saved connection pinned
+ * elsewhere (one released by another provider, or picked on the form) stays where it is pinned, as `assertTarget` keeps it.
+ * The own key also stays when something else relies on it at the old address (another provider keeps the same key, or a
+ * binding holds its connection). Either way the person makes a new connection, as before. Throws the page's words before the
+ * key is read; read-only. Switching to another account's key (`model-provider-switch.ts`) and every other pin are not this.
  */
 export function assertModelKeyMayFollow(catalog: MolisWorkProjectCatalog, store: ConnectorConnectionStore,
   connection: { connection_id: string; credential_ref: string | null }, providerId: string, address: string): void {
   const pinned = store.targetOrigin(connection.connection_id), origin = new URL(address).origin;
   if (!pinned || pinned === origin) return;
+  const own = catalog.models.get(providerId);
+  if (!own || own.credential_ref !== connection.credential_ref || new URL(own.base_url).origin !== pinned) {
+    throw new Error(uiText.text("workbench.model-provider-setup.connection-bound-pinned-reach-origin-create-new-connection", { pinned, origin }));
+  }
   const shared = store.held(connection.connection_id) || catalog.models.list()
     .some((provider) => provider.provider_id !== providerId && provider.credential_ref === connection.credential_ref);
   if (shared) throw new Error(uiText.text("workbench.model-provider-setup.connection-used-elsewhere-pinned-reach-origin-create-new", { pinned, origin }));

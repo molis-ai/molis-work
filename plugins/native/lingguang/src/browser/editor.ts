@@ -65,6 +65,8 @@ export function installEditor(page: LingguangPage): void {
     el.saveStatus.dataset.failed = String(failed);
     el.saveStatus.dataset.mwState = state;
     el.saveRetry.hidden = !failed;
+    // The title and body save themselves, so a reload (a language switch) loses nothing there, unless a save failed.
+    el.workbench.querySelector('[data-lingguang-pane="editor"]')?.toggleAttribute("data-draft-kept", !failed);
     page.publishContext(failed || state !== "saved");
   };
 

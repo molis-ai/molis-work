@@ -3,8 +3,6 @@ import { existsSync, lstatSync, mkdtempSync, readdirSync, realpathSync, renameSy
 import { join } from "node:path";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type HomePluginDatabaseDeclaration, type HomeStoreDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { reservedHomeName } from "./sandbox-home-names.js";
-import { openHomePluginDatabaseConnection } from "./plugin-database.js";
 import { inspectPluginHomeSchema, pluginProjectDatabaseErrors, type PluginProjectSchemaInspector } from "@molis-ai/molis-work-plugin-runtime";
 import { checkSqliteBaselineVersion, sqliteVersionRefusal, readStorageSpace, readDatabaseSpace, STORAGE_SPACE_SCHEMA_SQL, describeSqliteBaseline, describeSqliteSchema, homeSqlitePath, listSqliteObjects, snapshotFileStat, openBaselineHomeSqlite, openHomeSqliteFile, openReadOnlyHomeSqlite, type HomeStoreRegistry, type SqliteBaseline, type SqliteBaselineDatabase, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 
@@ -99,7 +97,6 @@ const INSTALLER_DIRECTORIES: readonly string[] = ["config", "bin", "releases"];
 
 /** Who holds a top-level name of the Home: a registered store, a store registered inside it, or the installer. */
 function holderOf(name: string, reserved: HomeStoreRegistry): string | undefined {
-  if (reservedHomeName(name)) return "平台为沙箱插件的图片连接和模型设置保留的名字前缀";
   const store = reserved.get(name) ?? reserved.stores.find(candidate => candidate.path.startsWith(`${name}/`));
   if (store) return `${store.owner} 的 ${store.path}`;
   return INSTALLER_DIRECTORIES.includes(name) ? "安装器的目录" : undefined;
@@ -117,31 +114,9 @@ const homeInspector: PluginProjectSchemaInspector = {
   shape: db => describeSqliteSchema(db),
 };
 
-/** SQL Worker only: the shared DDL rules, with no project's root-row exception. */
-export function validateInstalledSandboxHomeSchema(declaration: HomePluginDatabaseDeclaration): void {
+/** A partition library's schema as a package declares it, checked at install against the shared DDL rules on a scratch database in memory. */
+export function validateInstalledHomeSchema(declaration: HomePluginDatabaseDeclaration): void {
   inspectPluginHomeSchema(declaration, homeInspector);
-}
-
-/** SQL Worker only: the existing ledger owner still controls both first creation and every reopen. */
-export function initializeInstalledSandboxHomeLibrary(home: string, owner: InstalledLibraryOwner,
-  declaration: HomePluginDatabaseDeclaration, reserved: HomeStoreRegistry): void {
-  validateInstalledSandboxHomeSchema(declaration);
-  openInstalledPluginLibrary(home, owner, declaration, reserved, created => {
-    if (!created) {
-      if (!existsSync(homeSqlitePath(home, declaration.store_name))) throw installedLibraryErrors.shape_mismatch("已有归属记录的 Home 库文件缺失，不会重放初始化");
-      const inspection = openReadOnlyHomeSqlite(home, declaration.store_name);
-      try {
-        const found = Number(inspection.prepare("PRAGMA user_version").get()?.user_version);
-        if (found !== declaration.version) throw sqliteVersionRefusal(homeSqlitePath(home, declaration.store_name), found, declaration.version, home);
-        if (!matchesScopedLibrary(inspection, declaration, home) || listSqliteObjects(inspection).some(object => object.type === "trigger" || object.type === "view")) {
-          throw installedLibraryErrors.shape_mismatch("已有归属记录的 Home 库结构不符，不会重放初始化");
-        }
-      } finally { inspection.close(); }
-    }
-    const db = created ? openHomePluginDatabaseConnection(home, declaration) : openHomeSqliteFile(homeSqlitePath(home, declaration.store_name));
-    try { db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 1000;"); return db; }
-    catch (error) { db.close(); throw error; }
-  }).close();
 }
 
 /** One local attempt, not an approval or a persistent schema ticket. No write lock survives this snapshot. */

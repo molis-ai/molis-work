@@ -77,12 +77,12 @@ test("RAC-2621.4 a page key nothing registers has no page, framed or not, even a
         const response = await fetch(`${served.origin}/plugins/${key}${query}`);
         const text = await response.text();
         assert.equal(response.status, 404, `${key}${query}: there is no such page`);
-        assert.ok(!text.includes('"mode":"installed"') && !text.includes("page_id"), `${key}${query}: no installed page and no page token is given out`);
+        assert.ok(!text.includes('"mode":"code"') && !text.includes("page_id"), `${key}${query}: no installed page and no page token is given out`);
       }
     }
     // A built-in Home plugin answers with its own page, which has its own page token and frames no package.
     const builtin = await (await fetch(`${served.origin}/plugins/work-brief?frame=workbench`)).text();
-    assert.ok(!builtin.includes('"mode":"installed"') && !builtin.includes("?frame=workbench"), "the answer is not an installed package's page");
+    assert.ok(!builtin.includes('"mode":"code"') && !builtin.includes("?frame=workbench"), "the answer is not an installed package's page");
   } finally { await served.close(); await host.close(); }
 });
 

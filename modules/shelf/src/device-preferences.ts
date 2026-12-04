@@ -1,5 +1,5 @@
-import { assertSandboxJson, canonicalJsonText, type SettingSnapshot, type SettingsOwnerScope, type SettingsTransaction } from "@molis-ai/molis-work-plugin-sdk";
-import type { SandboxJson } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import { assertJson, canonicalJsonText, type SettingSnapshot, type SettingsOwnerScope, type SettingsTransaction } from "@molis-ai/molis-work-plugin-sdk";
+import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { ShelfAiPorts, ShelfDeviceSettings } from "./contract.js";
 import { saveCatalog, type CatalogFile, type ShelfCatalogAccess } from "./catalog.js";
 import { shelfErrors } from "./errors.js";
@@ -11,10 +11,10 @@ function requireKey(key: string): ShelfPreferenceKey {
   return key;
 }
 
-function valueOf(settings: ShelfDeviceSettings, key: ShelfPreferenceKey): SandboxJson {
+function valueOf(settings: ShelfDeviceSettings, key: ShelfPreferenceKey): JsonValue {
   const fields = SHELF_PREFERENCE_FIELDS[key];
   const value: unknown = fields.length === 1 ? settings[fields[0]] ?? {} : Object.fromEntries(fields.map(field => [field, settings[field]]));
-  assertSandboxJson(value, (_kind, message) => { throw shelfErrors.invalid_file(message); });
+  assertJson(value, (_kind, message) => { throw shelfErrors.invalid_file(message); });
   return value;
 }
 

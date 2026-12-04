@@ -3,7 +3,7 @@ import { ACTION_SUBJECT_SCHEMA, inputSchemaFor, type ActionReference, type Actio
 import { BLUEPRINT_PART_ORIGIN_SCHEMA, type BlueprintPartOrigin } from "./blueprint-source.js";
 import { objectSchema } from "./object-schema.js";
 import type { PluginRequirementDeclaration } from "./plugin-manifest.js";
-import type { SandboxJson, SandboxSchema } from "./plugin-sandbox.js";
+import type { JsonSchema, JsonValue } from "./json.js";
 import type { SettingLayer } from "./settings.js";
 import type { TextRef } from "./ui-text.js";
 
@@ -32,9 +32,9 @@ export type BlueprintProposal =
   | { kind: "capability"; requires: PluginRequirementDeclaration }
   | { kind: "skill"; skill: { pack: string; skill_id: string }; state: "auto" | "manual" }
   | { kind: "role"; template: RoleTemplate }
-  | { kind: "setting"; key: string; value: SandboxJson }
+  | { kind: "setting"; key: string; value: JsonValue }
   | { kind: "connection"; category: string; purpose: TextRef }
-  | { kind: "content"; type: string; body: SandboxJson };
+  | { kind: "content"; type: string; body: JsonValue };
 
 type OwnerActionReference = Pick<ActionReference, "capability_id" | "version">;
 
@@ -42,7 +42,7 @@ type OwnerActionReference = Pick<ActionReference, "capability_id" | "version">;
 export interface AdoptsDeclaration {
   type: string;
   title: TextRef;
-  schema: SandboxSchema;
+  schema: JsonSchema;
   adopt: OwnerActionReference;
   read: OwnerActionReference;
   revert?: OwnerActionReference;
@@ -56,7 +56,7 @@ export type ContentAdoptionSelection =
   | { kind: "create" }
   | { kind: "reuse" | "update"; subject: ActionSubject; expected_revision: AdoptionRevision };
 
-export interface ContentAdoptionInput<Body = SandboxJson> {
+export interface ContentAdoptionInput<Body = JsonValue> {
   request_id: string;
   blueprint: BlueprintPartOrigin;
   selection: ContentAdoptionSelection;
@@ -69,26 +69,26 @@ export interface ContentAdoptionResult {
   revision: AdoptionRevision;
 }
 
-export type ContentAdoptionQuery<Body = SandboxJson> =
+export type ContentAdoptionQuery<Body = JsonValue> =
   | { by: "proposal"; type: string; blueprint: BlueprintPartOrigin; body: Body }
   | { by: "subject"; subject: ActionSubject }
   | { by: "request"; operation: "adopt" | "revert"; request_id: string };
 
-export interface ContentAdoptionReadInput<Body = SandboxJson> { queries: ContentAdoptionQuery<Body>[] }
+export interface ContentAdoptionReadInput<Body = JsonValue> { queries: ContentAdoptionQuery<Body>[] }
 
-export type ContentAdoptionCurrent<TValue = SandboxJson> =
+export type ContentAdoptionCurrent<TValue = JsonValue> =
   | { state: "present"; value: TValue; revision: AdoptionRevision; origin: BlueprintPartOrigin | null }
   | { state: "missing" }
   | { state: "unavailable"; reason: string };
 
-export type ContentAdoptionReadResult<TValue = SandboxJson> =
+export type ContentAdoptionReadResult<TValue = JsonValue> =
   | { kind: "proposal"; candidates: Array<{ subject: ActionSubject; current: ContentAdoptionCurrent<TValue> }> }
   | { kind: "subject"; current: ContentAdoptionCurrent<TValue> }
   | { kind: "receipt"; operation: "adopt"; request_id: string; receipt: ContentAdoptionResult; current: ContentAdoptionCurrent<TValue> }
   | { kind: "receipt"; operation: "revert"; request_id: string; receipt: ContentAdoptionRevertResult; current: ContentAdoptionCurrent<TValue> }
   | { kind: "missing"; operation: "adopt" | "revert"; request_id: string };
 
-export interface ContentAdoptionReadOutput<TValue = SandboxJson> {
+export interface ContentAdoptionReadOutput<TValue = JsonValue> {
   results: ContentAdoptionReadResult<TValue>[];
 }
 
@@ -119,10 +119,10 @@ const selection = { oneOf: [
   objectSchema({ kind: { enum: ["reuse", "update"] }, subject: ACTION_SUBJECT_SCHEMA, expected_revision: ADOPTION_REVISION_SCHEMA }),
 ] } as const;
 
-type BodyEnvelope = InferActionInput<SandboxSchema>;
+type BodyEnvelope = InferActionInput<JsonSchema>;
 
 /** The owner supplies just the bounded schema for the proposal's body. */
-export function contentAdoptionInputSchema(body: SandboxSchema): ActionSchema {
+export function contentAdoptionInputSchema(body: JsonSchema): ActionSchema {
   return inputSchemaFor<ContentAdoptionInput<BodyEnvelope>>()(objectSchema({
     request_id: token, blueprint: BLUEPRINT_PART_ORIGIN_SCHEMA, selection, body,
   }));
@@ -133,7 +133,7 @@ export const CONTENT_ADOPTION_RESULT_SCHEMA = objectSchema({
 });
 
 /** Services can add distinct read queries while keeping the common owner's query branches. */
-export function contentAdoptionReadInputSchema(body: SandboxSchema, extraQueries: readonly ActionSchema[] = []): ActionSchema {
+export function contentAdoptionReadInputSchema(body: JsonSchema, extraQueries: readonly ActionSchema[] = []): ActionSchema {
   const branches = [
     objectSchema({ by: { const: "proposal" }, type: token, blueprint: BLUEPRINT_PART_ORIGIN_SCHEMA, body }),
     objectSchema({ by: { const: "subject" }, subject: ACTION_SUBJECT_SCHEMA }),

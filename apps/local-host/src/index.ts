@@ -34,19 +34,12 @@ export { handleCharactersHttp, type CharactersInvoke } from "./characters-http.j
 export { charactersProvider, type CharactersProject } from "./characters-host.js";
 export { openPartitionPluginDatabase, openPluginDatabase } from "./plugin-home-database-client.js";
 export { openPluginProjectLibrary, type ProjectLibrary } from "./plugin-project-library.js";
-export { openSandboxHomeLibrary } from "./plugin-sandbox-home-library.js";
 export { installedLibrarySnapshots } from "./installed-plugin-libraries.js";
 export { pluginImageGenerationFor } from "./plugin-image-generation-service.js";
 export { pluginModelFor } from "./plugin-model-service.js";
-export { forgetSandboxImageBindings, sandboxImageGenerationFor } from "./sandbox-image-generation.js";
+export { forgetPluginImageBindings, pluginImageNamespace } from "./plugin-image-generation-service.js";
 // Only for tests (the installation-bindings invariants); goes with installed-* in wave 3.
-export { forgetSandboxHomeChoicesOf } from "./plugin-installation-cleanup.js";
-export { sandboxModelDeclaration, withSandboxModelSettings } from "./sandbox-model-settings.js";
-export { reservedHomeName, sandboxImageNamespace, sandboxProviderId } from "./sandbox-home-names.js";
-export { exposeInstalledPlugin, exposedActionId, exposedOperationCosts, exposedOperationPolicies, type ExposedOperationPolicy } from "./installed-plugin-exposed-actions.js";
-export { sandboxedPluginDefinition } from "./installed-plugin-sandbox-definition.js";
-// The old studio release shape the installed package runtime still reads; only test fixtures make such packages (installed-release-shape.ts).
-export type { AgentRelease } from "./installed-release-shape.js";
+export { forgetHomeChoicesOf } from "./plugin-installation-cleanup.js";
 export { studioPublisherIdentity } from "./installed-plugin-publisher.js";
 export { createPluginPlatform } from "./plugin-platform.js";
 export { nativePluginReleaseArtifact, registerHostCode } from "./native-plugin-release-artifact.js";
@@ -56,8 +49,6 @@ export { createHostPermissions, hostEnabledPlugins, hostPermissionAnswers, type 
 export { hostBoardPermission } from "./board-permission.js";
 export { BROWSER_SITES_FILE, BrowserSiteDecisions } from "./browser/browser-surfaces.js";
 export { ensureHomeUpgraded, pendingUpgradeUnits, runHomeUpgrade, type HomeUpgradeReport } from "./home-upgrade.js";
-export { recoverArmedInstalledHomeUpgrade } from "./installed-home-upgrade-recovery.js";
-export { commitInstalledDatabaseUpgrade } from "./plugin-sandbox-database-upgrade.js";
 export { planHomeUpgrade, runUpgradeMaintenance, upgradeHomesForMaintenance, type HomeUpgradePlan, type UpgradeMaintenanceMessage, type UpgradeMaintenanceOptions } from "./upgrade-maintenance.js";
 export { configuredModelChoices } from "./configured-models.js";
 export { describePluginTablesRefusal, describeUnavailable, diagnosticId, dismissUpgradeNotice, rollbackHrefFor, upgradeNoticeFor, upgradeRefusal, type UnavailableOwner, type UnavailableReason } from "./home-unavailable-owners.js";
@@ -116,7 +107,6 @@ export { createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
 export { CATALOG_SCHEMA_VERSION, CATALOG_OWNER, CATALOG_UPGRADES, isOwnedCatalogOwner, catalogSchemaCompatibilityError } from "./project-catalog-contract.js";
 export { initializeProjectDatabase, validateManagedProject } from "./managed-project-database.js";
 // A model choice a plugin declares (a sandbox package's, or a test probe's), and the Prologue inference binding behind it.
-export { createConsumerModelConfiguration, type ConsumerModelConfigurationDeclaration } from "./model-configuration.js";
 export { bindPrologueInference } from "./prologue-inference-host.js";
 
 export { ManagedProjectFiles } from "./managed-project-files.js";
@@ -181,13 +171,12 @@ export { runLocalPluginInstall, type LocalPluginInstallInput } from "./plugin-in
 export { pluginInstallProvider } from "./plugin-trust-actions.js";
 export { SkillImportService, localSkillScan, suggestedAppliesTo, type SkillImportPorts } from "./skill-import.js";
 export { SkillAuthoringService, type SkillAuthoringPorts } from "./skill-authoring.js";
-export { readKeptPackage, readSandboxPackage, readSandboxIntegrationPackage } from "./sandbox-package.js";
-export { sandboxedIntegrationDefinition, sandboxIntegrationContribution } from "./sandbox-integration.js";
+export { readKeptPackage } from "./plugin-package.js";
 
-export { SandboxPackageStore } from "./sandbox-package-store.js";
+export { PluginPackageStore } from "./plugin-package-store.js";
 export { HomeConsentLedger } from "./home-plugin-store.js";
 export { installedStageSection } from "./workbench-renderer.js";
-export { createPluginConnectionsPort, createCallConnectionsPort, mayUseInstallationSlot, pluginSlotScope } from "./connector-plugin-requests.js";
+export { createPluginConnectionsPort, mayUseInstallationSlot, pluginSlotScope } from "./connector-plugin-requests.js";
 export { createConnectorSourcePort } from "./connector-source-pull.js";
 export { activateConnectorConnection } from "./connector-activation.js";
 export { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, localOwnerPermissionsOver } from "./local-owner-permissions.js";
@@ -308,7 +297,7 @@ export { ensureProjectPlugins, projectPluginPlatform, projectPluginProblem, refr
 export { existingPartitionPluginHost, partitionChanged, type PartitionPluginInstance } from "./partition-plugin-host.js";
 export { homelessInstallDatabase, installDatabaseOf, pluginInstallRecords } from "./plugin-install-records.js";
 export { assembledPerPartition, openPartitionPluginLibrary, PARTITION_PLUGIN_IDLE_MS, PartitionPluginAssembly, partitionPluginScope, type PartitionPluginAssemblyOptions, type PartitionPluginHandle, type PartitionPluginLease, type PartitionPluginLifecycleEvent, type PartitionPluginScope, type PartitionStopReason, type PartitionWakeReason } from "./partition-plugin-assembly.js";
-export { forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, mainOverviewLibrary, PartitionPlatformServices, partitionOverviewLibraries, runningPartitionPlatformServices, personSettingsInstallations, type OverviewInstallation, type PartitionPlatformServicesOptions } from "./partition-platform-services.js";
+export { forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, mainOverviewLibrary, overviewWriteJoiner, PartitionPlatformServices, partitionOverviewLibraries, runningPartitionPlatformServices, personSettingsInstallations, type OverviewInstallation, type PartitionPlatformServicesOptions } from "./partition-platform-services.js";
 export { onPartitionReminder, REMINDER_LATE_MS, tellPartitionReminder, type PartitionReminder } from "./partition-reminders.js";
 export { openHomePluginStore, readHomePluginInstallations } from "./home-plugin-store.js";
 export { announceConnectionChanged } from "./connection-change-events.js";
@@ -432,7 +421,6 @@ export { startWebProjectSchedulers } from "./web-project-schedulers.js";
 export { reportSqliteVersion, sqliteVersionNotice } from "./sqlite-version-notice.js";
 export { hostLog, captureHostLog, eachListener, logPreviewFailure, logSearchIndexFailure, repeatingFailure, type HostLogEntry, type HostLogField, type HostLogLevel } from "./host-log.js";
 export { PLUGIN_STOP_HOOK_MS } from "./plugin-stop-hook.js";
-export { projectedPermissionDeclarations } from "./installed-permission-projection.js";
 
 
 export { assistantConnectionCheckers } from "./assistant/assistant-connection-authority.js";
@@ -442,7 +430,7 @@ export { handleProjectRecycleHttp } from "./web-project-recycle.js";
 export { bindSavedHistory } from "./saved-history-host.js";
 
 export { directoryForHome, type DirectoryGrantService } from "./plugin-directory-service.js";
-export { DIRECTORY_READ_PERMISSION, HOST_SERVICE_PERMISSIONS } from "./plugin-service-permissions.js";
+export { DIRECTORY_READ_PERMISSION } from "./plugin-service-permissions.js";
 export {
   createVcsInstall, createVcsReadClient, createVcsWriteClient, pluginVcsFor, pluginVcsInstall, spawnVcsProcess, vcsEnvironment,
   VCS_GIT_MINIMUM, VCS_OUTPUT_LIMIT, VCS_READ_TIMEOUT_MS, VCS_WRITE_TIMEOUT_MS,
@@ -514,3 +502,11 @@ export { overviewReadProvider, type OverviewReadPorts } from "./overview-actions
 export { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary } from "./partition-platform-services.js";
 export { assistantSettingActions, assistantSettingOwner } from "./assistant/assistant-settings-actions.js";
 export { HOME_PLATFORM_SURFACE_ROUTES } from "./platform-surface-routes.js";
+export { pluginDatabaseClient } from "./plugin-database-client.js";
+export { EXTENSION_HOST_SILENCE_MS, ExtensionHost, type ExtensionHostOptions } from "./extension-host/extension-host.js";
+export { homeExtensionHost, closeHomeExtensionHost } from "./extension-host/home-extension-host.js";
+export { EXTENSION_HOST_LOG_LINE_CHARS, extensionHostStderrLines } from "./extension-host/stderr-lines.js";
+export { readCodePackage, type CodePackage } from "./code-package.js";
+export { codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";
+export { codeClientKey, codeClientRequest, installedCodeClient } from "./installed-plugin-page.js";
+export { assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, type ExtensionHostLaunch } from "./extension-host/launch.js";

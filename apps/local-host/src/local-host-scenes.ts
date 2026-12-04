@@ -1,5 +1,5 @@
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { subjectOfferCompatibilityReason, type ActionService, type ActionSelection } from "@molis-ai/molis-work-kernel";
+import { sceneMismatchUnavailable, subjectOfferMismatch, type ActionService, type ActionSelection } from "@molis-ai/molis-work-kernel";
 import { sceneConfigurationActions, ActionError, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type ActionSceneView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostSceneClient, LocalHostOptions } from "./local-host-types.js";
 import { hostAuthorityContext, snapshotCaller } from "./local-host-caller.js";
@@ -43,10 +43,10 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
     const directory = judgment && rows.some(needsOffers) ? await loadDirectory() : [];
     const fn = judgment ? directory.find(action => action.capability_id === judgment.capability_id && action.version === judgment.version) : undefined;
     return Promise.all(rows.map(async scene => {
-      const reason = fn && needsOffers(scene)
-        ? subjectOfferCompatibilityReason(fn, directory) : undefined;
+      const mismatch = fn && needsOffers(scene)
+        ? subjectOfferMismatch(fn, directory) : undefined;
       const policy = await host.options.sceneAvailability?.(caller, scene);
-      return { ...scene, ...(reason ? { compatible: false, reason } : {}),
+      return { ...scene, ...(mismatch ? { compatible: false, mismatch } : {}),
         configuration_availability: scene.configuration_availability.available ? policy ?? scene.configuration_availability : scene.configuration_availability,
         availability: scene.availability.available ? policy ?? scene.availability : scene.availability };
     }));
@@ -64,8 +64,8 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
     const scene = raw ? (await withPolicy(caller, [raw], loadDirectory, judgment))[0] : undefined;
     if (!scene) throw new ActionError("actions.scene_missing", "场景不存在或不可访问");
     const availability = configuration ? scene.configuration_availability : scene.availability;
-    if (!availability.available) throw new ActionError(availability.code, availability.reason);
-    if (!scene.compatible) throw new ActionError("actions.scene_incompatible", scene.reason ?? "判断能力与场景不兼容");
+    const refused = !availability.available ? availability : scene.mismatch ? sceneMismatchUnavailable("actions.scene_incompatible", scene.mismatch) : undefined;
+    if (refused && !refused.available) throw new ActionError(refused.code, refused.reason, { kind: refused.kind, text_key: refused.text_key, text_args: refused.text_args });
   };
   const queue = <Result>(id: string, version: number, operation: () => Promise<Result>) => host.queueScene(project, id, version, operation);
   return {
@@ -86,10 +86,10 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
         const source = availableScenes.find(scene => scene.definition.scene_id === use.scene_id && scene.definition.version === use.scene_version
           && scene.provider.provider_id === use.scene_provider_id);
         const fn = actions.find(action => action.capability_id === use.function.capability_id && action.version === use.function.version);
-        const reason = fn && source?.definition.recommendation_source === "subject-offers" ? subjectOfferCompatibilityReason(fn, actions) : undefined;
+        const mismatch = fn && source?.definition.recommendation_source === "subject-offers" ? subjectOfferMismatch(fn, actions) : undefined;
         return { ...use, availability: !use.availability.available ? use.availability
           : source && !source.availability.available ? source.availability
-            : reason ? { available: false as const, code: "actions.binding_invalid", reason } : fn?.availability ?? use.availability };
+            : mismatch ? sceneMismatchUnavailable("actions.binding_invalid", mismatch) : fn?.availability ?? use.availability };
       });
     },
     targets: async (caller, judgment, selection) => {
@@ -109,7 +109,7 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
           : !source ? { available: false as const, code: "actions.scene_missing", reason: "此用途已不存在" } : !source.configuration_availability.available ? source.configuration_availability : disable;
         return { ...target, configuration_availability: configurationAvailability, availability: !target.availability.available ? target.availability
           : !source ? { available: false as const, code: "actions.scene_missing", reason: "此用途已不存在" }
-            : !source.availability.available ? source.availability : !source.compatible ? { available: false as const, code: "actions.scene_incompatible", reason: source.reason ?? "判断与场景不兼容" }
+            : !source.availability.available ? source.availability : source.mismatch ? sceneMismatchUnavailable("actions.scene_incompatible", source.mismatch)
               : !enable.available ? enable : judgment ? fn?.availability ?? { available: false as const, code: "actions.forbidden", reason: "判断能力不可访问" } : target.availability };
       });
     },

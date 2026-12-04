@@ -67,7 +67,7 @@ export function assertInstallIdentity(
   if (ownsDefinition(owners, definition)) {
     // The Host agrees to an owned definition's declarations on its build's behalf: that holds only for code the build runs itself, so a
     // sandboxed definition is never one the Host's code may own (a wiring slip would otherwise agree to a package's default wirings).
-    if (definition.execution === "sandbox") throw pluginErrors.grant_denied("随宿主发布的代码在宿主进程里运行：沙箱定义不能登记成宿主构建拥有的代码");
+    if (definition.execution === "sandbox") throw pluginErrors.grant_denied("随宿主发布的代码在宿主进程里运行：装进来的代码包不能登记成宿主构建拥有的代码");
     return true;
   }
   assertIdUnowned(id, owners);
@@ -77,7 +77,7 @@ export function assertInstallIdentity(
     throw pluginErrors.id_namespace_conflict(`插件 ${id} 是本次发布随包带的，只能从随包的那一份安装`);
   }
   if ((definition.execution ?? "host") === "host" && inProcess && !inProcess.admit.has(definitionOrigin(definition))) {
-    throw pluginErrors.in_process_denied("在宿主进程里运行的代码只给随宿主发布的插件：别处来的插件要装成沙箱定义（开发目录与测试夹具是宿主代码逐个放行的例外）");
+    throw pluginErrors.in_process_denied("在宿主进程里运行的代码只给随宿主发布的插件：别处来的插件要装成代码包，在扩展进程里运行（开发目录与测试夹具是宿主代码逐个放行的例外）");
   }
   assertScopeFitsRuntime(manifest, definition.execution ?? "host", runtimeScope);
   // Looking for this machine's command-line tools is the Host's own code's alone (PG-112, S-79), wherever the code runs.

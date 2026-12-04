@@ -4,11 +4,11 @@ import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/a
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { personalConfigRegistrations, runWithLocale, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { personalConfigRegistrations, pluginImageNamespace, runWithLocale, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { ensureStorageSpace, personalStorageSpace, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { openPersonSettings } from "@molis-ai/molis-work-service-person-settings";
 import { imagesManifest, imagesActions as actions } from "@molis-ai/molis-work-plugin-images";
-import { imageRuntimeFixture, imageTerminal } from "./fixtures/images-runtime.js";
+import { imageRuntimeFixture, imageTerminal, pinImageAccountByCard } from "./fixtures/images-runtime.js";
 
 // W5-01-IMGPORT-01: the actual Host adapter supplies metadata and a revision; credentials remain outside the plugin.
 test("image port inspects without pinning, pins only an authorized binding and hides credentials", async t => {
@@ -20,13 +20,18 @@ test("image port inspects without pinning, pins only an authorized binding and h
   // A connector binding can already exist before an Images configuration: discovery must not pin it.
   withConnectorConnections(f.home, store => store.bind({ scopeId: "home", pluginId: "images", slotId: "existing", serviceId: "image-api", connectionId: account.connection_id }));
   const target = { slot_id: "existing", base_url: f.input.base_url };
-  const before = service.inspect(target); assert.equal(before.available, true);
+  // Nothing bound under Images' own namespace: never usable (decision 98), and inspecting pins nothing.
+  const before = service.inspect(target); assert.equal(before.available, false);
   assert.equal(withConnectorConnections(f.home, store => store.targetOrigin(account.connection_id)), null);
   assert.doesNotMatch(JSON.stringify([service.connections(), before]), new RegExp(secret));
   await assert.rejects(service.bind(target, account.connection_id), { code: "plugin.image_action_required" });
   assert.equal(withConnectorConnections(f.home, store => store.targetOrigin(account.connection_id)), null);
-  const { connection } = await f.client(null).invoke(actions.saveConnection, { ...f.input, auth_connection_id: account.connection_id });
+  // Saving the service pins nothing; the person's choice on the connection card does (RAC-2632).
+  const { connection: saved } = await f.client(null).invoke(actions.saveConnection, f.input);
+  assert.equal(withConnectorConnections(f.home, store => store.targetOrigin(account.connection_id)), null);
+  pinImageAccountByCard(f.home, saved, account.connection_id);
   assert.equal(withConnectorConnections(f.home, store => store.targetOrigin(account.connection_id)), new URL(f.input.base_url).origin);
+  const connection = (await f.client(null).invoke(actions.connections, {})).connections[0]!;
   assert.equal(connection.has_key, true); assert.equal(connection.auth_connection_id, account.connection_id);
   assert.doesNotMatch(readFileSync(f.library()).toString(), new RegExp(secret));
   await assert.rejects(service.generate({ ...target, expected_revision: before.revision, protocol: "openai-images", model: "fixture", prompt: "forbidden" }), { code: "plugin.image_action_required" });
@@ -38,7 +43,8 @@ for (const change of ["disabled", "removed", "disconnected"] as const) test(`W5-
   t.after(() => { if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache(); });
   const f = await imageRuntimeFixture(t);
   const account = withConnectorConnections(f.home, store => store.createToken({ serviceId: "image-api", displayName: "Selected", token: "image-runtime-credential" }));
-  const { connection } = await f.client(null).invoke(actions.saveConnection, { ...f.input, auth_connection_id: account.connection_id });
+  const { connection } = await f.client(null).invoke(actions.saveConnection, f.input);
+  pinImageAccountByCard(f.home, connection, account.connection_id);
   withConnectorConnections(f.home, store => {
     if (change === "disabled") store.setEnabled(account.connection_id, false);
     else if (change === "removed") store.remove(account.connection_id);
@@ -111,10 +117,13 @@ test("a connection replaced after dispatch returns cannot authorize old image by
   } });
   const account = (name: string) => withConnectorConnections(f.home, store => store.createToken({ serviceId: "image-api", displayName: name, token: `test-image-${name}` }));
   const first = account("first"), second = account("second");
-  const { connection } = await f.client(null).invoke(actions.saveConnection, { ...f.input, auth_connection_id: first.connection_id });
+  const { connection } = await f.client(null).invoke(actions.saveConnection, f.input);
+  pinImageAccountByCard(f.home, connection, first.connection_id);
   const { job } = await f.client().invoke(actions.start, { request_id: "replace-after-result", connection_id: connection.id, prompt: "old connection" });
   await entered;
-  await f.client(null).invoke(actions.saveConnection, { ...f.input, id: connection.id, auth_connection_id: second.connection_id });
+  // The person replaces the account on the connection card while the vendor is answering.
+  withConnectorConnections(f.home, store => store.disconnect(first.connection_id));
+  pinImageAccountByCard(f.home, connection, second.connection_id);
   release(); await settled;
   const current = (await f.client().invoke(actions.get, { id: job.id })).job;
   assert.equal(current.status, "running"); assert.deepEqual(current.images, []); assert.equal(current.error, "");
@@ -180,32 +189,16 @@ test("RAC-2002 the port keeps blank refused, counts padding (nothing is trimmed 
   await assert.rejects(service.generate(request({ model: `${WIDE.repeat(200)}a` })), refused);
 });
 
-test("B2R-05/06 a new Agent image job sees another active partition's settings and concurrent account changes keep their owner", async t => {
-  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  let hold = false;
-  const f = await imageRuntimeFixture(t, { context(context) {
-    const generation = context.services!.imageGeneration!;
-    return { ...context, services: { ...context.services!, imageGeneration: { ...generation, async bind(target, account) {
-      if (hold && context.project_id === "project-a") { entered.resolve(); await release.promise; }
-      await generation.bind(target, account);
-    } } } };
-  } });
-  const account = (name: string) => withConnectorConnections(f.home, store => store.createToken({ serviceId: "image-api", displayName: name, token: name + "-test-token" }).connection_id);
-  const one = account("first"), two = account("second");
-  const a = f.client("project-a"), b = f.client("project-b"), agent = f.client("project-b", { audience: "agent", principal: { kind: "assistant" } });
-  const { connection } = await a.invoke(actions.saveConnection, { ...f.input, auth_connection_id: one });
+// B2R-06's concurrent account change is no longer Images' to make: the account is pinned on the platform's connection card (RAC-2632).
+test("B2R-05 a new Agent image job sees another active partition's settings", async t => {
+  const f = await imageRuntimeFixture(t);
+  const one = withConnectorConnections(f.home, store => store.createToken({ serviceId: "image-api", displayName: "first", token: "first-test-token" }).connection_id);
+  const a = f.client("project-a"), agent = f.client("project-b", { audience: "agent", principal: { kind: "assistant" } });
+  const { connection } = await a.invoke(actions.saveConnection, f.input);
+  pinImageAccountByCard(f.home, connection, one);
   await assert.rejects(agent.invoke(actions.connections, {}), { code: "actions.forbidden" });
   const { job } = await agent.invoke(actions.start, { request_id: "other-partition", connection_id: connection.id, prompt: "new service" });
   assert.equal((await imageTerminal(agent, job.id)).status, "succeeded");
-  hold = true;
-  const update = { ...f.input, id: connection.id, auth_connection_id: two };
-  const first = a.invoke(actions.saveConnection, update);
-  try {
-    await entered.promise;
-    await assert.rejects(b.invoke(actions.saveConnection, { ...update, auth_connection_id: one }), { code: "images.connection_changed" });
-  } finally { release.resolve(); }
-  assert.equal((await first).connection.auth_connection_id, two);
-  assert.equal((await b.invoke(actions.connections, {})).connections[0]?.auth_connection_id, two);
 });
 
 test("B2R-06 remote settings notify an active installation after commit and isolate a failing listener", async t => {
@@ -245,7 +238,7 @@ test("B2R-06 remote settings notify an active installation after commit and isol
   } finally { store.close(); }
 });
 
-test("ARF-4 an unfinished account switch or deletion survives restart and refuses dispatch until retried", async t => {
+test("ARF-4 an unfinished deletion survives restart and refuses dispatch until retried", async t => {
   const previous = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();
   t.after(() => { if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache(); });
@@ -259,35 +252,25 @@ test("ARF-4 an unfinished account switch or deletion survives restart and refuse
     } } } };
   } });
   const account = (name: string) => withConnectorConnections(f.home, store => store.createToken({ serviceId: "image-api", displayName: name, token: name + "-test-token" }).connection_id);
-  const a = account("a"), b = account("b"), client = f.client(null);
-  const create = { ...f.input, auth_connection_id: a, create_id: crypto.randomUUID() };
+  const a = account("a"), client = f.client(null);
+  const create = { ...f.input, create_id: crypto.randomUUID() };
   const { connection } = await client.invoke(actions.saveConnection, create);
-  const id = connection.id, update = { ...f.input, id, model: "updated", auth_connection_id: b };
+  pinImageAccountByCard(f.home, connection, a);
+  const id = connection.id, update = { ...f.input, id, model: "updated" };
   const agent = f.client("project-a", { audience: "agent", principal: { kind: "assistant" } });
   const prior = { request_id: "accepted", prompt: "one generation", connection_id: id };
   const { job: accepted } = await agent.invoke(actions.start, prior);
   assert.equal((await imageTerminal(agent, accepted.id)).status, "succeeded");
-  const bound = () => withConnectorConnections(f.home, store => store.binding("home", "images", id)?.connection_id);
-  assert.deepEqual(await client.invoke(actions.saveConnection, create), { connection });
+  const bound = () => withConnectorConnections(f.home, store => store.binding("home", pluginImageNamespace(imagesManifest.plugin_uuid), id)?.connection_id);
+  // The same create request again returns the service as it now is (pinned on the card), and writes nothing.
+  assert.deepEqual((await client.invoke(actions.saveConnection, create)).connection, (await client.invoke(actions.connections, {})).connections[0]);
   failWrite = 2;
-  await client.invoke(actions.saveConnection, { ...f.input, id, auth_connection_id: a, name: "Renamed service" });
-  assert.equal(failWrite, 1, "renaming a service with its existing account is one write of the setting");
+  await client.invoke(actions.saveConnection, { ...f.input, id, name: "Renamed service" });
+  assert.equal(failWrite, 1, "renaming a service is one write of the setting");
   failWrite = 1;
   await assert.rejects(client.invoke(actions.saveConnection, update));
   assert.equal(bound(), a);
   assert.equal((await client.invoke(actions.connections, {})).connections[0]?.model, f.input.model);
-  failWrite = 2;
-  await assert.rejects(client.invoke(actions.saveConnection, update), { code: "images.connection_pending" });
-  assert.equal(bound(), b);
-  await f.platform.supervisor.restart(imagesManifest.plugin_uuid);
-  const [pending] = (await runWithLocale("en", () => client.invoke(actions.connections, {}))).connections;
-  assert.ok(pending);
-  assert.equal(pending.available, false);
-  assert.match(pending.unavailable_reason!, /retry saving/i);
-  assert.equal((await agent.invoke(actions.start, prior)).job.id, accepted.id);
-  await assert.rejects(agent.invoke(actions.start, { ...prior, request_id: "another" }), { code: "images.connection_pending" });
-  await assert.rejects(f.client().invoke(actions.start, { connection_id: id, request_id: "pending", prompt: "pending" }), { code: "images.connection_pending" });
-  assert.equal((await client.invoke(actions.saveConnection, update)).connection.available, true);
   failWrite = 2;
   await assert.rejects(client.invoke(actions.deleteConnection, { id }), { code: "images.connection_pending" });
   assert.equal(bound(), undefined);

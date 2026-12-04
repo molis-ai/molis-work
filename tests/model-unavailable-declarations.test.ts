@@ -9,6 +9,7 @@ import { IMAGES_ACTION_PERMISSIONS, imagesActions } from "@molis-ai/molis-work-p
 import { MolisWorkLocalHost, molisWorkHostProjectReference, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
+import { pinImageAccountByCard } from "./fixtures/images-runtime.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
 // AI entry inventory 7.4: an action that cannot work for want of a model or a connection says so in the directory, so the
@@ -44,17 +45,16 @@ test("generating an image is unavailable to the Assistant until an image service
   await assert.rejects(f.project(AGENT).invoke(imagesActions.start, { request_id: "r1", connection_id: "missing", prompt: "x" }), { code: "actions.connection_required" });
   assert.deepEqual(await f.availability(imagesActions.start.capability_id, USER), { available: true }, "the person's page still gets the chosen service's own reason");
 
-  // A remote service with no key chosen cannot be used, a local one needs none.
+  // A service with no key chosen cannot be used. Images uses only keyed HTTPS services (decision 98): a keyless plain-HTTP local one is
+  // refused at saving and leaves generating unavailable.
   const remote = (await f.personal.invoke(imagesActions.saveConnection, { name: "Remote", api_format: "openai-images", base_url: "https://images.example.com/v1", model: "m" })).connection;
   assert.equal((await f.availability(imagesActions.start.capability_id, AGENT)).available, false, "a remote service with no key is not usable");
-  const local = (await f.personal.invoke(imagesActions.saveConnection, { name: "Local", api_format: "openai-images", base_url: "http://127.0.0.1:9/v1", model: "m" })).connection;
-  assert.deepEqual(await f.availability(imagesActions.start.capability_id, AGENT), { available: true });
-  await f.personal.invoke(imagesActions.deleteConnection, { id: local.id });
-  assert.equal((await f.availability(imagesActions.start.capability_id, AGENT)).available, false);
+  await assert.rejects(f.personal.invoke(imagesActions.saveConnection, { name: "Local", api_format: "openai-images", base_url: "http://127.0.0.1:9/v1", model: "m" }), { code: "images.invalid_url" });
+  assert.equal((await f.availability(imagesActions.start.capability_id, AGENT)).available, false, "no keyless local service makes generating usable");
 
   // A connected account makes the remote service usable; disconnecting it takes that away again.
   const account = withConnectorConnections(f.home, store => store.createToken({ serviceId: "image-api", displayName: "图片账号", token: "declared-image-key" }));
-  await f.personal.invoke(imagesActions.saveConnection, { id: remote.id, name: "Remote", api_format: "openai-images", base_url: "https://images.example.com/v1", model: "m", auth_connection_id: account.connection_id });
+  pinImageAccountByCard(f.home, remote, account.connection_id);
   assert.deepEqual(await f.availability(imagesActions.start.capability_id, AGENT), { available: true });
   withConnectorConnections(f.home, store => store.disconnect(account.connection_id));
   assert.equal((await f.availability(imagesActions.start.capability_id, AGENT)).available, false);

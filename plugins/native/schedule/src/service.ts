@@ -61,6 +61,14 @@ export function createScheduleActionPorts(options: {
       if (!options.reminders) throw scheduleErrors.task_invalid("当前宿主未提供提醒恢复入口");
       return options.reminders.recover(input);
     },
+    rescheduleReminder: input => {
+      if (!options.reminders) throw scheduleErrors.task_invalid("当前宿主未提供提醒重新定时入口");
+      return options.reminders.reschedule(input);
+    },
+    deleteReminder: input => {
+      if (!options.reminders) throw scheduleErrors.task_invalid("当前宿主未提供提醒删除入口");
+      return options.reminders.remove(input);
+    },
     listOperations: () => options.operations?.list() ?? [],
     recoverOperation: input => {
       if (!options.operations) throw scheduleErrors.task_invalid("当前宿主未提供定时操作恢复入口");

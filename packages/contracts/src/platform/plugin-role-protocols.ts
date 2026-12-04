@@ -1,3 +1,4 @@
+import type { JsonSchema } from "./json.js";
 /**
  * Typed role protocols for plugin-to-plugin discovery (Audit #10, PEQ-09).
  * Providers tag their public actions with these input/output types; consumers discover providers through
@@ -130,7 +131,7 @@ export const IMAGE_GENERATION_PROTOCOL: Record<ImageGenerationRole, { readonly i
 
 // The transferable part of a generation job. Providers may keep additional private job and connection fields.
 const imageId = { type: "string", minLength: 1, maxLength: 256 } as const;
-const imageObject = (properties: Record<string, import("./plugin-sandbox.js").SandboxSchema>): import("./plugin-sandbox.js").SandboxSchema =>
+const imageObject = (properties: Record<string, JsonSchema>): JsonSchema =>
   ({ type: "object", properties, required: Object.keys(properties) } as const);
 const imageJob = imageObject({ job: imageObject({ id: imageId, connection_id: imageId, status: { type: "string", enum: ["running", "succeeded", "failed", "cancelled", "interrupted"] },
   images: { type: "array", items: imageObject({ id: imageId }) }, error: { type: "string" } }) });

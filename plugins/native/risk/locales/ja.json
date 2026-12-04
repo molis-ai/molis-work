@@ -71,6 +71,7 @@
     "risk.overview.none-open-body": "このプロジェクトのリスクはすべてクローズ済みです。",
     "risk.overview.show-closed": "クローズ済みを表示",
     "risk.overview.title": "プロジェクトのリスク",
+    "risk.project-deletion.data": "ここのリスク、関連付けと変更履歴",
     "risk.presentation.empty": "未クローズのリスクはありません",
     "risk.presentation.severity-high": "重大",
     "risk.presentation.severity-low": "軽微",

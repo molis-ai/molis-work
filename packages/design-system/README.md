@@ -49,7 +49,6 @@ AI 交互部件（`renderInteractionQuestion`、`renderInteractionOperation`、`
 | [src/visual-foundation.ts](src/visual-foundation.ts) | 主题/密度/分层样式入口 |
 | [src/styles/](src/styles) | 工作台、设置、标题栏等表面层 |
 | [src/styles/craft-finish.ts](src/styles/craft-finish.ts) | Soft Workbench 终层（模块名沿用）：雾蓝桌面与连续白色工作面、底栏几何（Dock、统一对话栏、常驻与项目按钮）、抬升/圆角/动效 token、提示气泡、`molisCraft` 的完成、落地、轮到你、前进返回与对象走过去。规则按小节切在 `craft-finish-bar.ts`、`craft-finish-assistant.ts`、`craft-finish-pages.ts`（级联顺序就是三份相接的顺序），共用的选择器片段在 `craft-finish-selectors.ts`；`craft-finish.ts` 把它们接起来，并带着 `CRAFT_FINISH_CLIENT_SCRIPT` |
-| [src/plugin-component-client.ts](src/plugin-component-client.ts) 与 `plugin-component-{kit,records,controls,output,part,help,types}.ts` | 创作台生成的插件在浏览器里的渲染器（`createPluginComponentClient`）。按层拆成函数：`pcKit`（不碰状态的助手）、`pcRelations`/`pcRecords`（从当前视图读出的关系与记录）、`pcDetail`/`pcControls`/`pcOutput`/`pcQuery`/`pcSubmit`/`pcPart`/`pcHelp`、`pcLifecycle`。每层是「共享状态加前面各层」的函数，返回自己新加的函数；可变的 `view`、`selection`、`epoch`、`fresh` 等放在 `plugin-component-types.ts` 的 `State` 上，各层读 `c.view` 而不是闭包变量。esbuild 将入口和各层打成一个浏览器工厂，页面从 `PLUGIN_COMPONENT_CLIENT_FACTORY_SCRIPT` 使用同一个产物 |
 | [src/styles/touch-targets.ts](src/styles/touch-targets.ts) | 底栏的触控尺寸，跟在 craft-finish 后面：手机宽度或 `pointer: coarse` 的窗口里底栏与助理输入条是 44px 目标；挤满的助理输入条由岛标记 `data-crowded` 并分步让位（选择器、工作条的清除标记、材料与通知并入「+」菜单） |
 | [src/monogram.ts](src/monogram.ts) | 项目徽标：首字母 + 由项目 id 决定的色相 |
 | [src/interaction.ts](src/interaction.ts)、[src/styles/interaction.ts](src/styles/interaction.ts) | AI 交互部件：问卷（混合字段、推荐理由、逐字段错误）、选项组、操作卡（作用对象与版本、参数预览、状态、结果）、输入框旁的下一步。只收展示参数（`Interaction*View`），用 `data-ix-*` 钩子接行为；样式 `INTERACTION_STYLES` 单独导出，不在共享页面样式表里 |
@@ -98,8 +97,6 @@ node --import tsx apps/desktop/launchers/web/server.ts --port 4182 --home /tmp/m
 
 然后打开 `http://127.0.0.1:4182/__ui/catalog`。这里使用专用临时 Home，换端口不会隔离真实 Home。
 
-生成插件表单按提交时的输入版本处理回执：等待中又编辑时，旧成功不清新草稿、不关它的 sheet/dialog；当前草稿成功提交后才复位，prefill 编辑表单继续保留值。换版/销毁的旧回包不写当前表单或错误反馈。`tests/plugin-composition.e2e.test.ts` 的 W2-18-COMPONENT-DRAFT-01/02 使用生产 renderer、延迟回包并覆盖 form/sheet/dialog。
-
 ## 开发要求
 
 浏览器页面从 `/navigation` 复用规格板的页签和分段控件。调用方给出选中状态、事件和标签 ID，控件负责生成标记与无障碍状态。
@@ -138,6 +135,5 @@ node --import tsx apps/desktop/launchers/web/server.ts --port 4182 --home /tmp/m
 - [Soft Workbench 迁移记录](../../specs/archive/soft-workbench-rollout/spec.md)与[清单](../../specs/archive/soft-workbench-rollout/inventory.md)
 - [UI Platform](../../docs/platform/UI-PLATFORM.md)：Workbench / UI Host / Design System 分工
 - [SSOT 索引](../../docs/SSOT-MATRIX.md)
-
 
 当前行为以本包公开入口、组件板、调用方和对应测试为准。Coss 全表落地过程见 `specs/archive/coss-primitive-library/spec.md`，Soft Workbench 迁移见 `specs/archive/soft-workbench-rollout/`；那些是任务书，不是用法手册。

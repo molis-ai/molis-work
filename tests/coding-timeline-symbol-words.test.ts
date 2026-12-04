@@ -19,13 +19,14 @@ test("A4-1: the scoped symbol tool reads as its own kind, never as the internal 
 test("a full pool reads as the Home handling too much at once; the runtime's other size limits keep their own words", () => {
   const words = codingTimelineWords(key => key);
   const failureOf = (message: string) => words.FAILURES.find(([pattern]) => pattern.test(message))?.[1];
-  const full = "RESOURCE_LIMIT_EXCEEDED: Publishing this resource would pass the total capacity limit.";
+  const full = "RESOURCE_CAPACITY_FULL: Publishing this resource would pass the total capacity limit.";
   assert.equal(failureOf(full), "coding.failure.room");
   const restore = installTextForTest({ locale: "en", packs: [pagePack("coding", "en")] });
   try {
     assert.match(words.toolHint(full), /handling too much at once/, "the tool call says why in words");
   } finally { restore(); }
-  for (const other of ["RESOURCE_LIMIT_EXCEEDED: A single resource may not exceed 1048576 bytes.", "RESOURCE_LIMIT_EXCEEDED: Only 64 staged resources may be open at once."]) {
+  // The pool's earlier words under the earlier code no longer read as the pool being full.
+  for (const other of ["RESOURCE_LIMIT_EXCEEDED: Publishing this resource would pass the total capacity limit.", "RESOURCE_LIMIT_EXCEEDED: A single resource may not exceed 1048576 bytes.", "RESOURCE_LIMIT_EXCEEDED: Only 64 staged resources may be open at once."]) {
     assert.equal(failureOf(other), "coding.failure.budget", other);
     assert.equal(words.toolHint(other), "", other);
   }

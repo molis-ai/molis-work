@@ -2,12 +2,12 @@ import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync
 import { randomUUID } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { pluginRouteMatcher } from "@molis-ai/molis-work-plugin-runtime";
-import { ActionError, requireSynchronous, type ActionDefinition, type ActionProviderRegistration, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionDefinition, type ActionProviderRegistration, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOwnerFilesClient, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SHELF_PREFERENCE_FIELDS, type ShelfAiPorts, type ShelfDeviceSettings, type ShelfMaterialPorts, type ShelfSettingsPatch } from "@molis-ai/molis-work-module-shelf/contract";
 import { mergeShelfSettings, normalizeShelfSettings, openShelfStore, type ShelfStore } from "@molis-ai/molis-work-module-shelf";
 import { createShelfActionHandlers, shelfManifest, shelfStorePorts, SHELF_ACTIONS, SHELF_OWNER_FILES, SHELF_PLUGIN_ID, type ShelfActionPorts, type ShelfPluginRouteHandler, type ShelfPluginRouteRequest } from "@molis-ai/molis-work-module-shelf/surface";
-import type { SandboxJson } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import { shelfTestAi } from "./shelf-test-ai.js";
 
 /**
@@ -68,10 +68,10 @@ export function openTestShelfFiles(home: string): PluginOwnerFilesClient {
   const reader = files(() => true);
   return Object.freeze<PluginOwnerFilesClient>({
     rootPath: () => root, stat: reader.stat, read: reader.read, list: reader.list,
-    // The body runs before the first await, as the Runtime client's does, and its writer ends with it.
-    async write<Result>(run: (files: PluginOwnerFilesWriter) => Result): Promise<Result> {
+    // As the Runtime client's: the callback may be async, and its writer ends when it settles.
+    async write<Result>(run: (files: PluginOwnerFilesWriter) => Result | PromiseLike<Result>): Promise<Result> {
       let open = true;
-      try { return requireSynchronous(run(files(() => open)), "文件写入回调必须同步完成"); }
+      try { return await run(files(() => open)); }
       finally { open = false; }
     },
   });
@@ -136,7 +136,7 @@ export async function saveShelfSettings(store: ShelfStore, patch: ShelfSettingsP
   await store.preferences.withWriteTransaction({ owner_id: SHELF_PLUGIN_ID, actor_id: "test", project_id: null }, transaction => {
     for (const [key, fields] of touched) {
       const value = fields.length === 1 ? next[fields[0]!] : Object.fromEntries(fields.map(field => [field, next[field]]));
-      const set = JSON.parse(JSON.stringify(value ?? null)) as SandboxJson;
+      const set = JSON.parse(JSON.stringify(value ?? null)) as JsonValue;
       const request = { key, layer: "personal" as const, change: { set }, expected_revision: transaction.readCurrent(key).revision, request_id: randomUUID() };
       transaction.writeChange(request);
       const revision = transaction.readCurrent(key).revision;

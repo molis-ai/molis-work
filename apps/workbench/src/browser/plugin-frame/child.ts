@@ -147,6 +147,8 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     event.preventDefault();
     send({ type: "page-message", message: { ...(event as CustomEvent<Record<string, unknown>>).detail, type: "molis:side-open" } });
   });
+  let blurs = 0;
+  scope.listen(window, "blur", () => { blurs++; });
   port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
     const message = event.data;
     if (message.type === "state") {
@@ -156,7 +158,11 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
       if (!message.visible) updateAppearance(undefined);
     }
     else if (message.type === "environment") updateAppearance({ snapshot: message.snapshot, stylesheet: message.skin_href });
-    else if (message.type === "focus") scope.frame(() => { if (scope.visible) dispatchEvent(new Event("focus")); });
+    else if (message.type === "focus") {
+      // The handoff lands a frame later; a focus the person moved elsewhere in between (this window blurred) is not taken back.
+      const asked = blurs;
+      scope.frame(() => { if (scope.visible && blurs === asked) dispatchEvent(new Event("focus")); });
+    }
     else if (message.type === "select") { itemTab = message.itemTab; select(message.detail); }
     else if (message.type === "collapse") collapsePage(root);
     else if (message.type === "model-ready") document.dispatchEvent(new CustomEvent("molis-work:model-ready"));
@@ -196,10 +202,10 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     script.onerror = () => reject(new Error(uiText.text("common.child.view-code-not-fetched")));
     document.head.append(script);
   });
-  const scripts = [...config.assets, "/assets/molis-work-plugins/" + encodeURIComponent(config.bundle) + ".js"];
-  await Promise.all(scripts.map(load));
-  const factory = globalThis.molisWorkbenchPluginFactories?.[config.bundle];
-  if (!factory) throw new Error(uiText.text("common.child.view-entry-missing"));
+  // Inserted in order and run in order (`async = false`): the declared dependencies, then the registered bundle when the page has one.
+  await Promise.all([...config.assets, ...(config.module ? [] : ["/assets/molis-work-plugins/" + encodeURIComponent(config.bundle) + ".js"])].map(load));
+  const factory = config.module ? await moduleFactory(config.module) : globalThis.molisWorkbenchPluginFactories?.[config.bundle];
+  if (typeof factory !== "function") throw new Error(uiText.text("common.child.view-entry-missing"));
   childPresentation(port, scope);
   childModal(port, scope);
   factory(host satisfies UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLImageElement | HTMLIFrameElement>);
@@ -209,6 +215,12 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   mountDeclaredHelp(config.side, root, scope);
   context();
   send({ type: "ready" });
+}
+
+/** A code package's page: its `client.mjs`, whose default export mounts the page with the same host a bundle's factory is given. */
+async function moduleFactory(url: string): Promise<unknown> {
+  try { return ((await import(url)) as { default?: unknown }).default; }
+  catch (error) { throw new Error(uiText.text("common.child.view-code-not-fetched"), { cause: error }); }
 }
 
 /**

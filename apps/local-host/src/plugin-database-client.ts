@@ -1,7 +1,7 @@
 import { bindPluginTransaction } from "./plugin-transaction.js";
 import { hostLog } from "./host-log.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { runLibraryTransaction } from "@molis-ai/molis-work-storage";
+import { runLibraryTransaction, type LibraryTransactionHooks } from "@molis-ai/molis-work-storage";
 import type {
   PluginDatabase, PluginDatabaseDeclaration, PluginDatabaseReader, PluginDatabaseTransaction, PluginProjectDatabase, PluginProjectDatabaseTransaction,
   PluginSqlRow, PluginSqlValue,
@@ -38,6 +38,11 @@ export interface PluginDatabaseConnections<Connection extends PluginDatabaseConn
   freezeProjectOutcome?(decision: ProjectTrustedDecision): void;
   /** Told after a transaction that changed rows committed (the Host's change word to its pages, WLN-27); never fails the write. */
   committed?(): void;
+  /**
+   * Told of every statement that changed rows, inside the transaction, with the transaction's own hooks (the Host's: never on the plugin's
+   * handle). The overview index joins here: its mark goes in before the `COMMIT`, its read after.
+   */
+  changed?(hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">): void;
 }
 
 /** How many compiled statements each connection of a client keeps (`prepared`). */
@@ -130,7 +135,10 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
             assertWriteStatement(sql);
             connections.check?.(writer, sql, parameters, "write");
             const result = perform(writer, sql, parameters, "write", () => prepared(writer, sql).run(...parameters) as { changes: number | bigint });
-            if (Number(result.changes) > 0) wrote = true;
+            if (Number(result.changes) > 0) {
+              wrote = true;
+              connections.changed?.(hooks);
+            }
             return result;
           },
           savepoint<V>(body: () => { readonly keep: boolean; readonly value: V }): V {
@@ -138,7 +146,7 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
             return hooks.savepoint(body);
           },
         });
-        binding = bindPluginTransaction(handle, client, check, hooks.afterCommit);
+        binding = bindPluginTransaction(handle, client, check, hooks);
         if (decision) record = connections.joinProjectDecision!(decision, check);
         const value = requireSynchronous(write(handle as PluginProjectDatabaseTransaction), "插件数据库事务必须同步完成，不能包含异步等待");
         if (record) connections.freezeProjectOutcome?.(record);

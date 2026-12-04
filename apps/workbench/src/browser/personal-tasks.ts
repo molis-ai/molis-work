@@ -157,11 +157,9 @@ export function bindPersonalTasks(root: HTMLElement): () => void {
   };
   panel.addEventListener("toggle", draw);
   if (panel.open) void draw();
-  document.addEventListener("molis-work:language-changed", onLanguage);
   return () => {
     clearTimeout(retry);
     read?.abort();
     panel.removeEventListener("toggle", draw);
-    document.removeEventListener("molis-work:language-changed", onLanguage);
   };
 }

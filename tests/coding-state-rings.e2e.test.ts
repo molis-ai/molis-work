@@ -164,7 +164,7 @@ test("VUX-40: cooperation, subagents and the usage meter speak English in Englis
       // The page names a role from its id and falls back to the id (client.ts ROLE_NAMES); the cards and results take that port.
       const roleName=id=>({builder:'Builder',reader:'Reader',reviewer:'Reviewer',coordinator:'Coordination'})[id]||id||'Agent';
       const ports={lifetime,translate:globalThis.t.text,q,api:async()=>({}),current:()=>'session',status:message=>errors.push(message),refresh:async()=>{},openStep:()=>{},openConversation:async()=>{},roleName};
-      const {timeline}=(${codingTranscriptBundle()})({readText:globalThis.t.text,lifetime,turns:root});
+      const {timeline}=(${codingTranscriptBundle()})({readText:globalThis.t.text});
       const children=[{subagent_id:'c1',role_id:'builder',role_name:'Builder',state:'running',task:'Write the parser',usage:{tokens:{input:1200,output:300}}},
         {subagent_id:'c2',role_id:'reader',role_name:'Reader',state:'failed',task:'Read the docs',error:'MODEL_NETWORK_FAILED: fetch failed',integration_available:true,workspace_path:'/tmp/w/c2',
           activity:[{call_id:'e',name:'edit',target:'a.ts',state:'completed'}]},
@@ -338,7 +338,7 @@ test("VUX-40: the model note, a turn's changes, the palette and the character an
       const models=(${embeddedFactory("composerModels")})({q,lifetime,translate:globalThis.t.text,status,switchModel:async()=>{},changed:()=>{},redraw:()=>{}});
       models.fill([]);models.fill([{provider_id:'p',model_id:'m1',label:'Model One',reasoning_effort:true},{provider_id:'p',model_id:'m2',label:'Model Two'}]);
       models.controls({active:true,sending:false,run:{ref:{run_id:'r'},frozen:{model_id:'m1',reasoning_effort:'high',thinking:true},model_switch:{requested:'m2'}}});
-      const {turnChanges}=(${codingTranscriptBundle()})({readText:globalThis.t.text,lifetime,turns:root});
+      const {turnChanges}=(${codingTranscriptBundle()})({readText:globalThis.t.text});
       const changes=turnChanges.place(document.createElement('section'),
         {turn:1,sequence:1,files:['a.ts','b.ts','c.ts','d.ts'].map((path,n)=>({path:'src/'+path,byte_length:10+n,digest:'d'+n,checkpoint_id:'cp'+n}))},{ref:{run_id:'r'},phase:'completed',activity:[]},true);
       root.append(changes);changes.querySelector('details').open=true;

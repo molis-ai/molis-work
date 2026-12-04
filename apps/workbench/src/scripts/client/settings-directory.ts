@@ -523,8 +523,6 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
     url.search = new URLSearchParams([...new FormData(form, event.submitter)].map(([key, value]) => [key, String(value)])).toString();
     if (openProjectSettingsFromUrl(url.href) || openGlobalSettingsFromUrl(url.href)) event.preventDefault();
   });
-  globalThis.molisWorkSettingsLanguageRoots = () => [globalSettings, projectSettings]
-    .flatMap(panel => panel ? [...panel.caches.values()] : []).filter(root => root.dataset.settingsSource);
   const leave = (section) => {
     if (lastSettingsSection === section) lastSettingsSection = "appearance";
     for (const [panel, first] of [[globalSettings, "appearance"], [projectSettings, "general"]]) {

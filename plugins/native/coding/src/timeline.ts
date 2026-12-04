@@ -61,13 +61,6 @@ type CommandEnd = number | "cancelled" | "timed-out" | "signal" | "unknown";
 
 const waitingUntil = (at: string) => uiText.text("coding.timeline.until", { time: dateArg(at, "time-with-seconds") });
 
-export function retitleCodingWaits(scope: Element) {
-  scope.querySelectorAll("[data-coding-wait-until]").forEach((node: Element) => {
-    const text = waitingUntil(node.getAttribute("data-coding-wait-until")!);
-    if (node.textContent !== text) node.textContent = text;
-  });
-}
-
 /**
  * How a finished command ended, read from the first line of its receipt (`exit 0`, `exit cancelled`, `exit timed-out`,
  * `exit none (a signal ended it)`). Anything else, including no output at all, is an unknown end: "passed" is never

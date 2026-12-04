@@ -1,4 +1,5 @@
 import { pageDraftStore } from "../page-drafts.js";
+import { editedInputs } from "../unsaved-inputs.js";
 import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 
@@ -6,7 +7,8 @@ export function childDrafts(port: MessagePort, scope: FrameScope): UiPageDrafts 
   let sequence = 0;
   const pending = new Map<number, { key: string; write: boolean; resolve(value: { value: string | null; swapped?: boolean }): void; reject(error: Error): void }>();
   const saved = new Set<() => void>(), failures = new Set<string>();
-  let preparing = false, wasInert = false;
+  // A view that keeps its own drafts restores them after a reload; only a view that never wrote one reports its typed text.
+  let preparing = false, wasInert = false, used = false;
   scope.own(() => { for (const entry of pending.values()) entry.reject(new Error("View closed")); pending.clear(); saved.clear(); });
   port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
     if (event.data.type === "draft-resume") { if (preparing) document.body.inert = wasInert; preparing = false; return; }
@@ -14,7 +16,7 @@ export function childDrafts(port: MessagePort, scope: FrameScope): UiPageDrafts 
       const id = event.data.id;
       if (!preparing) wasInert = document.body.inert;
       preparing = true; document.body.inert = true;
-      const finish = () => { if (scope.alive) port.postMessage({type: "draft-flushed", id, ...(failures.size ? {error: "Draft save failed"} : {})} satisfies FrameUp); };
+      const finish = () => { if (scope.alive) port.postMessage({type: "draft-flushed", id, ...(failures.size ? {error: "Draft save failed"} : {}), ...(!used && editedInputs(document) ? {edited: true} : {})} satisfies FrameUp); };
       if (pending.size) saved.add(finish); else finish();
       return;
     }
@@ -26,6 +28,7 @@ export function childDrafts(port: MessagePort, scope: FrameScope): UiPageDrafts 
   });
   const call = (key: string, value?: string | null, expected?: string | null) => new Promise<{ value: string | null; swapped?: boolean }>((resolve, reject) => {
     if (!scope.alive || preparing) { reject(new Error("View closed or account is switching")); return; }
+    if (value !== undefined) used = true;
     const id = ++sequence; pending.set(id, { key, write: value !== undefined, resolve, reject });
     port.postMessage({ type: "draft", id, key, ...(value === undefined ? {} : { value }), ...(expected === undefined ? {} : { expected }) } satisfies FrameUp);
   });

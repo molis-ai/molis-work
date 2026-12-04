@@ -37,9 +37,7 @@ for (const width of [1440, 390]) test(`Jelly ${width}px: quick add, a new event,
     form.elements.title.value = '团队复盘';
     form.elements.reminder_minutes.value = '5';
     form.elements.reminder_minutes.dispatchEvent(new Event('input', { bubbles: true }));
-    document.dispatchEvent(new Event('molis-work:language-changed'));
   })()`);
-  assert.equal(await evaluate("document.querySelector('[data-jelly-form] [name=reminder_minutes]').value"), "5");
   await evaluate("document.querySelector('[data-jelly-form]').requestSubmit()");
   await waitFor("!document.querySelector('[data-jelly-panel]')");
   assert.deepEqual(rows().items.map(item => item.title).sort(), ["买菜", "团队复盘"]);

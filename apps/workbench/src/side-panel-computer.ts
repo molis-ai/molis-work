@@ -250,8 +250,4 @@ export const SIDE_COMPUTER_SCRIPT = String.raw`(() => {
     if(now&&!shown){shown=true;connect();}else shown=now&&shown;
     sendRaw({type:'visible',visible:visible()});
   });
-  document.addEventListener('molis-work:language-changed',()=>{
-    if(state)render();
-    if(reviewRow){reviewMode=null;renderApproval(reviewRow);}
-  });
 })();`;

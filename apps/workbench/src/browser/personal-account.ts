@@ -27,7 +27,9 @@ function errorMessage(error: unknown, fallback: string): string { return error i
 function guardAccountRequests(transition: ReturnType<typeof accountTransition>): void {
   const originalTransport = window.molisWorkUiTransport;
   window.molisWorkUiTransport = (input, options) => {
-    if (transition.preparing && !new URL(input, location.href).pathname.startsWith('/api/personal/')) return Promise.reject(new Error(uiText.text('workbench.personal-account.switching-accounts-please-wait')));
+    // While the page is locked to leave, only the account controls and the language choice (which saves and reloads, 总规范第 93 条) still talk to the Host.
+    const path = new URL(input, location.href).pathname;
+    if (transition.preparing && !path.startsWith('/api/personal/') && path !== '/api/ui/locale') return Promise.reject(new Error(uiText.text('workbench.personal-account.switching-accounts-please-wait')));
     return originalTransport?.(input, options) ?? null;
   };
 }

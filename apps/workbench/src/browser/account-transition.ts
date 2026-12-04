@@ -3,9 +3,10 @@ import { accountCacheOwner, missingAccountCacheScope } from '../account-cache-ow
 import { pageSessionScope } from '../account-cache-key.js';
 interface AccountTransition {
   readonly preparing: boolean;
-  page(root: HTMLElement, flush: () => Promise<void>, dispose: () => void | Promise<void>, resume: () => void): () => void;
+  page(root: HTMLElement, flush: () => Promise<boolean | void>, dispose: () => void | Promise<void>, resume: () => void): () => void;
   changed(listener: () => void): () => void;
-  prepare(): Promise<void>;
+  /** Locks the page and saves every view's drafts; true when a view still holds typed text it does not keep across a reload. */
+  prepare(): Promise<boolean>;
   hasDrafts(): Promise<boolean>;
   lock(): void;
   resume(): void;
@@ -20,7 +21,7 @@ declare global { var molisWorkAccountTransition: AccountTransition | undefined; 
  */
 export function accountTransition(options?: { scope?: string | null }): AccountTransition {
   if (globalThis.molisWorkAccountTransition) return globalThis.molisWorkAccountTransition;
-  const pages = new Map<HTMLElement, {flush(): Promise<void>; dispose(): void | Promise<void>; resume(): void}>();
+  const pages = new Map<HTMLElement, {flush(): Promise<boolean | void>; dispose(): void | Promise<void>; resume(): void}>();
   const listeners = new Set<() => void>();
   const changed = () => { for (const listener of listeners) listener(); };
   const inert = new Map<HTMLElement, boolean>();
@@ -45,7 +46,7 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
     async prepare() {
       if (invalidated) throw new Error('Account page has expired');
       lock();
-      await Promise.all([...pages.values()].map(page => page.flush()));
+      return (await Promise.all([...pages.values()].map(page => page.flush()))).some(edited => edited === true);
     },
     resume() { if (invalidated) return; preparing = false; for (const page of pages.values()) page.resume(); for (const [node, value] of inert) node.inert = value; inert.clear(); for (const notice of document.querySelectorAll<HTMLElement>('[data-account-transition-notice]')) notice.hidden = true; },
     invalidate(clearCache = true) {

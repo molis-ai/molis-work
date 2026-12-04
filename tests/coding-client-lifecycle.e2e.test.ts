@@ -9,7 +9,7 @@ import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { CODING_BOX, CODING_OPEN } from "./fixtures/coding-composer.js";
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-test("FSS-35 an open Coding session keeps its draft and checkpoint seconds through both language changes", { timeout: 90_000 }, async t => {
+test("FSS-35 switching language reloads the open Coding session in the new language, keeping its draft, route and checkpoint", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { prepareHome: seedConfiguredModels }); if (!browser?.projectId) return;
   const child = await pluginFrameBrowser(t, browser, "coding");
   await browser.command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, browser.sessionId);
@@ -42,32 +42,35 @@ test("FSS-35 an open Coding session keeps its draft and checkpoint seconds throu
       document.querySelector('[data-coding-checkpoints-status]')?.textContent, document.querySelector('[data-coding-workbench]').dataset.codingDetail]`) }));
     throw error;
   }
-  await child.click("[data-coding-results-open]");
+  // The checkpoint sits in the results panel's fold; each load starts with both closed.
+  const showCheckpoint = async () => {
+    await child.click("[data-coding-results-open]");
+    await child.evaluate("document.querySelector('[data-coding-checkpoints-list] section').closest('details').open = true");
+  };
+  await showCheckpoint();
   const changeBundle = readFileSync(new URL("../plugins/native/coding/dist/changeset-bundle.js", import.meta.url), "utf8");
-  await child.evaluate(`(async () => {
-    window.codingLanguageRoot = document.querySelector('[data-coding-workbench]');
-    const q = selector => codingLanguageRoot.querySelector(selector), lifetime = (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})()(codingLanguageRoot);
-    const changes = (${changeBundle})({lifetime,translate:globalThis.t.text,root:codingLanguageRoot,q,turns:q('[data-coding-turns]'),current:()=>'fixture-session',
+  // The change view's fixed time is drawn in the page's language, so it is mounted anew after each load.
+  const fixedTitle = () => child.evaluate<string>(`(async () => {
+    const root = document.querySelector('[data-coding-workbench]');
+    const q = selector => root.querySelector(selector), lifetime = (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})()(root);
+    const changes = (${changeBundle})({lifetime,translate:globalThis.t.text,root,q,turns:q('[data-coding-turns]'),current:()=>'fixture-session',
       closeReport:()=>{},returnToTask:()=>{},onRunOpen:()=>{},appendDraft:async()=>{},focusDraft:()=>{},status:()=>{},
       api:async()=>({view_mode:'write',html:'',patch:'',reference:{artifact_id:'original-fixed',version:2},saved_at:Date.UTC(2026,10,9,18,24,37),
         output:null,net_groups:[],change:{files:[]}})});
-    window.changeFixture = changes;
-    window.checkpoint = q('[data-coding-checkpoints-list] section'); window.checkpointFold = checkpoint.closest('details'); checkpointFold.open = true;
-    window.codingLanguageChanges = [];
-    document.addEventListener('molis-work:language-changed', event => { codingLanguageChanges.push(event.detail.tag); });
+    await changes.openFixed('fixture-round');
+    return document.querySelector('[data-coding-change-fixed]').title;
   })()`);
   const input = `document.querySelector(${JSON.stringify(CODING_BOX)})`;
   const session = await child.evaluate<string>("document.querySelector('[data-coding-session][aria-current=true]').dataset.codingSession");
   const draftPath = `/projects/${browser.projectId}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${encodeURIComponent(session)}`;
   await browser.evaluate(`(() => {
-    window.codingDraft = ${input}; codingDraft.focus(); codingDraft.value = '尚未发送的草稿';
-    codingDraft.dispatchEvent(new Event('input', {bubbles:true})); codingDraft.setSelectionRange(1, 4, 'backward');
+    const draft = ${input}; draft.focus(); draft.value = '尚未发送的草稿';
+    draft.dispatchEvent(new Event('input', {bubbles:true}));
   })()`);
   await browser.waitFor(`codingLanguageReplies.some(([path,status,,,draft]) => path === ${JSON.stringify(draftPath)} && status === 200 && draft === '尚未发送的草稿')`);
   assert.equal((await browser.web.get<{ draft: string }>(draftPath + "?window=1")).draft, "尚未发送的草稿");
-  assert.equal(await browser.evaluate("document.activeElement===codingDraft"), true, "the wide view keeps the draft visible beside the review panel");
-  await browser.evaluate("codingLanguageRequests.length = 0");
-  const dates = "[checkpoint.querySelector('time').textContent, checkpoint.querySelector('.coding-checkpoint-done').textContent]";
+  const dates = `(() => { const checkpoint = document.querySelector('[data-coding-checkpoints-list] section');
+    return [checkpoint.querySelector('time').textContent, checkpoint.querySelector('.coding-checkpoint-done').textContent]; })()`;
   const accessibleName = async () => {
     const tree = await child.frameCommand<{ nodes: Array<{ role?: { value?: string }; name?: { value?: string } }> }>("Accessibility.getFullAXTree", { frameId: await child.frameId() });
     return tree.nodes.find(node => node.role?.value === "button" && node.name?.value?.endsWith(" " + original.checkpoint_id))?.name?.value;
@@ -76,39 +79,28 @@ test("FSS-35 an open Coding session keeps its draft and checkpoint seconds throu
   assert.match(initial[0]!, /:\d\d:09\s(?:AM|PM)/u);
   assert.match(initial[1]!, /^Rolled back to here at .*:\d\d:49\s(?:AM|PM)/u);
   assert.equal(await accessibleName(), `Preview the rollback again ${original.label} ${original.checkpoint_id}`);
-  const languages = [["zh", "zh-CN"], ["en", "en"]] as const;
-  const switchLanguage = async (tag: "zh" | "en", locale: "zh-CN" | "en") => {
-    const count = await child.evaluate<number>("codingLanguageChanges.length");
-    await browser.evaluate(`(() => { const link = document.createElement('a'); link.dataset.uiLanguage = '${tag}';
-      link.href = '/locale?lang=${tag}'; document.body.append(link); link.click(); link.remove(); })()`);
-    await child.waitFor(`document.documentElement.lang === '${locale}' && codingLanguageChanges[${count}] === '${tag}'`);
-  };
-  for (const [tag, locale] of languages) {
-    await switchLanguage(tag, locale);
-    const words = await child.evaluate<string[]>(dates);
-    if (tag === "en") assert.deepEqual(words, initial);
-    else { assert.match(words[0]!, /:\d\d:09/u); assert.notEqual(words[0], initial[0]); assert.match(words[1]!, /^已于 .*:\d\d:49/u); }
-    assert.equal(await accessibleName(), `${tag === "en" ? "Preview the rollback again" : "再次预览回退"} ${original.label} ${original.checkpoint_id}`);
-    assert.deepEqual(await browser.evaluate(`[codingDraft===${input}, document.activeElement===codingDraft, codingDraft.value,
-      codingDraft.selectionStart, codingDraft.selectionEnd, codingDraft.selectionDirection]`), [true, true, "尚未发送的草稿", 1, 4, "backward"]);
-    assert.deepEqual(await child.evaluate(`[codingLanguageRoot.dataset.codingDetail,
-      checkpoint===document.querySelector('[data-coding-checkpoints-list] section'), checkpointFold.open, checkpoint.querySelector('p').textContent,
-      checkpoint.querySelector('small [translate=no]').textContent]`),
-      ["true", true, true, original.label, original.directory.canonical_path]);
-  }
-  await child.evaluate(`(async () => { await changeFixture.openFixed('fixture-round'); window.fixedChange = document.querySelector('[data-coding-change-fixed]'); })()`);
-  const fixed = await child.evaluate<string>("fixedChange.title");
-  assert.match(fixed, /^Fixed at .*:\d\d:37\s(?:AM|PM)/u);
-  for (const [tag, locale] of languages) {
-    await switchLanguage(tag, locale);
-    const title = await child.evaluate<string>("fixedChange.title");
-    if (tag === "en") assert.equal(title, fixed); else assert.match(title, /^固定于 .*:\d\d:37/u);
-    assert.deepEqual(await child.evaluate("[fixedChange===document.querySelector('[data-coding-change-fixed]'), fixedChange.getClientRects().length > 0]"), [true, true]);
-  }
-  assert.deepEqual(await browser.evaluate(`codingLanguageRequests.filter(([method, path]) => method !== 'GET' || path.endsWith('/checkpoints'))`), []);
+  assert.match(await fixedTitle(), /^Fixed at .*:\d\d:37\s(?:AM|PM)/u);
+  const route = await browser.evaluate<string>("location.pathname + location.search");
+
+  // The person picks Chinese: the page reloads at the same address, the session opens again with its draft, and every date is Chinese.
+  await browser.evaluate(`(() => { window.codingBeforeSwitch = true; const link = document.createElement('a'); link.dataset.uiLanguage = 'zh';
+    link.href = '/locale?lang=zh'; document.body.append(link); link.click(); link.remove(); })()`);
+  await browser.waitFor("document.documentElement.lang === 'zh-CN' && !window.codingBeforeSwitch", 30_000);
+  assert.equal(await browser.evaluate<string>("location.pathname + location.search"), route, "the reload keeps the address");
+  await browser.waitFor(CODING_OPEN);
+  await child.waitFor("document.documentElement.lang === 'zh-CN' && document.querySelector('[data-coding-checkpoints-list] time')");
+  await showCheckpoint();
+  await browser.waitFor(`${input}?.value === '尚未发送的草稿'`);
+  assert.equal(await child.evaluate<string>("document.querySelector('[data-coding-session][aria-current=true]').dataset.codingSession"), session);
+  const words = await child.evaluate<string[]>(dates);
+  assert.match(words[0]!, /:\d\d:09/u); assert.notEqual(words[0], initial[0]); assert.match(words[1]!, /^已于 .*:\d\d:49/u);
+  assert.equal(await accessibleName(), `再次预览回退 ${original.label} ${original.checkpoint_id}`);
+  assert.deepEqual(await child.evaluate(`(() => { const checkpoint = document.querySelector('[data-coding-checkpoints-list] section');
+    return [checkpoint.querySelector('p').textContent, checkpoint.querySelector('small [translate=no]').textContent]; })()`),
+    [original.label, original.directory.canonical_path], "the checkpoint's own words stay as written");
+  assert.match(await fixedTitle(), /^固定于 .*:\d\d:37/u);
 });
 
-// MERGEFIX-01: exercise the extracted index through the shipped Coding client and the Host's real lifetime.
 test('Coding results index follows section visibility, jumps with focus, and releases observers on unmount', { timeout: 45_000 }, async t => {
   const browser = await openGoalBrowser(t, 'seeded', undefined, undefined, undefined, undefined, { prepareHome: seedConfiguredModels }); if (!browser) return;
   const { command, sessionId, navigate, origin, projectId } = browser;

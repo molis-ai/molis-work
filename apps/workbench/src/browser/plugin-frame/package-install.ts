@@ -111,11 +111,6 @@ export function pagePackageInstall(
     }
     if (held) surface.querySelector<HTMLElement>("[data-install-focus],[role=status]")?.focus({ preventScroll: true });
   };
-  scope.listen(document, "molis-work:language-changed", () => {
-    if (!current) return;
-    current.area.surface.setAttribute("aria-label", t("common.package-install.install-confirmation-owner", { owner: owner() }));
-    draw(current, true);
-  });
   const answer = (entry: Entry, outcome: UiPackageInstallOutcome) => {
     if (!entry.answered) {
       entry.answered = true;

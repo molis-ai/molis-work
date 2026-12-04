@@ -49,7 +49,6 @@ export function assistantSubtaskReviews(ports: AssistantSubtaskReviewFactories &
       });
       lifetime.own(() => mounted.destroy());
       update = () => { if (lifetime.alive) { const current = works.get(key(view.target, view.binding))?.reviews.find(one => one.review_id === review.review_id); if (current) mounted.update(current); ports.work.retitle(content); } };
-      lifetime.listen(document, "molis-work:language-changed", update);
     } else {
       const original = sdk!, childRun = original.conversation.child.child_run!;
       const route = (path: string) => (original.scope.kind === "project" ? "/projects/" + encodeURIComponent(original.scope.project_id) : "") + path;

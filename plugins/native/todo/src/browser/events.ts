@@ -129,22 +129,9 @@ export function listen(page: TodoPage): void {
       try { await page.openDetail(state.selected.id); } catch { await page.closeDetail(); }
     }).catch(() => undefined);
   });
-  const languageAbort = new AbortController();
-  window.addEventListener("pagehide", () => languageAbort.abort(), { once: true });
-  document.addEventListener("molis-work:language-changed", () => {
-    page.renderQuick();
-    page.renderReminders();
-    if (state.view === "review") page.renderReview();
-    else page.renderList();
-    if (state.selected) {
-      page.paintDraft();
-      page.paintSave();
-    }
-    page.publishContext();
-  }, { signal: languageAbort.signal });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !state.dirtyKeys.size) void page.load().catch(() => undefined); });
   // The page's lifetime (pagehide) ends the reminder check too.
   const reminderTimer = window.setInterval(() => { if (!document.hidden && !el.bench.hidden) void page.loadReminders().catch(() => undefined); }, 60000);
-  languageAbort.signal.addEventListener("abort", () => window.clearInterval(reminderTimer), { once: true });
+  window.addEventListener("pagehide", () => window.clearInterval(reminderTimer), { once: true });
   window.addEventListener("beforeunload", (event) => { if (state.dirtyKeys.size || state.saving) { event.preventDefault(); event.returnValue = ""; } });
 }

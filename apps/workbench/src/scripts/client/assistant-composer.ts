@@ -395,14 +395,12 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
     drawHead();
   }
   document.addEventListener("molis-work:work-item-changed", onWorkItemChanged);
-  document.addEventListener("molis-work:language-changed", paintItemPill);
   function disposeWorkItemPill() {
     document.removeEventListener("molis-work:work-item-changed", onWorkItemChanged);
     input.removeEventListener("molis-work:composer-draft-restored", restoreItemEditor);
     input.removeEventListener("select", rememberFocusedEditor);
     input.removeEventListener("scroll", rememberFocusedEditor);
     window.removeEventListener("pagehide", rememberItemEditor);
-    document.removeEventListener("molis-work:language-changed", paintItemPill);
     pillObserver.disconnect();
   }
   const mountComposer = () => {

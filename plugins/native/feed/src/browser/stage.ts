@@ -182,5 +182,5 @@ export function feedStage(page: FeedPage) {
     }
     await select(id, true);
   };
-  return { open, clearFocus: () => { focusedItem = ""; }, queryInput, resetPage: () => { offset = 0; }, select, collapse, filter, click, scroll, restoreScroll: (kept: ReturnType<typeof scroll>, read: boolean) => { const list = q(".mw-stage-tree"); if (list) list.scrollTop = kept.list; if (selected) void select(selected, read, kept).catch(page.error); } };
+  return { open, clearFocus: () => { focusedItem = ""; }, queryInput, resetPage: () => { offset = 0; }, select, collapse, filter, click, scroll, restoreScroll: (kept: ReturnType<typeof scroll>) => { const list = q(".mw-stage-tree"); if (list) list.scrollTop = kept.list; if (selected) void select(selected, true, kept).catch(page.error); } };
 }

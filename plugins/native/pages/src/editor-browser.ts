@@ -22,7 +22,7 @@ import { emptyDoc, nodeFromUnknown, pagesSchema, safePagesHeadingLevel } from ".
 import { pagesFocusPlugin } from "./focus.js";
 import type { Translate, PagesEditorMountOptions, PagesEditorHandle } from "./editor-types.js";
 import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { bindEditorWords, refreshEditorWords, t, overlayRoot, keepFocus } from "./editor-view-ui.js";
+import { t, overlayRoot, keepFocus } from "./editor-view-ui.js";
 import { codeHighlightPlugin } from "./editor-node-media.js";
 import { hoverHandlePlugin } from "./editor-block-plugin.js";
 import { createEditorPopup } from "./editor-popup.js";
@@ -88,18 +88,18 @@ function renderCalendar(host: HTMLElement, doc: Node, translate: Translate | und
   const marks = new Set(events.map((item) => item.day));
   const header = document.createElement("header"), grid = document.createElement("div");
   grid.className = "pages-calendar-grid";
-  bindEditorWords(header, () => { header.innerHTML = format.date(`${year}-${String(month + 1).padStart(2, "0")}-01`, "year-month"); });
+  header.innerHTML = format.date(`${year}-${String(month + 1).padStart(2, "0")}-01`, "year-month");
   for (let i = 0; i < 7; i += 1) {
     const day = document.createElement("span");
     day.className = "is-weekday";
-    bindEditorWords(day, () => { day.innerHTML = format.date(`2024-01-${String(7 + i).padStart(2, "0")}`, "weekday-narrow"); });
+    day.innerHTML = format.date(`2024-01-${String(7 + i).padStart(2, "0")}`, "weekday-narrow");
     grid.append(day);
   }
   for (let i = 0; i < first; i += 1) grid.append(document.createElement("span"));
   for (let day = 1; day <= days; day += 1) {
     const cell = document.createElement("span"), titles = events.filter((item) => item.day === day).map((item) => item.title);
     cell.classList.toggle("is-on", marks.has(day)); cell.classList.toggle("is-today", day === today);
-    bindEditorWords(cell, () => { cell.innerHTML = format.number(day); cell.title = titles.join(t(translate, "common.list.separator")); });
+    cell.innerHTML = format.number(day); cell.title = titles.join(t(translate, "common.list.separator"));
     grid.append(cell);
   }
   host.replaceChildren(header, grid);
@@ -118,11 +118,11 @@ function refreshToc(view: EditorView, translate?: Translate): void {
     nav.replaceChildren();
     const lead = document.createElement("p");
     lead.className = "pages-toc-label";
-    bindEditorWords(lead, () => { lead.textContent = t(translate, "pages.editor.table-of-contents"); });
+    lead.textContent = t(translate, "pages.editor.table-of-contents");
     nav.append(lead);
     if (!headings.length) {
       const empty = document.createElement("p");
-      bindEditorWords(empty, () => { empty.textContent = t(translate, "pages.editor.no-headings-yet"); });
+      empty.textContent = t(translate, "pages.editor.no-headings-yet");
       nav.append(empty);
       return;
     }
@@ -134,7 +134,7 @@ function refreshToc(view: EditorView, translate?: Translate): void {
       button.type = "button";
       button.className = "pages-toc-jump" + (index === current ? " is-on" : "");
       if (item.text) button.textContent = item.text;
-      else bindEditorWords(button, () => { button.textContent = t(translate, "pages.doc.untitled"); });
+      else button.textContent = t(translate, "pages.doc.untitled");
       button.addEventListener("mousedown", keepFocus);
       button.addEventListener("click", () => {
         const tr = revealHeading(view.state, index);
@@ -165,7 +165,7 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
   host.replaceChildren();
   const previews = createEditorPreviews(options);
   // The tools the context toolbar draws (context-toolbar §3: an editor's own commands, not actions). `group` is how they sit on the bar.
-  let toolDefs = editorToolDefinitions(options.translate);
+  const toolDefs = editorToolDefinitions(options.translate);
   overlayRoot().append(previews.linkPreview, previews.commentPreview);
 
   const popup = createEditorPopup(options);
@@ -238,13 +238,6 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
     view.focus();
   };
   document.addEventListener("keydown", onPopEscape, true);
-  const languageChanged = () => {
-    toolDefs = editorToolDefinitions(options.translate);
-    view.setProps({ attributes });
-    refreshEditorWords(view.dom);
-    options.onTools?.();
-  };
-  document.addEventListener("molis-work:language-changed", languageChanged);
   refreshToc(view, options.translate);
   const stopPreviews = previews.follow(view, () => options.onScreen?.());
   return { view, runCommand: (command, style, preset) => runAiCommand(view, command, style, preset), tools: () => editorToolGroups(view, toolDefs), runTool, screen: () => editorSelectionScreen(view),
@@ -252,7 +245,6 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
       stopPreviews();
       hidePop();
       document.removeEventListener("keydown", onPopEscape, true);
-      document.removeEventListener("molis-work:language-changed", languageChanged);
       pop.remove();
       previews.remove();
     } };

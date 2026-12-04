@@ -46,14 +46,6 @@ export function renderInputReceiptsExample(say: CatalogSay = resolveCatalogSay()
       const node=document.createElement('article');node.dataset.kind=turn.kind;node.textContent=turn.text;const a=ui.line(coding,turn,{awaiting_input:turn.turn_id==='t1'?[{}]:[],step_board:board},act);if(a)node.append(a);coding.append(node);
       const bubble=document.createElement('p');bubble.className='msg';bubble.dataset.kind=turn.kind;bubble.textContent=turn.text;assistant.append(bubble);const b=ui.line(assistant,turn,{awaiting_input:turn.turn_id==='t1'?[{}]:[]},act);if(b)assistant.append(b);
       if(turn.open){a?.setAttribute('open','');b?.setAttribute('open','');delete turn.open;}}};
-    const refreshLocale=()=>{if(!globalThis.t?.text)return;
-      const byId={t1:globalThis.t.text("workbench.catalog-board.ex.rc-turn-1"),t2:globalThis.t.text("workbench.catalog-board.ex.rc-turn-2"),t3:globalThis.t.text("workbench.catalog-board.ex.rc-turn-3"),
-        t4:globalThis.t.text("workbench.catalog-board.ex.rc-turn-4"),t5:globalThis.t.text("workbench.catalog-board.ex.rc-turn-5"),t6:globalThis.t.text("workbench.catalog-board.ex.rc-turn-6"),
-        t7:globalThis.t.text("workbench.catalog-board.ex.rc-turn-7"),t8:globalThis.t.text("workbench.catalog-board.ex.rc-turn-8")};
-      for(const turn of turns){if(turn.turn_id in byId)turn.text=byId[turn.turn_id];if(turn.turn_id==='t3'&&turn.steer?.model_claim)turn.steer.model_claim.note=globalThis.t.text("workbench.catalog-board.ex.rc-turn-3-note");}
-      if(board.nodes[1])board.nodes[1].title=globalThis.t.text("workbench.catalog-board.ex.rc-board-node");
-      paint();};
-    document.addEventListener("molis-work:language-changed",refreshLocale);
     paint();
     const steps=[{state:'read'},{state:'read',model_claim:{treatment:'apply-now',kind:'constraint',targets:[],impacts:['constraint'],revisions:1}}];
     document.querySelector('[data-rc-step]')?.addEventListener('click',()=>{const next=steps.shift();if(!next)return;Object.assign(turns[1].steer,next);paint();

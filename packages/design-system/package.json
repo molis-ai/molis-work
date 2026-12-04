@@ -14,10 +14,6 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./produced-text": {
-      "types": "./dist/produced-text.d.ts",
-      "import": "./dist/produced-text.js"
-    },
     "./capability-pack": {
       "types": "./dist/primitives/capability-pack.d.ts",
       "import": "./dist/primitives/capability-pack.js"

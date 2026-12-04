@@ -1,4 +1,4 @@
-import { escapeHtml, icon, redrawInPlace, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reconcileSurfaceRows } from "./project-home-rows.js";
 import { bindPersonalTasks } from "./personal-tasks.js";
 import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
@@ -203,12 +203,9 @@ export function mountHome(host: HomeHost) {
   const placement = createPositionPeek(groups, (body, signal) => host.read(body.click ? "/click" : "", body.click ?? body, signal), host,
     { source: () => ({}), expanded: () => false, visible, displayed: () => display ?? undefined, lookup: key => controls.get(key),
       navigate: async () => { /* Placement offers have no peek navigation. */ } });
-  let captionState: [string | undefined, string | undefined] = [undefined, undefined];
-  const caption = (word?: string, button?: string, inPlace = false) => {
-    captionState = [word, button];
+  const caption = (word?: string, button?: string) => {
     const html = (word ? "<p>" + escapeHtml(homeWord(word)) + "</p>" : "") + (button ? homeButton(button, homeWord(button === "refresh" ? "retry" : "open-result")) : "");
-    if (inPlace) redrawInPlace(status, html);
-    else status.innerHTML = html;
+    status.innerHTML = html;
   };
   const closePeek = () => {
     offers.clear();
@@ -235,15 +232,10 @@ export function mountHome(host: HomeHost) {
   }
   const unsafe = (error: unknown) => [401, 403, 404, 409].includes(Number((error as { status?: unknown })?.status));
 
-  function paint(result: SurfaceHomeDisplay, inPlace = false) {
+  function paint(result: SurfaceHomeDisplay) {
     const page = renderHome(result, controls, { since: visit.begin(), readAt: new Date().toISOString(), showAll,
       settingsHref: section => host.settingsHref?.(section) ?? "#" }, corrections.rendering(result));
-    reconcileSurfaceRows(groups, page.column, rowMarkup, inPlace);
-    if (inPlace) {
-      redrawInPlace(margin, page.margin);
-      if (version) redrawInPlace(version, page.version);
-      return;
-    }
+    reconcileSurfaceRows(groups, page.column, rowMarkup);
     margin.innerHTML = page.margin;
     if (version) version.innerHTML = page.version;
   }
@@ -412,23 +404,9 @@ export function mountHome(host: HomeHost) {
     shown = false;
     leave();
   });
-  const onLanguageChanged = () => {
-    // The words change, the page does not: what is shown keeps its nodes, focus and open menus (SCS-12).
-    if (captionState[0] || captionState[1]) caption(captionState[0], captionState[1], true);
-    if (!display || !visible()) return;
-    paint(display, true);
-    primary.apply();
-    corrections.afterPaint();
-    if (peek.open && inspected) {
-      peekContent.innerHTML = renderHomePeek(display, inspected, peekControls);
-      if (inspected.read.state === "ok") offers.refresh();
-    }
-  };
-  document.addEventListener("molis-work:language-changed", onLanguageChanged);
   return {
     sync: syncAll,
     dispose() {
-      document.removeEventListener("molis-work:language-changed", onLanguageChanged);
       releasePersonalTasks();
       unwatch();
       primary.stop();

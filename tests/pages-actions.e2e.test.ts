@@ -89,9 +89,6 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
         return fetchOriginal(input, init);
       };
     })()`);
-    await pages.evaluate(`window.pagesLocaleChanged = false; document.addEventListener('molis-work:language-changed', event => {
-      if (event.detail?.tag === 'en') window.pagesLocaleChanged = true;
-    })`);
     // The palette stops re-asking after roughly ten attempts while a loaded runner is still building the first index. Warm
     // the project's index here until the page created outside the directory is searchable, so the palette's own query below
     // only has to render a ready result; tests/system-search-lifecycle.test.ts holds the index build itself.
@@ -109,14 +106,11 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
     await waitFor(`document.querySelector(${JSON.stringify(hit)})`, 15_000);
     await browser.click(hit);
     await waitFor("typeof releasePendingPage === 'function'");
-    await evaluate(`(() => { const link = document.createElement('a'); link.dataset.uiLanguage = 'en';
-      link.href = '/locale?lang=en'; document.body.append(link); link.click(); link.remove(); })()`);
-    await pages.waitFor("document.documentElement.lang === 'en' && pagesLocaleChanged");
     assert.equal(await pages.evaluate("window.contextBudgetEditor.view.state.doc.textContent"), short, "the old page stays open until the requested document arrives");
     await evaluate("releasePendingPage()");
     await waitFor(`(${parent})?.object?.id===${JSON.stringify(waiting.id)}`);
     assert.equal(await pages.evaluate("window.contextBudgetEditor.view.state.doc.textContent"), "读取完成才显示的正文");
-    assert.deepEqual(await evaluate("pageSelectionRequests"), [["GET", `/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${waiting.id}`]], "the language switch did not repeat the open or save either document");
+    assert.deepEqual(await evaluate("pageSelectionRequests"), [["GET", `/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${waiting.id}`]], "opening the page reads it once and saves neither document");
     t.diagnostic(JSON.stringify({ originalDraftLength: long.length, oldSerializedLength: oldSize, retainedSerializedLength: raw.length, retainedExcerptLength: context.draft_text.length, originalVersion: a.version, savedVersion, parentId: a.id, homeDirectory }));
   } finally { await evaluate("window.releasePendingPage?.(); window.restoreBudgetFetch()"); }
 });

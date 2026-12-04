@@ -39,14 +39,14 @@ test("S-language-switch-lock while a language switch saves drafts the page refus
     await command("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", clickCount: 1, ...point }, sessionId);
   };
 
+  // The page as it stands when the switch begins: the lock covers each of these.
+  await evaluate("window.pageParts = [...document.body.children].filter(node => node instanceof HTMLElement && !node.matches('.mw-account-popover, .mw-account-toast, [data-account-transition-notice]'))");
   await evaluate(choose("en"));
   await waitFor("molisWorkAccountTransition.preparing && flushes === 1");
   // The owner becomes ready while the page is locked and clears its root's inert: the lock holds.
   await evaluate("ownerNode.inert = false");
   assert.equal(await evaluate<boolean>("new Promise(resolve => setTimeout(() => resolve(ownerNode.inert), 0))"), true, "the owner clearing inert does not unlock the page");
-  assert.equal(await evaluate<boolean>(`[...document.body.children].filter(node => node instanceof HTMLElement
-    && !node.matches('.mw-account-popover, .mw-account-toast, [data-account-transition-notice]')).every(node => node.inert)`), true,
-  "every part of the page is locked");
+  assert.equal(await evaluate<boolean>("pageParts.length > 0 && pageParts.every(node => node.inert)"), true, "every part of the page is locked");
   await click(rects.button);
   await click(rects.field);
   await command("Input.insertText", { text: "锁着时打的字" }, sessionId);

@@ -52,6 +52,13 @@ export declare const DOM_EVENTS: readonly [{
     readonly detail: "none";
     readonly summary: "The input has applied the restored text. Its enclosing workspace may now restore the selection and scroll.";
 }, {
+    readonly name: "molis-work:draft-flush";
+    readonly kind: "request";
+    readonly owner: "composer-draft";
+    readonly on: "document";
+    readonly detail: "none";
+    readonly summary: "The page is about to reload or switch accounts: every mounted input writes its pending draft now instead of waiting for the typing pause. A plugin frame sends it on its own document when the page asks it to flush (plugin-frame/drafts.ts), before it reports which typed text is not kept, so the draft writes it starts are counted in that report.";
+}, {
     readonly name: "molis-work:item-unreadable";
     readonly kind: "request";
     readonly owner: "context-actions";

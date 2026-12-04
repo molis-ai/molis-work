@@ -15,6 +15,8 @@ export function childDrafts(port: MessagePort, scope: FrameScope): UiPageDrafts 
     if (event.data.type === "draft-resume") { if (preparing) document.body.inert = wasInert; preparing = false; return; }
     if (event.data.type === "draft-flush") {
       const id = event.data.id;
+      // Inputs write what was typed within the last pause now; their writes join `pending` before drafts close to the view.
+      if (!preparing) document.dispatchEvent(new CustomEvent("molis-work:draft-flush"));
       if (!preparing) wasInert = document.body.inert;
       preparing = true; document.body.inert = true;
       const finish = () => { if (scope.alive) port.postMessage({type: "draft-flushed", id, ...(failures.size ? {error: "Draft save failed"} : {}), ...(editedInputs(document) ? {edited: true} : {})} satisfies FrameUp); };

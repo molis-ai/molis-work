@@ -29,7 +29,8 @@ export function composerDrafts(c: Composer, retained: ComposerRetained): Compose
   const kept = (yes: boolean) => { field.toggleAttribute("data-draft-kept", yes); };
   if (local || adapter) kept(true);
   const refused = (now: boolean) => { if (!signal.aborted && c.unsaved !== now) { c.unsaved = now; kept((local || adapter) !== null && !now); c.paint(); } };
-  // Capture the edit before the owner changes the field for another conversation. Leaving the page or mount flushes it too.
+  // Capture the edit before the owner changes the field for another conversation. Leaving the page or mount flushes it too, and
+  // so does the page asking before a reload (`molis-work:draft-flush`).
   const flush = () => {
     clearTimeout(timer);
     if (pending === undefined) return;
@@ -38,6 +39,7 @@ export function composerDrafts(c: Composer, retained: ComposerRetained): Compose
     else adapter?.write(text).then(() => refused(false), () => refused(true));
   };
   window.addEventListener("pagehide", flush, { signal });
+  document.addEventListener("molis-work:draft-flush", flush, { signal });
   const clear = (sent = false) => {
     clearTimeout(timer); pending = undefined; edited = true; c.restored = ""; retained.edit();
     if (local) refused(!local.write(""));

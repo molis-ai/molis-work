@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { COMPOSER_PLAIN_LABELS } from "./fixtures/composer-labels.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 
@@ -72,6 +73,36 @@ test("ASR-04 existing draft writes finish before account preparation and a faile
   await browser.evaluate("molisWorkAccountTransition.resume()");
   await child.waitFor("!document.body.inert");
   assert.equal(await child.evaluate("testPageDrafts.read('prepared-draft')"),"saved after retry");
+});
+
+// 113 U line (#2577 follow-up): an input keeps its draft a typing pause (500ms) after the last key. Words typed inside that pause
+// must not wait for it when the page reloads (a language switch) or switches accounts: the view asks its inputs to write now
+// (`molis-work:draft-flush`) and answers the flush only after that write. The pause is held off here, so only the flush can save them.
+test("FSS-35 ASR-04 words typed into a view's input within the typing pause are saved before the view answers the page's flush", {timeout:60_000}, async t => {
+  const browser=await openGoalBrowser(t,true);if(!browser)return;
+  const child=await pluginFrameBrowser(t,browser,"cognia");
+  await pluginFrameInitScript(t,browser,`
+    window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){
+      target[key]=host=>{window.testPageDrafts=host.drafts;return factory(host)};return true;
+    }});
+  `);
+  await browser.navigate(()=>browser.command("Page.navigate",{url:browser.origin+"/projects/"+browser.projectId+"/?openPlugin=cognia"},browser.sessionId));
+  await browser.surfaceReady("cognia");await child.waitFor("window.testPageDrafts && typeof window.molisComposer === 'function'");
+  await child.evaluate(`(() => {
+    const root = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'flush-probe' }));
+    window.molisComposer(root, { kind: 'plain', labels: ${JSON.stringify(COMPOSER_PLAIN_LABELS)}, entry: 'flush', placement: 'local',
+      draft: { adapter: { read: async () => '', write: text => testPageDrafts.write('flush-composer', text) } }, submit: async () => ({ state: 'sent' }) });
+  })()`);
+  await child.waitFor("globalThis.molisComposerProgram && document.querySelector('#flush-probe .mw-composer__input')");
+  await child.evaluate(`(() => {
+    const later = window.setTimeout; window.setTimeout = (job, delay, ...rest) => delay === 500 ? 0 : later(job, delay, ...rest);
+    const field = document.querySelector('#flush-probe .mw-composer__input');
+    field.value = '切语言前刚敲的字'; field.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  assert.equal(await browser.evaluate("molisWorkAccountTransition.prepare('reload')"),false,"the input keeps its words, so nothing typed is reported as lost");
+  await browser.evaluate("molisWorkAccountTransition.resume()");
+  await child.waitFor("!document.body.inert");
+  assert.equal(await child.evaluate("testPageDrafts.read('flush-composer')"),"切语言前刚敲的字","the flush saved the words before the typing pause ended");
 });
 
 // The CI sign-out in scripts/account-installation.test.mjs failed when the person clicked 退出登录 while a side view was still

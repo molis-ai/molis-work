@@ -21,14 +21,15 @@ export function openPageDialog(options: UiConfirmOptions, hooks: PageDialogHooks
   return new Promise(resolve => {
     const focus = document.activeElement;
     const dialog = document.createElement("dialog");
-    const form = document.createElement("form");
+    // The shell is the design system's markup; every word in it is set as text below.
+    dialog.innerHTML = '<form class="mw-form mw-dialog__shell"></form>';
+    const form = dialog.firstElementChild as HTMLFormElement;
     const header = document.createElement("header");
     dialog.className = "mw-dialog mw-dialog--alert";
     dialog.dataset.pageDialog = initial === undefined ? "confirm" : "prompt";
     if (options.tone === "danger") {
       dialog.dataset.tone = "danger";
     }
-    form.className = "mw-form mw-dialog__shell";
     header.className = "mw-form__header";
     const title = document.createElement("h2");
     title.id = "page-dialog-" + crypto.randomUUID();
@@ -104,7 +105,6 @@ export function openPageDialog(options: UiConfirmOptions, hooks: PageDialogHooks
     });
     footer.append(cancel, accept);
     form.append(header, body, footer);
-    dialog.append(form);
     document.body.append(dialog);
     dialog.showModal();
     if (inputEl) {

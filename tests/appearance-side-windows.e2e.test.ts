@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import test, { type TestContext } from "node:test";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { deferred } from "./fixtures/home-runtime.js";
@@ -284,5 +285,22 @@ test("FSS-07 FSS-27 a side view reads after the parent reconnects and applies ap
   await b.command("Target.activateTarget", { targetId: direct.targetId });
   await direct.wait("JSON.parse(document.getElementById('ui-environment').dataset.selection).skin.id === 'soft-workbench' && document.documentElement.dataset.uiSkin === 'soft-workbench@1'");
   assert.ok(traffic.reads.some(({ source, status }) => source.searchParams.has("standalone") && status === 200));
-  t.diagnostic(JSON.stringify({ parentStreams: topStreams(), parentFailures, authorizedSideRead: true, sameIssueFrame: true, standaloneRead: true }));
+
+  // 113 ⑩ Any same-origin document may post on the stale channel; the embedded side hears only "read again".
+  await b.command("Target.activateTarget", { targetId: targetInfo.targetId });
+  await issue.until("d.documentElement.dataset.uiSkin === 'soft-workbench@1'");
+  const embeddedReads = () => traffic.reads.filter(({ source }) => source.pathname === side && !source.searchParams.has("standalone")).length;
+  const settled = async (expected: number) => {
+    const deadline = Date.now() + 10_000;
+    while (embeddedReads() < expected && Date.now() < deadline) await delay(25);
+    await delay(400);
+    return embeddedReads();
+  };
+  const readsBeforeBurst = await settled(0);
+  await b.evaluate(`(() => { const sender = new BroadcastChannel('molis-work:stale:appearance');
+    for (let index = 0; index < 50; index += 1) sender.postMessage({ selection: { skin: { id: 'folio', revision: 1 } }, index });
+    sender.close(); })()`);
+  assert.equal(await settled(readsBeforeBurst + 1), readsBeforeBurst + 1, "fifty signals cause one reread of the embedded side");
+  assert.equal(await b.evaluate(`${issueDocument}?.documentElement.dataset.uiSkin`), "soft-workbench@1", "the reread takes nothing a sender wrote");
+  t.diagnostic(JSON.stringify({ parentStreams: topStreams(), parentFailures, authorizedSideRead: true, sameIssueFrame: true, standaloneRead: true, burstRereads: 1 }));
 });

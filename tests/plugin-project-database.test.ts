@@ -232,10 +232,10 @@ test("a start list that declares a library wrongly does not start at all, and no
     };
     const beside = probe({ name: "besideprobe" });
     await refuse("sandboxed", [{ definition: withLibrary(probe({ name: "sandboxed", execution: "sandbox" }).definition, DECLARATION), grants: [STORAGE.permission, READ.permission, WRITE.permission] },
-      { definition: beside.definition }], /沙箱/);
+      { definition: beside.definition }], /代码包 \S+ 不能声明 Home 库/);
     // PG094-CLI-02: sandboxed code without a Home gets no in-process Home library either.
     await refuse("sandboxed without Home", [{ definition: withLibrary(probe({ name: "sandboxnohome", execution: "sandbox" }).definition, DECLARATION) },
-      { definition: beside.definition }], /沙箱/, null);
+      { definition: beside.definition }], /代码包 \S+ 不能声明 Home 库/, null);
     await refuse("no Home", [{ definition: registerHostCode(withLibrary(probe().definition, DECLARATION)) }, { definition: beside.definition }], /Home/, null);
     await refuse("permissions not listed", [{ definition: registerHostCode(withLibrary(probe({ permissions: [STORAGE] }).definition, DECLARATION)) }, { definition: beside.definition }], /权限/);
     await refuse("another probe's", [{ definition: registerHostCode(withLibrary(probe({ name: "first" }).definition, DECLARATION)) },

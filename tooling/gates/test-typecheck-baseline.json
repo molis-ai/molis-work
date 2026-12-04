@@ -247,7 +247,6 @@
     "tests/fixtures/goal-browser.ts": 2,
     "tests/fixtures/home-context-host.ts": 3,
     "tests/fixtures/home-runtime.ts": 3,
-    "tests/fixtures/home-signed-model-provider.ts": 2,
     "tests/fixtures/installed-account.ts": 2,
     "tests/fixtures/parameterless-reads.ts": 1,
     "tests/fixtures/plugin-actions.ts": 3,

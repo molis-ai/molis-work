@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createServer } from "node:http";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { imagesManifest, IMAGES_CLIENT_FACTORY_SCRIPT, imagesUiContribution } from "@molis-ai/molis-work-plugin-images";
@@ -9,9 +8,10 @@ import { pluginMarketCards, railEntries } from "@molis-ai/molis-work-app-workben
 import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
 import { shelfActions } from "@molis-ai/molis-work-module-shelf/surface";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { IMAGE_PNG, imageReply } from "./fixtures/images-runtime.js";
+import { IMAGE_PNG, imageReply, pinImageAccountByCard } from "./fixtures/images-runtime.js";
+import { httpsImageProvider } from "./fixtures/https-image-provider.js";
 import type { ImageJob } from "@molis-ai/molis-work-plugin-images/contract";
-import { builtinMarketDirectory, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { builtinMarketDirectory, installHostUiText, runWithLocale, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 
@@ -31,16 +31,15 @@ test("图片插件通过Manifest进入导航和市场（分区插件），客户
 
 test("W5-01-IMGPORT-02 HTTP Runtime binds project identity, reads bytes and saves the same image to Shelf", async t => {
   const f = await serveHomeRuntime(t), one = await f.project("Images one", ["images"]), two = await f.project("Images two", ["images"]);
-  const server = createServer(async (request, response) => { for await (const _chunk of request) { /* drain input */ } imageReply(response); });
-  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => { server.closeAllConnections(); return new Promise<void>(resolve => server.close(() => resolve())); });
-  const address = server.address(); assert.ok(address && typeof address === "object");
+  const server = await httpsImageProvider(t, async (request, response) => { for await (const _chunk of request) { /* drain input */ } imageReply(response); });
   const root = "/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94", first = `/projects/${one.project_id}${root}`, second = `/projects/${two.project_id}${root}`;
   const post = (path: string, body: object) => f.request(path, { method: "POST", body });
   // The services follow the person (batch 108): saved from either project, both see them.
-  const saved = await post(first + "/connections", { name: "Runtime HTTP", api_format: "openai-images", base_url: `http://127.0.0.1:${address.port}/v1`, model: "fixture" });
+  const saved = await post(first + "/connections", { name: "Runtime HTTP", api_format: "openai-images", base_url: `${server.origin}/v1`, model: "fixture" });
   assert.equal(saved.status, 200, await saved.clone().text());
   const { connection } = await saved.json();
+  // Images uses only keyed services (decision 98): the person picks an account for it on the connection card.
+  pinImageAccountByCard(f.home, connection, withConnectorConnections(f.home, store => store.createToken({ serviceId: "image-api", displayName: "fixture", token: "fixture-image-key" })).connection_id);
   // W1-b: a project in the body is dropped; the job belongs to the project in the route, and the other project never sees it.
   const forged = await post(first + "/jobs", { request_id: "forged", connection_id: connection.id, prompt: "forged", project_id: two.project_id });
   assert.equal(forged.status, 202, await forged.clone().text());

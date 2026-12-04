@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -11,6 +10,7 @@ import { MolisWorkLocalHost, forgetPluginImageBindings, homeStores, pluginImageG
 import { MemoryPluginConsentLedger, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { IMAGE_PNG } from "./fixtures/images-runtime.js";
+import { httpsImageProvider } from "./fixtures/https-image-provider.js";
 
 // BL-491 (S-60, S-91): the Host's side of a plugin's image connections, the same for every plugin. A plugin never writes the name its
 // slots are bound under: the Host derives it from the plugin's UUID (32 hex digits of its SHA-256). The pinned-origin rule is the Host's:
@@ -68,14 +68,13 @@ async function rig(t: test.TestContext) {
   const home = await mkdtemp(join(tmpdir(), "plugin-image-port-"));
   const owner = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   const requests: string[] = [];
-  const provider = createServer((request, response) => { requests.push(request.url ?? ""); request.resume(); response.writeHead(200, { "content-type": "application/json" }); response.end(JSON.stringify({ data: [{ b64_json: IMAGE_PNG }] })); });
-  await new Promise<void>(resolve => provider.listen(0, "127.0.0.1", resolve));
+  const provider = await httpsImageProvider(t, (request, response) => { requests.push(request.url ?? ""); request.resume(); response.writeHead(200, { "content-type": "application/json" }); response.end(JSON.stringify({ data: [{ b64_json: IMAGE_PNG }] })); });
   t.after(async () => {
-    provider.closeAllConnections(); await new Promise<void>(resolve => provider.close(() => resolve())); await owner.close(); await rm(home, { recursive: true, force: true });
+    await provider.close(); await owner.close(); await rm(home, { recursive: true, force: true });
     if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache();
   });
-  const address = provider.address(); assert.ok(address && typeof address === "object");
-  const origin = `http://127.0.0.1:${address.port}`, url = `${origin}/v1`;
+  // Images-style generation reaches only keyed HTTPS services (decision 98): a real HTTPS server under the fixture's own CA and DNS.
+  const origin = provider.origin, url = `${origin}/v1`;
   const manifest = imageManifest(PLUGIN);
   const definition: PluginDefinition = { manifest, async start() { return { kind: "app", views: [], actions: [] }; } };
   const grants = manifest.permissions.map(entry => entry.permission);
@@ -132,14 +131,14 @@ test("BL-491 RAC-2632 the Host's client binds and generates only through a conne
   assert.deepEqual(r.requests, [], "nothing was sent to the provider");
 });
 
-test("BL-491 RAC-2632 bind and unbind need a command, generate a concurrent action, and every address is HTTPS or this machine's HTTP without credentials, query or fragment", async t => {
+test("BL-491 RAC-2632 bind and unbind need a command, generate a concurrent action, and every address is HTTPS without credentials, query or fragment (this machine's plain HTTP too, decision 98)", async t => {
   const r = await rig(t);
   const pinned = r.account("pinned", r.origin);
   const query = { operation: "query" } as const, serial = { scheduling: "serial" } as const;
   await assert.rejects(r.inAction(image => image.bind({ slot_id: "main", base_url: r.url }, pinned), undefined, query), refused("plugin.image_action_required"), "bind in a query");
   await assert.rejects(r.inAction(image => image.unbind("main"), undefined, query), refused("plugin.image_action_required"), "unbind in a query");
   assert.equal(r.bound(), null);
-  for (const base_url of ["http://images.example.com/v1", "https://user:key@images.example.com/v1", "https://images.example.com/v1?key=1", "https://images.example.com/v1#x", "file:///v1", "not a url"]) {
+  for (const base_url of ["http://images.example.com/v1", "http://127.0.0.1:9/v1", "https://user:key@images.example.com/v1", "https://images.example.com/v1?key=1", "https://images.example.com/v1#x", "file:///v1", "not a url"]) {
     await assert.rejects(r.inAction(image => image.bind({ slot_id: "main", base_url }, pinned)), refused("host.image_target_invalid"), base_url);
   }
   assert.equal(r.bound(), null, "no refused bind bound anything");

@@ -1,18 +1,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createServer } from "node:http";
+import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { httpsImageProvider, pickImageAccountOnCard } from "./fixtures/https-image-provider.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 // The compose form is open over the whole Images page (36A-3: the history is the page behind it), so the services are
 // opened from its own bar; the history's own key is only there while no service is connected and nothing is open.
 const SERVICES = ".plugin-stage-detail-bar [data-images-connections]";
 
+/** Decision 98: generating needs a keyed account the person picks on the connection card. Made before the page opens, picked after the service is saved. */
+function imageAccount(homeDirectory: string): string {
+  return withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "image-api", displayName: "图片测试账号", token: "fixture-image-key" })).connection_id;
+}
+
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
 
-test("图片完整HTTP链路：配置、本地生成、刷新、下载、失败后复用、窄屏", {timeout: 90_000}, async (t) => {
+test("图片完整HTTPS链路：配置、本地生成、刷新、下载、失败后复用、窄屏", {timeout: 90_000}, async (t) => {
   let calls = 0;
-  const provider = createServer(async (request, response) => {
+  const provider = await httpsImageProvider(t, async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const raw = Buffer.concat(chunks).toString("utf8");
     calls++;
@@ -21,12 +27,10 @@ test("图片完整HTTP链路：配置、本地生成、刷新、下载、失败�
     response.writeHead(body.prompt === "故障验证" ? 429 : 200, {"content-type":"application/json"});
     response.end(JSON.stringify(body.prompt === "故障验证" ? {error:{message:"fixture"}} : {data:[{b64_json:PNG}]}));
   });
-  await new Promise<void>((r) => provider.listen(0,"127.0.0.1",r));
-  t.after(() => new Promise<void>((r) => provider.close(() => r())));
-  const address = provider.address();assert.ok(address && typeof address === "object");
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { command, sessionId, navigate, reloadPage, origin, projectId } = browser;
+  const { command, sessionId, navigate, reloadPage, origin, projectId, homeDirectory } = browser;
+  const account = imageAccount(homeDirectory);
   const { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, "images");
   await command("Emulation.setDeviceMetricsOverride", {width:1360,height:960,deviceScaleFactor:1,mobile:false},sessionId);
   await navigate(() => command("Page.navigate", {url:`${origin}/projects/${projectId}/`},sessionId,20_000));
@@ -40,12 +44,13 @@ test("图片完整HTTP链路：配置、本地生成、刷新、下载、失败�
   await click('[data-images-preset="custom"]');
   await evaluate(`(() => {
     document.querySelector('[data-images-connection-name]').value='本地链路验证';
-    document.querySelector('[data-images-connection-url]').value='http://127.0.0.1:${address.port}/v1';
+    document.querySelector('[data-images-connection-url]').value='${provider.origin}/v1';
     document.querySelector('[data-images-connection-model]').value='fixture-image';
   })()`);
   await click('[data-images-save-connection]');
   await waitFor("(document.querySelector('[data-images-saved-connections]')?.textContent || '').includes('本地链路验证')");
   await waitFor("!document.querySelector('[data-images-dialog]').open");
+  await pickImageAccountOnCard(browser, { evaluate, waitFor }, account);
   const prompt = async (value: string) => evaluate(`(() => {const e=document.querySelector('[data-images-prompt]');e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   await prompt("一张用于验证保存和下载的图片");
   await click('[data-images-generate]');
@@ -93,19 +98,16 @@ test("图片完整HTTP链路：配置、本地生成、刷新、下载、失败�
 
 test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; retry confirms one job and one provider call", { timeout: 90_000 }, async t => {
   let calls = 0;
-  const provider = createServer(async (request, response) => {
+  const provider = await httpsImageProvider(t, async (request, response) => {
     for await (const _chunk of request) { /* consume the real provider request */ }
     calls++;
     response.writeHead(200, { "content-type": "application/json" });
     response.end(JSON.stringify({ data: [{ b64_json: PNG }] }));
   });
-  await new Promise<void>(resolve => provider.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise<void>(resolve => provider.close(() => resolve())));
-  const address = provider.address();
-  assert.ok(address && typeof address === "object");
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { command, sessionId, navigate, origin, projectId } = browser;
+  const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
+  const account = imageAccount(homeDirectory);
   const { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, "images");
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId, 20_000));
   await browser.waitFor("document.querySelector('[data-plugin-strip] [data-plugin-id=images]')");
@@ -116,11 +118,12 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
   await click('[data-images-preset="custom"]');
   await evaluate(`(() => {
     document.querySelector('[data-images-connection-name]').value = '坏答复验证';
-    document.querySelector('[data-images-connection-url]').value = 'http://127.0.0.1:${address.port}/v1';
+    document.querySelector('[data-images-connection-url]').value = '${provider.origin}/v1';
     document.querySelector('[data-images-connection-model]').value = 'fixture-image';
   })()`);
   await click('[data-images-save-connection]');
   await waitFor("!document.querySelector('[data-images-dialog]').open");
+  await pickImageAccountOnCard(browser, { evaluate, waitFor }, account);
   const draftKey = JSON.stringify(`molis-work-images-draft:${projectId}`);
   await evaluate(`(() => {
     const realFetch = window.fetch.bind(window), realRequest = window.molisWorkRequest;

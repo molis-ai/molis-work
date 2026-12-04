@@ -99,7 +99,9 @@ export function createPluginImageGenerationPort(home: string, namespace: string)
 async function generate(home: string, namespace: string, request: PluginImageGenerationRequest, dispatch: PluginImageGenerationDispatch) {
   const target = { slot_id: request.slot_id, base_url: imageBaseUrl(request.base_url) };
   const snapshot = imageConnectionSnapshot(home, namespace, target);
-  if (!snapshot.available || snapshot.revision !== request.expected_revision) throw imagePortErrors.image_connection_changed("生图连接已改变或不可用，请重新提交");
+  if (!snapshot.available || !snapshot.connection_id || snapshot.revision !== request.expected_revision) throw imagePortErrors.image_connection_changed("生图连接已改变或不可用，请重新提交");
+  // Only a keyed connection the person pinned through the connection card is ever used (decision 98).
+  const connectionId = snapshot.connection_id;
   const checkRevision = (revision: string) => {
     dispatch.assertCurrent();
     const current = imageConnectionSnapshot(home, namespace, target);
@@ -107,7 +109,7 @@ async function generate(home: string, namespace: string, request: PluginImageGen
   };
   await dispatch.beforeEffect(); checkRevision(snapshot.revision);
   // Pin only in this authorized effect. Accept our own first pin before capturing the dispatch snapshot.
-  if (snapshot.connection_id) withConnectorConnections(home, store => store.assertTarget(snapshot.connection_id!, "image-api", target.base_url));
+  withConnectorConnections(home, store => store.assertTarget(connectionId, "image-api", target.base_url));
   const pinned = imageConnectionSnapshot(home, namespace, target);
   const current = () => checkRevision(pinned.revision);
   const run = async (signal: AbortSignal) => {
@@ -124,8 +126,7 @@ async function generate(home: string, namespace: string, request: PluginImageGen
         return inference.generateImages({ protocol: request.protocol, endpoint, model: request.model, prompt: request.prompt,
           ...(request.size ? { size: request.size } : {}), ...(request.aspect_ratio ? { aspect_ratio: request.aspect_ratio } : {}),
           signal: lifetime.signal, beforeDispatch, timeout_ms: IMAGE_TIMEOUT_MS, credential_ref: `image-generation:${target.slot_id}`,
-          resolveCredential: () => { lifetime.assertActive(); current(); return pinned.connection_id
-            ? withConnectorConnections(home, store => store.resolveToken(pinned.connection_id!, "image-api")) : ""; } });
+          resolveCredential: () => { lifetime.assertActive(); current(); return withConnectorConnections(home, store => store.resolveToken(connectionId, "image-api")); } });
       })();
       const result = await lifetime.wait(pending);
       await beforeDispatch();
@@ -135,7 +136,7 @@ async function generate(home: string, namespace: string, request: PluginImageGen
       throw providerFailure(error);
     } finally { lifetime.dispose(); }
   };
-  return snapshot.connection_id ? withConnectorRequest(home, snapshot.connection_id, dispatch.signal, run) : run(dispatch.signal);
+  return withConnectorRequest(home, connectionId, dispatch.signal, run);
 }
 
 function providerFailure(error: unknown): Error {

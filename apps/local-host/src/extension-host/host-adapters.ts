@@ -7,27 +7,15 @@
  * again, `COMMIT`; a throw rolls back. Every step is the in-process transaction's own code, rules included; nothing here decides anything.
  *
  * While the body runs the Host's turn is the plugin's: nothing else runs on the Host (its own writes, another plugin, a timer), so nothing
- * else lands in the plugin's open transaction or is refused by it. That turn is bounded twice by the ExtensionHost: a silence as long as
- * `EXTENSION_HOST_SILENCE_MS` stops the plugin, as for any synchronous call into it; and the whole transaction may hold the Host no
- * longer than the ExtensionHost's `holdMs` (`holdingHost`): past it the transaction is rolled back and refused with
- * `extension_host.transaction_too_long`, and the plugin goes on running (stopped only if it then stays silent to its silence bound).
+ * else lands in the plugin's open transaction or is refused by it. That turn is bounded only by the ExtensionHost's silence: a plugin
+ * that says nothing for `EXTENSION_HOST_SILENCE_MS` is stopped and its transaction rolled back, as for any synchronous call into it,
+ * and each word from it starts that wait over. A whole transaction has no total limit (the person's decisions 72 and 99): a body that
+ * goes on making statements holds the Host as an in-process plugin's would, until the person quits the app.
  */
 import type { PluginDatabase, PluginProjectDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginDatabaseWrites, type PluginDatabaseWrites } from "../plugin-database-client.js";
 import type { ExtensionHostDatabaseBridge, ExtensionHostTransaction } from "./database-bridge-types.js";
 import { sendBridgesAs } from "./marshal.js";
-
-/** When each transaction the Host is running for a plugin began, outermost first. */
-const holds: number[] = [];
-
-/** Run `body` as a plugin holding the Host's turn: the ExtensionHost bounds its waits on the plugin by the hold's start (`heldSince`). */
-function holdingHost<T>(body: () => T): T {
-  holds.push(Date.now());
-  try { return body(); } finally { holds.pop(); }
-}
-
-/** When the hold the Host is in began, if it is in one: its waits on the plugin end with the hold's limit. */
-export function heldSince(): number | undefined { return holds[0]; }
 
 /** From now on, a plugin database the Host hands a plugin in the ExtensionHost crosses as its write halves. */
 export function sendDatabaseBridges(): void {
@@ -45,7 +33,7 @@ function databaseBridge(database: PluginDatabase, writes: PluginDatabaseWrites):
     get: (sql, parameters) => get(sql, parameters as never),
     all: (sql, parameters) => all(sql, parameters as never),
     prepare: () => writes.prepare(),
-    write: body => holdingHost(() => writes.writeNow(handle => { body(transactionForm(handle)); })),
+    write: body => writes.writeNow(handle => { body(transactionForm(handle)); }),
   };
 }
 

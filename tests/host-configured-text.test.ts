@@ -313,7 +313,7 @@ for (const change of ["disconnect", "disable", "replace-model", "replace-key", "
 }
 
 // The information plan moved into Feed (BL-b44-information-plan-to-feed); a plugin's model call is held to the same check by
-// services.model (tests/plugin-model-generation.test.ts).
+// services.model (tests/security-invariants-sandbox-model.test.ts, S-66).
 for (const proposal of ["initial Skill draft"] as const) test(
   `QEA-131 the ${proposal} does not return a proposal after its model changes during final authorization`, { timeout: 45_000 }, async () => fixture(async f => {
     configure(f);

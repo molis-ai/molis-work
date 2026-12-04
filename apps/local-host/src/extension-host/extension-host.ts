@@ -18,7 +18,7 @@ import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/p
 import type { FromRelay, RelayStart } from "./host-relay.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "../ui-error-words.js";
-import { heldSince, sendDatabaseBridges } from "./host-adapters.js";
+import { sendDatabaseBridges } from "./host-adapters.js";
 import { Mailslot } from "./mailslot.js";
 import type { ExtensionHostLaunch } from "./launch.js";
 import { handleLifetime } from "./handle-lifetimes.js";
@@ -83,8 +83,6 @@ class PluginChannel {
   readonly activation: HostCall;
   readonly peer: Peer<HostCall>;
   loading?: { resolve(definition: PluginDefinition): void; reject(error: unknown): void };
-  /** Set when the Host gave up a transaction of this plugin's at its hold limit: the plugin must still say something within its silence. */
-  owesWord?: ReturnType<typeof setTimeout>;
 
   constructor(readonly plugin: string, readonly about: ExtensionHostPlugin, private readonly host: PluginChannelHost) {
     this.activation = this.#hostCall();
@@ -150,12 +148,6 @@ export interface ExtensionHostOptions {
   /** A plugin's worker ended without the Host unloading it: it crashed, did not answer in time, or the process ended. */
   readonly onExit?: (plugin: string, error: Error) => void;
   readonly silenceMs?: number;
-  /**
-   * How long one database transaction of a plugin may hold the Host's turn (`host-adapters.ts`), its body's statements included; past it
-   * the transaction rolls back, refused with `extension_host.transaction_too_long`, and the plugin goes on, unless it then says nothing for
-   * the rest of its silence bound. `EXTENSION_HOST_SILENCE_MS` by default.
-   */
-  readonly holdMs?: number;
 }
 
 /** The running ExtensionHost process, as the Host sees it: its relay thread, the port to it, and the Host's mailslot. */
@@ -243,34 +235,6 @@ export class ExtensionHost {
     return error;
   }
 
-  /**
-   * The Host stopped waiting on a plugin at a transaction's hold limit, before its silence bound: a plugin that goes on saying nothing
-   * until that bound is stopped as one that does not answer; any word from it first (`#heard`) keeps it running.
-   */
-  #owesWord(plugin: string, silenceEnds: number): void {
-    const channel = this.#plugins.get(plugin);
-    if (!channel) return;
-    clearTimeout(channel.owesWord);
-    const timer = setTimeout(() => { if (channel.owesWord === timer) this.#notAnswering(plugin); }, Math.max(0, silenceEnds - Date.now()));
-    timer.unref();
-    channel.owesWord = timer;
-  }
-
-  #heard(plugin: string): void {
-    const channel = this.#plugins.get(plugin);
-    if (channel?.owesWord === undefined) return;
-    clearTimeout(channel.owesWord);
-    channel.owesWord = undefined;
-  }
-
-  /** A transaction of the plugin held the Host's turn past `holdMs`: it is rolled back (the error unwinds it) and the plugin goes on. */
-  #heldTooLong(plugin: string): Error {
-    const about = this.#plugins.get(plugin)?.about, text_key = "workbench.extension-host.transaction-too-long", text_args = { plugin: about?.name ?? plugin };
-    return new ActionError("extension_host.transaction_too_long", readWorkbenchText(text_key, null, textArgs(text_args)), {
-      kind: "timeout", details: { plugin_uuid: about?.plugin_uuid ?? plugin }, text_key, text_args,
-    });
-  }
-
   #end(plugin: string, error: Error): boolean {
     const channel = this.#plugins.get(plugin);
     if (!channel) return false;
@@ -317,19 +281,12 @@ export class ExtensionHost {
     if (waiting >= 0) return (this.#deferred.splice(waiting, 1)[0] as Extract<FromRelay, { t: "from_worker" }>).message as CallMessage;
     const running = this.#process;
     if (!running) throw this.#stopped(plugin);
-    // Only a word from this plugin starts the wait over: another plugin's messages, set aside meanwhile, do not keep it going. A
-    // transaction holding the Host's turn ends at its own limit however many words came (`heldSince`).
-    const held = heldSince();
-    const holdEnds = held === undefined ? Infinity : held + (this.options.holdMs ?? EXTENSION_HOST_SILENCE_MS);
+    // Only a word from this plugin starts the wait over: another plugin's messages, set aside meanwhile, do not keep it going. There is
+    // no other bound, a transaction's included (decisions 72 and 99).
     const silenceEnds = Date.now() + this.#silenceMs;
     for (;;) {
-      const message = running.mailslot.take(Math.min(silenceEnds, holdEnds));
-      if (!message) {
-        if (silenceEnds <= holdEnds) throw this.#notAnswering(plugin);
-        this.#owesWord(plugin, silenceEnds);
-        throw this.#heldTooLong(plugin);
-      }
-      if (message.t === "from_worker" && message.plugin === plugin) this.#heard(plugin);
+      const message = running.mailslot.take(silenceEnds);
+      if (!message) throw this.#notAnswering(plugin);
       if (message.t === "from_worker" && message.plugin === plugin && isCallMessage(message.message)) return message.message;
       if ((message.t === "exited" && message.plugin === plugin) || message.t === "process_exited") {
         const error = this.#stopped(plugin);
@@ -354,7 +311,6 @@ export class ExtensionHost {
       case "from_worker": {
         const channel = this.#plugins.get(message.plugin);
         if (!channel) return;
-        this.#heard(message.plugin);
         const sent = message.message as FromWorker;
         if (sent.t === "loaded") {
           channel.loading?.resolve(channel.definition(sent.definition));
@@ -394,8 +350,6 @@ export class ExtensionHost {
   }
 
   #fail(channel: PluginChannel, error: Error): void {
-    clearTimeout(channel.owesWord);
-    channel.owesWord = undefined;
     channel.loading?.reject(error);
     channel.loading = undefined;
     channel.peer.fail(error);

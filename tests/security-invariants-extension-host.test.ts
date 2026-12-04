@@ -515,38 +515,3 @@ test("SEC: C-12 two plugins' transactions never interleave: one's statements nev
   assert.deepEqual(writer.prepare("SELECT body FROM notes ORDER BY id").all().map(row => row.body), ["second"]);
   assert.equal(writer.isTransaction, false);
 });
-
-test("SEC: C-12 a transaction holding the Host past its bound is rolled back and refused, the lock is freed, and the plugin goes on", async () => {
-  const held: Array<{ plugin: string; code: string }> = [];
-  const bounded = new ExtensionHost({ launch, silenceMs: 2_000, holdMs: 400, onExit: (plugin, error) => held.push({ plugin, code: (error as ActionError).code }) });
-  try {
-    const { plugin, definition } = await load(`export default {
-      async talk(db) {
-        // Never silent: a statement every few milliseconds, for longer than the transaction may hold the Host.
-        return db.transaction(async () => {}, tx => {
-          tx.run("INSERT INTO notes (body) VALUES ('lost')");
-          const until = Date.now() + 1_500;
-          while (Date.now() < until) tx.get("SELECT count(*) AS n FROM notes");
-        });
-      },
-      ok() { return "ok"; },
-    };`, undefined, bounded);
-    const { client, writer, count } = await database();
-    const started = Date.now();
-    await assert.rejects(async () => definition.talk(client), (error: unknown) => error instanceof ActionError
-      && error.code === "extension_host.transaction_too_long" && error.text_key === "workbench.extension-host.transaction-too-long"
-      && error.text_args?.plugin === `Plugin ${plugin.slice(-4)}`);
-    assert.ok(Date.now() - started < 1_500, "refused at the hold bound, not when the body was done");
-    assert.equal(writer.isTransaction, false);
-    assert.equal(count(), 0);
-    // The write lock is free at once: the Host's own transaction goes through.
-    writer.exec("BEGIN IMMEDIATE; INSERT INTO notes (body) VALUES ('host'); COMMIT");
-    assert.equal(count(), 1);
-    // The plugin was not stopped: it answers its next call, past the silence bound.
-    await new Promise(resolve => setTimeout(resolve, 2_200));
-    assert.equal(definition.ok(), "ok");
-    assert.deepEqual(held, []);
-  } finally {
-    await bounded.stop();
-  }
-});

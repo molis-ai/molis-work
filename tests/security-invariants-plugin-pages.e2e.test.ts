@@ -92,12 +92,17 @@ test("SEC: C-10 a blob document a plugin page frames itself loads but runs no sc
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=cognia` }, browser.sessionId));
   await browser.surfaceReady("cognia"); await child.waitFor("document.querySelector('[data-cognia-rows]')");
   assert.deepEqual(await child.evaluate(`new Promise(resolve=>{
-    const ran=[];window.addEventListener('message',event=>{if(typeof event.data==='string'&&event.data.startsWith('blob-ran'))ran.push(event.data)});
+    const ran=[];let loaded=false;
     const html='<!doctype html><p>made by the page</p><script>parent.postMessage("blob-ran-inline","*")<\/script><img src="data:," onerror="parent.postMessage(&quot;blob-ran-handler&quot;,&quot;*&quot;)">';
     const address=URL.createObjectURL(new Blob([html],{type:'text/html'})),frame=document.createElement('iframe');
-    let loaded=false;frame.onload=()=>{loaded=true};frame.src=address;document.body.append(frame);
+    // The frame's load comes after its script and its image's error would have run; a word the page posts to itself after that load
+    // arrives after any message they posted, so once it is heard nothing more can come from the blob document.
+    window.addEventListener('message',event=>{
+      if(event.data==='blob-settled'){frame.remove();URL.revokeObjectURL(address);resolve({loaded,ran});return}
+      if(typeof event.data==='string'&&event.data.startsWith('blob-ran'))ran.push(event.data);
+    });
+    frame.onload=()=>{loaded=true;window.postMessage('blob-settled','*')};frame.src=address;document.body.append(frame);
     window.postMessage('blob-ran-by-the-page-itself','*');
-    setTimeout(()=>{frame.remove();URL.revokeObjectURL(address);resolve({loaded,ran})},1500);
   })`), { loaded: true, ran: ["blob-ran-by-the-page-itself"] }, "the page hears its own message; nothing came from the blob document");
 });
 

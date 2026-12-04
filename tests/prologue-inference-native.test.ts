@@ -119,10 +119,10 @@ test("BL-918 B27-IMG-01 the agent-host adapter checks every resource's size agai
         revoke: async (ref: string) => { revoked.push(ref); },
       },
     };
-    const inference = createPrologueInference(runtime as never, async () => ({ ref: undefined, assertCurrent: async () => {} }), (_guard, work) => work());
+    const inference = createPrologueInference(runtime as never, async () => ({ ref: "fixture-credential" as never, assertCurrent: async () => {} }), (_guard, work) => work());
     try {
       const result = inference.generateImages({ protocol: "openai-images", endpoint: "https://images.example.com/v1/images/generations", model: "m", prompt: "p", timeout_ms: 10_000, credential_ref: "c",
-        resolveCredential: () => "", ...(output ? { output } : {}) });
+        resolveCredential: () => "fixture-only", ...(output ? { output } : {}) });
       return { result: await result.then(images => images.map(image => image.bytes.byteLength), (error: { code?: string }) => error.code), reads, revoked, refs };
     } finally { await inference.close(); }
   };

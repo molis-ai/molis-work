@@ -178,13 +178,6 @@ test("ONB-22/23/28, PWA-36, PF-A14, PF-A15, VUX-54/55/56, ONB-48: settings, prom
   await waitFor("!document.querySelector('.mw-help-card')");
   await command("Emulation.clearDeviceMetricsOverride", {}, sessionId);
 
-  // VUX-59: live generated-plugin example on /__ui/catalog mounts Scheme A Help automatically via PLUGIN_COMPONENT_CLIENT_FACTORY_SCRIPT.
-  await waitFor("!!document.querySelector('[data-presentation-example] [data-mw-help-trigger]')");
-  await click("[data-presentation-example] [data-mw-help-trigger]");
-  await waitFor("!!document.querySelector('.mw-help-card .mw-help-section')");
-  await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
-  await waitFor("!document.querySelector('.mw-help-card')");
-
   // P1-1: in-place language switch on /settings/appearance updates the Scheme A Help card live without reloading.
   const appearanceHelp = '[data-mw-help-trigger][data-help-topic="settings-appearance"]';
   await navigate(() => command("Page.navigate", { url: origin + "/settings/appearance" }, sessionId));

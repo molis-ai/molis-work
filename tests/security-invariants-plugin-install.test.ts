@@ -1,6 +1,6 @@
 import { installedPackageHost } from "./fixtures/signed-package-host.js";
 import { packageMethod } from "./fixtures/code-package.js";
-import { homeAgentDefinitions, readCodePackage } from "@molis-ai/molis-work-app-local-host";
+import { extensionHostCodeRoots, extensionHostLaunch, homeAgentDefinitions, readCodePackage } from "@molis-ai/molis-work-app-local-host";
 type PluginInstallPreviewResult = Awaited<ReturnType<PluginInstallService["preview"]>>;
 import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -786,4 +786,20 @@ test("W1-c2 S-reserved-host-prefix a development plugin whose text_prefix is the
       try { assert.deepEqual(new SqlitePluginRuntimeRepository(db).list(), [], "no installation is kept"); } finally { db.close(); }
     }
   } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+// S-extension-host-isolation: only macOS confines the ExtensionHost (Seatbelt); elsewhere it does not start (`extensionHostLaunch`). Runs on
+// every platform: the platform is set to one without Seatbelt for this test, so the refusal is checked on Linux CI as on a Mac. The start
+// failure is recorded and the install taken back, as the retired sandbox's `sandbox.unsupported_platform` was.
+test("SEC: off macOS a code package is refused with extension_host.unsupported_platform, and nothing of it is installed or started", async t => {
+  const h = await installedPackageHost();
+  t.after(h.close);
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { ...platform, value: "linux" });
+  try {
+    await assert.rejects(extensionHostLaunch(extensionHostCodeRoots(h.home)), refused("extension_host.unsupported_platform"));
+    await assert.rejects(h.install(signedPackage(newPublisher())), refused("actions.execution_failed"));
+  } finally { Object.defineProperty(process, "platform", platform); }
+  assert.deepEqual(await h.plugins(), [], "no installation is kept");
+  assert.equal(await h.operation("notes.list"), undefined, "no action of the package is offered");
 });

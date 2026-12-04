@@ -96,7 +96,7 @@ export function renderImagesWorkbench({ }: ImagesUiModel): string {
                 <div class="mw-choice-group" role="group" aria-labelledby="images-preset-label">${[["openai", "OpenAI"], ["gemini", "Gemini"], ["custom", uiText.text("images.service.custom")]]
                   .map(([preset, label]) => renderChoice({ label, attrs: { "data-images-preset": preset } })).join("")}</div>
                 <small class="images-offer" data-images-offer></small></div>
-              <label class="images-field"><span>${uiText("images.account.label")}</span><select class="mw-select" data-images-connection-auth><option value="">${uiText("images.account.anonymous")}</option></select><small data-images-key-help>${uiText("images.account.key-management")}</small></label><a href="/settings/connectors?connector=image-api">${uiText("images.account.open-connectors")}</a>
+              <div class="images-field"><span>${uiText("images.account.label")}</span><small data-images-key-help>${uiText("images.account.key-help")}</small></div><a href="/settings/connectors?connector=image-api">${uiText("images.account.open-connectors")}</a>
               ${renderCollapsible({
                 summary: uiText.text("images.service.advanced"), className: "images-advanced", attrs: { "data-images-advanced": true },
                 body: `

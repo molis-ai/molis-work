@@ -240,7 +240,7 @@ function readOwnerFileSnapshots(
   const scopeRecord = section.scope === "home" ? discovered.home : discovered.project;
   // Non-builtin, non-sandbox (e.g. execution: "host") plugins never fall back to real homeDirectory.
   if (!discovered.builtin && !scopeRecord?.sandboxInstallId) {
-    throw new ActionError("actions.forbidden", `非内置非沙箱插件 ${manifest.plugin_uuid} 不能直接读取主人文件`);
+    throw new ActionError("actions.forbidden", `插件 ${manifest.plugin_uuid} 既不是内置插件也不是装进来的代码包，不能直接读取主人文件`);
   }
   const builtinPartition = discovered.builtin && section.scope === "project" && manifest.databases?.partition;
   const isHomeScoped = section.scope === "home" || (discovered.builtin ? !builtinPartition : manifest.runtime?.scope === "home" && !discovered.project?.sandboxInstallId);

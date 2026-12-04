@@ -237,7 +237,7 @@ export class PluginInstallService {
     const { manifest } = pkg, runtime_scope = scopeOf(manifest);
     // A signed package is installed in a partition and runs there (batch 109-3): a package that asks for the Home is refused, except a personal
     // Skill pack (Skills only, no code), which is installed once and is a member of every partition (user decision 2026-11-28).
-    if (runtime_scope === 'home' && !isPersonalSkillPack(manifest)) throw pluginErrors.home_scope_unavailable('签名包按空间安装与运行，不再装进 Home');
+    if (runtime_scope === 'home' && !isPersonalSkillPack(manifest)) throw pluginErrors.home_scope_unavailable('代码包按空间安装与运行，不装进 Home');
     if (manifest.databases?.partition) validateInstalledHomeSchema(manifest.databases.partition);
     if (manifest.integrations?.length) assertConnectorText(manifest, { reader: pkg.localePacks });
     await this.assertIntegrationsFree(manifest);
@@ -406,7 +406,7 @@ export class PluginInstallService {
       ];
       let preExposeErrors: unknown[] = [];
       await withDiscardCleanup(discardScopes, async discardCtx => {
-        if (inHome) throw pluginErrors.home_scope_unavailable('签名包按空间安装与运行，不再装进 Home');
+        if (inHome) throw pluginErrors.home_scope_unavailable('代码包按空间安装与运行，不装进 Home');
         await this.ports.installInProject(held.project_id, release, assertCurrent, complete, choices);
         preExposeErrors = discardCtx.errors;
       });

@@ -10,6 +10,7 @@ import {
   upgradeFailedRefusal, upgradeStepsProblem, USER_VERSION_ACCESS, type HomeStore, type StorageSpace,
 } from "@molis-ai/molis-work-storage";
 import { SHELF_CATALOG_FILE } from "@molis-ai/molis-work-module-shelf";
+import { SHELF_PLUGIN_ID } from "@molis-ai/molis-work-module-shelf/surface";
 import { BROWSER_SITES_FILE } from "./browser/browser-surfaces.js";
 import { RUNTIME_INTEGRATION_RECEIPT_FILE } from "./installer/runtime-integration-receipt.js";
 import { isSupportedRuntimeId } from "./installer/runtime-integration-contract.js";
@@ -20,7 +21,7 @@ import { ONBOARDING_FILE } from "./onboarding.js";
 import { PROJECT_ARRIVAL_FILE } from "./project-arrival.js";
 import { listProjectDatabasePaths, PARTITION_PATTERN } from "@molis-ai/molis-work-module-projects";
 import { assertCatalogOwner, CATALOG_BASELINE, catalogBaselineFor } from "./catalog-schema.js";
-import { assertSqliteDatabaseFiles, HOME_SECURITY_DIRNAME } from "@molis-ai/molis-work-storage";
+import { assertSqliteDatabaseFiles, HOME_SECURITY_DIRNAME, OWNER_FILES_DIRECTORY } from "@molis-ai/molis-work-storage";
 import { homeStores } from "./home-stores.js";
 import type { HomeUpgradeDescriptor, UpgradeBlock } from "./home-upgrade-stores.js";
 import { PROJECT_DATABASE_BASELINE } from "./project-database-schema.js";
@@ -177,7 +178,7 @@ const platformFiles = (): readonly HomeUpgradeDescriptor[] => [
   { owner: "apps/local-host", block: { kind: "setting", page: "assistant" }, pattern: join("browser", "sites.json"), file: BROWSER_SITES_FILE },
   { owner: "apps/local-host", block: { kind: "setting", page: "assistant" }, pattern: join("computer", "settings.json"), file: COMPUTER_SETTINGS_FILE },
   { owner: "apps/local-host", block: { kind: "setting", page: "assistant" }, pattern: join("computer", "records", "*", "record.json"), file: COMPUTER_RECORD_FILE, paths: computerRecords },
-  { owner: "modules/shelf", block: { kind: "shelf" }, pattern: join("shelf", "catalog.json"), file: SHELF_CATALOG_FILE },
+  { owner: "modules/shelf", block: { kind: "shelf" }, pattern: join(OWNER_FILES_DIRECTORY, SHELF_PLUGIN_ID, "catalog.json"), file: SHELF_CATALOG_FILE },
   { owner: "packages/storage", block: HOME_BLOCK, pattern: join(HOME_SECURITY_DIRNAME, "secrets.json"), file: SECRET_STORE_FILE },
   { owner: "apps/local-host", block: { kind: "setting", page: "runtimes" }, pattern: join("runtime-integrations", "*.json"), file: RUNTIME_INTEGRATION_RECEIPT_FILE, paths: runtimeReceipts },
 ];

@@ -40,7 +40,7 @@ import {
   pagesManifest,
 } from "@molis-ai/molis-work-plugin-pages";
 import { pptManifest, renderPptWorkbench } from "@molis-ai/molis-work-plugin-ppt";
-import { bindDatabaseSpace, ensureStorageSpace, homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { bindDatabaseSpace, ensureStorageSpace, homeSqlitePath, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { homeStores, hostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkUninstallService } from "../apps/local-host/dist/installer/uninstall.js";
 import { RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
@@ -110,10 +110,12 @@ async function listenDispatcher(
 // Decision 69 clean-v1: retired `materials/` transcription cache exclusion removed from `homeStores()`.
 // Batch 113-3: the unified permission service's Home library `permissions/` (lasting grants only).
 // 113-4 ②: the mainline's and the home pages' tables sit in `home/home.db`; `context-onboarding/` keeps only the staged files.
+// 113 S line: every Home-level plugin library is `libraries/<plugin_uuid>.db` and every plugin's files `plugin-files/<plugin_uuid>/` (Shelf's
+// included, once `shelf/`), so no plugin adds a store of its own.
 // 113-5 K2-dir: the studio's drafts and builds sit in the personal partition (`personal-space/plugin-files/plugin-studio/`); `plugin-builder/` is retired.
 test("Home 存储登记列出全部个人库、讨论库 server/ 和 Home 里的其余数据", () => {
   // The device bridge credential stays out of every snapshot: tests/security-invariants-home-backup.test.ts HB-06 and HB-09.
-  assert.deepEqual(homeStores().stores.map(store => store.path).sort(), ["spaces", "storage-space.json", "config/native-session-token", "config/mcp-client-credentials", "sync", "projects", "personal-space", "outputs", "logs", "backups", "shelf", "plugin-runtime", "plugin-libraries", "plugin-packages", "assistant",
+  assert.deepEqual(homeStores().stores.map(store => store.path).sort(), ["spaces", "storage-space.json", "config/native-session-token", "config/mcp-client-credentials", "sync", "projects", "personal-space", "outputs", "logs", "backups", "plugin-runtime", "plugin-libraries", "libraries", "plugin-packages", "assistant",
     "placement", "agent-definitions", "agent-declarations", "connectors", "context-onboarding", "blueprints", "plugin-originals", "plugin-directories", "functions", "characters", "memory", "memory-forgetting.json", "observation", "external-sessions", "conversation-attachments", "web-search", "search", "knowledge", "security", "server",
     "artifacts", "agent-runtime", "runtime-config-backups",
     "runtime-integrations", "runtime-integration-attempts", "browser", "plugin-files", "home", "cache", "config/automation-recommendations.json", "config/automation-offers.json", "config/onboarding.json", "config/plugin-publisher.json",
@@ -139,12 +141,14 @@ test("uninstall --purge 会把登记的每个 Home 存储列入删除并真正�
     ledgerDb.exec(ledger.library!.baseline.schema);
     bindDatabaseSpace(ledgerDb, ensureStorageSpace(home));
     ledgerDb.exec(`PRAGMA user_version = ${ledger.library!.baseline.version}`);
-    ledgerDb.prepare("INSERT INTO plugin_home_libraries VALUES (?, ?, ?, 1, ?, ?)").run("example.installed", "signature", "installed-notes", "0".repeat(64), "2026-10-24T00:00:00.000Z");
+    const installedUuid = "5f0c2b1e-8d4a-4c3b-9e7f-1a2b3c4d5e6f";
+    ledgerDb.prepare("INSERT INTO plugin_home_libraries VALUES (?, 1, ?, ?)").run(installedUuid, "0".repeat(64), "2026-10-24T00:00:00.000Z");
     ledgerDb.close();
-    const installedLibrary = join(home, "installed-notes");
-    await mkdir(installedLibrary, { recursive: true });
-    await writeFile(join(installedLibrary, "installed-notes.db"), "an installed plugin's rows\n");
-    written.push(join(installedLibrary, "installed-notes.db"));
+    // An installed plugin's library sits with every other plugin library, named by its UUID, so the `libraries` store takes it along.
+    const installedLibrary = pluginLibraryFile(home, installedUuid);
+    await mkdir(dirname(installedLibrary), { recursive: true });
+    await writeFile(installedLibrary, "an installed plugin's rows\n");
+    written.push(installedLibrary);
     const service = new MolisWorkUninstallService({
       homeDirectory: home,
       projects: {
@@ -170,7 +174,7 @@ test("uninstall --purge 会把登记的每个 Home 存储列入删除并真正�
         `purge 计划要包含 ${store.path}`,
       );
     }
-    assert.ok(plan.changes.some((change) => change.target === installedLibrary), "purge 计划要包含装进来的插件的库");
+    assert.ok(plan.changes.some((change) => change.target === dirname(installedLibrary)), "purge 计划要包含装进来的插件的库");
     const result = await service.confirm({
       plan_id: plan.plan_id,
       decision: "confirmed",

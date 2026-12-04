@@ -91,7 +91,7 @@ test("BSH-01 · the real owner refuses a nonzero pending library before starting
   } finally { db.close(); }
   const before = readFileSync(file);
   const stamp = await f.file("upgrade/state.json", "deliberately invalid U1 state");
-  const refusal = { code: "actions.conflict", details: { library: "dataset", pending_ids: ["awaiting-author"] } };
+  const refusal = { code: "actions.conflict", details: { plugin_uuid: DATASET_PLUGIN_ID, pending_ids: ["awaiting-author"] } };
   assert.throws(() => acquireUpgradedHomeOwner(f.home), refusal);
   assert.throws(() => runHomeUpgrade(f.home), refusal);
   assert.equal(readFileSync(stamp, "utf8"), "deliberately invalid U1 state");
@@ -111,7 +111,7 @@ test("BSH-01 · the real owner refuses a nonzero pending library before starting
   } finally { newer.close(); }
   const newerBytes = readFileSync(file);
   const report = runHomeUpgrade(f.home);
-  assert.equal(report.units.some(item => item.relative_path.endsWith("libraries/dataset.db")), false);
+  assert.equal(report.units.some(item => item.relative_path.endsWith(`libraries/${DATASET_PLUGIN_ID}.db`)), false);
   assert.deepEqual(readFileSync(file), newerBytes, "the too-new partition library is left untouched");
 });
 

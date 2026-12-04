@@ -30,9 +30,9 @@ test("SYS-15-F2 S-47 native handoff resolves only existing declared owner files 
   const resolve = (paths: unknown[], route = prefix, page = headers) => f.request(route + "/api/host/plugin-page-files", { method: "POST", headers: page, body: { paths } });
   const allowed = await resolve([item.relative_path]);
   assert.equal(allowed.status, 200, await allowed.clone().text());
-  const [path] = (await allowed.json()).paths; assert.equal(path, join(await realpath(f.home), "shelf", item.relative_path));
+  const [path] = (await allowed.json()).paths; assert.equal(path, join(await realpath(f.home), "plugin-files", "system.shelf", item.relative_path));
   await writeFile(join(f.home, "outside.txt"), "must not be handed off");
-  await symlink(join(f.home, "outside.txt"), join(f.home, "shelf", "files", "outside-link.txt"));
+  await symlink(join(f.home, "outside.txt"), join(f.home, "plugin-files", "system.shelf", "files", "outside-link.txt"));
   for (const paths of [["../outside.txt"], [join(f.home, "outside.txt")], ["files/outside-link.txt"], ["files/missing.txt"], ["files"], [null], []]) {
     const denied = await resolve(paths); assert.ok(denied.status >= 400 && denied.status < 500, JSON.stringify(paths) + ": " + await denied.text());
   }

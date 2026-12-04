@@ -520,7 +520,7 @@ test('an install that fails over kept data puts the uninstalled record back exac
     // B47-K4: a synchronous files-owner refusal also leaves the original row, generation and private values intact.
     const fileRoot = join(partitionRoot(home, fixture.ref.project_id), 'plugin-files');
     await mkdir(fileRoot, {recursive: true});
-    const root = join(fileRoot, before.install_id), outside = await mkdtemp(join(home, 'unrelated-'));
+    const root = join(fileRoot, before.plugin_id), outside = await mkdtemp(join(home, 'unrelated-'));
     await symlink(outside, root);
     await assert.rejects(installed.lifecycle('install', v3, { consent: true, discardKeptData: true }), {code: 'actions.forbidden'});
     assert.deepEqual(row(installed), before);

@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { openPluginDatabase } from "@molis-ai/molis-work-app-local-host";
 import { IssueStore, ISSUES_DATABASE, ISSUES_PLUGIN_ID, issuesActions } from "@molis-ai/molis-work-plugin-issues";
 import { actionReachesAudience } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pluginLibraryPath } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 
@@ -141,7 +142,7 @@ test("ISSUE-01 ISSUE-05 persistence survives reopening, another Home is empty, w
   assert.deepEqual(new IssueStore(reopened.client, "owner").read(saved.id).images, original.images);
   assert.deepEqual(new IssueStore(isolated.client, "owner").list({}).items, []);
   reopened.close(); isolated.close();
-  const path = join(home, "issues", "issues.db"), raw = new DatabaseSync(path);
+  const path = join(home, pluginLibraryPath(ISSUES_PLUGIN_ID)), raw = new DatabaseSync(path);
   raw.exec("PRAGMA user_version = 9"); raw.close();
   assert.throws(() => openPluginDatabase(home, ISSUES_PLUGIN_ID, ISSUES_DATABASE, () => {}, { install_id: "issues-test", installation_generation: "1" }), { code: "storage.store_too_new" });
   const check = new DatabaseSync(path, { readOnly: true });

@@ -122,7 +122,7 @@ function holdsPreserved(path: string): boolean {
   return [...PRESERVED_PATHS].some(item => item.startsWith(prefix)) || folded === "agent-runtime";
 }
 /** The person's own files (plugin files, attachments, original materials) are copied byte for byte even when they happen to be SQLite files. */
-const PERSON_FILES = /^(?:plugin-files|plugin-originals\/|conversation-attachments\/|shelf\/files)/u;
+const PERSON_FILES = /^(?:plugin-files|plugin-originals\/|conversation-attachments\/)/u;
 const isLibrary = (path: string, source: string) => /\.(?:db|sqlite)$/u.test(path) && !PERSON_FILES.test(within(path) ?? "") && isSnapshotSqlite(source);
 /** The names in one of the Home's own directories (none when it is missing or a link). */
 function namesIn(home: string, path: string): string[] {

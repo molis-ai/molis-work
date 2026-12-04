@@ -174,10 +174,10 @@ test("B27-UN-04 S-94 a clean-up that did not finish keeps the row listed with it
   await r.install(signedPackage(publisher));
   await r.add("to be deleted");
   const target = (await r.row())!.uninstall_target!, installId = target.install_id;
-  // The installation's owner-file folder resolves outside the Home: the clean-up refuses it and stops there.
+  // The plugin's owner-file folder (keyed by its UUID) resolves outside the Home: the clean-up refuses it and stops there.
   const external = mkdtempSync(join(tmpdir(), "bl915-outside-")), parent = join(r.home, "plugin-files"), held = parent + "-held";
   t.after(() => rmSync(external, { recursive: true, force: true }));
-  mkdirSync(join(external, installId));
+  mkdirSync(join(external, PACKAGE_PLUGIN_ID));
   const moved = existsSync(parent);
   if (moved) renameSync(parent, held);
   symlinkSync(external, parent);

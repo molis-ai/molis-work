@@ -156,7 +156,6 @@ for (const scope of ["project", "partition"] as const) {
         // The library's version is unchanged, so the switch reports the validator's refusal as a failed upgrade, in the validator's words.
         { code: "actions.execution_failed", message: /改变已安装库的结构/u }],
       ["a migration with a gap", packageAt(publisher, scope, "1.1.2", { from: "migratable", database: { version: 3, schema: schema2, upgrades: [{ from: 2, sql }] } }), { code: "plugin.upgrade_validation_failed" }],
-      ["another library", packageAt(publisher, scope, "1.1.3", { from: "migratable", database: { version: 2, schema: schema2, upgrades: [{ from: 1, sql }] } }), { code: "plugin.upgrade_validation_failed" }],
       ["a changed library the edition only calls compatible", packageAt(publisher, scope, "1.1.4", { from: "compatible", database: { version: 2, schema: schema2, upgrades: [{ from: 1, sql }] } }), { code: "plugin.upgrade_validation_failed" }],
     ];
     for (const [label, bundle, refused] of refusals) {

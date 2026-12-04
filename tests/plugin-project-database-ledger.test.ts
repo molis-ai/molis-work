@@ -193,8 +193,8 @@ test("PLIB-04 a recorded library opens only for the publisher that made it, at i
   assert.throws(() => open(db, inspector(), { ...OWNER, declaration: { ...NOTES, version: 2 } }), (error: unknown) => {
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "plugin.project_database.version_mismatch");
-    for (const part of [PATH, "2be19f6f-5834-4668-8ffa-2f41b1a12c89", "notes", "第 1 版", "第 2 版"]) assert.ok(error.message.includes(part), error.message);
-    assert.deepEqual(error.details, { path: PATH, recorded_version: 1, declared_version: 2 });
+    for (const part of [PATH, "2be19f6f-5834-4668-8ffa-2f41b1a12c89", "第 1 版", "第 2 版"]) assert.ok(error.message.includes(part), error.message);
+    assert.deepEqual(error.details, { path: PATH, plugin_id: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", recorded_version: 1, declared_version: 2 });
     return true;
   });
   // Only that plugin: another one still opens in the same library, and the refused one's ledger row is as it was.

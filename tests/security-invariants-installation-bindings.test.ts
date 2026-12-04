@@ -316,7 +316,7 @@ test("S-60 S-91 B27-UN-02 the image slots an uninstall kept because the Home cou
 
   // A reinstall whose cleanup cannot finish is refused: it never starts with the image slots bound for the earlier installation.
   const files = join(dirname(w.projects[1]!.database_path), "plugin-files");
-  mkdirSync(join(files, id), { recursive: true }); writeFileSync(join(files, id, "left.json"), "{}");
+  mkdirSync(join(files, first.plugin_id), { recursive: true }); writeFileSync(join(files, first.plugin_id, "left.json"), "{}");
   chmodSync(files, 0o500);
   try { assert.throws(() => w.sandboxed(1), { code: "plugin.executor_failed", message: /清理失败/u }, "the cleanup could not finish: the reinstall is refused"); }
   finally { chmodSync(files, 0o700); }

@@ -132,18 +132,82 @@ test('Invalid fields, wrong space, cross-project collisions and oversized payloa
   assert.throws(()=>rb.resolve(conflicted,'remote'),/其他分区/);
 });
 
-test('SLIM-08: fields this version does not know are ignored on apply, kept out of the library, uploads and held conflicts',t=>{
+// Decision 105: a device on an older version keeps what a newer one added and sends it back; what its copy lacks keeps this device's value.
+// Copies here go through JSON as they do on the wire, so a key named __proto__ arrives as an ordinary own key.
+const wire=(value:unknown)=>JSON.parse(JSON.stringify(value)) as TestEnvelope&Record<string,unknown>;
+const libraryCount=(file:string,sql:string)=>{const db=new DatabaseSync(file);try{return Number((db.prepare(sql).get() as {n:number}).n);}finally{db.close();}};
+
+test('SLIM-08 decision 105: fields this version does not know stay out of the library, survive edits and held conflicts, and go back as they came',t=>{
   const f=fixture(t),a=f.open(openPptStore,0),b=f.open(openPptStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
-  const unknown=(value:unknown)=>{const v=structuredClone(value) as TestEnvelope&{extra?:unknown};v.record.secret='oops';v.extra={from:'newer'};return v;};
+  const hostile='a";DROP TABLE presentations;--',long='k'.repeat(100000);
+  const unknown=(value:unknown)=>{const v=wire(value),record=JSON.stringify(v.record).slice(1);
+    return JSON.parse(JSON.stringify({extra:{from:'newer'},...v,record:'@'}).replace('"record":"@"',`"record":{"secret":"oops","__proto__":{"polluted":true},${JSON.stringify(hostile)}:"quoted",${JSON.stringify(long)}:"long",${record}`)) as TestEnvelope&Record<string,unknown>;};
+  const carried=(value:unknown)=>{const v=wire(value),r=v.record;return [v.extra,r.secret,Object.getOwnPropertyDescriptor(r,'__proto__')?.value,r[hostile],r[long]];};
   const p=a.create({title:'fresh'}),m=ra.next()!,revision=f.nextRevision();ra.receive({...m,revision});rb.receive({...m,revision,value:unknown(m.value)});
   assert.equal(rb.counts().conflicts,0);assert.equal(b.get(p.id).title,'fresh');
-  const db=new DatabaseSync(partitionLibraryFile(f.homes[1]!,'project', PPT_PLUGIN_ID));try{const columns=(db.prepare('PRAGMA table_info(presentations)').all() as {name:string}[]).map(c=>c.name);assert.ok(columns.includes('title'));assert.ok(!columns.includes('secret'));}finally{db.close();}
-  b.update(p.id,{title:'本机改动'});const up=rb.next()!;assert.doesNotMatch(JSON.stringify(up.value),/secret|oops|newer/);
-  const held={...up,operationId:crypto.randomUUID(),revision:f.nextRevision(),value:unknown(structuredClone(up.value))};(held.value as TestEnvelope).record.title='远端改动';
+  const file=partitionLibraryFile(f.homes[1]!,'project',PPT_PLUGIN_ID);
+  const db=new DatabaseSync(file);try{const columns=(db.prepare('PRAGMA table_info(presentations)').all() as {name:string}[]).map(c=>c.name);assert.ok(columns.includes('title'));assert.ok(!columns.some(c=>['secret','__proto__',hostile].includes(c)),'what it has no column for never becomes a column');}finally{db.close();}
+  assert.equal(({} as Record<string,unknown>).polluted,undefined,'a key named __proto__ stays data, never a prototype');
+  b.update(p.id,{title:'本机改动'});const up=rb.next()!;rb.receive({...up,revision:f.nextRevision()});
+  assert.deepEqual(carried(up.value),[{from:'newer'},'oops',{polluted:true},'quoted','long'],'what this version does not know goes back as it came');
+  assert.equal(wire(up.value).record.title,'本机改动','the fields this version declares are this device\'s');
+  // A held copy keeps its own fields; choosing it applies them.
+  const held={...up,operationId:crypto.randomUUID(),revision:f.nextRevision(),value:wire(up.value)};held.value.record.title='远端改动';held.value.record.secret='remote';
   a.update(p.id,{title:'设备 A'});ra.receive(held);assert.equal(ra.counts().conflicts,1);
-  const stored=(sql:string)=>{const db=new DatabaseSync(partitionLibraryFile(f.homes[0]!,'project', PPT_PLUGIN_ID));try{return JSON.stringify(db.prepare(sql.replace('$',a.namespace)).all());}finally{db.close();}};
-  assert.match(stored('SELECT event FROM $_replica_conflicts'),/远端改动/);assert.doesNotMatch(stored('SELECT event FROM $_replica_conflicts'),/secret|oops|newer/);
-  ra.resolve(ra.conflicts()[0]!.key,'remote');assert.equal(a.get(p.id).title,'远端改动');const resolution=stored('SELECT remote_json FROM $_replica_resolutions');assert.match(resolution,/远端改动/);assert.doesNotMatch(resolution,/secret|oops|newer/);
+  ra.resolve(ra.conflicts()[0]!.key,'remote');assert.equal(a.get(p.id).title,'远端改动');
+  a.update(p.id,{title:'设备 A 再改'});const after=ra.next()!;assert.deepEqual(carried(after.value),[{from:'newer'},'remote',{polluted:true},'quoted','long']);
+  // Deleted on either side, the kept fields go with the record.
+  const kept=(home:number,namespace:string)=>libraryCount(partitionLibraryFile(f.homes[home]!,'project',PPT_PLUGIN_ID),`SELECT COUNT(*) AS n FROM ${namespace}_replica_extras`);
+  assert.deepEqual([kept(0,a.namespace),kept(1,b.namespace)],[1,1]);
+  ra.receive({...after,revision:f.nextRevision()});a.delete(p.id);const gone=ra.next()!;assert.equal(gone.value,null);
+  const deletion={...gone,revision:f.nextRevision()};ra.receive(deletion);assert.equal(kept(0,a.namespace),0,'this device\'s accepted deletion');
+  rb.receive(deletion);assert.equal(kept(1,b.namespace),0,'another device\'s deletion');
+});
+
+test('Decision 105: a copy lacking declared fields keeps this device\'s values; a new record takes column defaults, and one without a required field waits as a conflict',t=>{
+  const f=fixture(t),a=f.open(openPptStore,0),b=f.open(openPptStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
+  const p=a.create({title:'方案'});a.update(p.id,{description:'两台都有的说明'});f.send(ra,rb);
+  a.update(p.id,{title:'新标题'});const m=ra.next()!,older=wire(m.value);delete older.record.description;delete older.record.color_primary;
+  const revision=f.nextRevision();ra.receive({...m,revision});rb.receive({...m,revision,value:older});
+  assert.deepEqual(rb.conflicts().map(c=>c.reason),[]);assert.deepEqual([b.get(p.id).title,b.get(p.id).description],['新标题','两台都有的说明']);
+  // A record this device has never seen: columns with a default take it.
+  const q=a.create({title:'新稿'}),n=ra.next()!,fresh=wire(n.value);delete fresh.record.artifact_id;delete fresh.record.artifact_version;
+  const second=f.nextRevision();ra.receive({...n,revision:second});rb.receive({...n,revision:second,value:fresh});
+  assert.equal(rb.counts().conflicts,0);assert.equal(b.get(q.id).artifact_version,0);
+  // `description` is NOT NULL without a default: such a record is held, nothing of it written, and the full copy settles it.
+  const r=a.create({title:'第三稿'});a.update(r.id,{description:'说明'});const o=ra.next()!,lacking=wire(o.value);delete lacking.record.description;
+  const third=f.nextRevision();ra.receive({...o,revision:third});rb.receive({...o,revision:third,value:lacking});
+  assert.equal(rb.counts().conflicts,1);assert.throws(()=>b.get(r.id),/找不到/);
+  // A later full copy takes the held one's place; choosing it writes the record.
+  rb.receive({...o,operationId:crypto.randomUUID(),revision:f.nextRevision()});assert.equal(rb.counts().conflicts,1);
+  rb.resolve(rb.conflicts()[0]!.key,'remote');assert.equal(rb.counts().conflicts,0);
+  assert.equal(b.get(r.id).description,'说明');
+});
+
+test('Decision 105: child rows and child tables this version does not know make the round trip; a child this device deleted takes its fields with it',t=>{
+  const f=fixture(t),a=f.open(openDatasetStore,0),b=f.open(openDatasetStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
+  const d=a.create({title:'预算'});a.importCsv(d.id,'项目,金额\n设计,100');a.saveVersion(d.id,'第一版');a.saveVersion(d.id,'第二版');
+  const m=ra.next()!,newer=wire(m.value),versions=newer.children.dataset_versions!;
+  versions[0]!.reviewer='alice';versions[1]!.reviewer='bob';newer.children.comments=[{id:'c1',dataset_id:d.id,text:'看过了'}];
+  const revision=f.nextRevision();ra.receive({...m,revision});rb.receive({...m,revision,value:newer});
+  assert.equal(rb.counts().conflicts,0);assert.equal(b.listVersions(d.id).length,2);
+  const file=partitionLibraryFile(f.homes[1]!,'project',DATASET_PLUGIN_ID);
+  assert.equal(libraryCount(file,"SELECT COUNT(*) AS n FROM sqlite_schema WHERE name='comments'"),0,'an unknown child table is never created');
+  b.update(d.id,{title:'预算修订'});const up=wire(rb.next()!.value);
+  assert.deepEqual(up.children.dataset_versions!.map(v=>v.reviewer),['alice','bob']);assert.deepEqual(up.children.comments,[{id:'c1',dataset_id:d.id,text:'看过了'}]);
+  rb.receive({...rb.next()!,revision:f.nextRevision()});
+  // This device removes the first saved version: its kept field does not come back, the other's does.
+  const db=new DatabaseSync(file);try{db.prepare('DELETE FROM dataset_versions WHERE id=?').run(String(versions[0]!.id));}finally{db.close();}
+  b.update(d.id,{title:'预算再修订'});const next=wire(rb.next()!.value);
+  assert.deepEqual(next.children.dataset_versions!.map(v=>[v.id,v.reviewer]),[[versions[1]!.id,'bob']]);assert.doesNotMatch(JSON.stringify(next),/alice/);
+});
+
+test('Decision 105: fields this version does not know count toward the copy\'s byte limit',t=>{
+  const f=fixture(t),a=f.open(openPptStore,0),b=f.open(openPptStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
+  const p=a.create({title:'safe'});f.send(ra,rb);a.update(p.id,{title:'改动'});const m=ra.next()!,big=wire(m.value);
+  big.extra='x'.repeat(100_000_001);
+  rb.receive({...m,operationId:crypto.randomUUID(),value:big,revision:f.nextRevision()});
+  assert.equal(rb.counts().conflicts,1);assert.match(rb.conflicts()[0]!.reason,/100 MB/);assert.equal(b.get(p.id).title,'safe');
 });
 
 test('Disabled project and revoked account never yield queued uploads; local Home is not admitted',t=>{

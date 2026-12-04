@@ -86,13 +86,13 @@ LocalSqliteStorage 打开连接并配置 WAL、FULL synchronous、外键和 busy
 
 ## 本地开发
 
-`validateProjectReplicaRows` 为受控内容投影提前检查明确声明的表、字段、类型、JSON 与项目身份，不读取业务表或授予权限。owner 仍负责语义验证。存在 `restore` 的 section 必须先 clear 捕获同事务目标状态，写入后消耗该捕获，不能将旧缓存作为第二次恢复依据。
+`receiveProjectReplicaRows` 按本版本读另一台设备的副本（决定 105）：在场的单元格检查类型、`_json`、非空唯一键与项目身份，本版本不认识的表与列作为 `extras` 返回，缺的表与列留给 section 的 `complete` 用本机值补齐（新行取列默认值）。`validateProjectReplicaRows` 是补齐后的严格检查：声明的表与列都要在。两者都不读取业务表或授予权限，owner 仍负责语义验证。section 的 `write` 按键原地比对：同事务捕获本机行交 `beforeClear`/`restore`，删副本里没有的行、更新变了的行、插入新行；全部表为空即删除这个 section。
 
 `validateProjectReplicaJournal` 复用 Journal 的现行事件/回执字段、身份、业务家族与去重校验，在创建目标项目前可纯检查完整输入。它不访问数据库、不授予读取权限；实际 `createProjectReplicaJournal.validate/apply` 仍再次检查目标库已有稳定 ID 的归属，不能以纯检查替代目标事务。
 
 `createProjectContentReplicaFactory` 将显式 `ProjectReplicaDefinition` 组合成事务一致的项目内容单元，校验身份、字段、归属和外键，再按 owner 的纯投影恢复。它不发现业务表或插件，不触发监听与执行；私有连接配置只合并同事务捕获的目标本机状态。定义来自 Host 已登记的业务 owner，集合与日志命名来自同一个插件目录描述符。
 
-`validateProjectContentReplication` 与真正应用共用完整 envelope、各 section 的字段和 owner 纯校验，供创建目标项目前使用；不替代目标事务的稳定 ID/权限检查。`beforeClear` 在同事务捕获当前行后先调用 owner 护栏，普通恢复与空墓碑都不能跳过；拒绝时不留下旧捕获。技术高水位可由 owner 明确声明为本机保留行，不进入网络，但不因此获得业务对象重建权限。
+`validateProjectContentReplication` 与真正应用共用 envelope 与各 section 在场单元格的检查，供创建目标项目前使用；owner 语义校验在应用时对补齐后的行执行，不替代目标事务的稳定 ID/权限检查。副本里本版本不认识的字段、部分、表与列存进 `replica_extras`，与本机行一起回传，读回时声明的字段优先。`beforeClear` 在同事务捕获当前行后先调用 owner 护栏，普通恢复与空墓碑都不能跳过；拒绝时不留下旧捕获。技术高水位可由 owner 明确声明为本机保留行，不进入网络，但不因此获得业务对象重建权限。
 
 `replicaMarkRowsSql` 接受可信 owner 生成、返回 `key` 列的 SELECT，把同一次业务提交影响的各个稳定键写入共同日志；网络输入不能决定 SQL。Runtime 的私有文档 owner 使用它记录独立对象，不把整份 KV 文档错误当成一个项目冲突单元。它不读取业务事实，不改变共同 replica 的事务、游标或回执规则。
 

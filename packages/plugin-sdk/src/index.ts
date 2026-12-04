@@ -352,7 +352,7 @@ export type { PluginNotificationClient, PluginNotificationDelivery, PluginNotifi
 export { PLUGIN_NOTIFICATION_DELIVERY_ACTOR, PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA, PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin";
 export { arraySchema, nullableSchema, objectSchema } from "./action-schemas.js";
 export { canonicalJsonText, canonicalJsonValue, compareCodeUnits, isRecord, parseJson } from "./json-value.js";
-export { readFields, readRow } from "./portable-fields.js";
+export { portableCell, readFields, readRow, splitFields } from "./portable-fields.js";
 
 export { controlledConnectorFetch } from "./connector-call.js";
 

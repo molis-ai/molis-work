@@ -9,7 +9,7 @@ import { ActionService, SYSTEM_IDENTITY_REASON } from "@molis-ai/molis-work-kern
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ARTIFACTS_PROVIDER_ID, artifactsActions } from "@molis-ai/molis-work-module-artifacts";
-import type { ActionAudience, ActionCallContext, ActionDefinition, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCallContext, ActionDefinition, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
 const context: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 const projectContext = (id: string): ActionCallContext => ({ ...context, project_id: id });
@@ -68,17 +68,16 @@ test("S-platform-identities a plugin cannot take a project platform identity bef
     assert.deepEqual(ran, [], "no plugin handler ever ran");
 
     // Guard: every identity a project-scoped platform provider registers when the project opens, its installed plugins' platform
-    // included (that registers only when the plugins start), was reserved from the Host's start. Read them off the opened project for
-    // every audience, so an action offered only to agents, MCP or plugins is not missed, then check each on a fresh Host over the same
-    // Home that has opened no project. Names that carry an install id (`sdk.artifacts.<install>.*`) are dynamic and stay outside the
-    // reserved list, as CONTRACT-CHANGES and S-platform-identities record.
+    // included (that registers only when the plugins start), was reserved from the Host's start. Read every registration off the
+    // Host's own registry (`status().capabilities`), not through an audience, so an action no audience reaches (offered to plugins
+    // only and irreversible, or offered to nobody) is not missed, then check each on a fresh Host over the same Home that has opened
+    // no project. Names that carry an install id (`sdk.artifacts.<install>.*`) are dynamic and stay outside the reserved list, as
+    // CONTRACT-CHANGES and S-platform-identities record.
     await host.withProject(project, () => undefined, { activatePlugins: true });
-    const audiences: readonly ActionAudience[] = ["user", "agent", "workflow", "mcp", "plugin"];
-    const dynamic = (row: { capability_id: string; provider: { provider_id: string } }) =>
-      row.provider.provider_id.startsWith("sdk.artifacts.") && row.capability_id.startsWith(`${row.provider.provider_id}.`);
-    const platform = [...new Map(audiences.flatMap(audience => host.inspectActionMetadata({ ...c, audience }, project))
-      .filter(row => row.provider.kind === "system" && row.provider.project_id === created.project_id && !dynamic(row))
-      .map(row => [`${row.capability_id}@${row.version}`, { capability_id: row.capability_id, version: row.version }] as const)).values()];
+    const platform = host.status().capabilities.flatMap(({ capability_id, version, action_provider: provider }) =>
+      provider?.kind === "system" && provider.project_id === created.project_id
+        && !(provider.provider_id.startsWith("sdk.artifacts.") && capability_id.startsWith(`${provider.provider_id}.`))
+        ? [{ capability_id, version }] : []);
     assert.ok(platform.some(row => row.capability_id === read.capability_id), "the guard reads the project's platform registrations");
     assert.ok(platform.some(row => row.capability_id === "model.generate"), "the guard reads what starting the installed plugins registers, offered to plugins only");
     await host.close();

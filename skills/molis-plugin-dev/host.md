@@ -141,7 +141,7 @@ Agent 会话等平台审批时，任务行用 `held_reviews: { session_id, ids }
 1. 先确定业务事件、对象上下文、接受的判断结果，以及结果对产品的实际影响。
 2. 注册 `ActionSceneDefinition`，输入输出 schema 与语义类型要能核对；manifest 场景与运行实例 handler 一一对应。
 3. `bindings` 读取插件的真实配置；`bind` 校验配置写权限并写回原 owner。关闭时保留引用和版本。
-4. 触发方使用同作用域 `ActionSceneClient.runScene`。事件仅带业务参数，可信调用者与项目由组合根绑定。需要读取对象时用 `prepare` 生成函数输入与私有状态。
+4. 触发方使用同作用域 `ActionSceneClient.runScene`。事件仅带业务参数，可信调用者与项目由组合根绑定。插件经 `services.scenes` 调用时平台自动点名本插件，只到自己的场景；别的插件可能登记了同号场景，所以平台代码直接调场景客户端时带上提供方（`runScene` 的 `provider_id`、绑定的 `scene_provider_id`），不点名而有多份时报 `actions.provider_ambiguous`。需要读取对象时用 `prepare` 生成函数输入与私有状态。
 5. `consume` 验证业务对象仍有效后落地；`failed` 可明确记录需人工处理的失败。共同内核在两条路径上都检查绑定、生命周期及授权；建议不自动授予操作权限。
 6. 如果某个入口依赖判断绑定，用 `required_scene` 声明，让 Host 根据真实使用位置计算可用性。其他插件的兼容判断无需增加 ID 分支。
 7. 场景要带出厂的判断规则，写在 `ActionSceneDefinition.default_rule`（`function_key`、`name`、`instructions`、2 至 20 个 `options`、`subject_kinds`；SDK 的场景声明检查在解析 Manifest 时拒绝畸形声明）。场景登记时平台照声明种进判断库，所有插件同一条路，不再有写在 Functions 里的规则。规则键按插件 UUID 命名空间隔离（平台 `system.*` 前缀留给平台服务），消除无意义的命名抢占或信任分级拒绝。卸载（不留数据）时，平台只删本项目里指向该插件规则的场景绑定，用户自己建的规则和别人的规则不动（且不清理 `UnifiedPermissionService` 中该插件已授予的长期权限）。详见 [judgment-rules 手册](../../modules/judgment-rules/README.md)。

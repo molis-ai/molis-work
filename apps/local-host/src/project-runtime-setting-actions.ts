@@ -37,7 +37,7 @@ export function runtimeSettingSnapshot(key: string, pick: ReturnType<ProjectRunt
   } };
 }
 
-/** What this project platform provider registers, reserved from the Host's start (`projectPlatformActions()`). */
+/** What this project platform provider registers, reserved from the Host's start (`platformActions()`). */
 export const RUNTIME_SETTING_DEFINITIONS: readonly ActionDefinition[] = [runtimeSettingsActions.read, runtimeSettingsActions.write];
 
 export function projectRuntimeSettingProvider(projectId: string, db: SqliteDatabase,

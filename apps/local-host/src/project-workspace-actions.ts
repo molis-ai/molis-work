@@ -60,7 +60,7 @@ function touched(before: ProjectDirectories, after: ProjectDirectories): string[
   return [...ids];
 }
 
-/** What this project platform provider registers, reserved from the Host's start (`projectPlatformActions()`). */
+/** What this project platform provider registers, reserved from the Host's start (`platformActions()`). */
 export const PROJECT_WORKSPACE_DEFINITIONS: readonly ActionDefinition[] = [...Object.values(a), ...Object.values(materialRecentActions), ...Object.values(materialOriginActions)];
 
 /**

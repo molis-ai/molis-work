@@ -176,9 +176,11 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
       btnEl.dataset.functionsDestination = destination.destination_id; btnEl.dataset.kind = destination.kind;
       if (destination.scene_version) btnEl.dataset.sceneVersion = String(destination.scene_version);
       if (destination.provider_id) btnEl.dataset.sceneProvider = destination.provider_id;
-      const title = document.createElement("strong"); title.textContent = destination.title + (destination.scene_version ? " · v" + destination.scene_version : "");
+      const title = document.createElement("strong"); title.textContent = destName(destination);
+      const from = destFrom(destination);
+      const source = document.createElement("small"); source.className = "functions-dest-from"; source.textContent = from;
       const hint = document.createElement("small"); hint.textContent = destination.availability?.available === false ? destination.availability.reason : (destination.when || "");
-      btnEl.append(title, hint); list.append(btnEl);
+      btnEl.append(title, ...(from ? [source] : []), hint); list.append(btnEl);
     });
     for (const kindId of kindSet) if (![...bench.querySelectorAll("[data-functions-source]")].some(node => node.dataset.functionsSource === kindId)) {
       const label = document.createElement("label"); label.className = "functions-chip";

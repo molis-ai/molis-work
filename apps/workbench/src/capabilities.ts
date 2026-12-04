@@ -58,11 +58,19 @@ export function createCapabilitiesRenderer(p: SettingsRenderPrimitives, model: C
   }
   const AUDIENCE: Record<string, string> = { user: "workbench.capabilities.used-directly-app-home", agent: "workbench.capabilities.built-agent-characters-can-select", workflow: "workbench.capabilities.workflows-can-call", mcp: "workbench.capabilities.external-mcp-clients-can-call-once-granted", plugin: "workbench.capabilities.other-plugins-can-call" };
   const link = (title: string, target?: string) => target?.startsWith("/") && !target.startsWith("//") ? `<a href="${e(desktop ? p.withDesktopQuery(target) : target)}">${e(title)}</a>` : e(title);
+  // Scenes that read alike are told apart: another version of the same name gets its version in the title, and a name another plugin
+  // also offers (user decision 94) gets a line saying which plugin it is from.
+  const alikeScenes = (scene: ActionSceneView) => (model.scenes ?? []).filter(other => other !== scene
+    && (other.definition.scene_id === scene.definition.scene_id || other.definition.title === scene.definition.title));
+  const sceneName = (scene: ActionSceneView) => [scene.definition.title,
+    ...(alikeScenes(scene).some(other => other.definition.version !== scene.definition.version) ? [`v${scene.definition.version}`] : [])].join(" · ");
+  const sceneFrom = (scene: ActionSceneView) => alikeScenes(scene).some(other => other.provider.provider_id !== scene.provider.provider_id)
+    ? `<span class="capability-scene-from">${uiText("workbench.scene-choice.from-plugin", { plugin: scene.provider.title })}</span>` : "";
   function uses(action: ActionView): string {
     const available = [
       ...action.action.audiences.filter(audience => AUDIENCE[audience]).map(audience => `<li><strong>${uiText(AUDIENCE[audience]!)}</strong></li>`),
       ...(model.offered_in ?? []).map(offer => `<li><strong>${uiText("workbench.capabilities.home-item")} · ${e(offer.title)}</strong><span>${e(offer.provider)}</span></li>`),
-      ...(action.action.kind === "judgment" ? (model.scenes ?? []).map(scene => `<li><strong>${e(scene.definition.title)}</strong><span>${e(scene.definition.trigger)}</span><span>${!scene.compatible ? e(scene.reason ?? uiText.text("workbench.capabilities.input-output-incompatible")) : !scene.availability.available ? e(scene.availability.reason) : uiText("workbench.capabilities.compatible-contract")}</span></li>`) : []),
+      ...(action.action.kind === "judgment" ? (model.scenes ?? []).map(scene => `<li><strong>${e(sceneName(scene))}</strong>${sceneFrom(scene)}<span>${e(scene.definition.trigger)}</span><span>${!scene.compatible ? e(scene.reason ?? uiText.text("workbench.capabilities.input-output-incompatible")) : !scene.availability.available ? e(scene.availability.reason) : uiText("workbench.capabilities.compatible-contract")}</span></li>`) : []),
     ];
     const used = [
       ...(model.usages ?? []).map(usage => `<li><strong>${link(usage.title, usage.href)}</strong><span>${uiText(usage.enabled ? "workbench.capabilities.enabled" : "workbench.capabilities.switched-off")}${!usage.availability.available ? ` · ${e(usage.availability.reason)}` : ""}</span></li>`),

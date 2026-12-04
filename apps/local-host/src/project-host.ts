@@ -1,5 +1,5 @@
 import { mainlinePresentations } from "./mainline-presentations.js";
-import { projectPlatformActions } from "./project-platform-actions.js";
+import { platformActions, platformScenes } from "./platform-identities.js";
 import { overviewReadProvider } from "./overview-actions.js";
 import { assistantOverviewGrants } from "./assistant/assistant-settings-actions.js";
 import { inLanguagePreview } from "./web-locale.js";
@@ -255,7 +255,7 @@ export class MolisWorkLocalHost {
     }
     this.host = new LocalHost({
       instanceId: options.instanceId,
-      reservedSystemActions: projectPlatformActions(),
+      reservedSystemActions: platformActions(), reservedSystemScenes: platformScenes(),
       assertProjectAvailable: projectId => { if (options.homeDirectory) assertPassiveProjectAvailable(options.homeDirectory, projectId); },
       actionSettled: this.callReports.settled, actionObserved: this.callReports.observed,
       admitActionProvider: (provider, scenes) => admitProviderRules(options.homeDirectory, provider, scenes),
@@ -552,8 +552,8 @@ export class MolisWorkLocalHost {
 
   inspectSceneMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference) { return this.host.inspectSceneMetadata(caller, reference); }
 
-  holdRequiredScene(caller: ActionCallContext, scene: { scene_id: string; version: number }, reference?: LocalHostProjectReference) {
-    return this.host.holdRequiredScene(caller, scene, reference);
+  holdRequiredScene(caller: ActionCallContext, scene: { scene_id: string; version: number }, providerId: string, reference?: LocalHostProjectReference) {
+    return this.host.holdRequiredScene(caller, scene, providerId, reference);
   }
 
   /** Local caller construction needs the prepared providers' declarations, not an availability result it would discard. */

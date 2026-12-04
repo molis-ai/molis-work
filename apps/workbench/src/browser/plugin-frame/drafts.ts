@@ -9,16 +9,16 @@ export function childDrafts(port: MessagePort, scope: FrameScope): UiPageDrafts 
   const pending = new Map<number, { key: string; write: boolean; resolve(value: { value: string | null; swapped?: boolean }): void; reject(error: Error): void }>();
   const saved = new Set<() => void>(), failures = new Set<string>();
   // Typed text that a draft keeps is marked `data-draft-kept` by its owner; every other typed field is reported, whatever drafts the view wrote.
-  let preparing = false, wasInert = false;
+  let preparing = false, wasInert = false, handed: Promise<void> = Promise.resolve();
   scope.own(() => { for (const entry of pending.values()) entry.reject(new Error("View closed")); pending.clear(); saved.clear(); });
   port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
     if (event.data.type === "draft-resume") { if (preparing) document.body.inert = wasInert; preparing = false; return; }
     if (event.data.type === "draft-flush") {
       const id = event.data.id;
       // Inputs write what was typed within the last pause now; their `host.drafts` writes join `pending` before drafts close to the
-      // view, and their own saves are handed back. What is not kept is reported only after both have settled.
-      const handed = preparing ? Promise.resolve() : flushTypedDrafts(document);
-      if (!preparing) wasInert = document.body.inert;
+      // view, and their own saves are handed back. What is not kept is reported only after both have settled; a second flush while
+      // still prepared waits for the saves the first one handed.
+      if (!preparing) { handed = flushTypedDrafts(document); wasInert = document.body.inert; }
       preparing = true; document.body.inert = true;
       const finish = () => { void handed.then(() => { if (scope.alive) port.postMessage({type: "draft-flushed", id, ...(failures.size ? {error: "Draft save failed"} : {}), ...(editedInputs(document) ? {edited: true} : {})} satisfies FrameUp); }); };
       if (pending.size) saved.add(finish); else finish();

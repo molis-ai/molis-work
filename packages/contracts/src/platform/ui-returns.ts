@@ -18,9 +18,11 @@ export interface UiPageDrafts {
  * The detail of `molis-work:draft-flush` (platform/dom-events): the page is about to reload or switch accounts. A listener writes what
  * it holds now and hands the write to `waitUntil` during the dispatch; calls after the dispatch has returned are ignored. The page waits
  * for every handed promise to settle before it decides which typed text is not kept. A write that fails is not an error of the flush:
- * its owner stops marking the field `data-draft-kept`, so the text counts as unsaved. The page sets the one deadline (10 seconds); a
- * promise still pending then cannot hold the reload or account switch, the text counts as unsaved, and a later result is ignored. A
- * listener sets no timer of its own.
+ * its owner stops marking the field `data-draft-kept`, so the text counts as unsaved. Only the top page sets the one deadline (10
+ * seconds); a promise still pending then counts as unsaved: a reload asks before going on without it, and an account change is refused
+ * as a draft that could not be saved, so the person stays on the current account and can try again. A later result is ignored. A
+ * listener sets no timer of its own. In a plugin frame, call `host.drafts.write` synchronously inside the listener: drafts close once
+ * the dispatch returns, and a failed `host.drafts` write refuses the switch as a draft that could not be saved.
  */
 export interface UiDraftFlushDetail {
   waitUntil(promise: Promise<unknown>): void;

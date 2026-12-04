@@ -4,8 +4,9 @@ import { pageSessionScope } from '../account-cache-key.js';
 import { flushTypedDrafts } from './page-drafts.js';
 /**
  * How long a preparation waits for drafts to be saved: the one deadline for handed saves (`molis-work:draft-flush` waitUntil) and for
- * views that do not answer. Past it the preparation ends as if typed text were not kept (a language switch asks the person first);
- * results that come later are ignored.
+ * views that do not answer, set by the top document only (a nested carrier is one of its pages). Past it a reload ends as if typed
+ * text were not kept (the language switch asks the person first) and an account change is refused as a draft that could not be saved
+ * (the person stays signed in and may retry); results that come later are ignored.
  */
 const DRAFT_SAVE_DEADLINE_MS = 10000;
 /** Why the page is prepared: the account changes, or the page loads again in the same account (a language change). */
@@ -64,13 +65,19 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
     lock: () => lock(),
     async prepare(purpose = 'account') {
       if (invalidated) throw new Error('Account page has expired');
+      // The shell's own inputs (composers, Shelf) write their drafts too, asked before the page locks: a draft saved over HTTP starts
+      // while requests outside /api/personal/ still go through (personal-account.ts). The caller reads what is still unsaved after this.
+      const handed = flushTypedDrafts(document);
       lock(purpose);
-      // The shell's own inputs (composers, Shelf) write their drafts too; the caller reads what is still unsaved after this returns.
-      const saved = Promise.all([flushTypedDrafts(document), ...[...pages.values()].map(page => page.flush(purpose))])
+      const saved = Promise.all([handed, ...[...pages.values()].map(page => page.flush(purpose))])
         .then(([, ...edited]) => edited.some(value => value === true));
-      // A save that never settles, or a view that never answers, cannot hold the switch.
+      if (window.parent !== window) return await saved;
+      // A save that never settles, or a view that never answers, cannot hold the page forever.
       let deadline: ReturnType<typeof setTimeout> | undefined;
-      try { return await Promise.race([saved, new Promise<boolean>(resolve => { deadline = setTimeout(() => resolve(true), DRAFT_SAVE_DEADLINE_MS); })]); }
+      const late = new Promise<boolean>((resolve, reject) => { deadline = setTimeout(() => {
+        if (purpose === 'reload') resolve(true); else reject(new Error(globalThis.t.text('common.parent.draft-could-not-be-saved-return-page-try')));
+      }, DRAFT_SAVE_DEADLINE_MS); });
+      try { return await Promise.race([saved, late]); }
       finally { clearTimeout(deadline); }
     },
     resume() {

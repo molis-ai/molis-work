@@ -4,7 +4,8 @@ import type { UiDraftFlushDetail, UiPageDrafts } from "@molis-ai/molis-work-cont
 export function flushTypedDrafts(target: Document): Promise<void> {
   const writes: Promise<unknown>[] = [];
   let open = true;
-  target.dispatchEvent(new CustomEvent<UiDraftFlushDetail>("molis-work:draft-flush", { detail: { waitUntil: promise => { if (open) writes.push(promise); } } }));
+  const detail: UiDraftFlushDetail = Object.freeze({ waitUntil: (promise: Promise<unknown>) => { if (open) writes.push(promise); } });
+  target.dispatchEvent(new CustomEvent<UiDraftFlushDetail>("molis-work:draft-flush", { detail }));
   open = false;
   return Promise.allSettled(writes).then(() => {});
 }

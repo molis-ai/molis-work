@@ -83,15 +83,34 @@ test("FSS-35 typed text that would not survive asks once; keeping the page leave
   assert.deepEqual(await evaluate("[asked[0], document.documentElement.lang, saves, languageDraft.value, window.beforeLanguageSwitch]"),
     ["有还没保存的输入。切换语言会重新加载页面，这些输入可能会丢失。仍要切换吗？", "zh-CN", 0, "还没保存的正文", true]);
   assert.notEqual(await evaluate<string>("molisWorkRequest('/api/ui/locale', { control: true }).then(value => value.preference)"), "en", "the preference is not saved");
-  // The text is now kept by its own owner, whose save never settles (113 U draft-flush): the switch does not wait past the page's
-  // deadline (account-transition.ts, shortened here), asks the same way, and going ahead reloads in English.
-  await evaluate(`(() => { languageDraft.setAttribute('data-draft-kept', '');
-    document.addEventListener('molis-work:draft-flush', event => event.detail.waitUntil(new Promise(() => {})));
-    const later = window.setTimeout; window.setTimeout = (job, wait, ...rest) => later(job, wait === 10000 ? 0 : wait, ...rest);
-    window.confirm = message => { sessionStorage.setItem('askedBeforeReload', message); return true; }; })()`);
+  // Asked again, the person goes ahead: the page reloads in English.
+  await evaluate("answer = true");
   await b.navigate(() => evaluate(choose("en")));
   await waitFor(reloadedIn("en"), 30_000);
-  assert.equal(await evaluate<string>("sessionStorage.getItem('askedBeforeReload')"), LANGUAGE_ASK, "the save that never settled was asked about once, then the switch went ahead");
+  assert.equal(await evaluate<string>("location.pathname"), "/settings/appearance");
+  assert.equal(await evaluate<string>("document.querySelector('a[data-ui-language=en]').getAttribute('aria-current')"), "true");
+});
+
+test("FSS-35 text whose owner's save never settles is asked about once at the page's deadline, then the switch goes ahead", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "empty", undefined, null); if (!b) return;
+  const { command, sessionId, origin, waitFor, evaluate } = b;
+  await b.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=zh&next=%2Fsettings%2Fappearance" }, sessionId));
+  await waitFor("typeof molisWorkRequest === 'function' && document.querySelector('a[data-ui-language=en]') && document.readyState === 'complete'");
+  // The text is kept by its own owner, whose save never settles (113 U draft-flush): the switch does not wait past the page's one
+  // deadline (account-transition.ts, shortened here), asks the same way as for unsaved text, and going ahead reloads in English.
+  await evaluate(`(() => {
+    const draft = document.createElement('textarea');
+    document.querySelector('.settings-content').append(draft);
+    draft.value = '自己存的正文'; draft.dispatchEvent(new Event('input', { bubbles: true })); draft.setAttribute('data-draft-kept', '');
+    document.addEventListener('molis-work:draft-flush', event => event.detail.waitUntil(new Promise(() => {})));
+    const later = window.setTimeout; window.setTimeout = (job, wait, ...rest) => later(job, wait === 10000 ? 0 : wait, ...rest);
+    window.confirm = message => { sessionStorage.setItem('asks', String(Number(sessionStorage.getItem('asks') || 0) + 1));
+      sessionStorage.setItem('askedBeforeReload', message); return true; };
+  })()`);
+  await b.navigate(() => evaluate(choose("en")));
+  await waitFor(reloadedIn("en"), 30_000);
+  assert.deepEqual(await evaluate("[sessionStorage.getItem('asks'), sessionStorage.getItem('askedBeforeReload')]"), ["1", LANGUAGE_ASK],
+    "the save that never settled was asked about once, then the switch went ahead");
   assert.equal(await evaluate<string>("location.pathname"), "/settings/appearance");
   assert.equal(await evaluate<string>("document.querySelector('a[data-ui-language=en]').getAttribute('aria-current')"), "true");
 });

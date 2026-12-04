@@ -40,9 +40,10 @@ export function composerDrafts(c: Composer, retained: ComposerRetained): Compose
     return adapter?.write(text).then(() => refused(false), () => refused(true));
   };
   window.addEventListener("pagehide", () => { void flush(); }, { signal });
-  document.addEventListener("molis-work:draft-flush", (event) => {
+  field.ownerDocument.addEventListener("molis-work:draft-flush", (event) => {
     const write = flush();
-    if (write) (event as CustomEvent<UiDraftFlushDetail | null>).detail?.waitUntil(write);
+    const detail = (event as CustomEvent<Partial<UiDraftFlushDetail> | null>).detail;
+    if (write && typeof detail?.waitUntil === "function") detail.waitUntil(write);
   }, { signal });
   const clear = (sent = false) => {
     clearTimeout(timer); pending = undefined; edited = true; c.restored = ""; retained.edit();

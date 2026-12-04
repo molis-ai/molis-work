@@ -5,7 +5,7 @@ import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform
 import { createSyncDocument, parseSyncDocumentValue, readFields } from '@molis-ai/molis-work-plugin-sdk';
 import { assertPortableConfig, readStorageSpace } from '@molis-ai/molis-work-storage';
 import { builtinAppearance } from './builtins.js';
-import { isSelection, readAppearanceRow, writeAppearanceRow } from './state.js';
+import { isSelection, readAppearanceRowForWrite, writeAppearanceRow } from './state.js';
 
 const appearanceKey = 'appearance';
 const invalid = () => new ActionError('actions.input_invalid', '外观的同步选择无效');
@@ -36,16 +36,25 @@ export function appearanceDocument(home: string, spaceId: string, actor: string,
     if (row.space_id !== spaceId || !isSelection(row.selection)) throw invalid();
     return row.selection;
   };
+  // A journal that cannot be read reads as none, so the next write starts a fresh one over it instead of failing on it for good;
+  // compareAndSet compares against the same reading.
+  const readableSync = (text: string | null) => {
+    if (text === null) return null;
+    try {
+      parseSyncDocumentValue(JSON.parse(text), spaceId, parseValues);
+      return text;
+    } catch { return null; }
+  };
   const document = createSyncDocument<AppearanceValues>({
     spaceId, authorize: check, initial: () => ({ selection: null }), validate: parseValues,
     storage: {
-      read: () => readAppearanceRow(home).sync,
+      read: () => readableSync(readAppearanceRowForWrite(home).sync),
       compareAndSet(expected, value) {
         const { data } = parseSyncDocumentValue(JSON.parse(value), spaceId, parseValues);
         let before: UiAppearanceSelection | null = null;
         const written = writeAppearanceRow(home, check, current => {
           before = current.selection;
-          return current.sync === expected ? { selection: data.selection, sync: value } : null;
+          return readableSync(current.sync) === expected ? { selection: data.selection, sync: value } : null;
         });
         if (written && !isDeepStrictEqual(before, data.selection)) changed();
         return written;
@@ -72,8 +81,8 @@ export function appearanceDocument(home: string, spaceId: string, actor: string,
   });
   // A choice made before the personal space synced it joins the document once, as this device's change.
   const seed = () => {
-    const row = readAppearanceRow(home);
-    if (row.sync !== null || row.selection === null) return;
+    const row = readAppearanceRowForWrite(home);
+    if (readableSync(row.sync) !== null || row.selection === null) return;
     const chosen = row.selection;
     document.update(data => { data.selection = chosen; });
   };

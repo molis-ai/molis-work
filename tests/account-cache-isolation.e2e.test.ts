@@ -323,3 +323,32 @@ test('WUA-32 leaving past the deadline leaves a tombstone the next page clears; 
   assert.equal(after.stale,false,'the earlier page’s draft and its stuck write are gone');
   await command('Target.closeTarget',{targetId:other.targetId});
 });
+
+test('WUA-32 a tombstone that cannot be written does not hold back leaving: the write fence is up and the copies are deleted', {timeout:90_000}, async t => {
+  const browser=await openGoalBrowser(t);if(!browser)return;
+  const {command,sessionId,navigate,origin,projectId,evaluate,waitFor}=browser;
+  // Storage is full or blocked for the tombstone only; set before the page's account cache takes Storage's own methods.
+  const {identifier}=await command<{identifier:string}>('Page.addScriptToEvaluateOnNewDocument',{source:`{
+    const set=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,value){if(String(key)==='molis-account-retired-scopes')throw new DOMException('full','QuotaExceededError');return set.call(this,key,value);};
+  }`},sessionId);
+  await navigate(()=>command('Page.navigate',{url:origin+'/projects/'+projectId+'/'},sessionId));
+  await waitFor("Boolean(window.molisWorkAccountTransition) && !document.body.hasAttribute('data-account-registering')");
+  await command('Page.removeScriptToEvaluateOnNewDocument',{identifier},sessionId);
+  const scope=await evaluate<string>(`document.querySelector('meta[name="molis-work-page-session"]').content.split('.')[1]`);
+  const own='molis-account-cache:'+encodeURIComponent(scope)+':';
+  const left=await evaluate<{left:boolean;storage:string[];caches:string[];read:string|null;written:boolean;put:string;open:string;tombstone:string|null}>(`(async()=>{
+    localStorage.setItem('molis-review-feedback:full','account copy');
+    const drafts=await caches.open('molis-plugin-page:full:drafts');await drafts.put('/.molis-draft/a',new Response('typed'));
+    const left=await molisWorkAccountTransition.invalidate().then(()=>true,()=>false);
+    localStorage.setItem('molis-review-feedback:late','late write');
+    const outcome=promise=>promise.then(()=>'settled',()=>'refused');
+    return {left,storage:[...Object.keys(localStorage),...Object.keys(sessionStorage)].filter(key=>key.startsWith(${JSON.stringify(own)})),
+      caches:(await caches.keys()).filter(name=>name.startsWith(${JSON.stringify(own)})),read:localStorage.getItem('molis-review-feedback:full'),
+      written:Object.keys(localStorage).some(key=>key.endsWith('molis-review-feedback:late')),
+      put:await outcome(drafts.put('/.molis-draft/b',new Response('after'))),open:await outcome(caches.open('molis-plugin-page:full:drafts')),
+      tombstone:localStorage.getItem('molis-account-retired-scopes')};
+  })()`);
+  assert.deepEqual(left,{left:true,storage:[],caches:[],read:null,written:false,put:'refused',open:'refused',tombstone:null},
+    'leaving completes, account copies are deleted, and later reads, writes, puts and opens are refused');
+});

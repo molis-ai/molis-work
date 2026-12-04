@@ -56,6 +56,16 @@ export function readAppearanceRow(home: string): AppearanceRow {
 }
 
 /**
+ * Reads the row for a writer: a stored selection that is not one reads as none, so the next write replaces it instead of failing on it.
+ * `sync` is returned as stored; its owner decides whether it is readable. Throws only when the block cannot be read.
+ */
+export function readAppearanceRowForWrite(home: string): AppearanceRow {
+  const row = withHomeDatabase(home, APPEARANCE_HOME_TABLES, ({ reader }) =>
+    reader.prepare("SELECT selection_json, sync_json FROM appearance_selection WHERE id = 1").get() as Row | undefined);
+  return row ? { selection: readableSelection(row.selection_json), sync: row.sync_json } : EMPTY;
+}
+
+/**
  * Replaces the row in one transaction. `check` runs inside it, after the current row is read and before anything is written, so a call
  * cancelled or revoked by then writes nothing (C-09); `next` returns the row to write, or null to leave it (false is returned then).
  */

@@ -78,6 +78,16 @@ test("FSS-08 FSS-19 FSS-20 FSS-27 FSS-28 the real Host binds appearance invalida
   }
   const untouched = await fetch(fixture.origin + endpoint, { headers: second });
   assert.equal((await untouched.json()).current.selection.skin.id, "soft-workbench", "a refused frame wrote nothing");
+  // The server-side undo is gone; no route may pick its old path up, even from the original page: it gets the same refusal as a path
+  // that never existed (the Host answers an unrouted Home path by asking for a project) and the choice stays as it was.
+  const unrouted = async (path: string) => {
+    const response = await command(path, { application_id: randomUUID() }, first);
+    return [response.status, await response.text()] as const;
+  };
+  const undo = await unrouted(endpoint + "/undo");
+  assert.ok(undo[0] >= 400 && undo[0] < 500, `the old undo path answers ${undo[0]}`);
+  assert.deepEqual(undo, await unrouted(endpoint + "/never-a-route"));
+  assert.equal((await (await fetch(fixture.origin + endpoint, { headers: first })).json()).current.selection.skin.id, "soft-workbench");
   const apply = await command(endpoint, { choice: { kind: "selection", selection } });
   assert.equal(apply.status, 200, (await apply.clone().text()).slice(0, 500));
   assert.deepEqual((await apply.json()).current.selection, selection);

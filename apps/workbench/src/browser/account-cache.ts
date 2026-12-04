@@ -42,6 +42,11 @@ export function installAccountCache(scope: string): {clear(): Promise<void>; has
     if (listed) rest.push(owner);
     if (rest.length) set.call(localStorage, RETIRED, JSON.stringify(rest)); else remove.call(localStorage, RETIRED);
   };
+  // The tombstone only lets the next page finish a delete; when it cannot be written (storage full or blocked) that later sweep is lost,
+  // never this page's revocation.
+  const tryRetire = (owner: string, listed: boolean) => {
+    try { retire(owner, listed); } catch { /* The next page has no record to sweep; this page still revokes and deletes. */ }
+  };
   const clearStorage = (owner: string) => {
     const start = accountCachePrefix(owner);
     for (const area of [localStorage, sessionStorage]) for (const key of Object.keys(area)) if (key.startsWith(start)) remove.call(area, key);
@@ -54,13 +59,14 @@ export function installAccountCache(scope: string): {clear(): Promise<void>; has
   // once deleted, then the entry. This page's own scope is listed when its token came back soon after it left (a personal space reuses
   // a retiring token): this page's draft cache opens only after that delete, so nothing it writes is taken. A delete that never
   // settles keeps the page's draft channel closed (open and writes do not settle, fields are not marked kept); the page still works.
-  let reused = false;
-  const swept = Promise.all(retired().map(owner => {
+  let reused = false, swept: Promise<void> = Promise.resolve();
+  for (const owner of retired()) {
     clearStorage(owner);
-    if (owner === scope) reused = true;
     // This page leaving meanwhile listed its scope again; that clear takes the entry off once its own delete is done.
-    return deleteCaches(owner).then(() => { if (owner !== scope || !revoked) retire(owner, false); }, () => {});
-  })).then(() => { reused = false; });
+    const deleted = deleteCaches(owner).then(() => { if (owner !== scope || !revoked) tryRetire(owner, false); }, () => {});
+    // Only this page's own scope gates its draft cache; other scopes' deletes finish on their own.
+    if (owner === scope) { reused = true; swept = deleted.then(() => { reused = false; }); }
+  }
   const physical = (key: string) => owned(key) ? prefix + key : key;
   Storage.prototype.setItem = function(key, value) { key=String(key);if (!revoked || !owned(key)) set.call(this, physical(key), value); };
   Storage.prototype.getItem = function(key) { key=String(key);return revoked && owned(key) ? null : get.call(this, physical(key)); };
@@ -95,15 +101,17 @@ export function installAccountCache(scope: string): {clear(): Promise<void>; has
     };
   }
   const clear = () => {
-    if (!revoked) retire(scope, true);
+    // Revoke first: nothing after this line may keep the write fence down or the Storage in place.
+    const first = !revoked;
     revoked = true;
+    if (first) tryRetire(scope, true);
     return clearing ??= (async () => {
       clearStorage(scope);
       // An already dispatched put can finish after revocation; drain it before deleting the cache. The page's leave does not wait past
       // the top deadline (account-transition.ts); what is left then is the tombstone's to delete on the next page.
       await Promise.allSettled([...pending]);
       await deleteCaches(scope);
-      retire(scope, false);
+      tryRetire(scope, false);
     })();
   };
   const hasDrafts = (): Promise<boolean> => {
